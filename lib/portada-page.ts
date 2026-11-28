@@ -29,162 +29,94 @@ export function portadaPage(errorCode?: string | null): string {
 <html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SpeakDent · Ficha clínica odontológica por voz · Acceso gratuito</title>
 <meta name="description" content="Ficha clínica odontológica por voz para dentistas en Chile. Uso gratuito con 500 MB incluidos: dicta la atención y SpeakDent arma la evolución y el odontograma.">
-<meta name="theme-color" content="#050814">
+<meta name="theme-color" content="#f5f9f8">
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:#050814}
-body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;color:#e6eefc;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-.hero{position:relative;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;isolation:isolate;background:#050814}
-.backdrop{position:absolute;inset:0;z-index:-2;background:#050814 url(/portada/fondo.webp) 64% center/cover no-repeat;transform-origin:68% 48%;will-change:transform}
-.scrim{position:absolute;inset:0;z-index:-1;pointer-events:none;
- background:
-  radial-gradient(900px 540px at 14% 22%,rgba(45,212,191,.10),transparent 65%),
-  radial-gradient(760px 460px at 82% 48%,rgba(56,189,248,.09),transparent 70%),
-  linear-gradient(180deg,rgba(5,8,20,.72) 0%,rgba(5,8,20,.12) 18%,rgba(5,8,20,.14) 80%,rgba(5,8,20,.88) 100%),
-  linear-gradient(90deg,rgba(5,8,20,.97) 0%,rgba(5,8,20,.92) 28%,rgba(5,8,20,.72) 44%,rgba(5,8,20,.22) 62%,rgba(5,8,20,.04) 78%)}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px clamp(20px,5.5vw,84px) 0;z-index:1}
-.brand{display:inline-flex;align-items:center;gap:11px;font-weight:750;font-size:22px;letter-spacing:-.015em;color:#fff;text-decoration:none}
-.brand .word span{background:linear-gradient(90deg,#5eead4,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
-.brand-sub{display:none;font-size:12px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8;padding-left:12px;border-left:1px solid rgba(148,163,184,.25)}
-@media (min-width:680px){.brand-sub{display:inline}}
-.top-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 13px;border-radius:999px;border:1px solid rgba(94,234,212,.32);background:rgba(8,20,38,.68);backdrop-filter:blur(12px);font-size:12.5px;font-weight:600;color:#ccfbf1;letter-spacing:.01em;box-shadow:0 8px 24px rgba(2,6,23,.4)}
-.dot{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 10px #34d399}
-.stage{width:100%;padding:18px clamp(20px,5.5vw,84px) 24px;display:flex;align-items:center;flex:1;z-index:1}
-.panel{position:relative;width:min(520px,100%)}
-.free-badge{display:inline-flex;align-items:center;gap:9px;padding:6px 14px 6px 10px;border-radius:999px;
- background:linear-gradient(90deg,rgba(16,185,129,.20),rgba(56,189,248,.16));
- border:1px solid rgba(94,234,212,.45);color:#ecfdf5;font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
- box-shadow:0 0 28px rgba(45,212,191,.16),inset 0 1px 0 rgba(255,255,255,.15)}
-.free-badge b{padding:2px 8px;border-radius:999px;background:#10b981;color:#042f2e;font-size:11px;letter-spacing:.08em}
-h1{margin:16px 0 12px;font-size:clamp(31px,3.7vw,48px);line-height:1.06;letter-spacing:-.028em;font-weight:780;color:#f8fafc;text-shadow:0 12px 34px rgba(2,6,23,.6)}
-h1 em{font-style:normal;display:block;margin-top:2px;background:linear-gradient(92deg,#99f6e4 0%,#5eead4 45%,#38bdf8 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-.lead{margin:0 0 16px;font-size:16.5px;line-height:1.55;color:#cbd5e1;max-width:480px}
-.lead strong{color:#f0fdfa;font-weight:650}
-.perks{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 16px;padding:0;list-style:none;font-size:13.5px;color:#dbeafe}
-.perks li{display:inline-flex;align-items:center;gap:6px;font-weight:500}
-.modules{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 20px;max-width:500px}
-.modules span{padding:6px 11px;border:1px solid rgba(125,211,252,.22);border-radius:999px;background:rgba(15,23,42,.62);backdrop-filter:blur(8px);color:#e0f2fe;font-size:12.5px;font-weight:500;line-height:1.2;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
-.modules span:last-child{border-color:rgba(94,234,212,.38);color:#99f6e4}
-.card{position:relative;border-radius:20px;padding:22px;
- background:linear-gradient(180deg,rgba(15,23,42,.80) 0%,rgba(8,13,27,.88) 100%);
- border:1px solid rgba(148,163,184,.20);
- box-shadow:0 26px 64px rgba(2,6,23,.72),0 0 0 1px rgba(15,23,42,.5),inset 0 1px 0 rgba(255,255,255,.10);
- backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%)}
-.card::before{content:"";position:absolute;top:0;left:24px;right:24px;height:1px;background:linear-gradient(90deg,transparent,rgba(94,234,212,.65),rgba(56,189,248,.65),transparent)}
-.card-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
-.mail{display:grid;gap:11px}
-.mail label.f{font-size:14.5px;font-weight:650;color:#f1f5f9}
-.free-pill{font-size:12px;font-weight:600;color:#5eead4}
-.mail input[type=email]{width:100%;min-height:48px;padding:0 15px;border-radius:12px;border:1px solid rgba(148,163,184,.34);
- background:rgba(6,11,25,.82);color:#fff;font-size:15.5px;transition:border-color .18s,box-shadow .18s}
-.mail input[type=email]::placeholder{color:#64748b}
-.mail input[type=email]:hover{border-color:rgba(148,163,184,.55)}
-.mail input[type=email]:focus-visible{outline:none;border-color:#5eead4;box-shadow:0 0 0 3px rgba(94,234,212,.22)}
-.btn-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.mail button{cursor:pointer;font-family:inherit;border:0;transition:transform .15s,box-shadow .18s,background .18s}
-.google{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:0 18px;border-radius:12px;
- background:linear-gradient(180deg,#ffffff 0%,#e2e8f0 100%);color:#0f172a;font-weight:700;font-size:15px;text-decoration:none;
- box-shadow:0 10px 28px rgba(56,189,248,.22),inset 0 1px 0 #fff}
-.google:hover{background:linear-gradient(180deg,#f8fafc 0%,#cbd5e1 100%);box-shadow:0 14px 32px rgba(94,234,212,.28)}
-.google:focus-visible{outline:3px solid #5eead4;outline-offset:2px}
-.clinic{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:0 16px;border-radius:12px;
- background:rgba(251,146,60,.08);color:#fff;font-weight:650;font-size:15px;text-decoration:none;border:1px solid rgba(251,146,60,.58)}
-.mail button.clinic{border:1px solid rgba(251,146,60,.58)}
-.clinic:hover{background:rgba(251,146,60,.18);border-color:rgba(251,146,60,.85)}
-.clinic:focus-visible{outline:3px solid #fb923c;outline-offset:2px}
-.own{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;line-height:1.45;color:#94a3b8;margin-top:2px}
-.own input{margin-top:2px;width:16px;height:16px;flex:none;accent-color:#2dd4bf}
-.door-note{margin:0;font-size:12.5px;line-height:1.45;color:#94a3b8}
-.signup-note{margin:10px 0 0;padding:8px 12px;border-radius:10px;background:rgba(16,185,129,.10);border:1px solid rgba(94,234,212,.22);color:#99f6e4;font-size:12.5px;line-height:1.4}
-.sep{display:flex;align-items:center;gap:12px;margin:14px 0 12px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#64748b}
-.sep::before,.sep::after{content:"";flex:1;height:1px;background:rgba(148,163,184,.2)}
-.doors{display:grid;gap:9px}
-.alt{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:0 20px;border-radius:12px;
- background:rgba(255,255,255,.05);color:#f8fafc;font-weight:600;font-size:14.5px;text-decoration:none;border:1px solid rgba(255,255,255,.18);transition:background .18s,border-color .18s}
-.alt:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.32)}
-.alt:focus-visible{outline:3px solid #5eead4;outline-offset:2px}
-.clinic-link{color:#cbd5e1;font-weight:500;text-underline-offset:3px}
-.clinic-link:hover{color:#fff}
-.note{margin:12px 0 0;font-size:12.5px;color:#94a3b8}
-.error{margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid rgba(251,146,60,.55);background:rgba(124,45,18,.45);color:#fed7aa;font-size:13.5px}
-.bottombar{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px 24px;padding:8px clamp(20px,5.5vw,84px) 20px;z-index:1;font-size:12px;color:#94a3b8}
-footer a{color:#cbd5e1;text-decoration:none;transition:color .15s}
-footer a:hover{color:#5eead4;text-decoration:underline;text-underline-offset:3px}
-@media (max-width:760px){
- .backdrop{background-image:url(/portada/fondo-movil.webp);background-position:center top;background-size:100% auto}
- .scrim{background:linear-gradient(180deg,rgba(5,8,20,.42) 0%,rgba(5,8,20,.12) 15%,rgba(5,8,20,.88) 34%,#050814 46%)}
- .topbar{padding:16px 20px 0}
- .top-pill{display:none}
- .stage{align-items:flex-end;padding:190px 18px 18px}
- .panel{width:100%}
- h1{font-size:30px;margin-top:14px}
- .lead{font-size:15.5px}
- .card{padding:18px;border-radius:18px}
- .btn-row{grid-template-columns:1fr}
- .google,.clinic,.alt{width:100%}
- .modules{gap:6px}.modules span{font-size:12px;padding:5px 9px}
- .bottombar{padding:4px 20px 22px}
-}
-@media (prefers-reduced-motion:no-preference){
- .backdrop{animation:cinemaZoom 18s cubic-bezier(.22,1,.36,1) both}
- .r1{animation:rise .65s cubic-bezier(.22,1,.36,1) .04s both}
- .r2{animation:rise .7s cubic-bezier(.22,1,.36,1) .14s both}
- .r3{animation:rise .75s cubic-bezier(.22,1,.36,1) .24s both}
- .dot{animation:pulseDot 2.8s ease-in-out infinite}
- @keyframes cinemaZoom{from{transform:scale(1.055)}to{transform:scale(1)}}
- @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
- @keyframes pulseDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.88)}}
-}
+html,body{margin:0;min-height:100%;background:#f5f9f8}
+body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#16333b;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.page{min-height:100vh;min-height:100dvh;overflow:hidden;background:radial-gradient(circle at 79% 18%,#dbf5ef 0,transparent 32%),#f5f9f8}
+.shell{width:min(1160px,calc(100% - 48px));margin-inline:auto}
+.topbar{height:92px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dce9e7}
+.brand{display:inline-flex;align-items:center;gap:10px;font-size:23px;font-weight:760;letter-spacing:-.04em;text-decoration:none;color:#123d44}
+.brand .word span{color:#138b83}.brand svg{width:36px;height:36px}
+.top-right{display:flex;align-items:center;gap:26px;font-size:14px;color:#42626a}
+.top-right a{text-decoration:none;font-weight:650}.top-right a:hover{text-decoration:underline;text-underline-offset:4px}
+.top-pill{display:inline-flex;align-items:center;gap:7px;border:1px solid #b9e5db;border-radius:999px;background:#eaf8f4;padding:7px 12px;font-size:13px;font-weight:700;color:#087268}
+.dot{width:7px;height:7px;border-radius:50%;background:#10a995}
+.hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(380px,.92fr);align-items:center;gap:clamp(40px,7vw,112px);padding-block:clamp(55px,7.5vw,106px) 72px}
+.intro{max-width:600px}
+.eyebrow{margin:0 0 20px;font-size:13px;letter-spacing:.15em;text-transform:uppercase;font-weight:800;color:#138b83}
+h1{font-size:clamp(42px,4.5vw,66px);line-height:1.07;letter-spacing:-.055em;font-weight:760;margin:0 0 24px;color:#14343a}
+h1 em{font-style:normal;color:#098d81}
+.lead{margin:0;max-width:570px;font-size:19px;line-height:1.6;color:#526c71}
+.lead strong{color:#234a50;font-weight:700}
+.proof{display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:34px;color:#345960;font-size:14px;font-weight:620}
+.proof span{display:inline-flex;align-items:center;gap:8px}.proof svg{flex:none}
+.visual{position:relative;max-width:550px;margin-top:44px;border-radius:18px;background:#e3f2ef;border:1px solid #cce5df;padding:24px 25px;box-shadow:0 18px 44px rgba(29,91,87,.08)}
+.visual:before{content:"";position:absolute;inset:12px;pointer-events:none;border:1px solid rgba(255,255,255,.65);border-radius:12px}
+.visual-title{position:relative;margin:0 0 15px;font-size:12px;font-weight:780;letter-spacing:.11em;text-transform:uppercase;color:#427b77}
+.flow{position:relative;display:flex;align-items:stretch;gap:9px}
+.flow-item{flex:1;min-width:0;border-radius:12px;background:#fff;padding:15px 12px;box-shadow:0 4px 15px rgba(25,81,82,.06)}
+.flow-item b{display:block;font-size:13px;color:#153d43}.flow-item small{display:block;font-size:11px;color:#6a8589;line-height:1.35;margin-top:4px}
+.flow-num{display:grid;place-items:center;width:25px;height:25px;border-radius:7px;background:#e6f5f1;color:#138c81;font-size:12px;font-weight:800;margin-bottom:9px}
+.card{background:#fff;border:1px solid #d7e7e4;border-radius:24px;padding:clamp(25px,3vw,38px);box-shadow:0 26px 60px rgba(29,78,76,.11),0 2px 8px rgba(29,78,76,.04)}
+.card-kicker{display:inline-flex;align-items:center;gap:8px;margin-bottom:12px;color:#078b7e;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.card-kicker:before{content:"";width:8px;height:8px;border-radius:50%;background:#16af9c}
+.card h2{font-size:28px;line-height:1.2;letter-spacing:-.035em;color:#15373f;margin:0 0 8px}
+.card-description{margin:0 0 26px;font-size:14px;color:#5e797d}
+.mail{display:grid;gap:12px}.mail label.f{font-size:14px;font-weight:700;color:#264b51}
+.mail input[type=email]{width:100%;min-height:54px;padding:0 16px;border:1px solid #bed3d3;border-radius:11px;background:#fcfefe;color:#17383e;font-size:16px;font-family:inherit}
+.mail input[type=email]::placeholder{color:#8ba3a6}.mail input[type=email]:focus-visible{outline:3px solid #9ce1d5;border-color:#0e9386}
+.btn-row{display:grid;gap:10px;margin-top:2px}.mail button{cursor:pointer;font-family:inherit}
+.primary,.clinic{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:54px;width:100%;padding:0 16px;border-radius:11px;font-size:15px;font-weight:720;transition:background .15s,transform .15s}
+.primary{border:1px solid #087c72;background:#087c72;color:#fff;box-shadow:0 8px 18px rgba(8,124,114,.16)}.primary:hover{background:#096b64}.primary:focus-visible,.clinic:focus-visible,.alt:focus-visible{outline:3px solid #83d7cb;outline-offset:2px}
+.clinic{border:1px solid #c8dbd8;background:#fff;color:#244b51}.clinic:hover{background:#f1f9f7}
+.clinic svg{stroke:#168e83}.own{display:flex;align-items:flex-start;gap:9px;margin-top:8px;color:#58757a;font-size:13px;line-height:1.5}.own input{flex:none;width:17px;height:17px;margin-top:2px;accent-color:#087c72}
+.door-note{margin:0;font-size:13px;line-height:1.5;color:#718b8d}.signup-note{margin:18px 0 0;font-size:13px;line-height:1.5;color:#507273}.signup-note strong{color:#167d73}
+.sep{display:flex;align-items:center;gap:12px;margin:20px 0;font-size:12px;color:#799497}.sep:before,.sep:after{content:"";height:1px;flex:1;background:#dbe8e5}
+.alt{display:inline-flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:49px;border:1px solid #c9dcda;border-radius:11px;text-decoration:none;font-size:14px;font-weight:680;color:#264b51;background:#fff}.alt:hover{background:#f6faf9}
+.clinic-link{font-weight:700;color:#087c72;text-underline-offset:3px}.google-note{margin-top:11px}
+.error{margin:0 0 16px;padding:11px 13px;border-radius:10px;background:#fff2e9;border:1px solid #f6c8a5;color:#8b431e;font-size:14px}
+.details{border-top:1px solid #dce9e7;padding-block:50px 62px}.details h2{margin:0 0 23px;font-size:26px;letter-spacing:-.035em;color:#173d43}.features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.feature{border-left:2px solid #80cec3;padding-left:18px}.feature h3{font-size:16px;margin:0 0 6px;color:#1e4b50}.feature p{margin:0;color:#5c777b;font-size:14px;line-height:1.55}
+.modules{margin:35px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px}.modules strong{font-size:13px;color:#56777a;margin-right:5px}.modules span{padding:6px 10px;background:#eaf5f2;border:1px solid #d2e8e2;border-radius:7px;color:#33625f;font-size:12px;font-weight:620}
+footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:20px;border-top:1px solid #dce9e7;color:#6d8588;font-size:12px}footer a{text-decoration:none}footer a:hover{text-decoration:underline}
+@media(max-width:850px){.hero{grid-template-columns:1fr;gap:36px;padding-block:52px}.intro{max-width:none}.visual{display:none}.card{max-width:600px}.features{gap:16px}}
+@media(max-width:600px){.shell{width:min(100% - 36px,520px)}.topbar{height:70px}.brand{font-size:21px}.brand svg{width:32px;height:32px}.top-right>a{display:none}.top-pill{font-size:11px;padding:6px 9px}.hero{gap:27px;padding-block:38px 46px}.eyebrow{font-size:11px;margin-bottom:13px}h1{font-size:clamp(36px,9vw,47px);margin-bottom:15px}.lead{font-size:16px;line-height:1.5}.proof{margin-top:20px;gap:8px 17px;font-size:12px}.proof span:last-child{display:none}.card{padding:23px 19px;border-radius:18px}.card h2{font-size:24px}.card-description{margin-bottom:20px}.details{padding-block:36px 44px}.details h2{font-size:22px}.features{grid-template-columns:1fr;gap:21px}.modules{margin-top:27px}footer{align-items:flex-start;flex-direction:column;gap:8px}}
 </style></head>
-<body><main class="hero">
-<div class="backdrop" aria-hidden="true"></div>
-<div class="scrim" aria-hidden="true"></div>
+<body><main class="page">
+<div class="shell">
 <header class="topbar">
-<div class="brand">${MARK}<span class="word">Speak<span>Dent</span></span><span class="brand-sub">Ficha clínica por voz</span></div>
-<div class="top-pill"><span class="dot" aria-hidden="true"></span>Uso gratuito para odontólogos</div>
+<a class="brand" href="/" aria-label="SpeakDent, inicio">${MARK}<span class="word">Speak<span>Dent</span></span></a>
+<div class="top-right"><a href="/acerca">Conoce SpeakDent</a><span class="top-pill"><span class="dot" aria-hidden="true"></span>Acceso gratuito</span></div>
 </header>
-<div class="stage">
-<section class="panel" aria-labelledby="titulo">
-<div class="r1">
-<div class="free-badge"><b>GRATIS</b><span>Acceso libre · 500 MB clínicos incluidos</span></div>
-<h1 id="titulo">Más tiempo para tus pacientes. <em>Tu consulta, mejor organizada.</em></h1>
-<p class="lead">Dicta la atención por voz y SpeakDent redacta la evolución y actualiza el odontograma. <strong>Úsala gratis y sin suscripción</strong> en tu consulta.</p>
-</div>
-<div class="r2">
-<ul class="perks" aria-label="Beneficios del acceso gratuito">
-<li>${CHECK}100 % gratis, sin tarjeta</li>
-<li>${CHECK}500 MB para radiografías y fotos</li>
-<li>${CHECK}Espacio privado por dentista</li>
-</ul>
-<div class="modules" aria-label="Módulos clínicos"><span>Ortodoncia</span><span>Implantología</span><span>Endodoncia</span><span>Periodoncia</span><span>Odontograma general</span></div>
-</div>
-<div class="card r3">
+<div class="hero">
+<section class="intro" aria-labelledby="titulo">
+<p class="eyebrow">Plataforma clínica para odontólogos</p>
+<h1 id="titulo">Menos tiempo en registros.<br><em>Más tiempo en consulta.</em></h1>
+<p class="lead">Dicta la atención y SpeakDent te ayuda a redactar la evolución y actualizar el odontograma. <strong>Tu trabajo clínico, en un solo lugar.</strong></p>
+<div class="proof" aria-label="Condiciones del acceso"><span>${CHECK}Gratis, sin tarjeta</span><span>${CHECK}500 MB incluidos</span><span>${CHECK}Espacio privado por profesional</span></div>
+<div class="visual" aria-label="Flujo de trabajo de SpeakDent"><p class="visual-title">De la atención al registro</p><div class="flow"><div class="flow-item"><span class="flow-num">1</span><b>Dicta</b><small>Registra la atención con tu voz</small></div><div class="flow-item"><span class="flow-num">2</span><b>Revisa</b><small>Confirma la evolución propuesta</small></div><div class="flow-item"><span class="flow-num">3</span><b>Continúa</b><small>Ficha y odontograma al día</small></div></div></div>
+</section>
+<section class="card" aria-labelledby="acceso-titulo">
+<span class="card-kicker">Tu espacio clínico</span>
+<h2 id="acceso-titulo">Comienza con tu correo</h2>
+<p class="card-description">Crea tu cuenta gratuita o entra a tu consulta. Te enviaremos un código de 6 dígitos.</p>
 ${error ? `<p class="error" role="alert">${escape(error)}</p>` : ""}
 <form class="mail" method="post" action="${EMAIL_LOGIN_PATH}" data-entrada-correo>
-<div class="card-head">
-<label class="f" for="correo">Crea tu cuenta gratis o entra con tu correo</label>
-<span class="free-pill">Sin clave · Código de 6 dígitos</span>
-</div>
+<label class="f" for="correo">Correo electrónico</label>
 <input id="correo" name="correo" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="nombre@consulta.cl" required>
-<div class="btn-row">
-<button class="google" type="submit" name="entrada" value="personal" data-entrada="personal">Entrar a mi consulta</button>
-<button class="clinic" type="submit" name="entrada" value="clinica" data-entrada="clinica">${BUILDING}Entrar a una clínica</button>
-</div>
-<label class="own"><input type="checkbox" name="equipo" value="compartido"><span>Es un computador que no es mío (cibercafé, aeropuerto). La sesión se cierra a los 15 minutos sin uso y a las 2 horas.</span></label>
-<p class="door-note">Recibirás un código de 6 dígitos en tu correo para entrar sin contraseña. Si una clínica te invitó, elige «Entrar a una clínica» con ese mismo correo.</p>
+<div class="btn-row"><button class="primary" type="submit" name="entrada" value="personal" data-entrada="personal">Entrar a mi consulta</button><button class="clinic" type="submit" name="entrada" value="clinica" data-entrada="clinica">${BUILDING}Entrar a una clínica</button></div>
+<label class="own"><input type="checkbox" name="equipo" value="compartido"><span>Es un computador que no es mío. La sesión se cierra a los 15 minutos sin uso y a las 2 horas.</span></label>
 </form>
-<p class="signup-note"><strong>¿Primera vez?</strong> Al ingresar se activa gratis tu espacio personal con 500 MB de almacenamiento clínico incluidos.</p>
-<p class="sep" aria-hidden="true">o</p>
-<div class="doors">
+<p class="signup-note"><strong>¿Primera vez?</strong> Tu espacio personal incluye 500 MB para fotos y radiografías, sin suscripción.</p>
+<p class="sep" aria-hidden="true">o continúa con</p>
 <a class="alt" href="${LOGIN_PATH}?entrada=personal" data-entrada="personal">${GOOGLE_G}Continuar con Google</a>
-<p class="door-note">Con Google la sesión queda abierta en este navegador (úsalo solo en tu equipo). <a class="clinic-link" href="${LOGIN_PATH}?entrada=clinica" data-entrada="clinica">Entrar a una clínica con Google</a></p>
-</div>
-</div>
-<p class="note">Privacidad clínica garantizada: cada profesional accede únicamente a sus propias fichas.</p>
+<p class="door-note google-note">Si perteneces a una clínica, también puedes <a class="clinic-link" href="${LOGIN_PATH}?entrada=clinica" data-entrada="clinica">entrar con Google a ella</a>.</p>
 </section>
 </div>
-<div class="bottombar">
-<footer><a href="/acerca">Acerca</a> · <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></footer>
+<section class="details" aria-labelledby="detalles-titulo"><h2 id="detalles-titulo">Una consulta mejor organizada</h2><div class="features"><div class="feature"><h3>Dictado clínico</h3><p>Registra lo ocurrido durante la atención y revisa la evolución antes de guardarla.</p></div><div class="feature"><h3>Odontograma conectado</h3><p>Consulta y actualiza los hallazgos dentales desde la misma ficha.</p></div><div class="feature"><h3>Tu información en orden</h3><p>Mantén fichas, fotografías y radiografías en tu espacio de trabajo.</p></div></div><div class="modules" aria-label="Áreas clínicas"><strong>Para tu práctica</strong><span>Odontograma</span><span>Endodoncia</span><span>Periodoncia</span><span>Implantología</span><span>Ortodoncia</span></div></section>
+<footer><span>© SpeakDent · Plataforma clínica odontológica</span><span><a href="/acerca">Acerca</a> · <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></span></footer>
 </div>
 </main></body></html>`;
 }
