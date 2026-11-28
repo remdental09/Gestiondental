@@ -69,6 +69,15 @@ test("la portada pide el correo primero, deja Google como opción, no refleja te
   }
 });
 
+test("el mosaico dental se mueve automáticamente sin reproductor y respeta reducir movimiento", () => {
+  const html = portadaPage();
+  assert.match(html, /class="tooth-grid"/);
+  assert.match(html, /@keyframes toothCycle/);
+  assert.match(html, /animation:toothCycle 8s ease-in-out infinite/);
+  assert.match(html, /prefers-reduced-motion:reduce\)\{\.tooth-cell\{animation:none/);
+  assert.doesNotMatch(html, /<video\b|<source\b|<button[^>]*play/i);
+});
+
 test("el worker: sesión de Google primero, Access como respaldo, portada sin sesión y salida propia", () => {
   const worker = readFileSync(new URL("../worker.ts", import.meta.url), "utf8");
   assert.match(worker, /const fromSession = await sessionOwner/);
