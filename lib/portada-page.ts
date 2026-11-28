@@ -1,4 +1,4 @@
-/** Portada pública de speakdent.cl: presentación cinematográfica, propuesta gratuita y acceso seguro por correo o Google. No muestra ni pide datos clínicos. */
+/** Portada pública de speakdent.cl: presentación editorial, propuesta gratuita y acceso seguro por correo o Google. No muestra ni pide datos clínicos. */
 import { LOGIN_PATH, EMAIL_LOGIN_PATH, GOOGLE_SIGN_OUT_URL } from "./google-login.ts";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -29,95 +29,53 @@ export function portadaPage(errorCode?: string | null): string {
 <html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SpeakDent · Ficha clínica odontológica por voz · Acceso gratuito</title>
 <meta name="description" content="Ficha clínica odontológica por voz para dentistas en Chile. Uso gratuito con 500 MB incluidos: dicta la atención y SpeakDent arma la evolución y el odontograma.">
-<meta name="theme-color" content="#f5f9f8">
+<meta name="theme-color" content="#fafbf9">
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:#f5f9f8}
-body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#16333b;-webkit-font-smoothing:antialiased}
-a{color:inherit}
-.page{min-height:100vh;min-height:100dvh;overflow:hidden;background:radial-gradient(circle at 79% 18%,#dbf5ef 0,transparent 32%),#f5f9f8}
-.shell{width:min(1160px,calc(100% - 48px));margin-inline:auto}
-.topbar{height:92px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dce9e7}
-.brand{display:inline-flex;align-items:center;gap:10px;font-size:23px;font-weight:760;letter-spacing:-.04em;text-decoration:none;color:#123d44}
-.brand .word span{color:#138b83}.brand svg{width:36px;height:36px}
-.top-right{display:flex;align-items:center;gap:26px;font-size:14px;color:#42626a}
-.top-right a{text-decoration:none;font-weight:650}.top-right a:hover{text-decoration:underline;text-underline-offset:4px}
-.top-pill{display:inline-flex;align-items:center;gap:7px;border:1px solid #b9e5db;border-radius:999px;background:#eaf8f4;padding:7px 12px;font-size:13px;font-weight:700;color:#087268}
-.dot{width:7px;height:7px;border-radius:50%;background:#10a995}
-.hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(380px,.92fr);align-items:center;gap:clamp(40px,7vw,112px);padding-block:clamp(55px,7.5vw,106px) 72px}
-.intro{max-width:600px}
-.eyebrow{margin:0 0 20px;font-size:13px;letter-spacing:.15em;text-transform:uppercase;font-weight:800;color:#138b83}
-h1{font-size:clamp(42px,4.5vw,66px);line-height:1.07;letter-spacing:-.055em;font-weight:760;margin:0 0 24px;color:#14343a}
-h1 em{font-style:normal;color:#098d81}
-.lead{margin:0;max-width:570px;font-size:19px;line-height:1.6;color:#526c71}
-.lead strong{color:#234a50;font-weight:700}
-.proof{display:flex;flex-wrap:wrap;gap:12px 22px;margin-top:34px;color:#345960;font-size:14px;font-weight:620}
-.proof span{display:inline-flex;align-items:center;gap:8px}.proof svg{flex:none}
-.visual{position:relative;max-width:550px;margin-top:44px;border-radius:18px;background:#e3f2ef;border:1px solid #cce5df;padding:24px 25px;box-shadow:0 18px 44px rgba(29,91,87,.08)}
-.visual:before{content:"";position:absolute;inset:12px;pointer-events:none;border:1px solid rgba(255,255,255,.65);border-radius:12px}
-.visual-title{position:relative;margin:0 0 15px;font-size:12px;font-weight:780;letter-spacing:.11em;text-transform:uppercase;color:#427b77}
-.flow{position:relative;display:flex;align-items:stretch;gap:9px}
-.flow-item{flex:1;min-width:0;border-radius:12px;background:#fff;padding:15px 12px;box-shadow:0 4px 15px rgba(25,81,82,.06)}
-.flow-item b{display:block;font-size:13px;color:#153d43}.flow-item small{display:block;font-size:11px;color:#6a8589;line-height:1.35;margin-top:4px}
-.flow-num{display:grid;place-items:center;width:25px;height:25px;border-radius:7px;background:#e6f5f1;color:#138c81;font-size:12px;font-weight:800;margin-bottom:9px}
-.card{background:#fff;border:1px solid #d7e7e4;border-radius:24px;padding:clamp(25px,3vw,38px);box-shadow:0 26px 60px rgba(29,78,76,.11),0 2px 8px rgba(29,78,76,.04)}
-.card-kicker{display:inline-flex;align-items:center;gap:8px;margin-bottom:12px;color:#078b7e;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-.card-kicker:before{content:"";width:8px;height:8px;border-radius:50%;background:#16af9c}
-.card h2{font-size:28px;line-height:1.2;letter-spacing:-.035em;color:#15373f;margin:0 0 8px}
-.card-description{margin:0 0 26px;font-size:14px;color:#5e797d}
-.mail{display:grid;gap:12px}.mail label.f{font-size:14px;font-weight:700;color:#264b51}
-.mail input[type=email]{width:100%;min-height:54px;padding:0 16px;border:1px solid #bed3d3;border-radius:11px;background:#fcfefe;color:#17383e;font-size:16px;font-family:inherit}
-.mail input[type=email]::placeholder{color:#8ba3a6}.mail input[type=email]:focus-visible{outline:3px solid #9ce1d5;border-color:#0e9386}
-.btn-row{display:grid;gap:10px;margin-top:2px}.mail button{cursor:pointer;font-family:inherit}
-.primary,.clinic{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:54px;width:100%;padding:0 16px;border-radius:11px;font-size:15px;font-weight:720;transition:background .15s,transform .15s}
-.primary{border:1px solid #087c72;background:#087c72;color:#fff;box-shadow:0 8px 18px rgba(8,124,114,.16)}.primary:hover{background:#096b64}.primary:focus-visible,.clinic:focus-visible,.alt:focus-visible{outline:3px solid #83d7cb;outline-offset:2px}
-.clinic{border:1px solid #c8dbd8;background:#fff;color:#244b51}.clinic:hover{background:#f1f9f7}
-.clinic svg{stroke:#168e83}.own{display:flex;align-items:flex-start;gap:9px;margin-top:8px;color:#58757a;font-size:13px;line-height:1.5}.own input{flex:none;width:17px;height:17px;margin-top:2px;accent-color:#087c72}
-.door-note{margin:0;font-size:13px;line-height:1.5;color:#718b8d}.signup-note{margin:18px 0 0;font-size:13px;line-height:1.5;color:#507273}.signup-note strong{color:#167d73}
-.sep{display:flex;align-items:center;gap:12px;margin:20px 0;font-size:12px;color:#799497}.sep:before,.sep:after{content:"";height:1px;flex:1;background:#dbe8e5}
-.alt{display:inline-flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:49px;border:1px solid #c9dcda;border-radius:11px;text-decoration:none;font-size:14px;font-weight:680;color:#264b51;background:#fff}.alt:hover{background:#f6faf9}
-.clinic-link{font-weight:700;color:#087c72;text-underline-offset:3px}.google-note{margin-top:11px}
-.error{margin:0 0 16px;padding:11px 13px;border-radius:10px;background:#fff2e9;border:1px solid #f6c8a5;color:#8b431e;font-size:14px}
-.details{border-top:1px solid #dce9e7;padding-block:50px 62px}.details h2{margin:0 0 23px;font-size:26px;letter-spacing:-.035em;color:#173d43}.features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.feature{border-left:2px solid #80cec3;padding-left:18px}.feature h3{font-size:16px;margin:0 0 6px;color:#1e4b50}.feature p{margin:0;color:#5c777b;font-size:14px;line-height:1.55}
-.modules{margin:35px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px}.modules strong{font-size:13px;color:#56777a;margin-right:5px}.modules span{padding:6px 10px;background:#eaf5f2;border:1px solid #d2e8e2;border-radius:7px;color:#33625f;font-size:12px;font-weight:620}
-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:20px;border-top:1px solid #dce9e7;color:#6d8588;font-size:12px}footer a{text-decoration:none}footer a:hover{text-decoration:underline}
-@media(max-width:850px){.hero{grid-template-columns:1fr;gap:36px;padding-block:52px}.intro{max-width:none}.visual{display:none}.card{max-width:600px}.features{gap:16px}}
-@media(max-width:600px){.shell{width:min(100% - 36px,520px)}.topbar{height:70px}.brand{font-size:21px}.brand svg{width:32px;height:32px}.top-right>a{display:none}.top-pill{font-size:11px;padding:6px 9px}.hero{gap:27px;padding-block:38px 46px}.eyebrow{font-size:11px;margin-bottom:13px}h1{font-size:clamp(36px,9vw,47px);margin-bottom:15px}.lead{font-size:16px;line-height:1.5}.proof{margin-top:20px;gap:8px 17px;font-size:12px}.proof span:last-child{display:none}.card{padding:23px 19px;border-radius:18px}.card h2{font-size:24px}.card-description{margin-bottom:20px}.details{padding-block:36px 44px}.details h2{font-size:22px}.features{grid-template-columns:1fr;gap:21px}.modules{margin-top:27px}footer{align-items:flex-start;flex-direction:column;gap:8px}}
+html{scroll-behavior:smooth}html,body{margin:0;min-height:100%;background:#e8e9e7}
+body{font:16px/1.5 Arial,Helvetica,sans-serif;color:#1b2422;-webkit-font-smoothing:antialiased}
+a{color:inherit}.canvas{width:min(1280px,calc(100% - 48px));margin:24px auto 44px;background:#fafbf9;box-shadow:0 24px 70px rgba(32,47,43,.11);overflow:hidden}
+.topbar{min-height:84px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px;padding:0 clamp(24px,4.5vw,66px);border-bottom:1px solid #e5e9e5}
+.brand{display:inline-flex;align-items:center;gap:8px;width:max-content;text-decoration:none;color:#1d2826;font-size:22px;letter-spacing:-.06em;font-weight:800}.brand svg{width:31px;height:31px;filter:grayscale(1) brightness(.35)}.brand .word span{color:#1d2826}
+.nav{display:flex;align-items:center;gap:32px}.nav a{font-size:13px;font-weight:800;letter-spacing:.08em;text-decoration:none}.nav a:hover,.footer-links a:hover{text-decoration:underline;text-underline-offset:4px}
+.nav-action{justify-self:end;border:1px solid #1e2825;padding:10px 17px;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;transition:background .15s,color .15s}.nav-action:hover{background:#1e2825;color:#fff}
+.hero{position:relative;padding:36px clamp(24px,4.5vw,66px) 70px}.hero:before{content:'+';position:absolute;left:18%;top:105px;color:#567768;font-size:25px;font-weight:400}.hero:after{content:'••';position:absolute;right:17%;top:47px;letter-spacing:4px;color:#1f2926;font-size:20px}
+.hero-meta{display:flex;align-items:center;justify-content:space-between;margin-bottom:32px;color:#527568;font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}.hero-meta span:last-child{color:#63716b}
+h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp(58px,8.3vw,126px);line-height:.96;font-weight:900;letter-spacing:-.095em;color:#1b2321}h1 em{font-style:normal;color:#55796c}
+.hero-grid{display:grid;grid-template-columns:minmax(220px,.31fr) minmax(0,.69fr);align-items:stretch;gap:30px}
+.hero-aside{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:22px 4px 10px 0}.symbol{display:inline-flex;align-items:center;justify-content:center;margin-bottom:42px;width:34px;height:34px;border:2px solid #202b28;transform:rotate(45deg)}.symbol:before{content:'';width:13px;height:13px;background:#202b28}.symbol:after{content:'';position:absolute;width:18px;height:18px;border-right:2px solid #202b28;border-top:2px solid #202b28;right:-10px;top:-10px}
+.hero-aside .kicker,.section-kicker{margin:0 0 12px;font-size:11px;letter-spacing:.16em;font-weight:800;text-transform:uppercase}.hero-aside p:not(.kicker){max-width:260px;margin:0 0 22px;color:#58635e;font-size:14px;line-height:1.65}.hero-aside strong{color:#1f2926}.outline-link{display:inline-flex;align-items:center;justify-content:center;min-height:43px;padding:0 17px;border:1px solid #1e2825;text-decoration:none;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.outline-link:hover{background:#1e2825;color:#fff}
+.hero-photo{position:relative;min-width:0;overflow:hidden;background:#e9eeea;aspect-ratio:1.69}.hero-photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}.photo-caption{position:absolute;left:0;bottom:0;max-width:260px;padding:11px 15px;background:#f9faf8;color:#35443d;font-size:11px;font-weight:800;letter-spacing:.05em}.corner-marks{position:absolute;right:0;top:-22px;letter-spacing:4px;font-size:24px;color:#1e2825}
+.trust-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 25px;padding:18px clamp(24px,4.5vw,66px);border-block:1px solid #e5e9e5;background:#f2f5f1}.trust-strip span{font-size:12px;font-weight:750;letter-spacing:.02em}.trust-strip b{color:#426f5e}.trust-strip .line{width:25px;height:1px;background:#84938a;flex:1;max-width:90px}
+.access-section{display:grid;grid-template-columns:minmax(0,.85fr) minmax(340px,1.15fr);gap:clamp(35px,7vw,108px);padding:90px clamp(24px,7vw,98px) 98px;scroll-margin-top:22px}.access-intro{padding-top:18px}.access-intro .section-kicker{color:#507867}.access-intro h2{max-width:450px;margin:0 0 23px;font-size:clamp(40px,4.3vw,63px);line-height:1.03;letter-spacing:-.07em}.access-intro>p:not(.section-kicker){max-width:420px;margin:0;color:#5b6961;font-size:16px;line-height:1.65}.access-benefits{display:grid;gap:11px;margin:35px 0 0;padding:0;list-style:none}.access-benefits li{display:flex;align-items:center;gap:11px;font-size:13px;font-weight:700}.access-benefits li:before{content:'';width:16px;height:16px;flex:none;border:1px solid #567a69;background:linear-gradient(135deg,transparent 45%,#567a69 46%,#567a69 56%,transparent 57%) center/9px 9px no-repeat}
+.access-panel{background:#fff;border:1px solid #dde5df;padding:clamp(25px,3.8vw,48px);box-shadow:10px 10px 0 #e7eee8}.access-panel h3{margin:0 0 6px;font-size:28px;letter-spacing:-.055em}.access-panel .help{margin:0 0 27px;color:#617069;font-size:14px}.mail{display:grid;gap:10px}.mail label.f{font-size:14px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}.mail input[type=email]{width:100%;height:52px;padding:0 14px;border:1px solid #bfcac2;border-radius:0;background:#fff;color:#1d2825;font:16px Arial,Helvetica,sans-serif}.mail input[type=email]::placeholder{color:#85948b}.mail input[type=email]:focus-visible{outline:2px solid #426f5e;outline-offset:1px}.btn-row{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:4px}.mail button{font-family:inherit;cursor:pointer}.primary,.clinic{min-height:48px;padding:8px 10px;font-size:13px;font-weight:750}.primary{border:1px solid #1e2925;background:#1e2925;color:#fff}.primary:hover{background:#405e4f}.clinic{display:inline-flex;justify-content:center;align-items:center;gap:6px;border:1px solid #879d8f;background:#fff;color:#263d31}.clinic:hover{background:#f0f4ef}.clinic svg{width:15px;height:15px;stroke:#456e5a}.primary:focus-visible,.clinic:focus-visible,.alt:focus-visible,.outline-link:focus-visible,.nav-action:focus-visible{outline:3px solid #769884;outline-offset:3px}.own{display:flex;align-items:flex-start;gap:9px;margin-top:10px;font-size:12px;line-height:1.5;color:#657268}.own input{flex:none;width:16px;height:16px;margin:1px 0 0;accent-color:#365e4d}.signup-note{margin:17px 0 0;color:#617069;font-size:12px;line-height:1.55}.signup-note strong{color:#1d2923}.sep{display:flex;align-items:center;gap:12px;margin:22px 0 17px;color:#75837a;font-size:12px}.sep:before,.sep:after{content:'';height:1px;background:#dce4dd;flex:1}.alt{display:inline-flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:47px;border:1px solid #bac8be;text-decoration:none;font-size:13px;font-weight:750}.alt:hover{background:#f4f7f3}.google-note{margin:12px 0 0;font-size:12px;color:#6b786d}.clinic-link{font-weight:700;text-underline-offset:3px}.error{padding:10px 12px;border:1px solid #c17f66;background:#fff1e9;color:#813d2d;font-size:13px;margin:0 0 16px}
+.features-section{padding:62px clamp(24px,4.5vw,66px) 75px;background:#e8eee8}.features-head{display:flex;align-items:end;justify-content:space-between;gap:20px;margin-bottom:32px}.features-head h2{max-width:600px;margin:0;font-size:clamp(34px,4.2vw,58px);line-height:1.05;letter-spacing:-.07em}.features-head p{max-width:250px;margin:0;color:#627168;font-size:13px}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.feature{min-height:184px;padding:22px;background:#f9fbf8;border-top:3px solid #476e58}.feature small{font-size:12px;color:#607366;font-weight:800}.feature h3{font-size:19px;letter-spacing:-.04em;margin:26px 0 8px}.feature p{margin:0;color:#68766b;font-size:13px;line-height:1.5}.modules{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:27px}.modules strong{font-size:11px;letter-spacing:.1em;text-transform:uppercase;margin-right:9px}.modules span{border:1px solid #afc2b3;padding:7px 10px;font-size:11px;font-weight:700}footer{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:24px clamp(24px,4.5vw,66px);color:#67756c;font-size:12px}.footer-links a{text-decoration:none}
+@media(max-width:850px){.topbar{grid-template-columns:1fr auto}.nav{display:none}.hero-grid{grid-template-columns:minmax(190px,.4fr) minmax(0,.6fr);gap:18px}.hero-aside .symbol{margin-bottom:23px}.access-section{gap:35px;padding-block:70px}.btn-row{grid-template-columns:1fr}}
+@media(max-width:600px){html,body{background:#fafbf9}.canvas{width:100%;margin:0;box-shadow:none}.topbar{min-height:69px;padding-inline:20px}.brand{font-size:20px}.nav-action{padding:9px 11px;font-size:12px}.hero{padding:26px 20px 45px}.hero:before{left:6%;top:100px;font-size:18px}.hero:after{right:6%;top:23px;font-size:15px}.hero-meta{margin-bottom:30px;font-size:9px}.hero-meta span:last-child{display:none}h1{text-align:left;font-size:clamp(44px,11.5vw,66px);margin:0 0 25px}.hero-grid{display:flex;flex-direction:column;gap:0}.hero-photo{order:0;aspect-ratio:1.17}.hero-photo img{object-position:58% center}.photo-caption{font-size:9px;padding:8px 10px}.hero-aside{order:1;padding:22px 0 0}.hero-aside .symbol{display:none}.hero-aside p:not(.kicker){max-width:400px;margin-bottom:17px}.corner-marks{display:none}.trust-strip{padding:16px 20px;gap:7px 14px}.trust-strip .line{display:none}.trust-strip span{font-size:12px}.access-section{grid-template-columns:1fr;gap:26px;padding:56px 20px 70px}.access-intro{padding:0}.access-intro h2{font-size:43px;margin-bottom:12px}.access-intro>p:not(.section-kicker){font-size:14px}.access-benefits{display:none}.access-panel{padding:22px;box-shadow:7px 7px 0 #e7eee8}.access-panel h3{font-size:25px}.features-section{padding:48px 20px 56px}.features-head{display:block}.features-head h2{font-size:39px}.features-head p{margin-top:12px}.features{grid-template-columns:1fr}.feature{min-height:145px}.feature h3{margin-top:19px}.modules{margin-top:23px}footer{align-items:flex-start;flex-direction:column;padding:20px;gap:7px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style></head>
-<body><main class="page">
-<div class="shell">
+<body><main class="canvas">
 <header class="topbar">
 <a class="brand" href="/" aria-label="SpeakDent, inicio">${MARK}<span class="word">Speak<span>Dent</span></span></a>
-<div class="top-right"><a href="/acerca">Conoce SpeakDent</a><span class="top-pill"><span class="dot" aria-hidden="true"></span>Acceso gratuito</span></div>
+<nav class="nav" aria-label="Navegación principal"><a href="#inicio">INICIO</a><a href="#plataforma">PLATAFORMA</a><a href="#acceso">ACCESO</a><a href="/acerca">ACERCA</a></nav>
+<a class="nav-action" href="#acceso">Comenzar gratis</a>
 </header>
-<div class="hero">
-<section class="intro" aria-labelledby="titulo">
-<p class="eyebrow">Plataforma clínica para odontólogos</p>
-<h1 id="titulo">Menos tiempo en registros.<br><em>Más tiempo en consulta.</em></h1>
-<p class="lead">Dicta la atención y SpeakDent te ayuda a redactar la evolución y actualizar el odontograma. <strong>Tu trabajo clínico, en un solo lugar.</strong></p>
-<div class="proof" aria-label="Condiciones del acceso"><span>${CHECK}Gratis, sin tarjeta</span><span>${CHECK}500 MB incluidos</span><span>${CHECK}Espacio privado por profesional</span></div>
-<div class="visual" aria-label="Flujo de trabajo de SpeakDent"><p class="visual-title">De la atención al registro</p><div class="flow"><div class="flow-item"><span class="flow-num">1</span><b>Dicta</b><small>Registra la atención con tu voz</small></div><div class="flow-item"><span class="flow-num">2</span><b>Revisa</b><small>Confirma la evolución propuesta</small></div><div class="flow-item"><span class="flow-num">3</span><b>Continúa</b><small>Ficha y odontograma al día</small></div></div></div>
+<section class="hero" id="inicio" aria-labelledby="titulo">
+<div class="hero-meta"><span>SpeakDent / Tecnología para odontólogos</span><span>Consulta · Registro · Continuidad</span></div>
+<h1 id="titulo">Más tiempo.<br><em>Menos papeleo.</em></h1>
+<div class="hero-grid">
+<div class="hero-aside"><span class="symbol" aria-hidden="true"></span><p class="kicker">TU CONSULTA, MEJOR ORGANIZADA</p><p>Dicta la atención y revisa la evolución que SpeakDent prepara para ti. Ficha clínica y odontograma en un solo espacio. <strong>Gratis, sin suscripción.</strong></p><a class="outline-link" href="#acceso">Entrar a SpeakDent</a></div>
+<div class="hero-photo"><img src="/portada/consulta-editorial.webp" width="1536" height="1024" alt="Odontóloga revisando una tableta en una consulta luminosa" fetchpriority="high"><span class="corner-marks" aria-hidden="true">▲▲▲</span><span class="photo-caption">Más tiempo para tus pacientes.</span></div>
+</div>
 </section>
-<section class="card" aria-labelledby="acceso-titulo">
-<span class="card-kicker">Tu espacio clínico</span>
-<h2 id="acceso-titulo">Comienza con tu correo</h2>
-<p class="card-description">Crea tu cuenta gratuita o entra a tu consulta. Te enviaremos un código de 6 dígitos.</p>
+<div class="trust-strip" aria-label="Condiciones de acceso"><span><b>01</b> &nbsp; 100 % gratis, sin tarjeta</span><i class="line" aria-hidden="true"></i><span><b>02</b> &nbsp; 500 MB incluidos</span><i class="line" aria-hidden="true"></i><span><b>03</b> &nbsp; Espacio privado por profesional</span></div>
+<section class="access-section" id="acceso" aria-labelledby="acceso-titulo"><div class="access-intro"><p class="section-kicker">Acceso a SpeakDent</p><h2 id="acceso-titulo">Tu espacio clínico empieza aquí.</h2><p>Entra con tu correo y un código de 6 dígitos. Si es tu primera vez, se crea tu espacio personal gratuito.</p><ul class="access-benefits"><li>Ficha clínica en tu consulta</li><li>Fotos y radiografías con 500 MB incluidos</li><li>Acceso a clínicas donde participas</li></ul></div>
+<div class="access-panel"><h3>Ingresa a tu consulta</h3><p class="help">Escribe el correo que usarás en SpeakDent.</p>
 ${error ? `<p class="error" role="alert">${escape(error)}</p>` : ""}
-<form class="mail" method="post" action="${EMAIL_LOGIN_PATH}" data-entrada-correo>
-<label class="f" for="correo">Correo electrónico</label>
-<input id="correo" name="correo" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="nombre@consulta.cl" required>
-<div class="btn-row"><button class="primary" type="submit" name="entrada" value="personal" data-entrada="personal">Entrar a mi consulta</button><button class="clinic" type="submit" name="entrada" value="clinica" data-entrada="clinica">${BUILDING}Entrar a una clínica</button></div>
-<label class="own"><input type="checkbox" name="equipo" value="compartido"><span>Es un computador que no es mío. La sesión se cierra a los 15 minutos sin uso y a las 2 horas.</span></label>
-</form>
-<p class="signup-note"><strong>¿Primera vez?</strong> Tu espacio personal incluye 500 MB para fotos y radiografías, sin suscripción.</p>
-<p class="sep" aria-hidden="true">o continúa con</p>
-<a class="alt" href="${LOGIN_PATH}?entrada=personal" data-entrada="personal">${GOOGLE_G}Continuar con Google</a>
-<p class="door-note google-note">Si perteneces a una clínica, también puedes <a class="clinic-link" href="${LOGIN_PATH}?entrada=clinica" data-entrada="clinica">entrar con Google a ella</a>.</p>
-</section>
-</div>
-<section class="details" aria-labelledby="detalles-titulo"><h2 id="detalles-titulo">Una consulta mejor organizada</h2><div class="features"><div class="feature"><h3>Dictado clínico</h3><p>Registra lo ocurrido durante la atención y revisa la evolución antes de guardarla.</p></div><div class="feature"><h3>Odontograma conectado</h3><p>Consulta y actualiza los hallazgos dentales desde la misma ficha.</p></div><div class="feature"><h3>Tu información en orden</h3><p>Mantén fichas, fotografías y radiografías en tu espacio de trabajo.</p></div></div><div class="modules" aria-label="Áreas clínicas"><strong>Para tu práctica</strong><span>Odontograma</span><span>Endodoncia</span><span>Periodoncia</span><span>Implantología</span><span>Ortodoncia</span></div></section>
-<footer><span>© SpeakDent · Plataforma clínica odontológica</span><span><a href="/acerca">Acerca</a> · <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></span></footer>
-</div>
+<form class="mail" method="post" action="${EMAIL_LOGIN_PATH}" data-entrada-correo><label class="f" for="correo">Correo electrónico</label><input id="correo" name="correo" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="nombre@consulta.cl" required><div class="btn-row"><button class="primary" type="submit" name="entrada" value="personal" data-entrada="personal">Entrar a mi consulta</button><button class="clinic" type="submit" name="entrada" value="clinica" data-entrada="clinica">${BUILDING}Entrar a una clínica</button></div><label class="own"><input type="checkbox" name="equipo" value="compartido"><span>Es un computador que no es mío. La sesión se cierra a los 15 minutos sin uso y a las 2 horas.</span></label></form>
+<p class="signup-note"><strong>¿Primera vez?</strong> Tu espacio personal incluye 500 MB para fotos y radiografías.</p><p class="sep" aria-hidden="true">o continúa con</p><a class="alt" href="${LOGIN_PATH}?entrada=personal" data-entrada="personal">${GOOGLE_G}Continuar con Google</a><p class="google-note">Si perteneces a una clínica, también puedes <a class="clinic-link" href="${LOGIN_PATH}?entrada=clinica" data-entrada="clinica">entrar con Google a ella</a>.</p></div></section>
+<section class="features-section" id="plataforma" aria-labelledby="funciones-titulo"><div class="features-head"><h2 id="funciones-titulo">Todo fluye mejor cuando está en orden.</h2><p>Un espacio pensado para acompañar tu trabajo clínico, desde la atención hasta el registro.</p></div><div class="features"><div class="feature"><small>01 / REGISTRA</small><h3>Dictado clínico</h3><p>Cuenta lo ocurrido durante la atención y revisa la evolución antes de guardarla.</p></div><div class="feature"><small>02 / CONSULTA</small><h3>Odontograma conectado</h3><p>Consulta y actualiza hallazgos dentales desde la misma ficha.</p></div><div class="feature"><small>03 / ORGANIZA</small><h3>Información en su lugar</h3><p>Mantén fichas, fotografías y radiografías en tu espacio de trabajo.</p></div></div><div class="modules" aria-label="Áreas clínicas"><strong>Para tu práctica</strong><span>Odontograma</span><span>Endodoncia</span><span>Periodoncia</span><span>Implantología</span><span>Ortodoncia</span></div></section>
+<footer><span>© SpeakDent · Plataforma clínica odontológica</span><span class="footer-links"><a href="/acerca">Acerca</a> · <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></span></footer>
 </main></body></html>`;
 }
 

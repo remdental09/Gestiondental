@@ -54,7 +54,7 @@ test("la portada pide el correo primero, deja Google como opción, no refleja te
   assert.ok(html.indexOf('action="/auth/correo"') < html.indexOf('href="/auth/google?entrada=personal"'), "el correo va antes que Google");
   assert.match(html, /name="equipo" value="compartido"/);
   assert.doesNotMatch(html, /Santiago de Chile/);
-  assert.match(html, /Gratis, sin tarjeta/);
+  assert.match(html, /100 % gratis, sin tarjeta/);
   assert.match(html, /500 MB/);
   assert.doesNotMatch(html, /role="alert"/);
   assert.match(portadaPage("cancelado"), /Se canceló/);
@@ -66,6 +66,7 @@ test("la portada pide el correo primero, deja Google como opción, no refleja te
   assert.match(PORTADA_CSP, /form-action 'self'/);
   assert.ok(existsSync(new URL("../public/portada/fondo.webp", import.meta.url)));
   assert.ok(existsSync(new URL("../public/portada/fondo-movil.webp", import.meta.url)));
+  assert.ok(existsSync(new URL("../public/portada/consulta-editorial.webp", import.meta.url)));
 });
 
 test("el worker: sesión de Google primero, Access como respaldo, portada sin sesión y salida propia", () => {
