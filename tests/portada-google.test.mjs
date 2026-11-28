@@ -43,7 +43,7 @@ test("Google: solo pide correo y nombre, y exige correo verificado", () => {
   assert.equal(acceptedGoogleProfile(null), null);
 });
 
-test("la portada pide el correo primero, deja Google como opción, no refleja texto ajeno y su fondo existe", () => {
+test("la portada pide el correo primero, deja Google como opción, no refleja texto ajeno y carga sus imágenes", () => {
   const html = portadaPage();
   assert.match(html, /<form class="mail" method="post" action="\/auth\/correo"/);
   assert.match(html, /<input id="correo" name="correo" type="email"[^>]*required/);
@@ -54,7 +54,7 @@ test("la portada pide el correo primero, deja Google como opción, no refleja te
   assert.ok(html.indexOf('action="/auth/correo"') < html.indexOf('href="/auth/google?entrada=personal"'), "el correo va antes que Google");
   assert.match(html, /name="equipo" value="compartido"/);
   assert.doesNotMatch(html, /Santiago de Chile/);
-  assert.match(html, /GRATIS/);
+  assert.match(html, /100 % gratis, sin tarjeta/);
   assert.match(html, /500 MB/);
   assert.doesNotMatch(html, /role="alert"/);
   assert.match(portadaPage("cancelado"), /Se canceló/);
@@ -64,8 +64,9 @@ test("la portada pide el correo primero, deja Google como opción, no refleja te
   assert.match(injected, /No se pudo iniciar sesión/);
   assert.match(PORTADA_CSP, /default-src 'none'/);
   assert.match(PORTADA_CSP, /form-action 'self'/);
-  assert.ok(existsSync(new URL("../public/portada/fondo.webp", import.meta.url)));
-  assert.ok(existsSync(new URL("../public/portada/fondo-movil.webp", import.meta.url)));
+  for (const [, asset] of html.matchAll(/<img src="(\/portada\/[^"]+)"/g)) {
+    assert.ok(existsSync(new URL(`../public${asset}`, import.meta.url)), `Falta ${asset}`);
+  }
 });
 
 test("el worker: sesión de Google primero, Access como respaldo, portada sin sesión y salida propia", () => {
