@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { signSession, verifySession, readCookie, cookie, googleAuthUrl, acceptedGoogleProfile, SESSION_COOKIE } from "../lib/google-login.ts";
-import { portadaPage, PORTADA_CSP } from "../lib/portada-page.ts";
+import { portadaPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "../lib/portada-page.ts";
 
 const SECRET = "secreto-de-prueba";
 const later = Date.now() + 60_000;
@@ -67,6 +67,28 @@ test("la portada pide el correo primero, deja Google como opción, no refleja te
   for (const [, asset] of html.matchAll(/<img src="(\/portada\/[^"]+)"/g)) {
     assert.ok(existsSync(new URL(`../public${asset}`, import.meta.url)), `Falta ${asset}`);
   }
+});
+
+test("la portada abre con la escena sin marco: un diente fijo de respaldo y un script propio, sin reproductor", () => {
+  const html = portadaPage();
+  const scene = html.indexOf('class="void"');
+  assert.ok(scene > 0 && scene < html.indexOf('class="canvas"'), "la escena va arriba, antes del resto de la portada");
+  assert.match(html, /data-diente="[01]{26}(,[01]{26}){27}"/);
+  assert.match(html, /<svg class="void-still"/);
+  assert.match(html, /<h1 id="titulo">/);
+  assert.equal(html.match(/<script\b/g).length, 1);
+  assert.match(html, /<script src="\/portada\/diente-vacio\.js\?v=\d+" defer><\/script>/);
+  assert.doesNotMatch(html, /<video\b|<source\b|tooth-stage/);
+});
+
+test("solo la portada permite su script propio; la animación respeta reducir movimiento y no usa la red", () => {
+  assert.equal(PORTADA_SCENE_CSP, PORTADA_CSP + "; script-src 'self'");
+  assert.doesNotMatch(PORTADA_CSP, /script-src/);
+  assert.match(readFileSync(new URL("../worker.ts", import.meta.url), "utf8"), /function portadaResponse[\s\S]{0,200}PORTADA_SCENE_CSP/);
+  const scene = readFileSync(new URL("../public/portada/diente-vacio.js", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new Function(scene));
+  assert.match(scene, /prefers-reduced-motion: reduce/);
+  assert.doesNotMatch(scene, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|document\.cookie|innerHTML|https?:\/\//);
 });
 
 test("el worker: sesión de Google primero, Access como respaldo, portada sin sesión y salida propia", () => {

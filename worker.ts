@@ -2,7 +2,7 @@ import { AuthorizationError, OAuthProvider, type ConsentDescription, type OAuthH
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
-import { portadaPage, sharedLogoutPage, PORTADA_CSP } from "./lib/portada-page";
+import { portadaPage, sharedLogoutPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "./lib/portada-page";
 import {
   SESSION_COOKIE, STATE_COOKIE, SESSION_DAYS, LOGIN_PATH, CALLBACK_PATH, LOGOUT_PATH, LOGOUT_ALL_PATH, SHARED_COOKIE, SHARED_SESSION_MS, browserSessionCookie, EMAIL_LOGIN_PATH, VIA_COOKIE,
   signSession, verifySession, readCookie, cookie, randomToken, googleAuthUrl, acceptedGoogleProfile,
@@ -200,7 +200,7 @@ const requestSession = (db: SessionDb, token: string, request: Request) => readS
 
 function portadaResponse(errorCode: string | null, method = "GET", status = 200) {
   const headers = securePageHeaders();
-  headers.set("Content-Security-Policy", PORTADA_CSP);
+  headers.set("Content-Security-Policy", PORTADA_SCENE_CSP);
   // La portada tiene el formulario del correo: con «no-referrer» el navegador enviaría Origin: null.
   headers.set("Referrer-Policy", "same-origin");
   return new Response(method === "HEAD" ? null : portadaPage(errorCode), { status, headers });
