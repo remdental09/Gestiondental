@@ -23,3 +23,9 @@ test("migraciones: la línea base existe en drizzle/ y el workflow ejecuta el sc
   assert.ok(workflow.indexOf("0018_appointment_cycle.sql") < workflow.indexOf("node scripts/apply-migrations.mjs"));
   assert.ok(workflow.indexOf("node scripts/apply-migrations.mjs") < workflow.indexOf("Desplegar Worker compilado"));
 });
+
+test("publicación: corre de una en una y no corta la que está en curso", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/deploy-cloudflare-worker.yml", import.meta.url), "utf8");
+  // A nivel del flujo (sin sangría): cubre migraciones y despliegue, en push y en ejecución manual.
+  assert.match(workflow, /^concurrency:\r?\n  group: publicar-worker\r?\n  cancel-in-progress: false\r?$/m);
+});
