@@ -128,6 +128,20 @@ test('la pieza ofrece dictado y escritura manual, con selección entre plan y tr
   assert.ok(!ui.includes('absolute inset-0 z-20'), 'sin selector dentro de la ventana');
 });
 
+test('al escribir a mano la propuesta final no se lee en voz alta ni activa el micrófono', () => {
+  const ui = src('components/tooth-dictation.tsx');
+  // La lectura de la propuesta (que al terminar abre el micrófono) solo corre en el flujo por voz.
+  assert.match(ui, /if \(!proposalReady \|\| answerMethod !== "voice"\) return;[\s\S]{0,1500}?startVoiceProposal\(\); \}\);/);
+  // Los avisos hablados al guardar o al fallar el guardado también.
+  const save = ui.slice(ui.indexOf('const applyProposal = async'), ui.indexOf('applyProposalRef.current = applyProposal'));
+  const spoken = save.split('\n').filter(line => line.includes('speakTextNow('));
+  assert.equal(spoken.length, 2);
+  for (const line of spoken) assert.match(line.trim(), /^if \(answerMethod === "voice"\) speakTextNow\(/);
+  // La pregunta de cada paso y la relectura de la respuesta siguen limitadas al modo por voz.
+  assert.match(ui, /if \(method === "voice"\) \{\s*const currentFlow = flowId\.current;\s*readQuestion\(/);
+  assert.match(ui, /if \(answerMethod === "voice"\) readAnswer\(answerStep, draft\);/);
+});
+
 test('una prestación realizada cierra el plan dictado en una sola línea que la incluye', () => {
   const pending = item('Se propondrá la eliminación de caries, seguida de una pulpectomía y trepanación.', { teeth: [37] });
   assert.ok(sameTreatment(pending, item('Se realizó pulpectomía de la pieza dentaria.', { teeth: [37] })));
