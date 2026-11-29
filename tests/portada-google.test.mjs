@@ -64,31 +64,47 @@ test("la portada pide el correo primero, deja Google como opción, no refleja te
   assert.match(injected, /No se pudo iniciar sesión/);
   assert.match(PORTADA_CSP, /default-src 'none'/);
   assert.match(PORTADA_CSP, /form-action 'self'/);
-  for (const [, asset] of html.matchAll(/<img src="(\/portada\/[^"]+)"/g)) {
+  for (const [, asset] of html.matchAll(/<img [^>]*?src="(\/portada\/[^"]+)"/g)) {
     assert.ok(existsSync(new URL(`../public${asset}`, import.meta.url)), `Falta ${asset}`);
   }
 });
 
-test("la portada abre con la escena sin marco: un diente fijo de respaldo y un script propio, sin reproductor", () => {
+test("la portada abre con la escena sin marco: un diente fijo de respaldo y sus scripts propios, sin reproductor", () => {
   const html = portadaPage();
   const scene = html.indexOf('class="void"');
   assert.ok(scene > 0 && scene < html.indexOf('class="canvas"'), "la escena va arriba, antes del resto de la portada");
   assert.match(html, /data-diente="[01]{26}(,[01]{26}){27}"/);
   assert.match(html, /<svg class="void-still"/);
   assert.match(html, /<h1 id="titulo">/);
-  assert.equal(html.match(/<script\b/g).length, 1);
-  assert.match(html, /<script src="\/portada\/diente-vacio\.js\?v=\d+" defer><\/script>/);
+  assert.equal(html.match(/<script\b/g).length, 2);
+  assert.match(html, /<script src="\/portada\/diente-vacio\.js\?v=\d+" defer><\/script><script src="\/portada\/descanso\.js\?v=\d+" defer><\/script>/);
   assert.doesNotMatch(html, /<video\b|<source\b|tooth-stage/);
 });
 
-test("solo la portada permite su script propio; la animación respeta reducir movimiento y no usa la red", () => {
+test("la dentista queda libre: dos fotos con su texto bajo la escena inicial, legibles también sin animación", () => {
+  const html = portadaPage();
+  const free = html.indexOf("data-libre");
+  assert.ok(html.indexOf('class="void"') < free && free < html.indexOf('class="canvas"'), "va entre el diente y el resto, fuera del contenedor que recorta");
+  assert.match(html, /<img class="free-work" src="\/portada\/consulta-editorial\.webp"/);
+  assert.match(html, /<img class="free-rest" src="\/portada\/consulta-descanso\.webp"/);
+  assert.match(html, /Tú revisas y apruebas; el odontograma se actualiza al guardar\./);
+  assert.match(html, /Tu ficha está lista\.<br><em>El tiempo es tuyo\.<\/em>/);
+  const code = readFileSync(new URL("../public/portada/descanso.js", import.meta.url), "utf8");
+  const textures = JSON.parse(code.match(/var FILES = (\[[^\]]+\])/)[1]);
+  assert.equal(textures.length, 5);
+  for (const name of textures) assert.ok(existsSync(new URL(`../public/portada/${name}.webp`, import.meta.url)), `Falta ${name}`);
+});
+
+test("solo la portada permite sus scripts propios; las animaciones respetan reducir movimiento y no envían datos", () => {
   assert.equal(PORTADA_SCENE_CSP, PORTADA_CSP + "; script-src 'self'");
   assert.doesNotMatch(PORTADA_CSP, /script-src/);
   assert.match(readFileSync(new URL("../worker.ts", import.meta.url), "utf8"), /function portadaResponse[\s\S]{0,200}PORTADA_SCENE_CSP/);
-  const scene = readFileSync(new URL("../public/portada/diente-vacio.js", import.meta.url), "utf8");
-  assert.doesNotThrow(() => new Function(scene));
-  assert.match(scene, /prefers-reduced-motion: reduce/);
-  assert.doesNotMatch(scene, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|document\.cookie|innerHTML|https?:\/\//);
+  for (const file of ["diente-vacio", "descanso"]) {
+    const scene = readFileSync(new URL(`../public/portada/${file}.js`, import.meta.url), "utf8");
+    assert.doesNotThrow(() => new Function(scene));
+    assert.match(scene, /prefers-reduced-motion: reduce/);
+    assert.doesNotMatch(scene, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|document\.cookie|innerHTML|https?:\/\//);
+  }
 });
 
 test("el worker: sesión de Google primero, Access como respaldo, portada sin sesión y salida propia", () => {
