@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { ContactInbox } from "@/components/contact-inbox";
 import { PrestadoresReview } from "@/components/prestadores-review";
 import { dentistsCsv, type DashboardSummary, type DentistRow } from "@/lib/developer-dashboard";
 
@@ -37,6 +38,7 @@ export default function PanelDesarrollador() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("todos");
 
@@ -79,7 +81,7 @@ export default function PanelDesarrollador() {
             <span className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold"><ShieldCheck className="size-4 shrink-0 text-[#473a6d]" />Panel del desarrollador</span>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => void load()} disabled={loading} className="flex min-h-10 items-center gap-2 rounded-lg border border-[#dddbe6] bg-white px-3 text-sm font-medium text-[#473a6d] hover:bg-[#f7f6fa] disabled:opacity-60" aria-label="Actualizar"><RefreshCw className={`size-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} /><span className="hidden sm:inline">Actualizar</span></button>
+            <button type="button" onClick={() => { setRefresh(n => n + 1); void load(); }} disabled={loading} className="flex min-h-10 items-center gap-2 rounded-lg border border-[#dddbe6] bg-white px-3 text-sm font-medium text-[#473a6d] hover:bg-[#f7f6fa] disabled:opacity-60" aria-label="Actualizar"><RefreshCw className={`size-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} /><span className="hidden sm:inline">Actualizar</span></button>
             <button type="button" onClick={downloadCsv} disabled={!data?.dentists.length} className="flex min-h-10 items-center gap-2 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50"><Download className="size-4" /><span className="hidden sm:inline">Descargar Excel (CSV)</span></button>
           </div>
         </div>
@@ -104,6 +106,8 @@ export default function PanelDesarrollador() {
             <Tile label="Pacientes" value={s.patients} hint="fichas en total" />
           </section>
         )}
+
+        <ContactInbox refresh={refresh}/>
 
         <PrestadoresReview/>
 

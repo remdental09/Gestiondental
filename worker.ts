@@ -3,6 +3,8 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
 import { portadaPage, sharedLogoutPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "./lib/portada-page";
+import { contactRoute } from "./lib/contact-web";
+import type { ContactDb } from "./lib/contact";
 import {
   SESSION_COOKIE, STATE_COOKIE, SESSION_DAYS, LOGIN_PATH, CALLBACK_PATH, LOGOUT_PATH, LOGOUT_ALL_PATH, SHARED_COOKIE, SHARED_SESSION_MS, browserSessionCookie, EMAIL_LOGIN_PATH, VIA_COOKIE,
   signSession, verifySession, readCookie, cookie, randomToken, googleAuthUrl, acceptedGoogleProfile,
@@ -681,6 +683,8 @@ const oauthProvider = new OAuthProvider<OAuthEnv>({
           headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" },
         });
       }
+      // «Contáctanos» sin sesión: formulario público; guarda el mensaje para el panel del desarrollador.
+      if (path === "/contacto") return contactRoute(request, (env as unknown as { DB?: ContactDb }).DB);
       // Confirmación de cita, verificación documental, firma de consentimiento y formulario de ingreso de pacientes: públicos solo mediante rutas exactas y códigos secretos.
       if ((path === "/api/confirmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/verificar" && (request.method === "GET" || request.method === "HEAD")) || (path === "/api/firmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/ingreso-paciente" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST"))) {
         const headers = new Headers(request.headers);
