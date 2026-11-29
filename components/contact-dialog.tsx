@@ -4,8 +4,11 @@ import { Check, Copy, X } from "lucide-react";
 import { PUBLIC_CONTACT_EMAIL } from "@/lib/company";
 import { CONTACT_MESSAGE_MAX, CONTACT_MESSAGE_MIN, CONTACT_TOPICS, type ContactTopic } from "@/lib/contact";
 
-/** «Contáctanos»: formulario pequeño. El mensaje queda en la plataforma; no abre ningún programa de correo. */
-export function ContactDialog({ email, onClose }: { email: string; onClose: () => void }) {
+/**
+ * «Contáctanos»: formulario pequeño. El mensaje queda en la plataforma; no abre ningún programa de correo.
+ * No muestra el correo de la sesión: el servidor lo adjunta al mensaje sin enseñarlo aquí.
+ */
+export function ContactDialog({ onClose }: { onClose: () => void }) {
   const [topic, setTopic] = useState<ContactTopic>("consulta"), [message, setMessage] = useState("");
   const [sending, setSending] = useState(false), [sent, setSent] = useState(false), [error, setError] = useState(""), [copied, setCopied] = useState(false);
   const box = useRef<HTMLTextAreaElement | null>(null);
@@ -40,10 +43,10 @@ export function ContactDialog({ email, onClose }: { email: string; onClose: () =
         <button type="button" onClick={attemptClose} aria-label="Cerrar" className="rounded-lg p-2 text-[#57566a] hover:bg-[#f1f0f5]"><X className="size-5" /></button>
       </div>
       {sent ? <>
-        <p role="status" className="mt-4 flex gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><Check className="size-5 shrink-0" /><span className="min-w-0">Mensaje enviado. Te responderemos a <strong className="break-words">{email}</strong>.</span></p>
+        <p role="status" className="mt-4 flex gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><Check className="size-5 shrink-0" /><span className="min-w-0">Mensaje enviado. Lo recibimos y lo revisaremos.</span></p>
         <button type="button" onClick={onClose} className="mt-4 min-h-11 w-full rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a]">Listo</button>
       </> : <>
-        <p className="mt-1 text-sm text-[#615f73]">Cuéntanos qué necesitas. Te responderemos a <span className="break-words">{email}</span>.</p>
+        <p className="mt-1 text-sm text-[#615f73]">Cuéntanos qué necesitas.</p>
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Motivo">
           {(Object.keys(CONTACT_TOPICS) as ContactTopic[]).map(key => <button key={key} type="button" aria-pressed={topic === key} onClick={() => setTopic(key)} className={`min-h-9 rounded-full border px-3 text-sm font-medium ${topic === key ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d2d4df] bg-white text-[#473a6d] hover:bg-[#f1f0f5]"}`}>{CONTACT_TOPICS[key]}</button>)}
         </div>

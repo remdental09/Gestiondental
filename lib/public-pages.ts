@@ -61,7 +61,7 @@ export function privacyPage() {
 <ul>
 <li><strong>Datos del profesional:</strong> correo electrónico y nombre de su cuenta de Google al iniciar sesión, y los datos que el propio profesional ingresa al registrarse: nombre, apellido, RUT y especialidad.</li>
 <li><strong>Datos clínicos de pacientes</strong> que el profesional registra: identificación, odontograma, diagnósticos, evoluciones, presupuestos, pagos, agenda e imágenes. Son datos sensibles y se tratan con reserva.</li>
-<li><strong>Mensajes de contacto:</strong> el nombre, el correo y el texto que envíes por el formulario «Contáctanos», usados solo para atender tu requerimiento.</li>
+<li><strong>Mensajes de contacto:</strong> el nombre, el correo y el texto que envíes por el formulario «Contáctanos», que se guardan en la plataforma, nos llegan por correo y se usan solo para atender tu requerimiento.</li>
 <li><strong>Dictados por voz:</strong> el audio y su transcripción, usados para redactar la evolución clínica.</li>
 </ul>
 

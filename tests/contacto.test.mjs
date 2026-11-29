@@ -5,6 +5,7 @@ import { cleanContact, saveContact, listContacts, pendingContacts, setContactRes
 import { contactRoute } from "../lib/contact-web.ts";
 import { AUTH_RATE_DDL, AUTH_SESSIONS_DDL } from "../lib/session-store.ts";
 import { apiDenied } from "../lib/role-policy.ts";
+import { contactMail, notifyContact } from "../lib/contact-mail.ts";
 
 const source = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const sqlite = await import("node:sqlite").catch(() => null);
@@ -103,6 +104,54 @@ test("dentro de la aplicación todos los roles pueden escribir y solo el desarro
 test("«Actualizar» en el panel del desarrollador también trae los mensajes nuevos", () => {
   assert.match(source("app/desarrollador/page.tsx"), /setRefresh\(n => n \+ 1\); void load\(\);[\s\S]*<ContactInbox refresh=\{refresh\}\/>/);
   assert.match(source("components/contact-inbox.tsx"), /useEffect\(\(\) => \{ void load\(\); \}, \[refresh\]\);/);
+});
+
+test("el formulario de la aplicación no muestra el correo de la cuenta; el servidor lo adjunta desde la sesión", () => {
+  const dialog = source("components/contact-dialog.tsx");
+  assert.match(dialog, /export function ContactDialog\(\{ onClose \}: \{ onClose: \(\) => void \}\)/);
+  assert.doesNotMatch(dialog, /\{email\}|viewerEmail|Te responderemos a/);
+  assert.match(source("app/page.tsx"), /<ContactDialog onClose=/);
+  assert.match(source("app/api/contacto/route.ts"), /Nombre y correo salen de la sesión/);
+});
+
+const buzon = (fail = false) => { const sent = []; return { sent, env: { DEVELOPER_EMAILS: "dev@example.com", EMAIL: { send: async (message) => { if (fail) throw new Error("caído"); sent.push(message); } } } }; };
+
+test("cada mensaje llega al correo del desarrollador desde contactanos@, con la cuenta que escribe y respuesta directa", async () => {
+  const { sent, env } = buzon();
+  const input = { name: "Persona de Prueba", email: "prueba@example.com", topic: "problema", message: "<b>Hola</b>" };
+  assert.equal(await notifyContact(env, input, "app", Date.UTC(2026, 10, 29, 22)), true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "dev@example.com");
+  assert.equal(sent[0].from.email, "contactanos@speakdent.cl");
+  assert.equal(sent[0].replyTo, "prueba@example.com");
+  assert.equal(sent[0].subject, "Contáctanos · Algo no funciona · Persona de Prueba");
+  assert.match(sent[0].text, /^Cuenta que escribe: Persona de Prueba <prueba@example\.com>\n/);
+  assert.match(sent[0].text, /<b>Hola<\/b>/);
+  assert.equal("html" in sent[0], false);
+  assert.match(contactMail(input, "web").text, /sin sesión.*correo sin verificar/);
+});
+
+test("sin correo configurado o con el envío caído no se rompe nada", async () => {
+  const input = { name: "Persona de Prueba", email: "prueba@example.com", topic: "consulta", message: "Mensaje" };
+  assert.equal(await notifyContact(undefined, input, "app"), false);
+  assert.equal(await notifyContact({}, input, "app"), false);
+  const log = console.error; console.error = () => {};
+  try { assert.equal(await notifyContact(buzon(true).env, input, "app"), false); } finally { console.error = log; }
+});
+
+test("/contacto avisa por correo solo lo que se guarda; si el correo falla, el envío sigue siendo válido", { skip }, async () => {
+  const db = database(), ok = buzon(), now = Date.UTC(2026, 10, 29, 12);
+  assert.equal((await contactRoute(post({ ...fields, sitio: "x" }), db, now, ok.env)).status, 303);
+  assert.equal(ok.sent.length, 0);
+  assert.equal((await contactRoute(post(fields), db, now, ok.env)).status, 303);
+  assert.equal(ok.sent.length, 1);
+  for (let i = 1; i < CONTACT_PER_PERSON; i++) await contactRoute(post(fields), db, now + i, ok.env);
+  assert.equal((await contactRoute(post(fields), db, now + 100, ok.env)).status, 429);
+  assert.equal(ok.sent.length, CONTACT_PER_PERSON);
+  const log = console.error; console.error = () => {};
+  try { assert.equal((await contactRoute(post({ ...fields, correo: "otra@example.com" }), database(), now, buzon(true).env)).status, 303); } finally { console.error = log; }
+  assert.match(source("app/api/contacto/route.ts"), /await notifyContact\(env as unknown as ContactMailEnv, checked\.value, "app"\)/);
+  assert.match(source("worker.ts"), /return contactRoute\(request, .*DB, Date\.now\(\), env as unknown as ContactMailEnv\)/);
 });
 
 test("tabla aditiva: migración 0036 con el mismo contenido que la aplicación y entrada en el diario", () => {
