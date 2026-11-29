@@ -1,5 +1,6 @@
 /* Portada de speakdent.cl: cubos que vienen del vacío, arman un diente en 3D y se reconfiguran
-   (implante, arcada) pasando por racimos ordenados en una retícula. WebGL2 sin librerías. Si no hay WebGL queda el diente fijo dibujado en la página.
+   (implante, arcada) pasando por racimos ordenados en una retícula, y cierran escribiendo «Para cirujanos
+   dentistas». WebGL2 sin librerías. Si no hay WebGL queda el diente fijo dibujado en la página.
    Decorativo: no lee ni envía datos. */
 (function () {
   "use strict";
@@ -119,9 +120,41 @@
     return out;
   }
 
-  var SHAPES = [molar(), implant(), arch()];
-  var NAMES = ["Odontograma", "Implantología", "Periodontograma"];
-  var SWAY = [0.55, 0.62, 0.16]; /* la arcada se mece menos para que se lea entera */
+  /* Cierre: «Para cirujanos dentistas» con letras de 7 cubos de alto, blancas y coral sobre un canto violeta.
+     Se mide en cubos de letra; el sombreador la escala para que quepa en cada pantalla. */
+  var FONT = {
+    A: "01110 10001 10001 11111 10001 10001 10001", C: "01110 10001 10000 10000 10000 10001 01110",
+    D: "11110 10001 10001 10001 10001 10001 11110", E: "11111 10000 10000 11110 10000 10000 11111",
+    I: "111 010 010 010 010 010 111", J: "00111 00010 00010 00010 00010 10010 01100",
+    N: "10001 11001 11001 10101 10011 10011 10001", O: "01110 10001 10001 10001 10001 10001 01110",
+    P: "11110 10001 10001 11110 10000 10000 10000", R: "11110 10001 10001 11110 10100 10010 10001",
+    S: "01111 10000 10000 01110 00001 00001 11110", T: "11111 00100 00100 00100 00100 00100 00100",
+    U: "10001 10001 10001 10001 10001 10001 01110"
+  };
+  var LINES = [["PARA", 0.6], ["CIRUJANOS", 0.78], ["DENTISTAS", 1.08]];
+  var WORD_COLS = 51, WORD_ROWS = 27;
+  function words() {
+    var out = [];
+    LINES.forEach(function (line, row) {
+      var glyphs = line[0].split("").map(function (letter) { return FONT[letter].split(" "); });
+      var width = glyphs.reduce(function (sum, g) { return sum + g[0].length + 1; }, -1), x = -width / 2 + 0.5;
+      glyphs.forEach(function (g) {
+        g.forEach(function (bits, y) {
+          for (var i = 0; i < bits.length; i++) {
+            if (bits.charAt(i) !== "1") continue;
+            var up = (WORD_ROWS - 1) / 2 - row * 10 - y;
+            out.push([x + i, up, 0, line[1]], [x + i, up, -1.05, 0.04]);
+          }
+        });
+        x += g[0].length + 1;
+      });
+    });
+    return out;
+  }
+
+  var SHAPES = [molar(), implant(), arch(), words()];
+  var NAMES = ["Odontograma", "Implantología", "Periodontograma", "Orgullo de tu profesión"];
+  var SWAY = [0.55, 0.62, 0.16, 0.05]; /* la arcada y el texto se mecen menos para que se lean enteros */
   var COUNT = Math.max.apply(null, SHAPES.map(function (s) { return s.length; }));
   /* Los cubos se emparejan por altura para que cada cambio fluya; los que sobran orbitan apagados. */
   SHAPES = SHAPES.map(function (shape) {
@@ -138,8 +171,8 @@
     return slots;
   });
 
-  /* Por cubo: tres destinos, el origen en el vacío y su azar. */
-  var STRIDE = 19, data = [];
+  /* Por cubo: cuatro destinos, el origen en el vacío y su azar. */
+  var STRIDE = 23, data = [];
   for (var n = 0; n < COUNT; n++) {
     var angle = rand() * Math.PI * 2, side = rand() < 0.22;
     var radius = side ? 45 + rand() * 40 : 12 + rand() * 110;
@@ -174,19 +207,20 @@
 
   /* Recorrido de cada cubo: llega desde el vacío y después viaja entre estructuras por la retícula. */
   var MOTION = [
-    "uniform float uIntro, uMix, uSway; uniform vec3 uFrom, uTo;",
-    "in vec4 aShape0; in vec4 aShape1; in vec4 aShape2; in vec3 aStart; in vec4 aSeed;",
-    "struct Cube{vec3 pos; float joined; float flash; float fade; float size; float tone; mat3 body;};",
+    "uniform float uIntro, uMix, uSway, uWord; uniform vec4 uFrom, uTo;",
+    "in vec4 aShape0; in vec4 aShape1; in vec4 aShape2; in vec4 aShape3; in vec3 aStart; in vec4 aSeed;",
+    "struct Cube{vec3 pos; float joined; float flash; float fade; float size; float tone; float word; mat3 body;};",
     "float glide(float k){return k*k*k*(k*(k*6.-15.)+10.);}",
     "vec3 hash3(vec3 p){return fract(sin(vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6))))*43758.5453)-.5;}",
     "Cube cube(){",
-    "  vec4 a=aShape0*uFrom.x+aShape1*uFrom.y+aShape2*uFrom.z;",
-    "  vec4 b=aShape0*uTo.x+aShape1*uTo.y+aShape2*uTo.z;",
+    "  vec4 word=vec4(aShape3.xyz*(aShape3.w<0.?1.:uWord), aShape3.w);",
+    "  vec4 a=aShape0*uFrom.x+aShape1*uFrom.y+aShape2*uFrom.z+word*uFrom.w;",
+    "  vec4 b=aShape0*uTo.x+aShape1*uTo.y+aShape2*uTo.z+word*uTo.w;",
     "  float order=clamp((a.y+15.)/30.,0.,1.)*.6+aSeed.x*.4;",
     "  float m=clamp(uMix*1.5-order*.5,0.,1.);",
     /* Racimo intermedio: se agrupan en bloques de la retícula y se mueven eje por eje. */
     "  vec3 cell=floor((a.xyz+b.xyz)*.5/6.+.5);",
-    "  vec3 knot=cell*8.2+hash3(cell+uTo*7.)*9.;",
+    "  vec3 knot=cell*8.2+hash3(cell+uTo.xyz*7.+uTo.w*21.)*9.;",
     "  knot+=floor(hash3(aSeed.xyz*31.)*3.+.5)*1.35;",
     "  float up=clamp(m*2.,0.,1.), down=clamp(m*2.-1.,0.,1.);",
     "  vec3 first=vec3(glide(clamp(up*1.5,0.,1.)),glide(clamp(up*1.5-.25,0.,1.)),glide(clamp(up*1.5-.5,0.,1.)));",
@@ -215,6 +249,9 @@
     "  k.flash=(exp(-landed*landed*22.)+exp(-arrived*arrived)*step(.001,uMix)*awakeB*.55)*(1.-uStill)+near*.8;",
     "  k.size=mix(.27+aSeed.w*.16,.84,awake)*mix(1.,.72+step(.82,aSeed.w)*1.1,moving);",
     "  k.size=mix(.28+aSeed.w*.3,k.size,e)*(1.+k.flash*.14);",
+    /* En el texto cada cubo mide lo que su punto de letra. */
+    "  k.word=mix(uFrom.w,uTo.w,glide(m))*awake;",
+    "  k.size*=mix(1.,uWord*1.08,k.word);",
     "  k.fade=mix(smoothstep(0.,.16,inK),1.,uStill)*mix(smoothstep(-330.,-30.,p.z),1.,e*e)*mix(.38,1.,awake);",
     "  k.tone=mix(a.w<0.?aSeed.z:a.w, b.w<0.?aSeed.z:b.w, glide(m));",
     "  vec3 axis=normalize(aSeed.yzw-.5+vec3(.001));",
@@ -236,7 +273,7 @@
     "  vec3 p=k.pos+k.body*(aCorner*k.size*.5);",
     "  gl_Position=project(p);",
     /* Gama de la marca: esmeralda, menta, pálido, hielo. */
-    "  float t=clamp(k.tone+(aSeed.z-.4)*.2,0.,1.);",
+    "  float t=clamp(k.tone+(aSeed.z-.4)*.2*(1.-.8*k.word),0.,1.);",
     "  vec3 base=mix(vec3(.43,.31,.58),vec3(.62,.57,.80),smoothstep(0.,.42,t));",
     "  base=mix(base,vec3(.91,.89,.96),smoothstep(.42,.74,t));",
     "  base=mix(base,vec3(.96,.58,.40),smoothstep(.80,1.,t));",
@@ -248,7 +285,10 @@
     "  col*=mix(1.,mix(.45,1.,smoothstep(-9.,6.,k.pos.z)),k.joined);",
     "  float sweepY=19.-mod(uTime*13.,70.);",
     "  float sweep=exp(-pow((k.pos.y-sweepY)/1.7,2.))*smoothstep(.96,1.,k.joined)*smoothstep(.2,.5,uSway)*(1.-uStill);",
-    "  col+=vec3(1.,.68,.50)*(k.flash*.55+sweep*.40);",
+    /* Sobre el texto pasa un brillo en diagonal, y casi no se destella para que se lea. */
+    "  float shine=exp(-pow((k.pos.x+k.pos.y*.5-(mod(uTime*15.,80.)-40.))/1.4,2.))*k.word*(1.-uStill);",
+    "  col+=vec3(1.,.68,.50)*(k.flash*.55*(1.-.7*k.word)+sweep*.40+shine*.38);",
+    "  col*=mix(1.,1.42,k.word);",
     /* Profundidad de campo: lo que está lejos del plano de enfoque se ve suave. */
     "  vBlur=clamp((abs(k.pos.z)-13.)/70.,0.,.75);",
     "  vColor=vec4(col,k.fade); vUv=aUv; vEdge=light;",
@@ -280,7 +320,7 @@
     "  gl_Position=pos;",
     "  gl_PointSize=min(uScale*uDpr*mix(3.6,3.0,k.joined)/pos.w,96.);",
     "  float strength=mix(.060,.018,k.joined)+k.flash*.13;",
-    "  vColor=vec4(.58,.40,.86,strength*k.fade);",
+    "  vColor=vec4(mix(vec3(.58,.40,.86),vec3(.90,.52,.50),k.word),strength*(1.+.7*k.word)*k.fade);",
     "}"
   ].join("\n");
 
@@ -310,7 +350,7 @@
     "}"
   ].join("\n");
 
-  var UNIFORMS = ["uTime", "uStill", "uScale", "uDpr", "uPush", "uRes", "uCenter", "uTilt", "uPointer", "uIntro", "uMix", "uFrom", "uTo", "uSway"];
+  var UNIFORMS = ["uTime", "uStill", "uScale", "uDpr", "uPush", "uRes", "uCenter", "uTilt", "uPointer", "uIntro", "uMix", "uFrom", "uTo", "uSway", "uWord"];
   var programs = {};
 
   function compile(type, source) {
@@ -348,8 +388,9 @@
     attribute(p, "aShape0", 4, STRIDE, 0, divisor);
     attribute(p, "aShape1", 4, STRIDE, 4, divisor);
     attribute(p, "aShape2", 4, STRIDE, 8, divisor);
-    attribute(p, "aStart", 3, STRIDE, 12, divisor);
-    attribute(p, "aSeed", 4, STRIDE, 15, divisor);
+    attribute(p, "aShape3", 4, STRIDE, 12, divisor);
+    attribute(p, "aStart", 3, STRIDE, 16, divisor);
+    attribute(p, "aSeed", 4, STRIDE, 19, divisor);
   }
   function vao(setup) {
     var v = gl.createVertexArray();
@@ -389,27 +430,27 @@
   }
 
   /* ---------- Medidas, puntero y ciclo ---------- */
-  var view = { w: 0, h: 0, dpr: 1, cx: 0, cy: 0, scale: 8 };
+  var view = { w: 0, h: 0, dpr: 1, cx: 0, cy: 0, scale: 8, word: 0.6 };
   var tilt = { x: 0, y: 0, tx: 0, ty: 0 };
   var finger = { x: 0, y: 0, push: 0, target: 0 };
   var clock = 0, last = 0, frame = 0, visible = true, lost = false, named = -1;
   var label = scene.querySelector(".void-name");
 
   /* Guion: el diente se arma, se queda, y luego se reconfigura en cada estructura. */
-  var INTRO = 4.8, MORPH = 3.2, HOLD = [4.6, 3.4, 3.8];
-  var LOOP = HOLD[0] + HOLD[1] + HOLD[2] + MORPH * 3;
+  var INTRO = 4.8, MORPH = 3.2, HOLD = [4.6, 3.4, 3.8, 6];
+  var LOOP = HOLD.reduce(function (sum, hold) { return sum + hold + MORPH; }, 0);
   function stage(time) {
     if (still.matches || time < INTRO) return { from: 0, to: 0, mix: 0 };
     var t = (time - INTRO) % LOOP;
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < HOLD.length; i++) {
       if (t < HOLD[i]) return { from: i, to: i, mix: 0 };
       t -= HOLD[i];
-      if (t < MORPH) return { from: i, to: (i + 1) % 3, mix: t / MORPH };
+      if (t < MORPH) return { from: i, to: (i + 1) % HOLD.length, mix: t / MORPH };
       t -= MORPH;
     }
     return { from: 0, to: 0, mix: 0 };
   }
-  function one(index) { return [index === 0 ? 1 : 0, index === 1 ? 1 : 0, index === 2 ? 1 : 0]; }
+  function one(index) { return SHAPES.map(function (shape, i) { return i === index ? 1 : 0; }); }
 
   function measure() {
     var box = canvas.getBoundingClientRect(), spot = anchor.getBoundingClientRect();
@@ -418,6 +459,7 @@
     view.cx = spot.left - box.left + spot.width / 2;
     view.cy = spot.top - box.top + spot.height / 2;
     view.scale = Math.max(2, Math.min(spot.width / (COLS + 10), spot.height / (ROWS + 3)));
+    view.word = Math.min(spot.width * 0.97 / WORD_COLS, spot.height * 0.9 / WORD_ROWS) / view.scale;
     var w = Math.round(view.w * view.dpr), h = Math.round(view.h * view.dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
@@ -436,8 +478,9 @@
     gl.uniform2f(u.uPointer, finger.x, finger.y);
     gl.uniform1f(u.uIntro, still.matches ? 60 : clock);
     gl.uniform1f(u.uMix, now.mix);
-    gl.uniform3fv(u.uFrom, one(now.from));
-    gl.uniform3fv(u.uTo, one(now.to));
+    gl.uniform4fv(u.uFrom, one(now.from));
+    gl.uniform4fv(u.uTo, one(now.to));
+    gl.uniform1f(u.uWord, view.word);
     var blend = now.mix * now.mix * (3 - 2 * now.mix);
     gl.uniform1f(u.uSway, SWAY[now.from] + (SWAY[now.to] - SWAY[now.from]) * blend);
     gl.bindVertexArray(p.vao);
@@ -447,7 +490,8 @@
     var time = still.matches ? 6 : clock;
     var now = stage(clock);
     var shown = now.mix > 0.5 ? now.to : now.from;
-    if (label && shown !== named) { named = shown; label.textContent = NAMES[shown]; }
+    /* Quieto, el rótulo conserva el mensaje escrito en la página. */
+    if (label && !still.matches && shown !== named) { named = shown; label.textContent = NAMES[shown]; }
     if (label) label.style.opacity = (still.matches ? 1 : clock < 3.2 ? 0 : Math.abs(now.mix > 0 ? now.mix * 2 - 1 : 1)).toFixed(2);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0);
