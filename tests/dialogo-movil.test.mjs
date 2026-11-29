@@ -14,3 +14,15 @@ test("el diálogo del dictado no desborda en horizontal y su fecha y nota ocupan
   assert.match(dictation, /className="mt-1 w-full min-w-0 max-w-full" type="date"/);
   assert.match(dictation, /<Textarea className="mt-2 min-h-56 w-full min-w-0 max-w-full/);
 });
+
+test("«Nueva evolución» da la ventana al registro clínico: pantalla completa en el teléfono y botones sobre el teclado", () => {
+  const dialog = read("components/note-dialog.tsx");
+  assert.match(dialog, /max-sm:h-dvh max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0/);
+  assert.match(dialog, /aria-label="Registro clínico"[^\n]*className="field-sizing-fixed min-h-32 flex-1 resize-none text-base/);
+  assert.match(dialog, /window\.visualViewport/);
+  assert.match(dialog, /data-testid="note-dictate-ai"/);
+  assert.ok(!dialog.includes("Cancelar"), "se cierra con la X: sin una segunda fila de botones");
+  const page = read("app/page.tsx");
+  assert.match(page, /<NoteDialog open=\{modal==="note"\}[^\n]*onSave=\{save\} onClose=\{resetModal\}/);
+  assert.match(page, /<Dialog open=\{modal!==null&&modal!=="note"\}/);
+});
