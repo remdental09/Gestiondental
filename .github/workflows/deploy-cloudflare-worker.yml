@@ -6,6 +6,12 @@ on:
       - main
   workflow_dispatch:
 
+# Una publicación a la vez: si llegan dos fusiones seguidas, la segunda espera a que termine la primera.
+# Así la versión más antigua nunca queda encima de la más reciente. No se corta una publicación a medias.
+concurrency:
+  group: publicar-worker
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
