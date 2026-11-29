@@ -185,8 +185,8 @@ h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp
 <section class="free" data-libre aria-label="SpeakDent en la consulta diaria">
 <div class="free-stick">
 <canvas aria-hidden="true"></canvas>
-<p class="free-kicker">SpeakDent / Tecnología para odontólogos</p>
-<div class="free-frame"><img class="free-work" src="/portada/consulta-editorial.webp" width="1536" height="1024" alt="Odontóloga revisando una tableta en una consulta luminosa"><img class="free-rest" src="/portada/consulta-descanso.webp" width="1280" height="720" alt="La misma odontóloga descansando apoyada en el mesón, con las manos libres"></div>
+<p class="free-kicker">SpeakDent / Tecnología para cirujanos dentistas</p>
+<div class="free-frame"><img class="free-work" src="/portada/consulta-editorial.webp" width="1536" height="1024" alt="Cirujana dentista revisando una tableta en una consulta luminosa"><img class="free-rest" src="/portada/consulta-descanso.webp" width="1280" height="720" alt="La misma cirujana dentista descansando apoyada en el mesón, con las manos libres"></div>
 <div class="free-notes" aria-hidden="true"><p><small>Acción realizada</small>Obturación pieza 1.6</p><p><small>Diagnóstico</small>Caries oclusal</p><p><small>Próxima cita</small>Jueves · 10:30</p><p><small>Costo del tratamiento</small>$85.000</p></div>
 <div class="free-copy">
 <div class="free-before"><p class="kicker">TU CONSULTA, MEJOR ORGANIZADA</p><p>Dicta la atención en tu ficha. SpeakDent prepara la evolución y los cambios del odontograma que correspondan. <strong>Tú revisas y apruebas; el odontograma se actualiza al guardar.</strong></p></div>

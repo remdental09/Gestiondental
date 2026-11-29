@@ -11,6 +11,8 @@ Este repositorio contiene el código del sitio clínico privado. Usar `.openai/h
 - El odontograma debe conservar dentición permanente y temporal, codificar las superficies con FDI, permitir su equivalencia chilena, y separar el registro de caries por superficie del estado general del diente. La caries se registra por profundidad (esmalte, dentina superficial, dentina profunda, compromiso pulpar), no por ICDAS; los registros anteriores con ICDAS y actividad se conservan y se muestran como registro anterior. Mantener profundidad, actividad y experiencia COP-D/ceo-d como conceptos separados; todo conteo derivado es revisable. Los códigos CIE-11 solo se agregan si están verificados en la fuente oficial de la OMS (`lib/icd11.ts`); nunca inventar códigos.
 - El periodontograma diferencia el tamizaje MINSAL EPB de la evaluación periodontal completa. Registrar EPB por sextante, Löe-Silness por cuatro sitios, sondaje completo por seis sitios, nivel de inserción, sangrado, supuración, movilidad y furcación. No convertir puntajes o umbrales de revisión en diagnóstico automático; estadio/grado AAP-EFP es ingreso profesional.
 
+- Título profesional: en los textos visibles se escribe «cirujano dentista» / «cirujana dentista» (el título legal en Chile), no «odontólogo/a». El adjetivo «odontológico/a» se mantiene y el reconocimiento del dictado sigue entendiendo «odontólogo».
+
 ## Trabajo en este sitio
 - Consultar `docs/PROJECT_STATE.md` para decisiones y pendientes no clínicos. Actualizarlo cuando cambie una decisión duradera o quede un bloqueo relevante.
 - Usar las skills de `.agents/skills/` para admisión, evolución, publicación y conciliación de respaldo. Para despliegues, combinar `publicar-ficha` con la skill oficial de Sites.
