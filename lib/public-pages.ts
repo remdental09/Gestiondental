@@ -1,29 +1,39 @@
 /** Páginas públicas (sin inicio de sesión) exigidas por Google para publicar y verificar la app de OAuth: descripción, política de privacidad y términos de uso. */
-export const PUBLIC_CONTACT_EMAIL = "remdental09@gmail.com";
-export const PUBLIC_UPDATED = "17 de noviembre de 2026";
+import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL } from "./company.ts";
+export { PUBLIC_CONTACT_EMAIL };
+export const PUBLIC_UPDATED = "29 de noviembre de 2026";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 function layout(title: string, body: string) {
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(title)} · Gestión Dental</title>
+<title>${escape(title)} · SpeakDent</title>
 <meta name="robots" content="index,follow">
 <style>
-body{margin:0;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1f1b3a;background:#f3f0fa}
+body{margin:0;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:#35343f;background:#f3f1f7}
 main{max-width:760px;margin:0 auto;padding:32px 20px 64px}
-.card{background:#fff;border:1px solid #ddd6f0;border-radius:16px;padding:28px}
-h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:28px 0 8px;color:#4b2a99}
-p,li{color:#33494f}a{color:#6a3fc8}small{color:#6e6a8c}
+.card{background:#fff;border:1px solid #dddbe6;border-radius:16px;padding:28px}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:28px 0 8px;color:#473a6d}
+p,li{color:#35343f}a{color:#5d4a8a;overflow-wrap:anywhere}small{color:#6b6a7c}
 nav{margin-bottom:16px;font-size:14px}
-</style></head><body><main><nav><a href="/">Gestión Dental</a> · <a href="/acerca">Acerca</a> · <a href="/privacidad">Política de privacidad</a> · <a href="/terminos">Términos de uso</a></nav><div class="card">${body}</div></main></body></html>`;
+footer{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px;margin-top:20px;font-size:14px}
+footer div{border:1.5px solid #bdb7d3;border-radius:20px;padding:20px 22px}
+footer h2{margin:0 0 8px;font-size:12px;letter-spacing:.16em;text-transform:uppercase}
+footer a{display:block;padding:6px 0;overflow-wrap:anywhere}
+footer .empresa{grid-column:1/-1;text-align:center}footer strong{white-space:nowrap}footer p{margin:2px 0;color:#615f73}
+</style></head><body><main><nav><a href="/">SpeakDent</a> · <a href="/acerca">Acerca</a> · <a href="/privacidad">Política de privacidad</a> · <a href="/terminos">Términos de uso</a></nav><div class="card">${body}</div><footer>
+<div><h2>Contáctanos</h2><a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a></div>
+<div><h2>Información</h2><a href="/acerca">Acerca de</a><a href="/privacidad">Política de privacidad</a><a href="/terminos">Términos de uso</a></div>
+<div class="empresa"><p>SpeakDent es un sitio web de <strong>${COMPANY_NAME}</strong></p><p>RUT ${COMPANY_RUT} · ${COMPANY_LOCATION}</p><p>© 2026 ${COMPANY_NAME}</p></div>
+</footer></main></body></html>`;
 }
 
 export function aboutPage() {
   return layout("Acerca de", `
-<h1>Gestión Dental</h1>
+<h1>SpeakDent</h1>
 <p><small>Ficha clínica odontológica con dictado asistido por inteligencia artificial</small></p>
-<p>Gestión Dental es una aplicación web para que profesionales odontólogos en Chile gestionen sus fichas clínicas: pacientes, odontograma, evoluciones, presupuestos, agenda e imágenes.</p>
+<p>SpeakDent es una aplicación web para que cirujanos dentistas en Chile gestionen sus fichas clínicas: pacientes, odontograma, evoluciones, presupuestos, agenda e imágenes.</p>
 <h2>Qué hace</h2>
 <ul>
 <li>Permite dictar por voz la atención del paciente y ordena el texto como evolución clínica, para que el profesional lo revise y confirme.</li>
@@ -40,7 +50,7 @@ export function privacyPage() {
   return layout("Política de privacidad", `
 <h1>Política de privacidad</h1>
 <p><small>Última actualización: ${PUBLIC_UPDATED}</small></p>
-<p>Esta política explica qué datos trata <strong>Gestión Dental</strong> (la «aplicación»), para qué los usa y cómo puedes controlarlos. Responsable del servicio: Dr. Luis Rodríguez, Chile. Contacto: <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>.</p>
+<p>Esta política explica qué datos trata <strong>SpeakDent</strong> (la «aplicación»), para qué los usa y cómo puedes controlarlos. Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}, ${COMPANY_LOCATION}. Contacto: <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>.</p>
 
 <h2>1. Datos que se tratan</h2>
 <ul>
@@ -89,7 +99,7 @@ export function termsPage() {
   return layout("Términos de uso", `
 <h1>Términos de uso</h1>
 <p><small>Última actualización: ${PUBLIC_UPDATED}</small></p>
-<p>Estos términos regulan el uso de <strong>Gestión Dental</strong> (la «aplicación»), disponible en speakdent.cl. Responsable del servicio: Dr. Luis Rodríguez, Chile. Contacto: <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>.</p>
+<p>Estos términos regulan el uso de <strong>SpeakDent</strong> (la «aplicación»), disponible en speakdent.cl. Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}, ${COMPANY_LOCATION}. Contacto: <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>.</p>
 
 <h2>1. Quién puede usarla</h2>
 <p>La aplicación está dirigida a profesionales de la odontología. Al registrarte declaras que los datos de tu registro (nombre, documento de identidad y especialidad) son verdaderos y que usarás la aplicación en el ejercicio de tu profesión.</p>
