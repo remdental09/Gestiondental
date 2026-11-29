@@ -1,6 +1,6 @@
 /**
- * «Contáctanos»: los mensajes se escriben en un formulario (en la aplicación o en speakdent.cl/contacto) y quedan en la
- * plataforma; los lee el desarrollador en su panel. Sin enlaces «mailto»: la dirección se muestra solo como texto.
+ * «Contáctanos»: los mensajes se escriben en un formulario (en la aplicación o en speakdent.cl/contacto), quedan en la
+ * plataforma y se avisan por correo al desarrollador (lib/contact-mail.ts). Sin enlaces «mailto»: la dirección se muestra solo como texto.
  */
 export const CONTACT_TOPICS = { consulta: "Consulta", problema: "Algo no funciona", sugerencia: "Sugerencia", cuenta: "Mi cuenta o mis datos" } as const;
 export type ContactTopic = keyof typeof CONTACT_TOPICS;

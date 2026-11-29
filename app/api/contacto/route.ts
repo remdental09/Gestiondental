@@ -1,8 +1,9 @@
-// «Contáctanos» dentro de la aplicación: el mensaje queda en la plataforma y lo lee el desarrollador en su panel.
+// «Contáctanos» dentro de la aplicación: el mensaje queda en la plataforma y se avisa por correo al desarrollador.
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { loadProfile } from "@/app/clinician-profile-db";
 import { cleanContact, saveContact, type ContactDb } from "@/lib/contact";
+import { notifyContact, type ContactMailEnv } from "@/lib/contact-mail";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
   if (!db) return json({ error: "No se pudo guardar el mensaje. Inténtalo de nuevo." }, 503);
   try {
     if ((await saveContact(db, checked.value, { source: "app", ownerId: personalIdOf(user) })) === "limit") return json({ error: "Ya recibimos varios mensajes tuyos. Espera unos minutos antes de enviar otro." }, 429);
-    return json({ ok: true });
   } catch { return json({ error: "No se pudo guardar el mensaje. Inténtalo de nuevo." }, 503); }
+  await notifyContact(env as unknown as ContactMailEnv, checked.value, "app");
+  return json({ ok: true });
 }

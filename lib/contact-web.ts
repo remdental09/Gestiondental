@@ -1,5 +1,6 @@
 /** speakdent.cl/contacto: formulario público (sin sesión y sin JavaScript). */
 import { cleanContact, saveContact, CONTACT_WINDOW_MS, CONTACT_PER_PERSON, type ContactDb } from "./contact.ts";
+import { notifyContact, type ContactMailEnv } from "./contact-mail.ts";
 import { contactPage } from "./public-pages.ts";
 import { allowLogin, crossSiteWrite, type SessionDb } from "./session-store.ts";
 
@@ -17,7 +18,7 @@ function respond(html: string | null, status = 200) {
   });
 }
 
-export async function contactRoute(request: Request, db: ContactDb | null | undefined, now = Date.now()): Promise<Response> {
+export async function contactRoute(request: Request, db: ContactDb | null | undefined, now = Date.now(), mail?: ContactMailEnv): Promise<Response> {
   if (request.method === "GET" || request.method === "HEAD") {
     const sent = new URL(request.url).searchParams.get("enviado") === "1";
     return respond(request.method === "HEAD" ? null : contactPage({ sent }));
@@ -39,8 +40,10 @@ export async function contactRoute(request: Request, db: ContactDb | null | unde
   if (!db) return failed();
   try {
     if (!(await allowLogin(db as unknown as SessionDb, request.headers.get("CF-Connecting-IP") || "", now, CONTACT_PER_PERSON, CONTACT_WINDOW_MS, "contacto"))) return busy();
-    return (await saveContact(db, checked.value, { source: "web" }, now)) === "ok" ? sent() : busy();
+    if ((await saveContact(db, checked.value, { source: "web" }, now)) !== "ok") return busy();
   } catch {
     return failed();
   }
+  await notifyContact(mail, checked.value, "web", now);
+  return sent();
 }

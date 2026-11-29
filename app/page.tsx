@@ -1081,7 +1081,7 @@ export default function Home(){
     {mobileNav&&<div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={()=>setMobileNav(false)}><div className="flex h-full w-[260px] flex-col bg-[#473a6d] text-white" onClick={e=>e.stopPropagation()}>{sidebarContent}</div></div>}
     <div className="lg:pl-[248px]">
       {clinicOpen&&!needsRegistration&&<Suspense fallback={null}><ClinicDialog onClose={()=>setClinicOpen(false)} onSaved={clinic=>{setClinicName(clinic.clinicName);setClinicLogo(clinic.logo)}}/></Suspense>}
-      {contactOpen&&<ContactDialog email={viewerEmail} onClose={()=>setContactOpen(false)}/>}
+      {contactOpen&&<ContactDialog onClose={()=>setContactOpen(false)}/>}
       {profileOpen&&!needsRegistration&&<Suspense fallback={null}><ProfileDialog email={viewerEmail} onClose={()=>setProfileOpen(false)} onSaved={profile=>{setViewerName(clinicianDisplayName(profile));setClinicName(profile.clinicName||"")}}/></Suspense>}
       {needsRegistration&&<Suspense fallback={null}><ProfessionalRegistration email={viewerEmail} onSaved={profile=>{setViewerName(clinicianDisplayName(profile));setNeedsRegistration(false);}}/></Suspense>}
       <header ref={headerRef} className="fx-glass sticky top-0 z-20 border-b border-[#dddbe6]/70">
