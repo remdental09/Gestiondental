@@ -33,7 +33,7 @@ export function aboutPage() {
   return layout("Acerca de", `
 <h1>SpeakDent</h1>
 <p><small>Ficha clínica odontológica con dictado asistido por inteligencia artificial</small></p>
-<p>SpeakDent es una aplicación web para que profesionales odontólogos en Chile gestionen sus fichas clínicas: pacientes, odontograma, evoluciones, presupuestos, agenda e imágenes.</p>
+<p>SpeakDent es una aplicación web para que cirujanos dentistas en Chile gestionen sus fichas clínicas: pacientes, odontograma, evoluciones, presupuestos, agenda e imágenes.</p>
 <h2>Qué hace</h2>
 <ul>
 <li>Permite dictar por voz la atención del paciente y ordena el texto como evolución clínica, para que el profesional lo revise y confirme.</li>
