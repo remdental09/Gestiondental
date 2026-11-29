@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { aboutPage, privacyPage, termsPage, PUBLIC_CONTACT_EMAIL } from "../lib/public-pages.ts";
 import { readFileSync } from "node:fs";
+import { portadaPage } from "../lib/portada-page.ts";
+import { COMPANY_NAME, COMPANY_RUT } from "../lib/company.ts";
 
 test("política de privacidad cubre lo que Google exige", () => {
   const html = privacyPage();
@@ -17,7 +19,22 @@ test("política de privacidad cubre lo que Google exige", () => {
 test("página de descripción enlaza la política y no incluye datos de pacientes", () => {
   const html = aboutPage();
   assert.match(html, /href="\/privacidad"/);
-  assert.doesNotMatch(html, /\b\d{1,2}\.\d{3}\.\d{3}-[\dK]\b/);
+  assert.doesNotMatch(html.replaceAll(COMPANY_RUT, ""), /\b\d{1,2}\.\d{3}\.\d{3}-[\dK]\b/);
+});
+
+test("el pie de cada página pública y la portada dicen cómo contactar y de qué empresa es el sitio", () => {
+  assert.equal(PUBLIC_CONTACT_EMAIL, "contactanos@speakdent.cl");
+  for (const html of [portadaPage(), aboutPage(), privacyPage(), termsPage()]) {
+    const footer = html.match(/<footer[\s\S]*<\/footer>/)[0];
+    assert.ok(footer.includes(`href="mailto:${PUBLIC_CONTACT_EMAIL}"`));
+    assert.ok(footer.includes(COMPANY_NAME) && footer.includes(COMPANY_RUT));
+    assert.match(footer, /href="\/privacidad"/);
+    assert.match(footer, /href="\/terminos"/);
+    assert.doesNotMatch(html, /remdental09|gmail\.com/);
+    assert.doesNotMatch(html, /Gestión Dental/, "hacia fuera la aplicación se llama SpeakDent, como en la ficha de Google");
+  }
+  for (const html of [privacyPage(), termsPage()]) assert.ok(html.includes(`Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}`));
+  assert.match(readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8"), /mailto:\$\{PUBLIC_CONTACT_EMAIL\}/);
 });
 
 test("la política declara y justifica cada permiso de Google que pide la app", () => {
