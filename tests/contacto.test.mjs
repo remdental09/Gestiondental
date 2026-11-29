@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { cleanContact, saveContact, listContacts, pendingContacts, setContactResolved, CONTACT_DDL, CONTACT_PER_PERSON, CONTACT_WEB_PER_DAY, CONTACT_WINDOW_MS, CONTACT_MESSAGE_MAX } from "../lib/contact.ts";
 import { contactRoute } from "../lib/contact-web.ts";
-import { AUTH_RATE_DDL } from "../lib/session-store.ts";
+import { AUTH_RATE_DDL, AUTH_SESSIONS_DDL } from "../lib/session-store.ts";
 import { apiDenied } from "../lib/role-policy.ts";
 
 const source = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -11,7 +11,9 @@ const sqlite = await import("node:sqlite").catch(() => null);
 const skip = !sqlite && "node:sqlite no disponible";
 function database() {
   const db = new sqlite.DatabaseSync(":memory:");
+  // Ambas tablas: el control de envíos a veces limpia sesiones vencidas y, si faltara la tabla, dejaría pasar.
   db.exec(AUTH_RATE_DDL);
+  db.exec(AUTH_SESSIONS_DDL);
   const statement = (sql, values = []) => ({
     bind: (...next) => statement(sql, next),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...values).changes) } }),
