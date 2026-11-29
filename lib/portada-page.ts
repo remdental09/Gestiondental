@@ -118,7 +118,7 @@ h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp
 @media(max-width:600px){.void-copy h1{font-size:clamp(38px,11.5vw,54px)}.void-copy p{font-size:15px;margin:11px 0 17px}}
 @media(max-height:640px){.void-copy h1{font-size:36px}.void-copy p{display:none}.void-copy .void-cta{margin-top:14px}}
 @media(prefers-reduced-motion:reduce){.void-cta{transition:none}}
-/* La dentista queda libre: foto que se vuelve cubos al deslizar. Sin JavaScript se ven las dos fotos con su texto. */
+/* La dentista queda libre: foto que se vuelve cubos al quedar a la vista, sin detener la página. Sin JavaScript se ven las dos fotos con su texto. */
 .free{background:#fafbf9;color:#1b2422}
 .free-stick{position:relative;display:flex;flex-direction:column;align-items:center;padding:34px 0 46px}
 .free canvas{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -130,14 +130,13 @@ h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp
 .free-copy p{margin:0 0 4px;color:#59665f;font-size:16px;line-height:1.65}.free-copy .kicker{margin-bottom:10px;color:#1f2926}.free-copy strong{color:#1f2926}
 .free-copy h2{margin:0 0 18px;font-size:clamp(32px,3.4vw,46px);line-height:1.06;letter-spacing:-.065em}.free-copy h2 em{font-family:Georgia,"Times New Roman",serif;font-weight:400;color:#2f6b52}
 .free.is-still .free-work{display:none}.free.is-still .free-rest{margin-top:0}.free.is-still .free-copy{margin-top:34px}
-.free.is-live{height:320vh;height:320svh}
-.free.is-live .free-stick{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;justify-content:center;padding:0}
+.free.is-live .free-stick{overflow:hidden;padding:24px 0 20px}
 .free.is-live canvas{display:block}.free.is-live .free-frame img{position:absolute;inset:0;height:100%;visibility:hidden}.free.is-live .free-rest{display:none}
-.free.is-live .free-frame{width:min(100%,1280px,calc((100svh - 304px)*16/9));aspect-ratio:16/9}
+.free.is-live .free-frame{width:min(100%,1280px,max(480px,calc((100svh - 320px)*16/9)));aspect-ratio:16/9}
 .free.is-live .free-copy{display:block;height:218px;margin-top:20px}
 .free.is-live .free-before,.free.is-live .free-after{position:absolute;left:22px;right:22px;top:0}.free.is-live .free-after{opacity:0;visibility:hidden}
-@media(max-width:750px){.free-frame img{aspect-ratio:1;object-position:88% 0}.free.is-live .free-frame{width:min(100%,calc(100svh - 300px));aspect-ratio:1}.free.is-live .free-copy{height:224px;margin-top:16px}.free.is-live .free-copy p{font-size:15px;line-height:1.55}.free.is-live .free-copy .kicker{margin-bottom:7px}}
-@media(max-width:380px){.free-kicker{font-size:10px;letter-spacing:.06em}.free.is-live .free-frame{width:min(100%,calc(100svh - 312px))}}
+@media(max-width:750px){.free-frame img{aspect-ratio:1;object-position:88% 0}.free.is-live .free-frame{width:min(100%,max(260px,calc(100svh - 300px)));aspect-ratio:1}.free.is-live .free-copy{height:224px;margin-top:16px}.free.is-live .free-copy p{font-size:15px;line-height:1.55}.free.is-live .free-copy .kicker{margin-bottom:7px}}
+@media(max-width:380px){.free-kicker{font-size:10px;letter-spacing:.06em}.free.is-live .free-frame{width:min(100%,max(260px,calc(100svh - 312px)))}}
 </style></head>
 <body><main>
 <section class="void" id="inicio" aria-labelledby="titulo" data-diente="${mask.join(",")}">
@@ -188,7 +187,7 @@ ${error ? `<p class="error" role="alert">${escape(error)}</p>` : ""}
 </div><p class="practice-note">Las fotografías y documentos son ilustrativos; no muestran pacientes ni datos clínicos.</p><div class="practice-cta"><p>Menos tareas dispersas.<br>Más tiempo en la consulta.</p><a href="#acceso">Comenzar gratis</a></div></section>
 <section class="faq-section" id="preguntas" aria-labelledby="preguntas-titulo"><div class="faq-layout"><div class="faq-intro"><p class="section-kicker">Respuestas / SpeakDent</p><h2 id="preguntas-titulo">FAQ</h2><p>Lo esencial para empezar a trabajar con tu consulta en SpeakDent.</p></div><div class="faq-list"><details class="faq-item"><summary>¿Puedo usar SpeakDent gratis?</summary><div class="faq-answer">Sí. El espacio personal incluye 500 MB para fotos y radiografías, sin tarjeta ni suscripción.</div></details><details class="faq-item"><summary>¿Cómo entro a mi consulta?</summary><div class="faq-answer">Escribe tu correo para recibir un código de 6 dígitos. También puedes continuar con Google o entrar a una clínica donde participas.</div></details><details class="faq-item"><summary>¿Puedo revisar antes de guardar?</summary><div class="faq-answer">Sí. SpeakDent redacta una propuesta de evolución y muestra los cambios sugeridos para el odontograma. Puedes corregirlos o rechazarlos antes de aprobar el guardado.</div></details><details class="faq-item"><summary>¿El odontograma se actualiza con el dictado?</summary><div class="faq-answer">Si el dictado incluye hallazgos dentales, SpeakDent propone los cambios correspondientes. El odontograma se actualiza solo con los hallazgos que apruebas al guardar.</div></details><details class="faq-item"><summary>¿También puedo dictar el periodontograma?</summary><div class="faq-answer">Sí. El dictado guiado recorre las piezas y los sitios, pide medidas como sondaje y margen gingival y muestra lo entendido. Tú revisas y aplicas esos valores al examen; no se guarda automáticamente.</div></details><details class="faq-item"><summary>¿Cómo se avisa a los pacientes de una cita?</summary><div class="faq-answer">Puedes enviar confirmaciones por correo; el envío automático es opcional y se activa desde la configuración. Para WhatsApp, SpeakDent prepara el mensaje y tú lo envías.</div></details></div></div><div class="faq-footer"><span>Tu práctica, con más espacio para lo importante.</span><a href="#acceso">Comenzar gratis</a></div></section>
 <footer><span>© SpeakDent · Plataforma clínica odontológica</span><span class="footer-links"><a href="/acerca">Acerca</a> · <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></span></footer>
-</div></main><script src="/portada/diente-vacio.js?v=1" defer></script><script src="/portada/descanso.js?v=1" defer></script></body></html>`;
+</div></main><script src="/portada/diente-vacio.js?v=1" defer></script><script src="/portada/descanso.js?v=2" defer></script></body></html>`;
 }
 
 /** Pantalla al salir de un equipo compartido: la sesión de SpeakDent ya se cerró; la de Google del navegador la cierra la persona. */
