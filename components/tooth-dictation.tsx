@@ -715,11 +715,11 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
       telemetryFlowActive.current = false;
       recordDictationHealthEvent("flow_completed", "flow");
       changeOpen(false);
-      speakTextNow(performedNow ? "Procedimiento realizado guardado en la evolución del paciente." : "Diagnóstico y plan preliminar guardados en la evolución del paciente.", { rate: 1.3 });
+      if (answerMethod === "voice") speakTextNow(performedNow ? "Procedimiento realizado guardado en la evolución del paciente." : "Diagnóstico y plan preliminar guardados en la evolución del paciente.", { rate: 1.3 });
     } catch (cause) {
       recordDictationHealthEvent("save_error", "save", { errorCode: dictationHealthErrorCode(cause instanceof Error ? cause.message : "", "save"), durationMs: Date.now() - (telemetrySaveStartedAt.current ?? Date.now()) });
       setAnalysisError(cause instanceof Error ? cause.message : "No se pudieron guardar el diagnóstico y el plan.");
-      speakTextNow("No se pudieron guardar los cambios. Revisa el aviso en pantalla.", { rate: 1.3 });
+      if (answerMethod === "voice") speakTextNow("No se pudieron guardar los cambios. Revisa el aviso en pantalla.", { rate: 1.3 });
     } finally {
       setApplying(false);
     }
@@ -727,7 +727,8 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
   applyProposalRef.current = applyProposal;
 
   useEffect(() => {
-    if (!proposalReady) return;
+    // Al escribir a mano la propuesta se revisa en pantalla: sin lectura en voz alta ni micrófono.
+    if (!proposalReady || answerMethod !== "voice") return;
     const currentFlow = flowId.current;
     const prompt = diagnosisPreview?.otherTeeth.length
       ? "El diagnóstico menciona otra pieza. Di rectificar diagnóstico para volver a dictarlo."
