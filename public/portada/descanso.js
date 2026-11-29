@@ -1,6 +1,7 @@
 /* Portada de speakdent.cl: la dentista se convierte en cubos con los colores de la propia foto. Al deslizar hacia
    abajo deja de trabajar con la tablet y se rearma descansando; al deslizar hacia arriba vuelve a trabajar.
-   No detiene el desplazamiento. WebGL2 sin librerías.
+   No detiene el desplazamiento. Al tocarla mientras trabaja, de su cabeza salen datos de ejemplo de la atención.
+   WebGL2 sin librerías.
    Decorativo: no lee ni envía datos. Las dos fotos son ilustraciones generadas, sin personas reales. */
 (function () {
   "use strict";
@@ -12,6 +13,7 @@
   var frameBox = scene.querySelector(".free-frame");
   var before = scene.querySelector(".free-before");
   var after = scene.querySelector(".free-after");
+  var notes = scene.querySelector(".free-notes");
   var dense = (window.devicePixelRatio || 1) >= 1.75;
   var gl = canvas && canvas.getContext("webgl2", { alpha: true, antialias: !dense, premultipliedAlpha: true });
   if (!gl) return;
@@ -253,6 +255,7 @@
     gl.depthFunc(gl.LESS);
     pass(programs.cube); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, count);
     gl.bindVertexArray(null);
+    if (notes) notes.style.opacity = String(1 - Math.min(1, Math.max(0, (shown - 0.03) / 0.14)));
     before.style.opacity = String(1 - Math.min(1, Math.max(0, (shown - 0.06) / 0.18)));
     var reveal = Math.min(1, Math.max(0, (shown - 0.74) / 0.18));
     after.style.opacity = String(reveal);
@@ -265,7 +268,7 @@
   function steer() {
     var y = window.scrollY;
     if ((y - anchor) * heading >= 0) anchor = y;
-    else if (Math.abs(y - anchor) > 14) { heading = -heading; anchor = y; }
+    else if (Math.abs(y - anchor) > 14) { heading = -heading; anchor = y; hold = 0; }
   }
 
   function advance(dt) {
@@ -275,6 +278,9 @@
       if (!running) return;
     }
     if (waited < PAUSE) { waited += dt; return; }
+    /* Mientras se leen las notas sigue trabajando; si la persona cambia de sentido, manda el desplazamiento. */
+    hold = Math.max(0, hold - dt);
+    if (hold > 0 && heading > 0 && shown < 0.06) return;
     /* Al cambiar de sentido frena y vuelve, sin tirón. */
     rate += (heading - rate) * (1 - Math.exp(-dt * 6));
     played = Math.max(0, Math.min(LASTS, played + rate * dt));
@@ -284,9 +290,33 @@
 
   /* Fuera de la pantalla queda lista según por dónde vuelva: desde abajo, descansando; desde arriba, trabajando. */
   function rest() {
-    running = false; waited = 0; rate = 0;
+    running = false; waited = 0; rate = 0; hold = 0;
     played = scene.getBoundingClientRect().bottom <= 0 ? LASTS : 0;
     shown = eased(played / LASTS);
+  }
+
+  /* Dónde termina cada nota respecto de su cabeza, en alturas de la foto: a los lados, sin taparle la cara. */
+  var HEAD = [1032, 170], PLACES = [[-0.34, 0.02], [0.33, 0.1], [-0.36, 0.27], [0.35, 0.37]];
+  var hold = 0, quiet = 0, voices = [];
+  function speak() {
+    var now = performance.now();
+    if (!ready || !notes || !notes.animate || !scene.classList.contains("is-live") || shown > 0.06 || now < quiet) return;
+    quiet = now + 1200; hold = 3.6;
+    measure();
+    var fx = view.frame[0], fy = view.frame[1], fw = view.frame[2], fh = view.frame[3];
+    var hx = fx + (HEAD[0] / PHOTO_W - view.crop[0]) / view.crop[1] * fw, hy = fy + HEAD[1] / PHOTO_H * fh;
+    voices.forEach(function (voice) { voice.cancel(); });
+    voices = Array.prototype.map.call(notes.children, function (note, i) {
+      var half = note.offsetWidth / 2, place = PLACES[i % PLACES.length];
+      var x = Math.max(fx + half + 6, Math.min(fx + fw - half - 6, hx + place[0] * fh)), y = hy + place[1] * fh;
+      note.style.left = (x - half) + "px"; note.style.top = (y - note.offsetHeight / 2) + "px";
+      function step(offset, opacity, dx, dy, scale, blur) {
+        return { offset: offset, opacity: opacity, transform: "translate(" + dx + "px," + dy + "px) scale(" + scale + ")", filter: "blur(" + blur + "px)", easing: "ease-out" };
+      }
+      return note.animate([step(0, 0, hx - x, hy - y, 0.35, 6), step(0.22, 1, 0, 0, 1, 0), step(0.66, 1, 0, -8, 1, 0), step(1, 0, 0, -30, 1.06, 9)],
+        { duration: 3600, delay: i * 240, fill: "both" });
+    });
+    wake();
   }
 
   function touch(now, dt) {
@@ -332,6 +362,8 @@
   stick.addEventListener("touchcancel", onRelease, { passive: true });
   stick.addEventListener("pointermove", onMouse);
   stick.addEventListener("pointerleave", function () { pointer.until = 0; });
+  /* «click» solo llega con un toque o un clic, no al deslizar la página. */
+  frameBox.addEventListener("click", speak);
 
   function load(name) {
     return new Promise(function (resolve, reject) {

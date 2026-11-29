@@ -89,6 +89,8 @@ test("la dentista queda libre: dos fotos con su texto bajo la escena inicial, le
   assert.match(html, /<img class="free-rest" src="\/portada\/consulta-descanso\.webp"/);
   assert.match(html, /Tú revisas y apruebas; el odontograma se actualiza al guardar\./);
   assert.match(html, /Tu ficha está lista\.<br><em>El tiempo es tuyo\.<\/em>/);
+  const notes = html.match(/<div class="free-notes" aria-hidden="true">([\s\S]*?)<\/div>/)[1];
+  assert.deepEqual([...notes.matchAll(/<small>([^<]+)<\/small>/g)].map((m) => m[1]), ["Acción realizada", "Diagnóstico", "Próxima cita", "Costo del tratamiento"]);
   const code = readFileSync(new URL("../public/portada/descanso.js", import.meta.url), "utf8");
   const textures = JSON.parse(code.match(/var FILES = (\[[^\]]+\])/)[1]);
   assert.equal(textures.length, 5);
