@@ -1,9 +1,13 @@
 /** Páginas públicas (sin inicio de sesión) exigidas por Google para publicar y verificar la app de OAuth: descripción, política de privacidad y términos de uso. */
 import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL } from "./company.ts";
+import { CONTACT_MESSAGE_MAX, CONTACT_MESSAGE_MIN, CONTACT_TOPICS } from "./contact.ts";
 export { PUBLIC_CONTACT_EMAIL };
 export const PUBLIC_UPDATED = "29 de noviembre de 2026";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+/** La dirección se muestra como texto (sin «mailto»); «email_off» evita que Cloudflare la oculte tras un script. */
+const CONTACT_ADDRESS = `<!--email_off--><strong class="correo">${PUBLIC_CONTACT_EMAIL}</strong><!--/email_off-->`;
+const CONTACT_LINK = `<a href="/contacto">formulario de contacto</a>`;
 
 function layout(title: string, body: string) {
   return `<!doctype html>
@@ -21,9 +25,10 @@ footer{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%)
 footer div{border:1.5px solid #bdb7d3;border-radius:20px;padding:20px 22px}
 footer h2{margin:0 0 8px;font-size:12px;letter-spacing:.16em;text-transform:uppercase}
 footer a{display:block;padding:6px 0;overflow-wrap:anywhere}
+.correo{user-select:all;overflow-wrap:anywhere}
 footer .empresa{grid-column:1/-1;text-align:center}footer strong{white-space:nowrap}footer p{margin:2px 0;color:#615f73}
 </style></head><body><main><nav><a href="/">SpeakDent</a> · <a href="/acerca">Acerca</a> · <a href="/privacidad">Política de privacidad</a> · <a href="/terminos">Términos de uso</a></nav><div class="card">${body}</div><footer>
-<div><h2>Contáctanos</h2><a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a></div>
+<div><h2>Contáctanos</h2><a href="/contacto">Enviar un mensaje</a><p>También: ${CONTACT_ADDRESS}</p></div>
 <div><h2>Información</h2><a href="/acerca">Acerca de</a><a href="/privacidad">Política de privacidad</a><a href="/terminos">Términos de uso</a></div>
 <div class="empresa"><p>SpeakDent es un sitio web de <strong>${COMPANY_NAME}</strong></p><p>RUT ${COMPANY_RUT} · ${COMPANY_LOCATION}</p><p>© 2026 ${COMPANY_NAME}</p></div>
 </footer></main></body></html>`;
@@ -43,19 +48,20 @@ export function aboutPage() {
 </ul>
 <h2>Acceso</h2>
 <p>El uso es para profesionales registrados. Cada profesional ingresa con su cuenta de Google y ve únicamente sus propias fichas. El uso es gratuito.</p>
-<p>Más información sobre el tratamiento de datos en la <a href="/privacidad">Política de privacidad</a> y en los <a href="/terminos">Términos de uso</a>. Contacto: <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>.</p>`);
+<p>Más información sobre el tratamiento de datos en la <a href="/privacidad">Política de privacidad</a> y en los <a href="/terminos">Términos de uso</a>. Contacto: ${CONTACT_LINK} o ${CONTACT_ADDRESS}.</p>`);
 }
 
 export function privacyPage() {
   return layout("Política de privacidad", `
 <h1>Política de privacidad</h1>
 <p><small>Última actualización: ${PUBLIC_UPDATED}</small></p>
-<p>Esta política explica qué datos trata <strong>SpeakDent</strong> (la «aplicación»), para qué los usa y cómo puedes controlarlos. Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}, ${COMPANY_LOCATION}. Contacto: <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>.</p>
+<p>Esta política explica qué datos trata <strong>SpeakDent</strong> (la «aplicación»), para qué los usa y cómo puedes controlarlos. Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}, ${COMPANY_LOCATION}. Contacto: ${CONTACT_LINK} o ${CONTACT_ADDRESS}.</p>
 
 <h2>1. Datos que se tratan</h2>
 <ul>
 <li><strong>Datos del profesional:</strong> correo electrónico y nombre de su cuenta de Google al iniciar sesión, y los datos que el propio profesional ingresa al registrarse: nombre, apellido, RUT y especialidad.</li>
 <li><strong>Datos clínicos de pacientes</strong> que el profesional registra: identificación, odontograma, diagnósticos, evoluciones, presupuestos, pagos, agenda e imágenes. Son datos sensibles y se tratan con reserva.</li>
+<li><strong>Mensajes de contacto:</strong> el nombre, el correo y el texto que envíes por el formulario «Contáctanos», usados solo para atender tu requerimiento.</li>
 <li><strong>Dictados por voz:</strong> el audio y su transcripción, usados para redactar la evolución clínica.</li>
 </ul>
 
@@ -85,7 +91,7 @@ export function privacyPage() {
 <p>El acceso exige autenticación. Cada profesional ve solo sus propias fichas. Las conexiones usan HTTPS y los tokens de Google se almacenan cifrados. Ningún sistema es infalible; ante un incidente que afecte tus datos te avisaremos.</p>
 
 <h2>6. Conservación y eliminación</h2>
-<p>Los datos se conservan mientras uses el servicio. Puedes solicitar la eliminación de tu cuenta y de tus datos escribiendo a <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>. Algunos datos clínicos pueden requerir conservarse por el plazo que la normativa chilena exija al profesional. Puedes desconectar Drive, Calendar o Gmail desde la aplicación, o revocar en cualquier momento el acceso desde tu cuenta de Google (<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>); al revocarlo, la aplicación deja de usar esos datos.</p>
+<p>Los datos se conservan mientras uses el servicio. Puedes solicitar la eliminación de tu cuenta y de tus datos desde el ${CONTACT_LINK} o escribiendo a ${CONTACT_ADDRESS}. Algunos datos clínicos pueden requerir conservarse por el plazo que la normativa chilena exija al profesional. Puedes desconectar Drive, Calendar o Gmail desde la aplicación, o revocar en cualquier momento el acceso desde tu cuenta de Google (<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>); al revocarlo, la aplicación deja de usar esos datos.</p>
 
 <h2>7. Tus derechos</h2>
 <p>Puedes pedir acceso, rectificación o eliminación de tus datos personales, y oponerte a su tratamiento, escribiendo al correo de contacto. Si eres paciente, tu ficha es responsabilidad de tu profesional tratante; dirígete a él.</p>
@@ -99,7 +105,7 @@ export function termsPage() {
   return layout("Términos de uso", `
 <h1>Términos de uso</h1>
 <p><small>Última actualización: ${PUBLIC_UPDATED}</small></p>
-<p>Estos términos regulan el uso de <strong>SpeakDent</strong> (la «aplicación»), disponible en speakdent.cl. Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}, ${COMPANY_LOCATION}. Contacto: <a href="mailto:${PUBLIC_CONTACT_EMAIL}">${PUBLIC_CONTACT_EMAIL}</a>.</p>
+<p>Estos términos regulan el uso de <strong>SpeakDent</strong> (la «aplicación»), disponible en speakdent.cl. Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}, ${COMPANY_LOCATION}. Contacto: ${CONTACT_LINK} o ${CONTACT_ADDRESS}.</p>
 
 <h2>1. Quién puede usarla</h2>
 <p>La aplicación está dirigida a profesionales de la odontología. Al registrarte declaras que los datos de tu registro (nombre, documento de identidad y especialidad) son verdaderos y que usarás la aplicación en el ejercicio de tu profesión.</p>
@@ -124,4 +130,27 @@ export function termsPage() {
 
 <h2>8. Cambios</h2>
 <p>Si estos términos cambian, se actualizará esta página con una nueva fecha. Se rigen por la legislación de Chile.</p>`);
+}
+
+const FORM_STYLE = `<style>form{display:grid;gap:14px;margin-top:18px}label{display:grid;gap:5px;font-weight:600;font-size:14px}
+input,select,textarea{box-sizing:border-box;width:100%;min-height:44px;padding:10px 12px;border:1px solid #bdb7d3;border-radius:10px;background:#fff;color:#35343f;font:16px/1.4 inherit;font-family:inherit}
+button{min-height:48px;border:0;border-radius:10px;background:#473a6d;color:#fff;font:700 15px/1 inherit;font-family:inherit;cursor:pointer}
+.aviso{margin:16px 0 0;padding:12px 14px;border-radius:10px;border:1px solid #e8b4b4;background:#fdf0f0;color:#8c2f2f}.listo{border-color:#a9d9bd;background:#eefaf3;color:#1f6640}
+.trampa{position:absolute;left:-9999px}</style>`;
+
+/** speakdent.cl/contacto: formulario sin JavaScript. «sitio» es una casilla trampa para programas automáticos. */
+export function contactPage({ sent = false, error = "", values = {} }: { sent?: boolean; error?: string; values?: { name?: string; email?: string; topic?: string; message?: string } } = {}) {
+  const options = Object.entries(CONTACT_TOPICS).map(([key, label]) => `<option value="${key}"${values.topic === key ? " selected" : ""}>${label}</option>`).join("");
+  const form = `<form method="post" action="/contacto" accept-charset="utf-8">
+<label>Tu nombre<input name="nombre" autocomplete="name" required minlength="2" maxlength="120" value="${escape(values.name ?? "")}"></label>
+<label>Tu correo<input name="correo" type="email" autocomplete="email" required maxlength="200" value="${escape(values.email ?? "")}"></label>
+<label>Motivo<select name="tema">${options}</select></label>
+<label>Tu mensaje<textarea name="mensaje" rows="6" required minlength="${CONTACT_MESSAGE_MIN}" maxlength="${CONTACT_MESSAGE_MAX}">${escape(values.message ?? "")}</textarea></label>
+<div class="trampa" aria-hidden="true"><label>No completar<input name="sitio" tabindex="-1" autocomplete="off"></label></div>
+<small>No incluyas datos de pacientes.</small>
+<button type="submit">Enviar mensaje</button></form>`;
+  return layout("Contáctanos", `${FORM_STYLE}
+<h1>Contáctanos</h1>
+${sent ? `<p class="aviso listo" role="status">Recibimos tu mensaje. Te responderemos al correo que indicaste.</p><p><a href="/">Volver a SpeakDent</a></p>` : `<p>Cuéntanos qué necesitas y te responderemos por correo.</p>${error ? `<p class="aviso" role="alert">${escape(error)}</p>` : ""}${form}`}
+<p>Para otros asuntos también puedes escribirnos a ${CONTACT_ADDRESS}.</p>`);
 }

@@ -26,7 +26,9 @@ test("el pie de cada página pública y la portada dicen cómo contactar y de qu
   assert.equal(PUBLIC_CONTACT_EMAIL, "contactanos@speakdent.cl");
   for (const html of [portadaPage(), aboutPage(), privacyPage(), termsPage()]) {
     const footer = html.match(/<footer[\s\S]*<\/footer>/)[0];
-    assert.ok(footer.includes(`href="mailto:${PUBLIC_CONTACT_EMAIL}"`));
+    assert.match(footer, /href="\/contacto"/);
+    assert.ok(footer.includes(PUBLIC_CONTACT_EMAIL));
+    assert.doesNotMatch(html, /mailto:/, "«Contáctanos» no abre el programa de correo");
     assert.ok(footer.includes(COMPANY_NAME) && footer.includes(COMPANY_RUT));
     assert.match(footer, /href="\/privacidad"/);
     assert.match(footer, /href="\/terminos"/);
@@ -34,7 +36,9 @@ test("el pie de cada página pública y la portada dicen cómo contactar y de qu
     assert.doesNotMatch(html, /Gestión Dental/, "hacia fuera la aplicación se llama SpeakDent, como en la ficha de Google");
   }
   for (const html of [privacyPage(), termsPage()]) assert.ok(html.includes(`Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}`));
-  assert.match(readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8"), /mailto:\$\{PUBLIC_CONTACT_EMAIL\}/);
+  const app = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(app, /data-testid="abrir-contacto"/);
+  assert.doesNotMatch(app, /mailto:/);
 });
 
 test("la política declara y justifica cada permiso de Google que pide la app", () => {

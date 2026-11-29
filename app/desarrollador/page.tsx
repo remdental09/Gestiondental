@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { ContactInbox } from "@/components/contact-inbox";
 import { PrestadoresReview } from "@/components/prestadores-review";
 import { dentistsCsv, type DashboardSummary, type DentistRow } from "@/lib/developer-dashboard";
 
@@ -104,6 +105,8 @@ export default function PanelDesarrollador() {
             <Tile label="Pacientes" value={s.patients} hint="fichas en total" />
           </section>
         )}
+
+        <ContactInbox/>
 
         <PrestadoresReview/>
 

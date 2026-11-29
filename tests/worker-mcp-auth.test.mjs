@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { resolveOwner, resolveOwnerWithRegistration } from '../app/access-owners.ts';
 import { aboutPage, privacyPage } from '../lib/public-pages.ts';
+import { contactRoute } from '../lib/contact-web.ts';
 import * as portada from '../lib/portada-page.ts';
 import * as googleLogin from '../lib/google-login.ts';
 import * as sessionStore from '../lib/session-store.ts';
@@ -41,6 +42,7 @@ function worker(options = {}) {
     } } },
     './app/access-owners': { resolveOwner, resolveOwnerWithRegistration },
     './lib/public-pages': { aboutPage, privacyPage },
+    './lib/contact-web': { contactRoute },
     './lib/portada-page': portada,
     './lib/google-login': googleLogin,
     './lib/session-store': sessionStore,
@@ -69,6 +71,14 @@ test('MCP solo recibe el propietario ligado a la concesión OAuth', async () => 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { owner: ownerId, clinic: null });
   assert.equal(instance.count(), 1);
+});
+
+test('/contacto es público y no delega a la aplicación', async () => {
+  const instance = worker();
+  const response = await instance.fetch(request('/contacto'), env, {});
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /action="\/contacto"/);
+  assert.equal(instance.count(), 0);
 });
 
 test('el handler MCP rechaza una concesión sin propietario', async () => {

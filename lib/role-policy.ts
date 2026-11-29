@@ -40,10 +40,11 @@ const WRITES: Record<StaffRole, string[]> = {
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
     "POST /api/ingreso-paciente/enlace",
+    "POST /api/contacto",
     // Agenda semanal (editar/borrar/asignar paciente). Conectar o quitar calendarios sigue siendo solo del dueño (managesSpace en la ruta).
     "POST /api/calendar",
   ],
-  asistente: ["POST /api/agenda-box", "PUT /api/asistencia", "POST /api/images", "POST /api/equipo"],
+  asistente: ["POST /api/agenda-box", "PUT /api/asistencia", "POST /api/images", "POST /api/equipo", "POST /api/contacto"],
 };
 
 /** Las cuentas de equipo de la clínica (/api/equipo) solo aceptan estas acciones de un rol de apoyo. */

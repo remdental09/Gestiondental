@@ -202,9 +202,9 @@ export async function revokeAllSessions(db: SessionDb, email: string, now = Date
  * Límite de intentos de inicio de sesión por IP (ventana fija de 10 min). La IP se guarda como hash.
  * Devuelve true si se permite. Si la base falla, se permite (no dejar a nadie fuera por un error de D1).
  */
-export async function allowLogin(db: SessionDb, ip: string, now = Date.now(), limit = LOGIN_LIMIT, windowMs = LOGIN_WINDOW_MS): Promise<boolean> {
+export async function allowLogin(db: SessionDb, ip: string, now = Date.now(), limit = LOGIN_LIMIT, windowMs = LOGIN_WINDOW_MS, scope = "login"): Promise<boolean> {
   try {
-    const key = "login:" + (await sha256Hex("speakdent-rate:" + (ip || "sin-ip"))).slice(0, 32);
+    const key = scope + ":" + (await sha256Hex("speakdent-rate:" + (ip || "sin-ip"))).slice(0, 32);
     const windowStart = now - (now % windowMs);
     await db.prepare("INSERT INTO auth_rate_limits (key, window_start, count) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN auth_rate_limits.window_start = excluded.window_start THEN auth_rate_limits.count + 1 ELSE 1 END, window_start = excluded.window_start")
       .bind(key, windowStart).run();
