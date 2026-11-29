@@ -237,18 +237,18 @@
     "  gl_Position=project(p);",
     /* Gama de la marca: esmeralda, menta, pálido, hielo. */
     "  float t=clamp(k.tone+(aSeed.z-.4)*.2,0.,1.);",
-    "  vec3 base=mix(vec3(.17,.50,.47),vec3(.46,.80,.62),smoothstep(0.,.42,t));",
-    "  base=mix(base,vec3(.76,.96,.83),smoothstep(.42,.74,t));",
-    "  base=mix(base,vec3(.58,.84,.93),smoothstep(.80,1.,t));",
+    "  vec3 base=mix(vec3(.43,.31,.58),vec3(.62,.57,.80),smoothstep(0.,.42,t));",
+    "  base=mix(base,vec3(.91,.89,.96),smoothstep(.42,.74,t));",
+    "  base=mix(base,vec3(.96,.58,.40),smoothstep(.80,1.,t));",
     /* Tres luces de estudio: principal cálida, relleno turquesa y contraluz violeta. */
     "  float light=max(dot(n,normalize(vec3(-.45,.62,.70))),0.);",
     "  float fill=max(dot(n,normalize(vec3(.85,-.1,.45))),0.);",
     "  float back=max(dot(n,normalize(vec3(.55,.35,-.75))),0.);",
-    "  vec3 col=base*(.20+.82*light)+vec3(.04,.27,.34)*fill*.55+vec3(.38,.34,.78)*back*.55;",
+    "  vec3 col=base*(.20+.82*light)+vec3(.24,.10,.38)*fill*.55+vec3(.85,.40,.24)*back*.55;",
     "  col*=mix(1.,mix(.45,1.,smoothstep(-9.,6.,k.pos.z)),k.joined);",
     "  float sweepY=19.-mod(uTime*13.,70.);",
     "  float sweep=exp(-pow((k.pos.y-sweepY)/1.7,2.))*smoothstep(.96,1.,k.joined)*smoothstep(.2,.5,uSway)*(1.-uStill);",
-    "  col+=vec3(.55,1.,.82)*(k.flash*.55+sweep*.40);",
+    "  col+=vec3(1.,.68,.50)*(k.flash*.55+sweep*.40);",
     /* Profundidad de campo: lo que está lejos del plano de enfoque se ve suave. */
     "  vBlur=clamp((abs(k.pos.z)-13.)/70.,0.,.75);",
     "  vColor=vec4(col,k.fade); vUv=aUv; vEdge=light;",
@@ -265,7 +265,7 @@
     "  float shape=1.-smoothstep(-aa,aa*.35,dist);",
     "  if(shape<.12||vColor.a<.01) discard;",
     "  float bevel=smoothstep(-.17,-.015,dist)*(1.-vBlur);",
-    "  vec3 col=vColor.rgb*(1.04-.16*(vUv.y*.5+.5)+.07*vUv.x)+vec3(.35,.62,.55)*bevel*(vUv.y<0.?-.14:.34)*(.4+vEdge);",
+    "  vec3 col=vColor.rgb*(1.04-.16*(vUv.y*.5+.5)+.07*vUv.x)+vec3(.55,.45,.76)*bevel*(vUv.y<0.?-.14:.34)*(.4+vEdge);",
     "  float a=vColor.a*shape;",
     "  outColor=vec4(col*a,a);",
     "}"
@@ -280,7 +280,7 @@
     "  gl_Position=pos;",
     "  gl_PointSize=min(uScale*uDpr*mix(3.6,3.0,k.joined)/pos.w,96.);",
     "  float strength=mix(.060,.018,k.joined)+k.flash*.13;",
-    "  vColor=vec4(.30,.86,.64,strength*k.fade);",
+    "  vColor=vec4(.58,.40,.86,strength*k.fade);",
     "}"
   ].join("\n");
 
@@ -296,7 +296,7 @@
     "  gl_Position=pos;",
     "  gl_PointSize=clamp(uScale*uDpr*(.20+aSeed.z*.34)/pos.w,1.,14.);",
     "  float twinkle=.7+.3*sin(uTime*(1.+aSeed.w*2.)+aSeed.x*6.3);",
-    "  vColor=vec4(mix(vec3(.45,.9,.7),vec3(.65,.85,1.),aSeed.w),sin(travel*3.14159)*.55*twinkle);",
+    "  vColor=vec4(mix(vec3(.96,.62,.45),vec3(.72,.66,.98),aSeed.w),sin(travel*3.14159)*.55*twinkle);",
     "}"
   ].join("\n");
 
