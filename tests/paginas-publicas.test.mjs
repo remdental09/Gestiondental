@@ -31,6 +31,7 @@ test("el pie de cada página pública y la portada dicen cómo contactar y de qu
     assert.match(footer, /href="\/privacidad"/);
     assert.match(footer, /href="\/terminos"/);
     assert.doesNotMatch(html, /remdental09|gmail\.com/);
+    assert.doesNotMatch(html, /Gestión Dental/, "hacia fuera la aplicación se llama SpeakDent, como en la ficha de Google");
   }
   for (const html of [privacyPage(), termsPage()]) assert.ok(html.includes(`Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}`));
   assert.match(readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8"), /mailto:\$\{PUBLIC_CONTACT_EMAIL\}/);
