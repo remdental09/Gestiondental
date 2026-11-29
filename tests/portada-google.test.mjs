@@ -81,6 +81,17 @@ test("la portada abre con la escena sin marco: un diente fijo de respaldo y sus 
   assert.doesNotMatch(html, /<video\b|<source\b|tooth-stage/);
 });
 
+test("la secuencia de cubos cierra con «Para cirujanos dentistas», también como texto sin animación", () => {
+  assert.match(portadaPage(), /<span class="void-sr">Para cirujanos dentistas<\/span>/);
+  const code = readFileSync(new URL("../public/portada/diente-vacio.js", import.meta.url), "utf8");
+  assert.deepEqual([...code.matchAll(/\["([A-Z]+)", [\d.]+\]/g)].map((m) => m[1]), ["PARA", "CIRUJANOS", "DENTISTAS"]);
+  const font = Object.fromEntries([...code.matchAll(/\b([A-Z]): "([01 ]+)"/g)].map((m) => [m[1], m[2].split(" ")]));
+  for (const letter of "PARACIRUJANOSDENTISTAS") {
+    assert.equal(font[letter]?.length, 7, `Falta la letra ${letter}`);
+    assert.equal(new Set(font[letter].map((row) => row.length)).size, 1, `Letra ${letter} dispareja`);
+  }
+});
+
 test("la dentista queda libre: dos fotos con su texto bajo la escena inicial, legibles también sin animación", () => {
   const html = portadaPage();
   const free = html.indexOf("data-libre");
