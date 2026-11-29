@@ -47,15 +47,15 @@ export function loginCodePage(email: string, messageCode?: string | null, shared
   return `<!doctype html>
 <html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Código de ingreso · SpeakDent</title><meta name="robots" content="noindex">
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e6eefc;background:#060a17}
-main{width:min(400px,100%)}h1{font-size:24px;margin:0 0 8px}p{color:#aebbd4;margin:0 0 14px}
-label{display:block;font-size:14px;margin:0 0 6px;color:#c9d6ee}
-input{width:100%;box-sizing:border-box;min-height:56px;border-radius:12px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:28px;letter-spacing:10px;text-align:center}
-input:focus{outline:2px solid #fb923c;outline-offset:2px}
-button{width:100%;min-height:48px;margin-top:12px;border:0;border-radius:12px;background:#fff;color:#1c1530;font-size:16px;font-weight:700;cursor:pointer}
-.link{background:none;color:#c9d6ee;text-decoration:underline;font-weight:500;min-height:40px}
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eeedf3;background:#0d0a16}
+main{width:min(400px,100%)}h1{font-size:24px;margin:0 0 8px}p{color:#bdb7d3;margin:0 0 14px}
+label{display:block;font-size:14px;margin:0 0 6px;color:#d6d4e2}
+input{width:100%;box-sizing:border-box;min-height:56px;border-radius:12px;border:1px solid #5c4989;background:#1a142a;color:#fff;font-size:28px;letter-spacing:10px;text-align:center}
+input:focus{outline:2px solid #ef895f;outline-offset:2px}
+button{width:100%;min-height:48px;margin-top:12px;border:0;border-radius:12px;background:linear-gradient(135deg,#c95f35,#b2522c);color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+.link{background:none;color:#d6d4e2;text-decoration:underline;font-weight:500;min-height:40px}
 .msg{padding:10px 12px;border-radius:10px;font-size:14px}.err{background:#4c0519;color:#fecdd3}.ok{background:#052e16;color:#bbf7d0}
-a{color:#c9d6ee}</style></head>
+a{color:#d6d4e2}</style></head>
 <body><main>
 <h1>Revisa tu correo</h1>
 <p>Te enviamos un código de 6 dígitos a <strong>${escape(maskEmail(email))}</strong>. Vence en 10 minutos.</p>
