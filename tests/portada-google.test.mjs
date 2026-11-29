@@ -76,8 +76,8 @@ test("la portada abre con la escena sin marco: un diente fijo de respaldo y sus 
   assert.match(html, /data-diente="[01]{26}(,[01]{26}){27}"/);
   assert.match(html, /<svg class="void-still"/);
   assert.match(html, /<h1 id="titulo">/);
-  assert.equal(html.match(/<script\b/g).length, 2);
-  assert.match(html, /<script src="\/portada\/diente-vacio\.js\?v=\d+" defer><\/script><script src="\/portada\/descanso\.js\?v=\d+" defer><\/script>/);
+  assert.equal(html.match(/<script\b/g).length, 3);
+  assert.match(html, /<script src="\/portada\/diente-vacio\.js\?v=\d+" defer><\/script><script src="\/portada\/descanso\.js\?v=\d+" defer><\/script><script src="\/portada\/papel\.js\?v=\d+" defer><\/script>/);
   assert.doesNotMatch(html, /<video\b|<source\b|tooth-stage/);
 });
 
@@ -112,7 +112,7 @@ test("solo la portada permite sus scripts propios; las animaciones respetan redu
   assert.equal(PORTADA_SCENE_CSP, PORTADA_CSP + "; script-src 'self'");
   assert.doesNotMatch(PORTADA_CSP, /script-src/);
   assert.match(readFileSync(new URL("../worker.ts", import.meta.url), "utf8"), /function portadaResponse[\s\S]{0,200}PORTADA_SCENE_CSP/);
-  for (const file of ["diente-vacio", "descanso"]) {
+  for (const file of ["diente-vacio", "descanso", "papel"]) {
     const scene = readFileSync(new URL(`../public/portada/${file}.js`, import.meta.url), "utf8");
     assert.doesNotThrow(() => new Function(scene));
     assert.match(scene, /prefers-reduced-motion: reduce/);
