@@ -1,5 +1,6 @@
-/* Portada de speakdent.cl: al deslizar, la dentista que trabaja con la tablet se convierte en cubos con los
-   colores de la propia foto y se rearma descansando. Al subir, vuelve atrás. WebGL2 sin librerías.
+/* Portada de speakdent.cl: cuando la foto queda a la vista, la dentista que trabaja con la tablet se convierte
+   en cubos con los colores de la propia foto y se rearma descansando. No detiene el desplazamiento; al salir de
+   la pantalla vuelve al comienzo. WebGL2 sin librerías.
    Decorativo: no lee ni envía datos. Las dos fotos son ilustraciones generadas, sin personas reales. */
 (function () {
   "use strict";
@@ -11,14 +12,15 @@
   var frameBox = scene.querySelector(".free-frame");
   var before = scene.querySelector(".free-before");
   var after = scene.querySelector(".free-after");
-  var gl = canvas && canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true });
+  var dense = (window.devicePixelRatio || 1) >= 1.75;
+  var gl = canvas && canvas.getContext("webgl2", { alpha: true, antialias: !dense, premultipliedAlpha: true });
   if (!gl) return;
 
   var PHOTO_W = 1536, PHOTO_H = 864, CELL = 9;
   var FILES = ["consulta-editorial", "consulta-descanso", "libre-fondo-a", "libre-fondo-b", "libre-mascaras"];
 
   var COMMON = [
-    "uniform float uP, uTime, uDpr; uniform vec2 uRes; uniform vec4 uFrame, uCrop;",
+    "uniform float uP, uTime, uDpr; uniform vec2 uRes; uniform vec3 uTouch; uniform vec4 uFrame, uCrop;",
     "uniform sampler2D uA, uB, uPlateA, uPlateB, uMask;",
     "float ramp(float a, float b, float x){return smoothstep(a,b,x);}"
   ].join("\n");
@@ -79,6 +81,11 @@
     "  vec3 around=vec3(her+side*(310.+aSeed.y*150.)+sin(uTime*.35+aSeed.z*20.)*24., (aSeed.z-.5)*720.+sin(uTime*.5+aSeed.x*40.)*30., aSeed.y*150.);",
     "  pos=mix(pos,around,free_);",
     "  float loose=max(flight,free_);",
+    "  vec2 away=pos.xy-(uTouch.xy-uFrame.xy-uFrame.zw*.5)/scale;",
+    "  float near=uTouch.z*exp(-dot(away,away)/(135.*135.))*smoothstep(.15,.75,aSeed.z+.25);",
+    "  pos.xy+=away/(length(away)+1.)*near*(50.+aSeed.y*80.);",
+    "  pos.z+=near*(30.+aSeed.x*150.);",
+    "  loose=max(loose,near);",
     "  vec3 axis=normalize(aSeed.yzw-.5+vec3(.001));",
     "  mat3 turn=rotAxis(axis, loose*(2.2+aSeed.w*5.)+uTime*loose*(aSeed.x-.5)*.7);",
     "  float size=CELLSIZE*mix(1.04, .55+pow(aSeed.w,3.)*1.7, loose);",
@@ -92,7 +99,7 @@
     "  vFace=aCorner.xy*.5*1.04*CELLSIZE/vec2(1536.,864.);",
     "  vFrom=aFrom; vTo=aTo; vMove=move; vFlight=loose;",
     "  vLight=mix(1., .70+.38*max(dot(n,normalize(vec3(-.4,-.55,.75))),0.), loose);",
-    "  vAlpha=ramp(.025,.06,uP)*max(1.-ramp(.91,.985,uP), free_);",
+    "  vAlpha=max(ramp(.025,.06,uP)*max(1.-ramp(.91,.985,uP), free_), ramp(.03,.3,near));",
     "}"
   ].join("\n").replace(/CELLSIZE/g, CELL.toFixed(1));
 
@@ -127,7 +134,7 @@
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     var u = {};
-    ["uP", "uTime", "uDpr", "uRes", "uFrame", "uCrop", "uA", "uB", "uPlateA", "uPlateB", "uMask"].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
+    ["uP", "uTime", "uDpr", "uRes", "uTouch", "uFrame", "uCrop", "uA", "uB", "uPlateA", "uPlateB", "uMask"].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });
     return { id: p, u: u };
   }
 
@@ -202,18 +209,14 @@
   }
 
   var view = { w: 0, h: 0, dpr: 1, frame: [0, 0, 1, 1], crop: [0, 1] };
-  var shown = -1, clock = 0, last = 0, frame = 0, visible = false, ready = false;
-
-  function target() {
-    var box = scene.getBoundingClientRect();
-    var room = Math.max(1, box.height - stick.offsetHeight);
-    /* Un respiro al comienzo y al final para ver cada foto quieta. */
-    return Math.max(0, Math.min(1, (-box.top / room - 0.08) / 0.80));
-  }
+  var PAUSE = 0.5, LASTS = 3.4;
+  var shown = 0, played = 0, running = false, clock = 0, last = 0, frame = 0, visible = false, ready = false;
+  var pointer = { x: 0, y: 0, atX: 0, atY: 0, force: 0, down: false, until: 0 };
+  var cap = 2, slow = 0;
 
   function measure() {
     var box = canvas.getBoundingClientRect(), spot = frameBox.getBoundingClientRect();
-    view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    view.dpr = Math.min(window.devicePixelRatio || 1, cap);
     view.w = box.width; view.h = box.height;
     view.frame = [spot.left - box.left, spot.top - box.top, spot.width, spot.height];
     var crop = Math.min(1, (spot.width / spot.height) / (PHOTO_W / PHOTO_H));
@@ -228,6 +231,7 @@
     gl.uniform1f(p.u.uTime, clock);
     gl.uniform1f(p.u.uDpr, view.dpr);
     gl.uniform2f(p.u.uRes, view.w, view.h);
+    gl.uniform3f(p.u.uTouch, pointer.atX, pointer.atY, pointer.force);
     gl.uniform4fv(p.u.uFrame, view.frame);
     /* La cuarta cifra: qué parte de la foto original (1536×1024) corresponde al encuadre común. */
     gl.uniform4f(p.u.uCrop, view.crop[0], view.crop[1], 0, PHOTO_H / images[0].naturalHeight);
@@ -255,34 +259,69 @@
     before.style.visibility = shown < 0.23 ? "visible" : "hidden";
   }
 
+  /* La transformación avanza sola, con el reloj: la página se desliza libre mientras ella se rearma.
+     Empieza cuando la foto está casi entera a la vista, tras una pausa breve. */
+  function advance(dt) {
+    if (!running) {
+      var spot = frameBox.getBoundingClientRect();
+      running = Math.min(spot.bottom, window.innerHeight) - Math.max(spot.top, 0) >= 0.75 * Math.min(spot.height, window.innerHeight);
+    }
+    if (running) played = Math.min(PAUSE + LASTS, played + dt);
+    var x = Math.max(0, (played - PAUSE) / LASTS);
+    shown = (x + x * x * (3 - 2 * x)) / 2;
+  }
+
+  function touch(now, dt) {
+    var ease = 1 - Math.exp(-dt * 14);
+    pointer.atX += (pointer.x - pointer.atX) * ease;
+    pointer.atY += (pointer.y - pointer.atY) * ease;
+    var wanted = pointer.down || now < pointer.until ? 1 : 0;
+    pointer.force += (wanted - pointer.force) * (1 - Math.exp(-dt * (wanted ? 9 : 3.5)));
+    if (pointer.force < 0.002) pointer.force = 0;
+  }
+
+  /* Si el equipo no alcanza a dibujar con fluidez, baja un poco la resolución. */
+  function adapt(dt) {
+    slow = dt > 0.024 ? slow + 1 : Math.max(0, slow - 2);
+    if (slow > 30 && cap > 1.25) { cap = Math.max(1.25, Math.min(cap, view.dpr) - 0.25); slow = 0; measure(); }
+  }
+
   function tick(now) {
     frame = 0;
     if (!ready || !visible || document.hidden || !scene.classList.contains("is-live")) return;
     var dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now; clock += dt;
-    var goal = target();
-    shown = shown < 0 ? goal : shown + (goal - shown) * (1 - Math.pow(0.003, dt));
-    if (Math.abs(goal - shown) < 0.0008) shown = goal;
+    advance(dt);
+    touch(now, dt);
+    if (dt) adapt(dt);
     draw();
     frame = requestAnimationFrame(tick);
   }
-  function wake() { last = 0; if (!frame) frame = requestAnimationFrame(tick); }
+  function wake() { if (!frame) { last = 0; frame = requestAnimationFrame(tick); } }
+
+  function point(x, y) {
+    var box = canvas.getBoundingClientRect();
+    pointer.x = x - box.left; pointer.y = y - box.top;
+    /* Al tocar de nuevo aparece donde está el dedo, sin cruzar la pantalla desde el toque anterior. */
+    if (pointer.force < 0.05) { pointer.atX = pointer.x; pointer.atY = pointer.y; }
+  }
+  function onTouch(event) { var t = event.touches[0]; if (t) { point(t.clientX, t.clientY); pointer.down = true; } }
+  function onRelease(event) { if (!event.touches.length) { pointer.down = false; pointer.until = performance.now() + 250; } }
+  function onMouse(event) { if (event.pointerType !== "mouse") return; point(event.clientX, event.clientY); pointer.until = performance.now() + 900; }
+  stick.addEventListener("touchstart", onTouch, { passive: true });
+  stick.addEventListener("touchmove", onTouch, { passive: true });
+  stick.addEventListener("touchend", onRelease, { passive: true });
+  stick.addEventListener("touchcancel", onRelease, { passive: true });
+  stick.addEventListener("pointermove", onMouse);
+  stick.addEventListener("pointerleave", function () { pointer.until = 0; });
 
   function load(name) {
     return new Promise(function (resolve, reject) {
       var image = new Image();
-      image.onload = function () { resolve(image); };
+      image.onload = function () { (image.decode ? image.decode() : Promise.resolve()).then(done, done); function done() { resolve(image); } };
       image.onerror = reject;
       image.src = "/portada/" + name + ".webp";
     });
-  }
-
-  /* En pantallas muy bajas (teléfono acostado) la escena no cabe: se muestran las dos fotos fijas. */
-  function fit() {
-    var live = window.innerHeight >= 540;
-    scene.classList.toggle("is-live", live);
-    if (!live) { before.removeAttribute("style"); after.removeAttribute("style"); return; }
-    measure(); wake();
   }
 
   var started = false;
@@ -292,13 +331,16 @@
     Promise.all(FILES.map(load)).then(function (list) {
       images = list;
       build();
-      fit();
+      scene.classList.add("is-live");
+      measure();
       ready = true;
       if ("ResizeObserver" in window) new ResizeObserver(function () { measure(); wake(); }).observe(stick);
-      window.addEventListener("resize", fit);
+      window.addEventListener("resize", function () { measure(); wake(); });
       new IntersectionObserver(function (entries) {
         visible = entries[entries.length - 1].isIntersecting;
-        if (visible) { measure(); wake(); }
+        if (visible) { measure(); wake(); return; }
+        /* Fuera de la pantalla: queda lista para repetirse la próxima vez. */
+        running = false; played = 0; shown = 0; draw();
       }).observe(scene);
       document.addEventListener("visibilitychange", wake);
     }).catch(function (error) { scene.classList.remove("is-live"); console.warn("Portada: se muestran las fotos fijas.", error); });
