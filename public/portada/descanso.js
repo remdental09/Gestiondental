@@ -1,6 +1,6 @@
-/* Portada de speakdent.cl: cuando la foto queda a la vista, la dentista que trabaja con la tablet se convierte
-   en cubos con los colores de la propia foto y se rearma descansando. No detiene el desplazamiento; al salir de
-   la pantalla vuelve al comienzo. WebGL2 sin librerías.
+/* Portada de speakdent.cl: la dentista se convierte en cubos con los colores de la propia foto. Al deslizar hacia
+   abajo deja de trabajar con la tablet y se rearma descansando; al deslizar hacia arriba vuelve a trabajar.
+   No detiene el desplazamiento. WebGL2 sin librerías.
    Decorativo: no lee ni envía datos. Las dos fotos son ilustraciones generadas, sin personas reales. */
 (function () {
   "use strict";
@@ -209,7 +209,8 @@
   }
 
   var view = { w: 0, h: 0, dpr: 1, frame: [0, 0, 1, 1], crop: [0, 1] };
-  var PAUSE = 0.5, LASTS = 3.4;
+  var PAUSE = 0.35, LASTS = 3;
+  var heading = 1, anchor = window.scrollY, rate = 0, waited = 0;
   var shown = 0, played = 0, running = false, clock = 0, last = 0, frame = 0, visible = false, ready = false;
   var pointer = { x: 0, y: 0, atX: 0, atY: 0, force: 0, down: false, until: 0 };
   var cap = 2, slow = 0;
@@ -259,16 +260,33 @@
     before.style.visibility = shown < 0.23 ? "visible" : "hidden";
   }
 
-  /* La transformación avanza sola, con el reloj: la página se desliza libre mientras ella se rearma.
-     Empieza cuando la foto está casi entera a la vista, tras una pausa breve. */
+  /* El sentido del desplazamiento manda: al bajar pasa a descansar, al subir vuelve a trabajar. Cada cambio
+     avanza con el reloj, así la página se desliza libre. Un margen evita que un temblor del dedo lo invierta. */
+  function steer() {
+    var y = window.scrollY;
+    if ((y - anchor) * heading >= 0) anchor = y;
+    else if (Math.abs(y - anchor) > 14) { heading = -heading; anchor = y; }
+  }
+
   function advance(dt) {
     if (!running) {
       var spot = frameBox.getBoundingClientRect();
       running = Math.min(spot.bottom, window.innerHeight) - Math.max(spot.top, 0) >= 0.75 * Math.min(spot.height, window.innerHeight);
+      if (!running) return;
     }
-    if (running) played = Math.min(PAUSE + LASTS, played + dt);
-    var x = Math.max(0, (played - PAUSE) / LASTS);
-    shown = (x + x * x * (3 - 2 * x)) / 2;
+    if (waited < PAUSE) { waited += dt; return; }
+    /* Al cambiar de sentido frena y vuelve, sin tirón. */
+    rate += (heading - rate) * (1 - Math.exp(-dt * 6));
+    played = Math.max(0, Math.min(LASTS, played + rate * dt));
+    shown = eased(played / LASTS);
+  }
+  function eased(x) { return (x + x * x * (3 - 2 * x)) / 2; }
+
+  /* Fuera de la pantalla queda lista según por dónde vuelva: desde abajo, descansando; desde arriba, trabajando. */
+  function rest() {
+    running = false; waited = 0; rate = 0;
+    played = scene.getBoundingClientRect().bottom <= 0 ? LASTS : 0;
+    shown = eased(played / LASTS);
   }
 
   function touch(now, dt) {
@@ -333,14 +351,15 @@
       build();
       scene.classList.add("is-live");
       measure();
+      rest();
       ready = true;
+      window.addEventListener("scroll", steer, { passive: true });
       if ("ResizeObserver" in window) new ResizeObserver(function () { measure(); wake(); }).observe(stick);
       window.addEventListener("resize", function () { measure(); wake(); });
       new IntersectionObserver(function (entries) {
         visible = entries[entries.length - 1].isIntersecting;
         if (visible) { measure(); wake(); return; }
-        /* Fuera de la pantalla: queda lista para repetirse la próxima vez. */
-        running = false; played = 0; shown = 0; draw();
+        rest(); draw();
       }).observe(scene);
       document.addEventListener("visibilitychange", wake);
     }).catch(function (error) { scene.classList.remove("is-live"); console.warn("Portada: se muestran las fotos fijas.", error); });
