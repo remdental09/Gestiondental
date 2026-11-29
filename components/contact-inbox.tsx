@@ -6,7 +6,7 @@ import { CONTACT_TOPICS, type ContactMessage } from "@/lib/contact";
 const dateTime = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Mensajes de «Contáctanos», en el panel del desarrollador. */
-export function ContactInbox() {
+export function ContactInbox({ refresh = 0 }: { refresh?: number }) {
   const [messages, setMessages] = useState<ContactMessage[] | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(0), [copied, setCopied] = useState(0), [showDone, setShowDone] = useState(false);
 
@@ -18,7 +18,8 @@ export function ContactInbox() {
       setMessages(data.messages); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo leer los mensajes."); }
   }
-  useEffect(() => { void load(); }, []);
+  // «refresh» cambia al pulsar «Actualizar» en el panel: también trae los mensajes nuevos.
+  useEffect(() => { void load(); }, [refresh]);
 
   async function mark(id: number, resolved: boolean) {
     setBusy(id); setError("");

@@ -98,6 +98,11 @@ test("dentro de la aplicación todos los roles pueden escribir y solo el desarro
   for (const file of ["components/contact-dialog.tsx", "components/contact-inbox.tsx"]) assert.doesNotMatch(source(file), /mailto:/, file);
 });
 
+test("«Actualizar» en el panel del desarrollador también trae los mensajes nuevos", () => {
+  assert.match(source("app/desarrollador/page.tsx"), /setRefresh\(n => n \+ 1\); void load\(\);[\s\S]*<ContactInbox refresh=\{refresh\}\/>/);
+  assert.match(source("components/contact-inbox.tsx"), /useEffect\(\(\) => \{ void load\(\); \}, \[refresh\]\);/);
+});
+
 test("tabla aditiva: migración 0036 con el mismo contenido que la aplicación y entrada en el diario", () => {
   const sql = source("drizzle/0036_contact_messages.sql");
   assert.match(sql, /CREATE TABLE IF NOT EXISTS `contact_messages`/);
