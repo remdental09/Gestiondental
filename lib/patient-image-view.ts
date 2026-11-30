@@ -24,10 +24,29 @@ export function patientImageKind(view: PatientImageView): "Captura CBCT" | "Radi
   return view === "Radiografía" ? "Radiografía" : "Captura CBCT";
 }
 
+/** Tipos de radiografía que el dentista indica a mano antes de capturar (no se deducen de la imagen). */
+export const RADIOGRAPH_TYPES = [
+  { id: "periapical", label: "Periapical", name: "Radiografía periapical", help: "Pieza completa hasta el ápice" },
+  { id: "bitewing", label: "Bite-wing", name: "Radiografía bite-wing", help: "Aleta de mordida: coronas y crestas" },
+  { id: "oclusal", label: "Oclusal", name: "Radiografía oclusal", help: "Arcada vista desde oclusal" },
+  { id: "panoramica", label: "Panorámica", name: "Radiografía panorámica", help: "Ambos maxilares en una toma" },
+  { id: "serie", label: "Serie periapical", name: "Serie periapical completa", help: "Total de periapicales" },
+  { id: "lateral", label: "Telerradiografía lateral", name: "Telerradiografía lateral", help: "Perfil, para cefalometría" },
+  { id: "frontal", label: "Telerradiografía frontal", name: "Telerradiografía frontal", help: "Vista posteroanterior" },
+  { id: "carpal", label: "Carpal", name: "Radiografía carpal", help: "Mano, edad ósea" },
+  { id: "atm", label: "ATM", name: "Radiografía de ATM", help: "Articulación temporomandibular" },
+] as const;
+export type RadiographType = typeof RADIOGRAPH_TYPES[number];
+
+/** Nombre que se muestra y se guarda: el tipo de radiografía solo cuenta cuando la vista es «Radiografía». */
+export function patientImageViewName(view: PatientImageView, radiograph?: string | null): string {
+  return view === "Radiografía" && radiograph ? radiograph : view;
+}
+
 /** Guarda la vista elegida como descripción para mantenerla visible en la ficha general. */
-export function patientImageDescription(note: string, view: PatientImageView): string {
-  const cleanNote = note.trim();
-  return cleanNote ? `${cleanNote} · ${view}` : view;
+export function patientImageDescription(note: string, view: PatientImageView, radiograph?: string | null): string {
+  const cleanNote = note.trim(), name = patientImageViewName(view, radiograph);
+  return cleanNote ? `${cleanNote} · ${name}` : name;
 }
 
 export function patientImageHasCapacity(currentCount: number, incomingCount: number, limit: number): boolean {

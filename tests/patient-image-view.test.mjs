@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claimCaptureTooth, IMAGE_TEETH, isImageTooth, patientImageDescription, patientImageHasCapacity, patientImageKind, PATIENT_IMAGE_VIEWS } from '../lib/patient-image-view.ts';
+import { claimCaptureTooth, IMAGE_TEETH, isImageTooth, patientImageDescription, patientImageHasCapacity, patientImageKind, patientImageViewName, PATIENT_IMAGE_VIEWS, RADIOGRAPH_TYPES } from '../lib/patient-image-view.ts';
 
 test('general patient images expose all CBCT views and keep radiographs separate', () => {
   assert.deepEqual(PATIENT_IMAGE_VIEWS, ['Panorámica', 'Transversal', 'Axial', 'Vista 3D', 'Radiografía']);
@@ -34,4 +34,12 @@ test('capture retries keep the tooth chosen for that capture while later capture
   assert.equal(claimCaptureTooth('capture-1', 15, pending), 14);
   pending.delete('capture-1');
   assert.equal(claimCaptureTooth('capture-2', 15, pending), 15);
+});
+
+test('el tipo de radiografía elegido a mano queda en la descripción, solo en la vista Radiografía', () => {
+  assert.equal(patientImageDescription('', 'Radiografía', 'Radiografía periapical'), 'Radiografía periapical');
+  assert.equal(patientImageDescription('Control 3.6', 'Radiografía', 'Radiografía bite-wing'), 'Control 3.6 · Radiografía bite-wing');
+  assert.equal(patientImageDescription('', 'Radiografía', null), 'Radiografía');
+  assert.equal(patientImageViewName('Axial', 'Radiografía periapical'), 'Axial');
+  assert.equal(new Set(RADIOGRAPH_TYPES.map(type => type.id)).size, RADIOGRAPH_TYPES.length);
 });

@@ -11,7 +11,8 @@ import { cutViews } from "@/lib/capture-crop";
 import type { DetectedView } from "@/lib/capture-detect";
 import { thumbUrl } from "@/lib/image-compress";
 import { formatFdi } from "@/app/clinical-data";
-import { patientImageDescription, patientImageHasCapacity, patientImageKind, PATIENT_IMAGE_VIEWS, PERMANENT_LOWER_IMAGE_TEETH, PERMANENT_UPPER_IMAGE_TEETH, PRIMARY_LOWER_IMAGE_TEETH, PRIMARY_UPPER_IMAGE_TEETH, type ImageTooth, type PatientImageView } from "@/lib/patient-image-view";
+import { RadiographCanvas } from "@/components/radiograph-canvas";
+import { patientImageDescription, patientImageHasCapacity, patientImageKind, PATIENT_IMAGE_VIEWS, PERMANENT_LOWER_IMAGE_TEETH, PERMANENT_UPPER_IMAGE_TEETH, PRIMARY_LOWER_IMAGE_TEETH, PRIMARY_UPPER_IMAGE_TEETH, type ImageTooth, type PatientImageView, type RadiographType } from "@/lib/patient-image-view";
 
 const MAX_SIZE = 12 * 1024 * 1024;
 const MAX_IMAGES = 100;
@@ -40,6 +41,8 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const [selectedTooth, setSelectedTooth] = useState<ImageTooth | null>(null);
   const [toothFilter, setToothFilter] = useState<"all" | "none" | number>("all");
   const [note, setNote] = useState("");
+  const [radiograph, setRadiograph] = useState<RadiographType | null>(null);
+  const [choosingRadiograph, setChoosingRadiograph] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<ClinicalImage | null>(null);
@@ -94,12 +97,12 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     if (found.length) setOffers(list => [...list, ...found]);
     if (plain.length) {
       try {
-        const description = patientImageDescription(note, view);
+        const description = patientImageDescription(note, view, radiograph?.name);
         await save(plain, selectedKind, description);
         setNote("");
       } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
     }
-  }, [images.length, kind, note, patientId, preview, save, selectedTooth, view]);
+  }, [images.length, kind, note, patientId, preview, radiograph, save, selectedTooth, view]);
 
   const chooseFiles = (selected: FileList | null) => { if (selected?.length) void receive(Array.from(selected)); };
   const pasteButton = async () => {
@@ -157,11 +160,11 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  const capture = async (file: File, capturedView: PatientImageView, capturedTooth: ImageTooth | null = selectedTooth): Promise<"saved" | "busy" | "failed"> => {
+  const capture = async (file: File, capturedView: PatientImageView, capturedTooth: ImageTooth | null = selectedTooth, capturedRadiograph: string | null = radiograph?.name ?? null): Promise<"saved" | "busy" | "failed"> => {
     if (busyRef.current) return "busy";
     busyRef.current = true; setBusy(true); setError("");
     try {
-      await save([file], patientImageKind(capturedView), patientImageDescription(note, capturedView), capturedTooth);
+      await save([file], patientImageKind(capturedView), patientImageDescription(note, capturedView, capturedRadiograph), capturedTooth);
       setNote("");
       return "saved";
     } catch (reason) {
@@ -193,9 +196,10 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
       <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs leading-5 text-amber-950">Versión de prueba sin firma digital: Windows puede mostrar un aviso al abrirla. Confirma que descargaste el archivo desde SpeakDent y revisa el aviso antes de ejecutarla. Si cambias la disposición de Blue Sky Plan, vuelve a marcar las vistas.</p>
     </section>
     <div><h3 className="font-semibold">Imágenes y documentos clínicos</h3><p className="mt-1 text-sm text-[#615f73]">Adjunta radiografías, capturas CBCT o documentos PDF a este paciente. Las vistas quedan disponibles aquí, aunque no exista una ficha de implantología.</p></div>
-    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={event => { const nextKind = event.target.value as ClinicalImage["kind"]; setKind(nextKind); setView(nextKind === "Radiografía" ? "Radiografía" : "Transversal"); }} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura">{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={view === item} className={chip(view === item)} onClick={() => { setView(item); setKind(patientImageKind(item)); }}>{item}</button>)}</div>
-    {active && windows && <CaptureLink key={patientId} target="paciente" patientName={patientName} view={view} busy={busy} tooth={selectedTooth} onCapture={capture} onProblem={setError}/>}
+    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={event => { const nextKind = event.target.value as ClinicalImage["kind"]; setKind(nextKind); setView(nextKind === "Radiografía" ? "Radiografía" : "Transversal"); if (nextKind === "Radiografía") setChoosingRadiograph(true); }} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura">{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={view === item} className={chip(view === item)} onClick={() => { setView(item); setKind(patientImageKind(item)); if (item === "Radiografía") setChoosingRadiograph(true); }} aria-haspopup={item === "Radiografía" ? "dialog" : undefined}>{item === "Radiografía" && radiograph ? `Radiografía · ${radiograph.label}` : item}</button>)}</div>
+    <RadiographCanvas open={choosingRadiograph} selected={radiograph} onSelect={type => { setRadiograph(type); setChoosingRadiograph(false); }} onClose={() => setChoosingRadiograph(false)}/>
+    {active && windows && <CaptureLink key={patientId} target="paciente" patientName={patientName} view={view} busy={busy} tooth={selectedTooth} detail={radiograph?.name ?? null} onCapture={capture} onProblem={setError}/>}
     <section className="space-y-3 rounded-xl border border-[#dddbe6] p-3" data-testid="patient-image-tooth-chart" aria-label="Odontograma para ordenar imágenes">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-semibold">Pieza FDI para próximas imágenes (opcional)</h4><p className="text-xs text-[#615f73]">Elige una pieza para asociarla a las próximas capturas o archivos. Si no eliges ninguna, quedarán como imágenes generales.</p></div><div className="flex gap-2" role="group" aria-label="Dentición">{(["permanent", "primary"] as const).map(item => <button key={item} type="button" aria-pressed={dentition === item} onClick={() => setDentition(item)} className={chip(dentition === item)}>{item === "permanent" ? "Permanente" : "Temporal"}</button>)}</div></div>
       <div className="overflow-x-auto pb-1"><div className="min-w-max space-y-1"><p className="text-[11px] font-medium text-[#615f73]">Arcada superior</p>{toothRow(upperTeeth)}<p className="pt-1 text-[11px] font-medium text-[#615f73]">Arcada inferior</p>{toothRow(lowerTeeth)}</div></div>
