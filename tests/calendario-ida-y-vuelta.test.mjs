@@ -105,7 +105,7 @@ test('cableado: todos los calendarios con token propio, 410, cola de pendientes,
   assert.match(src('app/api/calendar/route.ts'), /action === "assignPatient"/);
   const page = src('app/page.tsx');
   assert.match(page, /pendiente de sincronizar/);
-  assert.match(page, /Sin paciente – asignar/);
+  assert.doesNotMatch(page, /Sin paciente – asignar|Elegir paciente…<\/option>|agenda-assign-patient/, 'la agenda ya no pide asignar paciente (pedido del usuario, 30-nov-2026)');
   const twoWay = src('app/calendar-two-way.ts');
   assert.doesNotMatch(twoWay, /DROP |DELETE FROM appointments|DELETE FROM patient_controls/);
   for (const sql of twoWay.match(/ALTER TABLE[^"]*/g)) assert.match(sql, /ADD COLUMN/);
