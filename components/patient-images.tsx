@@ -10,7 +10,7 @@ import { CutOffer, type Offer } from "@/components/cut-offer";
 import { cutViews } from "@/lib/capture-crop";
 import type { DetectedView } from "@/lib/capture-detect";
 import { thumbUrl } from "@/lib/image-compress";
-import { patientImageDescription, patientImageKind, PATIENT_IMAGE_VIEWS, type PatientImageView } from "@/lib/patient-image-view";
+import { patientImageDescription, patientImageHasCapacity, patientImageKind, PATIENT_IMAGE_VIEWS, type PatientImageView } from "@/lib/patient-image-view";
 
 const MAX_SIZE = 12 * 1024 * 1024;
 const MAX_IMAGES = 100;
@@ -56,7 +56,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
 
   const save = useCallback(async (files: File[], as: ClinicalImage["kind"], description: string) => {
     if (!files.length) return;
-    if (images.length + files.length > MAX_IMAGES) throw new Error(`Máximo ${MAX_IMAGES} imágenes por paciente.`);
+    if (!patientImageHasCapacity(images.length, files.length, MAX_IMAGES)) throw new Error(`Máximo ${MAX_IMAGES} imágenes por paciente.`);
     if (files.some(file => !formats.includes(file.type))) throw new Error("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten.");
     if (files.some(file => file.size > MAX_SIZE)) throw new Error("Cada archivo debe pesar menos de 12 MB.");
     await onAdd(files, as, description.trim());
@@ -66,12 +66,13 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     if (!selected.length || busyRef.current) return;
     if (selected.some(file => !formats.includes(file.type))) { setError("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten."); return; }
     if (selected.some(file => file.size > MAX_SIZE)) { setError("Cada archivo debe pesar menos de 12 MB."); return; }
-    if (images.length + selected.length > MAX_IMAGES) { setError(`Máximo ${MAX_IMAGES} imágenes por paciente.`); return; }
+    if (!patientImageHasCapacity(images.length, selected.length, MAX_IMAGES)) { setError(`Máximo ${MAX_IMAGES} imágenes por paciente.`); return; }
 
     setError("");
+    const selectedKind = patientImageKind(view);
     const plain: File[] = [];
     const found: PatientOffer[] = [];
-    if (kind === "Captura CBCT" && view !== "Radiografía") {
+    if (selectedKind === "Captura CBCT") {
       busyRef.current = true;
       setBusy(true);
       try {
@@ -81,7 +82,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
           if (!cuts.length) { plain.push(original); continue; }
           found.push({ id: ++offered.current, target: patientId, original, url: preview(original),
             cuts: cuts.map(cutItem => ({ ...cutItem, url: preview(cutItem.file) })),
-            chosen: [cuts.find(cutItem => cutItem.view === view)?.view ?? cuts[0].view], note: note.trim(), kind, view });
+            chosen: [cuts.find(cutItem => cutItem.view === view)?.view ?? cuts[0].view], note: note.trim(), kind: selectedKind, view });
         }
       } finally { busyRef.current = false; setBusy(false); }
     } else plain.push(...selected);
@@ -89,8 +90,8 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     if (found.length) setOffers(list => [...list, ...found]);
     if (plain.length) {
       try {
-        const description = kind === "Captura CBCT" ? patientImageDescription(note, view) : note.trim();
-        await save(plain, kind, description);
+        const description = patientImageDescription(note, view);
+        await save(plain, selectedKind, description);
         setNote("");
       } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
     }
@@ -133,6 +134,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     busyRef.current = true; setBusy(true); setError("");
     try {
       const wanted = offer.cuts.filter(cutItem => offer.chosen.includes(cutItem.view));
+      if (!patientImageHasCapacity(images.length, wanted.length, MAX_IMAGES)) throw new Error(`Máximo ${MAX_IMAGES} imágenes por paciente.`);
       for (const cutItem of wanted) {
         await save([cutItem.file], "Captura CBCT", patientImageDescription(offer.note, cutItem.view));
         setOffers(list => list.map(item => item.id !== offer.id ? item
@@ -166,8 +168,8 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
 
   return <div className="surface space-y-5" data-testid="patient-images" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void receive([...event.dataTransfer.files]); }}>
     <div><h3 className="font-semibold">Imágenes y documentos clínicos</h3><p className="mt-1 text-sm text-[#615f73]">Adjunta radiografías, capturas CBCT o documentos PDF a este paciente. Las vistas quedan disponibles aquí, aunque no exista una ficha de implantología.</p></div>
-    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={event => setKind(event.target.value as ClinicalImage["kind"])} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura">{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={view === item} className={chip(view === item)} onClick={() => setView(item)}>{item}</button>)}</div>
+    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={event => { const nextKind = event.target.value as ClinicalImage["kind"]; setKind(nextKind); setView(nextKind === "Radiografía" ? "Radiografía" : "Transversal"); }} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura">{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={view === item} className={chip(view === item)} onClick={() => { setView(item); setKind(patientImageKind(item)); }}>{item}</button>)}</div>
     {active && windows && <CaptureLink key={patientId} target="paciente" patientName={patientName} view={view} busy={busy} onCapture={capture} onProblem={setError}/>}
     <input ref={inputRef} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" className="sr-only" aria-label="Seleccionar imágenes o documentos clínicos" onChange={event => { chooseFiles(event.target.files); event.target.value = ""; }} data-testid="patient-image-file"/>
     <div className="grid gap-2 sm:grid-cols-2"><button type="button" className={primary} disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Preparando imagen…" : <><ImagePlus className="size-4" aria-hidden="true"/>Subir imagen</>}</button><button type="button" className={secondary} disabled={busy} onClick={() => void pasteButton()} data-testid="patient-image-paste"><ClipboardPaste className="size-4" aria-hidden="true"/>Pegar</button></div>
