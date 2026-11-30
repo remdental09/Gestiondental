@@ -7,6 +7,7 @@ import { MAX_THUMB_BYTES } from "@/lib/image-compress";
 import { thumbKey } from "@/lib/image-keys";
 import { checkUploadQuota } from "@/lib/space-quota";
 import { chileDay } from "@/lib/chile-day";
+import { isImageTooth } from "@/lib/patient-image-view";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,8 @@ export async function POST(request: Request) {
     const data = await request.formData();
     const file = data.get("file"), patientId = Number(data.get("patientId"));
     const kind = data.get("kind"), note = String(data.get("note") || "").trim().slice(0, 2000);
+    const rawTooth = data.get("tooth"), tooth = rawTooth === null || rawTooth === "" ? null : Number(rawTooth);
+    if (tooth !== null && !isImageTooth(tooth)) return fail("La pieza FDI de la imagen no es válida.");
     if (!(file instanceof Blob) || !Number.isSafeInteger(patientId) || patientId < 1 || !["Radiografía", "Captura CBCT", "Foto ortodoncia", "RX ortodoncia", "RX endodoncia", "Producto biomédico", "Foto clínica"].includes(String(kind))) return fail("Archivo o paciente inválido.");
     if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type) || file.size < 1 || file.size > 12 * 1024 * 1024) return fail("Usa un archivo JPG, PNG, WebP o PDF de hasta 12 MB.");
     if (file.type === "application/pdf") {
@@ -46,8 +49,8 @@ export async function POST(request: Request) {
     const t = new Date().toISOString();
     let image;
     try {
-      [image] = await db.insert(clinicalImages).values({ ownerId, patientId, objectKey: key, name: String(data.get("name") || "Imagen").slice(0, 220), kind: String(kind), note, size: file.size, contentType: file.type, addedAt: t }).returning();
+      [image] = await db.insert(clinicalImages).values({ ownerId, patientId, objectKey: key, name: String(data.get("name") || "Imagen").slice(0, 220), kind: String(kind), tooth, note, size: file.size, contentType: file.type, addedAt: t }).returning();
     } catch (e) { await env.BUCKET.delete([key, thumbKey(key)]); throw e; }
-    return Response.json({ image: { id: image.id, patientId, url: "/api/images/" + image.id, name: image.name, kind: image.kind, note, size: image.size, addedOn: chileDay(t), addedAt: new Intl.DateTimeFormat("es-CL", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Santiago" }).format(new Date(t)) } }, { status: 201 });
+    return Response.json({ image: { id: image.id, patientId, url: "/api/images/" + image.id, name: image.name, kind: image.kind, tooth, note, size: image.size, addedOn: chileDay(t), addedAt: new Intl.DateTimeFormat("es-CL", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Santiago" }).format(new Date(t)) } }, { status: 201 });
   } catch { return fail("No se pudo guardar la imagen. Intenta otra vez.", 503); }
 }

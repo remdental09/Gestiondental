@@ -11,7 +11,7 @@ import type { DetectedView } from "@/lib/capture-detect";
 
 export type Offer = {
   id: number;
-  /** Implante para el que se subió: nunca se guarda en otro. */
+  /** Id de la ficha asociada a esta imagen; nunca se guarda en otra ficha. */
   target: number;
   original: File;
   url: string;
