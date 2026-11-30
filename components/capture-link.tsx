@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, MonitorUp } from "lucide-react";
-import { CAPTURE_REMEMBER_KEY, createCaptureLink, needsCut, patientCheck, viewerPatient, type CaptureState, type CaptureView } from "@/lib/capture-bridge";
+import { CAPTURE_REMEMBER_KEY, createCaptureLink, needsCut, patientCheck, radiographMissing, viewerPatient, type CaptureState, type CaptureView } from "@/lib/capture-bridge";
 import { cutViews } from "@/lib/capture-crop";
 import { claimCaptureTooth, patientImageViewName, type ImageTooth } from "@/lib/patient-image-view";
 
@@ -15,8 +15,8 @@ const primary = "inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#473a6d]
 const secondary = "inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
 const frameChip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? "border-[#473a6d] bg-[#473a6d] font-semibold text-white" : "border-[#c9c4da] bg-white text-[#473a6d]"}`;
 
-/** Captura que no se guardó porque el visor mostraba otro nombre: queda solo en memoria hasta que se decida. */
-type Held = { id: string; file: File; url: string; view: CaptureView; shown: string; tooth: ImageTooth | null; detail: string | null };
+/** Captura que no se guardó (otro nombre en el visor, o no es una radiografía): queda solo en memoria hasta que se decida. */
+type Held = { id: string; file: File; url: string; view: CaptureView; why: string; tooth: ImageTooth | null; detail: string | null };
 
 /**
  * Capturadora de Windows conectada a una ficha clínica o implante. El padre la monta con una `key` por destino,
@@ -72,12 +72,14 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
         // El aviso es de una vista: se quita cuando esa misma vista llega sin problema.
         const message = missing || (capture.warning ? `«${as}»: ${capture.warning}` : "");
         const note = () => setWarning(previous => message || (previous.includes(`«${as}»`) || all ? "" : previous));
-        if (patientCheck(capture.title, now.patientName) === "distinto") {
-          const shown = viewerPatient(capture.title) ?? "otro paciente";
+        const otherName = patientCheck(capture.title, now.patientName) === "distinto";
+        const noRadiograph = pieces.some(piece => radiographMissing(piece.view, capture.viewer));
+        if (otherName || noRadiograph) {
+          const why = [otherName && `el visor mostraba «${viewerPatient(capture.title) ?? "otro paciente"}»`, noRadiograph && `se tomó de ${capture.viewer ?? "un programa no reconocido"}, donde no se ve una radiografía`].filter(Boolean).join(" y ");
           const waiting = pieces.map(piece => {
             const url = URL.createObjectURL(piece.file);
             previews.current.add(url);
-            return { id: `${capture.id}-${piece.view}`, file: piece.file, url, view: piece.view, shown, tooth: selectedTooth, detail: selectedDetail };
+            return { id: `${capture.id}-${piece.view}`, file: piece.file, url, view: piece.view, why, tooth: selectedTooth, detail: selectedDetail };
           });
           setHeld(list => [...list, ...waiting]);
           captureTeeth.current.delete(capture.id);
@@ -158,6 +160,7 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
   const check = state.kind === "receiving" && viewer ? patientCheck(state.status.title, patientName) : "sin-dato";
   const shown = state.kind === "receiving" ? viewerPatient(state.status.title) : null;
   const blueSky = /^blue ?sky ?plan/i.test(viewer ?? "");
+  const noRadiograph = state.kind === "receiving" && radiographMissing(view, viewer);
   return <div className="space-y-2 rounded-xl border border-[#e6e4ee] bg-white p-3" data-testid="implant-capture-link" data-state={state.kind}>
     {state.kind === "idle" && <>
       <button type="button" className={secondary} onClick={connect} data-testid="capture-connect"><MonitorUp className="size-4" aria-hidden="true"/>Conectar capturadora</button>
@@ -165,26 +168,30 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
     </>}
     {state.kind === "connecting" && <p role="status" className="flex items-center gap-2 text-sm text-[#473a6d]"><LoaderCircle className="size-4 animate-spin" aria-hidden="true"/>Conectando… si el navegador pide permiso, acéptalo.</p>}
     {state.kind === "receiving" && <>
-      <p role="status" className={`text-sm font-semibold ${viewer ? "text-emerald-800" : "text-[#7a5a12]"}`}>{viewer ? `● Capturadora conectada · ${viewer}` : "○ Capturadora conectada · no ve un visor abierto"}</p>
+      <p role="status" className={`text-sm font-semibold ${viewer && !noRadiograph ? "text-emerald-800" : "text-[#7a5a12]"}`}>{noRadiograph ? "○ Capturadora conectada · no veo una radiografía" : viewer ? `● Capturadora conectada · ${viewer}` : "○ Capturadora conectada · no ve un visor abierto"}</p>
+      {noRadiograph && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="capture-no-radiograph">
+        <p className="font-semibold">{viewer ? `Veo ${viewer}, que no muestra una radiografía.` : "No veo ningún visor abierto."}</p>
+        <p>Abre la radiografía en su programa. Si ya está abierta y no aparece aquí, elige su ventana en la lista de la capturadora.</p>
+      </div>}
       {check === "distinto" && <p className="break-words rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm font-semibold text-amber-900" data-testid="capture-mismatch">El visor muestra «{shown}» y esta ficha es de «{patientName}». Lo que captures no se guardará sin tu confirmación.</p>}
-      {(blueSky || !!marked?.length) && <div className="flex flex-wrap gap-2" role="group" aria-label="Qué capturar">
+      {!noRadiograph && (blueSky || !!marked?.length) && <div className="flex flex-wrap gap-2" role="group" aria-label="Qué capturar">
         <button type="button" aria-pressed={!wholeWindow} className={frameChip(!wholeWindow)} onClick={() => setWholeWindow(false)}>Solo el corte</button>
         <button type="button" aria-pressed={wholeWindow} className={frameChip(wholeWindow)} onClick={() => setWholeWindow(true)}>Ventana completa</button>
       </div>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={primary} disabled={!viewer || asking || busy} onClick={() => void capture()} data-testid="capture-now">{asking || busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true"/> : <MonitorUp className="size-4" aria-hidden="true"/>}Capturar «{patientImageViewName(view, detail)}»</button>
-        {(blueSky || !!marked?.length) && <button type="button" className={secondary} disabled={!viewer || asking || busy} onClick={() => void capture(true)} data-testid="capture-all">Capturar todo</button>}
+        <button type="button" className={primary} disabled={!viewer || noRadiograph || asking || busy} onClick={() => void capture()} data-testid="capture-now">{asking || busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true"/> : <MonitorUp className="size-4" aria-hidden="true"/>}Capturar «{patientImageViewName(view, detail)}»</button>
+        {!noRadiograph && (blueSky || !!marked?.length) && <button type="button" className={secondary} disabled={!viewer || asking || busy} onClick={() => void capture(true)} data-testid="capture-all">Capturar todo</button>}
       </div>
       {blueSky && !wholeWindow && view !== "Radiografía" && !marked?.includes(view) && <p className="text-xs text-[#615f73]">SpeakDent busca «{view}» en Blue Sky y recorta solo ese corte{marked === null ? "" : ", con el nombre que muestra el visor"}.</p>}
       {marked === null && <p className="text-xs text-[#7a5a12]">Para que cada corte lleve el nombre del paciente, descarga abajo la versión 0.3 de la capturadora.</p>}
-      <p className="text-xs text-[#615f73]">También con {state.status.hotkey ?? "F8"} dentro del visor. Entra como «{patientImageViewName(view, detail)}» al {target}: {check === "coincide" ? "el nombre del visor coincide con la ficha." : `comprueba que el visor muestre a ${patientName}.`}</p>
+      {!noRadiograph && <p className="text-xs text-[#615f73]">También con {state.status.hotkey ?? "F8"} dentro del visor. Entra como «{patientImageViewName(view, detail)}» al {target}: {check === "coincide" ? "el nombre del visor coincide con la ficha." : `comprueba que el visor muestre a ${patientName}.`}</p>}
     </>}
     {warning && <p role="status" className="text-sm text-[#7a5a12]">{warning}</p>}
     {held.length > 0 && <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900" data-testid="capture-held">
-      <p className="break-words text-sm font-semibold">{held.length === 1 ? "Captura sin guardar" : `${held.length} capturas sin guardar`}: el visor mostraba un nombre distinto al de «{patientName}».</p>
+      <p className="break-words text-sm font-semibold">{held.length === 1 ? "Captura sin guardar" : `${held.length} capturas sin guardar`}: confirma antes de agregar a la ficha de «{patientName}».</p>
       <ul className="space-y-2">{held.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-white p-2">
         <img src={item.url} alt={`Captura ${item.view} sin guardar`} className="h-20 w-28 rounded bg-[#1f1b30] object-contain"/>
-        <p className="min-w-32 flex-1 break-words text-sm">{item.view} · en el visor: «{item.shown}»</p>
+        <p className="min-w-32 flex-1 break-words text-sm">{patientImageViewName(item.view, item.detail)}: {item.why}.</p>
         <button type="button" className={secondary} disabled={busy} onClick={() => void keep(item)}>Guardar igual</button>
         <button type="button" className={secondary} onClick={() => forget(item)}>Descartar</button>
       </li>)}</ul>

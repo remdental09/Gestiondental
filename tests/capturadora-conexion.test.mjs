@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { CAPTURE_URL, CAPTURE_VIEWS, createCaptureLink, newCaptureSession, patientCheck, readStatus, viewerPatient } from "../lib/capture-bridge.ts";
+import { CAPTURE_URL, CAPTURE_VIEWS, createCaptureLink, newCaptureSession, patientCheck, radiographMissing, readStatus, viewerPatient } from "../lib/capture-bridge.ts";
 import { IMPLANT_VIEWS } from "../lib/implants.ts";
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -169,4 +169,15 @@ test("capturadora: programa, sitio y ficha usan el mismo puerto y las mismas dir
   assert.match(panel, /showCapturer && windows && <CaptureLink key=\{current\.id\}/);
   assert.match(read("tools/capturadora/compilar.sh"), /4\.8-api/);
   assert.ok(existsSync(new URL("../public/descargas/capturadora-speakdent-prueba.zip", import.meta.url)));
+});
+
+test("capturadora: al pedir una radiografía avisa si no hay visor o solo ve un programa 3D", () => {
+  assert.equal(radiographMissing("Radiografía", null), true);
+  for (const viewer of ["Blue Sky Plan", "coDiagnostiX", "One Volume Viewer"]) assert.equal(radiographMissing("Radiografía", viewer), true, viewer);
+  for (const viewer of ["Sidexis", "MicroDicom", "Planmeca Romexis", "CS Imaging", "programa-de-sensor"]) assert.equal(radiographMissing("Radiografía", viewer), false, viewer);
+  assert.equal(radiographMissing("Axial", "Blue Sky Plan"), false);
+  const panel = read("components/capture-link.tsx");
+  assert.match(panel, /pieces\.some\(piece => radiographMissing\(piece\.view, capture\.viewer\)\)/, "una captura con F8 queda retenida");
+  assert.match(panel, /otherName \|\| noRadiograph/);
+  assert.match(panel, /disabled=\{!viewer \|\| noRadiograph/);
 });
