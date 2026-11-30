@@ -3,7 +3,9 @@
    - «arrugar» (recetas): la hoja se arruga en una bola, se descarta y aparece la receta en el teléfono.
    - «llenar» (presupuestos): las filas se completan, la hoja se endereza y queda como PDF.
    - «avisar» (agenda): suena el aviso, se marca el día y llega «Cita confirmada».
-   Siguen el desplazamiento en ambos sentidos sin detenerlo y respetan «reducir movimiento».
+   Con el dedo siguen el desplazamiento; con ratón o panel táctil de computador se reproducen solas, a ritmo
+   continuo, al aparecer la tarjeta (la rueda avanza a saltos). En ambos sentidos, sin detener la página
+   y respetando «reducir movimiento».
    Sin librerías (Canvas 2D, WebGL2 y SVG). Decorativo: no lee ni envía datos; los documentos son ejemplos. */
 (function () {
   "use strict";
@@ -24,7 +26,7 @@
     if (!ctx) return null;
     canvas.setAttribute("aria-hidden", "true");
     canvas.className = "papel-canvas";
-    var photo = document.createElement("canvas");
+    var photo = document.createElement("canvas"), sample = document.createElement("canvas");
     var cells = [], side = 4, fig = { x: 0, y: 0, w: 0, h: 0 }, size = { w: 0, h: 0, dpr: 1 }, shown = 0;
     /* Azar repetible: los cubos hacen el mismo camino al subir y al bajar. */
     function noise(i, k) { var v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); }
@@ -35,12 +37,14 @@
       fig = { x: f.left - c.left - card.clientLeft, y: f.top - c.top - card.clientTop, w: Math.round(f.width), h: Math.round(f.height) };
       if (!fig.w || !fig.h) return;
       canvas.width = Math.round(size.w * size.dpr); canvas.height = Math.round(size.h * size.dpr);
-      photo.width = Math.round(fig.w * size.dpr); photo.height = Math.round(fig.h * size.dpr);
-      var p = photo.getContext("2d", { willReadFrequently: true });
+      photo.width = sample.width = Math.round(fig.w * size.dpr); photo.height = sample.height = Math.round(fig.h * size.dpr);
+      var p = photo.getContext("2d"), reader = sample.getContext("2d", { willReadFrequently: true });
       var scale = Math.max(photo.width / img.naturalWidth, photo.height / img.naturalHeight);
       var sw = photo.width / scale, sh = photo.height / scale;
       p.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, 0, 0, photo.width, photo.height);
-      var pixels = p.getImageData(0, 0, photo.width, photo.height).data;
+      /* Los colores se leen de una copia: así la foto que se dibuja en cada cuadro queda en la tarjeta gráfica. */
+      reader.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, 0, 0, photo.width, photo.height);
+      var pixels = reader.getImageData(0, 0, photo.width, photo.height).data;
       side = fig.w < 180 ? 4 : 5;
       var cols = Math.ceil(fig.w / side), rows = Math.ceil(fig.h / side), i = 0;
       cells = [];
@@ -68,12 +72,19 @@
       /* De esta altura hacia abajo ningún cubo ha partido: la foto va en un solo trazo. */
       var whole = Math.min(fig.h, Math.max(0, Math.ceil((p - .11) / .50 * fig.h / side) * side));
       if (whole < fig.h) ctx.drawImage(photo, 0, whole * d, photo.width, photo.height - whole * d, fig.x, fig.y + whole, fig.w, fig.h - whole);
+      /* Los cubos quietos y contiguos de una fila se dibujan juntos, en un solo trazo. */
+      var rx = 0, ry = 0, rw = 0, rh = 0;
+      function rest() { if (rw) ctx.drawImage(photo, rx * d, ry * d, rw * d, rh * d, fig.x + rx, fig.y + ry, rw + .4, rh + .4); rw = 0; }
       for (var i = 0; i < cells.length; i++) {
         var c = cells[i], t = clamp((p - c.start) / .22);
         if (t >= 1) continue;
         if (t > 0) flying.push([c, t]);
-        else if (c.y < whole) ctx.drawImage(photo, c.x * d, c.y * d, c.w * d, c.h * d, fig.x + c.x, fig.y + c.y, c.w + .4, c.h + .4);
+        else if (c.y < whole) {
+          if (rw && ry === c.y && rx + rw === c.x) rw += c.w;
+          else { rest(); rx = c.x; ry = c.y; rw = c.w; rh = c.h; }
+        }
       }
+      rest();
       /* Cuadrícula violeta sobre lo ya escaneado que aún no se desprende. */
       if (p > .05 && line > whole) {
         ctx.beginPath();
@@ -106,7 +117,9 @@
         ctx.fillStyle = glow; ctx.fillRect(fig.x, y - 34, fig.w, 44);
         var bar = ctx.createLinearGradient(fig.x, 0, fig.x + fig.w, 0);
         bar.addColorStop(0, "#8f74c9"); bar.addColorStop(.5, "#fff"); bar.addColorStop(1, "#ef895f");
-        ctx.shadowColor = "#8f74c9"; ctx.shadowBlur = 10; ctx.fillStyle = bar; ctx.fillRect(fig.x, y - 1.25, fig.w, 2.5);
+        /* Halo con dos franjas translúcidas: una sombra difuminada cuesta mucho más en cada cuadro. */
+        ctx.fillStyle = "rgba(143,116,201,.20)"; ctx.fillRect(fig.x, y - 6, fig.w, 12); ctx.fillRect(fig.x, y - 3.5, fig.w, 7);
+        ctx.fillStyle = bar; ctx.fillRect(fig.x, y - 1.25, fig.w, 2.5);
         ctx.restore();
       }
       card.style.setProperty("--firma", ramp(.70, .90, p).toFixed(3));
@@ -360,7 +373,7 @@
   }
 
   /* ---------- Desplazamiento ---------- */
-  var items = [], frame = 0;
+  var items = [], frame = 0, last = 0;
   /* 0 cuando la tarjeta asoma por abajo; 1 cuando ya subió hasta el tercio superior de la pantalla. */
   function progress(card) {
     var r = card.getBoundingClientRect(), vh = window.innerHeight || document.documentElement.clientHeight;
@@ -368,20 +381,38 @@
     if (from - to < 160) from = to + 160;
     return clamp((from - r.top) / (from - to));
   }
-  /* Cada tarjeta alcanza con suavidad el punto que pide el desplazamiento; en reposo no se dibuja nada. */
-  function tick() {
+  /* En computador la rueda salta de a ~100 px y la animación entera cabía en dos saltos: ahí basta con que la
+     tarjeta asome para que se reproduzca sola; vuelve atrás cuando baja casi fuera de la pantalla. */
+  var mouse = window.matchMedia("(hover: hover) and (pointer: fine)");
+  var PLAY = 2600, BACK = 1600; /* milisegundos de ida y de vuelta */
+  function aim(it) {
+    if (!mouse.matches) { it.out = false; it.target = progress(it.card); return; }
+    var r = it.card.getBoundingClientRect(), vh = window.innerHeight || document.documentElement.clientHeight;
+    it.out = r.bottom <= 0 || r.top >= vh;
+    if (r.top < vh - r.height * .7) it.target = 1;
+    else if (r.top > vh - r.height * .35) it.target = 0;
+  }
+  /* Cada tarjeta avanza hacia su punto; en reposo no se dibuja nada. */
+  function tick(now) {
     frame = 0;
-    var again = false;
+    /* El avance se mide en tiempo, igual en pantallas de 60, 120 o 144 Hz. */
+    var dt = last ? Math.min(now - last, 50) : 16.7, again = false;
     items.forEach(function (it) {
       if (it.shown === it.target) return;
-      it.shown += (it.target - it.shown) * .2;
-      if (Math.abs(it.target - it.shown) < .002) it.shown = it.target; else again = true;
+      if (!mouse.matches) {
+        it.shown += (it.target - it.shown) * .2;
+        if (Math.abs(it.target - it.shown) < .002) it.shown = it.target;
+      } else if (it.out) it.shown = it.target; /* fuera de la vista no se gasta en animar */
+      else if (it.target > it.shown) it.shown = Math.min(it.target, it.shown + dt / PLAY);
+      else it.shown = Math.max(it.target, it.shown - dt / BACK);
+      if (it.shown !== it.target) again = true;
       it.fx.draw(it.shown);
     });
+    last = again ? now : 0;
     if (again) wake();
   }
   function wake() { if (!frame) frame = requestAnimationFrame(tick); }
-  function follow() { items.forEach(function (it) { it.target = progress(it.card); }); wake(); }
+  function follow() { items.forEach(aim); wake(); }
 
   cards.forEach(function (card) {
     var make = { cubos: cubes, arrugar: crumple, llenar: fill, avisar: ring }[card.getAttribute("data-papel")];
@@ -389,11 +420,17 @@
     if (!fx) return;
     card.classList.add("con-lema");
     function start() {
-      var at = still ? 1 : progress(card), it = { card: card, fx: fx, shown: at, target: at };
+      var at = still ? 1 : progress(card), it = { card: card, fx: fx, shown: at, target: at, out: false };
+      /* En computador una tarjeta a la vista parte desde el papel; una que ya quedó arriba, terminada. */
+      if (!still && mouse.matches) {
+        at = card.getBoundingClientRect().bottom <= 0 ? 1 : 0;
+        it.shown = it.target = at;
+      }
       items.push(it);
       fx.mount();
       if (!fx.owns) card.classList.add("is-papel");
       fx.draw(at); fx.measure();
+      if (!still) { aim(it); wake(); }
       if (window.ResizeObserver) new ResizeObserver(fx.measure).observe(card);
     }
     var img = fx.img;

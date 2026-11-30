@@ -39,3 +39,11 @@ test("el script sigue el desplazamiento sin detenerlo", () => {
   assert.doesNotMatch(code, /preventDefault|scrollTo\(|scrollIntoView/);
   for (const kind of ["cubos", "arrugar", "llenar", "avisar"]) assert.match(code, new RegExp(`\\b${kind}: `));
 });
+
+test("con ratón la animación avanza por tiempo y no a saltos de la rueda; con el dedo sigue el desplazamiento", () => {
+  const code = readFileSync(new URL("../public/portada/papel.js", import.meta.url), "utf8");
+  assert.match(code, /matchMedia\("\(hover: hover\) and \(pointer: fine\)"\)/);
+  assert.match(code, /it\.shown \+ dt \/ PLAY/);
+  assert.match(code, /it\.target = progress\(it\.card\)/);
+  assert.doesNotMatch(code, /shadowBlur/);
+});
