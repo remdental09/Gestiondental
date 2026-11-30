@@ -101,6 +101,8 @@ export const emptyOdontogram = (): OdontogramData => ({ teeth: {}, surfaces: {},
 export type ClinicalImage = {
   id: number;
   patientId: number;
+  /** Día de Chile (AAAA-MM-DD) en que se agregó. */
+  addedOn?: string;
   url: string;
   name: string;
   kind: "Radiografía" | "Captura CBCT" | "Foto ortodoncia" | "RX ortodoncia" | "RX endodoncia" | "Producto biomédico" | "Foto clínica";

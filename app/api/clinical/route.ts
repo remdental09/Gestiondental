@@ -15,6 +15,7 @@ import { isDeveloperEmail } from "@/lib/developer-dashboard";
 import { loadAddresses, saveAddress } from "@/app/patient-address-db";
 import { emptyAddress } from "@/lib/patient-address";
 import { loadProfiles, saveProfile } from "@/app/patient-profile-db";
+import { chileDay } from "@/lib/chile-day";
 import { emptyProfile, normalizeProfile, profilePhonesValid } from "@/lib/patient-profile";
 import { displayName } from "@/lib/clinician-profile";
 import { ClinicalImportError, runDriveRecordImport } from "@/app/clinical-import";
@@ -188,8 +189,9 @@ function budgetView(b: typeof budgets.$inferSelect) {
   return {
     id: b.id,
     patientId: b.patientId,
-    date: displayDate(b.createdAt.slice(0, 10)),
-    createdOn: b.createdAt.slice(0, 10),
+    // Día de Chile: un presupuesto creado de noche ya es «mañana» en UTC.
+    date: displayDate(chileDay(b.createdAt)),
+    createdOn: chileDay(b.createdAt),
     title: b.title,
     status: b.status,
     items: data.items,
@@ -343,7 +345,7 @@ export async function GET() {
       viewer: { name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
       periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
       toothStatuses: charts,
-      clinicalImages: imgs.map(i => ({ id: i.id, patientId: i.patientId, url: "/api/images/" + i.id, name: i.name, kind: i.kind, note: i.note, addedAt: displayDate(i.addedAt.slice(0, 10)), size: i.size, contentType: i.contentType })),
+      clinicalImages: imgs.map(i => ({ id: i.id, patientId: i.patientId, url: "/api/images/" + i.id, name: i.name, kind: i.kind, note: i.note, addedAt: displayDate(i.addedAt.slice(0, 10)), addedOn: chileDay(i.addedAt), size: i.size, contentType: i.contentType })),
     }), { headers: { "Cache-Control": "no-store" } });
   } catch {
     return error("No se pudo cargar la base de datos. Intenta de nuevo.", 503);
