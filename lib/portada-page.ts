@@ -1,7 +1,7 @@
 /** Portada pública de speakdent.cl: presentación editorial, propuesta gratuita y acceso seguro por correo o Google. No muestra ni pide datos clínicos. */
 import { LOGIN_PATH, EMAIL_LOGIN_PATH, GOOGLE_SIGN_OUT_URL } from "./google-login.ts";
 import { PAPEL, PAPEL_CSS } from "./portada-papel.ts";
-import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL } from "./company.ts";
+import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL, PUBLIC_WHATSAPP_URL } from "./company.ts";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -171,6 +171,11 @@ h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp
 .pie-empresa p{margin:0;color:#bdb7d3;font-size:13px;line-height:1.7}.pie-empresa strong{color:#f3f1f7;white-space:nowrap}
 .pie-empresa .pie-marca{margin-top:10px;color:#f3f1f7;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
 @media(max-width:750px){.pie{grid-template-columns:minmax(0,1fr);padding-top:24px}}
+/* Botón flotante para preguntar al instante; la apertura y el pie le dejan espacio para que no tape nada. */
+.wa{position:fixed;z-index:20;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 15px;border-radius:999px;background:#25d366;color:#06260f;font-size:13px;font-weight:800;text-decoration:none;box-shadow:0 8px 22px rgba(13,10,22,.35)}
+.wa:hover{background:#1fbd5a}.wa:focus-visible{outline:3px solid #ef895f;outline-offset:3px}
+@media(max-width:600px){.void-copy{padding-bottom:calc(72px + env(safe-area-inset-bottom))}.pie{padding-bottom:calc(76px + env(safe-area-inset-bottom))}}
+@media print{.wa{display:none}}
 ${PAPEL_CSS}</style></head>
 <body><main>
 <section class="void" id="inicio" aria-labelledby="titulo" data-diente="${mask.join(",")}">
@@ -226,7 +231,7 @@ ${error ? `<p class="error" role="alert">${escape(error)}</p>` : ""}
 <div class="pie-caja"><h2>Información</h2><a href="/acerca">Acerca de SpeakDent</a><a href="/privacidad">Política de privacidad</a><a href="/terminos">Términos de uso</a></div>
 <div class="pie-caja pie-empresa"><p>SpeakDent es un sitio web de <strong>${COMPANY_NAME}</strong></p><p>RUT ${COMPANY_RUT} · ${COMPANY_LOCATION}</p><p class="pie-marca">© 2026 ${COMPANY_NAME}</p></div>
 </footer>
-</div></main><script src="/portada/diente-vacio.js?v=3" defer></script><script src="/portada/descanso.js?v=4" defer></script><script src="/portada/papel.js?v=1" defer></script></body></html>`;
+</div></main><a class="wa" href="${PUBLIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer" aria-label="Preguntar por WhatsApp (se abre en otra ventana)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5Z"/></svg>WhatsApp</a><script src="/portada/diente-vacio.js?v=3" defer></script><script src="/portada/descanso.js?v=4" defer></script><script src="/portada/papel.js?v=1" defer></script></body></html>`;
 }
 
 /** Pantalla al salir de un equipo compartido: la sesión de SpeakDent ya se cerró; la de Google del navegador la cierra la persona. */
