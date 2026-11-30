@@ -1,4 +1,5 @@
 import type { PerioReading, PerioSiteKey, PerioTooth } from "./clinical-data";
+import { isEruptionStatus, isNotInMouth } from "../lib/tooth-status.ts";
 
 /** Piezas de cada arcada en el orden en que se ven por vestibular (la derecha del paciente queda a la izquierda de la pantalla). */
 export const UPPER_ORDER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
@@ -46,7 +47,7 @@ export type Excluded = "absent" | "implant" | null;
 /** Una pieza ausente o con implante no se sondea como diente: se muestra su reborde o su implante. */
 export function excludedKind(status: string | undefined): Excluded {
   if (!status) return null;
-  if (status === "Ausente") return "absent";
+  if (isNotInMouth(status)) return "absent";
   if (status.startsWith("Implante")) return "implant";
   return null;
 }
@@ -87,11 +88,11 @@ export function siteLevel(reading: PerioReading | undefined): SiteLevel {
   return { measured: depth !== null, depth: shownDepth, gumMm, boneMm, bleeding, suppuration };
 }
 
-export type ToothLevels = { tooth: number; excluded: Excluded; sites: [SiteLevel, SiteLevel, SiteLevel] };
+export type ToothLevels = { tooth: number; excluded: Excluded; sites: [SiteLevel, SiteLevel, SiteLevel]; absentLabel?: string };
 export function toothLevels(tooth: number, data: PerioTooth | undefined, face: ArchFace, status?: string): ToothLevels {
   const keys = FACE_SITES[face];
   const sites = keys.map(key => siteLevel(data?.sites[key])) as [SiteLevel, SiteLevel, SiteLevel];
-  return { tooth, excluded: excludedKind(status), sites };
+  return { tooth, excluded: excludedKind(status), sites, ...(isEruptionStatus(status) ? { absentLabel: status!.toLowerCase() } : {}) };
 }
 
 /** Posición x de los tres sitios [distal, central, mesial] de una pieza. El lado mesial es el que mira a la línea media. */

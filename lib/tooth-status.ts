@@ -18,11 +18,24 @@ export const FRACTURE_STATUSES = [
 ] as const;
 /** Etapas de una endodoncia: la pieza queda abierta («en proceso») hasta que se obtura («terminada»). Se acumulan sobre el estado principal. */
 export const ENDO_STATUSES = ["Endodoncia en proceso", "Endodoncia terminada"] as const;
-export const BASE_STATUSES = ["Sin hallazgos", "Implante", "Implante con pilar", "Corona", "Ausente", "Indicación de exodoncia", "Resto radicular con endodoncia"] as const;
+/**
+ * Recambio dentario (dentición mixta): la pieza no está en boca pero no se ha perdido, así que no cuenta en COP-D ni ceo-d.
+ * «Sin erupcionar»: aún no sale. «Exfoliado»: temporal que se cayó por su recambio natural.
+ */
+export const ERUPTION_STATUSES = ["Sin erupcionar", "Exfoliado"] as const;
+export const BASE_STATUSES = ["Sin hallazgos", "Implante", "Implante con pilar", "Corona", "Ausente", ...ERUPTION_STATUSES, "Indicación de exodoncia", "Resto radicular con endodoncia"] as const;
 export const ALL_TOOTH_STATUSES: readonly string[] = [...BASE_STATUSES, ...ENDO_STATUSES, ...APICAL_STATUSES, ...FRACTURE_STATUSES];
 /** Las lesiones periapicales son etapas de un mismo proceso: la nueva reemplaza a la anterior (que queda en el historial). */
 export const isApicalStatus = (status: string) => (APICAL_STATUSES as readonly string[]).includes(status);
 export const isEndoStatus = (status: string) => (ENDO_STATUSES as readonly string[]).includes(status);
+export const isEruptionStatus = (status: string | null | undefined) => (ERUPTION_STATUSES as readonly string[]).includes(status ?? "");
+/** La pieza no está en boca (perdida, sin erupcionar o exfoliada): no tiene caras que registrar ni lesiones propias. */
+export const isNotInMouth = (status: string | null | undefined) => status === "Ausente" || isEruptionStatus(status);
+export const isPrimaryTooth = (tooth: number) => Math.floor(tooth / 10) >= 5;
+/** Solo un diente temporal se exfolia. */
+export const statusAllowedForTooth = (status: string, tooth: number) => status !== "Exfoliado" || isPrimaryTooth(tooth);
+export const EXFOLIATED_PERMANENT_ERROR = "«Exfoliado» corresponde solo a dientes temporales.";
+export const NO_SURFACES_ERROR = "No se registran superficies en implantes ni en piezas que no están en boca (ausentes, sin erupcionar o exfoliadas).";
 /** Estados que son etapas de un mismo proceso: el nuevo reemplaza al anterior de su cadena. */
 const sameChain = (a: string, b: string) => (isApicalStatus(a) && isApicalStatus(b)) || (isEndoStatus(a) && isEndoStatus(b));
 export const isLesionStatus = (status: string) => isEndoStatus(status) || (APICAL_STATUSES as readonly string[]).includes(status) || (FRACTURE_STATUSES as readonly string[]).includes(status);
@@ -30,7 +43,7 @@ export const isLesionStatus = (status: string) => isEndoStatus(status) || (APICA
 /** Estado de una pieza: el estado principal más las lesiones/fracturas que conviven con él. */
 export type ToothStatusState = { primary?: string; extras: string[] };
 
-const CLEARS_LESIONS = new Set(["Sin hallazgos", "Ausente", "Indicación de exodoncia", "Implante", "Implante con pilar"]);
+const CLEARS_LESIONS = new Set<string>(["Sin hallazgos", "Ausente", ...ERUPTION_STATUSES, "Indicación de exodoncia", "Implante", "Implante con pilar"]);
 
 /** Aplica un estado a una pieza. Las lesiones se acumulan; los demás estados reemplazan al principal. */
 export function applyToothStatus(state: ToothStatusState, status: string): ToothStatusState {

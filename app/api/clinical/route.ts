@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { ALL_TOOTH_STATUSES, applyStatusToChart, isLesionStatus, pruneChartExtras, removeLesionFromChart } from "@/lib/tooth-status";
+import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf, spaceRoleOf, type ChatGPTUser } from "@/app/chatgpt-auth";
@@ -493,6 +493,7 @@ async function handlePost(request: Request) {
         if (kind === "status") {
           const status = string(change.status, 48), reason = change.missingReason == null ? "" : string(change.missingReason, 16);
           if (!ALL_TOOTH_STATUSES.includes(status) || (reason && !["caries", "other", "unknown"].includes(reason))) return error("Estado dental o causa de ausencia inválidos.");
+          if (!statusAllowedForTooth(status, tooth)) return error(EXFOLIATED_PERMANENT_ERROR);
           const key = "status";
           if (uniqueKeys.has(key)) return error("La propuesta repite un estado para la misma pieza.");
           uniqueKeys.add(key);
@@ -560,7 +561,7 @@ async function handlePost(request: Request) {
       if (statusOperation?.kind === "status") applyStatusToChart(statusCheck, tooth, statusOperation.status);
       const resultingStatus = statusCheck.teeth[tooth] ?? "Sin hallazgos";
       if (statusOperation?.kind === "status" && statusOperation.missingReason && !["Ausente", "Indicación de exodoncia", "Implante", "Implante con pilar"].includes(resultingStatus)) return error("La causa de pérdida requiere una pieza ausente, indicada para exodoncia o con implante.");
-      if (operations.some((operation) => operation.kind === "surface") && ["Ausente", "Implante", "Implante con pilar"].includes(resultingStatus)) return error("No se registran superficies dentarias en dientes ausentes o implantes.");
+      if (operations.some((operation) => operation.kind === "surface") && (isNotInMouth(resultingStatus) || ["Implante", "Implante con pilar"].includes(resultingStatus))) return error(NO_SURFACES_ERROR);
       if (operations.some((operation) => operation.kind === "surface" && operation.finding.condition === "sealant") && resultingStatus === "Corona") return error("Una pieza con corona no tiene superficie para sellar.");
       const crownOperation = operations.find((operation) => operation.kind === "crown");
       if (crownOperation?.kind === "crown") {
@@ -578,8 +579,8 @@ async function handlePost(request: Request) {
           if (!operation || operation.kind !== "status") return { error: "Estado dental inválido." };
           applyStatusToChart(data, tooth, operation.status);
           const effective = isLesionStatus(operation.status) && data.teeth[tooth] ? data.teeth[tooth] : operation.status;
-          if (["Ausente", "Implante", "Implante con pilar"].includes(effective)) delete data.surfaces[tooth];
-          else if (effective !== "Indicación de exodoncia") delete data.missingReason[tooth];
+          if (isNotInMouth(effective) || ["Implante", "Implante con pilar"].includes(effective)) delete data.surfaces[tooth];
+          if (!["Ausente", "Implante", "Implante con pilar", "Indicación de exodoncia"].includes(effective)) delete data.missingReason[tooth];
           if (effective === "Corona" && data.crowns?.[tooth]) data.crowns[tooth] = { ...data.crowns[tooth], foundation: "tooth" };
           else if (!(effective === "Implante" && data.crowns?.[tooth]?.foundation === "implant") && !(effective === "Implante con pilar" && data.crowns?.[tooth])) delete data.crowns?.[tooth];
           if (operation.missingReason) data.missingReason[tooth] = operation.missingReason;
@@ -1273,6 +1274,7 @@ async function handlePost(request: Request) {
     if (action === "setToothStatus") {
       const tooth = Number(input.tooth), status = string(input.status, 48);
       if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || !ALL_TOOTH_STATUSES.includes(status)) return error("Estado dental inválido.");
+      if (!statusAllowedForTooth(status, tooth)) return error(EXFOLIATED_PERMANENT_ERROR);
       const [old] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
       const data = normalizeOdontogram(old ? JSON.parse(old.data) : {});
       const historyMeta = await chartHistoryMetadata(status === "Sin hallazgos" ? "Estado registrado: sin hallazgos" : "Estado actualizado: " + status);
@@ -1284,8 +1286,8 @@ async function handlePost(request: Request) {
       // una pieza natural no conserva la causa de pérdida (salvo la indicación de exodoncia, que la usa para el COP-D).
       // Una lesión que se suma a otro estado principal no debe borrar la corona, las caras ni la causa de pérdida de ese estado.
       const effective = isLesionStatus(status) && data.teeth[tooth] ? data.teeth[tooth] : status;
-      if (["Ausente", "Implante", "Implante con pilar"].includes(effective)) delete data.surfaces[tooth];
-      else if (effective !== "Indicación de exodoncia") delete data.missingReason[tooth];
+      if (isNotInMouth(effective) || ["Implante", "Implante con pilar"].includes(effective)) delete data.surfaces[tooth];
+      if (!["Ausente", "Implante", "Implante con pilar", "Indicación de exodoncia"].includes(effective)) delete data.missingReason[tooth];
       if (effective === "Corona" && data.crowns?.[tooth]) data.crowns[tooth] = { ...data.crowns[tooth], foundation: "tooth" };
       else if (!(effective === "Implante" && data.crowns?.[tooth]?.foundation === "implant") && !(effective === "Implante con pilar" && data.crowns?.[tooth])) delete data.crowns?.[tooth];
       const updatedAt = now();
@@ -1389,7 +1391,7 @@ async function handlePost(request: Request) {
       }
       const [old] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
       const data = normalizeOdontogram(old ? JSON.parse(old.data) : {});
-      if (["Ausente","Implante","Implante con pilar"].includes(data.teeth[tooth]??"")) return error("No se registran superficies dentarias en dientes ausentes o implantes.");
+      if (isNotInMouth(data.teeth[tooth]) || ["Implante","Implante con pilar"].includes(data.teeth[tooth]??"")) return error(NO_SURFACES_ERROR);
       if (condition === "sealant" && data.teeth[tooth] === "Corona") return error("Una pieza con corona no tiene superficie para sellar.");
       const priorFinding = data.surfaces[tooth]?.[surface as OdontogramSurface];
       if (condition === "restored" && priorFinding?.condition === "restored") {

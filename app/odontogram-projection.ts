@@ -1,5 +1,6 @@
 import type { CrownEvidence } from "@/app/crown-evidence";
 import type { CrownDetails, OdontogramData } from "@/app/clinical-data";
+import { isNotInMouth } from "../lib/tooth-status.ts";
 
 export type ChartExpectation = {
   tooth: number;
@@ -78,7 +79,7 @@ export function projectEvolutionChart(source: OdontogramData, implants: number[]
 
   if (crown && !crown.onImplant) {
     const tooth = crown.tooth;
-    const blocked = data.teeth[tooth] === "Implante" || data.teeth[tooth] === "Implante con pilar" || data.teeth[tooth] === "Ausente";
+    const blocked = data.teeth[tooth] === "Implante" || data.teeth[tooth] === "Implante con pilar" || isNotInMouth(data.teeth[tooth]);
     const canApply = !blocked && (!chartIsNewer || data.teeth[tooth] === "Corona");
     if (canApply) {
       const existing = data.crowns?.[tooth];

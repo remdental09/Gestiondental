@@ -1,4 +1,5 @@
 import { chileDay } from "../lib/chile-day.ts";
+import { isEruptionStatus } from "../lib/tooth-status.ts";
 import type { OdontogramData, ToothHistoryEvent } from "./clinical-data";
 
 /**
@@ -7,11 +8,13 @@ import type { OdontogramData, ToothHistoryEvent } from "./clinical-data";
  *   Solo no cuenta si la causa registrada es «otra causa» (trauma, ortodoncia, agenesia…). Si la causa no está registrada,
  *   cuenta y se informa aparte (`missingUnknownCause`) para que el clínico la revise.
  * - Una indicación de exodoncia conserva la pieza presente: cuenta como C solo si la causa es caries.
+ * - «Sin erupcionar» y «Exfoliado» (recambio natural) no cuentan en ningún componente.
  */
 export function calculateCariesExperience(teeth: readonly number[], data: OdontogramData) {
   let caries = 0, missing = 0, filled = 0, missingUnknownCause = 0, implantsCounted = 0;
   for (const tooth of teeth) {
     const status = data.teeth[tooth] ?? "Sin hallazgos";
+    if (isEruptionStatus(status)) continue;
     const implant = status === "Implante" || status === "Implante con pilar" || (status === "Corona" && data.crowns?.[tooth]?.foundation === "implant");
     if (status === "Ausente" || implant) {
       const reason = data.missingReason[tooth];

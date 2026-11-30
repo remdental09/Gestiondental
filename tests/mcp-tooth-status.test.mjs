@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { appendToothHistory, toothHistorySnapshot } from '../app/odontogram-history.ts';
-import { applyStatusToChart, isLesionStatus, pruneChartExtras } from '../lib/tooth-status.ts';
+import { applyStatusToChart, isEruptionStatus, isLesionStatus, pruneChartExtras } from '../lib/tooth-status.ts';
 
 const source = readFileSync(new URL('../app/mcp-tooth-status.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -21,7 +21,7 @@ function setup(initial, failVerify = false, concurrent = false) {
     'drizzle-orm': { eq: (...args) => args, and: (...args) => args },
     '@/app/clinical-data': { formatFdi: tooth => `${Math.floor(tooth / 10)}.${tooth % 10}` },
     '@/app/odontogram-history': { appendToothHistory, toothHistorySnapshot },
-    '@/lib/tooth-status': { applyStatusToChart, isLesionStatus, pruneChartExtras },
+    '@/lib/tooth-status': { applyStatusToChart, isEruptionStatus, isLesionStatus, pruneChartExtras },
     '@/db': { getDb: () => db },
     '@/db/schema': { toothStatuses: { patientId: 'patientId', ownerId: 'ownerId', data: 'data' } },
   };
@@ -29,6 +29,16 @@ function setup(initial, failVerify = false, concurrent = false) {
   runInNewContext(compiled, { exports, require: name => { assert.ok(name in imports, name); return imports[name]; }, Date, JSON, Object, Array, Number });
   return { write: exports.persistMcpToothStatus, result: () => persisted, writes: () => writes };
 }
+
+test('marcar un temporal como exfoliado quita sus caras y la causa, sin tocar las demás piezas', async () => {
+  const s = setup(JSON.stringify({ teeth: { 75: 'Ausente' }, surfaces: { 75: { O: { condition: 'caries' } }, 74: { O: { condition: 'caries' } } }, missingReason: { 75: 'caries' }, crowns: {}, history: [] }));
+  await s.write('dueño', 1, 75, 'Exfoliado');
+  const saved = JSON.parse(s.result());
+  assert.equal(saved.teeth['75'], 'Exfoliado');
+  assert.equal(saved.surfaces['75'], undefined);
+  assert.equal(saved.missingReason['75'], undefined);
+  assert.equal(saved.surfaces['74'].O.condition, 'caries');
+});
 
 test('reafirmar implante conserva corona, superficies, historial y campos ajenos', async () => {
   const initial = { teeth: { 36: 'Implante' }, surfaces: { 24: { O: { condition: 'caries' } } }, missingReason: {}, crowns: { 36: { foundation: 'implant', material: 'Zirconio' } }, history: [{ id: 'previo', tooth: 36 }], custom: { version: 1 } };

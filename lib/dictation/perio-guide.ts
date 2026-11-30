@@ -10,6 +10,7 @@
  * sitios se pregunta por sangrado y supuración. Si no entiende, repite la pregunta; tras varios intentos fallidos
  * avisa que hay ruido o varias voces y detiene la escucha hasta que el clínico la reanude o escriba el valor.
  */
+import { isNotInMouth } from "../tooth-status.ts";
 import { describePerioDictation, spokenPerioValues, type PerioDictationSite, type PerioDictationTooth } from "./perio-dictation.ts";
 import { perioCommand, perioSuspicious, spokenNumber, spokenToothCommand, voiceValues } from "./perio-voice.ts";
 
@@ -47,9 +48,9 @@ export const guideFace = (state: Pick<GuideState, "step" | "pos">): "vestibular"
 export const siteName = (tooth: number, pos: number) => `${SPOT[guideSite(pos) % 3]} ${guideSite(pos) < 3 ? "vestibular" : innerFace(tooth)}`;
 const spokenValues = (values: number[]) => values.map(value => (value < 0 ? `menos ${-value}` : String(value))).join(", ");
 
-/** Recorrido: 1.8 → 2.8 y luego 3.8 → 4.8, sin las piezas ausentes ni los implantes del odontograma. */
+/** Recorrido: 1.8 → 2.8 y luego 3.8 → 4.8, sin las piezas que no están en boca ni los implantes del odontograma. */
 export function guideOrder(statuses: Record<number, string | undefined>): number[] {
-  return [...UPPER, ...LOWER].filter(tooth => { const status = statuses[tooth] ?? ""; return status !== "Ausente" && !status.startsWith("Implante"); });
+  return [...UPPER, ...LOWER].filter(tooth => { const status = statuses[tooth] ?? ""; return !isNotInMouth(status) && !status.startsWith("Implante"); });
 }
 
 export function guidePrompt(state: GuideState, name = ""): string {
@@ -83,7 +84,7 @@ export function guideStart(statuses: Record<number, string | undefined>, name = 
   if (only && from) {
     if (!all.includes(from)) {
       const state: GuideState = { order: [], index: 0, step: "await", pos: 0, misses: 0, noisy: false, absent: [], paused: false, done: true, single: true };
-      return { state, say: `La pieza ${spokenTooth(from)} figura ausente o con implante en el odontograma, por eso no se sondea.` };
+      return { state, say: `La pieza ${spokenTooth(from)} figura ausente o con implante en el odontograma (o aún sin erupcionar), por eso no se sondea.` };
     }
     const state: GuideState = { order: [from], index: 0, step: "site", pos: 0, misses: 0, noisy: false, absent: [], paused: false, done: false, single: true };
     return { state, say: `Pieza ${spokenTooth(from)} solamente.\n${guidePrompt(state, name)}` };
