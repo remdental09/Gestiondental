@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { appendToothHistory, toothHistorySnapshot } from '../app/odontogram-history.ts';
-import { applyStatusToChart, isEruptionStatus, isLesionStatus, pruneChartExtras } from '../lib/tooth-status.ts';
+import { applyStatusToChart, isEruptionStatus, isLesionStatus, lesionBlockedError, lesionBlocker, pruneChartExtras } from '../lib/tooth-status.ts';
 
 const source = readFileSync(new URL('../app/mcp-tooth-status.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -21,7 +21,7 @@ function setup(initial, failVerify = false, concurrent = false) {
     'drizzle-orm': { eq: (...args) => args, and: (...args) => args },
     '@/app/clinical-data': { formatFdi: tooth => `${Math.floor(tooth / 10)}.${tooth % 10}` },
     '@/app/odontogram-history': { appendToothHistory, toothHistorySnapshot },
-    '@/lib/tooth-status': { applyStatusToChart, isEruptionStatus, isLesionStatus, pruneChartExtras },
+    '@/lib/tooth-status': { applyStatusToChart, isEruptionStatus, isLesionStatus, lesionBlockedError, lesionBlocker, pruneChartExtras },
     '@/db': { getDb: () => db },
     '@/db/schema': { toothStatuses: { patientId: 'patientId', ownerId: 'ownerId', data: 'data' } },
   };
@@ -98,5 +98,13 @@ test('si otra sesión modificó el odontograma se rechaza la escritura', async (
   const result = await s.write('owner-test', 1, 36, 'Corona');
   assert.equal(result.saved, false);
   assert.equal(result.concurrentChange, true);
+  assert.equal(s.writes(), 0);
+});
+
+test('una lesión en una pieza sin erupcionar no se declara guardada', async () => {
+  const s = setup(JSON.stringify({ teeth: { 16: 'Sin erupcionar' }, surfaces: {}, crowns: {}, missingReason: {}, history: [] }));
+  const result = await s.write('owner-test', 1, 16, 'Fisura coronaria');
+  assert.equal(result.saved, false);
+  assert.match(result.error, /Sin erupcionar/);
   assert.equal(s.writes(), 0);
 });

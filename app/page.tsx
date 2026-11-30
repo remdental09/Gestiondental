@@ -943,11 +943,13 @@ export default function Home(){
         const details=[...(implants.length?[`Posible actualización automática del odontograma: implante en FDI ${implants.map(formatFdi).join(", ")}.`]:[]),...(crown?[`Posible actualización automática: corona${crown.onImplant?" sobre implante":""} en FDI ${formatFdi(crown.tooth)}${crown.material?`, material ${crown.material}`:""}${crown.shade?`, color ${crown.shade}`:""}.`]:[])];
         // Ventana «Esto va a cambiar en el odontograma»: lo que la evolución escrita registraría, para aceptarlo con un toque.
         let accepted:import("@/lib/dictation/proposal").OdontogramChange[]=[],sheetShown=false;
+        const shownChart=toothStatuses[selectedId];
         try{
           const chart=toothStatuses[selectedId];
           if(chart){
             const {proposeChangesFromEvolution}=await import("@/lib/evolution-changes");
             const proposal=proposeChangesFromEvolution(body,chileTodayIso(),chart as never,[...implants,...(crown?[crown.tooth]:[])]);
+            details.push(...proposal.notices);
             if(proposal.cards.length){
               sheetShown=true;
               const decision=await askChanges(proposal.cards,details);
@@ -962,18 +964,23 @@ export default function Home(){
         setNotes(previous=>[data.note,...previous.filter(n=>n.id!==data.note.id)]);
         let savedOdontogram=data.chart?.odontogram;
         let appliedMessage="";
-        if(accepted.length&&savedOdontogram){
+        if(accepted.length&&shownChart){
           try{
-            const {planChartWrites}=await import("@/lib/dictation/proposal");
-            for(const [index,action] of planChartWrites(selectedId,savedOdontogram as never,savedOdontogram as never,accepted).entries()){
-              const result=await persist({...action,sourceEvolutionId:data.note.id,sourceActionId:(data.note.id+":"+(action.sourceActionId||"chart-"+index)).slice(0,180)});
-              if(result.odontogram)savedOdontogram=result.odontogram;
-            }
-            appliedMessage=`Odontograma actualizado: FDI ${[...new Set(accepted.map(item=>item.tooth))].map(formatFdi).join(", ")}.`;
+            // Se parte de la ficha recién leída: lo que otra sesión cambió mientras se revisaba no se pisa.
+            const reading=await fetch("/api/clinical",{cache:"no-store"});
+            if(!reading.ok)throw new Error("no se pudo releer el odontograma");
+            const fresh=(await reading.json() as ClinicalLoadResponse).toothStatuses?.[selectedId];
+            if(!fresh)throw new Error("no se pudo releer el odontograma");
+            savedOdontogram=fresh;
+            const {applyAcceptedChanges}=await import("@/lib/evolution-changes");
+            const applied=await applyAcceptedChanges({patientId:selectedId,noteId:data.note.id,shown:shownChart as never,chart:fresh as never,accepted,save:action=>persist(action) as never});
+            savedOdontogram=applied.chart;
+            appliedMessage=applied.pending.length?`Evolución guardada, pero no todo quedó en el odontograma. ${applied.pending.join(" ")} Revísalo en la ficha.`:`Odontograma actualizado: FDI ${applied.applied.map(formatFdi).join(", ")}.`;
           }catch(e){appliedMessage=`Evolución guardada, pero no se pudo aplicar todo al odontograma: ${e instanceof Error?e.message:"error"}. Revísalo en la ficha.`}
         }
         if(savedOdontogram)setToothStatuses(previous=>({...previous,[selectedId]:savedOdontogram}));
-        setChartMessage(appliedMessage||data.chart?.warning|| (data.chart?.updatedTeeth?.length?`Odontograma actualizado: FDI ${data.chart.updatedTeeth.map(formatFdi).join(", ")}.`:""));
+        // El aviso del servidor (implante o corona sin verificar) no se pierde por el mensaje de lo aplicado.
+        setChartMessage([appliedMessage,data.chart?.warning].filter(Boolean).join(" ")|| (data.chart?.updatedTeeth?.length?`Odontograma actualizado: FDI ${data.chart.updatedTeeth.map(formatFdi).join(", ")}.`:""));
       }
       if(modal==="budget"){
         const parentHasUndefined=alternativeParentBudgetId!==null&&(patientBudgets.find(b=>b.id===alternativeParentBudgetId)?.items.some(item=>item.amount===0)??false);

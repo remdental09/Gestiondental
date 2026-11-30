@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth } from "@/lib/tooth-status";
+import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf, spaceRoleOf, type ChatGPTUser } from "@/app/chatgpt-auth";
@@ -1280,6 +1280,9 @@ async function handlePost(request: Request) {
       const historyMeta = await chartHistoryMetadata(status === "Sin hallazgos" ? "Estado registrado: sin hallazgos" : "Estado actualizado: " + status);
       if ("error" in historyMeta) return error(historyMeta.error);
       if (historyAlreadyRecorded(data, historyMeta)) return Response.json({ odontogram: data });
+      // Una lesión que la pieza no admite se rechaza con el motivo: antes se respondía «guardado» sin guardar nada.
+      const blocker = isLesionStatus(status) ? lesionBlocker(data.teeth[tooth]) : null;
+      if (blocker) return error(lesionBlockedError(status, blocker));
       const before = toothHistorySnapshot(data, tooth);
       applyStatusToChart(data, tooth, status);
       // Coherencia: una pieza ausente o con implante no tiene caras de diente natural (quedan en el historial);

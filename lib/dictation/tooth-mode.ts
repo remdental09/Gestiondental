@@ -1,6 +1,7 @@
 import type { OdontogramChange, ToothStatus } from "./proposal.ts";
 import type { OdontogramSurface, SurfaceFinding } from "@/app/clinical-data";
 import type { BudgetItem } from "@/lib/budget-plans";
+import { applyToothStatus, hasNoSurfaces, isLesionStatus, lesionBlocker, type ToothStatusState } from "../tooth-status.ts";
 
 export type ToothDictationOperation =
   | { kind: "status"; status: ToothStatus; missingReason?: "caries" | "other" | "unknown" }
@@ -58,6 +59,36 @@ export function confirmedCariesFaces(
       ? existing[surface]
       : { condition: "caries", depth: null, icdas: null, activity: null },
   }));
+}
+
+/**
+ * Quita lo que la pieza no admite según el estado con que quedará (caras en una pieza que no está en boca o con implante,
+ * lesiones sobre ella) y dice qué se quitó. Así el resto del dictado se guarda y no se rechaza entero.
+ */
+export function fitToothOperations(operations: ToothDictationOperation[], currentStatus: string | undefined) {
+  let state: ToothStatusState = { primary: currentStatus, extras: [] };
+  const notices: string[] = [];
+  const kept: ToothDictationOperation[] = [];
+  for (const operation of operations) {
+    if (operation.kind !== "status") continue;
+    const blocker = isLesionStatus(operation.status) ? lesionBlocker(state.primary) : null;
+    if (blocker) notices.push(`No se registrará «${operation.status}»: la pieza figura «${blocker}».`);
+    else state = applyToothStatus(state, operation.status);
+  }
+  const resulting = state.primary ?? "Sin hallazgos";
+  const noSurfaces = hasNoSurfaces(resulting);
+  let lesionCheck: string | undefined = currentStatus;
+  for (const operation of operations) {
+    if (operation.kind === "surface" && noSurfaces) continue;
+    if (operation.kind === "status") {
+      if (isLesionStatus(operation.status) && lesionBlocker(lesionCheck)) continue;
+      lesionCheck = applyToothStatus({ primary: lesionCheck, extras: [] }, operation.status).primary;
+    }
+    kept.push(operation);
+  }
+  if (noSurfaces && operations.some((operation) => operation.kind === "surface"))
+    notices.push(`No se registrarán caras en el odontograma: la pieza figura «${resulting}». El texto dictado queda en la evolución.`);
+  return { operations: kept, notices, noSurfaces };
 }
 
 /** Convierte una propuesta revisable al formato acotado que acepta la escritura atómica del odontograma. */
