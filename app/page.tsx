@@ -948,6 +948,7 @@ export default function Home(){
           if(chart){
             const {proposeChangesFromEvolution}=await import("@/lib/evolution-changes");
             const proposal=proposeChangesFromEvolution(body,chileTodayIso(),chart as never,[...implants,...(crown?[crown.tooth]:[])]);
+            details.push(...proposal.notices);
             if(proposal.cards.length){
               sheetShown=true;
               const decision=await askChanges(proposal.cards,details);
@@ -962,14 +963,13 @@ export default function Home(){
         setNotes(previous=>[data.note,...previous.filter(n=>n.id!==data.note.id)]);
         let savedOdontogram=data.chart?.odontogram;
         let appliedMessage="";
-        if(accepted.length&&savedOdontogram){
+        const baseChart=savedOdontogram??toothStatuses[selectedId];
+        if(accepted.length&&baseChart){
           try{
-            const {planChartWrites}=await import("@/lib/dictation/proposal");
-            for(const [index,action] of planChartWrites(selectedId,savedOdontogram as never,savedOdontogram as never,accepted).entries()){
-              const result=await persist({...action,sourceEvolutionId:data.note.id,sourceActionId:(data.note.id+":"+(action.sourceActionId||"chart-"+index)).slice(0,180)});
-              if(result.odontogram)savedOdontogram=result.odontogram;
-            }
-            appliedMessage=`Odontograma actualizado: FDI ${[...new Set(accepted.map(item=>item.tooth))].map(formatFdi).join(", ")}.`;
+            const {applyAcceptedChanges}=await import("@/lib/evolution-changes");
+            const applied=await applyAcceptedChanges({patientId:selectedId,noteId:data.note.id,chart:baseChart as never,accepted,save:action=>persist(action) as never});
+            savedOdontogram=applied.chart;
+            appliedMessage=applied.pending.length?`Evolución guardada, pero no todo quedó en el odontograma. ${applied.pending.join(" ")} Revísalo en la ficha.`:`Odontograma actualizado: FDI ${[...new Set(accepted.map(item=>item.tooth))].map(formatFdi).join(", ")}.`;
           }catch(e){appliedMessage=`Evolución guardada, pero no se pudo aplicar todo al odontograma: ${e instanceof Error?e.message:"error"}. Revísalo en la ficha.`}
         }
         if(savedOdontogram)setToothStatuses(previous=>({...previous,[selectedId]:savedOdontogram}));

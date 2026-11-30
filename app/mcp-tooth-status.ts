@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { applyStatusToChart, isEruptionStatus, isLesionStatus, pruneChartExtras } from "@/lib/tooth-status";
+import { applyStatusToChart, isEruptionStatus, isLesionStatus, lesionBlockedError, lesionBlocker, pruneChartExtras } from "@/lib/tooth-status";
 import { formatFdi, type OdontogramData } from "@/app/clinical-data";
 import { appendToothHistory, toothHistorySnapshot } from "@/app/odontogram-history";
 import { getDb } from "@/db";
@@ -33,6 +33,8 @@ export async function persistMcpToothStatus(ownerId: string, patientId: number, 
   };
   const crown = data.crowns?.[tooth];
   if (crown != null && (typeof crown !== "object" || Array.isArray(crown))) return { saved: false, error: "El detalle de corona no se pudo leer; no se modificó." };
+  const blocker = isLesionStatus(status) ? lesionBlocker(data.teeth[tooth]) : null;
+  if (blocker) return { saved: false, error: lesionBlockedError(status, blocker) };
   const before = toothHistorySnapshot(data, tooth);
   applyStatusToChart(data, tooth, status);
   const effective = isLesionStatus(status) && data.teeth[tooth] ? data.teeth[tooth] : status;

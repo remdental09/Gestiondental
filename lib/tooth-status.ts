@@ -36,9 +36,15 @@ export const isPrimaryTooth = (tooth: number) => Math.floor(tooth / 10) >= 5;
 export const statusAllowedForTooth = (status: string, tooth: number) => status !== "Exfoliado" || isPrimaryTooth(tooth);
 export const EXFOLIATED_PERMANENT_ERROR = "«Exfoliado» corresponde solo a dientes temporales.";
 export const NO_SURFACES_ERROR = "No se registran superficies en implantes ni en piezas que no están en boca (ausentes, sin erupcionar o exfoliadas).";
+/** Estados en que no hay caras de diente que registrar. */
+export const hasNoSurfaces = (status: string | null | undefined) => isNotInMouth(status) || status === "Implante" || status === "Implante con pilar";
 /** Estados que son etapas de un mismo proceso: el nuevo reemplaza al anterior de su cadena. */
 const sameChain = (a: string, b: string) => (isApicalStatus(a) && isApicalStatus(b)) || (isEndoStatus(a) && isEndoStatus(b));
 export const isLesionStatus = (status: string) => isEndoStatus(status) || (APICAL_STATUSES as readonly string[]).includes(status) || (FRACTURE_STATUSES as readonly string[]).includes(status);
+
+/** Estado que impide sumar una lesión a la pieza (ausente, sin erupcionar, exfoliada, implante o exodoncia indicada), o null. */
+export const lesionBlocker = (primary: string | null | undefined) => primary && primary !== "Sin hallazgos" && CLEARS_LESIONS.has(primary) ? primary : null;
+export const lesionBlockedError = (status: string, blocker: string) => `No se registró «${status}»: la pieza figura «${blocker}». Si corresponde, cambia primero su estado.`;
 
 /** Estado de una pieza: el estado principal más las lesiones/fracturas que conviven con él. */
 export type ToothStatusState = { primary?: string; extras: string[] };
@@ -53,7 +59,7 @@ export function applyToothStatus(state: ToothStatusState, status: string): Tooth
     const kept = [...(state.primary && isLesionStatus(state.primary) ? [state.primary] : []), ...state.extras];
     return { primary: status, extras: kept };
   }
-  if (state.primary && CLEARS_LESIONS.has(state.primary) && state.primary !== "Sin hallazgos") return { ...state, extras: [...state.extras] };
+  if (lesionBlocker(state.primary)) return { ...state, extras: [...state.extras] };
   const primary = state.primary === "Sin hallazgos" ? undefined : state.primary;
   if (primary === status || state.extras.includes(status)) return { ...state, extras: [...state.extras] };
   // Periodontitis → absceso → granuloma → quiste → osteítis: el proceso apical evoluciona, no se suma.

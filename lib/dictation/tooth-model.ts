@@ -8,6 +8,8 @@
  * Así un caso nuevo (que nadie previó) cae igual en la misma lógica.
  */
 
+import { isLesionStatus } from "../tooth-status.ts";
+
 export type Substrate = "natural" | "ausente" | "sin-erupcionar" | "implante" | "desconocido";
 
 /** Lo que el dictado dice que pasó HOY en esa pieza (no lo que se planifica). */
@@ -92,6 +94,16 @@ export function checkTransition(current: ChartTooth | undefined, next: ProposedS
   if (to === "natural" && events.implantInstalled && !events.implantRemoved)
     return { ok: false, reason: "el dictado dice que hoy se instaló un implante, pero el cambio la deja como diente natural." };
 
+  // Recambio dentario: la pieza no está en boca y cambiarla altera el COP-D / ceo-d, así que no pasa sin explicación.
+  if (current?.status === "Exfoliado" && next.status !== "Exfoliado" && to !== "implante")
+    return { ok: false, reason: `figura exfoliado (recambio natural) y el cambio lo deja como «${next.status}»; ya no está en boca${next.status === "Ausente" ? " y como «Ausente» contaría como pieza perdida en el ceo-d" : ""}.` };
+  if (from === "sin-erupcionar") {
+    if (isLesionStatus(next.status)) return { ok: false, reason: `figura sin erupcionar: no se le registran lesiones (${next.status}). Si ya salió, cambia primero su estado.` };
+    if (next.status === "Corona" && to === "natural") return { ok: false, reason: "figura sin erupcionar y quedaría con corona; si ya salió, cambia primero su estado." };
+    if (to === "ausente") return events.extraction ? { ok: true, replaces: true, supported: true }
+      : { ok: false, reason: "figura sin erupcionar y quedaría ausente (contaría como pieza perdida) sin que se diga que se extrajo." };
+  }
+
   // 2) Paso desde lo registrado. Sin registro previo, cualquier sustrato observado es un primer registro.
   if (from === "desconocido") return { ok: true, replaces: false };
   const ok = (supported: boolean): Verdict => ({ ok: true, replaces: true, supported });
@@ -123,6 +135,7 @@ export function checkTransition(current: ChartTooth | undefined, next: ProposedS
 /** Las caras (caries, obturaciones, sellantes) solo existen en un diente natural. */
 export function checkSurface(current: ChartTooth | undefined, finalState: ProposedState | undefined): Verdict {
   const sub = substrateOf(finalState ?? current);
+  if ((finalState ?? current)?.status === "Exfoliado") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura exfoliado: ya no está en boca." };
   if (sub === "implante") return { ok: false, reason: "se le registra una cara (caries u obturación) pero es un implante; las caras son de un diente natural." };
   if (sub === "ausente") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura ausente." };
   if (sub === "sin-erupcionar") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura sin erupcionar; si ya salió, cambia primero su estado." };

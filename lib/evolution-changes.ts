@@ -1,5 +1,6 @@
-import { describeFinding, facesLabel, structureTranscript, type ChartSnapshot, type OdontogramChange, type OdontogramSurface } from "./dictation/proposal.ts";
+import { describeFinding, facesLabel, planChartWrites, structureTranscript, surfacesNotApplied, type ChartAction, type ChartSnapshot, type OdontogramChange, type OdontogramSurface } from "./dictation/proposal.ts";
 import { formatFdiTooth } from "./tooth-numbering.ts";
+import { hasNoSurfaces, isLesionStatus, isNotInMouth, lesionBlocker } from "./tooth-status.ts";
 
 /** Una tarjeta de la ventana «Se va a modificar el odontograma»: todo lo que cambia en una pieza. */
 export type ChangeCard = {
@@ -22,7 +23,7 @@ function surfaceBefore(chart: ChartSnapshot, tooth: number, surface: OdontogramS
 }
 
 /** Lo que una evolución escrita o dictada cambiaría en el odontograma, sin tocar nada. Solo reglas: no sale texto de la ficha. */
-export function proposeChangesFromEvolution(body: string, today: string, chart: ChartSnapshot, skipTeeth: number[] = []): { items: OdontogramChange[]; cards: ChangeCard[] } {
+export function proposeChangesFromEvolution(body: string, today: string, chart: ChartSnapshot, skipTeeth: number[] = []): { items: OdontogramChange[]; cards: ChangeCard[]; notices: string[] } {
   const proposal = structureTranscript(body, { today });
   const skip = new Set(skipTeeth);
   const items = proposal.odontogram.filter((item) => {
@@ -36,7 +37,56 @@ export function proposeChangesFromEvolution(body: string, today: string, chart: 
     }
     return false;
   });
-  return { items, cards: cardsFromChanges(items, chart) };
+  const checked = fitToMouth(items, chart);
+  return { ...checked, cards: cardsFromChanges(checked.items, chart) };
+}
+
+/**
+ * Contrasta lo propuesto con las piezas que no están en boca (ausentes, sin erupcionar o exfoliadas): lo que no se puede
+ * registrar se quita y se dice; un cambio de su estado queda sin marcar, para que el profesional lo confirme.
+ */
+function fitToMouth(items: OdontogramChange[], chart: ChartSnapshot): { items: OdontogramChange[]; notices: string[] } {
+  const notices = new Set<string>();
+  const kept: OdontogramChange[] = [];
+  for (const item of items) {
+    const current = chart.teeth?.[item.tooth];
+    if (!isNotInMouth(current)) { kept.push(item); continue; }
+    const label = `${formatFdiTooth(item.tooth)} figura «${current}»`;
+    if (item.kind === "surface") {
+      // Si la misma evolución cambia la pieza a un estado con caras (p. ej. indicación de exodoncia), se ofrecen sin marcar.
+      const next = items.find((other) => other.tooth === item.tooth && other.kind === "status")?.status;
+      if (hasNoSurfaces(next ?? current)) { notices.add(`La pieza ${label}: no se le registran caras en el odontograma.`); continue; }
+    }
+    if (item.kind === "status" && item.status && isLesionStatus(item.status) && lesionBlocker(current)) {
+      notices.add(`La pieza ${label}: no se le registra «${item.status}» en el odontograma.`);
+      continue;
+    }
+    const counts = item.status === "Ausente" && current !== "Ausente" ? " «Ausente» cuenta como pieza perdida en el índice de caries." : "";
+    kept.push({ ...item, advisory: item.advisory ?? `La pieza ${label}: confirma antes de cambiarla.${counts}` });
+  }
+  return { items: kept, notices: [...notices] };
+}
+
+/**
+ * Escribe en el odontograma lo aceptado de una evolución ya guardada. El servidor solo devuelve un odontograma cuando la
+ * nota registra un implante o una corona; en los demás casos se parte del que muestra la ficha. Cada cambio se intenta
+ * por separado: uno rechazado no deja sin guardar los de las otras piezas, y se informa.
+ */
+export async function applyAcceptedChanges<Chart extends ChartSnapshot>(input: {
+  patientId: number; noteId: number; chart: Chart; accepted: OdontogramChange[];
+  save: (action: ChartAction) => Promise<{ odontogram?: Chart | null }>;
+}): Promise<{ chart: Chart; pending: string[] }> {
+  let chart = input.chart;
+  const pending = surfacesNotApplied(input.chart, input.accepted).map((entry) => entry.message);
+  for (const [index, action] of planChartWrites(input.patientId, input.chart, input.chart, input.accepted).entries()) {
+    try {
+      const result = await input.save({ ...action, sourceEvolutionId: input.noteId, sourceActionId: `${input.noteId}:${action.sourceActionId || `chart-${index}`}`.slice(0, 180) });
+      if (result.odontogram) chart = result.odontogram;
+    } catch (cause) {
+      pending.push(`FDI ${formatFdiTooth(action.tooth)}: ${cause instanceof Error ? cause.message : "no se pudo guardar"}`);
+    }
+  }
+  return { chart, pending };
 }
 
 /** Agrupa cambios propuestos por pieza en tarjetas de antes → después. */

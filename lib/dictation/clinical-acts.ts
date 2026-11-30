@@ -4,6 +4,7 @@
  * palabras quedan como respaldo y como guardianes (cada acto exige una cita literal que lo respalde).
  */
 import type { OdontogramChange, OdontogramSurface } from "./proposal.ts";
+import { hasNoSurfaces } from "../tooth-status.ts";
 
 export const ACT_ACTIONS = ["obturar", "retirar_restauracion", "inactivar_caries", "sellar", "exodoncia", "endodoncia", "destartraje", "pulido", "otro"] as const;
 export const ACT_MATERIALS = ["", "resina", "amalgama", "ionomero", "provisorio", "otro"] as const;
@@ -222,8 +223,8 @@ export function addFacesFromActs(odontogram: OdontogramChange[], acts: ClinicalA
   const notes: string[] = [];
   for (const act of acts) {
     if (!act.tooth || !act.faces.length || !["caries", "obturada"].includes(act.finalState)) continue;
-    // Una pieza ausente o con implante no tiene caras de diente: no se agregan (la coherencia clínica avisa en las demás).
-    if (/^(?:Ausente|Implante)/.test(chart.find((row) => row.tooth === act.tooth)?.status ?? "")) continue;
+    // Una pieza que no está en boca o con implante no tiene caras de diente: no se agregan (la coherencia clínica avisa en las demás).
+    if (hasNoSurfaces(chart.find((row) => row.tooth === act.tooth)?.status)) continue;
     const said = facesSaidForAct(transcript, act);
     const template = out.find((item) => item.tooth === act.tooth && item.kind === "surface");
     for (const face of act.faces) {

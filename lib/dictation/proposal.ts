@@ -1,7 +1,7 @@
 import { normalizeShades } from "./shade.ts";
 import { asksKnownAbbreviation, expandClinicShorthand } from "./clinic-shorthand.ts";
 import { dentalDictionaryHints } from "./dental-lexicon.ts";
-import { APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES, isLesionStatus } from "../tooth-status.ts";
+import { ALL_TOOTH_STATUSES, APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES, hasNoSurfaces, isLesionStatus } from "../tooth-status.ts";
 import { calmClarifications, type Sensitivity } from "./sensitivity.ts";
 import { applyClinicalRegister } from "./clinical-register.ts";
 import { applyAiReview, clinicalCoherence, parseReview, parseReviewExtras, REVIEW_PROMPT, reviewPayload } from "./clinical-review.ts";
@@ -3972,9 +3972,10 @@ export function sanitizeChart(value: unknown): StructureInput["chart"] {
     const record = item as Record<string, unknown>;
     const tooth = Number(record.tooth);
     const status = typeof record.status === "string" ? record.status : "";
-    if (!isValidFdi(tooth) || !TOOTH_STATUSES.includes(status as ToothStatus)) continue;
+    // La ficha puede tener estados que la dictación no propone («Sin erupcionar», «Exfoliado»): se leen igual para avisar.
+    if (!isValidFdi(tooth) || !ALL_TOOTH_STATUSES.includes(status)) continue;
     const foundation = record.foundation === "implant" || record.foundation === "tooth" ? record.foundation : undefined;
-    const extras = Array.isArray(record.extras) ? record.extras.filter((x): x is string => typeof x === "string" && TOOTH_STATUSES.includes(x as ToothStatus)).slice(0, 8) : [];
+    const extras = Array.isArray(record.extras) ? record.extras.filter((x): x is string => typeof x === "string" && ALL_TOOTH_STATUSES.includes(x)).slice(0, 8) : [];
     chart.push({ tooth, status, ...(foundation ? { foundation } : {}), ...(extras.length ? { extras } : {}) });
   }
   return chart;
@@ -4088,9 +4089,12 @@ function fdiMentionsWithIndex(text: string): Array<{ tooth: number; index: numbe
 const ACT_ON_NATURAL_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|amalgama|exodoncia|extracci\p{L}*|caries)(?!\p{L})/iu;
 const ACT_ON_ABSENT_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|amalgama|exodoncia|extracci\p{L}*|corona|caries)(?!\p{L})/iu;
 
+/** En una pieza sin erupcionar sí cabe una exodoncia quirúrgica; lo demás necesita la pieza en boca. */
+const ACT_ON_UNERUPTED_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|amalgama|corona|caries)(?!\p{L})/iu;
+
 /**
  * Pregunta cuando lo dictado no cuadra con el estado actual de la ficha: un tratamiento de diente natural sobre un
- * implante, o un acto sobre una pieza registrada como ausente. No cambia nada: solo avisa para que se confirme la pieza.
+ * implante, o un acto sobre una pieza que no está en boca. No cambia nada: solo avisa para que se confirme la pieza.
  */
 export function chartConsistencyDoubts(text: string, chart: StructureInput["chart"] = []): string[] {
   if (!chart.length) return [];
@@ -4104,13 +4108,14 @@ export function chartConsistencyDoubts(text: string, chart: StructureInput["char
       const status = byTooth.get(mention.tooth);
       if (!status) continue;
       const label = `FDI ${formatFdi(mention.tooth)}`;
-      const absent = status === "Ausente" && ACT_ON_ABSENT_TOOTH.test(sentence);
+      const absent = ((status === "Ausente" || status === "Exfoliado") && ACT_ON_ABSENT_TOOTH.test(sentence))
+        || (status === "Sin erupcionar" && ACT_ON_UNERUPTED_TOOTH.test(sentence));
       const implant = /^Implante/.test(status) && ACT_ON_NATURAL_TOOTH.test(sentence);
       if (!absent && !implant) continue;
       const key = `${mention.tooth}:${absent ? "a" : "i"}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push(`${label} figura como ${absent ? "ausente" : "implante"} en la ficha y se dictó un tratamiento en esa pieza: «${clip(sentence)}». ¿Es la pieza correcta?`);
+      out.push(`${label} figura como ${absent ? status.toLowerCase() : "implante"} en la ficha y se dictó un tratamiento en esa pieza: «${clip(sentence)}». ¿Es la pieza correcta?`);
     }
   }
   return out;
@@ -4644,15 +4649,36 @@ function surfaceHistoryTitle(item: OdontogramChange, finding: SurfaceFinding): s
   return kind + " · " + detail;
 }
 
+/** Estado general con que queda cada pieza si se aplican los cambios aceptados. */
+function acceptedStatuses(accepted: OdontogramChange[]): Map<number, string> {
+  const general = new Map<number, string>();
+  for (const item of accepted) {
+    if (item.kind === "status" && item.status) general.set(item.tooth, item.status);
+    else if (item.kind === "crown" && item.foundation === "implant") {
+      if (!general.has(item.tooth)) general.set(item.tooth, "Implante");
+    } else if (item.kind === "crown") general.set(item.tooth, "Corona");
+  }
+  return general;
+}
+
+/** Caras aceptadas que no se pueden escribir porque la pieza no está en boca o tiene implante: se avisan, no se pierden en silencio. */
+export function surfacesNotApplied(before: ChartSnapshot, accepted: OdontogramChange[]): Array<{ tooth: number; message: string }> {
+  const general = acceptedStatuses(accepted);
+  const byTooth = new Map<number, OdontogramSurface[]>();
+  for (const item of accepted) {
+    if (item.kind !== "surface" || !item.surface || !item.finding) continue;
+    if (!hasNoSurfaces(general.get(item.tooth) ?? statusOf(before, item.tooth))) continue;
+    byTooth.set(item.tooth, [...(byTooth.get(item.tooth) ?? []), item.surface]);
+  }
+  return [...byTooth].map(([tooth, surfaces]) => ({
+    tooth,
+    message: `FDI ${formatFdi(tooth)}: no se registró en el odontograma la cara ${facesLabel(tooth, [...new Set(surfaces)])} porque la pieza figura «${general.get(tooth) ?? statusOf(before, tooth)}».`,
+  }));
+}
+
 export function planChartWrites(patientId: number, before: ChartSnapshot, after: ChartSnapshot, accepted: OdontogramChange[]): ChartAction[] {
   const actions: ChartAction[] = [];
-  const acceptedGeneral = new Map<number, string>();
-  for (const item of accepted) {
-    if (item.kind === "status" && item.status) acceptedGeneral.set(item.tooth, item.status);
-    else if (item.kind === "crown" && item.foundation === "implant") {
-      if (!acceptedGeneral.has(item.tooth)) acceptedGeneral.set(item.tooth, "Implante");
-    } else if (item.kind === "crown") acceptedGeneral.set(item.tooth, "Corona");
-  }
+  const acceptedGeneral = acceptedStatuses(accepted);
   const acceptedSurfaces = new Set(accepted.filter((item) => item.kind === "surface" && item.surface).map((item) => `${item.tooth}:${item.surface}`));
   const toothIds = new Set<number>([...readTeeth(before).keys(), ...readTeeth(after).keys(), ...accepted.map((item) => item.tooth)]);
 
@@ -4685,10 +4711,7 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
     }
   }
 
-  const blocksSurfaces = (tooth: number) => {
-    const status = acceptedGeneral.get(tooth) ?? statusOf(before, tooth);
-    return status === "Implante" || status === "Implante con pilar" || status === "Ausente";
-  };
+  const blocksSurfaces = (tooth: number) => hasNoSurfaces(acceptedGeneral.get(tooth) ?? statusOf(before, tooth));
 
   for (const tooth of [...toothIds].sort((a, b) => a - b)) {
     if (blocksSurfaces(tooth)) continue;
@@ -4783,6 +4806,8 @@ export function verifyDictationSave(input: {
     const expected = acceptedStatus.get(tooth) ?? statusOf(input.before, tooth);
     if (actual !== expected && !(chart.extras?.[tooth] ?? []).includes(expected)) errors.push(`FDI ${formatFdi(tooth)} quedó «${actual}» y se esperaba «${expected}».`);
   }
+  const skipped = surfacesNotApplied(input.before, input.accepted);
+  errors.push(...skipped.map((entry) => entry.message));
   const checkedSurfaces = new Map<string, string>();
   for (const item of input.accepted) {
     if (item.kind === "crown" && item.material) {
@@ -4790,7 +4815,7 @@ export function verifyDictationSave(input: {
       if (!crown || crown.material !== item.material || (crown.shade || "") !== (item.shade || "") || (item.foundation === "implant" && crown.foundation !== "implant") || (item.foundation !== "implant" && crown.foundation === "implant")) errors.push(`La corona de FDI ${formatFdi(item.tooth)} no coincide al releer.`);
       else messages.push(`Corona FDI ${formatFdi(item.tooth)}: ${item.material}.`);
     }
-    if (item.kind === "surface" && item.surface && item.finding) {
+    if (item.kind === "surface" && item.surface && item.finding && !skipped.some((entry) => entry.tooth === item.tooth)) {
       const key = `${item.tooth}:${item.surface}`;
       const signature = [item.finding.condition, item.finding.depth ?? "", item.finding.icdas ?? "", item.finding.activity ?? ""].join(":");
       const previous = checkedSurfaces.get(key);

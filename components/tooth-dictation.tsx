@@ -12,9 +12,10 @@ import { toothChileSpeechLabel, toothPrompt, toothSpeechPrompt } from "@/lib/dic
 import { parseVoiceReviewCommand, stripFinishCommand, TOOTH_ANSWER_SILENCE_MS, TOOTH_COMMAND_MAX_MS, voiceAnswerReadback, voiceReviewApprovalPhrase } from "@/lib/dictation/voice-answer";
 import { fdiToChile } from "@/lib/tooth-numbering";
 import { dictationHealthErrorCode, recordDictationHealthEvent } from "@/lib/dictation/health-client";
-import { confirmedCariesFaces, isProximalChange, scopeToothProposal, toothDiagnosisOperation, toothDictationOperation, toothPlanBudgetItem, type ToothDictationOperation } from "@/lib/dictation/tooth-mode";
+import { confirmedCariesFaces, fitToothOperations, isProximalChange, scopeToothProposal, toothDiagnosisOperation, toothDictationOperation, toothPlanBudgetItem, type ToothDictationOperation } from "@/lib/dictation/tooth-mode";
 import type { focusedToothReview, OdontogramChange, StructureOutcome } from "@/lib/dictation/proposal";
 import type { BudgetItem } from "@/lib/budget-plans";
+import { hasNoSurfaces } from "@/lib/tooth-status";
 import { looksPerformed, mergeOperations, restoredSurfacesFrom, type DictationMode } from "@/lib/tooth-performed";
 import type { ToothGuidedStep } from "@/lib/dictation/tooth-prompts";
 
@@ -25,6 +26,8 @@ type Step = "diagnosis" | "plan";
 type DiagnosisPreview = {
   changes: OdontogramChange[];
   otherTeeth: number[];
+  /** Cambios que no se ofrecen porque la pieza no está en boca o tiene implante, con el motivo. */
+  held?: string[];
   question: boolean;
   answer?: FaceAnswer;
 };
@@ -41,6 +44,12 @@ const conditionLabel: Record<string, string> = {
   sealant: "sellante",
   other_restoration: "otra restauración",
 };
+
+/** Motivos de lo que no se ofrece en una pieza que no está en boca o tiene implante (en las demás, como siempre, no se listan). */
+function heldReasons(changes: OdontogramChange[], status: string | undefined): string[] {
+  if (!hasNoSurfaces(status)) return [];
+  return [...new Set(changes.filter(change => !toothDictationOperation(change)).flatMap(change => change.advisory ? [change.advisory.replace(/\s*Acéptalo solo si de verdad corresponde\./, " No se aplica desde aquí.")] : []))];
+}
 
 function changeLabel(change: OdontogramChange, chart: OdontogramData) {
   if (change.kind === "status") {
@@ -581,6 +590,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
       const changes = scoped.changes.filter(change => !question || !isProximalChange(change));
       const eligible = changes.filter(change => toothDictationOperation(change));
       setDiagnosisPreview({
+        held: heldReasons(changes, chart.teeth[tooth]),
         changes: eligible,
         otherTeeth: [...new Set([...rawOtherTeethRef.current.diagnosis, ...data.review!.otherTeeth, ...scoped.otherTeeth])],
         question,
@@ -620,7 +630,8 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
           sourceText: text, kind: "surface", surface: item.surface, finding: item.finding, evidence: text, origin: "reglas",
         } as OdontogramChange));
         const performedChanges = [...scoped.map(change => ({ ...change, id: `done:${change.id}` })), ...fallback];
-        setDiagnosisPreview(previous => previous ? { ...previous, changes: [...previous.changes.filter(change => !change.id.startsWith("done:")), ...performedChanges] } : previous);
+        const held = heldReasons(scopeToothProposal(data.proposal.odontogram ?? [], tooth).changes, chart.teeth[tooth]);
+        setDiagnosisPreview(previous => previous ? { ...previous, held: [...new Set([...(previous.held ?? []), ...held])], changes: [...previous.changes.filter(change => !change.id.startsWith("done:")), ...performedChanges] } : previous);
         setSelectedIds(previous => new Set([...previous, ...performedChanges.map(change => change.id)]));
       }
       setPlanOtherTeeth([...new Set([...rawOtherTeethRef.current.plan, ...data.review!.otherTeeth.filter(other => other !== tooth)])]);
@@ -671,11 +682,13 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
   // Si lo realizado toca lo mismo que el diagnóstico (la caries oclusal pasa a obturación), gana lo realizado.
   const chartOperations = mergeOperations(selectedOperations(false), selectedOperations(true));
   const diagnosisOperation = toothDiagnosisOperation(diagnosisText, planText, isDone());
-  const operations: ToothDictationOperation[] = [
+  const fitted = fitToothOperations([
     ...chartOperations,
     ...confirmedFaces,
     ...(diagnosisOperation ? [diagnosisOperation] : []),
-  ];
+  ], chart.teeth[tooth]);
+  const operations: ToothDictationOperation[] = fitted.operations;
+  const chartNotices = [...new Set([...(diagnosisPreview?.held ?? []), ...fitted.notices])];
   const canContinue = Boolean(aiReviewedRef.current.diagnosis && aiReviewedRef.current.plan && diagnosisPreview && diagnosisText.trim().length >= 3 && !diagnosisPreview.otherTeeth.length && (!diagnosisPreview.question || answer));
   const validPlan = !isDone() || planItems.length > 0 && planItems.every(item => item.label.trim().length > 0 && Number.isSafeInteger(Number(item.amount)) && Number(item.amount) >= 0);
   canSaveRef.current = canContinue && validPlan && !planOtherTeeth.length;
@@ -944,11 +957,12 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
               {diagnosisPreview.changes.length > 0 && <ul className="space-y-2">
                 {diagnosisPreview.changes.map(change => <li key={change.id} className="rounded-lg border border-[#e6e4ee] bg-white p-3 text-lg">
                   <label className="flex items-start gap-3">
-                    <input type="checkbox" className="mt-1 size-4 accent-[#473a6d]" checked={selectedIds.has(change.id)} disabled={applying} onChange={event => setSelectedIds(previous => { const next = new Set(previous); if (event.target.checked) next.add(change.id); else next.delete(change.id); return next; })}/>
-                    <span className="min-w-0 flex-1"><span className="block font-medium text-[#3b3355]">{changeLabel(change, chart)}</span></span>
+                    <input type="checkbox" className="mt-1 size-4 accent-[#473a6d]" checked={selectedIds.has(change.id) && !(fitted.noSurfaces && change.kind === "surface")} disabled={applying || (fitted.noSurfaces && change.kind === "surface")} onChange={event => setSelectedIds(previous => { const next = new Set(previous); if (event.target.checked) next.add(change.id); else next.delete(change.id); return next; })}/>
+                    <span className="min-w-0 flex-1"><span className="block font-medium text-[#3b3355]">{changeLabel(change, chart)}{fitted.noSurfaces && change.kind === "surface" ? " · no se registrará" : ""}</span></span>
                   </label>
                 </li>)}
               </ul>}
+              {chartNotices.length > 0 && <ul role="alert" data-testid="tooth-chart-notices" className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base text-amber-950">{chartNotices.map(notice => <li key={notice}>{notice}</li>)}</ul>}
               {!diagnosisPreview.changes.length && <p className="rounded-lg bg-[#f7f6fa] p-3 text-sm text-[#615f73]">No hay un cambio directo que representar en el odontograma. El texto dictado quedará en el historial de esta pieza.</p>}
             </>}
         </section>}

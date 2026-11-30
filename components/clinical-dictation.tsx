@@ -830,11 +830,14 @@ export function ClinicalDictation({
         after = readBack.toothStatuses[patientId] ?? before;
         onApplied(readBack);
       }
+      // Cada cambio del odontograma se intenta por separado: uno rechazado no deja sin guardar lo demás del dictado.
+      const chartFailures: string[] = [];
       for (const [index, action] of planChartWrites(patientId, before, after, acceptedTeeth).entries()) {
         const linkedAction = savedNote?.id
           ? { ...action, sourceEvolutionId: savedNote.id, sourceActionId: (savedNote.id + ":" + (action.sourceActionId || "chart-" + index)).slice(0, 180) }
           : action;
-        await persist(linkedAction);
+        try { await persist(linkedAction); }
+        catch (chartError) { chartFailures.push(`Odontograma FDI ${formatFdi(action.tooth)}: ${chartError instanceof Error ? chartError.message : "no se pudo guardar"}`); }
       }
       // Lo que la evolución da por terminado y sigue pendiente en el presupuesto se marca realizado (salvo lo que el profesional destildó).
       for (const advance of detail ? advances : []) {
@@ -942,6 +945,7 @@ export function ClinicalDictation({
       if (acceptedControl) check = controlId
         ? { ...check, messages: [...check.messages, `Próximo control programado y agendado para el ${acceptedControl.dueOn.split("-").reverse().join("-")} a las 09:00 (${acceptedControl.reason}).`] }
         : { ok: false, messages: [...check.messages, "No se pudo confirmar el próximo control."] };
+      if (chartFailures.length) check = { ok: false, messages: [...check.messages, ...chartFailures] };
       if (lineMessages.length) check = { ...check, messages: [...check.messages, ...lineMessages] };
       if (reviewWarnings.length) check = { ...check, messages: [...check.messages, `${saveEvolution ? "La evolución" : "La ficha"} quedó guardada; algunos campos opcionales siguen pendientes de revisión.`] };
       onApplied(finalRead);
