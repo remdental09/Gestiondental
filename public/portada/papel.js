@@ -3,9 +3,8 @@
    - «arrugar» (recetas): la hoja se arruga en una bola, se descarta y aparece la receta en el teléfono.
    - «llenar» (presupuestos): las filas se completan, la hoja se endereza y queda como PDF.
    - «avisar» (agenda): suena el aviso, se marca el día y llega «Cita confirmada».
-   Con el dedo siguen el desplazamiento; con ratón o panel táctil de computador se reproducen solas, a ritmo
-   continuo, al aparecer la tarjeta (la rueda avanza a saltos). En ambos sentidos, sin detener la página
-   y respetando «reducir movimiento».
+   Mientras la tarjeta está a la vista se repiten en bucle, medidas en tiempo (igual con rueda o con el dedo),
+   sin detener la página; fuera de la pantalla no dibujan y respetan «reducir movimiento».
    Sin librerías (Canvas 2D, WebGL2 y SVG). Decorativo: no lee ni envía datos; los documentos son ejemplos. */
 (function () {
   "use strict";
@@ -372,47 +371,41 @@
     return { img: figure.querySelector("img"), measure: function () {}, draw: draw, mount: function () {} };
   }
 
-  /* ---------- Desplazamiento ---------- */
+  /* ---------- Bucle ---------- */
+  /* Cada tarjeta a la vista repite su historia: el papel, la transformación, el resultado en pausa y la
+     vuelta al papel con un fundido. Los tiempos van en milisegundos. */
+  var REST = 700, PLAY = 2600, HOLD = 3000, FADE = 450;
+  var CYCLE = REST + PLAY + HOLD + FADE, START = REST - 250;
   var items = [], frame = 0, last = 0;
-  /* 0 cuando la tarjeta asoma por abajo; 1 cuando ya subió hasta el tercio superior de la pantalla. */
-  function progress(card) {
-    var r = card.getBoundingClientRect(), vh = window.innerHeight || document.documentElement.clientHeight;
-    var from = vh - r.height - vh * .08, to = vh * .20;
-    if (from - to < 160) from = to + 160;
-    return clamp((from - r.top) / (from - to));
+  /* En las pausas no cambia nada y por lo tanto no se vuelve a dibujar. */
+  function show(it, p) { if (it.shown !== p) { it.shown = p; it.fx.draw(p); } }
+  function step(it, dt) {
+    it.time = (it.time + dt) % CYCLE;
+    show(it, clamp((it.time - REST) / PLAY));
+    /* La frase aparece la primera vez y se queda, para poder leerla. */
+    if (it.time >= REST + PLAY) it.card.classList.add("visto");
+    it.card.classList.toggle("reinicia", it.time >= CYCLE - FADE);
   }
-  /* En computador la rueda salta de a ~100 px y la animación entera cabía en dos saltos: ahí basta con que la
-     tarjeta asome para que se reproduzca sola; vuelve atrás cuando baja casi fuera de la pantalla. */
-  var mouse = window.matchMedia("(hover: hover) and (pointer: fine)");
-  var PLAY = 2600, BACK = 1600; /* milisegundos de ida y de vuelta */
-  function aim(it) {
-    if (!mouse.matches) { it.out = false; it.target = progress(it.card); return; }
-    var r = it.card.getBoundingClientRect(), vh = window.innerHeight || document.documentElement.clientHeight;
-    it.out = r.bottom <= 0 || r.top >= vh;
-    if (r.top < vh - r.height * .7) it.target = 1;
-    else if (r.top > vh - r.height * .35) it.target = 0;
-  }
-  /* Cada tarjeta avanza hacia su punto; en reposo no se dibuja nada. */
   function tick(now) {
     frame = 0;
     /* El avance se mide en tiempo, igual en pantallas de 60, 120 o 144 Hz. */
-    var dt = last ? Math.min(now - last, 50) : 16.7, again = false;
-    items.forEach(function (it) {
-      if (it.shown === it.target) return;
-      if (!mouse.matches) {
-        it.shown += (it.target - it.shown) * .2;
-        if (Math.abs(it.target - it.shown) < .002) it.shown = it.target;
-      } else if (it.out) it.shown = it.target; /* fuera de la vista no se gasta en animar */
-      else if (it.target > it.shown) it.shown = Math.min(it.target, it.shown + dt / PLAY);
-      else it.shown = Math.max(it.target, it.shown - dt / BACK);
-      if (it.shown !== it.target) again = true;
-      it.fx.draw(it.shown);
-    });
+    var dt = last ? Math.min(now - last, 50) : 0, again = false;
+    items.forEach(function (it) { if (it.on) { step(it, dt); again = true; } });
     last = again ? now : 0;
     if (again) wake();
   }
   function wake() { if (!frame) frame = requestAnimationFrame(tick); }
-  function follow() { items.forEach(aim); wake(); }
+  /* Parte cuando se ve un tercio de la tarjeta; al salir del todo se detiene y vuelve al papel. */
+  var watch = !still && window.IntersectionObserver && new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      items.forEach(function (it) {
+        if (it.card !== entry.target) return;
+        if (entry.intersectionRatio >= .35) it.on = true;
+        else if (!entry.isIntersecting) { it.on = false; it.time = START; it.card.classList.remove("reinicia"); show(it, 0); }
+      });
+    });
+    wake();
+  }, { threshold: [0, .35] });
 
   cards.forEach(function (card) {
     var make = { cubos: cubes, arrugar: crumple, llenar: fill, avisar: ring }[card.getAttribute("data-papel")];
@@ -420,24 +413,18 @@
     if (!fx) return;
     card.classList.add("con-lema");
     function start() {
-      var at = still ? 1 : progress(card), it = { card: card, fx: fx, shown: at, target: at, out: false };
-      /* En computador una tarjeta a la vista parte desde el papel; una que ya quedó arriba, terminada. */
-      if (!still && mouse.matches) {
-        at = card.getBoundingClientRect().bottom <= 0 ? 1 : 0;
-        it.shown = it.target = at;
-      }
+      var it = { card: card, fx: fx, shown: watch ? 0 : 1, time: START, on: false };
       items.push(it);
       fx.mount();
       if (!fx.owns) card.classList.add("is-papel");
-      fx.draw(at); fx.measure();
-      if (!still) { aim(it); wake(); }
+      fx.draw(it.shown); fx.measure();
+      /* Sin animación queda el resultado a la vista. */
+      if (watch) watch.observe(card); else card.classList.add("visto");
       if (window.ResizeObserver) new ResizeObserver(fx.measure).observe(card);
     }
     var img = fx.img;
     /* Las fotos cargan al acercarse: el efecto parte cuando la suya está lista. */
     if (img.complete && img.naturalWidth) start(); else img.addEventListener("load", start, { once: true });
   });
-  window.addEventListener("resize", function () { items.forEach(function (it) { it.fx.measure(); }); if (!still) follow(); });
-  if (still) return;
-  window.addEventListener("scroll", follow, { passive: true });
+  window.addEventListener("resize", function () { items.forEach(function (it) { it.fx.measure(); }); });
 })();
