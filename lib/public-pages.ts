@@ -83,7 +83,7 @@ export function privacyPage() {
 <h2>4. Proveedores que procesan datos</h2>
 <ul>
 <li><strong>Cloudflare:</strong> aloja la aplicación, controla el acceso y almacena la base de datos y las imágenes.</li>
-<li><strong>OpenAI:</strong> recibe el audio y el texto de los dictados para transcribirlos y estructurarlos mediante su API, únicamente para generar la evolución solicitada.</li>
+<li><strong>OpenAI:</strong> recibe el audio y el texto de los dictados para transcribirlos y estructurarlos mediante su API, únicamente para generar la evolución solicitada. Si usas el botón «Ayuda», recibe también la pregunta que escribes sobre el uso de la aplicación.</li>
 <li><strong>Google:</strong> inicio de sesión y, si los autorizas, respaldo en tu propio Drive, lectura y creación de citas en tu Calendar y envío de correos desde tu Gmail.</li>
 </ul>
 

@@ -62,6 +62,7 @@
 
 ## Decisiones y pendientes
 
+- Botón «Ayuda» (30-nov-2026; `lib/help-guide.ts`, `lib/help-assistant.ts`, `app/api/ayuda/route.ts`, `components/help-panel.tsx`): explica el uso con OpenAI limitado a la guía; no lee fichas, quita RUT/correos/teléfonos de la pregunta (los nombres no se pueden filtrar: la pantalla pide no escribirlos) y cuenta en el tope diario de IA. Al cambiar un botón o recorrido, actualizar la guía (la prueba compara los nombres entre «»).
 - Menú lateral sin barra de desplazamiento visible (más compacto en pantallas bajas) y botones de Pacientes/Inicio agrupados en «Preingreso» y «Exportar / Importar» (30-nov-2026).
 - Conservar el acceso privado al publicar.
 - Respaldo (revisión del 24-nov-2026, previo a implantes): documentos, firmas y productos todavía se omiten sin aviso si su consulta falla; y una ficha sobre 250.000 caracteres detiene la revisión de las fichas siguientes de esa cuenta. Conviene aislar el error por ficha.
