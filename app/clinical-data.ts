@@ -101,6 +101,8 @@ export const emptyOdontogram = (): OdontogramData => ({ teeth: {}, surfaces: {},
 export type ClinicalImage = {
   id: number;
   patientId: number;
+  /** Pieza FDI asignada voluntariamente; null indica una imagen general. */
+  tooth: number | null;
   /** Día de Chile (AAAA-MM-DD) en que se agregó. */
   addedOn?: string;
   url: string;

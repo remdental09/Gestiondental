@@ -246,6 +246,8 @@ export const clinicalImages = sqliteTable("clinical_images", {
   objectKey: text("object_key").notNull(),
   name: text("name").notNull(),
   kind: text("kind").notNull(),
+  /** Pieza FDI asignada voluntariamente al guardar esta imagen; null = imagen general. */
+  tooth: integer("tooth"),
   note: text("note").notNull().default(""),
   size: integer("size").notNull(),
   contentType: text("content_type").notNull(),

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, MonitorUp } from "lucide-react";
 import { CAPTURE_REMEMBER_KEY, createCaptureLink, needsCut, patientCheck, viewerPatient, type CaptureState, type CaptureView } from "@/lib/capture-bridge";
 import { cutViews } from "@/lib/capture-crop";
+import { claimCaptureTooth, type ImageTooth } from "@/lib/patient-image-view";
 
 type ViewState = CaptureState | { kind: "idle" } | { kind: "connecting" };
 
@@ -15,20 +16,21 @@ const secondary = "inline-flex min-h-11 items-center gap-2 rounded-xl border bor
 const frameChip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? "border-[#473a6d] bg-[#473a6d] font-semibold text-white" : "border-[#c9c4da] bg-white text-[#473a6d]"}`;
 
 /** Captura que no se guardó porque el visor mostraba otro nombre: queda solo en memoria hasta que se decida. */
-type Held = { id: string; file: File; url: string; view: CaptureView; shown: string };
+type Held = { id: string; file: File; url: string; view: CaptureView; shown: string; tooth: ImageTooth | null };
 
 /**
- * Capturadora de Windows conectada a la ficha de implante abierta. Se monta con una `key` por implante:
- * cada uno tiene su propia sesión, así una captura no puede terminar en otra ficha.
+ * Capturadora de Windows conectada a una ficha clínica o implante. El padre la monta con una `key` por destino,
+ * así cada uno tiene su propia sesión y una captura no puede terminar en otra ficha.
  */
-export function CaptureLink({ target, patientName, view, busy, onCapture, onProblem, onHeld }: {
+export function CaptureLink({ target, patientName, view, busy, tooth = null, onCapture, onProblem, onHeld }: {
   /** Cuántas capturas quedan sin decidir: quien la contiene avisa antes de cerrarse. */
   onHeld?: (count: number) => void;
   target: string;
   patientName: string;
   view: CaptureView;
   busy: boolean;
-  onCapture: (file: File, view: CaptureView) => Promise<"saved" | "busy" | "failed">;
+  tooth?: ImageTooth | null;
+  onCapture: (file: File, view: CaptureView, tooth?: ImageTooth | null) => Promise<"saved" | "busy" | "failed">;
   onProblem: (message: string) => void;
 }) {
   const [state, setState] = useState<ViewState>({ kind: "idle" });
@@ -38,10 +40,12 @@ export function CaptureLink({ target, patientName, view, busy, onCapture, onProb
   const [held, setHeld] = useState<Held[]>([]);
   const [warning, setWarning] = useState("");
   const link = useRef<ReturnType<typeof createCaptureLink> | null>(null);
-  const handlers = useRef({ onCapture, onProblem, patientName, view, wholeWindow });
-  useEffect(() => { handlers.current = { onCapture, onProblem, patientName, view, wholeWindow }; });
+  const handlers = useRef({ onCapture, onProblem, patientName, view, wholeWindow, tooth });
+  useEffect(() => { handlers.current = { onCapture, onProblem, patientName, view, wholeWindow, tooth }; });
   /** Vistas previas de lo retenido: se liberan al decidir o al cerrar la ficha. */
   const previews = useRef(new Set<string>());
+  /** La misma captura puede volver tras «busy»: conserva la pieza elegida en su primer intento. */
+  const captureTeeth = useRef(new Map<string, ImageTooth | null>());
   /** «Capturar todo» sin marcas: la próxima imagen se reparte en las vistas que se encuentren. */
   const splitNext = useRef(false);
   const markedNow = useRef<CaptureView[] | null>(null);
@@ -52,6 +56,7 @@ export function CaptureLink({ target, patientName, view, busy, onCapture, onProb
     const created = createCaptureLink({
       save: async (file, capture) => {
         const now = handlers.current, as = capture.view ?? now.view, all = splitNext.current;
+        const selectedTooth = claimCaptureTooth(capture.id, now.tooth ?? null, captureTeeth.current);
         const cut = needsCut({ viewer: capture.viewer, view: as, marked: markedNow.current, wholeWindow: now.wholeWindow, all });
         const cuts = cut ? await cutViews(file, all ? "all" : [as], viewerPatient(capture.title)) : [];
         const pieces: { view: CaptureView; file: File }[] = cuts.length ? cuts : [{ view: as, file }];
@@ -66,24 +71,26 @@ export function CaptureLink({ target, patientName, view, busy, onCapture, onProb
           const waiting = pieces.map(piece => {
             const url = URL.createObjectURL(piece.file);
             previews.current.add(url);
-            return { id: `${capture.id}-${piece.view}`, file: piece.file, url, view: piece.view, shown };
+            return { id: `${capture.id}-${piece.view}`, file: piece.file, url, view: piece.view, shown, tooth: selectedTooth };
           });
           setHeld(list => [...list, ...waiting]);
+          captureTeeth.current.delete(capture.id);
           splitNext.current = false;
           note();
           return "held";
         }
         let failed = false;
         for (const piece of pieces) {
-          let result = await handlers.current.onCapture(piece.file, piece.view);
+          let result = await handlers.current.onCapture(piece.file, piece.view, selectedTooth);
           // Con una sola imagen, la conexión reintenta; con varias se insiste aquí para no repetir las ya guardadas.
           for (let attempt = 0; result === "busy" && pieces.length > 1 && attempt < 60 && !closed.current; attempt++) {
             await new Promise(resolve => window.setTimeout(resolve, 500));
-            result = await handlers.current.onCapture(piece.file, piece.view);
+            result = await handlers.current.onCapture(piece.file, piece.view, selectedTooth);
           }
           if (result === "busy" && pieces.length === 1) return "busy";
           if (result !== "saved") failed = true;
         }
+        captureTeeth.current.delete(capture.id);
         splitNext.current = false;
         if (!failed) note();
         return failed ? "failed" : "saved";
@@ -135,7 +142,7 @@ export function CaptureLink({ target, patientName, view, busy, onCapture, onProb
     setHeld(list => list.filter(other => other.id !== item.id));
   };
   const keep = async (item: Held) => {
-    if (await onCapture(item.file, item.view) === "saved") forget(item);
+    if (await onCapture(item.file, item.view, item.tooth) === "saved") forget(item);
   };
 
   const viewer = state.kind === "receiving" ? state.status.viewer : null;

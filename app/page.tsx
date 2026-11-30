@@ -631,11 +631,11 @@ export default function Home(){
     setNavigationHistory(history=>history.slice(0,-1));
     setSelectedId(previous.patientId);setActiveTab(previous.tab);setSection(previous.section);setMobileNav(false);
   };
-  const addImages=async(files:File[],kind:ClinicalImage["kind"],note:string)=>{
+  const addImages=async(files:File[],kind:ClinicalImage["kind"],note:string,tooth:number|null=null)=>{
     const {prepareImageUpload}=await import("@/lib/image-compress");
     for(const original of files){
       const {file,thumb}=await prepareImageUpload(original);
-      const data=new FormData();data.set("file",file);data.set("name",file.name);data.set("patientId",String(selectedId));data.set("kind",kind);data.set("note",note);if(thumb)data.set("thumb",thumb,"miniatura.jpg");
+      const data=new FormData();data.set("file",file);data.set("name",file.name);data.set("patientId",String(selectedId));data.set("kind",kind);data.set("note",note);if(tooth!==null)data.set("tooth",String(tooth));if(thumb)data.set("thumb",thumb,"miniatura.jpg");
       const response=await fetch("/api/images",{method:"POST",body:data});
       const result=await response.json() as {error?:string;image:ClinicalImage};
       if(!response.ok)throw new Error(result.error||"No se pudo guardar la imagen.");
