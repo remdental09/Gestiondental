@@ -6,7 +6,7 @@
  * La interfaz además esconde lo que no corresponde (`navAllowed`, `tabAllowed`), pero eso es solo comodidad.
  *
  * Titular, administrador y dentista colaborador: sin cambios (todo, con las reglas de autoría de siempre).
- * Recepción: agenda completa, datos administrativos del paciente, presupuestos, pagos, controles, dashboard.
+ * Recepción: agenda completa, datos administrativos del paciente, presupuestos, pagos, caja, controles, dashboard.
  *   No ve evoluciones, anamnesis, diagnósticos, periodontograma, odontograma, imágenes, recetas ni dictado.
  * Asistente: agenda (ver y marcar llegó / en box / atendida), ficha en lectura (incluye evoluciones) y subir imágenes.
  *   No crea ni firma evoluciones o recetas, no cobra y no cambia configuración.
@@ -24,7 +24,7 @@ const READS: Record<StaffRole, string[]> = {
   recepcion: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/appointment-confirmations", "/api/controles", "/api/dashboard",
     "/api/calendar", "/api/presupuesto", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
-    "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar",
+    "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar", "/api/caja",
   ],
   asistente: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/images", "/api/anamnesis", "/api/endodontics", "/api/orthodontics",
@@ -39,6 +39,7 @@ const WRITES: Record<StaffRole, string[]> = {
     "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations",
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
+    "POST /api/caja",
     "POST /api/ingreso-paciente/enlace",
     "POST /api/contacto",
     // Agenda semanal (editar/borrar/asignar paciente). Conectar o quitar calendarios sigue siendo solo del dueño (managesSpace en la ruta).
@@ -97,7 +98,7 @@ export function selectableStatuses<T extends string>(role: string | null | undef
 
 /** Secciones del menú visibles por rol. */
 const NAV: Record<StaffRole, Set<string>> = {
-  recepcion: new Set(["Inicio", "Dashboard", "Pacientes", "Ficha clínica", "Agenda", "Controles", "Presupuestos", "Configuración"]),
+  recepcion: new Set(["Inicio", "Dashboard", "Pacientes", "Ficha clínica", "Agenda", "Controles", "Presupuestos", "Caja", "Configuración"]),
   asistente: new Set(["Inicio", "Pacientes", "Ficha clínica", "Agenda", "Controles", "Configuración"]),
 };
 export const navAllowed = (role: string | null | undefined, section: string) => !isStaffRole(role) || NAV[role].has(section);

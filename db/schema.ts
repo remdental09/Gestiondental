@@ -377,3 +377,44 @@ export const dictationHealthDaily = sqliteTable("dictation_health_daily", {
   primaryKey({ name: "dictation_health_daily_pk", columns: [table.ownerId, table.day, table.stage, table.event, table.platform, table.errorCode, table.durationBucket] }),
   index("dictation_health_daily_day_idx").on(table.day),
 ]);
+
+/** Caja de la clínica (lib/cash.ts). Una abierta por espacio; holder_id '' = caja de la clínica. */
+export const cashSessions = sqliteTable("cash_sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerId: text("owner_id").notNull(),
+  holderId: text("holder_id").notNull().default(""),
+  openedAt: text("opened_at").notNull(),
+  openedById: text("opened_by_id").notNull(),
+  openedByName: text("opened_by_name").notNull(),
+  previousFund: integer("previous_fund"),
+  openingAmount: integer("opening_amount").notNull(),
+  openingNote: text("opening_note").notNull().default(""),
+  closedAt: text("closed_at"),
+  closedById: text("closed_by_id"),
+  closedByName: text("closed_by_name"),
+  expectedCash: integer("expected_cash"),
+  countedCash: integer("counted_cash"),
+  leftFund: integer("left_fund"),
+  closeNote: text("close_note").notNull().default(""),
+}, table => [
+  uniqueIndex("cash_sessions_one_open").on(table.ownerId, table.holderId).where(sql`closed_at IS NULL`),
+  index("cash_sessions_owner_opened_idx").on(table.ownerId, table.openedAt),
+]);
+
+export const cashMovements = sqliteTable("cash_movements", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerId: text("owner_id").notNull(),
+  sessionId: integer("session_id").notNull(),
+  kind: text("kind").notNull(),
+  amount: integer("amount").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: text("created_at").notNull(),
+  createdById: text("created_by_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  requestId: text("request_id"),
+  voidedAt: text("voided_at"),
+  voidedByName: text("voided_by_name"),
+}, table => [
+  index("cash_movements_session_idx").on(table.ownerId, table.sessionId),
+  uniqueIndex("cash_movements_request_unique").on(table.ownerId, table.requestId),
+]);
