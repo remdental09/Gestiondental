@@ -76,3 +76,15 @@ test('la agenda por box ofrece pedir confirmación, «Ya confirmó» y el porcen
   assert.match(day, /selectableStatuses\(spaceRole, \["confirmada_whatsapp"\]/, 'la asistente no ve estos botones');
   assert.match(src('app/page.tsx'), /<AgendaBoxDay spaceRole=\{spaceRole\} clinicName=\{clinicName\}/);
 });
+
+test('la ficha permite enviar la hora por WhatsApp desde «Próximas citas» y al agendar', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  const button = await readFile(new URL('../components/appointment-whatsapp.tsx', import.meta.url), 'utf8');
+  assert.match(button, /Enviar hora por WhatsApp/);
+  assert.match(button, /confirmationLink\(phone, input\)/);
+  assert.match(button, /wa\.me\/\?text=/, 'sin celular válido se elige el chat a mano');
+  assert.match(page, /whatsappForAppointment\(a\.day,a\.time,agendaEventFor\(a\)\)/, 'citas de la ficha');
+  assert.match(page, /onOpen=\{\(\)=>askedByWhatsApp\(e\)\}/, 'citas de Google Calendar');
+  assert.match(page, /whatsappForAppointment\(note\.day,note\.time/, 'aviso al agendar o cambiar la cita');
+});
