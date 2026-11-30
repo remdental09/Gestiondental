@@ -1,5 +1,6 @@
 "use client";
 import { FichasMenu, PreingresoMenu } from "@/components/patient-toolbar";
+import type { HelpGo } from "@/lib/help-guide";
 import { evolveSteps, evolveSummary, type EvolveInput } from "@/lib/tooth-evolve";
 import { appointmentsAsEvents, chileLocalToIso } from "@/lib/appointment-events";
 import { TodayPanel } from "@/components/today-panel";
@@ -114,6 +115,7 @@ const PATIENT_TABS=[
   {value:"presupuestos",label:"Presupuestos",style:"border-[#c0b8d2]! bg-[#d9d4e4]! text-[#423360]! hover:bg-[#cfc9dc]! data-[state=active]:border-[#473a6d]! data-[state=active]:bg-[#473a6d]! data-[state=active]:text-white!"},
   {value:"aranceles",label:"Aranceles",style:"border-[#bdb4cf]! bg-[#e1dde9]! text-[#443663]! hover:bg-[#d5d0e1]! data-[state=active]:border-[#5c4886]! data-[state=active]:bg-[#5c4886]! data-[state=active]:text-white!"},
 ] as const;
+const HelpPanel = lazy(() => import("@/components/help-panel").then(module => ({ default: module.HelpPanel })));
 const ImplantologyPanel = lazy(() => import("@/components/implantology").then(module => ({ default: module.ImplantologyPanel })));
 const BiomedicalProducts = lazy(() => import("@/components/biomedical-products").then(module => ({ default: module.BiomedicalProducts })));
 const OrthodonticsPanel = lazy(() => import("@/components/orthodontics").then(module => ({ default: module.OrthodonticsPanel })));
@@ -499,6 +501,12 @@ export default function Home(){
   };
   const openSection=(destination:string)=>destination==="Inicio"?goHome():navigateTo(destination);
   const openPatient=(id:number,tab="evoluciones")=>navigateTo("Ficha clínica",id,tab);
+  // «Llévame ahí» de la Ayuda: las pestañas de la ficha necesitan un paciente abierto; si no lo hay, se elige primero.
+  const goFromHelp=(go:HelpGo)=>{
+    if("section" in go){openSection(go.section);return;}
+    if(section==="Ficha clínica"&&patient){openPatient(patient.id,go.tab);return;}
+    openSection("Pacientes");setLinkNotice(`Elige un paciente y abre la pestaña «${go.label}».`);
+  };
   // Dictado desde Inicio: la ficha ya fue elegida (o creada) y confirmada; se abre y la IA corrige el texto allí.
   const openDictatedPatient=async(id:number,text:string,options?:{ignoreCommand?:boolean;incorporate?:boolean;identity?:DictatedIdentity})=>{
     const identity=options?.identity;
@@ -1121,6 +1129,7 @@ export default function Home(){
           {nav.map(({name,icon:Icon})=><button key={name} type="button" aria-current={(section==="Ficha clínica"?"Pacientes":section)===name?"page":undefined} onClick={()=>openSection(name)} className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium ${(section==="Ficha clínica"?"Pacientes":section)===name?"border-[#473a6d] bg-[#e6e4ee] text-[#473a6d]":"border-[#dddbe6] bg-white text-[#57566a]"}`}><Icon className="size-4"/>{name}</button>)}
         </nav>
       </header>
+      {!needsRegistration&&viewerEmail&&<Suspense fallback={null}><HelpPanel role={spaceRole} place={section==="Ficha clínica"?PATIENT_TABS.find(item=>item.value===activeTab)?.label??section:section} onGo={goFromHelp}/></Suspense>}
       <Suspense fallback={null}><PatientIntakeDialog open={patientIntakeOpen} onOpenChange={setPatientIntakeOpen}/></Suspense>
       <Suspense fallback={null}><PatientIntakePublicDialog open={patientIntakePublicOpen} onOpenChange={setPatientIntakePublicOpen}/></Suspense>
       <Dialog open={!!mailDialog} onOpenChange={open=>{if(!open)setMailDialog(null)}}><DialogContent><DialogHeader><DialogTitle>Enviar correo de confirmación</DialogTitle><DialogDescription>Revisa a quién le llegará antes de enviarlo.</DialogDescription></DialogHeader>{mailDialog&&<div className="space-y-3 text-sm">{mailDialog.loading&&!mailDialog.preview&&<p role="status">Buscando la ficha del paciente…</p>}{mailDialog.preview&&<div className="rounded-lg border border-[#e6e4ee] bg-[#f6f5f9] p-3"><p className="text-[#6b6a7c]">Vas a enviar el correo de confirmación a:</p><p className="mt-1 text-base font-semibold">{mailDialog.preview.patientName}</p><p className="font-medium text-[#473a6d]">{mailDialog.preview.email}</p><p className="mt-2">Cita: <strong>{mailDialog.preview.day}</strong> a las <strong>{mailDialog.preview.time}</strong></p><p className="mt-1 text-xs text-[#6b6a7c]">Sale desde {mailDialog.preview.from}. El paciente podrá confirmar o avisar que no asistirá.</p>{mailDialog.preview.previousSentAt&&<p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">Ya se le envió un correo para esta cita el {new Intl.DateTimeFormat("es-CL",{dateStyle:"short",timeStyle:"short",timeZone:"America/Santiago"}).format(new Date(mailDialog.preview.previousSentAt))}{mailDialog.preview.previousResponse==="confirmed"?" y confirmó":mailDialog.preview.previousResponse==="declined"?" y avisó que no asistirá":""}. Si lo envías de nuevo, el enlace anterior deja de valer.</p>}</div>}{mailDialog.sent&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-900">✓ {mailDialog.sent}. Cuando confirme, la cita se marcará en verde.</p>}{mailDialog.error&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-900">{mailDialog.error}</p>}</div>}<DialogFooter><Button variant="outline" onClick={()=>setMailDialog(null)}>{mailDialog?.sent?"Cerrar":"Cancelar"}</Button>{mailDialog?.preview&&!mailDialog.sent&&<Button className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={mailDialog.loading} onClick={()=>void sendMailDialog()}><Mail className="mr-2 size-4"/>{mailDialog.loading?"Enviando…":`Enviar a ${mailDialog.preview.patientName.split(" ")[0]}`}</Button>}</DialogFooter></DialogContent></Dialog>
