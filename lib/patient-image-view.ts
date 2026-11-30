@@ -13,3 +13,7 @@ export function patientImageDescription(note: string, view: PatientImageView): s
   return cleanNote ? `${cleanNote} · ${view}` : view;
 }
 
+export function patientImageHasCapacity(currentCount: number, incomingCount: number, limit: number): boolean {
+  return currentCount + incomingCount <= limit;
+}
+
