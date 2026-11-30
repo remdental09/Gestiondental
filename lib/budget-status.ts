@@ -1,6 +1,6 @@
 /**
  * Estado de un presupuesto en la vista de tarjetas (como «Plan de tratamiento» de Dentalsoft, adaptado):
- * se calcula solo a partir de las prestaciones realizadas; «Alta» es la única marca manual.
+ * se calcula solo a partir del estado de sus prestaciones; «Alta» es la única marca manual.
  */
 import { budgetTotals, type BudgetItem } from "./budget-plans.ts";
 
@@ -24,15 +24,15 @@ export function daysBetween(a: string, b: string): number { return dayNumber(b) 
 /**
  * - Alta: marcada a mano (prevalece).
  * - Terminado: todas las prestaciones realizadas.
- * - En tratamiento: alguna realizada.
- * - Expirado: ninguna realizada y la fecha supera la vigencia (por defecto 90 días).
- * - Sin iniciar: ninguna realizada, dentro de la vigencia.
+ * - En tratamiento: alguna iniciada o realizada.
+ * - Expirado: ninguna iniciada ni realizada y la fecha supera la vigencia (por defecto 90 días).
+ * - Sin iniciar: ninguna iniciada ni realizada, dentro de la vigencia.
  */
 export function budgetStatus(budget: { items: BudgetItem[]; status?: string; createdOn?: string }, today: string, validityDays = DEFAULT_BUDGET_VALIDITY_DAYS): BudgetStatusKey {
   if ((budget.status ?? "").trim().toLowerCase() === BUDGET_ALTA.toLowerCase()) return "alta";
   const total = budget.items.length, done = budget.items.filter(item => item.doneOn).length;
   if (total > 0 && done === total) return "terminado";
-  if (done > 0) return "en-tratamiento";
+  if (done > 0 || budget.items.some(item => item.status === "iniciada")) return "en-tratamiento";
   const age = budget.createdOn ? daysBetween(budget.createdOn, today) : NaN;
   if (Number.isFinite(age) && validityDays > 0 && age > validityDays) return "expirado";
   return "sin-iniciar";

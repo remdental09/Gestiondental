@@ -27,6 +27,9 @@ test('estado del presupuesto: alta manual prevalece y expirado según vigencia',
   assert.equal(budgetStatus({ items: [item('2025-01-01'), item()], createdOn: '2024-01-01' }, today), 'en-tratamiento');
   // Sin fecha conocida no se marca expirado.
   assert.equal(budgetStatus({ items: [item()] }, today), 'sin-iniciar');
+  // Una prestación iniciada (aún sin terminar) ya es tratamiento en curso y no expira.
+  assert.equal(budgetStatus({ items: [{ ...item(), status: 'iniciada', startedOn: '2026-11-10' }, item()], createdOn: '2026-01-01' }, today), 'en-tratamiento');
+  assert.equal(budgetStatus({ items: [{ ...item(), status: 'desevolucion' }], createdOn: '2026-11-01' }, today), 'sin-iniciar');
   assert.equal(budgetStatus({ items: [], createdOn: '2026-11-01' }, today), 'sin-iniciar');
   assert.equal(normalizeValidityDays('abc'), 90);
   assert.equal(normalizeValidityDays(120), 120);
@@ -106,10 +109,14 @@ test('integración: barra de alertas, tarjetas, controles y aislamiento por espa
   assert.doesNotMatch(page, /data-testid="sticky-allergies"/);
   assert.match(page, /<PatientAlertsBar patientId=\{patient\.id\}/);
   assert.match(page, /<BudgetCardsBoard budgets=\{patientBudgets\}/);
-  // Cada presupuesto sale completo: el detalle no se pliega.
+  // Cada presupuesto es una sola tarjeta completa: no se pliega ni repite un resumen aparte.
   const board = readFileSync(new URL('../components/budget-cards-board.tsx', import.meta.url), 'utf8');
-  assert.match(board, />\{renderDetail\(budget\)\}<\/div>/);
-  assert.doesNotMatch(board, /aria-expanded|Ocultar detalle|expanded &&/);
+  assert.match(board, /\{renderDetail\(budget, \{/);
+  assert.doesNotMatch(board, /aria-expanded|Ocultar detalle|expanded &&|Total plan|progressbar/);
+  // El estado de cada prestación se cambia ahí mismo.
+  const card = readFileSync(new URL('../components/budget-plan.tsx', import.meta.url), 'utf8');
+  assert.match(card, /data-testid=\{`budget-state-\$\{budget\.id\}-\$\{index\}-\$\{button\.status\}`\}/);
+  assert.match(page, /onSetItemStatus=\{\(index,status\)=>setBudgetItemStatus\(primary\.id,index,status\)\}/);
   assert.match(page, /section==="Controles"&&<ControlsSection/);
   assert.match(readFileSync(new URL('../components/controls-section.tsx', import.meta.url), 'utf8'), /<NextControlsPanel start=\{start\}/);
   assert.match(page, /<PatientNextControl patientId=\{patient\.id\}/);
