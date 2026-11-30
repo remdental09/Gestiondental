@@ -260,6 +260,13 @@
       "when": 1796764104000,
       "tag": "0036_contact_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1796764105000,
+      "tag": "0037_cash_register",
+      "breakpoints": true
     }
   ]
 }
