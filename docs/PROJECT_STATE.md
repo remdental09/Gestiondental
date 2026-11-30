@@ -61,6 +61,8 @@
 - Dictado guiado por pieza: en el paso 2 (plan o tratamiento realizado) el encabezado fijo (que no se desplaza) muestra siempre «Diagnóstico que estableciste», para verlo mientras se dicta. Si la redacción de la IA añade una cara dental que no se dictó, el error nombra la cara («La IA añadió la cara «oclusal», que no dictaste») y se muestran juntos, también en el encabezado fijo, «Lo que dictaste» y «Lo que propuso la IA» (`ToothAnswerFaceError`, código `face_added`), igual que ya ocurría con las cifras.
 
 ## Decisiones y pendientes
+
+- Menú lateral sin barra de desplazamiento visible (más compacto en pantallas bajas) y botones de Pacientes/Inicio agrupados en «Preingreso» y «Exportar / Importar» (30-nov-2026).
 - Conservar el acceso privado al publicar.
 - Respaldo (revisión del 24-nov-2026, previo a implantes): documentos, firmas y productos todavía se omiten sin aviso si su consulta falla; y una ficha sobre 250.000 caracteres detiene la revisión de las fichas siguientes de esa cuenta. Conviene aislar el error por ficha.
 - Capturadora de imágenes 0.3: falta confirmar en el computador del dentista los recortes automáticos (otras disposiciones, resoluciones y estudios), la vista 3D, inicio con Windows, bandeja y F8. Antes de ofrecerla a otros profesionales hay que firmar el ejecutable y resolver la actualización (la dirección de descarga exige sesión, pero cualquier cuenta que la conozca puede bajarla).
