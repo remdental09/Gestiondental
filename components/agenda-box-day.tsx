@@ -278,7 +278,6 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
         : <p className="rounded-lg bg-[#f4f3f8] p-2 text-xs text-[#615f73] sm:col-span-1">Sin celular chileno válido: no se puede abrir WhatsApp.</p>}
       <button type="button" onClick={() => onStatus("confirmada_whatsapp")} className="min-h-12 rounded-lg border-2 border-[#9ccc65] bg-white px-3 text-sm font-semibold text-[#2f5d12]" data-testid="mark-confirmed">✓ Ya confirmó</button>
     </div>}
-    {appt.needsPatient && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">Evento de Google sin paciente: asígnalo desde la vista «Semana».</p>}
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="quick-status">
       {QUICK_STATUS.map(q => <button key={q.status} type="button" aria-pressed={appt.status === q.status} onClick={() => onStatus(q.status)} className="min-h-12 rounded-lg border-2 px-2 text-sm font-semibold" style={{ borderColor: STATUS_COLOR[q.status], background: appt.status === q.status ? STATUS_COLOR[q.status] : "white", color: appt.status === q.status ? textOn(STATUS_COLOR[q.status]) : "#1f2430" }}><span aria-hidden="true">{q.icon}</span> {q.label}</button>)}
     </div>

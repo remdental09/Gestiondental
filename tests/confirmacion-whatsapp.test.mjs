@@ -88,3 +88,12 @@ test('la ficha permite enviar la hora por WhatsApp desde «Próximas citas» y a
   assert.match(page, /onOpen=\{\(\)=>askedByWhatsApp\(e\)\}/, 'citas de Google Calendar');
   assert.match(page, /whatsappForAppointment\(note\.day,note\.time/, 'aviso al agendar o cambiar la cita');
 });
+
+test('la agenda semanal permite pedir la confirmación por WhatsApp desde la tarjeta', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /<AppointmentWhatsApp compact/);
+  assert.match(page, /needsPatient\(event\)\?null:patientForEvent/, 'sin paciente reconocido no se adivina el teléfono');
+  assert.match(page, /if\(!canMarkConfirmed\(status\)\)return null/, 'las confirmadas o cerradas no lo muestran');
+  assert.equal(page.match(/onWhatsApp=\{spaceRole==="asistente"\?undefined:askedByWhatsApp\}/g)?.length, 3, 'en las tres vistas semanales');
+});
