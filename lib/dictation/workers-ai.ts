@@ -88,7 +88,7 @@ export function createWorkersAiModel(ai: AiRunner | null | undefined, options: {
         const left = totalMs - reserve - (Date.now() - started);
         if (left < 5_000) break;
         try {
-          const result = await timeout(ai!.run(model, buildWorkersAiRequest(model, input)), Math.min(perModelMs, left), model);
+          const result = await timeout(ai!.run(model, buildWorkersAiRequest(input)), Math.min(perModelMs, left), model);
           // Si no se puede leer como JSON o la forma no sirve, se prueba el siguiente modelo.
           const output = validateModelOutput(modelOutputToJson(result));
           return { usedModel: model, output };

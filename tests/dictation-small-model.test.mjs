@@ -6,9 +6,9 @@ import { createWorkersAiModel } from "../lib/dictation/workers-ai.ts";
 const nota = { motivo: "Control de implante.", anamnesis: "", alergias: "", medicamentos: "", examen: "", diagnostico: "", procedimientos: "", plan: "", indicaciones: "", presupuesto: "" };
 const good = { nota, hallazgos: [], procedimientos: [], presupuesto: [], ficha: [], texto_corregido: "Control de implante.", periodonto: [], pagos: [], citas: [], diagnosticos: [], dudas: [] };
 
-test("cadena: 8B primero, luego 70B y mistral", () => {
-  assert.equal(WORKERS_AI_MODEL, "@cf/meta/llama-3.1-8b-instruct-fp8");
-  assert.deepEqual([...WORKERS_AI_FALLBACKS], ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"]);
+test("cadena: 70B primero y mistral de respaldo, sin el 8B retirado", () => {
+  assert.equal(WORKERS_AI_MODEL, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  assert.deepEqual([...WORKERS_AI_FALLBACKS], ["@cf/mistralai/mistral-small-3.1-24b-instruct"]);
 });
 
 test("repara JSON típico de modelo chico: comas finales, comillas tipográficas, salto de línea y salida cortada", () => {
@@ -27,12 +27,12 @@ test("valida la forma y completa vacíos; rechaza formas inútiles", () => {
   assert.throws(() => validateModelOutput({ nota, hallazgos: "pieza 26" }), /lista/);
 });
 
-test("si el 8B devuelve JSON inválido se usa el 70B", async () => {
+test("si el 70B devuelve JSON inválido se usa mistral", async () => {
   const calls = [];
-  const ai = { run: async (model) => { calls.push(model); return model.includes("8b") ? { response: "{\"nota\": \"no\"}" } : { response: good }; } };
+  const ai = { run: async (model) => { calls.push(model); return model.includes("70b") ? { response: "{\"nota\": \"no\"}" } : { response: good }; } };
   const answer = await createWorkersAiModel(ai).complete({ transcript: "control implante", chart: [] });
-  assert.equal(answer.usedModel, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
-  assert.deepEqual(calls, ["@cf/meta/llama-3.1-8b-instruct-fp8", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"]);
+  assert.equal(answer.usedModel, "@cf/mistralai/mistral-small-3.1-24b-instruct");
+  assert.deepEqual(calls, ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"]);
 });
 
 test("cupo agotado (4006) no gasta tiempo probando los demás modelos", async () => {
@@ -42,11 +42,10 @@ test("cupo agotado (4006) no gasta tiempo probando los demás modelos", async ()
   assert.equal(calls.length, 1);
 });
 
-test("el 8B va sin response_format (5025) y con el esquema en el texto; el 70B sigue con json_schema", async () => {
-  const { buildWorkersAiRequest } = await import("../lib/dictation/proposal.ts");
-  const small = buildWorkersAiRequest("@cf/meta/llama-3.1-8b-instruct-fp8", { transcript: "control", chart: [] });
-  assert.equal(small.response_format, undefined);
-  assert.match(small.messages[1].content, /"texto_corregido"/);
-  const big = buildWorkersAiRequest("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { transcript: "control", chart: [] });
-  assert.equal(big.response_format.type, "json_schema");
+test("cada modelo de la cadena recibe el esquema por response_format", async () => {
+  const bodies = [];
+  const ai = { run: async (_model, body) => { bodies.push(body); throw new Error("5xx interno"); } };
+  await assert.rejects(createWorkersAiModel(ai).complete({ transcript: "control", chart: [] }), /5xx/);
+  assert.equal(bodies.length, 2);
+  for (const body of bodies) assert.equal(body.response_format.type, "json_schema");
 });

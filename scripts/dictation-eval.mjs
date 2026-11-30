@@ -4,7 +4,7 @@
 //   node scripts/dictation-eval.mjs --ai       → además la cadena de Workers AI del deploy (login de wrangler)
 //   node scripts/dictation-eval.mjs --openai   → además solo el respaldo OpenAI (modelo OPENAI_STRUCTURE_MODEL, hoy gpt-5.6-luna; --openai-model <id> para otro; clave en OPENAI_API_KEY del entorno)
 // Opciones: --out <dir> (por defecto /workspace/gd-eval), --only c01,c02, --strict (sale con 1 si algo falla),
-//   --model <id> (prueba un solo modelo, sin respaldo; para comparar 8B vs 70B).
+//   --model <id> (prueba un solo modelo, sin respaldo; para comparar modelos).
 // Nada se guarda en ninguna ficha: solo se comparan propuestas con lo esperado.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -36,7 +36,7 @@ function aiModel(env, usage) {
       const failures = [];
       for (const model of chain) {
         try {
-          const result = await env.AI.run(model, P.buildWorkersAiRequest(model, input));
+          const result = await env.AI.run(model, P.buildWorkersAiRequest(input));
           usage.push(model);
           return { usedModel: model, output: P.validateModelOutput(P.modelOutputToJson(result)) };
         } catch (cause) {

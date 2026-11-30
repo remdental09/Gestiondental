@@ -19,7 +19,7 @@ function openAiFetcher(calls, reply = { ok: true, body: { choices: [{ message: {
   };
 }
 
-test("cadena completa: 8B → 70B → mistral → OpenAI cuando Workers AI falla sin cupo agotado", async () => {
+test("cadena completa: 70B → mistral → OpenAI cuando Workers AI falla sin cupo agotado", async () => {
   const calls = [];
   const fetches = [];
   const ai = { run: async (model) => { calls.push(model); throw new Error("5xx interno"); } };
