@@ -131,7 +131,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   const session = useRef(0);
   /** Cambia con cada guardado hecho aquí: una lectura pedida antes no lo deshace. */
   const written = useRef(0);
-  /** Capturas retenidas por nombre distinto, aún sin decidir. */
+  /** Capturas retenidas, aún sin decidir. */
   const held = useRef(0);
   const productTool = useRef<ProductTool | null>(null);
   /** Imágenes subidas que son una ventana de Blue Sky y esperan que se elija qué guardar. */
@@ -208,7 +208,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
       productTool.current?.pending() && "el producto a medio registrar, con su foto",
       current && stagePending(current, stage, today()) && "la fecha, la nota o la imagen pegada sin guardar de la etapa",
       offers.length > 0 && "las imágenes aún sin guardar",
-      held.current > 0 && "las capturas retenidas por nombre distinto (siguen en la carpeta Imágenes\\SpeakDent del computador)",
+      held.current > 0 && "las capturas retenidas sin confirmar (siguen en la carpeta Imágenes\\SpeakDent del computador)",
     ].filter(Boolean);
     if (pending.length && !window.confirm(`¿Descartar ${pending.join("; ")}?`)) return false;
     productTool.current?.discard();
