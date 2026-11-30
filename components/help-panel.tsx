@@ -5,6 +5,7 @@ import { ArrowRight, CircleHelp, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { searchTopics, topicsFor, type HelpGo, type HelpTopic } from "@/lib/help-guide";
+import { HELP_DAILY_LIMIT } from "@/lib/help-quota";
 
 type Entry = { question: string; answer: string; topics: string[]; notice?: string };
 
@@ -19,6 +20,7 @@ const COMMON = ["dictar", "rectificar", "odontograma", "presupuesto", "paciente-
 export function HelpPanel({ role, place, onGo }: { role: string; place: string; onGo: (go: HelpGo) => void }) {
   const [open, setOpen] = useState(false), [question, setQuestion] = useState(""), [busy, setBusy] = useState(false);
   const [log, setLog] = useState<Entry[]>([]), [error, setError] = useState(""), [showAll, setShowAll] = useState(false);
+  const [remaining, setRemaining] = useState<number | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const topics = topicsFor(role);
   const byId = (id: string) => topics.find(topic => topic.id === id);
@@ -34,9 +36,10 @@ export function HelpPanel({ role, place, onGo }: { role: string; place: string; 
     setBusy(true); setError("");
     try {
       const response = await fetch("/api/ayuda", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: asked, role, place, history: log.filter(entry => entry.answer).slice(-3) }) });
-      const data = await response.json() as { answer?: string; topics?: string[]; notice?: string; error?: string };
+      const data = await response.json() as { answer?: string; topics?: string[]; notice?: string; error?: string; remaining?: number };
       if (!response.ok) throw new Error(data.error || "No se pudo responder.");
       setLog(previous => [...previous, { question: asked, answer: data.answer ?? "", topics: data.topics ?? [], notice: data.notice }]);
+      if (typeof data.remaining === "number") setRemaining(data.remaining);
       setQuestion("");
     } catch (failure) {
       const local = searchTopics(asked, topics);
@@ -76,6 +79,7 @@ export function HelpPanel({ role, place, onGo }: { role: string; place: string; 
             <input aria-label="Tu pregunta" value={question} maxLength={500} onChange={event => setQuestion(event.target.value)} placeholder="¿Cómo hago un presupuesto?" className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#d2d4df] px-3 text-base" data-testid="help-question"/>
             <Button type="submit" className="min-h-11 bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={busy || question.trim().length < 3} aria-label="Preguntar" data-testid="help-send"><Send className="size-4"/></Button>
           </div>
+          <p className="mt-2 text-xs text-[#6b6a7c]" data-testid="help-quota">{remaining === null ? `Hasta ${HELP_DAILY_LIMIT} preguntas con IA al día.` : `Te quedan ${remaining} de ${HELP_DAILY_LIMIT} preguntas con IA hoy.`} Los temas de la guía no tienen límite.</p>
         </form>
       </SheetContent>
     </Sheet>

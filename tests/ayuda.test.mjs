@@ -59,3 +59,23 @@ test("ayuda: la IA recibe la guía y solo se aceptan temas conocidos", canRun, a
   assert.ok(sent.messages[0].content === helpPrompt(HELP_TOPICS));
   assert.ok(!sent.messages.at(-1).content.includes("12.345.678"));
 });
+
+const quota = await import("../lib/help-quota.ts").catch(() => null);
+const sqlite = await import("node:sqlite").catch(() => null);
+
+test("ayuda: máximo 10 consultas con IA por persona y día de Chile", { skip: !(quota && sqlite) && "node:sqlite no disponible" }, async () => {
+  const raw = new sqlite.DatabaseSync(":memory:");
+  const db = { prepare: query => ({ bind: (...values) => ({ first: async () => raw.prepare(query).get(...values) ?? null, run: async () => raw.prepare(query).run(...values) }) }) };
+  const { HELP_DAILY_LIMIT, takeHelpQuery, refundHelpQuery } = quota;
+  assert.equal(HELP_DAILY_LIMIT, 10);
+  const today = new Date("2026-11-30T18:00:00Z");
+  for (let left = 9; left >= 0; left--) assert.equal(await takeHelpQuery(db, "ana", today), left);
+  assert.equal(await takeHelpQuery(db, "ana", today), null);
+  assert.equal(await takeHelpQuery(db, "ana", today), null);
+  assert.equal(await takeHelpQuery(db, "luis", today), 9, "cada persona tiene su cupo");
+  await refundHelpQuery(db, "ana", today);
+  assert.equal(await takeHelpQuery(db, "ana", today), 0);
+  // 02:00 UTC todavía es el 30 en Chile; a las 03:00 UTC empieza el día siguiente.
+  assert.equal(await takeHelpQuery(db, "ana", new Date("2026-12-01T02:00:00Z")), null);
+  assert.equal(await takeHelpQuery(db, "ana", new Date("2026-12-01T03:30:00Z")), 9);
+});
