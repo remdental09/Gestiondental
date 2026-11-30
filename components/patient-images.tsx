@@ -12,6 +12,7 @@ import type { DetectedView } from "@/lib/capture-detect";
 import { thumbUrl } from "@/lib/image-compress";
 import { formatFdi } from "@/app/clinical-data";
 import { RadiographCanvas } from "@/components/radiograph-canvas";
+import { RadiographReview, verifyRadiograph, VERIFY_STORAGE_KEY, type RadiographHold } from "@/components/radiograph-review";
 import { patientImageDescription, patientImageHasCapacity, patientImageKind, PATIENT_IMAGE_VIEWS, PERMANENT_LOWER_IMAGE_TEETH, PERMANENT_UPPER_IMAGE_TEETH, PRIMARY_LOWER_IMAGE_TEETH, PRIMARY_UPPER_IMAGE_TEETH, type ImageTooth, type PatientImageView, type RadiographType } from "@/lib/patient-image-view";
 
 const MAX_SIZE = 12 * 1024 * 1024;
@@ -43,6 +44,9 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const [note, setNote] = useState("");
   const [radiograph, setRadiograph] = useState<RadiographType | null>(null);
   const [choosingRadiograph, setChoosingRadiograph] = useState(false);
+  const [verify, setVerify] = useState(() => { try { return localStorage.getItem(VERIFY_STORAGE_KEY) !== "no"; } catch { return true; } });
+  const [holds, setHolds] = useState<RadiographHold[]>([]);
+  const [checked, setChecked] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<ClinicalImage | null>(null);
@@ -69,6 +73,8 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     await onAdd(files, as, description.trim(), tooth);
   }, [images.length, onAdd, selectedTooth]);
 
+  /** La captura vigente (definida más abajo), para usarla también con archivos subidos o pegados. */
+  const captureRef = useRef<(file: File, view: PatientImageView, tooth: ImageTooth | null, radiograph: string | null, confirmed: boolean, note: string) => Promise<"saved" | "held" | "busy" | "failed">>(null);
   const receive = useCallback(async (selected: File[]) => {
     if (!selected.length || busyRef.current) return;
     if (selected.some(file => !formats.includes(file.type))) { setError("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten."); return; }
@@ -95,14 +101,23 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     } else plain.push(...selected);
 
     if (found.length) setOffers(list => [...list, ...found]);
-    if (plain.length) {
+    if (plain.length && selectedKind === "Radiografía" && verify) {
+      // Una por una: cada imagen se verifica antes de guardarse.
+      for (const file of plain) {
+        const send = () => captureRef.current!(file, view, selectedTooth, radiograph?.name ?? null, false, note);
+        let result = await send();
+        // Puede estar entrando una captura de la capturadora: se espera el turno para no perder el archivo.
+        while (result === "busy") { await new Promise(resolve => window.setTimeout(resolve, 500)); result = await send(); }
+        if (result === "failed") break;
+      }
+    } else if (plain.length) {
       try {
         const description = patientImageDescription(note, view, radiograph?.name);
         await save(plain, selectedKind, description);
         setNote("");
       } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
     }
-  }, [images.length, kind, note, patientId, preview, radiograph, save, selectedTooth, view]);
+  }, [images.length, kind, note, patientId, preview, radiograph, save, selectedTooth, verify, view]);
 
   const chooseFiles = (selected: FileList | null) => { if (selected?.length) void receive(Array.from(selected)); };
   const pasteButton = async () => {
@@ -160,17 +175,43 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  const capture = async (file: File, capturedView: PatientImageView, capturedTooth: ImageTooth | null = selectedTooth, capturedRadiograph: string | null = radiograph?.name ?? null): Promise<"saved" | "busy" | "failed"> => {
+  const capture = async (file: File, capturedView: PatientImageView, capturedTooth: ImageTooth | null = selectedTooth, capturedRadiograph: string | null = radiograph?.name ?? null, confirmed = false, capturedNote = note): Promise<"saved" | "held" | "busy" | "failed"> => {
     if (busyRef.current) return "busy";
     busyRef.current = true; setBusy(true); setError("");
     try {
-      await save([file], patientImageKind(capturedView), patientImageDescription(note, capturedView, capturedRadiograph), capturedTooth);
-      setNote("");
+      let notice = "";
+      if (verify && !confirmed && capturedView === "Radiografía" && file.type.startsWith("image/")) {
+        setChecked("Verificando el tipo con IA…");
+        const verdict = await verifyRadiograph(file, capturedRadiograph);
+        if (verdict.state === "no-coincide") {
+          setHolds(list => [...list, { id: ++offered.current, file, url: preview(file), tooth: capturedTooth, note: capturedNote, requested: capturedRadiograph, verdict }]);
+          setChecked(""); setNote("");
+          return "held";
+        }
+        notice = verdict.state === "coincide" ? `✓ ${verdict.message}` : `Quedó guardada sin verificar. ${verdict.message}`;
+      }
+      await save([file], patientImageKind(capturedView), patientImageDescription(capturedNote, capturedView, capturedRadiograph), capturedTooth);
+      setNote(""); setChecked(notice);
       return "saved";
     } catch (reason) {
+      setChecked("");
       setError(reason instanceof Error ? reason.message : "No se pudo guardar la captura.");
       return "failed";
     } finally { busyRef.current = false; setBusy(false); }
+  };
+  useEffect(() => { captureRef.current = capture; });
+  const dropHold = (item: RadiographHold) => { release([item.url]); setHolds(list => list.filter(other => other.id !== item.id)); };
+  /** `relabel`: guardar como lo que reconoció la IA; si no, como lo pidió el profesional. */
+  const saveHold = async (item: RadiographHold, relabel: boolean) => {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setError("");
+    try {
+      const { found } = item.verdict;
+      if (relabel && found === "tomografia") await save([item.file], "Captura CBCT", item.note.trim() ? `${item.note.trim()} · Tomografía` : "Tomografía", item.tooth);
+      else await save([item.file], "Radiografía", patientImageDescription(item.note, "Radiografía", relabel && typeof found === "object" ? found.name : item.requested), item.tooth);
+      dropHold(item);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar la imagen."); }
+    finally { busyRef.current = false; setBusy(false); }
   };
   const upperTeeth = dentition === "permanent" ? PERMANENT_UPPER_IMAGE_TEETH : PRIMARY_UPPER_IMAGE_TEETH;
   const lowerTeeth = dentition === "permanent" ? PERMANENT_LOWER_IMAGE_TEETH : PRIMARY_LOWER_IMAGE_TEETH;
@@ -199,6 +240,12 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={event => { const nextKind = event.target.value as ClinicalImage["kind"]; setKind(nextKind); setView(nextKind === "Radiografía" ? "Radiografía" : "Transversal"); if (nextKind === "Radiografía") setChoosingRadiograph(true); }} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura">{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={view === item} className={chip(view === item)} onClick={() => { setView(item); setKind(patientImageKind(item)); if (item === "Radiografía") setChoosingRadiograph(true); }} aria-haspopup={item === "Radiografía" ? "dialog" : undefined}>{item === "Radiografía" && radiograph ? `Radiografía · ${radiograph.label}` : item}</button>)}</div>
     <RadiographCanvas open={choosingRadiograph} selected={radiograph} onSelect={type => { setRadiograph(type); setChoosingRadiograph(false); }} onClose={() => setChoosingRadiograph(false)}/>
+    {view === "Radiografía" && <div className="rounded-xl border border-[#dddbe6] p-3">
+      <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-[#473a6d]"><input type="checkbox" className="size-4" checked={verify} data-testid="radiograph-verify" onChange={event => { const next = event.target.checked; setVerify(next); setChecked(""); try { localStorage.setItem(VERIFY_STORAGE_KEY, next ? "si" : "no"); } catch { /* sin almacenamiento: vale por esta vez */ } }}/>Verificar el tipo con IA</label>
+      <p className="text-xs text-[#615f73]">Antes de guardar, envía una copia reducida de la imagen a OpenAI para avisarte si no es lo que elegiste. La copia puede mostrar datos impresos en la imagen. La IA puede equivocarse.</p>
+      {checked && <p role="status" className="mt-1 text-sm font-semibold text-[#473a6d]" data-testid="radiograph-checked">{checked}</p>}
+    </div>}
+    {holds.map(item => <RadiographReview key={item.id} item={item} busy={busy} onKeep={() => void saveHold(item, false)} onRelabel={() => void saveHold(item, true)} onDiscard={() => dropHold(item)}/>)}
     {active && windows && <CaptureLink key={patientId} target="paciente" patientName={patientName} view={view} busy={busy} tooth={selectedTooth} detail={radiograph?.name ?? null} onCapture={capture} onProblem={setError}/>}
     <section className="space-y-3 rounded-xl border border-[#dddbe6] p-3" data-testid="patient-image-tooth-chart" aria-label="Odontograma para ordenar imágenes">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-semibold">Pieza FDI para próximas imágenes (opcional)</h4><p className="text-xs text-[#615f73]">Elige una pieza para asociarla a las próximas capturas o archivos. Si no eliges ninguna, quedarán como imágenes generales.</p></div><div className="flex gap-2" role="group" aria-label="Dentición">{(["permanent", "primary"] as const).map(item => <button key={item} type="button" aria-pressed={dentition === item} onClick={() => setDentition(item)} className={chip(dentition === item)}>{item === "permanent" ? "Permanente" : "Temporal"}</button>)}</div></div>
