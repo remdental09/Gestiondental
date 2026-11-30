@@ -514,3 +514,4 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Se quitó de Inicio el panel «Tratamientos a medias» (avisos de pacientes con tratamientos sin avance): decisión del usuario, la ficha no advierte pendientes; los ve el humano.
 
 - «Nueva evolución» (29-nov-2026, pedido del usuario: poco formulario y mucho registro clínico): ventana propia (`components/note-dialog.tsx`), a pantalla completa en el teléfono y ajustada al área visible con el teclado abierto; título en una línea, sin textos explicativos, y «Dictar/Corregir con IA» junto a «Guardar». Se cierra con la X.
+- Botón de WhatsApp en la portada (29-nov-2026, pedido del usuario): flotante abajo a la derecha, abre `wa.me` con el número y mensaje de `lib/company.ts` para consultas inmediatas. «Contáctanos» sigue siendo el formulario.
