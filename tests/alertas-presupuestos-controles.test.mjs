@@ -106,6 +106,10 @@ test('integración: barra de alertas, tarjetas, controles y aislamiento por espa
   assert.doesNotMatch(page, /data-testid="sticky-allergies"/);
   assert.match(page, /<PatientAlertsBar patientId=\{patient\.id\}/);
   assert.match(page, /<BudgetCardsBoard budgets=\{patientBudgets\}/);
+  // Cada presupuesto sale completo: el detalle no se pliega.
+  const board = readFileSync(new URL('../components/budget-cards-board.tsx', import.meta.url), 'utf8');
+  assert.match(board, />\{renderDetail\(budget\)\}<\/div>/);
+  assert.doesNotMatch(board, /aria-expanded|Ocultar detalle|expanded &&/);
   assert.match(page, /section==="Controles"&&<ControlsSection/);
   assert.match(readFileSync(new URL('../components/controls-section.tsx', import.meta.url), 'utf8'), /<NextControlsPanel start=\{start\}/);
   assert.match(page, /<PatientNextControl patientId=\{patient\.id\}/);

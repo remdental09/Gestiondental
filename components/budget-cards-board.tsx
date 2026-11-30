@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, FileText, Printer } from "lucide-react";
+import { FileText, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BudgetPlan } from "@/components/budget-plan";
 import { BUDGET_STATUSES, budgetCardSummary, budgetStatus, budgetStatusLabel, type BudgetStatusKey } from "@/lib/budget-status";
@@ -18,7 +18,8 @@ const BAR: Record<BudgetStatusKey, string> = { "sin-iniciar": "bg-slate-400", "e
 
 /**
  * Planes de tratamiento en tarjetas (como «Plan de tratamiento» de Dentalsoft): N°, fecha, profesional, descripción,
- * estado automático, avance X/Y, total, abonado y saldo, con filtros por estado. El detalle es la tarjeta completa de siempre.
+ * estado automático, avance X/Y, total, abonado y saldo, con filtros por estado. Cada presupuesto sale completo: debajo va
+ * siempre la tarjeta con prestaciones, pagos y alternativas, sin tener que abrirla.
  */
 export function BudgetCardsBoard({ budgets, payments, today, validityDays, onPrint, onSetAlta, onChangeValidity, renderDetail }: {
   budgets: BudgetPlan[];
@@ -31,7 +32,6 @@ export function BudgetCardsBoard({ budgets, payments, today, validityDays, onPri
   renderDetail: (budget: BudgetPlan) => ReactNode;
 }) {
   const [hidden, setHidden] = useState<Set<BudgetStatusKey>>(() => new Set());
-  const [open, setOpen] = useState<Set<number>>(() => new Set());
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [editingValidity, setEditingValidity] = useState(false);
@@ -46,7 +46,6 @@ export function BudgetCardsBoard({ budgets, payments, today, validityDays, onPri
   const counts = Object.fromEntries(BUDGET_STATUSES.map(({ key }) => [key, cards.filter(card => card.status === key).length])) as Record<BudgetStatusKey, number>;
   const visible = cards.filter(card => !hidden.has(card.status));
   const toggleFilter = (key: BudgetStatusKey) => setHidden(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
-  const toggleOpen = (id: number) => setOpen(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const setAlta = async (budget: BudgetPlan, alta: boolean) => {
     setBusy(budget.id); setError("");
     try { await onSetAlta(budget, alta); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo cambiar el estado."); } finally { setBusy(null); }
@@ -75,9 +74,8 @@ export function BudgetCardsBoard({ budgets, payments, today, validityDays, onPri
     </div>
     {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-sm text-rose-900">{error}</p>}
     {visible.length === 0 && <p className="rounded-lg border border-dashed border-[#dddbe6] p-4 text-sm text-[#6b6a7c]">Ningún plan con los estados elegidos.</p>}
-    {visible.map(({ budget, status, summary, alternatives }) => {
-      const expanded = open.has(budget.id);
-      return <article key={budget.id} className="overflow-hidden rounded-xl border border-[#e6e4ee] bg-white" data-testid={`budget-summary-${budget.id}`}>
+    {visible.map(({ budget, status, summary, alternatives }) =>
+      <article key={budget.id} className="overflow-hidden rounded-xl border border-[#e6e4ee] bg-white" data-testid={`budget-summary-${budget.id}`}>
         <div className="grid gap-0 md:grid-cols-[minmax(0,1fr)_260px]">
           <div className="min-w-0 space-y-2 p-4">
             <p className="text-xs font-semibold text-[#6b6a7c]">N° {budget.id} · {budget.date}{budget.authorName ? ` · ${budget.authorName}` : ""}</p>
@@ -105,11 +103,7 @@ export function BudgetCardsBoard({ budgets, payments, today, validityDays, onPri
             </div>
           </div>
         </div>
-        <button type="button" onClick={() => toggleOpen(budget.id)} aria-expanded={expanded} className="flex min-h-10 w-full items-center justify-center gap-1 border-t border-[#efeef4] text-sm font-semibold text-[#473a6d] hover:bg-[#f6f5fa]" data-testid={`budget-detail-toggle-${budget.id}`}>
-          {expanded ? <><ChevronUp className="size-4"/>Ocultar detalle</> : <><ChevronDown className="size-4"/>Tratar · ver prestaciones y pagos</>}
-        </button>
-        {expanded && <div className="border-t border-[#efeef4] p-3 sm:p-4">{renderDetail(budget)}</div>}
-      </article>;
-    })}
+        <div className="border-t border-[#efeef4] p-3 sm:p-4" data-testid={`budget-detail-${budget.id}`}>{renderDetail(budget)}</div>
+      </article>)}
   </div>;
 }
