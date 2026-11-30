@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Circle, MapPin, Plus, Trash2, Wallet } from "lucide-react";
+import { FileText, MapPin, Plus, Trash2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { budgetItemTotal, budgetPhases, budgetProgress, budgetTotals, itemWhereText, type BudgetItem } from "@/lib/budget-plans";
+import { budgetItemTotal, budgetPhases, budgetProgress, budgetTotals, itemStatus, itemWhereText, ITEM_STATUS_LABEL, type BudgetItem, type ItemStatus } from "@/lib/budget-plans";
 import type { Prestacion } from "@/lib/prestaciones-catalog";
 import { WherePicker } from "@/components/zone-picker";
 import { cartola, type Allocation } from "@/lib/payment-allocation";
@@ -161,8 +161,21 @@ export function BudgetItemsEditor({ items, onChange }: { items: BudgetItem[]; on
   </div>;
 }
 
+/** Datos que aporta la lista de planes (N°, estado calculado, alta) para que la tarjeta sea una sola, sin resumen aparte. */
+export type BudgetBoardInfo = {
+  status: { label: string; className: string };
+  alternatives: number;
+  alta?: { label: string; disabled: boolean; onClick: () => void };
+};
+
+const STATE_BUTTONS: Array<{ status: ItemStatus; active: string }> = [
+  { status: "pendiente", active: "bg-slate-600 text-white" },
+  { status: "iniciada", active: "bg-sky-700 text-white" },
+  { status: "terminada", active: "bg-emerald-700 text-white" },
+];
+
 export function BudgetCard({
-  budget, patientName, parentTitle, paid = 0, payments = [], onEdit, onPrint, onCreateAlternative, onSelectPrimary, onRegisterPayment, onSetItemDone,
+  budget, patientName, parentTitle, paid = 0, payments = [], board, onEdit, onPrint, onCreateAlternative, onSelectPrimary, onRegisterPayment, onSetItemDone, onSetItemStatus,
 }: {
   budget: BudgetPlan;
   patientName?: string;
@@ -174,8 +187,11 @@ export function BudgetCard({
   onCreateAlternative?: () => void;
   onSelectPrimary?: () => void;
   onRegisterPayment?: () => void;
-  /** Marca (fecha AAAA-MM-DD) o desmarca (null) una prestación como realizada. Solo planes principales. */
+  board?: BudgetBoardInfo;
+  /** Corrige la fecha (AAAA-MM-DD) de una prestación terminada. Solo planes principales. */
   onSetItemDone?: (index: number, doneOn: string | null) => Promise<void>;
+  /** Pendiente / Iniciada / Terminada. Solo planes principales. */
+  onSetItemStatus?: (index: number, status: ItemStatus) => Promise<void>;
 }) {
   const totals = budgetTotals(budget.items);
   const progress = budgetProgress(budget.items, paid);
@@ -183,40 +199,51 @@ export function BudgetCard({
   const money2 = cartola(budget.items, payments.map(payment => ({ id: payment.id, amount: payment.amount, paidOn: payment.paidOn, allocations: payment.allocations })));
   const [savingIndex, setSavingIndex] = useState<number | null>(null);
   const [itemError, setItemError] = useState("");
-  const canTrack = !budget.isAlternative && !!onSetItemDone;
-  const setDone = async (index: number, doneOn: string | null) => {
-    if (!onSetItemDone) return;
+  const canTrack = !budget.isAlternative && !!onSetItemStatus;
+  const save = async (index: number, action: () => Promise<void>) => {
     setSavingIndex(index); setItemError("");
-    try { await onSetItemDone(index, doneOn); } catch (error) { setItemError(error instanceof Error ? error.message : "No se pudo guardar el avance."); } finally { setSavingIndex(null); }
+    try { await action(); } catch (error) { setItemError(error instanceof Error ? error.message : "No se pudo guardar el avance."); } finally { setSavingIndex(null); }
   };
+  const setDone = (index: number, doneOn: string) => onSetItemDone && save(index, () => onSetItemDone(index, doneOn));
+  const setState = (index: number, status: ItemStatus) => onSetItemStatus && save(index, () => onSetItemStatus(index, status));
+  const startedCount = budget.items.filter(item => itemStatus(item) === "iniciada").length;
   const indexed = budget.items.map((item, index) => ({ item, index }));
   const balance = Math.max(0, totals.total - paid);
-  return <article className="rounded-xl border border-[#e6e4ee] p-5 transition hover:border-[#b8b1d6]">
+  return <article className="rounded-xl border border-[#e6e4ee] bg-white p-4 transition hover:border-[#b8b1d6] sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <strong>{budget.title}</strong>
-          <span className={"rounded-full px-2.5 py-1 text-xs font-semibold " + (budget.isAlternative ? "bg-amber-50 text-amber-800" : "bg-[#efeef4] text-[#3a2f5a]")}>
+      <div className="min-w-0">
+        <p className="text-xs font-semibold text-[#6b6a7c]">{board ? `N° ${budget.id} · ` : ""}{budget.date}{budget.status !== "Borrador" && budget.status !== "Alta" ? ` · ${budget.status}` : ""}{budget.mine === false && budget.authorName ? ` · Presupuesto de ${budget.authorName}` : board && budget.authorName ? ` · ${budget.authorName}` : ""}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <strong className="min-w-0 break-words text-[#26243a]">{budget.title}</strong>
+          {board && <span className={"rounded-full border px-2.5 py-0.5 text-xs font-semibold " + board.status.className} data-testid={`budget-status-${budget.id}`}>{board.status.label}</span>}
+          <span className={"rounded-full px-2.5 py-0.5 text-xs font-semibold " + (budget.isAlternative ? "bg-amber-50 text-amber-800" : "bg-[#efeef4] text-[#3a2f5a]")}>
             {budget.isAlternative ? "Alternativa" : "Plan principal"}
           </span>
+          {board && board.alternatives > 0 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">{board.alternatives} alternativa{board.alternatives === 1 ? "" : "s"}</span>}
         </div>
         {parentTitle && <p className="mt-1 text-sm text-[#6b6a7c]">Alternativa de «{parentTitle}»</p>}
         {patientName && <p className="mt-1 text-sm text-[#6b6a7c]">{patientName}</p>}
-        <p className="mt-1 text-xs text-[#8b8ca3]">{budget.date} · {budget.status}{budget.mine === false && budget.authorName ? ` · Presupuesto de ${budget.authorName}` : ""}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-[#473a6d]">{money(totals.total)}</span>
-        {onPrint && <Button type="button" variant="outline" size="sm" onClick={onPrint}>Vista previa / PDF</Button>}
+        {onPrint && <Button type="button" variant="outline" size="sm" onClick={onPrint}><FileText className="mr-1 size-4"/>Ver PDF / Imprimir</Button>}
         {onCreateAlternative && <Button type="button" variant="outline" size="sm" onClick={onCreateAlternative}>Crear alternativa</Button>}
         {onSelectPrimary && budget.editable !== false && <Button type="button" variant="outline" size="sm" onClick={onSelectPrimary}>Establecer como principal</Button>}
         {onEdit && budget.editable !== false && <Button type="button" variant="outline" size="sm" onClick={onEdit}>Editar</Button>}
+        {board?.alta && <Button type="button" variant="outline" size="sm" disabled={board.alta.disabled} onClick={board.alta.onClick} data-testid={`budget-alta-${budget.id}`}>{board.alta.label}</Button>}
       </div>
     </div>
+    <dl className={"mt-4 grid gap-2 rounded-lg bg-[#faf9fc] p-3 text-sm " + (budget.isAlternative ? "grid-cols-1" : "grid-cols-3")} data-testid={`budget-money-${budget.id}`}>
+      <div><dt className="text-xs text-[#6b6a7c]">Total</dt><dd className="font-semibold text-[#26243a]">{money(totals.total)}</dd></div>
+      {!budget.isAlternative && <>
+        <div><dt className="text-xs text-[#6b6a7c]">Abonado</dt><dd className="font-semibold text-[#3a2f5a]">{money(paid)}</dd></div>
+        <div><dt className="text-xs text-[#6b6a7c]">Saldo pendiente</dt><dd className={"font-semibold " + (balance > 0 ? "text-[#a43542]" : "text-emerald-700")}>{money(balance)}</dd></div>
+      </>}
+    </dl>
     {!budget.isAlternative && <div className="mt-4 border-t border-[#efeef4] pt-3" data-testid={"budget-progress-" + budget.id}>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><strong>Avance del tratamiento</strong><span className="text-[#615f73]">{progress.doneCount} de {progress.totalCount} prestaciones realizadas</span></div>
-      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#e6e4ee]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label="Avance del plan"><div className="h-full rounded-full bg-[linear-gradient(90deg,#473a6d,#9d93c4)] transition-all" style={{ width: `${progress.percent}%` }}/></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><strong>Avance del tratamiento</strong><span className="text-[#615f73]">{progress.doneCount} de {progress.totalCount} prestaciones realizadas{startedCount > 0 ? ` · ${startedCount} iniciada${startedCount === 1 ? "" : "s"}` : ""} · {progress.percent}%</span></div>
+      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#e6e4ee]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label={`Avance del plan N° ${budget.id}`}><div className="h-full rounded-full bg-[linear-gradient(90deg,#473a6d,#9d93c4)] transition-all" style={{ width: `${progress.percent}%` }}/></div>
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
-        <p><span className="text-[#6b6a7c]">Realizado</span><strong className="ml-2">{money(progress.doneValue)}</strong></p>
+        <p><span className="text-[#6b6a7c]">Tratamientos realizados</span><strong className="ml-2">{money(progress.doneValue)}</strong></p>
         <p><span className="text-[#6b6a7c]">Por realizar</span><strong className="ml-2">{money(progress.pendingValue)}</strong></p>
         <p>{progress.owedForDone > 0
           ? <><span className="text-[#6b6a7c]">Realizado sin pagar</span><strong className="ml-2 text-[#a43542]">{money(progress.owedForDone)}</strong></>
@@ -226,29 +253,30 @@ export function BudgetCard({
       </div>
     </div>}
     <div className="mt-4 space-y-4 border-t border-[#efeef4] pt-3">
+      {canTrack && <p className="text-xs text-[#615f73]">Marca cada prestación como Pendiente, Iniciada o Terminada. El estado del plan cambia solo.</p>}
       {budgetPhases(budget.items).map(phase => <section key={phase.name}>
         <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#4f4e62]">{phase.name}</h4>
         <ul className="space-y-2">{indexed.filter(({ item }) => (item.phase?.trim() || "Etapa 1") === phase.name).map(({ item, index }) => {
           const done = Boolean(item.doneOn);
+          const state = itemStatus(item);
           return <li key={`${item.label}-${index}`} className={"flex flex-wrap items-start justify-between gap-x-4 gap-y-1 rounded-lg px-2 py-1.5 text-sm " + (done ? "bg-[#efeef4] text-[#3b3355]" : "text-[#615f73]")} data-testid={`budget-item-${budget.id}-${index}`}>
-            <span className="flex min-w-0 items-start gap-2">
-              {canTrack
-                ? <button type="button" disabled={savingIndex !== null} onClick={() => void setDone(index, done ? null : chileToday())} aria-pressed={done} aria-label={done ? `Marcar «${item.label}» como pendiente` : `Marcar «${item.label}» como realizada`} className="mt-0.5 shrink-0 text-[#473a6d] disabled:opacity-50">{done ? <CheckCircle2 className="size-5"/> : <Circle className="size-5 text-[#b8b1d6]"/>}</button>
-                : done ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-[#473a6d]" aria-label="Realizada"/> : null}
-              <span className="min-w-0">
-                <span className={done ? "font-medium" : ""}>{item.label}</span>
-                {item.code ? <span className="ml-2 text-xs text-[#6b6a7c]">Cód. {item.code}</span> : null}
-                {item.discountPercent ? <span className="ml-2 text-xs text-[#3a2f5a]">−{item.discountPercent}%</span> : null}
-                {itemWhereText(item) && <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#3a2f5a]" data-testid={`budget-where-${budget.id}-${index}`}><MapPin className="size-3.5 shrink-0 text-[#c95f35]" aria-hidden="true"/>{itemWhereText(item)}</span>}
-                {payments.length > 0 && (money2.items[index]?.paid ?? 0) > 0 && <span className="mt-0.5 block text-xs text-[#615f73]" data-testid={`budget-item-paid-${budget.id}-${index}`}>Pagado {money(money2.items[index].paid)}{money2.items[index].saldo > 0 ? ` · saldo ${money(money2.items[index].saldo)}` : " · pagado completo"}</span>}
-                {!done && item.status === "iniciada" && <span className="mt-0.5 block text-xs font-medium text-sky-800" data-testid={`budget-started-${budget.id}-${index}`}>Iniciada{item.startedOn ? ` el ${displayIso(item.startedOn)}` : ""}</span>}
-                {!done && item.status === "desevolucion" && <span className="mt-0.5 block text-xs font-medium text-rose-800">Desevolución</span>}
-                {done && <span className="mt-0.5 block text-xs text-[#3a2f5a]">Realizada el {canTrack
-                  ? <input type="date" aria-label={`Fecha en que se realizó «${item.label}»`} className="rounded border border-[#dddbe6] bg-white px-1 text-xs" value={item.doneOn} max={chileToday()} disabled={savingIndex !== null} onChange={event => { if (event.target.value) void setDone(index, event.target.value); }}/>
-                  : displayIso(item.doneOn!)}</span>}
-              </span>
+            <span className="min-w-0 flex-1 basis-56">
+              <span className={done ? "font-medium" : ""}>{item.label}</span>
+              {item.code ? <span className="ml-2 text-xs text-[#6b6a7c]">Cód. {item.code}</span> : null}
+              {item.discountPercent ? <span className="ml-2 text-xs text-[#3a2f5a]">−{item.discountPercent}%</span> : null}
+              {itemWhereText(item) && <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#3a2f5a]" data-testid={`budget-where-${budget.id}-${index}`}><MapPin className="size-3.5 shrink-0 text-[#c95f35]" aria-hidden="true"/>{itemWhereText(item)}</span>}
+              {payments.length > 0 && (money2.items[index]?.paid ?? 0) > 0 && <span className="mt-0.5 block text-xs text-[#615f73]" data-testid={`budget-item-paid-${budget.id}-${index}`}>Pagado {money(money2.items[index].paid)}{money2.items[index].saldo > 0 ? ` · saldo ${money(money2.items[index].saldo)}` : " · pagado completo"}</span>}
+              {state === "iniciada" && <span className="mt-0.5 block text-xs font-medium text-sky-800" data-testid={`budget-started-${budget.id}-${index}`}>Iniciada{item.startedOn ? ` el ${displayIso(item.startedOn)}` : ""}</span>}
+              {state === "desevolucion" && <span className="mt-0.5 block text-xs font-medium text-rose-800">Desevolución</span>}
+              {done && <span className="mt-0.5 block text-xs text-[#3a2f5a]">Realizada el {canTrack && onSetItemDone
+                ? <input type="date" aria-label={`Fecha en que se realizó «${item.label}»`} className="rounded border border-[#dddbe6] bg-white px-1 text-xs" value={item.doneOn} max={chileToday()} disabled={savingIndex !== null} onChange={event => { if (event.target.value) void setDone(index, event.target.value); }}/>
+                : displayIso(item.doneOn!)}</span>}
             </span>
-            <span className="shrink-0">{item.amount > 0 ? money(budgetItemTotal(item)) : <em className="text-xs text-[#6b6a7c]">Por definir</em>}</span>
+            <span className="shrink-0 font-medium">{item.amount > 0 ? money(budgetItemTotal(item)) : <em className="text-xs text-[#6b6a7c]">Por definir</em>}</span>
+            {canTrack && <span role="group" aria-label={`Estado de «${item.label}»`} className="inline-flex w-full overflow-hidden rounded-lg border border-[#cfcbe0] bg-white sm:w-auto">
+              {STATE_BUTTONS.map(button => <button key={button.status} type="button" aria-pressed={state === button.status} disabled={savingIndex !== null} onClick={() => { if (state !== button.status) void setState(index, button.status); }}
+                className={"min-h-10 flex-1 border-l border-[#e6e4ee] px-3 text-xs font-semibold transition first:border-l-0 disabled:opacity-60 sm:min-h-9 " + (state === button.status ? button.active : "text-[#4f4e62] hover:bg-[#f6f5fa]")} data-testid={`budget-state-${budget.id}-${index}-${button.status}`}>{ITEM_STATUS_LABEL[button.status]}</button>)}
+            </span>}
           </li>;
         })}</ul>
       </section>)}
@@ -257,12 +285,6 @@ export function BudgetCard({
     {budget.isAlternative
       ? <p className="mt-4 border-t border-[#efeef4] pt-3 text-xs text-[#6b6a7c]">Esta opción es solo una cotización. Para asociarle pagos, primero establécela como plan principal.</p>
       : <>
-        <div className="mt-4 grid gap-2 border-t border-[#efeef4] pt-3 text-sm sm:grid-cols-3">
-          <p><span className="text-[#6b6a7c]">Total</span><strong className="ml-2">{money(totals.total)}</strong></p>
-          <p><span className="text-[#6b6a7c]">Abonado</span><strong className="ml-2">{money(paid)}</strong></p>
-          <p><span className="text-[#6b6a7c]">Saldo pendiente</span><strong className="ml-2">{money(balance)}</strong></p>
-        </div>
-        {payments.length > 0 && <p className="mt-2 text-xs text-[#615f73]" data-testid={`budget-cartola-${budget.id}`}>Cartola · Abonado {money(money2.abonado)} · Tratamientos realizados {money(money2.realizado)} · Saldo <strong className={money2.saldo < 0 ? "text-rose-700" : "text-emerald-800"}>{money2.saldo < 0 ? `−${money(-money2.saldo)} por cobrar` : money(money2.saldo)}</strong></p>}
         <div className="mt-4 border-t border-[#efeef4] pt-4" data-testid={"budget-payment-panel-" + budget.id}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 className="font-semibold">Pagos y abonos de este tratamiento</h4>
