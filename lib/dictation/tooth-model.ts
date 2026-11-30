@@ -95,8 +95,8 @@ export function checkTransition(current: ChartTooth | undefined, next: ProposedS
     return { ok: false, reason: "el dictado dice que hoy se instaló un implante, pero el cambio la deja como diente natural." };
 
   // Recambio dentario: la pieza no está en boca y cambiarla altera el COP-D / ceo-d, así que no pasa sin explicación.
-  if (current?.status === "Exfoliado" && next.status !== "Exfoliado" && to !== "implante")
-    return { ok: false, reason: `figura exfoliado (recambio natural) y el cambio lo deja como «${next.status}»; ya no está en boca${next.status === "Ausente" ? " y como «Ausente» contaría como pieza perdida en el ceo-d" : ""}.` };
+  if (current?.status === "Exfoliado" && next.status !== "Exfoliado")
+    return { ok: false, reason: `figura exfoliado (recambio natural) y el cambio lo deja como «${next.status}»; ya no está en boca${next.status === "Ausente" ? " y como «Ausente» contaría como pieza perdida en el ceo-d" : to === "implante" ? ", así que revisa si el implante corresponde a esta pieza temporal" : ""}.` };
   if (from === "sin-erupcionar") {
     if (isLesionStatus(next.status)) return { ok: false, reason: `figura sin erupcionar: no se le registran lesiones (${next.status}). Si ya salió, cambia primero su estado.` };
     if (next.status === "Corona" && to === "natural") return { ok: false, reason: "figura sin erupcionar y quedaría con corona; si ya salió, cambia primero su estado." };
@@ -135,6 +135,8 @@ export function checkTransition(current: ChartTooth | undefined, next: ProposedS
 /** Las caras (caries, obturaciones, sellantes) solo existen en un diente natural. */
 export function checkSurface(current: ChartTooth | undefined, finalState: ProposedState | undefined): Verdict {
   const sub = substrateOf(finalState ?? current);
+  // Aunque el mismo dictado la deje en otro estado (p. ej. exodoncia indicada), la cara pide confirmación.
+  if (current?.status === "Sin erupcionar" || finalState?.status === "Sin erupcionar") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura sin erupcionar; si ya salió, cambia primero su estado." };
   if ((finalState ?? current)?.status === "Exfoliado") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura exfoliado: ya no está en boca." };
   if (sub === "implante") return { ok: false, reason: "se le registra una cara (caries u obturación) pero es un implante; las caras son de un diente natural." };
   if (sub === "ausente") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura ausente." };

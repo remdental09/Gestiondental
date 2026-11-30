@@ -809,6 +809,8 @@ export function ClinicalDictation({
     let after = odontogram;
     let savedNote: { id?: number; title: string; body: string; clinicalDate?: string } | null = null;
     const savedBudgetByProposal = new Map<string, number>();
+    // Lo que el odontograma rechazó se informa aunque falle un paso posterior del guardado.
+    const chartFailures: string[] = [];
     const savedPayments: { amount: number; method: string; savedId?: number }[] = [];
     const savedAppointments: { day: string; time: string; reason: string; savedId?: number }[] = [];
     let examId: number | undefined;
@@ -831,7 +833,6 @@ export function ClinicalDictation({
         onApplied(readBack);
       }
       // Cada cambio del odontograma se intenta por separado: uno rechazado no deja sin guardar lo demás del dictado.
-      const chartFailures: string[] = [];
       for (const [index, action] of planChartWrites(patientId, before, after, acceptedTeeth).entries()) {
         const linkedAction = savedNote?.id
           ? { ...action, sourceEvolutionId: savedNote.id, sourceActionId: (savedNote.id + ":" + (action.sourceActionId || "chart-" + index)).slice(0, 180) }
@@ -970,11 +971,11 @@ export function ClinicalDictation({
       const noteRecovered = !!savedNote && !!recovered?.notes.some((note) => note.patientId === patientId && (savedNote?.id ? note.id === savedNote.id : note.title === savedNote?.title) && note.body === savedNote?.body);
       if (noteRecovered) {
         savedSinceOpen.current = true;
-        setResult({ ok: false, messages: ["La evolución clínica se guardó y se releyó; algunos datos opcionales no se completaron.", errorMessage] });
+        setResult({ ok: false, messages: ["La evolución clínica se guardó y se releyó; algunos datos opcionales no se completaron.", ...chartFailures, errorMessage] });
         setNotRecorded([...reviewWarnings, "Hay campos estructurados pendientes. Revisa la ficha antes de volver a guardar."]);
         setFormError("");
       } else {
-        setFormError(errorMessage);
+        setFormError([...chartFailures, errorMessage].join(" "));
       }
     } finally {
       setSaving(false);

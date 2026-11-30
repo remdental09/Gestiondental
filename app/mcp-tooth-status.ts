@@ -38,7 +38,7 @@ export async function persistMcpToothStatus(ownerId: string, patientId: number, 
   const before = toothHistorySnapshot(data, tooth);
   applyStatusToChart(data, tooth, status);
   const effective = isLesionStatus(status) && data.teeth[tooth] ? data.teeth[tooth] : status;
-  // Una pieza que aún no sale o que ya se recambió no conserva caras ni causa de pérdida (el «antes» queda en el historial).
+  // Una pieza que aún no sale o que ya se recambió no conserva caras, corona, lesiones ni causa de pérdida (el «antes» queda en el historial).
   if (isEruptionStatus(effective)) { delete data.surfaces[tooth]; delete data.missingReason[tooth]; }
   if (effective === "Corona" && data.crowns?.[tooth]) data.crowns[tooth] = { ...data.crowns[tooth], foundation: "tooth" };
   else if (!(effective === "Implante" && data.crowns?.[tooth]?.foundation === "implant") && !(effective === "Implante con pilar" && data.crowns?.[tooth])) delete data.crowns?.[tooth];
