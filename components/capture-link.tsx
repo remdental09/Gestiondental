@@ -16,7 +16,7 @@ const secondary = "inline-flex min-h-11 items-center gap-2 rounded-xl border bor
 const frameChip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? "border-[#473a6d] bg-[#473a6d] font-semibold text-white" : "border-[#c9c4da] bg-white text-[#473a6d]"}`;
 
 /** Captura que no se guardó (otro nombre en el visor, o no es una radiografía): queda solo en memoria hasta que se decida. */
-type Held = { id: string; file: File; url: string; view: CaptureView; why: string; tooth: ImageTooth | null; detail: string | null };
+type Held = { id: string; file: File; url: string; view: CaptureView; why: string; tooth: ImageTooth | null; detail: string | null; confirmed: boolean };
 
 /**
  * Capturadora de Windows conectada a una ficha clínica o implante. El padre la monta con una `key` por destino,
@@ -32,7 +32,8 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
   tooth?: ImageTooth | null;
   /** Precisión de la vista elegida a mano (tipo de radiografía). */
   detail?: string | null;
-  onCapture: (file: File, view: CaptureView, tooth?: ImageTooth | null, detail?: string | null) => Promise<"saved" | "busy" | "failed">;
+  /** «held»: quien recibe la dejó en pantalla para confirmar. `confirmed`: ya se confirmó que no hay que revisarla. */
+  onCapture: (file: File, view: CaptureView, tooth?: ImageTooth | null, detail?: string | null, confirmed?: boolean) => Promise<"saved" | "held" | "busy" | "failed">;
   onProblem: (message: string) => void;
 }) {
   const [state, setState] = useState<ViewState>({ kind: "idle" });
@@ -79,7 +80,7 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
           const waiting = pieces.map(piece => {
             const url = URL.createObjectURL(piece.file);
             previews.current.add(url);
-            return { id: `${capture.id}-${piece.view}`, file: piece.file, url, view: piece.view, why, tooth: selectedTooth, detail: selectedDetail };
+            return { id: `${capture.id}-${piece.view}`, file: piece.file, url, view: piece.view, why, tooth: selectedTooth, detail: selectedDetail, confirmed: noRadiograph };
           });
           setHeld(list => [...list, ...waiting]);
           captureTeeth.current.delete(capture.id);
@@ -88,7 +89,7 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
           note();
           return "held";
         }
-        let failed = false;
+        let failed = false, waitingReview = false;
         for (const piece of pieces) {
           let result = await handlers.current.onCapture(piece.file, piece.view, selectedTooth, selectedDetail);
           // Con una sola imagen, la conexión reintenta; con varias se insiste aquí para no repetir las ya guardadas.
@@ -97,13 +98,14 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
             result = await handlers.current.onCapture(piece.file, piece.view, selectedTooth, selectedDetail);
           }
           if (result === "busy" && pieces.length === 1) return "busy";
-          if (result !== "saved") failed = true;
+          if (result === "held") waitingReview = true;
+          else if (result !== "saved") failed = true;
         }
         captureTeeth.current.delete(capture.id);
         captureDetails.current.delete(capture.id);
         splitNext.current = false;
         if (!failed) note();
-        return failed ? "failed" : "saved";
+        return failed ? "failed" : waitingReview ? "held" : "saved";
       },
       onProblem: message => handlers.current.onProblem(message),
       onState: next => { if (next.kind === "receiving") { remember(); markedNow.current = next.status.marked; } setState(next); },
@@ -152,7 +154,8 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
     setHeld(list => list.filter(other => other.id !== item.id));
   };
   const keep = async (item: Held) => {
-    if (await onCapture(item.file, item.view, item.tooth, item.detail) === "saved") forget(item);
+    const result = await onCapture(item.file, item.view, item.tooth, item.detail, item.confirmed);
+    if (result === "saved" || result === "held") forget(item);
   };
 
   const viewer = state.kind === "receiving" ? state.status.viewer : null;
