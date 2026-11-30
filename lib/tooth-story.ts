@@ -9,7 +9,7 @@
  * Lógica pura, sin red.
  */
 import { applyEffect, eventDate } from "./odontogram-timeline.ts";
-import { isLesionStatus } from "./tooth-status.ts";
+import { isEruptionStatus, isLesionStatus, isNotInMouth } from "./tooth-status.ts";
 import { toothPhotoFor, type CariesSpotInput, type RestorationInput, type ToothPhoto } from "./tooth-photos.ts";
 import type { OdontogramSurface, ToothHistoryEvent, ToothHistorySnapshot } from "../app/clinical-data.ts";
 
@@ -70,6 +70,9 @@ export function describeChange(prev: ToothHistorySnapshot, prevEndo: boolean, cu
     else if (cur.status === "Implante") parts.push(crowned ? "Implante con corona" : "Implante");
     else if (cur.status === "Implante con pilar") parts.push("Implante con pilar");
     else if (cur.status === "Ausente") parts.push("Pieza ausente");
+    else if (cur.status === "Exfoliado") parts.push("Diente exfoliado");
+    else if (cur.status === "Sin erupcionar") parts.push("Pieza sin erupcionar");
+    else if (cur.status === "Sin hallazgos" && isEruptionStatus(prev.status)) parts.push(prev.status === "Sin erupcionar" ? "Pieza erupcionada" : "Estado corregido");
     else parts.push(cur.status);
   } else if (isImplant(cur.status) && crowned && !prev.crown) parts.push("Corona sobre implante");
   for (const extra of cur.extras ?? []) if (!(prev.extras ?? []).includes(extra)) parts.push(extra);
@@ -88,7 +91,7 @@ export function describeChange(prev: ToothHistorySnapshot, prevEndo: boolean, cu
 /** La imagen del banco para un estado, con la misma lógica de la vista ampliada (corona, implante, endodoncia, caras). */
 export function stagePhoto(tooth: number, snap: ToothHistorySnapshot, endoDone: boolean): { photo: ToothPhoto | null; absent: boolean; lesion: string | null } {
   const lesion = [snap.status, ...(snap.extras ?? [])].find(isLesionStatus) ?? null;
-  if (snap.status === "Ausente") return { photo: toothPhotoFor({ fdi: tooth, status: "Sin hallazgos" }), absent: true, lesion };
+  if (isNotInMouth(snap.status)) return { photo: toothPhotoFor({ fdi: tooth, status: "Sin hallazgos" }), absent: true, lesion };
   const implant = isImplant(snap.status);
   const hasCrown = snap.status === "Corona" || (implant && Boolean(snap.crown));
   const caries: CariesSpotInput[] = surfacesWith(snap, condition => condition === "caries").map(surface => ({ surface, depth: (snap.surfaces[surface]?.depth ?? null) as CariesSpotInput["depth"] }));

@@ -1,6 +1,7 @@
 import type { OdontogramData } from "../../app/clinical-data.ts";
 import type { BudgetItem } from "../budget-plans.ts";
 import { auditChart } from "../chart-audit.ts";
+import { ERUPTION_STATUSES } from "../tooth-status.ts";
 
 /**
  * Auditoría posterior al llenado (capa 1: reglas fijas, sin IA).
@@ -44,9 +45,9 @@ const RESTORATION = new Set(["5005001", "5005002", "5005004", "5005005", "500500
 const AMALGAM = new Set(["5005001", "5005002"]);
 const NOT_AMALGAM = new Set(["5005004", "5005005", "5005006", "5005017", "5005018", "5005024", "5005025", "5005035", "5005040", "5005041"]);
 const isEndodontic = (code: string) => code.startsWith("5006");
-const NO_TOOTH_TO_RESTORE = new Set(["Ausente", "Implante", "Implante con pilar"]);
+const NO_TOOTH_TO_RESTORE = new Set<string>(["Ausente", ...ERUPTION_STATUSES, "Implante", "Implante con pilar"]);
 /** Estados en los que no se espera una obturación visible en las caras. */
-const NO_FACE_FILLING = new Set(["Ausente", "Implante", "Implante con pilar", "Corona", "Resto radicular con endodoncia", "Indicación de exodoncia"]);
+const NO_FACE_FILLING = new Set<string>(["Ausente", ...ERUPTION_STATUSES, "Implante", "Implante con pilar", "Corona", "Resto radicular con endodoncia", "Indicación de exodoncia"]);
 
 const daysBefore = (today: string, days: number) => {
   const [y, m, d] = today.split("-").map(Number);

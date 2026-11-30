@@ -12,7 +12,7 @@ const COLOR: Record<ToothMarkKind, string> = { endodoncia: "#d9743f", perno: "#6
  * Dibuja lo que el odontograma chico no alcanza a mostrar: endodoncia, perno, carilla, incrustación, prótesis fija y ortodoncia.
  * Lo planificado va con línea punteada; lo realizado, lleno.
  */
-export function ToothDetailView({ toothLabel, marks, crown = false, absent = false, fdi, status, implant = false, implantPhase, caries = false, restored = false, endoDone = false, cariesSurfaces = [], restoredSurfaces = [], restorations, sealedSurfaces }: { toothLabel: string; marks: ToothMark[]; crown?: boolean; absent?: boolean; fdi?: number; status?: string; implant?: boolean; implantPhase?: ImplantPhase; caries?: boolean; restored?: boolean; endoDone?: boolean; cariesSurfaces?: CariesSpotInput[]; restoredSurfaces?: CariesSpotInput["surface"][]; restorations?: RestorationInput[]; sealedSurfaces?: CariesSpotInput["surface"][] }) {
+export function ToothDetailView({ toothLabel, marks, crown = false, absent = false, absentLabel = "Ausente", fdi, status, implant = false, implantPhase, caries = false, restored = false, endoDone = false, cariesSurfaces = [], restoredSurfaces = [], restorations, sealedSurfaces }: { toothLabel: string; marks: ToothMark[]; crown?: boolean; absent?: boolean; absentLabel?: string; fdi?: number; status?: string; implant?: boolean; implantPhase?: ImplantPhase; caries?: boolean; restored?: boolean; endoDone?: boolean; cariesSurfaces?: CariesSpotInput[]; restoredSurfaces?: CariesSpotInput["surface"][]; restorations?: RestorationInput[]; sealedSurfaces?: CariesSpotInput["surface"][] }) {
   const mark = (kind: ToothMarkKind) => marks.find((item) => item.kind === kind);
   const dash = (kind: ToothMarkKind) => (mark(kind)?.status === "planificado" ? "6 5" : undefined);
   const soft = (kind: ToothMarkKind) => (mark(kind)?.status === "realizado" ? 1 : 0.55);
@@ -24,9 +24,9 @@ export function ToothDetailView({ toothLabel, marks, crown = false, absent = fal
     <p className="text-sm font-semibold text-[#3b3355]">Vista ampliada · FDI {toothLabel}</p>
     <div className="mt-2 flex flex-wrap items-start gap-5">
       {photo ? <figure className="relative m-0 w-[210px] shrink-0 overflow-hidden max-sm:mx-auto rounded-xl bg-[#14161b]" data-testid="tooth-photo" data-kind={photo.kind}>
-        <span className="block" style={{ opacity: absent ? 0.18 : 1, filter: absent ? "grayscale(1)" : undefined }}><PhotoStack photo={photo} intrinsic eager alt={`Imagen referencial de la pieza ${toothLabel}: ${absent ? "ausente" : photo.kind === "lesion" ? (status ?? "estado general") : photo.kind === "sano" ? "sin tratamientos registrados" : photo.kind.replace("-", " ")}`} /></span>
+        <span className="block" style={{ opacity: absent ? 0.18 : 1, filter: absent ? "grayscale(1)" : undefined }}><PhotoStack photo={photo} intrinsic eager alt={`Imagen referencial de la pieza ${toothLabel}: ${absent ? absentLabel.toLowerCase() : photo.kind === "lesion" ? (status ?? "estado general") : photo.kind === "sano" ? "sin tratamientos registrados" : photo.kind.replace("-", " ")}`} /></span>
         {!absent && <CariesOverlay spots={photo.lesions} />}
-        {absent && <figcaption className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm font-semibold text-white">Ausente</figcaption>}
+        {absent && <figcaption className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm font-semibold text-white">{absentLabel}</figcaption>}
         {plannedEndo && <span className={`absolute left-2 ${photo.upper ? "bottom-2" : "top-2"} rounded-full bg-[#f5b946] px-2 py-0.5 text-[11px] font-semibold text-[#3b2a05]`}>Planificado</span>}
         <p className={`absolute inset-x-0 ${photo.upper ? "top-0" : "bottom-0"} bg-black/55 px-2 py-1 text-center text-[10px] text-white/80`}>Imagen referencial, no es el paciente</p>
       </figure> : <svg viewBox="0 0 240 320" role="img" aria-label={`Esquema ampliado de la pieza ${toothLabel}: ${marks.length ? marks.map((item) => `${item.label} ${STATUS_TEXT[item.status]}`).join(", ") : "sin tratamientos dibujados"}`} className="h-[300px] w-[225px] shrink-0">
@@ -50,7 +50,7 @@ export function ToothDetailView({ toothLabel, marks, crown = false, absent = fal
         {protesis && <g opacity={soft("protesis")}><path d="M64 152 C44 120 50 54 90 37 C108 28 132 28 150 37 C190 54 196 120 176 152 Z" fill="none" stroke={COLOR.protesis} strokeWidth="4" strokeDasharray={dash("protesis") ?? "10 4"} /><line x1="8" y1="96" x2="52" y2="96" stroke={COLOR.protesis} strokeWidth="6" strokeLinecap="round" /><line x1="188" y1="96" x2="232" y2="96" stroke={COLOR.protesis} strokeWidth="6" strokeLinecap="round" /></g>}
         {/* Bracket y arco */}
         {orto && <g opacity={soft("ortodoncia")}><line x1="10" y1="98" x2="56" y2="98" stroke={COLOR.ortodoncia} strokeWidth="2.5" strokeDasharray={dash("ortodoncia")} /><rect x="42" y="86" width="20" height="24" rx="3" fill={orto.status === "planificado" ? "none" : COLOR.ortodoncia} stroke={COLOR.ortodoncia} strokeWidth="2" strokeDasharray={dash("ortodoncia")} /></g>}
-        {absent && <text x="120" y="170" fontSize="14" textAnchor="middle" fill="#6b6a7c" fontWeight="600">Ausente</text>}
+        {absent && <text x="120" y="170" fontSize="14" textAnchor="middle" fill="#6b6a7c" fontWeight="600">{absentLabel}</text>}
         <text x="120" y="314" fontSize="10" textAnchor="middle" fill="#6b6a7c">Esquema, no a escala</text>
       </svg>}
       <div className="min-w-[180px] flex-1 text-sm">

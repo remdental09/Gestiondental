@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { formatFdi, type OdontogramData, type OdontogramSurface, type SurfaceFinding } from "@/app/clinical-data";
 import { appendToothHistory, toothHistorySnapshot } from "@/app/odontogram-history";
 import { isCariesDepth } from "@/lib/caries";
+import { isNotInMouth, NO_SURFACES_ERROR } from "@/lib/tooth-status";
 import { getDb } from "@/db";
 import { toothStatuses } from "@/db/schema";
 
@@ -43,7 +44,7 @@ export async function persistMcpToothSurface(ownerId: string, patientId: number,
   const surfaces = { ...record(raw.surfaces) } as OdontogramData["surfaces"];
   if (surfaces[tooth] != null && !object(surfaces[tooth])) return { saved: false, error: "Las superficies registradas no se pudieron leer; no se modificó." };
   const chart: OdontogramData = { teeth: states, surfaces, missingReason: { ...record(raw.missingReason) } as OdontogramData["missingReason"], crowns: { ...record(raw.crowns) } as NonNullable<OdontogramData["crowns"]>, history: Array.isArray(raw.history) ? [...raw.history] as NonNullable<OdontogramData["history"]> : [] };
-  if (["Ausente", "Implante", "Implante con pilar"].includes(chart.teeth[tooth] ?? "")) return { saved: false, error: "No se registran superficies dentarias en dientes ausentes o implantes." };
+  if (isNotInMouth(chart.teeth[tooth]) || ["Implante", "Implante con pilar"].includes(chart.teeth[tooth] ?? "")) return { saved: false, error: NO_SURFACES_ERROR };
   const crown = chart.crowns?.[tooth];
   if (crown != null && !object(crown)) return { saved: false, error: "El detalle de corona no se pudo leer; no se modificó." };
   if (crown?.foundation === "implant") return { saved: false, error: "La corona figura sobre implante; revisa el soporte antes de registrar superficies dentarias." };

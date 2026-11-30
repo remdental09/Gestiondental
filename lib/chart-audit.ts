@@ -1,4 +1,5 @@
 import type { OdontogramData } from "../app/clinical-data.ts";
+import { isNotInMouth, statusAllowedForTooth } from "./tooth-status.ts";
 
 export type ChartIssue = { tooth: number; problem: string; fix: string };
 
@@ -20,10 +21,12 @@ export function auditChart(chart: OdontogramData): ChartIssue[] {
     const crown = chart.crowns?.[tooth];
     const implant = status === "Implante" || status === "Implante con pilar";
     const list = faces.map(([face, f]) => `${NAMES[f!.condition] ?? f!.condition} ${face}`).join(", ");
-    if ((implant || status === "Ausente") && faces.length)
+    if ((implant || isNotInMouth(status)) && faces.length)
       issues.push({ tooth, problem: `figura como ${status.toLowerCase()} pero conserva caras de diente natural (${list}).`, fix: "Si las caras son de antes de perder la pieza, déjalas «Sin examinar»; si la pieza sigue ahí, corrige el estado." });
-    if (status === "Ausente" && crown)
-      issues.push({ tooth, problem: "figura ausente pero tiene una corona registrada.", fix: "Revisa si la pieza está o si la corona va sobre implante." });
+    if (isNotInMouth(status) && crown)
+      issues.push({ tooth, problem: `figura ${status.toLowerCase()} pero tiene una corona registrada.`, fix: "Revisa si la pieza está o si la corona va sobre implante." });
+    if (!statusAllowedForTooth(status, tooth))
+      issues.push({ tooth, problem: "es un diente permanente marcado como exfoliado.", fix: "Solo los temporales se exfolian: usa «Ausente» o «Sin erupcionar»." });
     if (crown?.foundation === "implant" && !implant)
       issues.push({ tooth, problem: `tiene corona sobre implante pero el estado es «${status}».`, fix: "Marca la pieza como implante o corrige el soporte de la corona." });
     if (status === "Corona" && faces.some(([, f]) => f?.condition === "sealant"))

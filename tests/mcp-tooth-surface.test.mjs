@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { appendToothHistory, toothHistorySnapshot } from '../app/odontogram-history.ts';
 import { isCariesDepth } from '../lib/caries.ts';
+import { isNotInMouth, NO_SURFACES_ERROR } from '../lib/tooth-status.ts';
 
 const source = readFileSync(new URL('../app/mcp-tooth-surface.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -22,6 +23,7 @@ function setup(initial, { concurrent = false, failVerify = false } = {}) {
     '@/app/clinical-data': { formatFdi: tooth => `${Math.floor(tooth / 10)}.${tooth % 10}` },
     '@/app/odontogram-history': { appendToothHistory, toothHistorySnapshot },
     '@/lib/caries': { isCariesDepth },
+    '@/lib/tooth-status': { isNotInMouth, NO_SURFACES_ERROR },
     '@/db': { getDb: () => db },
     '@/db/schema': { toothStatuses: { patientId: 'patientId', ownerId: 'ownerId', data: 'data' } },
   };

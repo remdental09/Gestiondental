@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
-import { ALL_TOOTH_STATUSES } from "@/lib/tooth-status";
+import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
 import { persistMcpToothStatus } from "@/app/mcp-tooth-status";
@@ -435,6 +435,7 @@ async function setToothStatus(ownerId: string, args: JsonRecord) {
   const statuses = ALL_TOOTH_STATUSES;
   if (!Number.isSafeInteger(patientId) || patientId <= 0) return { saved: false, missingFields: ["Paciente"] };
   if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || !statuses.includes(status)) return { saved: false, invalidFields: ["Pieza o estado general"] };
+  if (!statusAllowedForTooth(status, tooth)) return { saved: false, invalidFields: ["Pieza o estado general"], error: EXFOLIATED_PERMANENT_ERROR };
   const db = getDb();
   const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) return { saved: false, error: "No encontré esa ficha. Busca al paciente antes de guardar." };

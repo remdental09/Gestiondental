@@ -8,7 +8,7 @@
  * Así un caso nuevo (que nadie previó) cae igual en la misma lógica.
  */
 
-export type Substrate = "natural" | "ausente" | "implante" | "desconocido";
+export type Substrate = "natural" | "ausente" | "sin-erupcionar" | "implante" | "desconocido";
 
 /** Lo que el dictado dice que pasó HOY en esa pieza (no lo que se planifica). */
 export type ToothEvents = {
@@ -34,7 +34,9 @@ export function substrateOf(state: ProposedState | undefined): Substrate {
   if (!state || state.status === "Sin hallazgos") return "desconocido";
   if (state.status === "Implante" || state.status === "Implante con pilar") return "implante";
   if (state.status === "Corona") return state.foundation === "implant" ? "implante" : "natural";
-  if (state.status === "Ausente") return "ausente";
+  if (state.status === "Ausente" || state.status === "Exfoliado") return "ausente";
+  // Aún no sale: puede erupcionar (o indicarse su extracción), así que no se trata como un alvéolo vacío.
+  if (state.status === "Sin erupcionar") return "sin-erupcionar";
   return "natural"; // Indicación de exodoncia, Resto radicular con endodoncia
 }
 
@@ -71,7 +73,7 @@ export function eventsFrom(ownSentences: string[]): ToothEvents {
   return events;
 }
 
-const label = (s: Substrate) => ({ natural: "diente natural", ausente: "pieza ausente", implante: "implante", desconocido: "sin registro" })[s];
+const label = (s: Substrate) => ({ natural: "diente natural", ausente: "pieza ausente", "sin-erupcionar": "pieza sin erupcionar", implante: "implante", desconocido: "sin registro" })[s];
 
 /**
  * ¿Es clínicamente posible que la pieza quede en `next`, dado lo registrado y lo que se hizo hoy?
@@ -123,5 +125,6 @@ export function checkSurface(current: ChartTooth | undefined, finalState: Propos
   const sub = substrateOf(finalState ?? current);
   if (sub === "implante") return { ok: false, reason: "se le registra una cara (caries u obturación) pero es un implante; las caras son de un diente natural." };
   if (sub === "ausente") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura ausente." };
+  if (sub === "sin-erupcionar") return { ok: false, reason: "se le registra una cara (caries u obturación) pero figura sin erupcionar; si ya salió, cambia primero su estado." };
   return { ok: true, replaces: false };
 }

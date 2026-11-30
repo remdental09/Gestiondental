@@ -8,7 +8,7 @@ test("en el celular el odontograma se ve por cuadrante, sin scroll lateral", () 
   assert.match(src, /data-testid="odontogram-mobile"/);
   assert.match(src, /sm:hidden" data-testid="odontogram-mobile"/);
   assert.match(src, /hidden space-y-3 overflow-x-auto sm:block/);
-  assert.match(src, /teeth\.slice\(mobileQuad\*quadSize,\(mobileQuad\+1\)\*quadSize\)/);
+  assert.match(src, /quadrantRows\(dentition,mobileQuad\)\.map/);
   assert.match(src, /grid-cols-8/);
 });
 

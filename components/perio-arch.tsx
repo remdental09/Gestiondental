@@ -185,7 +185,7 @@ function ArchRow({ jaw, face, geo, view, images, gumOpacity, selected, teeth, on
     {!solo && slots.map((slot: ToothSlot, i) => {
       const lv = view.levels[i], data = teeth[slot.tooth], isSel = selected === slot.tooth;
       const note = [data?.mobility && data.mobility !== "0" ? `M ${data.mobility}` : "", data?.furcation ? `F ${data.furcation}` : ""].filter(Boolean).join(" · ");
-      const label = lv.excluded === "absent" ? "ausente" : lv.excluded === "implant" ? "implante" : null;
+      const label = lv.excluded === "absent" ? lv.absentLabel ?? "ausente" : lv.excluded === "implant" ? "implante" : null;
       return <button key={slot.tooth} type="button" disabled={lv.excluded === "absent"} onClick={event => {
           // Un clic selecciona; doble clic (o Enter sobre la pieza ya seleccionada) abre la pieza en grande.
           const previous = lastClick.current, double = previous?.tooth === slot.tooth && event.timeStamp - previous.at < 420;

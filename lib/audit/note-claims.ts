@@ -1,6 +1,7 @@
 import type { OdontogramData } from "../../app/clinical-data.ts";
 import { chileToFdi, isValidFdi, universalToFdi } from "../dictation/proposal.ts";
 import type { AuditFinding } from "./record-audit.ts";
+import { isNotInMouth } from "../tooth-status.ts";
 
 /**
  * Auditoría posterior, capa 2: relectura ciega de la evolución guardada.
@@ -83,11 +84,11 @@ const facesOf = (chart: OdontogramData, tooth: number) => Object.values(chart.su
 /** ¿El odontograma NO refleja lo que la nota afirma? Ante la duda (pieza ya sin diente natural, con corona…) no avisa. */
 export function chartLacks(chart: OdontogramData, claim: NoteClaim): boolean {
   const status = chart.teeth[claim.tooth] ?? "Sin hallazgos";
-  const natural = !["Ausente", "Implante", "Implante con pilar"].includes(status);
+  const natural = !isNotInMouth(status) && !["Implante", "Implante con pilar"].includes(status);
   switch (claim.estado) {
     case "corona": return !hasCrown(chart, claim.tooth);
     case "implante": return !status.startsWith("Implante");
-    case "ausente": return status !== "Ausente";
+    case "ausente": return !isNotInMouth(status);
     // Con caries registrada en la pieza no se avisa: «se coloca ionómero» puede ser una inactivación de caries (la caries sigue en el
     // odontograma a propósito) y no una obturación. Esa duda es del profesional, no del auditor.
     case "obturacion": return natural && !hasCrown(chart, claim.tooth) && !facesOf(chart, claim.tooth).some((face) => face?.condition === "restored" || face?.condition === "other_restoration" || face?.condition === "caries");
