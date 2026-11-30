@@ -1,33 +1,190 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Clinical image routes are authenticated and must load with the browser session. */
-import { useRef, useState } from "react";
-import { FileText, ImagePlus, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ClipboardPaste, Download, FileText, ImagePlus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ClinicalImage } from "@/app/clinical-data";
+import { CaptureLink } from "@/components/capture-link";
+import { CutOffer, type Offer } from "@/components/cut-offer";
+import { cutViews } from "@/lib/capture-crop";
+import type { DetectedView } from "@/lib/capture-detect";
 import { thumbUrl } from "@/lib/image-compress";
+import { patientImageDescription, patientImageKind, PATIENT_IMAGE_VIEWS, type PatientImageView } from "@/lib/patient-image-view";
 
 const MAX_SIZE = 12 * 1024 * 1024;
 const MAX_IMAGES = 100;
-const formats = ["image/jpeg","image/png","image/webp","application/pdf"];
+const formats = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+type PatientOffer = Offer & { note: string; kind: ClinicalImage["kind"]; view: PatientImageView };
 
-export function PatientImages({images,onAdd,onRemove}:{images:ClinicalImage[];onAdd:(files:File[],kind:ClinicalImage["kind"],note:string)=>Promise<void>;onRemove:(id:number)=>Promise<void>}) {
-  const inputRef=useRef<HTMLInputElement|null>(null);
-  const [kind,setKind]=useState<ClinicalImage["kind"]>("Radiografía"),[note,setNote]=useState(""),[error,setError]=useState(""),[open,setOpen]=useState<ClinicalImage|null>(null);
-  const chooseFiles=async(selected:FileList|null)=>{
-    if(!selected?.length)return;
-    const files=Array.from(selected);
-    if(images.length+files.length>MAX_IMAGES){setError(`Máximo ${MAX_IMAGES} imágenes por paciente.`);return}
-    if(files.some(file=>!formats.includes(file.type))){setError("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten.");return}
-    if(files.some(file=>file.size>MAX_SIZE)){setError("Cada archivo debe pesar menos de 12 MB.");return}
-    try { await onAdd(files,kind,note.trim());setNote("");setError(""); } catch(e) { setError(e instanceof Error?e.message:"No se pudieron guardar las imágenes."); }
+const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
+const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
+const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
+
+export function PatientImages({ active, patientName, patientId, images, onAdd, onRemove }: {
+  active: boolean;
+  patientId: number;
+  patientName: string;
+  images: ClinicalImage[];
+  onAdd: (files: File[], kind: ClinicalImage["kind"], note: string) => Promise<void>;
+  onRemove: (id: number) => Promise<void>;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const previews = useRef(new Set<string>());
+  const offered = useRef(0);
+  const busyRef = useRef(false);
+  const [kind, setKind] = useState<ClinicalImage["kind"]>("Captura CBCT");
+  const [view, setView] = useState<PatientImageView>("Transversal");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<ClinicalImage | null>(null);
+  const [windows, setWindows] = useState(false);
+  const [offers, setOffers] = useState<PatientOffer[]>([]);
+
+  const preview = useCallback((file: File) => {
+    const url = URL.createObjectURL(file);
+    previews.current.add(url);
+    return url;
+  }, []);
+  const release = (urls: string[]) => urls.forEach(url => { URL.revokeObjectURL(url); previews.current.delete(url); });
+  useEffect(() => {
+    setWindows(/Windows/i.test(navigator.userAgent));
+    const urls = previews.current;
+    return () => { urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); };
+  }, []);
+
+  const save = useCallback(async (files: File[], as: ClinicalImage["kind"], description: string) => {
+    if (!files.length) return;
+    if (images.length + files.length > MAX_IMAGES) throw new Error(`Máximo ${MAX_IMAGES} imágenes por paciente.`);
+    if (files.some(file => !formats.includes(file.type))) throw new Error("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten.");
+    if (files.some(file => file.size > MAX_SIZE)) throw new Error("Cada archivo debe pesar menos de 12 MB.");
+    await onAdd(files, as, description.trim());
+  }, [images.length, onAdd]);
+
+  const receive = useCallback(async (selected: File[]) => {
+    if (!selected.length || busyRef.current) return;
+    if (selected.some(file => !formats.includes(file.type))) { setError("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten."); return; }
+    if (selected.some(file => file.size > MAX_SIZE)) { setError("Cada archivo debe pesar menos de 12 MB."); return; }
+    if (images.length + selected.length > MAX_IMAGES) { setError(`Máximo ${MAX_IMAGES} imágenes por paciente.`); return; }
+
+    setError("");
+    const plain: File[] = [];
+    const found: PatientOffer[] = [];
+    if (kind === "Captura CBCT" && view !== "Radiografía") {
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        for (const original of selected) {
+          if (!original.type.startsWith("image/")) { plain.push(original); continue; }
+          const cuts = await cutViews(original, "all", null, { date: null, partsOnly: true });
+          if (!cuts.length) { plain.push(original); continue; }
+          found.push({ id: ++offered.current, target: patientId, original, url: preview(original),
+            cuts: cuts.map(cutItem => ({ ...cutItem, url: preview(cutItem.file) })),
+            chosen: [cuts.find(cutItem => cutItem.view === view)?.view ?? cuts[0].view], note: note.trim(), kind, view });
+        }
+      } finally { busyRef.current = false; setBusy(false); }
+    } else plain.push(...selected);
+
+    if (found.length) setOffers(list => [...list, ...found]);
+    if (plain.length) {
+      try {
+        const description = kind === "Captura CBCT" ? patientImageDescription(note, view) : note.trim();
+        await save(plain, kind, description);
+        setNote("");
+      } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
+    }
+  }, [images.length, kind, note, patientId, preview, save, view]);
+
+  const chooseFiles = (selected: FileList | null) => { if (selected?.length) void receive(Array.from(selected)); };
+  const pasteButton = async () => {
+    setError("");
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      for (const item of items) {
+        const type = item.types.find(value => /^image\/(png|jpeg|webp)$/.test(value));
+        if (type) files.push(new File([await item.getType(type)], "captura", { type }));
+      }
+      if (!files.length) { setError("No hay una imagen copiada. Captura el corte y vuelve a intentarlo."); return; }
+      await receive(files);
+    } catch { setError("El navegador no permitió leer lo copiado. Presiona Ctrl+V (en Mac, ⌘V)."); }
   };
-  return <div className="surface space-y-5"><div><h3 className="font-semibold">Imágenes y documentos clínicos</h3><p className="mt-1 text-sm text-[#615f73]">Adjunta radiografías, capturas seleccionadas del cone beam o documentos PDF a este paciente.</p></div>
-    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={e=>setKind(e.target.value as ClinicalImage["kind"])} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Radiografía</option><option>Captura CBCT</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={e=>setNote(e.target.value)} className="mt-1" placeholder="Ej. corte sagital, zona 3.6"/></label></div>
-    <input ref={inputRef} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" className="sr-only" aria-label="Seleccionar imágenes o documentos clínicos" onChange={e=>{void chooseFiles(e.target.files);e.target.value=""}}/><Button type="button" variant="outline" onClick={()=>inputRef.current?.click()}><ImagePlus className="mr-2 size-4"/>Seleccionar archivos</Button>
+
+  useEffect(() => {
+    if (!active) return;
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable='true']")) return;
+      const files = [...(event.clipboardData?.items ?? [])].filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => !!file);
+      if (files.length) { event.preventDefault(); void receive(files); }
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [active, receive]);
+
+  const closeOffer = (offer: PatientOffer) => {
+    release([offer.url, ...offer.cuts.map(cutItem => cutItem.url)]);
+    setOffers(list => list.filter(item => item.id !== offer.id));
+  };
+  const toggleCut = (offer: PatientOffer, cutItem: DetectedView) => setOffers(list => list.map(item => item.id !== offer.id ? item
+    : { ...item, cuts: item.cuts, chosen: item.chosen.includes(cutItem) ? item.chosen.filter(other => other !== cutItem) : [...item.chosen, cutItem] }));
+  const saveCuts = async (offer: PatientOffer) => {
+    if (busyRef.current || offer.target !== patientId) return;
+    busyRef.current = true; setBusy(true); setError("");
+    try {
+      const wanted = offer.cuts.filter(cutItem => offer.chosen.includes(cutItem.view));
+      for (const cutItem of wanted) {
+        await save([cutItem.file], "Captura CBCT", patientImageDescription(offer.note, cutItem.view));
+        setOffers(list => list.map(item => item.id !== offer.id ? item
+          : { ...item, cuts: item.cuts.filter(other => other.view !== cutItem.view), chosen: item.chosen.filter(other => other !== cutItem.view) }));
+      }
+      closeOffer(offer);
+      setNote("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar los cortes seleccionados."); }
+    finally { busyRef.current = false; setBusy(false); }
+  };
+  const saveWhole = async (offer: PatientOffer) => {
+    if (busyRef.current || offer.target !== patientId) return;
+    busyRef.current = true; setBusy(true); setError("");
+    try { await save([offer.original], offer.kind, patientImageDescription(offer.note, offer.view)); closeOffer(offer); setNote(""); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar la imagen completa."); }
+    finally { busyRef.current = false; setBusy(false); }
+  };
+
+  const capture = async (file: File, capturedView: PatientImageView): Promise<"saved" | "busy" | "failed"> => {
+    if (busyRef.current) return "busy";
+    busyRef.current = true; setBusy(true); setError("");
+    try {
+      await save([file], patientImageKind(capturedView), patientImageDescription(note, capturedView));
+      setNote("");
+      return "saved";
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo guardar la captura.");
+      return "failed";
+    } finally { busyRef.current = false; setBusy(false); }
+  };
+
+  return <div className="surface space-y-5" data-testid="patient-images" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void receive([...event.dataTransfer.files]); }}>
+    <div><h3 className="font-semibold">Imágenes y documentos clínicos</h3><p className="mt-1 text-sm text-[#615f73]">Adjunta radiografías, capturas CBCT o documentos PDF a este paciente. Las vistas quedan disponibles aquí, aunque no exista una ficha de implantología.</p></div>
+    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={event => setKind(event.target.value as ClinicalImage["kind"])} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura">{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={view === item} className={chip(view === item)} onClick={() => setView(item)}>{item}</button>)}</div>
+    {active && windows && <CaptureLink key={patientId} target="paciente" patientName={patientName} view={view} busy={busy} onCapture={capture} onProblem={setError}/>}
+    <input ref={inputRef} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" className="sr-only" aria-label="Seleccionar imágenes o documentos clínicos" onChange={event => { chooseFiles(event.target.files); event.target.value = ""; }} data-testid="patient-image-file"/>
+    <div className="grid gap-2 sm:grid-cols-2"><button type="button" className={primary} disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Preparando imagen…" : <><ImagePlus className="size-4" aria-hidden="true"/>Subir imagen</>}</button><button type="button" className={secondary} disabled={busy} onClick={() => void pasteButton()} data-testid="patient-image-paste"><ClipboardPaste className="size-4" aria-hidden="true"/>Pegar</button></div>
+    {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     <p className="text-xs leading-5 text-[#615f73]">JPG, PNG, WebP o PDF; hasta 12 MB por archivo y {MAX_IMAGES} archivos por paciente. No se carga el volumen CBCT completo. Las capturas no sustituyen el estudio original para diagnóstico.</p>
-    {error&&<p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
-    {images.length?<div className="grid gap-3 sm:grid-cols-2">{images.map(img=>{const isPdf=img.contentType==="application/pdf"||img.name.toLowerCase().endsWith(".pdf");return <div key={img.id} className="overflow-hidden rounded-xl border border-[#dddbe6]"><button type="button" className="flex h-44 w-full items-center justify-center gap-3 bg-[#edf3f3] text-[#315963]" onClick={()=>setOpen(img)} aria-label={`Abrir ${img.name}`}>{isPdf?<><FileText className="size-10"/><span className="font-semibold">Ver PDF</span></>:<img src={thumbUrl(img.url)} loading="lazy" alt={img.note||`${img.kind}: ${img.name}`} className="h-44 w-full object-contain"/>}</button><div className="space-y-1 p-3"><p className="truncate text-sm font-semibold">{img.name}</p><p className="text-xs text-[#615f73]">{img.kind} · {(img.size/1024/1024).toFixed(1)} MB · {img.addedAt}</p>{img.note&&<p className="text-sm text-[#57566a]">{img.note}</p>}<Button type="button" variant="ghost" size="sm" className="mt-1 text-[#a43542]" onClick={()=>{void onRemove(img.id).catch(e=>setError(e instanceof Error?e.message:"No se pudo quitar el archivo."))}}><Trash2 className="mr-1 size-4"/>Quitar archivo</Button></div></div>})}</div>:<p className="rounded-xl border border-dashed border-[#dddbe6] p-5 text-center text-sm text-[#6b6a7c]">Aún no hay imágenes ni documentos de este paciente.</p>}
-    {open&&<div role="dialog" aria-modal="true" aria-label={open.name} className="fixed inset-0 z-[70] flex flex-col bg-[#2a2540]/95 p-4 text-white"><div className="mb-3 flex items-center justify-between gap-3"><div><strong>{open.kind}</strong><p className="text-sm text-[#d2e1e3]">{open.name}</p></div><button type="button" className="rounded-lg p-2 hover:bg-white/10" aria-label="Cerrar archivo" onClick={()=>setOpen(null)}><X/></button></div>{open.contentType==="application/pdf"||open.name.toLowerCase().endsWith(".pdf")?<iframe src={open.url} title={open.name} className="min-h-0 flex-1 rounded-lg bg-white"/>:<img src={open.url} alt={open.note||open.name} className="min-h-0 flex-1 object-contain"/>}{open.note&&<p className="mt-3 text-sm">{open.note}</p>}</div>}
+    {offers.map(offer => <CutOffer key={offer.id} offer={offer} waiting={offers.length - 1} patientName={patientName} view={offer.view} busy={busy}
+      onToggle={cutView => toggleCut(offer, cutView)} onSaveCuts={() => void saveCuts(offer)} onSaveWhole={() => void saveWhole(offer)} onDiscard={() => closeOffer(offer)}/>)}
+    {active && windows && <details className="rounded-xl border border-[#e6e4ee] px-3" data-testid="patient-image-capturer">
+      <summary className="cursor-pointer py-3 text-sm font-semibold text-[#473a6d]">Instalar capturadora (Windows, versión de prueba)</summary>
+      <p className="text-sm text-[#615f73]">Desde aquí puedes capturar una vista de Blue Sky Plan, recortar cortes detectados y guardarlos directamente en las imágenes de la ficha del paciente. Comprueba el nombre del paciente antes de guardar. La capturadora aún no está firmada y se descarga solo desde un computador con Windows.</p>
+      <a href="/descargas/capturadora-speakdent-prueba.zip" download className={`${secondary} my-3`}><Download className="size-4" aria-hidden="true"/>Descargar capturadora</a>
+    </details>}
+    {images.length ? <div className="grid gap-3 sm:grid-cols-2">{images.map(image => { const isPdf = image.contentType === "application/pdf" || image.name.toLowerCase().endsWith(".pdf"); return <div key={image.id} className="overflow-hidden rounded-xl border border-[#dddbe6]">
+      <button type="button" className="flex h-44 w-full items-center justify-center gap-3 bg-[#edf3f3] text-[#315963]" onClick={() => setOpen(image)} aria-label={`Abrir ${image.name}`}>{isPdf ? <><FileText className="size-10"/><span className="font-semibold">Ver PDF</span></> : <img src={thumbUrl(image.url)} loading="lazy" alt={image.note || `${image.kind}: ${image.name}`} className="h-44 w-full object-contain"/>}</button>
+      <div className="space-y-1 p-3"><p className="truncate text-sm font-semibold">{image.name}</p><p className="text-xs text-[#615f73]">{image.kind} · {(image.size / 1024 / 1024).toFixed(1)} MB · {image.addedAt}</p>{image.note && <p className="text-sm text-[#57566a]">{image.note}</p>}<Button type="button" variant="ghost" size="sm" className="mt-1 text-[#a43542]" onClick={() => { void onRemove(image.id).catch(reason => setError(reason instanceof Error ? reason.message : "No se pudo quitar el archivo.")); }}><Trash2 className="mr-1 size-4"/>Quitar archivo</Button></div>
+    </div>; })}</div> : <p className="rounded-xl border border-dashed border-[#dddbe6] p-5 text-center text-sm text-[#6b6a7c]">Aún no hay imágenes ni documentos de este paciente.</p>}
+    {open && <div role="dialog" aria-modal="true" aria-label={open.name} className="fixed inset-0 z-[70] flex flex-col bg-[#2a2540]/95 p-4 text-white"><div className="mb-3 flex items-center justify-between gap-3"><div><strong>{open.kind}</strong><p className="text-sm text-[#d2e1e3]">{open.name}</p></div><button type="button" className="rounded-lg p-2 hover:bg-white/10" aria-label="Cerrar archivo" onClick={() => setOpen(null)}><X/></button></div>{open.contentType === "application/pdf" || open.name.toLowerCase().endsWith(".pdf") ? <iframe src={open.url} title={open.name} className="min-h-0 flex-1 rounded-lg bg-white"/> : <img src={open.url} alt={open.note || open.name} className="min-h-0 flex-1 object-contain"/>}{open.note && <p className="mt-3 text-sm">{open.note}</p>}</div>}
   </div>;
 }
+
