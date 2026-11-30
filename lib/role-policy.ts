@@ -102,10 +102,10 @@ const NAV: Record<StaffRole, Set<string>> = {
 };
 export const navAllowed = (role: string | null | undefined, section: string) => !isStaffRole(role) || NAV[role].has(section);
 
-/** Pestañas de la ficha por rol. Recepción: solo presupuestos (datos administrativos van en el encabezado). */
+/** Pestañas de la ficha por rol. Recepción: presupuestos y el historial sin lo clínico (datos administrativos van en el encabezado). */
 const TABS: Record<StaffRole, Set<string>> = {
-  recepcion: new Set(["presupuestos"]),
-  asistente: new Set(["evoluciones", "odontograma", "periodontograma", "imagenes", "endodoncia", "ortodoncia", "presupuestos"]),
+  recepcion: new Set(["presupuestos", "historial"]),
+  asistente: new Set(["evoluciones", "historial", "odontograma", "periodontograma", "imagenes", "endodoncia", "ortodoncia", "presupuestos"]),
 };
 export const tabAllowed = (role: string | null | undefined, tab: string) => !isStaffRole(role) || TABS[role].has(tab);
 export const firstTab = (role: string | null | undefined) => (role === "recepcion" ? "presupuestos" : "evoluciones");

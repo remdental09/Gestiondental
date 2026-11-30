@@ -24,6 +24,13 @@ export async function GET(request: Request) {
     const db = getDb();
     const [patient] = await db.select({ id: patients.id }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, user.userId))).limit(1);
     if (!patient) return fail("Paciente no encontrado.", 404);
+    // Resumen para el historial del paciente: sin contenido, firmas ni timbres.
+    if (new URL(request.url).searchParams.get("resumen") === "1") {
+      const documents = await db.select({ id: patientDocuments.id, title: patientDocuments.title, status: patientDocuments.status, createdAt: patientDocuments.createdAt, issuedAt: patientDocuments.issuedAt, revokedAt: patientDocuments.revokedAt, revokedReason: patientDocuments.revokedReason, createdByName: patientDocuments.createdByName })
+        .from(patientDocuments).where(and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId)))
+        .orderBy(desc(patientDocuments.id)).limit(500);
+      return Response.json({ documents }, { headers: { "Cache-Control": "no-store" } });
+    }
     const rows = await db.select({ document: patientDocuments, documentMark: professionalDocumentSettings.documentMark })
       .from(patientDocuments).leftJoin(professionalDocumentSettings, eq(patientDocuments.createdBy, professionalDocumentSettings.professionalId))
       .where(and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId)))

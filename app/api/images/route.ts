@@ -6,6 +6,7 @@ import { clinicalImages, patients } from "@/db/schema";
 import { MAX_THUMB_BYTES } from "@/lib/image-compress";
 import { thumbKey } from "@/lib/image-keys";
 import { checkUploadQuota } from "@/lib/space-quota";
+import { chileDay } from "@/lib/chile-day";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -47,6 +48,6 @@ export async function POST(request: Request) {
     try {
       [image] = await db.insert(clinicalImages).values({ ownerId, patientId, objectKey: key, name: String(data.get("name") || "Imagen").slice(0, 220), kind: String(kind), note, size: file.size, contentType: file.type, addedAt: t }).returning();
     } catch (e) { await env.BUCKET.delete([key, thumbKey(key)]); throw e; }
-    return Response.json({ image: { id: image.id, patientId, url: "/api/images/" + image.id, name: image.name, kind: image.kind, note, size: image.size, addedAt: new Intl.DateTimeFormat("es-CL", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Santiago" }).format(new Date(t)) } }, { status: 201 });
+    return Response.json({ image: { id: image.id, patientId, url: "/api/images/" + image.id, name: image.name, kind: image.kind, note, size: image.size, addedOn: chileDay(t), addedAt: new Intl.DateTimeFormat("es-CL", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Santiago" }).format(new Date(t)) } }, { status: 201 });
   } catch { return fail("No se pudo guardar la imagen. Intenta otra vez.", 503); }
 }
