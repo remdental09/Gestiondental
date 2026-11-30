@@ -31,6 +31,9 @@ export const PAPEL_CSS = `.practice-card[data-papel],.practice-card[data-papel] 
 .doc-listo b{display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#c95f35;color:#fff;font-size:10px}
 .practice-card.con-lema .practice-copy .papel-lema{display:block;margin-top:11px;color:#b2522c;font:italic 16px/1.3 Georgia,"Times New Roman",serif;opacity:0}
 .practice-card.is-papel .practice-copy .papel-lema{opacity:var(--lema,1);translate:0 calc(10px*(1 - var(--lema,1)))}
+.practice-card.con-lema.visto .practice-copy .papel-lema{opacity:1;translate:none}
+.practice-card[data-papel] figure>:not(.papel-sombra),.practice-card[data-papel] .papel-canvas{transition:opacity .45s ease}
+.practice-card[data-papel].reinicia figure>:not(.papel-sombra),.practice-card[data-papel].reinicia .papel-canvas{opacity:0}
 .papel-canvas.papel-hoja{z-index:2}
 .papel-sombra{position:absolute;left:0;top:0;z-index:1;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.55),transparent);opacity:0;pointer-events:none}
 .is-papel .doc.doc-receta{background:none;padding:10px 8px}

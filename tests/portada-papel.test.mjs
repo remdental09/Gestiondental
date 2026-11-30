@@ -33,17 +33,14 @@ test("sin animación disponible se ven las fotos y el texto de siempre", () => {
   assert.doesNotMatch(html, /class="practice-card[^"]*(is-papel|con-lema)/);
 });
 
-test("el script sigue el desplazamiento sin detenerlo", () => {
+test("las animaciones se repiten en bucle solo a la vista, sin detener la página", () => {
   const code = readFileSync(new URL("../public/portada/papel.js", import.meta.url), "utf8");
-  assert.match(code, /addEventListener\("scroll", follow, \{ passive: true \}\)/);
-  assert.doesNotMatch(code, /preventDefault|scrollTo\(|scrollIntoView/);
+  assert.match(code, /it\.time = \(it\.time \+ dt\) % CYCLE/);
+  assert.match(code, /new IntersectionObserver/);
+  assert.match(code, /!entry\.isIntersecting\) \{ it\.on = false/);
+  assert.match(code, /var watch = !still &&/);
+  assert.doesNotMatch(code, /preventDefault|scrollTo\(|scrollIntoView|shadowBlur/);
+  assert.match(PAPEL_CSS, /\.reinicia \.papel-canvas\{opacity:0\}/);
+  assert.match(PAPEL_CSS, /\.con-lema\.visto \.practice-copy \.papel-lema\{opacity:1/);
   for (const kind of ["cubos", "arrugar", "llenar", "avisar"]) assert.match(code, new RegExp(`\\b${kind}: `));
-});
-
-test("con ratón la animación avanza por tiempo y no a saltos de la rueda; con el dedo sigue el desplazamiento", () => {
-  const code = readFileSync(new URL("../public/portada/papel.js", import.meta.url), "utf8");
-  assert.match(code, /matchMedia\("\(hover: hover\) and \(pointer: fine\)"\)/);
-  assert.match(code, /it\.shown \+ dt \/ PLAY/);
-  assert.match(code, /it\.target = progress\(it\.card\)/);
-  assert.doesNotMatch(code, /shadowBlur/);
 });

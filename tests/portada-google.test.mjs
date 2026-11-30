@@ -109,7 +109,7 @@ test("la dentista queda libre: dos fotos con su texto bajo la escena inicial, le
 });
 
 test("solo la portada permite sus scripts propios; las animaciones respetan reducir movimiento y no envían datos", () => {
-  assert.equal(PORTADA_SCENE_CSP, PORTADA_CSP + "; script-src 'self'");
+  assert.equal(PORTADA_SCENE_CSP, PORTADA_CSP + "; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self'");
   assert.doesNotMatch(PORTADA_CSP, /script-src/);
   assert.match(readFileSync(new URL("../worker.ts", import.meta.url), "utf8"), /function portadaResponse[\s\S]{0,200}PORTADA_SCENE_CSP/);
   for (const file of ["diente-vacio", "descanso", "papel"]) {
