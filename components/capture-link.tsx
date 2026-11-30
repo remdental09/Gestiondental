@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, MonitorUp } from "lucide-react";
 import { CAPTURE_REMEMBER_KEY, createCaptureLink, needsCut, patientCheck, viewerPatient, type CaptureState, type CaptureView } from "@/lib/capture-bridge";
 import { cutViews } from "@/lib/capture-crop";
-import type { ImageTooth } from "@/lib/patient-image-view";
+import { claimCaptureTooth, type ImageTooth } from "@/lib/patient-image-view";
 
 type ViewState = CaptureState | { kind: "idle" } | { kind: "connecting" };
 
@@ -44,6 +44,8 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, onC
   useEffect(() => { handlers.current = { onCapture, onProblem, patientName, view, wholeWindow, tooth }; });
   /** Vistas previas de lo retenido: se liberan al decidir o al cerrar la ficha. */
   const previews = useRef(new Set<string>());
+  /** La misma captura puede volver tras «busy»: conserva la pieza elegida en su primer intento. */
+  const captureTeeth = useRef(new Map<string, ImageTooth | null>());
   /** «Capturar todo» sin marcas: la próxima imagen se reparte en las vistas que se encuentren. */
   const splitNext = useRef(false);
   const markedNow = useRef<CaptureView[] | null>(null);
@@ -53,7 +55,8 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, onC
   useEffect(() => {
     const created = createCaptureLink({
       save: async (file, capture) => {
-        const now = handlers.current, as = capture.view ?? now.view, all = splitNext.current, selectedTooth = now.tooth ?? null;
+        const now = handlers.current, as = capture.view ?? now.view, all = splitNext.current;
+        const selectedTooth = claimCaptureTooth(capture.id, now.tooth ?? null, captureTeeth.current);
         const cut = needsCut({ viewer: capture.viewer, view: as, marked: markedNow.current, wholeWindow: now.wholeWindow, all });
         const cuts = cut ? await cutViews(file, all ? "all" : [as], viewerPatient(capture.title)) : [];
         const pieces: { view: CaptureView; file: File }[] = cuts.length ? cuts : [{ view: as, file }];
@@ -71,6 +74,7 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, onC
             return { id: `${capture.id}-${piece.view}`, file: piece.file, url, view: piece.view, shown, tooth: selectedTooth };
           });
           setHeld(list => [...list, ...waiting]);
+          captureTeeth.current.delete(capture.id);
           splitNext.current = false;
           note();
           return "held";
@@ -86,6 +90,7 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, onC
           if (result === "busy" && pieces.length === 1) return "busy";
           if (result !== "saved") failed = true;
         }
+        captureTeeth.current.delete(capture.id);
         splitNext.current = false;
         if (!failed) note();
         return failed ? "failed" : "saved";

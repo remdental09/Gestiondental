@@ -13,6 +13,13 @@ export function isImageTooth(value: unknown): value is ImageTooth {
   return typeof value === "number" && Number.isInteger(value) && (IMAGE_TEETH as readonly number[]).includes(value);
 }
 
+/** Keep the selected FDI tooth stable if a capture is retried while another image is saving. */
+export function claimCaptureTooth(captureId: string, selected: ImageTooth | null, pending: Map<string, ImageTooth | null>): ImageTooth | null {
+  if (pending.has(captureId)) return pending.get(captureId) ?? null;
+  pending.set(captureId, selected);
+  return selected;
+}
+
 export function patientImageKind(view: PatientImageView): "Captura CBCT" | "Radiografía" {
   return view === "Radiografía" ? "Radiografía" : "Captura CBCT";
 }
