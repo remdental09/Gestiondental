@@ -3,6 +3,7 @@ import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL } fro
 import { CONTACT_MESSAGE_MAX, CONTACT_MESSAGE_MIN, CONTACT_TOPICS } from "./contact.ts";
 export { PUBLIC_CONTACT_EMAIL };
 export const PUBLIC_UPDATED = "30 de noviembre de 2026";
+export const PRIVACY_UPDATED = "1 de diciembre de 2026";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 /** La dirección se muestra como texto (sin «mailto»); «email_off» evita que Cloudflare la oculte tras un script. */
@@ -44,7 +45,7 @@ export function aboutPage() {
 <li>Permite dictar por voz la atención del paciente y ordena el texto como evolución clínica, para que el profesional lo revise y confirme.</li>
 <li>Mantiene el odontograma, los diagnósticos y las prestaciones del paciente.</li>
 <li>Opcionalmente, guarda una copia de respaldo de cada ficha en el Google Drive del propio profesional.</li>
-<li>Opcionalmente, muestra en su agenda las citas de su Google Calendar, crea en ese calendario las citas que agenda en la aplicación y envía desde su Gmail la confirmación de cita a sus pacientes.</li>
+<li>Opcionalmente, muestra en su agenda las citas de su Google Calendar; crea, cambia y borra en ese calendario las citas que gestiona desde la aplicación; y envía desde su Gmail correos de su consulta, como confirmaciones de cita, presupuestos y documentos para sus pacientes.</li>
 </ul>
 <h2>Acceso</h2>
 <p>El uso es para profesionales registrados. Cada profesional ingresa con su cuenta de Google y ve únicamente sus propias fichas. El uso es gratuito.</p>
@@ -54,7 +55,7 @@ export function aboutPage() {
 export function privacyPage() {
   return layout("Política de privacidad", `
 <h1>Política de privacidad</h1>
-<p><small>Última actualización: ${PUBLIC_UPDATED}</small></p>
+<p><small>Última actualización: ${PRIVACY_UPDATED}</small></p>
 <p>Esta política explica qué datos trata <strong>SpeakDent</strong> (la «aplicación»), para qué los usa y cómo puedes controlarlos. Responsable del servicio: ${COMPANY_NAME}, RUT ${COMPANY_RUT}, ${COMPANY_LOCATION}. Contacto: ${CONTACT_LINK} o ${CONTACT_ADDRESS}.</p>
 
 <h2>1. Datos que se tratan</h2>
@@ -72,11 +73,12 @@ export function privacyPage() {
 <ul>
 <li><strong>Inicio de sesión:</strong> se usa el correo y el nombre de tu cuenta de Google solo para identificarte y separar tus fichas de las de otros profesionales.</li>
 <li><strong>Google Drive (opcional, permiso <em>drive.file</em>):</strong> solo permite a la aplicación crear y leer los archivos y carpetas que ella misma crea. Con él crea una carpeta «Pacientes» en tu Drive y guarda allí una copia de cada ficha. No ve ni modifica ningún otro archivo de tu Drive.</li>
-<li><strong>Google Calendar, lectura (opcional, permiso <em>calendar.readonly</em>):</strong> lee los eventos de los calendarios que elijas para mostrarlos en la agenda de la aplicación, actualizarlos periódicamente y avisarte de los cambios. No modifica nada con este permiso.</li>
-<li><strong>Google Calendar, citas (opcional, permiso <em>calendar.events</em>):</strong> crea y actualiza en tu calendario las citas que agendas dentro de la aplicación, para que tu agenda de Google quede al día. No borra calendarios ni cambia su configuración.</li>
-<li><strong>Gmail, solo envío (opcional, permiso <em>gmail.send</em>):</strong> envía desde la cuenta que elijas los correos de confirmación de cita a tus pacientes y la agenda semanal a tu personal, cuando activas esas funciones. No lee, no busca ni borra tus correos.</li>
+<li><strong>Google Calendar, lectura (opcional, permiso <em>calendar.readonly</em>):</strong> obtiene la lista de tus calendarios y lee los eventos de los que elijas, para mostrarlos en la agenda de la aplicación, actualizarlos periódicamente y avisarte de los cambios. La aplicación guarda de cada evento los datos de la agenda (como título, fecha y hora) y, si en su descripción o invitados hay un celular o un correo, guarda solo ese dato para reconocer al paciente. No modifica nada con este permiso.</li>
+<li><strong>Google Calendar, citas (opcional, permiso <em>calendar.events</em>):</strong> crea, modifica y borra eventos en tu calendario cuando agendas, cambias o borras una cita desde la aplicación, incluidas las citas que ya estaban en Google Calendar, para que ambas agendas coincidan. El evento puede llevar el nombre y el celular del paciente, el box y el profesional. No borra calendarios ni cambia su configuración.</li>
+<li><strong>Gmail, solo envío (opcional, permiso <em>gmail.send</em>):</strong> envía desde la cuenta que conectes los correos de tu consulta: confirmaciones de cita, presupuestos, documentos clínicos en PDF, enlaces para firmar consentimientos y la copia firmada a tus pacientes; la agenda semanal y las invitaciones a tu equipo; correos de prueba; y, solo como respaldo si falla el envío propio de la aplicación, códigos de ingreso y de seguridad. Algunos envíos son automáticos, como la copia de un consentimiento recién firmado o las confirmaciones y la agenda semanal cuando las activas. No lee, no busca ni borra tus correos.</li>
 <li>Cada permiso se pide por separado y solo cuando activas la función correspondiente. Los tokens de acceso se guardan cifrados y se usan únicamente para esa función.</li>
-<li>Los datos obtenidos de Google se usan solo para mostrar o realizar estas funciones al propio profesional; no se leen por personas, salvo con tu consentimiento expreso, por seguridad o por obligación legal.</li>
+<li>Los datos obtenidos de Google se usan solo para mostrar o realizar estas funciones al propio profesional y a las personas de su equipo a las que dé acceso; la empresa no los lee, salvo con tu consentimiento expreso, por seguridad o por obligación legal.</li>
+<li>Si tú conectas y autorizas un asistente externo (por ejemplo, ChatGPT) a tu cuenta de SpeakDent, ese asistente recibe los datos de las fichas que le pidas, que pueden incluir citas tomadas de tu Google Calendar.</li>
 <li>El uso que la aplicación hace de la información recibida de las APIs de Google cumple con la <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Datos de Usuario de los Servicios de API de Google</a>, incluidos los requisitos de uso limitado. Esos datos no se transfieren a terceros, salvo lo necesario para operar el servicio, ni se usan para publicidad ni para entrenar modelos de IA de uso general.</li>
 </ul>
 
@@ -84,7 +86,7 @@ export function privacyPage() {
 <ul>
 <li><strong>Cloudflare:</strong> aloja la aplicación, controla el acceso y almacena la base de datos y las imágenes.</li>
 <li><strong>OpenAI:</strong> recibe el audio y el texto de los dictados para transcribirlos y estructurarlos mediante su API, únicamente para generar la evolución solicitada. Si usas el botón «Ayuda», recibe también la pregunta que escribes sobre el uso de la aplicación. Si en «Imágenes» está activada la opción «Verificar el tipo con IA», recibe además una copia reducida de cada imagen que agregas como radiografía, que puede mostrar datos impresos en ella, solo para reconocer de qué tipo es; puedes desactivarla en esa pantalla.</li>
-<li><strong>Google:</strong> inicio de sesión y, si los autorizas, respaldo en tu propio Drive, lectura y creación de citas en tu Calendar y envío de correos desde tu Gmail.</li>
+<li><strong>Google:</strong> inicio de sesión y, si los autorizas, respaldo en tu propio Drive, lectura, creación, cambio y borrado de citas en tu Calendar y envío de correos desde tu Gmail.</li>
 </ul>
 
 <h2>5. Seguridad y aislamiento</h2>

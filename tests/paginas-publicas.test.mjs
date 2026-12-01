@@ -50,6 +50,15 @@ test("la política declara y justifica cada permiso de Google que pide la app", 
   assert.match(html, /myaccount\.google\.com\/permissions/);
 });
 
+test("la política dice todo lo que la app hace con Calendar y Gmail", () => {
+  const html = privacyPage();
+  const item = (scope) => html.split("<li>").find((li) => li.includes("<em>" + scope + "</em>"));
+  assert.match(item("calendar.events"), /crea, modifica y borra eventos/);
+  for (const uso of [/confirmaciones de cita/, /presupuestos/, /documentos clínicos/, /consentimientos/, /agenda semanal/, /invitaciones/, /códigos de ingreso y de seguridad/]) assert.match(item("gmail.send"), uso);
+  assert.match(item("calendar.readonly"), /celular o un correo/);
+  assert.match(html, /asistente externo/);
+});
+
 test("términos de uso: públicos, enlazados y con responsabilidad clínica del profesional", () => {
   const html = termsPage();
   assert.match(html, /Términos de uso/);
