@@ -126,7 +126,8 @@ test('integración: sección Dashboard, ruta aislada por espacio y estado de cit
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /\{name:"Dashboard",icon:BarChart3\}/);
   assert.match(page, /section==="Dashboard"&&<Suspense[\s\S]{0,200}<DashboardPanel\/>/);
-  assert.match(page, /statuses=\{attendance\} onStatus=\{setAgendaStatus\}/);
+  assert.match(page, /statuses=\{attendance\} sync=\{agendaSync\}/);
+  assert.doesNotMatch(page, /data-testid="agenda-attendance"/, 'la tarjeta semanal no tiene control manual');
   assert.match(readFileSync(new URL('../lib/app-url.ts', import.meta.url), 'utf8'), /Dashboard: "dashboard"/);
   const route = readFileSync(new URL('../app/api/dashboard/route.ts', import.meta.url), 'utf8');
   for (const sql of route.match(/"SELECT[^"]*"/g)) assert.match(sql, /owner_id = \?/, sql);

@@ -102,8 +102,13 @@ export function selectReminders<E extends TodayEvent, P extends TodayPatient>(in
   events: E[]; patients: P[]; hints?: EventHints; day: string; confirmedEventIds: Set<number>; alreadySent: Set<string>;
 }): ReminderCandidate<E, P>[] {
   const out: ReminderCandidate<E, P>[] = [];
-  for (const { event, patient } of agendaForDay(input.events, input.patients, input.day, input.hints ?? {})) {
+  const agenda = agendaForDay(input.events, input.patients, input.day, input.hints ?? {});
+  // Una cita creada en la aplicación (id negativo) que ya está como evento de Google a esa hora se avisa por el evento: un solo correo.
+  const slot = (patientId: number, startAt: string) => `${patientId}|${startAt.slice(0, 16)}`;
+  const inCalendar = new Set(agenda.flatMap(({ event, patient }) => event.id > 0 && patient ? [slot(patient.id, event.startAt)] : []));
+  for (const { event, patient } of agenda) {
     if (!patient || !isValidEmail(patient.email)) continue;
+    if (event.id < 0 && inCalendar.has(slot(patient.id, event.startAt))) continue;
     if (input.confirmedEventIds.has(event.id)) continue;
     if (input.alreadySent.has(`${event.id}|${event.startAt}`)) continue;
     out.push({ event, patient, email: patient.email.trim() });

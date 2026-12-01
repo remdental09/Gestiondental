@@ -3,6 +3,9 @@ import { buildRawMessage, isSendWindow, reminderEmail, selectReminders, whenPart
 import { nextDay, patientForEvent, type TodayEvent, type TodayPatient } from "@/lib/today-agenda";
 import { isValidEmail } from "@/lib/appointment-mail";
 import { loadHints } from "@/app/calendar-hints-db";
+import { loadAttendance } from "@/app/attendance-db";
+import { appointmentsAsEvents } from "@/lib/appointment-events";
+import { canMarkConfirmed } from "@/lib/confirmacion-whatsapp";
 import { loadProfile } from "@/app/clinician-profile-db";
 import { deleteReminder, ensureMailTables, getSender, insertReminder, replaceReminder, listEnabledSenders, mailDb, recordRun, sentKeys, type MailSender } from "@/app/appointment-mail-db";
 import { sendMailWithSender } from "@/app/drive-oauth";
@@ -61,12 +64,41 @@ async function candidatesFor(sender: MailSender, now: Date) {
     sentKeys(owner),
     loadProfile(owner).catch(() => null),
   ]);
+  const calendar = events.results.map(row => ({ ...row, allDay: Boolean(row.allDay) }));
+  const own = await ownEventsFor(db, owner, day, patients.results, calendar.filter(event => event.status === "confirmed"));
   const candidates = selectReminders({
-    events: events.results.map(row => ({ ...row, allDay: Boolean(row.allDay) })),
+    events: [...calendar, ...own],
     patients: patients.results, hints, day,
     confirmedEventIds: new Set(confirmed.results.map(row => row.event_id)), alreadySent: sent,
   });
   return { candidates, profile };
+}
+
+type OwnRow = { id: number; patientId: number; day: string; time: string; reason: string; minutes?: number | null };
+const OWN_COLUMNS = "SELECT id, patient_id AS patientId, day, time, reason, minutes FROM appointments WHERE owner_id = ?";
+
+/** Citas del día creadas en la aplicación que no están en Google Calendar y siguen por confirmar (id de agenda negativo). */
+async function ownEventsFor(db: NonNullable<ReturnType<typeof mailDb>>, owner: string, day: string, patients: PatientRow[], calendar: EventRow[]): Promise<EventRow[]> {
+  const [rows, linked, attendance] = await Promise.all([
+    db.prepare(OWN_COLUMNS + " AND day = ?").bind(owner, day).all<OwnRow>(),
+    // Las que ya tienen su evento en Google van por ese evento; las borradas allá no se avisan. Sin Google conectado no hay tabla de enlace.
+    db.prepare("SELECT g.appointment_id AS id FROM appointment_google_events g WHERE g.owner_id = ? AND (g.google_status = 'cancelled' OR EXISTS (SELECT 1 FROM calendar_events e WHERE e.owner_id = g.owner_id AND e.calendar_id = g.calendar_id AND e.google_event_id = g.event_id AND e.status = 'confirmed'))").bind(owner).all<{ id: number }>().catch(() => ({ results: [] as Array<{ id: number }> })),
+    loadAttendance(owner),
+  ]);
+  const skip = new Set(linked.results.map(row => row.id));
+  const open = rows.results.filter(row => !skip.has(row.id) && canMarkConfirmed(attendance[`app:${row.id}`] ?? "agendada"))
+    .map(row => ({ ...row, minutes: row.minutes ?? undefined }));
+  return appointmentsAsEvents(open, id => patients.find(patient => patient.id === id)?.name || "Paciente", calendar);
+}
+
+/** La cita elegida a mano: evento de Google (id positivo) o cita creada en la aplicación (id negativo). */
+async function eventForMail(db: NonNullable<ReturnType<typeof mailDb>>, ownerId: string, eventId: number): Promise<EventRow | null> {
+  if (eventId > 0) return db.prepare("SELECT id, title, start_at AS startAt, end_at AS endAt, status, all_day AS allDay, patient_id AS patientId FROM calendar_events WHERE owner_id = ? AND id = ?").bind(ownerId, eventId).first<EventRow>();
+  const row = await db.prepare(OWN_COLUMNS + " AND id = ?").bind(ownerId, -eventId).first<OwnRow>();
+  if (!row) return null;
+  const status = (await loadAttendance(ownerId))[`app:${row.id}`];
+  if (status === "cancelada" || status === "reagendada") return null;
+  return appointmentsAsEvents([{ ...row, minutes: row.minutes ?? undefined }], () => "Paciente", [])[0] ?? null;
 }
 
 async function sendCandidates(sender: MailSender, candidates: Awaited<ReturnType<typeof candidatesFor>>["candidates"], profile: Awaited<ReturnType<typeof candidatesFor>>["profile"]) {
@@ -101,7 +133,7 @@ async function manualTarget(ownerId: string, eventId: number) {
   const db = mailDb();
   if (!db) throw new Error("La base de datos no está disponible.");
   await ensureMailTables(db);
-  const event = await db.prepare("SELECT id, title, start_at AS startAt, end_at AS endAt, status, all_day AS allDay, patient_id AS patientId FROM calendar_events WHERE owner_id = ? AND id = ?").bind(ownerId, eventId).first<EventRow>();
+  const event = await eventForMail(db, ownerId, eventId);
   if (!event || event.status !== "confirmed") throw new Error("No encontré esa cita en la agenda.");
   if (new Date(event.endAt).getTime() < Date.now()) throw new Error("Esa cita ya pasó.");
   const [patients, hints, profile] = await Promise.all([

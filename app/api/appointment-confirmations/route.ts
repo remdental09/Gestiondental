@@ -6,7 +6,7 @@ import { ANSWER_TOKEN } from "@/lib/enlace-confirmacion";
 import { chileLocalToIso } from "@/lib/appointment-events";
 import { loadConfirmations, setConfirmation } from "@/app/appointment-confirmations-db";
 import { loadHints } from "@/app/calendar-hints-db";
-import { declinedEvents, sentReminders } from "@/app/appointment-mail-db";
+import { confirmedOwnByMail, declinedEvents, sentReminders } from "@/app/appointment-mail-db";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ export async function GET() {
   try {
     const whatsapp = await loadWhatsAppAnswers(user.userId).catch(() => ({ confirmed: {} as Record<number, string>, declined: [] as number[] }));
     const declined = [...new Set([...await declinedEvents(user.userId).catch(() => [] as number[]), ...whatsapp.declined])];
-    return json({ confirmed: { ...await loadConfirmations(user.userId), ...whatsapp.confirmed }, hints: await loadHints(user.userId).catch(() => ({})), declined, sent: await sentReminders(user.userId).catch(() => ({})) });
+    const ownByMail = await confirmedOwnByMail(user.userId).catch(() => ({}));
+    return json({ confirmed: { ...await loadConfirmations(user.userId), ...ownByMail, ...whatsapp.confirmed }, hints: await loadHints(user.userId).catch(() => ({})), declined, sent: await sentReminders(user.userId).catch(() => ({})) });
   }
   catch { return json({ error: "No se pudieron leer las confirmaciones." }, 500); }
 }

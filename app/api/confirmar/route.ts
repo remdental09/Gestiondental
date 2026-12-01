@@ -4,7 +4,8 @@ import { hashToken } from "@/app/appointment-mail";
 import { reminderByHash, setResponse } from "@/app/appointment-mail-db";
 import { setConfirmation } from "@/app/appointment-confirmations-db";
 import { loadProfile } from "@/app/clinician-profile-db";
-import { closeAnswers, openAnswerLink, recordAnswer } from "@/app/whatsapp-answers-db";
+import { closeAnswers, openAnswerLink, recordAnswer, findAppointment, isOpenStatus } from "@/app/whatsapp-answers-db";
+import { setAttendance } from "@/app/attendance-db";
 import { whenParts } from "@/lib/appointment-mail";
 import { ANSWER_TOKEN } from "@/lib/enlace-confirmacion";
 import { env } from "cloudflare:workers";
@@ -24,12 +25,19 @@ async function resolve(token: string) {
   const hash = await hashToken(token);
   const reminder = await reminderByHash(hash);
   if (!reminder) return null;
+  // Cita creada en la aplicación (id negativo): mismas condiciones, sobre la cita de la ficha.
+  if (reminder.event_id < 0) {
+    const own = await findAppointment(reminder.owner_id, { source: "app", refId: -reminder.event_id });
+    if (!own || own.cancelled || own.startAt !== reminder.start_at || !isOpenStatus(own.status) || Date.parse(own.endAt) < Date.now()) return null;
+    const profile = await loadProfile(reminder.owner_id).catch(() => null);
+    return { hash, reminder, own, clinic: profile?.clinicName || "" };
+  }
   const db = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { first<T>(): Promise<T | null> } } } }).DB;
   const event = await db?.prepare("SELECT start_at, end_at, status FROM calendar_events WHERE id = ? AND owner_id = ?").bind(reminder.event_id, reminder.owner_id).first<{ start_at: string; end_at: string; status: string }>();
   // La cita debe seguir existiendo, a la misma hora y sin haber pasado.
   if (!event || event.status !== "confirmed" || event.start_at !== reminder.start_at || new Date(event.end_at).getTime() < Date.now()) return null;
   const profile = await loadProfile(reminder.owner_id).catch(() => null);
-  return { hash, reminder, clinic: profile?.clinicName || "" };
+  return { hash, reminder, own: null, clinic: profile?.clinicName || "" };
 }
 
 const thanks = (answer: "si" | "no", clinic: string, test = false) => {
@@ -95,8 +103,16 @@ export async function POST(request: Request) {
   try {
     await setResponse(found.hash, answer === "si" ? "confirmed" : "declined");
     // Confirmar marca la cita como confirmada en la agenda del clínico; avisar que no asiste la deja desmarcada y visible.
-    await setConfirmation(found.reminder.owner_id, found.reminder.event_id, answer === "si");
-    await closeAnswers(found.reminder.owner_id, null, found.reminder.event_id).catch(() => undefined);
+    const owner = found.reminder.owner_id;
+    if (found.own) {
+      const status = answer === "si" ? "confirmada_email" : "notificada_email";
+      await setAttendance(owner, "app", -found.reminder.event_id, status);
+      // Si entretanto la cita se escribió en Google, su evento queda igual.
+      if (found.own.eventId) { await setAttendance(owner, "cal", found.own.eventId, status); await setConfirmation(owner, found.own.eventId, answer === "si"); }
+    } else {
+      await setConfirmation(owner, found.reminder.event_id, answer === "si");
+      await closeAnswers(owner, null, found.reminder.event_id).catch(() => undefined);
+    }
   } catch { return page("Error", "<p>No pudimos registrar tu respuesta. Intenta de nuevo o comunícate con la clínica.</p>", 500); }
   return thanks(answer, found.clinic);
 }
