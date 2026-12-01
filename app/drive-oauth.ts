@@ -926,6 +926,8 @@ export async function runScheduledDriveBackup(maxPatients = DRIVE_BACKUP_MAX_PER
   const attempted = new Set<string>();
   const scanned = new Map<string, number>();
   const passComplete = new Set<string>();
+  const leftPending = new Set<string>();
+  let principalCopies = 0;
   let budget = maxPatients;
   const share = fairShare(maxPatients, connections.length);
   // Con cuentas adicionales, la principal no gasta todo: antes las copias casi no avanzaban en cuentas con muchas fichas.
@@ -980,12 +982,14 @@ export async function runScheduledDriveBackup(maxPatients = DRIVE_BACKUP_MAX_PER
         }
         let stoppedBefore: number | null = null;
         for (const item of queue.pending) {
-          if (budget <= 0 || ownerQuota <= 0 || clock.expired() || !queries.canAfford(BACKUP_QUERIES + reserve)) { stoppedBefore = item.patientId; break; }
+          // La primera copia de la pasada no respeta la reserva: si revisar sale caro, la cuenta principal igual avanza.
+          if (budget <= 0 || ownerQuota <= 0 || clock.expired() || !queries.canAfford(BACKUP_QUERIES + (principalCopies ? reserve : 0))) { stoppedBefore = item.patientId; break; }
           const key = user.userId + ":" + item.patientId;
           if (attempted.has(key)) continue; // una ficha que falló no se reintenta en la misma pasada
           attempted.add(key);
           budget--;
           ownerQuota--;
+          principalCopies++;
           queries.spend(BACKUP_QUERIES);
           // Si una ficha grande corta la invocación, la próxima pasada sigue después de ella y no se traba.
           if (item.large) { queries.charge(1); await saveCursor(user.userId, "principal", item.patientId); }
@@ -1008,7 +1012,8 @@ export async function runScheduledDriveBackup(maxPatients = DRIVE_BACKUP_MAX_PER
         queries.charge(1);
         await saveCursor(user.userId, "principal", after); // el avance queda guardado aunque la pasada se corte
         if (stoppedBefore === null && queue.nextAfterPatientId === null) { passComplete.add(user.userId); break; }
-        if (stoppedBefore !== null) break;
+        if (stoppedBefore !== null) { leftPending.add(user.userId); break; }
+        leftPending.delete(user.userId);
       }
       await saveCursor(user.userId, "principal", after);
       queries.spend(1);
@@ -1033,7 +1038,7 @@ export async function runScheduledDriveBackup(maxPatients = DRIVE_BACKUP_MAX_PER
     const more = !passComplete.has(connection.owner_id) && (unfinished || (scanned.get(connection.owner_id) ?? 0) > 0);
     await recordHeartbeat(connection.owner_id, own.length
       ? `${saved} copiada${saved === 1 ? "" : "s"}${failed ? `, ${failed} con error` : ""}${more ? ", continúa en la próxima revisión" : ""}`
-      : more ? `${scanned.get(connection.owner_id) ?? 0} fichas revisadas al día, continúa en la próxima revisión` : "sin cambios pendientes");
+      : more ? `${scanned.get(connection.owner_id) ?? 0} fichas revisadas${leftPending.has(connection.owner_id) ? ", quedan copias pendientes" : " al día"}, continúa en la próxima revisión` : "sin cambios pendientes");
   }
   return { configured: true, owners: connections.length, results, budgetLeft: budget, d1Queries: queries.used };
 }

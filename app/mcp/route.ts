@@ -5,7 +5,7 @@ import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal"
 import { persistMcpToothStatus } from "@/app/mcp-tooth-status";
 import { persistMcpToothSurface } from "@/app/mcp-tooth-surface";
 import { ClinicalImportError, runDriveRecordImport } from "@/app/clinical-import";
-import { confirmDriveSnapshot, getDriveSnapshot, listDriveBackupQueue } from "@/app/drive-backup";
+import { confirmExternalSnapshot, getDriveSnapshot, listDriveBackupQueue } from "@/app/drive-backup";
 import { getDb } from "@/db";
 import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { bestStoredNameMatches, hasFourNameParts, normalizePatientName, storedNameMatchScore } from "@/app/patient-identity";
@@ -523,7 +523,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     if (!patient) return { saved: false, identityMismatch: true, message: "No se encontró la ficha indicada." };
     const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, input, db);
     if (identityError) return { saved: false, ...identityError };
-    return confirmDriveSnapshot(ownerId, patientId, documentId, digest, folderId || null);
+    return confirmExternalSnapshot(ownerId, patientId, documentId, digest, folderId || null);
   }
   if (name === "import_google_calendar_events") {
     if (input.confirmed !== true) return { imported: false, needsConfirmation: true };

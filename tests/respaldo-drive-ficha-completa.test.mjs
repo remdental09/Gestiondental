@@ -48,7 +48,7 @@ test('toda tabla de la base está decidida: se copia a Drive o se anota por qué
  */
 const NOT_WRITTEN = {
   patients: ['drive_folder_id', 'updated_at'], evolutions: ['source_document_id', 'backup_status', 'request_id'],
-  tooth_statuses: ['updated_at'], clinical_images: ['object_key'], patient_documents: ['created_by'],
+  tooth_statuses: ['updated_at'], clinical_images: ['object_key'], patient_documents: ['created_by', 'verify_token'],
   // La imagen de la firma se copia como archivo (se comprueba aparte).
   consent_signatures: ['image', 'token_hash', 'token_expires_at', 'created_at', 'status', 'id', 'document_id'],
   // ai_read es sí/no.
@@ -231,3 +231,65 @@ test('una ficha que no cabe con sangrías se copia sin ellas, completa', async (
   assert.equal(record.additional.payments.length, 5000);
   assert.ok(!documentText.includes('```json\n{\n'), 'se escribió compacto');
 });
+
+test('la copia legible no inventa una cancelación ni corre el día de un evento de día completo', async () => {
+  const app = await fullClinic();
+  const event = (id, values) => app.insert('calendar_events', { id, owner_id: 'owner', patient_id: 1, calendar_id: 'g:sub:c', google_event_id: 'e' + id, source_time_zone: 'America/Santiago', imported_at: 'x', ...values });
+  event(1, { title: 'Control sintético', start_at: '2026-03-10T15:00:00.000Z', end_at: '2026-03-10T15:30:00.000Z', status: 'confirmed', all_day: 0 });
+  event(2, { title: 'Día completo sintético', start_at: '2026-07-15T03:00:00.000Z', end_at: '2026-07-16T03:00:00.000Z', status: 'confirmed', all_day: 1 });
+  app.insert('appointment_attendance', { owner_id: 'owner', source: 'cal', ref_id: 2, status: 'atendida', updated_at: 'x' });
+  await app.removeCalendarConnection('owner', 'sub');
+  const { markdown } = await app.getDriveSnapshot('owner', 1);
+  assert.match(markdown, /10-03-2026 · Control sintético · no vigente en la agenda sincronizada/);
+  assert.match(markdown, /15-07-2026 · Día completo sintético/);
+  assert.match(markdown, /15-07-2026 · atendida/);
+  assert.doesNotMatch(markdown, /cancelada|14-07-2026/);
+});
+
+test('un consentimiento firmado sin la imagen de la firma no se da por respaldado', async () => {
+  const app = await fullClinic();
+  sign(app, '');
+  await app.syncGoogleDrive(app.user, { patientId: 1 });
+  assert.match((await app.status()).failures[0].reason, /figura firmado y no tiene la imagen/);
+  assert.equal(app.count('drive_backups'), 0);
+});
+
+test('un documento anulado lo dice en la copia, y la llave de su verificación no sale', async () => {
+  const app = await fullClinic();
+  app.insert('patient_documents', { id: 1, owner_id: 'owner', patient_id: 1, kind: 'certificado', title: 'Certificado sintético', content: '{}', status: 'anulado', created_by: 'u', created_at: '2026-01-01', verify_token: 'LLAVE-SINTETICA', revoked_at: '2026-02-05T15:00:00Z', revoked_reason: 'anulado' });
+  const { documentText } = await app.getDriveSnapshot('owner', 1);
+  assert.match(documentText, /Cada documento indica su estado/);
+  assert.match(documentText, /\*\*Anulado:\*\* 05-02-2026/);
+  assert.doesNotMatch(documentText, /LLAVE-SINTETICA|guardados como borradores/);
+});
+
+for (const [name, add] of [['una imagen', app => app.attach(1, 1)], ['una firma', app => sign(app)]]) {
+  test(`una confirmación externa no declara copiada una ficha con ${name}`, async () => {
+    const app = await fullClinic();
+    add(app);
+    const { digest } = await app.getDriveSnapshot('owner', 1);
+    const answer = await app.confirmExternalSnapshot('owner', 1, 'documento-sintetico', digest, null);
+    assert.equal(answer.saved, false);
+    assert.equal(answer.hasFiles, true);
+    assert.equal(app.count('drive_backups'), 0);
+  });
+}
+
+test('una confirmación externa sigue valiendo para una ficha sin archivos, y la herramienta MCP usa esa vía', async () => {
+  const app = await fullClinic();
+  const { digest } = await app.getDriveSnapshot('owner', 1);
+  assert.equal((await app.confirmExternalSnapshot('owner', 1, 'documento-sintetico', digest, null)).saved, true);
+  const route = readFileSync(new URL('app/mcp/route.ts', root), 'utf8');
+  assert.match(route, /return confirmExternalSnapshot\(/);
+  assert.doesNotMatch(route, /confirmDriveSnapshot/);
+});
+
+test('si revisar la cola sale caro, la cuenta principal igual avanza aunque haya copias adicionales', async () => {
+  const app = await fullClinic(25);
+  await app.addMirror();
+  app.d1.broken = /^BATCH .*drive_backups/;
+  for (let pass = 0; pass < 3; pass++) { app.d1.queries = 0; await app.runScheduledDriveBackup(); assert.ok(app.d1.queries < 1000, String(app.d1.queries)); }
+  assert.ok(app.count('drive_backups') >= 3, String(app.count('drive_backups')));
+  assert.ok(app.count('drive_mirror_backups') > 0);
+});
+

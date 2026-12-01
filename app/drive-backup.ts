@@ -42,7 +42,7 @@ function readJson(raw: string, what: string): unknown {
 function signatureRecord(row: typeof consentSignatures.$inferSelect) {
   const { signerName, signerRole, signerRelation, signedAt, method, signatureHash, ip, userAgent } = row;
   const base = { signerName, signerRole, signerRelation, signedAt, method, signatureHash, ...(ip ? { ip } : {}), ...(userAgent ? { userAgent } : {}) };
-  if (!row.image) return base;
+  if (!row.image) throw new BackupReason("Un consentimiento figura firmado y no tiene la imagen de la firma; requiere revisión.");
   const bytes = signatureImageBytes(row.image);
   if (!bytes) throw new BackupReason("La imagen de una firma está dañada; requiere revisión.");
   return { ...base, imageFile: signatureFileName(row.id, row.documentId), imageSize: bytes.byteLength };
@@ -188,7 +188,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
     documents: documents.map(document => ({
       id: document.id, kind: document.kind, title: document.title, content: document.content,
       status: document.status, createdByName: document.createdByName, createdAt: document.createdAt,
-      ...filled({ issuedAt: document.issuedAt, contentHash: document.contentHash, verifyToken: document.verifyToken, revokedAt: document.revokedAt, revokedReason: document.revokedReason, replacesId: document.replacesId }),
+      ...filled({ issuedAt: document.issuedAt, contentHash: document.contentHash, revokedAt: document.revokedAt, revokedReason: document.revokedReason, replacesId: document.replacesId }),
       // Solo los consentimientos firmados llevan este dato: el respaldo de fichas sin firmas no cambia.
       ...(signatures.find(signature => signature.documentId === document.id) ? { signature: signatureRecord(signatures.find(signature => signature.documentId === document.id)!) } : {}),
     })),
@@ -229,6 +229,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
     // Un respaldo anterior a la conexión actual de Drive está en otro Drive (o en el sistema anterior): se vuelve a copiar.
     pending: !backup || backup.snapshotDigest !== digest || Boolean(connectedAt && backup.verifiedAt < connectedAt),
     attachmentCount: images.length,
+    fileCount: images.length + signatures.length,
   };
 }
 
@@ -260,6 +261,16 @@ export async function listDriveBackupQueue(ownerId: string, afterPatientId: numb
     nextAfterPatientId: hasMore ? selected[selected.length - 1].id : null,
     scanned: selected.length,
   };
+}
+
+/**
+ * Confirmación pedida desde fuera de la aplicación (MCP). Aquí no se puede comprobar que los archivos estén en Drive,
+ * así que una ficha con imágenes, PDF o firmas queda pendiente para el respaldo propio, que sí los verifica.
+ */
+export async function confirmExternalSnapshot(ownerId: string, patientId: number, documentId: string, digest: string, folderId: string | null) {
+  const snapshot = await getDriveSnapshot(ownerId, patientId);
+  if (snapshot?.fileCount) return { saved: false, hasFiles: true, message: "Esta ficha tiene archivos (imágenes, PDF o firmas). Solo el respaldo de la aplicación puede declararla copiada, después de comprobarlos en Drive." };
+  return confirmDriveSnapshot(ownerId, patientId, documentId, digest, folderId);
 }
 
 export async function confirmDriveSnapshot(ownerId: string, patientId: number, documentId: string, digest: string, folderId: string | null, allowReplacement = false, connectedAt: string | null = null, cost?: QueryCost) {

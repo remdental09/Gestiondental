@@ -23,7 +23,7 @@ export type MarkdownRecord = {
   implants?: Array<ReturnType<typeof backupImplant>>;
   biomedicalProducts?: Array<{ id: number; category?: string; brand?: string; model?: string; diameter?: string; length?: string; reference?: string; lot?: string; serial?: string; manufactured?: string; expiry?: string;
     manufacturer?: string; registration?: string; gtin?: string; details?: unknown; code?: string; tooth?: string; placedOn?: string; note?: string; kind?: string; implantId?: number | null; stage?: string }>;
-  documents?: Array<{ title: string; kind?: string; content: string; status?: string; createdAt?: string; createdByName?: string; signature?: { signerName: string; signerRole: string; signerRelation: string; signedAt: string; method: string; signatureHash: string; imageFile?: string } }>;
+  documents?: Array<{ title: string; kind?: string; content: string; status?: string; createdAt?: string; createdByName?: string; revokedAt?: string; revokedReason?: string; signature?: { signerName: string; signerRole: string; signerRelation: string; signedAt: string; method: string; signatureHash: string; imageFile?: string } }>;
   additional?: MarkdownExtras;
 };
 
@@ -132,11 +132,13 @@ export function fichaMarkdown(record: MarkdownRecord, generatedAt = ""): string 
   const professionalOf = (id?: number) => record.additional?.appointmentDetails?.find(row => row.id === id)?.professional;
   if (record.appointments.length) out.push("## Citas", "", ...record.appointments.map(v => `- ${day(v.day)} ${v.time} · ${v.reason}${professionalOf(v.id) ? ` · ${cell(professionalOf(v.id))}` : ""}`), "");
   if (record.documents?.length) {
-    out.push("## Documentos clínicos", "", "_Documentos guardados como borradores en la aplicación._", "");
+    const onlyDrafts = record.documents.every(document => !document.status || document.status === "borrador");
+    out.push("## Documentos clínicos", "", onlyDrafts ? "_Documentos guardados como borradores en la aplicación._" : "_Cada documento indica su estado._", "");
     for (const document of record.documents) {
       let values: Record<string, unknown> = {};
       try { values = JSON.parse(document.content) as Record<string, unknown>; } catch { /* el contenido original queda además en el JSON estructurado */ }
       out.push(`### ${document.title} · ${day(document.createdAt)} · ${clean(document.status)}`, "");
+      if (document.revokedAt) out.push(`- **${document.revokedReason === "reemplazado" ? "Reemplazado" : "Anulado"}:** ${day(document.revokedAt)}`);
       if (document.createdByName) out.push(`- **Profesional:** ${cell(document.createdByName)}`);
       if (document.signature) out.push(`- **Firma del paciente:** ${cell(document.signature.signerName)}${document.signature.signerRelation ? ` (${cell(document.signature.signerRelation)})` : ""} · ${day(document.signature.signedAt)} · firma electrónica simple, método ${cell(document.signature.method)} · huella ${document.signature.signatureHash.slice(0, 16)}`);
       if (document.signature?.imageFile) out.push(`- **Imagen de la firma:** ${document.signature.imageFile} (en esta carpeta de Drive)`);

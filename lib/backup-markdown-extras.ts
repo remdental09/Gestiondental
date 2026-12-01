@@ -43,6 +43,8 @@ const label = (key: string) => LABELS[key] ?? key;
 const oneLine = (value: unknown) => String(value).replace(/\s*\n\s*/g, " ");
 const day = (iso: unknown) => (typeof iso === "string" && iso ? chileDay(iso).split("-").reverse().join("-") : "sin fecha");
 const money = (n: unknown) => "$" + Math.round(Number(n) || 0).toLocaleString("es-CL");
+/** Día de un evento del calendario. Uno de día completo se guarda con su fecha, sin hora real: pasarlo a hora de Chile lo corría al día anterior. */
+const eventDay = (event: Row) => event.all_day && typeof event.start_at === "string" ? event.start_at.slice(0, 10).split("-").reverse().join("-") : day(event.start_at);
 /** «1998-05-01» → «01-05-1998»; las marcas con hora se muestran por su día en Chile. */
 const shown = (key: string, value: unknown): string => {
   if (key === "tooth" && Number.isInteger(Number(value)) && Number(value) > 10) return `${Math.floor(Number(value) / 10)}.${Number(value) % 10}`;
@@ -108,11 +110,12 @@ export function extrasMarkdown(extras: MarkdownExtras, evolutions: EvolutionRef[
     ...payments.map(row => `| ${shown("paid_on", row.paid_on)} | ${money(row.amount)} | ${oneLine(row.method ?? "")} | ${oneLine(row.concept ?? "").replace(/\|/g, "/")} | ${budgetName(row.budget_id).replace(/\|/g, "/")} |`), "",
     `**Total recibido:** ${money(payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0))}`, "",
     ...rows("paymentAllocations").map(row => `- Abono del ${shown("paid_on", payments.find(item => item.id === row.payment_id)?.paid_on)}: ${money(row.amount)} a «${oneLine(row.item_label)}»`), "");
-  out.push(...section("Citas de la agenda", rows("calendarEvents").map(row => `- ${day(row.start_at)} · ${oneLine(row.title)}${row.status === "cancelled" ? " · cancelada" : ""}`)));
+  // «cancelled» no prueba que la cita se haya cancelado: también queda así al desconectar un calendario o dejar de sincronizarlo.
+  out.push(...section("Citas de la agenda", rows("calendarEvents").map(row => `- ${eventDay(row)} · ${oneLine(row.title)}${row.status === "cancelled" ? " · no vigente en la agenda sincronizada" : ""}`)));
   out.push(...section("Asistencia", rows("attendance").map(row => {
     const visit = row.source === "app" ? appointments.find(item => item.id === Number(row.ref_id)) : null;
     const event = row.source === "cal" ? rows("calendarEvents").find(item => item.id === Number(row.ref_id)) : null;
-    const when = visit ? `${shown("date", visit.day)} ${visit.time}` : event ? day(event.start_at) : `cita ${row.ref_id}`;
+    const when = visit ? `${shown("date", visit.day)} ${visit.time}` : event ? eventDay(event) : `cita ${row.ref_id}`;
     return `- ${when} · ${oneLine(row.status)}`;
   })));
   return out;
