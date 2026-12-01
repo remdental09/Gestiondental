@@ -17,16 +17,20 @@ export function longDayLabel(day: string): string {
   return `${parts.weekday} ${parts.day} de ${parts.month}`;
 }
 
-/** Mensaje listo para enviar: pide responder para confirmar. Solo nombre de pila, día, hora y clínica. */
-export function confirmationText(input: { patientName: string; day: string; start: string; clinicName?: string }): string {
+export type ConfirmationInput = { patientName: string; day: string; start: string; clinicName?: string; /** Enlace «Confirmar / Anular»; sin él se pide responder el mensaje. */ link?: string };
+
+/** Mensaje listo para enviar. Solo nombre de pila, día, hora, clínica y (si hay) el enlace para confirmar o anular. */
+export function confirmationText(input: ConfirmationInput): string {
   const first = input.patientName.trim().split(/\s+/)[0] ?? "";
   const clinic = input.clinicName?.trim();
   const hour = CLOCK.test(input.start) ? input.start : input.start.trim();
-  return `Hola${first ? " " + first : ""}, le escribimos${clinic ? " de " + clinic : ""} para recordarle su cita el ${longDayLabel(input.day)} a las ${hour}. ¿Nos confirma su asistencia? Si no puede venir, avísenos para liberar la hora. ¡Gracias!`;
+  const intro = `Hola${first ? " " + first : ""}, le escribimos${clinic ? " de " + clinic : ""} para recordarle su cita el ${longDayLabel(input.day)} a las ${hour}.`;
+  if (input.link) return `${intro}\n\nConfirme o anule su hora aquí:\n${input.link}\n\n¡Gracias!`;
+  return `${intro} ¿Nos confirma su asistencia? Si no puede venir, avísenos para liberar la hora. ¡Gracias!`;
 }
 
 /** Enlace de WhatsApp con el mensaje armado; null si el paciente no tiene un celular chileno válido. */
-export function confirmationLink(phone: string | null | undefined, input: { patientName: string; day: string; start: string; clinicName?: string }): string | null {
+export function confirmationLink(phone: string | null | undefined, input: ConfirmationInput): string | null {
   const number = whatsappNumber(phone);
   return number ? waLink(number, confirmationText(input)) : null;
 }
@@ -55,12 +59,13 @@ export type ConfirmationSummary = {
 };
 
 /** Cifras de confirmación del día para el encabezado de la agenda. */
-export function confirmationSummary(appts: { status: AttendanceStatus }[]): ConfirmationSummary {
+export function confirmationSummary(appts: { status: AttendanceStatus; declined?: boolean }[]): ConfirmationSummary {
   const counted = appts.filter(a => !NOT_COUNTED.has(a.status));
   let confirmed = 0, waiting = 0, unnotified = 0;
-  for (const { status } of counted) {
+  for (const { status, declined } of counted) {
     const base = baseAttendance(status);
     if (base === "confirmada" || base === "atendida") confirmed++;
+    else if (declined) continue; // ya respondió que no viene: no está «esperando respuesta» ni «sin avisar»
     else if (status === "notificada_whatsapp" || status === "notificada_email") waiting++;
     else unnotified++;
   }

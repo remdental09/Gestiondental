@@ -90,6 +90,8 @@ export async function removeBlock(ownerId: string, id: number): Promise<boolean>
 export type BoxAppointment = {
   key: string; source: "app" | "cal"; id: number; patientId: number | null; patientName: string; phone: string; day: string; start: string; minutes: number;
   reason: string; boxId: number | null; professional: string; professionalId: number | null; professionalColor: string | null; status: AttendanceStatus; google: boolean; needsPatient: boolean;
+  /** El paciente avisó (correo o enlace de WhatsApp) que no asistirá; la cita sigue en la agenda hasta que el equipo decida. */
+  declined?: boolean;
   /** Horas del ciclo (ISO): llegó a la sala de espera, pasó a box, terminó. */
   arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null;
 };
@@ -115,11 +117,15 @@ export async function loadBoxAppointments(ownerId: string, from: string, to: str
     appRows = (await db.prepare("SELECT a.id, a.patient_id, a.day, a.time, a.reason, a.minutes, a.box_id, a.professional, a.professional_id, pr.name AS pro_name, pr.color AS pro_color, p.name, p.phone, NULL AS cal_id, NULL AS cal_status FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id LEFT JOIN professionals pr ON pr.id = a.professional_id AND pr.owner_id = a.owner_id WHERE a.owner_id = ? AND a.day >= ? AND a.day <= ? ORDER BY a.day, a.time LIMIT 1000")
       .bind(ownerId, from, to).all<AppRow>()).results;
   }
+  const declined = new Set<number>([
+    ...(await import("@/app/whatsapp-answers-db").then(m => m.loadWhatsAppAnswers(ownerId)).then(a => a.declined).catch(() => [] as number[])),
+    ...(await import("@/app/appointment-mail-db").then(m => m.declinedEvents(ownerId)).catch(() => [] as number[])),
+  ]);
   const out: BoxAppointment[] = [];
   const seen = new Set<string>();
   for (const r of appRows) {
     const status = statuses.get(`app:${r.id}`) ?? (r.cal_id ? statuses.get(`cal:${r.cal_id}`) : undefined) ?? (r.cal_status === "cancelled" ? "cancelada" : "agendada");
-    out.push({ key: `app:${r.id}`, source: "app", id: r.id, patientId: r.patient_id, patientName: r.name ?? "Paciente", phone: r.phone ?? "", day: r.day, start: r.time, minutes: r.minutes && r.minutes > 0 ? r.minutes : 30, reason: r.reason, boxId: r.box_id ?? null, professional: r.pro_name ?? r.professional ?? "", professionalId: r.professional_id ?? null, professionalColor: r.pro_color ?? null, status, google: Boolean(r.cal_id), needsPatient: false, ...timesFor(`app:${r.id}`, ...(r.cal_id ? [`cal:${r.cal_id}`] : [])) });
+    out.push({ key: `app:${r.id}`, source: "app", id: r.id, patientId: r.patient_id, patientName: r.name ?? "Paciente", phone: r.phone ?? "", day: r.day, start: r.time, minutes: r.minutes && r.minutes > 0 ? r.minutes : 30, reason: r.reason, boxId: r.box_id ?? null, professional: r.pro_name ?? r.professional ?? "", professionalId: r.professional_id ?? null, professionalColor: r.pro_color ?? null, status, google: Boolean(r.cal_id), needsPatient: false, declined: declined.has(-r.id) || (r.cal_id !== null && declined.has(r.cal_id)), ...timesFor(`app:${r.id}`, ...(r.cal_id ? [`cal:${r.cal_id}`] : [])) });
     seen.add(`${r.patient_id}|${r.day}|${r.time}`);
   }
   if (!linked) return out;
@@ -135,7 +141,7 @@ export async function loadBoxAppointments(ownerId: string, from: string, to: str
     if (r.status === "cancelled" && !statuses.has(`cal:${r.id}`)) continue;
     if (r.patient_id !== null && seen.has(`${r.patient_id}|${when.day}|${when.time}`)) continue;
     const minutes = Math.max(15, Math.round((Date.parse(r.end_at) - Date.parse(r.start_at)) / 60000) || 30);
-    out.push({ key: `cal:${r.id}`, source: "cal", id: r.id, patientId: r.patient_id, patientName: r.name ?? r.title, phone: r.phone ?? "", day: when.day, start: when.time, minutes, reason: r.name ? r.title : "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: statuses.get(`cal:${r.id}`) ?? "agendada", google: true, needsPatient: r.needs_patient === 1, ...timesFor(`cal:${r.id}`) });
+    out.push({ key: `cal:${r.id}`, source: "cal", id: r.id, patientId: r.patient_id, patientName: r.name ?? r.title, phone: r.phone ?? "", day: when.day, start: when.time, minutes, reason: r.name ? r.title : "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: statuses.get(`cal:${r.id}`) ?? "agendada", google: true, needsPatient: r.needs_patient === 1, declined: declined.has(r.id), ...timesFor(`cal:${r.id}`) });
   }
   return out;
 }

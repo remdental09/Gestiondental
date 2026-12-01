@@ -14,9 +14,11 @@ import { chileClock, minutesBetween, nextTimes, waitLabel } from "@/lib/appointm
 import { FreedSlotSuggestions, WaitingRoom, WaitlistSheet } from "@/components/waiting-room";
 import { isStaffRole, selectableStatuses } from "@/lib/role-policy";
 import { canMarkConfirmed, confirmationLink, confirmationSummary, statusAfterAsking } from "@/lib/confirmacion-whatsapp";
+import { answerLink, answerTokenFor, LINK_FAILED, registerAnswerLink } from "@/lib/enlace-confirmacion";
+import { useAgendaRefresh } from "@/components/use-agenda-refresh";
 
 type Box = { id: number; name: string; enabled: boolean; color?: string | null };
-type Appt = { key: string; source: "app" | "cal"; id: number; patientId: number | null; patientName: string; phone: string; day: string; start: string; minutes: number; reason: string; boxId: number | null; professional: string; professionalId: number | null; professionalColor: string | null; status: AttendanceStatus; google: boolean; needsPatient: boolean; arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null };
+type Appt = { key: string; source: "app" | "cal"; id: number; patientId: number | null; patientName: string; phone: string; day: string; start: string; minutes: number; reason: string; boxId: number | null; professional: string; professionalId: number | null; professionalColor: string | null; status: AttendanceStatus; google: boolean; needsPatient: boolean; declined?: boolean; arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null };
 type PatientLite = { id: number; name: string; rut: string | null; phone: string };
 type Data = { boxes: Box[]; schedules: BoxSchedule[]; blocks: AgendaBlock[]; appointments: Appt[]; patients: PatientLite[]; professional: string; professionals: Professional[]; defaultProfessionalId: number | null };
 type Draft = { boxId: number | null; day: string; time: string; minutes: number; professionalId: number | null };
@@ -34,6 +36,10 @@ async function post(body: Record<string, unknown>): Promise<Record<string, unkno
   if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "No se pudo guardar.");
   return data;
 }
+
+/** La cita a la que apunta el enlace «Confirmar / Anular» del mensaje. */
+const answerTarget = (appt: Appt) => ({ source: appt.source, refId: appt.id, day: appt.day, start: appt.start });
+const askMessage = (appt: Appt, clinicName?: string) => confirmationLink(appt.phone, { patientName: appt.patientName, day: appt.day, start: appt.start, clinicName, link: answerLink(answerTokenFor(answerTarget(appt))) });
 
 /** Hoja inferior en iPhone, ventana centrada en escritorio. */
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
@@ -71,6 +77,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
 
   const [reloadKey, setReloadKey] = useState(0);
   const load = useCallback(async () => { setReloadKey(key => key + 1); }, []);
+  const refreshTick = useAgendaRefresh();
   useEffect(() => {
     let live = true;
     fetch(`/api/agenda-box?from=${week[0]}&to=${week[6]}`, { cache: "no-store" })
@@ -78,7 +85,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
       .then(next => { if (live) { setData(next); setError(""); } })
       .catch(cause => { if (live) setError(cause instanceof Error ? cause.message : "No se pudo cargar la agenda."); });
     return () => { live = false; };
-  }, [week, reloadKey]);
+  }, [week, reloadKey, refreshTick]);
   useEffect(() => {
     const onSynced = () => void load();
     window.addEventListener(AGENDA_SYNCED, onSynced);
@@ -134,7 +141,9 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
 
   /** Quien puede cambiar estados de confirmación (la asistente solo marca llegó / en box / atendida). */
   const canAsk = selectableStatuses(spaceRole, ["notificada_whatsapp"] as AttendanceStatus[]).length > 0;
-  const askLink = (appt: Appt) => confirmationLink(appt.phone, { patientName: appt.patientName, day: appt.day, start: appt.start, clinicName });
+  const askLink = (appt: Appt) => askMessage(appt, clinicName);
+  /** Activa el enlace del mensaje al tocar el botón. */
+  const activate = (appt: Appt) => void registerAnswerLink(answerTarget(appt)).then(ok => { if (!ok) setError(LINK_FAILED); });
   /** Al abrir el chat de WhatsApp, la cita pasa sola a «Notificada por WhatsApp» (solo si estaba «Agendada»). */
   const askedOf = (appt: Appt) => { const next = statusAfterAsking(appt.status); if (next) void setStatus(appt, next); };
 
@@ -228,10 +237,10 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
                 <span className="font-semibold">{block.start}–{block.end}</span> {block.reason}
               </button>; })}
               {items.map(appt => { const pos = cardBox(appt.start, appt.minutes, range.from, row); const color = STATUS_COLOR[appt.status]; const wa = whatsappNumber(appt.phone); const asking = canAsk && canMarkConfirmed(appt.status); return <div key={appt.key} role="button" tabIndex={0} className="absolute inset-x-1 z-10 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[12px] leading-tight shadow-sm ring-1 ring-black/5" style={{ top: pos.top + 1, height: pos.height - 2, background: color, color: textOn(color), borderLeft: `4px solid ${chipOf(appt)?.color ?? color}` }} onClick={() => setSelected(appt)} onKeyDown={event => { if (event.key === "Enter") setSelected(appt); }} data-testid="box-appointment" data-status={appt.status}>
-                <p className="truncate"><span className="font-medium">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)}</span> <b>{appt.patientName}</b>{appt.status === "en_espera" && appt.arrivedAt && <span className="ml-1 rounded bg-white/85 px-1 text-[10px] font-semibold text-[#7a4a12]" data-testid="card-wait">⏱ {waitLabel(minutesBetween(appt.arrivedAt, nowIso))}</span>}</p>
+                <p className="truncate"><span className="font-medium">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)}</span> {appt.declined && canMarkConfirmed(appt.status) && <span className="mr-1 rounded bg-white px-1 text-[10px] font-semibold text-[#a43542]" data-testid="card-declined">✗ No asistirá</span>}<b>{appt.patientName}</b>{appt.status === "en_espera" && appt.arrivedAt && <span className="ml-1 rounded bg-white/85 px-1 text-[10px] font-semibold text-[#7a4a12]" data-testid="card-wait">⏱ {waitLabel(minutesBetween(appt.arrivedAt, nowIso))}</span>}</p>
                 {!compact && pos.height > 2 * row && <>
                   {(() => { const chip = chipOf(appt); return chip && <p className="mt-0.5"><span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/90 px-1.5 text-[10px] font-medium text-[#1f2430]" data-testid="professional-chip"><span className="size-2 shrink-0 rounded-full" style={{ background: chip.color }} aria-hidden="true" />{chip.name}</span></p>; })()}
-                  {appt.phone && <p className="mt-0.5 flex items-center gap-1 truncate">{appt.phone}{wa && <a href={asking ? askLink(appt) ?? `https://wa.me/${wa}` : `https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label={asking ? `Pedir confirmación por WhatsApp a ${appt.patientName}` : `WhatsApp a ${appt.patientName}`} onClick={event => { event.stopPropagation(); if (asking) askedOf(appt); }} className="inline-grid size-6 place-items-center rounded-full bg-white/80 text-[#128c7e]" data-testid="card-ask-confirm"><MessageCircle className="size-3.5" /></a>}</p>}
+                  {appt.phone && <p className="mt-0.5 flex items-center gap-1 truncate">{appt.phone}{wa && <a href={asking ? askLink(appt) ?? `https://wa.me/${wa}` : `https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label={asking ? `Pedir confirmación por WhatsApp a ${appt.patientName}` : `WhatsApp a ${appt.patientName}`} onClick={event => { event.stopPropagation(); if (asking) { activate(appt); askedOf(appt); } }} className="inline-grid size-6 place-items-center rounded-full bg-white/80 text-[#128c7e]" data-testid="card-ask-confirm"><MessageCircle className="size-3.5" /></a>}</p>}
                 </>}
               </div>; })}
             </div>
@@ -260,7 +269,8 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
   const wa = whatsappNumber(appt.phone);
   /** Pedir o registrar la confirmación: solo mientras la cita siga pendiente y el rol pueda cambiar ese estado. */
   const pending = canMarkConfirmed(appt.status) && selectableStatuses(spaceRole, ["confirmada_whatsapp"] as AttendanceStatus[]).length > 0;
-  const askUrl = confirmationLink(appt.phone, { patientName: appt.patientName, day: appt.day, start: appt.start, clinicName });
+  const askUrl = askMessage(appt, clinicName);
+  const [linkFailed, setLinkFailed] = useState(false);
   /** Asistente: solo estados del ciclo; el servidor le rechaza mover de box/hora, profesional y duración, así que no se muestran. */
   const assistant = spaceRole === "asistente";
   const legend = LEGEND.filter(item => selectableStatuses(spaceRole, [item.status], appt.status).length > 0);
@@ -272,9 +282,11 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
     <p className="mt-1 text-sm">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)} · {boxName(appt.boxId)}{(() => { const pro = professionals.find(p => p.id === professionalId); const name = pro?.name ?? appt.professional; return name ? <span> · <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: pro?.color ?? "#473a6d" }} aria-hidden="true" />{name}</span></span> : null; })()}</p>
     {appt.reason && <p className="mt-1 text-sm"><span className="text-[#615f73]">Tratamiento: </span>{appt.reason}</p>}
     {appt.phone && <p className="mt-1 flex items-center gap-2 text-sm">{appt.phone}{wa && !pending && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#25d366] px-3 text-xs font-semibold text-white"><MessageCircle className="size-4" />WhatsApp</a>}</p>}
+    {appt.declined && canMarkConfirmed(appt.status) && <p role="status" className="mt-2 rounded-lg bg-rose-50 p-2 text-sm font-semibold text-[#a43542]" data-testid="sheet-declined">✗ Avisó que no asistirá. La hora sigue en la agenda: cambia el estado o muévela según decidas.</p>}
+    {linkFailed && <p role="alert" className="mt-2 text-xs font-medium text-[#a43542]">{LINK_FAILED}</p>}
     {pending && <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="confirm-actions">
       {askUrl
-        ? <a href={askUrl} target="_blank" rel="noreferrer" onClick={() => { const next = statusAfterAsking(appt.status); if (next) onStatus(next); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[#25d366] px-3 text-sm font-semibold text-white" data-testid="ask-confirm"><MessageCircle className="size-5" />{appt.status === "agendada" ? "Pedir confirmación por WhatsApp" : "Volver a escribir por WhatsApp"}</a>
+        ? <a href={askUrl} target="_blank" rel="noreferrer" onClick={() => { void registerAnswerLink(answerTarget(appt)).then(ok => setLinkFailed(!ok)); const next = statusAfterAsking(appt.status); if (next) onStatus(next); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[#25d366] px-3 text-sm font-semibold text-white" data-testid="ask-confirm"><MessageCircle className="size-5" />{appt.status === "agendada" ? "Pedir confirmación por WhatsApp" : "Volver a escribir por WhatsApp"}</a>
         : <p className="rounded-lg bg-[#f4f3f8] p-2 text-xs text-[#615f73] sm:col-span-1">Sin celular chileno válido: no se puede abrir WhatsApp.</p>}
       <button type="button" onClick={() => onStatus("confirmada_whatsapp")} className="min-h-12 rounded-lg border-2 border-[#9ccc65] bg-white px-3 text-sm font-semibold text-[#2f5d12]" data-testid="mark-confirmed">✓ Ya confirmó</button>
     </div>}

@@ -90,7 +90,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "agenda", title: "Agendar, mover y confirmar citas", keywords: "agenda cita hora agendar bloquear box confirmar whatsapp semana calendario",
-    steps: ["Abre «Agenda». Con «Día por box» toca una hora libre de una columna para agendar o bloquear; elige el paciente (o «+ Paciente nuevo») y «Agendar cita».", "«Semana» muestra la semana completa. La asistente solo marca los estados de llegada y atención; agendar es de recepción y dentistas.", "En la cita usa «Pedir confirmación por WhatsApp»: se abre el mensaje listo para que lo envíes."],
+    steps: ["Abre «Agenda». Con «Día por box» toca una hora libre de una columna para agendar o bloquear; elige el paciente (o «+ Paciente nuevo») y «Agendar cita».", "«Semana» muestra la semana completa. La asistente solo marca los estados de llegada y atención; agendar es de recepción y dentistas.", "En la cita usa «Pedir confirmación por WhatsApp»: se abre el mensaje listo para que lo envíes. Lleva un enlace para que el paciente confirme o anule; la agenda se actualiza sola y, si anula, la hora no se borra: tú decides qué hacer."],
     go: { section: "Agenda" },
   },
   {

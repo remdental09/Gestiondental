@@ -4,15 +4,21 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, Check, MessageCircle, Search, Wallet } from "lucide-react";
 import { PatientBriefCard } from "@/components/patient-brief-card";
 import type { BriefBudget, BriefNote } from "@/lib/patient-brief";
-import { agendaForDay, confirmationMessage, type EventHints, nextDay, pendingBalances, quickSearch, todayAgenda, whatsappLink, type TodayBudget, type TodayEvent, type TodayPatient, type TodayPayment } from "@/lib/today-agenda";
+import { useAgendaRefresh } from "@/components/use-agenda-refresh";
+import { confirmationLink } from "@/lib/confirmacion-whatsapp";
+import { answerLink, answerTokenFor, LINK_FAILED, refOfEventId, registerAnswerLink } from "@/lib/enlace-confirmacion";
+import { selectableStatuses } from "@/lib/role-policy";
+import { agendaForDay, type EventHints, nextDay, pendingBalances, quickSearch, todayAgenda, type TodayBudget, type TodayEvent, type TodayPatient, type TodayPayment } from "@/lib/today-agenda";
 
 const money = (amount: number) => "$" + amount.toLocaleString("es-CL");
 const hour = (iso: string) => new Intl.DateTimeFormat("es-CL", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Santiago" }).format(new Date(iso));
+const chileDayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 const longDate = () => new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Santiago" }).format(new Date());
 const stateLabel = { pasada: "Atendida", ahora: "En curso", siguiente: "Siguiente", luego: "" } as const;
 
 /** Panel del día: lo que importa ahora (próximo paciente, citas, saldos) y un buscador que abre la ficha con 3 letras. */
-export function TodayPanel({ patients, events, budgets, payments, clinicName, notes = [], plans = [], onOpenPatient, onOpenAgenda }: {
+export function TodayPanel({ patients, events, budgets, payments, clinicName, spaceRole, notes = [], plans = [], onOpenPatient, onOpenAgenda }: {
+  spaceRole?: string;
   patients: Array<TodayPatient & { allergies?: string }>;
   events: Array<TodayEvent>;
   budgets: TodayBudget[];
@@ -29,13 +35,17 @@ export function TodayPanel({ patients, events, budgets, payments, clinicName, no
   const [confirmError, setConfirmError] = useState("");
   const [hints, setHints] = useState<EventHints>({});
   const [declined, setDeclined] = useState<Set<number>>(new Set());
+  const [linkError, setLinkError] = useState("");
+  const refreshTick = useAgendaRefresh();
+  /** Solo quien puede avisar por WhatsApp incluye el enlace «Confirmar / Anular». */
+  const canAskByLink = selectableStatuses(spaceRole, ["notificada_whatsapp"]).length > 0;
   useEffect(() => {
     let alive = true;
     void fetch("/api/appointment-confirmations", { cache: "no-store" })
       .then(async response => { if (alive && response.ok) { const data = await response.json() as { confirmed?: Record<number, string>; hints?: EventHints; declined?: number[] }; setConfirmed(data.confirmed ?? {}); setHints(data.hints ?? {}); setDeclined(new Set(data.declined ?? [])); } })
       .catch(() => {});
     return () => { alive = false; };
-  }, [events]);
+  }, [events, refreshTick]);
   const toggleConfirmed = useCallback(async (eventId: number) => {
     const next = !confirmed[eventId];
     setConfirmError("");
@@ -56,14 +66,16 @@ export function TodayPanel({ patients, events, budgets, payments, clinicName, no
   const pending = items.filter(item => item.state !== "pasada");
 
   const confirmRow = (event: TodayEvent, patient: TodayPatient | null) => {
-    const link = patient ? whatsappLink(patient.phone, confirmationMessage({ patientName: patient.name, startAt: event.startAt, clinicName })) : null;
+    const target = canAskByLink ? { ...refOfEventId(event.id), day: chileDayOf(event.startAt), start: hour(event.startAt) } : null;
+    const link = patient ? confirmationLink(patient.phone, { patientName: patient.name, day: chileDayOf(event.startAt), start: hour(event.startAt), clinicName, link: target ? answerLink(answerTokenFor(target)) : undefined }) : null;
+    const send = () => { if (target) void registerAnswerLink(target).then(ok => setLinkError(ok ? "" : LINK_FAILED)); };
     const done = Boolean(confirmed[event.id]);
     return <div className="flex shrink-0 flex-wrap items-center gap-2">
       {declined.has(event.id) && <span className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900" data-testid="today-declined">Avisó que no asistirá</span>}
       {link
-        ? <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-[#25a244]/40 bg-[#f1fbf4] px-2.5 py-1.5 text-xs font-semibold text-[#17692e] transition hover:bg-[#e2f6e8]" data-testid="today-whatsapp"><MessageCircle className="size-4" aria-hidden="true" />WhatsApp</a>
+        ? <a href={link} target="_blank" rel="noopener noreferrer" onClick={send} className="inline-flex items-center gap-1 rounded-lg border border-[#25a244]/40 bg-[#f1fbf4] px-2.5 py-1.5 text-xs font-semibold text-[#17692e] transition hover:bg-[#e2f6e8]" data-testid="today-whatsapp"><MessageCircle className="size-4" aria-hidden="true" />WhatsApp</a>
         : <span className="text-xs text-[#6b6a7c]" title={patient ? "El paciente no tiene un celular chileno válido en su ficha." : "No se reconoce la ficha de esta cita."}>{patient ? "Sin celular" : "Sin ficha"}</span>}
-      <button type="button" onClick={() => void toggleConfirmed(event.id)} aria-pressed={done} data-testid="today-confirm" className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${done ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-[#d2d4df] bg-white text-[#4f4e62] hover:bg-[#f1f0f5]"}`}><Check className="size-4" aria-hidden="true" />{done ? "Confirmada" : "Marcar confirmada"}</button>
+      <button type="button" onClick={() => void toggleConfirmed(event.id)} disabled={done && event.id < 0} aria-pressed={done} data-testid="today-confirm" className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${done ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-[#d2d4df] bg-white text-[#4f4e62] hover:bg-[#f1f0f5]"}`}><Check className="size-4" aria-hidden="true" />{done ? "Confirmada" : "Marcar confirmada"}</button>
     </div>;
   };
 
@@ -88,6 +100,7 @@ export function TodayPanel({ patients, events, budgets, payments, clinicName, no
         <span className="min-w-0 truncate"><strong className="mr-2 tabular-nums">{hour(item.event.startAt)}</strong>{item.patient?.name ?? item.event.title}</span>
         <span className="flex shrink-0 items-center gap-3">{item.patient && <button type="button" onClick={() => onOpenPatient(item.patient!.id)} className="text-sm font-medium text-[#473a6d] hover:underline">Abrir ficha</button>}{confirmRow(item.event, item.patient)}</span>
       </li>)}</ul>}
+      {linkError && <p role="alert" className="mt-2 text-xs text-[#a43542]">{linkError}</p>}
       {items.some(item => item.state === "pasada") && <p className="mt-3 text-xs text-[#6b6a7c]">{items.filter(item => item.state === "pasada").length} {items.filter(item => item.state === "pasada").length === 1 ? "cita ya pasó" : "citas ya pasaron"} hoy.</p>}
       {tomorrow.length > 0 && <div className="mt-5 border-t border-[#ebeaf1] pt-4" data-testid="today-tomorrow">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-sm font-semibold">Mañana · confirmar citas</h3><p className="text-xs text-[#6b6a7c]">{tomorrow.filter(item => confirmed[item.event.id]).length} de {tomorrow.length} confirmadas</p></div>
