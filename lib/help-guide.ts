@@ -35,7 +35,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "preingreso", title: "Que el paciente llene sus datos antes de la atención (preingreso)", notFor: ["asistente"], keywords: "preingreso formulario qr sala de espera enviar enlace datos paciente",
-    steps: ["En «Inicio» o «Pacientes» abre el botón «Preingreso».", "«Enviar formulario al paciente» crea un enlace o QR personal; «QR para sala de espera» es un QR permanente para imprimir o mostrar.", "Lo que envíen aparece en «Preingresos recibidos»: revísalo y guarda la ficha."],
+    steps: ["En «Inicio» o «Pacientes» abre el botón «Preingreso».", "«Enviar formulario al paciente» crea un enlace o QR personal; «QR para sala de espera» es un QR permanente para imprimir o mostrar.", "Lo que envíen aparece en «Preingresos recibidos»: revísalo y guarda la ficha.", "«Listado de envíos» muestra cada formulario que salió, a qué correo, cuándo y si el paciente ya respondió."],
     go: { section: "Pacientes" },
   },
   {
