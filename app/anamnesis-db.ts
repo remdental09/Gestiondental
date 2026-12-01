@@ -9,13 +9,14 @@ async function ensure(db: Db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS patient_anamnesis (owner_id TEXT NOT NULL, patient_id INTEGER NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (owner_id, patient_id))").run();
 }
 
-export async function loadAnamnesis(ownerId: string, patientId: number): Promise<Anamnesis | null> {
+/** `strict`: el respaldo no puede dar por buena una copia si lo guardado está dañado. */
+export async function loadAnamnesis(ownerId: string, patientId: number, strict = false): Promise<Anamnesis | null> {
   const db = database();
   if (!db) return null;
   await ensure(db);
   const row = await db.prepare("SELECT data, updated_at FROM patient_anamnesis WHERE owner_id = ? AND patient_id = ?").bind(ownerId, patientId).first<{ data: string; updated_at: string }>();
   if (!row) return null;
-  try { return { ...normalizeAnamnesis(JSON.parse(row.data)), updatedAt: row.updated_at }; } catch { return null; }
+  try { return { ...normalizeAnamnesis(JSON.parse(row.data)), updatedAt: row.updated_at }; } catch (error) { if (strict) throw error; return null; }
 }
 
 export async function saveAnamnesis(ownerId: string, patientId: number, input: unknown): Promise<Anamnesis> {
