@@ -13,7 +13,8 @@ async function ensure(db: Db) {
   ).run();
 }
 
-export async function loadAddresses(ownerId: string): Promise<Map<number, PatientAddress>> {
+/** `strict`: el respaldo necesita saber si la lectura falló, para no dar por buena una copia sin la dirección. */
+export async function loadAddresses(ownerId: string, strict = false): Promise<Map<number, PatientAddress>> {
   const map = new Map<number, PatientAddress>();
   const db = database();
   if (!db) return map;
@@ -22,7 +23,7 @@ export async function loadAddresses(ownerId: string): Promise<Map<number, Patien
     const { results } = await db.prepare("SELECT patient_id, street, commune, country FROM patient_addresses WHERE owner_id = ?").bind(ownerId)
       .all<{ patient_id: number; street: string; commune: string; country: string }>();
     for (const r of results) map.set(r.patient_id, normalizeAddress(r));
-  } catch { /* sin dirección guardada: la ficha sigue funcionando */ }
+  } catch (error) { if (strict) throw error; /* sin dirección guardada: la ficha sigue funcionando */ }
   return map;
 }
 

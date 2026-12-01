@@ -9,6 +9,7 @@ type DriveStatus = {
   lastRun?: { source: string; ranAt: string; ok: number; detail: string } | null;
   lastCheck?: { ranAt: string; detail: string } | null;
   mirrors?: Array<{ email: string; backedUp: number; total: number; lastVerifiedAt: string | null }>;
+  failures?: Array<{ patientId: number; name: string; reason: string }>;
 };
 type SyncResult = { saved?: boolean; message?: string };
 const fechaChile = (iso: string) => new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(iso));
@@ -33,6 +34,14 @@ export function GoogleDriveBackup() {
   // Si la ficha cambió mientras se copiaba (p. ej. varios guardados seguidos del dictado), se reintenta sola.
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retries = useRef(0);
+
+  // Después de cada intento se vuelve a preguntar qué fichas siguen sin copia.
+  const refreshStatus = useCallback(async () => {
+    try {
+      const response = await fetch("/api/drive/status", { cache: "no-store" });
+      if (response.ok) setStatus(await response.json() as DriveStatus);
+    } catch { /* se mantiene el último estado conocido */ }
+  }, []);
 
   const syncQueue = useCallback(async () => {
     if (running.current) return false;
@@ -90,8 +99,9 @@ export function GoogleDriveBackup() {
     } finally {
       running.current = false;
       setBusy(false);
+      void refreshStatus();
     }
-  }, []);
+  }, [refreshStatus]);
 
   useEffect(() => {
     let active = true;
@@ -115,6 +125,7 @@ export function GoogleDriveBackup() {
         }
       }
       if (result?.saved) retries.current = 0;
+      void refreshStatus();
     };
     window.addEventListener("gestion-dental:drive-backup", onBackup);
     void (async () => {
@@ -153,7 +164,7 @@ export function GoogleDriveBackup() {
       if (retryTimer.current) clearTimeout(retryTimer.current);
       window.removeEventListener("gestion-dental:drive-backup", onBackup);
     };
-  }, [syncQueue]);
+  }, [syncQueue, refreshStatus]);
 
   if (!status) return null;
   if (!status.configured) {
@@ -178,14 +189,15 @@ export function GoogleDriveBackup() {
       </section>
     );
   }
+  const failures = status.failures ?? [];
   return (
     <section className="group relative mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" aria-label="Respaldo de Google Drive" role="status" tabIndex={0} data-testid="drive-backup-status">
       <div>
         <p className="font-semibold text-emerald-950">Respaldo automático activo en {status.email || "Google Drive"}.</p>
-        {syncError && <p className="mt-1 text-xs text-rose-800" data-testid="drive-sync-error">Algunas fichas no se pudieron respaldar; pasa el ratón por aquí para ver el motivo.</p>}
+        {syncError && !failures.length && <p className="mt-1 text-xs text-rose-800" data-testid="drive-sync-error">Algunas fichas no se pudieron respaldar; pasa el ratón por aquí para ver el motivo.</p>}
         {status.lastRun && !status.lastRun.ok && status.lastRun.detail.includes("insufficientPermissions") && <p className="mt-1"><a href="/api/drive/connect" className="font-semibold text-emerald-950 underline">Volver a conectar Google Drive</a> y dejar marcada la casilla de Drive.</p>}
         {needsReconnect(status.lastRun, message) && <p className="mt-2"><a href="/api/drive/connect" className="inline-flex min-h-10 items-center rounded-lg bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3a2f5a]" data-testid="drive-reconnect">Volver a conectar Google Drive</a></p>}
-        {status.lastRun && !status.lastRun.ok && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; pasa el ratón por aquí para ver el detalle.</p>}
+        {status.lastRun && !status.lastRun.ok && !failures.length && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; pasa el ratón por aquí para ver el detalle.</p>}
         {/* Detalle: solo al pasar el ratón (o al tocar / enfocar), para que el aviso ocupe una línea. */}
         <div className="absolute left-0 top-full z-30 hidden w-[min(34rem,92vw)] pt-1 group-hover:block group-focus-within:block group-focus:block" data-testid="drive-backup-details"><div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-lg">
         {message && <p className="text-xs text-emerald-900" data-testid="drive-backup-message">{message}</p>}
@@ -195,6 +207,14 @@ export function GoogleDriveBackup() {
         <p className="mt-1 text-xs text-emerald-800" data-testid="drive-last-check">{status.lastCheck ? `Última revisión automática: ${fechaChile(status.lastCheck.ranAt)} (${status.lastCheck.detail}). Se revisa cada 20 minutos.` : "La revisión automática corre cada 20 minutos; aún no hay constancia de la primera."}</p>
         </div></div>
       </div>
+      {failures.length > 0 && (
+        <div className="order-last w-full rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-900" data-testid="drive-backup-failures">
+          <p className="font-semibold">{failures.length === 1 ? "1 ficha sin respaldo al día en Drive" : `${failures.length} fichas sin respaldo al día en Drive`}</p>
+          <ul className="mt-1 text-xs">{failures.slice(0, 5).map(item => <li key={item.patientId}><strong>{item.name}</strong>: {item.reason}</li>)}</ul>
+          {failures.length > 5 && <p className="mt-1 text-xs">y {failures.length - 5} más.</p>}
+          <p className="mt-1 text-xs">Las fichas siguen guardadas en Gestión Dental.</p>
+        </div>
+      )}
       {syncError && (
         <button type="button" onClick={() => void syncQueue()} disabled={busy} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 font-semibold text-emerald-950 disabled:opacity-60">
           {busy ? "Sincronizando…" : "Reintentar respaldo"}

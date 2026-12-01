@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import type { ChatGPTUser } from "@/app/chatgpt-auth";
 import { attachmentFileName } from "@/lib/attachment-name";
 import { BACKUP_QUERIES, DRIVE_BACKUP_MAX_PER_RUN, SNAPSHOT_QUERIES, affordablePage, fairQueryShare, fairShare, nextCursor, queryBudget, rotateOwners, runClock, type QueryBudget } from "@/lib/drive-backup-rotation";
-import { confirmDriveSnapshot, getDriveSnapshot, listDriveBackupQueue } from "@/app/drive-backup";
+import { BackupReason, backupReason, confirmDriveSnapshot, getDriveSnapshot, listDriveBackupQueue } from "@/app/drive-backup";
 import { saveSender, type MailSender } from "@/app/appointment-mail-db";
 
 type DriveStatement = {
@@ -87,6 +87,7 @@ export async function googleDriveStatus(user: ChatGPTUser) {
     connectedAt: connection?.connected_at ?? null,
     lastRun: connection ? await lastBackupRun(user.userId) : null,
     lastCheck: connection ? await lastHeartbeat(user.userId) : null,
+    failures: connection ? await backupFailures(user.userId) : [],
     mirrors: await mirrorStatus(user.userId),
   };
 }
@@ -364,6 +365,42 @@ async function lastBackupRun(ownerId: string) {
   } catch { return null; }
 }
 
+// Fichas cuyo último intento de respaldo falló (por cuenta de Drive). Se borran cuando la ficha vuelve a quedar copiada.
+async function ensureFailureTable() {
+  await database().prepare(
+    "CREATE TABLE IF NOT EXISTS drive_backup_failures (owner_id TEXT NOT NULL, account TEXT NOT NULL, patient_id INTEGER NOT NULL, reason TEXT NOT NULL, failed_at TEXT NOT NULL, PRIMARY KEY (owner_id, account, patient_id))"
+  ).run();
+}
+async function noteBackupFailure(ownerId: string, account: string, patientId: number, reason: string) {
+  try {
+    await ensureFailureTable();
+    await database().prepare("INSERT INTO drive_backup_failures (owner_id, account, patient_id, reason, failed_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner_id, account, patient_id) DO UPDATE SET reason = excluded.reason, failed_at = excluded.failed_at")
+      .bind(ownerId, account, patientId, reason.slice(0, 200), now()).run();
+  } catch { /* el aviso nunca debe impedir el respaldo */ }
+}
+async function clearBackupFailures(ownerId: string, account: string, patientIds: number[]) {
+  if (!patientIds.length) return;
+  try {
+    await ensureFailureTable();
+    // D1 admite hasta 100 parámetros por consulta.
+    for (let start = 0; start < patientIds.length; start += 90) {
+      const ids = patientIds.slice(start, start + 90);
+      await database().prepare(`DELETE FROM drive_backup_failures WHERE owner_id = ? AND account = ? AND patient_id IN (${ids.map(() => "?").join(",")})`)
+        .bind(ownerId, account, ...ids).run();
+    }
+  } catch { /* se limpia en la próxima revisión */ }
+}
+/** Para el aviso en pantalla: nombre y motivo de cada ficha sin respaldo al día (una vez por ficha). */
+async function backupFailures(ownerId: string) {
+  try {
+    await ensureFailureTable();
+    const { results } = await database().prepare(
+      "SELECT f.patient_id AS patientId, p.name AS name, MAX(f.reason) AS reason FROM drive_backup_failures f JOIN patients p ON p.id = f.patient_id AND p.owner_id = f.owner_id WHERE f.owner_id = ? GROUP BY f.patient_id, p.name ORDER BY p.name"
+    ).bind(ownerId).all<{ patientId: number; name: string; reason: string }>();
+    return results;
+  } catch { return []; }
+}
+
 async function getAccessToken(user: ChatGPTUser, connection: DriveConnection, clientSecret: string) {
   const refreshToken = await decryptRefreshToken(user.userId, connection.refresh_token_ciphertext, clientSecret);
   const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -592,11 +629,11 @@ async function backupAttachments(accessToken: string, ownerId: string, account: 
     const row = byImage.get(image.id);
     if (row && row.size === image.size && await attachmentIsInDrive(accessToken, row.file_id, folderId, image.size)) continue;
     // Tope por corrida para no pasar el límite de llamadas del Worker; lo que falte sigue en la próxima.
-    if (uploaded >= MAX_ATTACHMENT_UPLOADS_PER_RUN) throw new Error("Adjuntos de la ficha " + patientId + " en curso: se siguen copiando en la próxima corrida.");
+    if (uploaded >= MAX_ATTACHMENT_UPLOADS_PER_RUN) throw new BackupInProgress("Adjuntos de la ficha " + patientId + " en curso: se siguen copiando en la próxima corrida.");
     const object = await bucket.get(image.object_key);
-    if (!object) throw new Error("El adjunto " + image.id + " no está en el almacenamiento; no se puede respaldar.");
+    if (!object) throw new BackupReason("El adjunto " + image.id + " no está en el almacenamiento; no se puede respaldar.");
     const bytes = await object.arrayBuffer();
-    if (bytes.byteLength !== image.size) throw new Error("El adjunto " + image.id + " no coincide con su tamaño registrado.");
+    if (bytes.byteLength !== image.size) throw new BackupReason("El adjunto " + image.id + " no coincide con su tamaño registrado.");
     const fileId = await uploadAttachment(accessToken, folderId, attachmentFileName(image.id, image.name, image.content_type), image.content_type, bytes);
     if (!await attachmentIsInDrive(accessToken, fileId, folderId, image.size)) throw new Error("No se pudo verificar el adjunto " + image.id + " en Drive.");
     uploaded++;
@@ -607,16 +644,36 @@ async function backupAttachments(accessToken: string, ownerId: string, account: 
 }
 
 const MAX_ATTACHMENT_UPLOADS_PER_RUN = 3;
+/** Avance normal de una ficha con muchos adjuntos: no es una falla y no se avisa como tal. */
+class BackupInProgress extends Error {}
 
 const markdownName = (patientId: number, name: string) => `Ficha ${patientId} - ${name.replace(/[\\/:*?"<>|]/g, " ").trim()}.md`;
 
 async function backupPatient(user: ChatGPTUser, patientId: number, tokenCache?: Map<string, string>) {
+  try {
+    const result = await copyPatient(user, patientId, tokenCache);
+    if (result.saved) await clearBackupFailures(user.userId, "principal", [patientId]);
+    return result;
+  } catch (error) {
+    if (!(error instanceof BackupInProgress)) await noteBackupFailure(user.userId, "principal", patientId, backupReason(error));
+    throw error;
+  }
+}
+
+async function copyPatient(user: ChatGPTUser, patientId: number, tokenCache?: Map<string, string>) {
   const config = configuration();
   if (!config.configured) return { saved: false, configured: false, connected: false, message: "Google Drive requiere configuración." };
   const connection = await connectionFor(user.userId);
   if (!connection) return { saved: false, configured: true, connected: false, message: "Conecta un Google Drive para activar el respaldo." };
 
-  const snapshot = await getDriveSnapshot(user.userId, patientId, connection.connected_at);
+  let snapshot: Awaited<ReturnType<typeof getDriveSnapshot>>;
+  try {
+    snapshot = await getDriveSnapshot(user.userId, patientId, connection.connected_at);
+  } catch (error) {
+    // La ficha no se pudo armar: no es un problema de la cuenta de Drive, así que se avisa y se sigue con las demás.
+    await noteBackupFailure(user.userId, "principal", patientId, backupReason(error));
+    return { saved: false, configured: true, connected: true, patientId, message: backupReason(error) };
+  }
   if (!snapshot) return { saved: false, configured: true, connected: true, message: "No se encontró la ficha de este usuario." };
   if (!snapshot.pending) return { saved: true, skipped: true, patientId };
 
@@ -693,6 +750,12 @@ export async function syncGoogleDrive(user: ChatGPTUser, body: unknown) {
     : 0;
   const queue = await listDriveBackupQueue(user.userId, afterPatientId, 3, connection.connected_at);
   const results: Array<Record<string, unknown>> = [];
+  await clearBackupFailures(user.userId, "principal", queue.upToDate);
+  for (const item of queue.failed) {
+    results.push({ saved: false, patientId: item.patientId, message: item.message });
+    await noteBackupFailure(user.userId, "principal", item.patientId, item.message);
+    await recordBackupRun(user.userId, "manual", false, "ficha " + item.patientId + ": " + item.detail);
+  }
   for (const item of queue.pending) {
     try {
       results.push(await backupPatient(user, item.patientId));
@@ -780,6 +843,16 @@ export async function runScheduledDriveBackup(maxPatients = DRIVE_BACKUP_MAX_PER
           await recordBackupRun(user.userId, "cron", false, "revisión de la cola: " + message);
           failedOwners.add(user.userId);
           break;
+        }
+        if (queue.upToDate.length) { queries.spend(2); await clearBackupFailures(user.userId, "principal", queue.upToDate); }
+        for (const item of queue.failed) {
+          const key = user.userId + ":" + item.patientId;
+          if (attempted.has(key)) continue;
+          attempted.add(key);
+          results.push({ ownerId: user.userId, patientId: item.patientId, saved: false, error: item.detail });
+          queries.spend(5);
+          await noteBackupFailure(user.userId, "principal", item.patientId, item.message);
+          await recordBackupRun(user.userId, "cron", false, "ficha " + item.patientId + ": " + item.detail);
         }
         let stoppedBefore: number | null = null;
         for (const item of queue.pending) {
@@ -931,7 +1004,14 @@ async function mirrorBackupOf(mirror: MirrorConnection, patientId: number) {
 /** Copia una ficha a una cuenta adicional. Relee el documento antes de darla por respaldada. */
 async function backupPatientToMirror(user: ChatGPTUser, mirror: MirrorConnection, patientId: number, tokens: Map<string, string>) {
   const config = configuration();
-  const snapshot = await getDriveSnapshot(user.userId, patientId);
+  let snapshot: Awaited<ReturnType<typeof getDriveSnapshot>>;
+  try {
+    snapshot = await getDriveSnapshot(user.userId, patientId);
+  } catch (error) {
+    // La ficha no se pudo armar (no es un problema de la cuenta de Drive): se avisa y se sigue con la siguiente.
+    await noteBackupFailure(user.userId, "copia:" + mirror.google_sub, patientId, backupReason(error));
+    return { saved: false, patientId, message: backupReason(error) };
+  }
   if (!snapshot) return { saved: false, patientId, message: "Ficha no encontrada." };
   const previous = await mirrorBackupOf(mirror, patientId);
   if (previous && previous.snapshot_digest === snapshot.digest) return { saved: true, skipped: true, patientId };
@@ -994,6 +1074,7 @@ export async function syncDriveMirrors(user: ChatGPTUser, source: "manual" | "cr
       ids = ids.slice(0, pageSize);
     }
     let stoppedBefore: number | null = null;
+    const upToDate: number[] = []; // se limpian sus avisos de una sola vez, al terminar la página
     for (const { id } of ids) {
       if (budget <= 0 || !queries.canAfford(SNAPSHOT_QUERIES + 1)) { stoppedBefore = id; break; }
       queries.spend(SNAPSHOT_QUERIES + 1);
@@ -1001,21 +1082,24 @@ export async function syncDriveMirrors(user: ChatGPTUser, source: "manual" | "cr
         // La copia en sí cuesta otra foto y algunas escrituras: si no alcanza, queda para la próxima pasada.
         if (!queries.canAfford(SNAPSHOT_QUERIES + 6)) { stoppedBefore = id; break; }
         const result = await backupPatientToMirror(user, mirror, id, tokens);
-        if ((result as { skipped?: boolean }).skipped) { after = id; continue; }
+        if ((result as { skipped?: boolean }).skipped) { after = id; upToDate.push(id); continue; }
         queries.spend(SNAPSHOT_QUERIES + 6);
         budget--;
         after = id;
         results.push({ mirror: mirror.google_email, ...result });
+        if (result.saved) upToDate.push(id);
         await recordBackupRun(user.userId, source, Boolean(result.saved), "copia en " + mirror.google_email + ": ficha " + id + (result.saved ? " respaldada" : " " + String((result as { message?: string }).message || "")));
       } catch (error) {
         budget--;
         after = id;
         const message = error instanceof Error ? error.message : "error";
         results.push({ mirror: mirror.google_email, saved: false, patientId: id, message });
+        if (!(error instanceof BackupInProgress)) await noteBackupFailure(user.userId, account, id, backupReason(error));
         await recordBackupRun(user.userId, source, false, "copia en " + mirror.google_email + ": ficha " + id + ": " + message);
         if (!tokens.has("mirror:" + mirror.google_sub)) { stoppedBefore = id; break; } // token inválido: no insistir con esta cuenta
       }
     }
+    if (upToDate.length) { queries.spend(1 + Math.ceil(upToDate.length / 90)); await clearBackupFailures(user.userId, account, upToDate); }
     if (!onlyPatientId) {
       await saveCursor(user.userId, account, stoppedBefore === null && reachedEnd ? 0 : stoppedBefore !== null ? Math.max(0, stoppedBefore - 1) : after);
       queries.spend(1);

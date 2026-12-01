@@ -47,7 +47,7 @@ export const DRIVE_D1_QUERY_BUDGET = 700;
  */
 export const SNAPSHOT_QUERIES = 8;
 /** Consultas extra al copiar una ficha: 2 fotos más (verificación), confirmación, adjuntos, Markdown y bitácora. */
-export const BACKUP_QUERIES = SNAPSHOT_QUERIES * 2 + 14;
+export const BACKUP_QUERIES = SNAPSHOT_QUERIES * 2 + 16;
 /** Fichas por página al revisar la cola. */
 export const DRIVE_QUEUE_PAGE = 20;
 

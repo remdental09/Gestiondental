@@ -17,6 +17,23 @@ import { attachmentFileName } from "@/lib/attachment-name";
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes))
   .map(byte => byte.toString(16).padStart(2, "0")).join("");
 
+/** Tope de un documento de Google Docs (1,02 millones de caracteres), con margen. */
+export const MAX_BACKUP_CHARS = 1_000_000;
+/** Motivo que se muestra al profesional: sin consultas ni datos de la ficha. */
+export class BackupReason extends Error {}
+
+/** Una tabla opcional que aún no existe no tiene nada que copiar; cualquier otro fallo hace fallar el respaldo. */
+function emptyIfNoTable<T>(query: () => PromiseLike<T[]>): Promise<T[]> {
+  return Promise.resolve().then(query).catch((error: unknown) => {
+    let cause: unknown = error;
+    for (let depth = 0; cause && depth < 4; depth++) {
+      if (/no such table/i.test(String((cause as Error).message ?? cause))) return [] as T[];
+      cause = (cause as Error).cause;
+    }
+    throw error;
+  });
+}
+
 export async function getDriveSnapshot(ownerId: string, patientId: number, connectedAt: string | null = null) {
   const db = getDb();
   const filter = (ownerColumn: AnyColumn, patientColumn: AnyColumn) =>
@@ -62,12 +79,11 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   if (!rows) {
     const [patient, notes, plans, visits, exams, teeth, images, documents, backups, signatures, products, implantRows] = await Promise.all([
       queries.patient(), queries.notes(), queries.plans(), queries.visits(), queries.exams(), queries.teeth(), queries.attachments(),
-      Promise.resolve().then(queries.documents).catch(() => [] as (typeof patientDocuments.$inferSelect)[]),
+      // Nada se omite en silencio: si una consulta falla, falla el respaldo y se reintenta (nunca queda «verificado» incompleto).
+      emptyIfNoTable(queries.documents),
       queries.backups(),
-      Promise.resolve().then(queries.signatures).catch(() => [] as (typeof consentSignatures.$inferSelect)[]),
-      // Trazabilidad de productos biomédicos: si la tabla aún no existe o falla, el respaldo sigue sin ella.
-      Promise.resolve().then(queries.products).catch(() => [] as (typeof biomedicalProducts.$inferSelect)[]),
-      // Los implantes no se omiten en silencio: si la consulta falla, falla el respaldo y se reintenta (nunca queda «verificado» incompleto).
+      emptyIfNoTable(queries.signatures),
+      emptyIfNoTable(queries.products),
       queries.implants(),
     ]);
     rows = { patient, notes, plans, visits, exams, teeth, attachments: images, documents, backups, signatures, products, implantRows };
@@ -77,8 +93,8 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   const { notes, plans, visits, exams, teeth, attachments: images, documents, backups, signatures, products, implantRows } = rows;
 
   const [address, anamnesis] = await Promise.all([
-    loadAddresses(ownerId).then(map => map.get(patientId) ?? null).catch(() => null),
-    loadAnamnesis(ownerId, patientId).then(found => found ? (({ updatedAt: _u, ...rest }) => rest)(found) : null).catch(() => null),
+    loadAddresses(ownerId, true).then(map => map.get(patientId) ?? null),
+    loadAnamnesis(ownerId, patientId).then(found => found ? (({ updatedAt: _u, ...rest }) => rest)(found) : null),
   ]);
   // The backup document contains clinical data, not its own Drive pointers or
   // verification state. This keeps the digest stable after acknowledgement.
@@ -142,7 +158,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   // Markdown legible primero; al final, los datos completos en JSON para poder restaurar la ficha.
   const markdown = fichaMarkdown(record);
   const documentText = markdown + "\n---\n\n## Datos estructurados (JSON, para restaurar)\n\n```json\n" + JSON.stringify(record, null, 2) + "\n```\n";
-  if (documentText.length > 250_000) throw new Error("La ficha excede el límite del respaldo automático; requiere revisión manual.");
+  if (documentText.length > MAX_BACKUP_CHARS) throw new BackupReason("La ficha supera el tamaño máximo de un documento de Google; requiere revisión.");
   const digest = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(documentText)));
   const backup = backups[0];
   return {
@@ -157,6 +173,8 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   };
 }
 
+export const backupReason = (error: unknown) => error instanceof BackupReason ? error.message : "No se pudo leer o copiar la ficha completa; se reintentará.";
+
 export async function listDriveBackupQueue(ownerId: string, afterPatientId: number, limit = 10, connectedAt: string | null = null) {
   const db = getDb();
   const page = await db.select({ id: patients.id }).from(patients)
@@ -164,13 +182,18 @@ export async function listDriveBackupQueue(ownerId: string, afterPatientId: numb
     .orderBy(asc(patients.id)).limit(limit + 1);
   const hasMore = page.length > limit;
   const selected = page.slice(0, limit);
-  const snapshots = await Promise.all(selected.map(p => getDriveSnapshot(ownerId, p.id, connectedAt)));
+  // Cada ficha se revisa por separado: una que falle no detiene a las demás.
+  const checked = await Promise.allSettled(selected.map(p => getDriveSnapshot(ownerId, p.id, connectedAt)));
+  const snapshots = checked.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
+  const failed = checked.flatMap((result, index) => result.status === "rejected" ? [{ patientId: selected[index].id, error: result.reason as unknown }] : []);
   return {
-    pending: snapshots.filter(s => s?.pending).map(s => ({
-      patientId: s!.patientId, name: s!.name, driveFolderId: s!.driveFolderId,
-      previousDocumentId: s!.previousDocumentId, documentTitle: s!.documentTitle,
-      digest: s!.digest, attachmentCount: s!.attachmentCount,
+    pending: snapshots.filter(s => s.pending).map(s => ({
+      patientId: s.patientId, name: s.name, driveFolderId: s.driveFolderId,
+      previousDocumentId: s.previousDocumentId, documentTitle: s.documentTitle,
+      digest: s.digest, attachmentCount: s.attachmentCount,
     })),
+    upToDate: snapshots.filter(s => !s.pending).map(s => s.patientId),
+    failed: failed.map(({ patientId, error }) => ({ patientId, message: backupReason(error), detail: error instanceof Error ? error.message : "error" })),
     nextAfterPatientId: hasMore ? selected[selected.length - 1].id : null,
     scanned: selected.length,
   };

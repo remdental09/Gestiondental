@@ -505,7 +505,9 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_drive_backup_queue") {
     const cursor = input.afterPatientId === undefined ? 0 : Number(input.afterPatientId);
     if (!Number.isSafeInteger(cursor) || cursor < 0) return { error: "Cursor inválido." };
-    return listDriveBackupQueue(ownerId, cursor);
+    const queue = await listDriveBackupQueue(ownerId, cursor);
+    // El detalle técnico de una falla no se entrega por MCP.
+    return { ...queue, failed: queue.failed?.map(({ patientId, message }) => ({ patientId, message })) };
   }
   if (name === "get_drive_backup_snapshot") {
     const patientId = Number(input.patientId);
