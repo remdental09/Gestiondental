@@ -97,3 +97,27 @@ test('la agenda semanal permite pedir la confirmación por WhatsApp desde la tar
   assert.match(page, /if\(!canMarkConfirmed\(status\)\)return null/, 'las confirmadas o cerradas no lo muestran');
   assert.equal(page.match(/onWhatsApp=\{spaceRole==="asistente"\?undefined:askedByWhatsApp\}/g)?.length, 3, 'en las tres vistas semanales');
 });
+
+test('WhatsApp abre directo el chat aunque el celular de la ficha venga mal escrito', async () => {
+  const { chileMobile } = await import('../lib/celular.ts');
+  const { whatsappNumber } = await import('../lib/agenda-box.ts');
+  for (const phone of ['+56 9 8765 4321', '987654321', '09 8765 4321', '+56 09 8765 4321', '+56 56 9 8765 4321', '0056 9 8765 4321', '+56 9 8765-4321', '9 8765 4321 / 22 345 6789', '22 345 6789, 987654321', '987654321 - 912345678', '987654321 o 912345678'])
+    assert.equal(chileMobile(phone), '56987654321', phone);
+  for (const phone of ['', '8765 4321', '+56 8765 4321', '22 345 6789', '98765432100'])
+    assert.equal(chileMobile(phone), null, phone);
+  assert.equal(whatsappNumber('+34 600 123 456'), '34600123456', 'los extranjeros siguen igual');
+  assert.equal(whatsappNumber('+56 8765 4321'), null, 'no se completan dígitos');
+});
+
+test('la agenda semanal usa el celular anotado en la cita cuando la ficha no tiene uno', async () => {
+  const { phoneForEvent } = await import('../lib/today-agenda.ts');
+  const ficha = { id: 1, name: 'Ana Demo', phone: '987654321' };
+  assert.equal(phoneForEvent('Ana Demo', ficha, '911112222'), '987654321', 'manda la ficha');
+  assert.equal(phoneForEvent('Ana Demo', { ...ficha, phone: '' }, '911112222'), '911112222');
+  assert.equal(phoneForEvent('Control 9 1111 2222', null), '911112222');
+  assert.equal(phoneForEvent('Control', null, '911112222 933334444'), undefined, 'con varios no se adivina');
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /phone=\{phoneForEvent\(event\.title,linked,hint\)\}/);
+  assert.match(await readFile(new URL('../components/appointment-whatsapp.tsx', import.meta.url), 'utf8'), /Sin celular: elegir chat/);
+});

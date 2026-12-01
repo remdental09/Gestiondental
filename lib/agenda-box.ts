@@ -4,6 +4,7 @@
  * bloqueos con repetición y la ubicación de cada tarjeta en la grilla de 15 minutos.
  */
 import { ATTENDANCE_LABEL, ATTENDANCE_STATUSES, type AttendanceStatus } from "./dashboard.ts";
+import { chileMobile } from "./celular.ts";
 
 /** Esquema aditivo (se ejecuta con IF NOT EXISTS / ALTER ADD COLUMN tolerante): nunca borra datos. */
 export const BOX_SCHEMA_DDL = [
@@ -156,11 +157,11 @@ export function columnsFor<T extends { id: number; enabled: boolean }>(boxes: T[
 /** Columna en que se muestra un ítem: su box si está habilitado; si no, «Sin box». */
 export const columnOf = (boxIds: Set<number>, boxId: number | null) => boxId !== null && boxIds.has(boxId) ? boxId : null;
 
-/** Número de WhatsApp (Chile) desde un teléfono escrito a mano; null si no parece un celular. */
+/** Número de WhatsApp desde un teléfono escrito a mano (celular chileno o extranjero con código); null si no sirve. */
 export function whatsappNumber(phone: string | null | undefined): string | null {
-  const digits = (phone ?? "").replace(/\D/g, "");
-  if (/^569\d{8}$/.test(digits)) return digits;
-  if (/^9\d{8}$/.test(digits)) return "56" + digits;
+  const mobile = chileMobile(phone);
+  if (mobile) return mobile;
+  const digits = (phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
   if (/^\d{10,15}$/.test(digits) && !digits.startsWith("56")) return digits;
   return null;
 }
