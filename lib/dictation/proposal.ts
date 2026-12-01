@@ -63,13 +63,10 @@ import { buildSpecialtyContext } from "../knowledge/index.ts";
 export { CARIES_DEPTHS, CARIES_DEPTH_LABEL, CARIES_DEPTH_SHORT, cariesDetail } from "../caries.ts";
 export { cariesIcd11, icd11Label } from "../icd11.ts";
 
-/**
- * Primario: Llama 3.1 8B (fp8), ~8 veces más barato por token de salida que el 70B en neuronas de Workers AI.
- * Es el único Llama 3.1/3.2 8B instruct que lista hoy la API de modelos (los «-fast» ya no existen).
- */
-export const WORKERS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8";
+/** Primario de Workers AI. Reemplaza al Llama 3.1 8B (fp8), que Cloudflare retiró el 20-nov-2026. */
+export const WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** Si el primero falla, no responde a tiempo o devuelve JSON inválido, se prueba el siguiente. */
-export const WORKERS_AI_FALLBACKS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"] as const;
+export const WORKERS_AI_FALLBACKS = ["@cf/mistralai/mistral-small-3.1-24b-instruct"] as const;
 /** El cupo diario es de la cuenta: si se agotó con un modelo, los demás también fallan. */
 export function isQuotaError(message: string): boolean {
   return /\b4006\b|daily free allocation/i.test(message);
@@ -2922,27 +2919,14 @@ export const AI_JSON_SCHEMA = {
   },
 } as const;
 
-/** Modelos que rechazan response_format json_schema (Workers AI 5025): el esquema va en el texto. */
-export const NO_JSON_SCHEMA_MODELS: readonly string[] = ["@cf/meta/llama-3.1-8b-instruct-fp8"];
-
-/** Cuerpo de env.AI.run para un modelo de la cadena (lo usan el deploy y el eval). */
-export function buildWorkersAiRequest(model: string, input: Parameters<typeof buildModelUserPrompt>[0]): Record<string, unknown> {
-  const user = buildModelUserPrompt(input);
-  const base = { max_tokens: 3500, temperature: 0 };
-  if (NO_JSON_SCHEMA_MODELS.includes(model)) {
-    return {
-      ...base,
-      messages: [
-        { role: "system", content: aiSystemPrompt() },
-        { role: "user", content: `${user}\n\nResponde SOLO con un objeto JSON válido (sin texto antes ni después, sin \`\`\`), con TODAS estas claves y este esquema JSON: ${JSON.stringify(AI_JSON_SCHEMA)}` },
-      ],
-    };
-  }
+/** Cuerpo de env.AI.run, igual para todos los modelos de la cadena (lo usan el deploy y el eval). */
+export function buildWorkersAiRequest(input: Parameters<typeof buildModelUserPrompt>[0]): Record<string, unknown> {
   return {
-    ...base,
+    max_tokens: 3500,
+    temperature: 0,
     messages: [
       { role: "system", content: aiSystemPrompt() },
-      { role: "user", content: user },
+      { role: "user", content: buildModelUserPrompt(input) },
     ],
     response_format: { type: "json_schema", json_schema: AI_JSON_SCHEMA },
   };
