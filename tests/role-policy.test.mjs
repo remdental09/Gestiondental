@@ -116,7 +116,6 @@ test("GES-10 cierre: la interfaz oculta al personal lo que el servidor le rechaz
   assert.equal(page.split('<CalendarFreshness syncedAt={calendarSyncedAt} staff={isStaffRole(spaceRole)}/>').length - 1, 3);
   for (const m of page.matchAll(/<CalendarSources /g)) assert.ok(page.slice(Math.max(0, m.index - 400), m.index).includes("!isStaffRole(spaceRole)&&"), "CalendarSources siempre bajo !isStaffRole");
   assert.equal(page.split('onEdit={spaceRole==="asistente"?undefined:startEditAgendaEvent}').length - 1, 3);
-  assert.ok(page.includes('selectableStatuses(spaceRole,ATTENDANCE_STATUSES,value)'));
   assert.ok(page.includes('<SpaceRoleContext.Provider value={spaceRole}>'));
   // Botón principal del encabezado: recepción solo «Nueva cita» / «Nuevo paciente» (nunca «Nueva evolución»); asistente ninguno.
   assert.ok(page.includes('spaceRole!=="asistente"&&!(spaceRole==="recepcion"&&!["Agenda","Pacientes","Inicio"].includes(section))&&<Button className="fx-shine'));

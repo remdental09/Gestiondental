@@ -19,7 +19,7 @@ export function chileLocalToIso(day: string, time: string): string | null {
   return new Date(guess).toISOString();
 }
 
-export function appointmentsAsEvents(appointments: FichaAppointment[], patientName: (id: number) => string, existing: AgendaEvent[]): AgendaEvent[] {
+export function appointmentsAsEvents(appointments: FichaAppointment[], patientName: (id: number) => string, existing: Array<Pick<AgendaEvent, "patientId" | "startAt" | "title">>): AgendaEvent[] {
   const taken = new Set(existing.flatMap(e => [e.patientId !== null ? `${e.patientId}|${e.startAt.slice(0, 16)}` : "", `${e.title}|${e.startAt.slice(0, 16)}`]).filter(Boolean));
   const out: AgendaEvent[] = [];
   for (const a of appointments) {

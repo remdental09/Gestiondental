@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const eventParam = new URL(request.url).searchParams.get("eventId");
   if (eventParam !== null) {
     const eventId = Number(eventParam);
-    if (!Number.isSafeInteger(eventId) || eventId < 1) return json({ error: "Cita inválida." }, 400);
+    if (!Number.isSafeInteger(eventId) || eventId === 0) return json({ error: "Cita inválida." }, 400);
     try { return json({ preview: await previewReminder(user.userId, eventId) }); }
     catch (error) { return json({ error: error instanceof Error ? error.message : "No se pudo preparar el correo." }, 409); }
   }
@@ -56,10 +56,11 @@ export async function POST(request: Request) {
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
   if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
   const body = await request.json().catch(() => ({})) as { eventId?: unknown };
+  // eventId negativo = cita creada en la aplicación (sin evento de Google).
   // {eventId}: envía ya el correo de esa cita al paciente. Sin eventId: correo de prueba al propio clínico.
   if (body?.eventId !== undefined) {
     const eventId = Number(body.eventId);
-    if (!Number.isSafeInteger(eventId) || eventId < 1) return json({ error: "Cita inválida." }, 400);
+    if (!Number.isSafeInteger(eventId) || eventId === 0) return json({ error: "Cita inválida." }, 400);
     try { return json({ ok: true, detail: await sendReminderNow(user.userId, eventId) }); }
     catch (error) { return json({ error: error instanceof Error ? error.message : "No se pudo enviar el correo." }, 502); }
   }

@@ -30,6 +30,8 @@ const sameMinute = (a: string | null, b: string | null) => minuteOf(a) !== null 
 /** Estados en que la respuesta del paciente todavía tiene sentido. */
 const OPEN = new Set<string>(["agendada", "notificada_whatsapp", "notificada_email", "confirmada", "confirmada_email", "confirmada_whatsapp"]);
 
+export const isOpenStatus = (status: string) => OPEN.has(status);
+
 type AppRow = { id: number; patient_id: number; day: string; time: string; minutes?: number | null };
 type EventRow = { id: number; patient_id: number | null; start_at: string; end_at: string; status: string };
 export type TargetAppointment = { appId: number | null; eventId: number | null; startAt: string; endAt: string; status: AttendanceStatus; cancelled: boolean };
@@ -106,7 +108,10 @@ export async function recordAnswer(found: NonNullable<Awaited<ReturnType<typeof 
     await setAttendance(owner, "cal", appointment.eventId, status);
     await setConfirmation(owner, appointment.eventId, yes);
     // Si antes había avisado por correo que no venía y ahora confirma, esa alerta deja de valer.
-    if (yes) await db.prepare("UPDATE appointment_reminders SET response = 'confirmed', responded_at = ? WHERE owner_id = ? AND event_id = ? AND response = 'declined'").bind(new Date().toISOString(), owner, appointment.eventId).run().catch(() => undefined);
+  }
+  // Si antes había avisado por correo que no venía y ahora confirma, esa alerta deja de valer.
+  if (yes) for (const id of [appointment.eventId, appointment.appId && -appointment.appId]) {
+    if (id) await db.prepare("UPDATE appointment_reminders SET response = 'confirmed', responded_at = ? WHERE owner_id = ? AND event_id = ? AND response = 'declined'").bind(new Date().toISOString(), owner, id).run().catch(() => undefined);
   }
   await closeAnswers(owner, appointment.appId, appointment.eventId);
   await db.prepare("UPDATE appointment_whatsapp_links SET response = ?, responded_at = ?, handled_at = NULL, app_id = ?, event_id = ? WHERE token_hash = ? AND owner_id = ?")
