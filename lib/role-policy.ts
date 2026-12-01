@@ -36,7 +36,7 @@ const READS: Record<StaffRole, string[]> = {
 /** Escrituras permitidas: método + ruta exacta. Lo fino (qué acción, qué estado) lo revisa cada ruta. */
 const WRITES: Record<StaffRole, string[]> = {
   recepcion: [
-    "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations",
+    "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations", "POST /api/appointment-confirmations",
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
     "POST /api/caja",
