@@ -42,14 +42,15 @@ export function runClock(maxMs = DRIVE_BACKUP_MAX_MS, clock: () => number = Date
  */
 export const DRIVE_D1_QUERY_BUDGET = 700;
 /**
- * Consultas que cuesta armar la foto de una ficha: un db.batch con las 11 tablas (cuenta como 1) + dirección y anamnesis
- * (2 cada una). Se deja margen por si el batch falla y se lee tabla por tabla en esa ficha.
+ * Consultas que cuesta armar la foto de una ficha: un db.batch con las tablas principales (cuenta como 1), dirección y
+ * anamnesis (2 cada una) y las demás partes de la ficha (lista de tablas + un db.batch). Se deja margen por si el
+ * batch principal falla y se lee tabla por tabla en esa ficha.
  */
-export const SNAPSHOT_QUERIES = 8;
+export const SNAPSHOT_QUERIES = 10;
 /** Consultas extra al copiar una ficha: 2 fotos más (verificación), carpeta en curso, confirmación, adjuntos, Markdown, avisos y bitácora. */
-export const BACKUP_QUERIES = SNAPSHOT_QUERIES * 2 + 28;
+export const BACKUP_QUERIES = SNAPSHOT_QUERIES * 2 + 29;
 /** Lo mismo para una cuenta adicional (una sola foto de verificación). */
-export const MIRROR_COPY_QUERIES = SNAPSHOT_QUERIES + 18;
+export const MIRROR_COPY_QUERIES = SNAPSHOT_QUERIES + 19;
 /** Consultas que la cuenta principal deja libres cuando hay cuentas adicionales, para que estas también avancen. */
 export const MIRROR_RESERVE_QUERIES = 250;
 /** Fichas por página al revisar la cola. */

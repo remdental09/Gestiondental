@@ -74,6 +74,7 @@ function fixture() {
       '@/app/patient-address-db': { loadAddresses: async () => new Map() },
       '@/app/document-issuance-db': { ensureDocumentIssuanceColumns: async () => undefined },
       '@/app/consent-signature-db': { ensureConsentSignatureTable: async () => undefined },
+      '@/app/drive-backup-extras': { loadRecordExtras: async () => [] },
     })[name],
     crypto, TextEncoder, Date, Uint8Array, ArrayBuffer,
   });

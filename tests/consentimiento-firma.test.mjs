@@ -179,7 +179,8 @@ test("el respaldo y la descarga incluyen la firma; el código del enlace nunca s
   const backup = read("app/drive-backup.ts");
   assert.match(backup, /eq\(consentSignatures\.status, "firmado"\)/);
   assert.match(backup, /signatureHash/);
-  assert.doesNotMatch(backup, /\.image/, "el respaldo de Drive lleva metadatos y huella, no la imagen (límite de tamaño)");
+  assert.match(backup, /imageFile: signatureFileName/, "la imagen se copia como archivo de la carpeta del paciente");
+  assert.doesNotMatch(backup, /\bimage: row\.image/, "el documento no lleva la imagen dentro (límite de tamaño)");
   assert.match(read("lib/backup-markdown.ts"), /\*\*Firma del paciente:\*\*/);
   const exportRoute = read("app/api/clinical/export/route.ts");
   assert.match(exportRoute, /tokenHash: _token/);

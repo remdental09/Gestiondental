@@ -1,0 +1,112 @@
+/**
+ * Qué entra en la copia de Drive de cada ficha. Toda tabla de la base debe estar aquí: o se copia, o se
+ * anota por qué no (una prueba falla si aparece una tabla nueva sin decidir).
+ *
+ * `EXTRA_SOURCES` son las partes que se leen tal como están guardadas (todas sus columnas), así una columna
+ * nueva entra sola en la copia. Parámetros de cada consulta: ?1 = espacio (owner_id), ?2 = paciente.
+ */
+export type ExtraSource = {
+  /** Nombre de la parte dentro de la copia (`additional.<key>`). */
+  key: string;
+  /** Nombre para los avisos. */
+  label: string;
+  table: string;
+  /** Otras tablas que la consulta necesita; si falta alguna, todavía no hay nada que copiar. */
+  needs?: string[];
+  /** Consulta; `has` dice si una tabla opcional existe. */
+  sql: (has: (table: string) => boolean) => string;
+  /** Columnas que no son de la ficha: punteros de sincronización o marcas que cambian solas. */
+  omit?: string[];
+  /** Columnas guardadas como JSON. */
+  json?: string[];
+};
+
+const own = (table: string, order = "id") => () => `SELECT * FROM ${table} WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY ${order}`;
+/** Evoluciones del paciente, incluidas las eliminadas (su autoría y sus piezas siguen siendo historia). */
+const evolutionIds = (has: (table: string) => boolean) => "SELECT id FROM evolutions WHERE owner_id = ?1 AND patient_id = ?2"
+  + (has("evolution_removals") ? " UNION SELECT evolution_id FROM evolution_removals WHERE owner_id = ?1 AND patient_id = ?2" : "");
+const ofAppointments = (table: string, has: (table: string) => boolean) => {
+  const parts = ["(source = 'app' AND ref_id IN (SELECT id FROM appointments WHERE owner_id = ?1 AND patient_id = ?2))"];
+  if (has("calendar_events")) parts.push("(source = 'cal' AND ref_id IN (SELECT id FROM calendar_events WHERE owner_id = ?1 AND patient_id = ?2))");
+  return `SELECT * FROM ${table} WHERE owner_id = ?1 AND (${parts.join(" OR ")}) ORDER BY source, ref_id`;
+};
+
+export const EXTRA_SOURCES: ExtraSource[] = [
+  { key: "profile", label: "ficha ampliada", table: "patient_profiles", sql: own("patient_profiles", "patient_id"), omit: ["updated_at"], json: ["data"] },
+  { key: "alerts", label: "alertas", table: "patient_alerts", sql: own("patient_alerts"), omit: ["updated_at"] },
+  // appointment_id es el enlace con la cita de la agenda (cambia al sincronizar).
+  { key: "controls", label: "controles", table: "patient_controls", sql: own("patient_controls"), omit: ["updated_at", "appointment_id"] },
+  { key: "diagnoses", label: "diagnósticos", table: "evolution_diagnoses", sql: own("evolution_diagnoses") },
+  { key: "evolutionEdits", label: "correcciones de evoluciones", table: "evolution_edits", sql: own("evolution_edits") },
+  { key: "removedEvolutions", label: "evoluciones eliminadas", table: "evolution_removals", sql: own("evolution_removals"), omit: ["request_id"], json: ["diagnoses"] },
+  { key: "evolutionLinks", label: "vínculos de evoluciones", table: "evolution_links", sql: own("evolution_links", "evolution_id, kind, ref") },
+  {
+    key: "evolutionPieces", label: "piezas de las evoluciones", table: "evolution_pieces", needs: ["evolutions"], omit: ["updated_at"], json: ["pieces"],
+    sql: has => `SELECT * FROM evolution_pieces WHERE owner_id = ?1 AND evolution_id IN (${evolutionIds(has)}) ORDER BY evolution_id`,
+  },
+  {
+    key: "evolutionAuthors", label: "autoría de las evoluciones", table: "evolution_authors", needs: ["evolutions"], omit: ["author_id"],
+    sql: has => `SELECT * FROM evolution_authors WHERE owner_id = ?1 AND evolution_id IN (${evolutionIds(has)}) ORDER BY evolution_id`,
+  },
+  {
+    key: "budgetAuthors", label: "autoría de los presupuestos", table: "budget_authors", needs: ["budgets"], omit: ["author_id"],
+    sql: () => "SELECT * FROM budget_authors WHERE owner_id = ?1 AND budget_id IN (SELECT id FROM budgets WHERE owner_id = ?1 AND patient_id = ?2) ORDER BY budget_id",
+  },
+  { key: "payments", label: "pagos", table: "payments", sql: own("payments"), omit: ["request_id"] },
+  {
+    key: "paymentAllocations", label: "abonos por prestación", table: "payment_allocations", needs: ["payments"],
+    sql: () => "SELECT * FROM payment_allocations WHERE owner_id = ?1 AND payment_id IN (SELECT id FROM payments WHERE owner_id = ?1 AND patient_id = ?2) ORDER BY id",
+  },
+  { key: "endodontics", label: "endodoncia", table: "endodontic_records", sql: own("endodontic_records", "patient_id"), omit: ["updated_at"], json: ["data"] },
+  {
+    // Cada guardado deja una versión; se copia la última de cada día, que es la que la aplicación muestra por fecha.
+    key: "endodonticHistory", label: "historial de endodoncia", table: "endodontic_versions", omit: ["id", "saved_at"], json: ["data"],
+    sql: () => "SELECT * FROM endodontic_versions WHERE id IN (SELECT MAX(id) FROM endodontic_versions WHERE owner_id = ?1 AND patient_id = ?2 GROUP BY day) ORDER BY day",
+  },
+  { key: "orthodontics", label: "ortodoncia", table: "orthodontic_plans", sql: own("orthodontic_plans", "patient_id"), omit: ["updated_at"], json: ["data"] },
+  // Lo demás de cada cita (día, hora y motivo ya van en «appointments»).
+  { key: "appointmentDetails", label: "citas", table: "appointments", sql: own("appointments"), omit: ["day", "time", "reason", "created_at"] },
+  {
+    key: "calendarEvents", label: "citas de la agenda", table: "calendar_events",
+    sql: () => "SELECT * FROM calendar_events WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY start_at, id",
+    omit: ["calendar_id", "google_event_id", "html_link", "imported_at", "source_updated_at", "needs_patient"],
+  },
+  { key: "attendance", label: "asistencia", table: "appointment_attendance", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_attendance", has) },
+  { key: "attendanceTimes", label: "horas de llegada y atención", table: "appointment_times", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_times", has) },
+];
+
+/** Tablas que la copia arma con su propio formato (ver `getDriveSnapshot`). */
+export const CORE_TABLES = [
+  "patients", "patient_addresses", "patient_anamnesis", "evolutions", "budgets", "appointments", "periodontal_exams",
+  "tooth_statuses", "clinical_images", "patient_documents", "consent_signatures", "biomedical_products", "implants",
+];
+
+const BACKUP_OWN = "estado de la propia copia en Drive";
+const SYNC = "sincronización con Google; no es parte de la ficha";
+const SETTINGS = "configuración de la clínica o de la cuenta, no de un paciente";
+const SYSTEM = "registro interno del sistema";
+const CREDENTIALS = "cuentas y accesos: ninguna llave sale a Drive";
+const AGENDA = "gestión de la agenda y avisos, con enlaces de un solo uso; la asistencia sí se copia";
+
+export const NOT_IN_PATIENT_COPY: Record<string, string> = {
+  drive_backups: BACKUP_OWN, drive_mirror_backups: BACKUP_OWN, drive_attachment_files: BACKUP_OWN, drive_md_files: BACKUP_OWN,
+  drive_backup_cursor: BACKUP_OWN, drive_backup_drafts: BACKUP_OWN, drive_backup_failures: BACKUP_OWN, backup_runs: BACKUP_OWN, backup_heartbeat: BACKUP_OWN,
+  appointment_google_events: SYNC, google_pending_writes: SYNC, google_calendar_sync: SYNC, google_calendar_cursor: SYNC, calendar_choices: SYNC,
+  calendar_event_hints: "teléfonos y correos leídos de Google Calendar para reconocer al paciente",
+  appointment_confirmations: AGENDA, appointment_reminders: AGENDA, appointment_whatsapp_links: AGENDA,
+  waitlist_entries: "lista de espera de la agenda",
+  call_contacts: "marcas de «a quién llamar», sin datos clínicos",
+  patient_intake_links: "preingreso ya traspasado a la ficha",
+  patient_intake_public_links: SETTINGS,
+  dictation_feedback: "registro para mejorar el dictado; la nota confirmada va en la evolución",
+  audit_note_claims: "cálculo derivado de las evoluciones",
+  audit_decisions: SETTINGS, agenda_blocks: SETTINGS, box_schedules: SETTINGS, treatment_boxes: SETTINGS, treatment_boxes_seeded: SETTINGS,
+  professionals: SETTINGS, professionals_seeded: SETTINGS, professional_document_settings: SETTINGS, professional_registrations: SETTINGS,
+  clinician_profiles: SETTINGS, clinic_members: SETTINGS, clinic_settings: SETTINGS, owner_prefs: SETTINGS, budget_formats: SETTINGS,
+  custom_prestaciones: SETTINGS, hidden_prestaciones: SETTINGS, prestacion_names: SETTINGS, prestacion_prices: SETTINGS, import_header_mappings: SETTINGS,
+  signature_history: "firma del profesional, no del paciente", signature_unlock: CREDENTIALS,
+  cash_sessions: "caja de la clínica", cash_movements: "caja de la clínica", agenda_digest: SYSTEM, space_quotas: SYSTEM,
+  _gd_migrations: SYSTEM, account_events: SYSTEM, ai_usage: SYSTEM, app_users: CREDENTIALS, auth_rate_limits: CREDENTIALS, auth_sessions: CREDENTIALS,
+  contact_messages: "mensajes del formulario de contacto", cron_health: SYSTEM, cron_rotation: SYSTEM, dictation_health_daily: SYSTEM,
+  google_calendar_connections: CREDENTIALS, google_drive_connections: CREDENTIALS, google_drive_mirrors: CREDENTIALS, mail_senders: CREDENTIALS,
+};

@@ -12,7 +12,8 @@ import {
   biomedicalProducts, implants, patientDocuments, patients, periodontalExams, toothStatuses,
 } from "@/db/schema";
 import { decodeBudgetData } from "@/lib/budget-plans";
-import { attachmentFileName } from "@/lib/attachment-name";
+import { attachmentFileName, signatureFileName, signatureImageBytes } from "@/lib/attachment-name";
+import { loadRecordExtras } from "@/app/drive-backup-extras";
 
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes))
   .map(byte => byte.toString(16).padStart(2, "0")).join("");
@@ -32,6 +33,23 @@ function requireReadable(raw: unknown, what: string) {
   if (typeof raw !== "string" || !raw.trim()) return;
   try { JSON.parse(raw); } catch { throw new BackupReason(`Hay un dato con formato dañado (${what}); requiere revisión.`); }
 }
+
+function readJson(raw: string, what: string): unknown {
+  try { return JSON.parse(raw); } catch { throw new BackupReason(`Hay un dato con formato dañado (${what}); requiere revisión.`); }
+}
+
+/** Datos de la firma del paciente que van en la copia; la imagen se copia como archivo en su carpeta. */
+function signatureRecord(row: typeof consentSignatures.$inferSelect) {
+  const { signerName, signerRole, signerRelation, signedAt, method, signatureHash, ip, userAgent } = row;
+  const base = { signerName, signerRole, signerRelation, signedAt, method, signatureHash, ...(ip ? { ip } : {}), ...(userAgent ? { userAgent } : {}) };
+  if (!row.image) return base;
+  const bytes = signatureImageBytes(row.image);
+  if (!bytes) throw new BackupReason("La imagen de una firma está dañada; requiere revisión.");
+  return { ...base, imageFile: signatureFileName(row.id, row.documentId), imageSize: bytes.byteLength };
+}
+
+/** Solo los campos con algo guardado: una ficha sin ese dato conserva su copia. */
+const filled = <T extends Record<string, unknown>>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false)) as Partial<T>;
 
 /** Detalle para la bitácora: sin parámetros de consultas ni fragmentos de la ficha. */
 export function technicalDetail(error: unknown): string {
@@ -115,10 +133,15 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   if (!patient) return null;
   const { notes, plans, visits, exams, teeth, attachments: images, documents, backups, signatures, products, implantRows } = rows;
 
-  const [address, anamnesis] = await Promise.all([
+  const [address, anamnesis, extras] = await Promise.all([
     loadAddresses(ownerId, true).then(map => map.get(patientId) ?? null),
     loadAnamnesis(ownerId, patientId, true).then(found => found ? (({ updatedAt: _u, ...rest }) => rest)(found) : null),
+    loadRecordExtras(ownerId, patientId),
   ]);
+  const additional = Object.fromEntries(extras.map(part => [part.key, part.rows.map(row => ({
+    ...row,
+    ...Object.fromEntries(part.json.filter(column => typeof row[column] === "string").map(column => [column, readJson(row[column] as string, part.label)])),
+  }))]));
   exams.forEach(exam => requireReadable(exam.teeth, "periodontograma"));
   requireReadable(teeth[0]?.data, "odontograma");
   products.forEach(product => requireReadable(product.details, "productos"));
@@ -143,6 +166,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
       ...labelExtras(p),
       // Solo las piezas anotadas en una fase llevan dónde: el resto queda igual que antes.
       ...(p.implantId ? { implantId: p.implantId, stage: p.stage } : {}),
+      ...filled({ imageId: p.imageId, aiRead: Boolean(p.aiRead) }),
     })) } : {}),
     ...(implantRows.length ? { implants: implantRows.map(row => backupImplant(row, new Set(images.map(i => i.id)))) } : {}),
     // Las anuladas se respaldan igual (Ley 20.584), marcadas con motivo, fecha y autor.
@@ -151,6 +175,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
       title: n.status === "anulada" ? `[ANULADA] ${n.title}` : n.title, body: n.body,
       ...(n.status === "anulada" ? { status: "anulada", annulledAt: n.annulledAt, annulledBy: n.annulledBy, annulReason: n.annulReason } : {}),
       ...(n.replacesId ? { replacesId: n.replacesId } : {}),
+      ...filled({ implantId: n.implantId, stagePhase: n.stagePhase }),
     })),
     budgets: plans.map(b => {
       const data = decodeBudgetData(b.items);
@@ -163,8 +188,9 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
     documents: documents.map(document => ({
       id: document.id, kind: document.kind, title: document.title, content: document.content,
       status: document.status, createdByName: document.createdByName, createdAt: document.createdAt,
+      ...filled({ issuedAt: document.issuedAt, contentHash: document.contentHash, verifyToken: document.verifyToken, revokedAt: document.revokedAt, revokedReason: document.revokedReason, replacesId: document.replacesId }),
       // Solo los consentimientos firmados llevan este dato: el respaldo de fichas sin firmas no cambia.
-      ...(signatures.find(signature => signature.documentId === document.id) ? { signature: (({ signerName, signerRole, signerRelation, signedAt, method, signatureHash }) => ({ signerName, signerRole, signerRelation, signedAt, method, signatureHash }))(signatures.find(signature => signature.documentId === document.id)!) } : {}),
+      ...(signatures.find(signature => signature.documentId === document.id) ? { signature: signatureRecord(signatures.find(signature => signature.documentId === document.id)!) } : {}),
     })),
     appointments: visits.map(v => ({
       id: v.id, day: v.day, time: v.time, reason: v.reason,
@@ -180,11 +206,17 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
       id: i.id, name: i.name, kind: i.kind, note: i.note,
       size: i.size, contentType: i.contentType, addedAt: i.addedAt,
       driveFile: attachmentFileName(i.id, i.name, i.contentType),
+      ...filled({ tooth: i.tooth }),
     })),
+    // Endodoncia, ortodoncia, pagos, historial de evoluciones, etc. (ver lib/drive-backup-tables).
+    ...(extras.length ? { additional } : {}),
   };
   // Markdown legible primero; al final, los datos completos en JSON para poder restaurar la ficha.
   const markdown = fichaMarkdown(record);
-  const documentText = markdown + "\n---\n\n## Datos estructurados (JSON, para restaurar)\n\n```json\n" + JSON.stringify(record, null, 2) + "\n```\n";
+  const compose = (json: string) => markdown + "\n---\n\n## Datos estructurados (JSON, para restaurar)\n\n```json\n" + json + "\n```\n";
+  let documentText = compose(JSON.stringify(record, null, 2));
+  // Una ficha muy grande se escribe sin sangrías (los mismos datos) antes de declarar que no cabe.
+  if (documentText.length > MAX_BACKUP_CHARS) documentText = compose(JSON.stringify(record));
   if (documentText.length > MAX_BACKUP_CHARS) throw new BackupReason("La ficha supera el tamaño máximo de un documento de Google; requiere revisión.");
   const digest = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(documentText)));
   const backup = backups[0];

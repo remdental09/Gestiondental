@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { ChatGPTUser } from "@/app/chatgpt-auth";
-import { attachmentFileName } from "@/lib/attachment-name";
+import { attachmentFileName, signatureFileName, signatureImageBytes } from "@/lib/attachment-name";
 import { BACKUP_QUERIES, DRIVE_BACKUP_MAX_PER_RUN, MIRROR_COPY_QUERIES, MIRROR_RESERVE_QUERIES, SNAPSHOT_QUERIES, affordablePage, fairQueryShare, fairShare, nextCursor, queryBudget, rotateOwners, runClock, type QueryBudget } from "@/lib/drive-backup-rotation";
 import { BackupReason, LARGE_BACKUP_CHARS, backupReason, confirmDriveSnapshot, getDriveSnapshot, listDriveBackupQueue, technicalDetail, type QueryCost } from "@/app/drive-backup";
 import { saveSender, type MailSender } from "@/app/appointment-mail-db";
@@ -685,37 +685,63 @@ async function attachmentIsInDrive(accessToken: string, fileId: string, folderId
   return !file.trashed && Number(file.size) === size && Boolean(file.parents?.includes(folderId));
 }
 
+/** Un archivo de la ficha que debe quedar en la carpeta del paciente. `id` distingue su registro: las firmas usan negativos. */
+type PatientFile = { id: number; label: string; name: string; contentType: string; size: number; load: () => Promise<ArrayBuffer> };
+
+/** Radiografías, fotos y PDF (desde R2) y las imágenes de las firmas de consentimientos (desde la base). */
+async function patientFiles(ownerId: string, patientId: number): Promise<PatientFile[]> {
+  const { results: images } = await database().prepare("SELECT id, object_key, name, content_type, size FROM clinical_images WHERE owner_id = ? AND patient_id = ? ORDER BY id").bind(ownerId, patientId)
+    .all<{ id: number; object_key: string; name: string; content_type: string; size: number }>();
+  const signatures = await database().prepare("SELECT id, document_id, image FROM consent_signatures WHERE owner_id = ? AND patient_id = ? AND status = 'firmado' AND image != '' ORDER BY id").bind(ownerId, patientId)
+    .all<{ id: number; document_id: number; image: string }>()
+    .catch((error: unknown) => { if (/no such table/i.test(String(error))) return { results: [] }; throw error; });
+  return [
+    ...images.map(image => ({
+      id: image.id, label: "El adjunto " + image.id, name: attachmentFileName(image.id, image.name, image.content_type), contentType: image.content_type, size: image.size,
+      load: async () => {
+        const bucket = getEnvironment().BUCKET;
+        if (!bucket) throw new Error("No puedo leer los adjuntos para respaldarlos (almacenamiento no disponible).");
+        const object = await bucket.get(image.object_key);
+        if (!object) throw new BackupReason("El adjunto " + image.id + " no está en el almacenamiento; no se puede respaldar.");
+        return object.arrayBuffer();
+      },
+    })),
+    ...signatures.results.map(signature => {
+      const bytes = signatureImageBytes(signature.image);
+      if (!bytes) throw new BackupReason("La imagen de una firma está dañada; requiere revisión.");
+      return { id: -signature.id, label: "La firma " + signature.id, name: signatureFileName(signature.id, signature.document_id), contentType: "image/png", size: bytes.byteLength, load: async () => bytes.buffer as ArrayBuffer };
+    }),
+  ];
+}
+
 /**
- * Copia a Drive todos los adjuntos de la ficha. Lanza error si alguno no queda verificado,
- * de modo que la ficha no se declara respaldada con adjuntos faltantes.
+ * Copia a Drive todos los archivos de la ficha. Lanza error si alguno no queda verificado,
+ * de modo que la ficha no se declara respaldada con archivos faltantes.
  */
 async function backupAttachments(accessToken: string, ownerId: string, account: string, patientId: number, folderId: string) {
-  const bucket = getEnvironment().BUCKET;
-  const { results } = await database().prepare("SELECT id, object_key, name, content_type, size FROM clinical_images WHERE owner_id = ? AND patient_id = ? ORDER BY id").bind(ownerId, patientId)
-    .all<{ id: number; object_key: string; name: string; content_type: string; size: number }>();
-  if (!results.length) return 0;
-  if (!bucket) throw new Error("No puedo leer los adjuntos para respaldarlos (almacenamiento no disponible).");
+  const files = await patientFiles(ownerId, patientId);
+  if (!files.length) return 0;
   await ensureAttachmentTable();
   const { results: known } = await database().prepare("SELECT image_id, file_id, size FROM drive_attachment_files WHERE owner_id = ? AND account = ?").bind(ownerId, account)
     .all<{ image_id: number; file_id: string; size: number }>();
   const byImage = new Map(known.map(row => [row.image_id, row]));
   let uploaded = 0;
-  for (const image of results) {
-    const row = byImage.get(image.id);
-    if (row && row.size === image.size && await attachmentIsInDrive(accessToken, row.file_id, folderId, image.size)) continue;
+  for (const file of files) {
+    const row = byImage.get(file.id);
+    if (row && row.size === file.size && await attachmentIsInDrive(accessToken, row.file_id, folderId, file.size)) continue;
     // Tope por corrida para no pasar el límite de llamadas del Worker; lo que falte sigue en la próxima.
     if (uploaded >= MAX_ATTACHMENT_UPLOADS_PER_RUN) throw new BackupInProgress("Faltan archivos adjuntos por copiar; continúa en las próximas revisiones.");
-    const object = await bucket.get(image.object_key);
-    if (!object) throw new BackupReason("El adjunto " + image.id + " no está en el almacenamiento; no se puede respaldar.");
-    const bytes = await object.arrayBuffer();
-    if (bytes.byteLength !== image.size) throw new BackupReason("El adjunto " + image.id + " no coincide con su tamaño registrado.");
-    const fileId = await uploadAttachment(accessToken, folderId, attachmentFileName(image.id, image.name, image.content_type), image.content_type, bytes);
-    if (!await attachmentIsInDrive(accessToken, fileId, folderId, image.size)) throw new Error("No se pudo verificar el adjunto " + image.id + " en Drive.");
+    const bytes = await file.load();
+    if (bytes.byteLength !== file.size) throw new BackupReason(file.label + " no coincide con su tamaño registrado.");
+    const fileId = await uploadAttachment(accessToken, folderId, file.name, file.contentType, bytes);
+    if (!await attachmentIsInDrive(accessToken, fileId, folderId, file.size)) {
+      throw new Error(file.id < 0 ? "No se pudo verificar la imagen de una firma en Drive." : "No se pudo verificar el adjunto " + file.id + " en Drive.");
+    }
     uploaded++;
     await database().prepare("INSERT INTO drive_attachment_files (owner_id, account, image_id, file_id, size, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(owner_id, account, image_id) DO UPDATE SET file_id = excluded.file_id, size = excluded.size, updated_at = excluded.updated_at")
-      .bind(ownerId, account, image.id, fileId, image.size, now()).run();
+      .bind(ownerId, account, file.id, fileId, file.size, now()).run();
   }
-  return results.length;
+  return files.length;
 }
 
 const MAX_ATTACHMENT_UPLOADS_PER_RUN = 3;

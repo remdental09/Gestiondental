@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
 import * as implantsLib from '../lib/implants.ts';
 import * as rotation from '../lib/drive-backup-rotation.ts';
-import { attachmentFileName } from '../lib/attachment-name.ts';
+import * as attachmentLib from '../lib/attachment-name.ts';
 
 // Casos sintéticos: una copia nunca se da por buena si está incompleta, y una ficha que falla no detiene a las demás.
 const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
@@ -54,11 +54,12 @@ function snapshots({ errors = {}, bodies = {} } = {}) {
       '@/db/schema': tables,
       '@/lib/implants': implantsLib,
       '@/lib/backup-markdown': { fichaMarkdown: () => '# Ficha\n' },
-      '@/lib/attachment-name': { attachmentFileName },
+      '@/lib/attachment-name': attachmentLib,
       '@/app/anamnesis-db': { loadAnamnesis: async (_owner, id) => { fail('anamnesis', id); return null; } },
       '@/app/patient-address-db': { loadAddresses: async (_owner, strict) => { if (strict) fail('address'); return new Map(); } },
       '@/app/document-issuance-db': { ensureDocumentIssuanceColumns: async () => undefined },
       '@/app/consent-signature-db': { ensureConsentSignatureTable: async () => undefined },
+      '@/app/drive-backup-extras': { loadRecordExtras: async (_owner, id) => { fail('extras', id); return []; } },
     })[name],
     crypto, TextEncoder, Date, Uint8Array, ArrayBuffer,
   });
@@ -77,7 +78,7 @@ for (const table of ['patientDocuments', 'consentSignatures', 'biomedicalProduct
   });
 }
 
-for (const reader of ['anamnesis', 'address']) {
+for (const reader of ['anamnesis', 'address', 'extras']) {
   test(`si falla la lectura de ${reader} la copia no se da por buena`, async () => {
     const { getDriveSnapshot } = snapshots({ errors: { [reader]: () => new Error('sin lectura') } });
     await assert.rejects(() => getDriveSnapshot('owner', 1), /sin lectura/);
@@ -122,7 +123,7 @@ function drive(ficha) {
     exports,
     require: name => ({
       'cloudflare:workers': { env: { DB, GOOGLE_DRIVE_CLIENT_ID: 'id', GOOGLE_DRIVE_CLIENT_SECRET: 'secreto-de-prueba' } },
-      '@/lib/attachment-name': { attachmentFileName },
+      '@/lib/attachment-name': attachmentLib,
       '@/lib/drive-backup-rotation': rotation,
       '@/app/drive-backup': {
         BackupReason, getDriveSnapshot, confirmDriveSnapshot: async () => ({ saved: false }),
