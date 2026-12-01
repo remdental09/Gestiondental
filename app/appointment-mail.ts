@@ -66,8 +66,11 @@ async function candidatesFor(sender: MailSender, now: Date) {
   ]);
   const calendar = events.results.map(row => ({ ...row, allDay: Boolean(row.allDay) }));
   const own = await ownEventsFor(db, owner, day, patients.results, calendar.filter(event => event.status === "confirmed"));
+  const attendance = await loadAttendance(owner);
+  // A una cita cancelada o reagendada en la aplicación no se le pide confirmar.
+  const active = calendar.filter(event => !["cancelada", "reagendada"].includes(attendance[`cal:${event.id}`] ?? ""));
   const candidates = selectReminders({
-    events: [...calendar, ...own],
+    events: [...active, ...own],
     patients: patients.results, hints, day,
     confirmedEventIds: new Set(confirmed.results.map(row => row.event_id)), alreadySent: sent,
   });

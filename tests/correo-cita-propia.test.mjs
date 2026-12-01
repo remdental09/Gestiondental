@@ -10,7 +10,8 @@ const src = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8
 
 test('la tarjeta semanal ofrece el correo en toda cita futura y no tiene control manual', () => {
   const page = src('app/page.tsx');
-  assert.match(page, /onMail&&event\.id!==0&&new Date\(event\.endAt\)/);
+  assert.match(page, /onMail&&event\.id!==0&&!\["cancelada","reagendada"\]/);
+  assert.doesNotMatch(page, /data-testid="agenda-status"/, 'sin etiqueta de estado en la tarjeta');
   assert.match(page, /Enviar correo de confirmación"\}/);
   assert.doesNotMatch(page, /AttendanceSelect|onStatus=\{setAgendaStatus\}/);
   assert.match(src('app/api/appointment-mail/route.ts'), /eventId === 0/);
@@ -81,6 +82,12 @@ test('con base real: envío automático, confirmación del paciente y aislamient
   assert.equal((await mail.previewReminder('A', -1)).email, 'ana@example.com');
   await assert.rejects(mail.previewReminder('B', -1), /Primero conecta|No encontré/);
   await assert.rejects(mail.previewReminder('A', -3), /no tiene correo/);
+
+  // Un evento de Google cancelado en la aplicación no recibe correo.
+  const at = chileLocalToIso(day, '17:00');
+  sqlite.prepare("INSERT INTO calendar_events (id, owner_id, calendar_id, google_event_id, title, start_at, end_at, status, all_day, patient_id) VALUES (50, 'A', 'c', 'g50', 'x', ?, ?, 'confirmed', 0, 2)").run(at, new Date(Date.parse(at) + 1800000).toISOString());
+  await attendance.setAttendance('A', 'cal', 50, 'cancelada');
+  assert.equal((await mail.runReminderCycle({ ownerId: 'A', now, force: true }))[0].sent, 0, 'cancelada');
 
   // El paciente responde con el botón de su correo.
   const raw = Buffer.from(sentMails[0].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
