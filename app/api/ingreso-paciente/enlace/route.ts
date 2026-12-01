@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { loadProfile } from "@/app/clinician-profile-db";
 import { buildRawMessage, isValidEmail } from "@/lib/appointment-mail";
 import { newVerifyToken } from "@/lib/document-verification";
+import { eq } from "drizzle-orm";
 import { patientIntakeLinks } from "@/db/schema";
 import { getDb } from "@/db";
 
@@ -32,12 +33,14 @@ export async function POST(request: Request) {
   const token = newVerifyToken();
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const hash = await tokenHash(token);
   try {
     await getDb().insert(patientIntakeLinks).values({
       ownerId: user.userId,
-      tokenHash: await tokenHash(token),
+      tokenHash: hash,
       expiresAt,
       createdAt: createdAt.toISOString(),
+      sentTo: recipient ? recipient.toLowerCase() : null,
     });
   } catch {
     return fail("No se pudo preparar el formulario. Intenta de nuevo.", 503);
@@ -66,5 +69,7 @@ export async function POST(request: Request) {
       emailStatus = "failed";
     }
   }
+  // Se anota cómo salió el correo para el «Listado de envíos»; si no se puede anotar, el enlace igual se entrega.
+  if (recipient) await getDb().update(patientIntakeLinks).set({ emailStatus }).where(eq(patientIntakeLinks.tokenHash, hash)).catch(() => undefined);
   return Response.json({ url, expiresAt, emailStatus }, { status: 201, headers: noStore });
 }
