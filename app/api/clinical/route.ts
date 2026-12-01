@@ -34,6 +34,7 @@ import { appendToothHistory, mergeRecentSurfaceEvent, toothHistorySnapshot } fro
 import { revertEvolution } from "@/lib/odontogram-timeline";
 import { addLink, revertLinks, LINK_KINDS, type LinkKind } from "@/app/evolution-links-db";
 import { crownShadeAfterDictation } from "@/lib/dictation/tooth-mode";
+import { CALENDAR_SYNC_STATE_SQL, agendaSyncedAt, type CalendarSyncState } from "@/lib/calendar-freshness";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -258,6 +259,10 @@ export async function GET() {
     const pieceRowsP = rawDb
       ? rawDb.prepare("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ?").bind(ownerId).all<{ evolution_id: number; pieces: string }>().catch(() => ({ results: [] as { evolution_id: number; pieces: string }[] }))
       : Promise.resolve({ results: [] as { evolution_id: number; pieces: string }[] });
+    // Cuentas de Calendar conectadas: sin ellas (tabla aún inexistente) el aviso se calcula solo con las citas.
+    const calendarAccountsP = rawDb
+      ? rawDb.prepare(CALENDAR_SYNC_STATE_SQL).bind(ownerId).all<CalendarSyncState>().then(r => r.results).catch(() => null)
+      : Promise.resolve(null);
     // Ida y vuelta con Google: duración real, citas sin paciente y marcas «pendiente de sincronizar» (si falla, la agenda carga igual).
     const agendaSyncP = import("@/app/calendar-two-way").then(m => m.agendaSyncFlags(ownerId)).catch(() => ({ minutes: {} as Record<number, number>, needsPatient: [] as number[], pendingAppointments: [] as number[], pendingEvents: [] as number[] }));
     const authorView = (id: number) => {
@@ -341,7 +346,7 @@ export async function GET() {
       })(),
       calendarEvents: [...ces.filter(e => e.status !== "cancelled").map(e => ({ id: e.id, title: e.title, startAt: e.startAt, endAt: e.endAt, sourceTimeZone: e.sourceTimeZone, htmlLink: e.htmlLink, status: e.status, allDay: e.allDay, patientId: e.patientId })), ...snapshot.events],
       calendarSnapshotAt: snapshot.events.length ? snapshot.capturedAt : null,
-      calendarSyncedAt: ces.reduce<string | null>((latest, e) => (e.importedAt && (!latest || e.importedAt > latest) ? e.importedAt : latest), null),
+      calendarSyncedAt: agendaSyncedAt(ces, await calendarAccountsP),
       viewer: { name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
       periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
       toothStatuses: charts,
