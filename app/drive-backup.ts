@@ -21,6 +21,28 @@ const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes))
 export const MAX_BACKUP_CHARS = 1_000_000;
 /** Motivo que se muestra al profesional: sin consultas ni datos de la ficha. */
 export class BackupReason extends Error {}
+/** Desde este tamaño la copia se avisa antes de empezar: si la invocación se corta, el aviso queda. */
+export const LARGE_BACKUP_CHARS = 250_000;
+/** Consultas de más cuando la lectura conjunta falla y se lee tabla por tabla (para el tope de D1). */
+export type QueryCost = { extra: number };
+const FALLBACK_QUERIES = 12;
+
+/** Un dato guardado que no se puede leer hace fallar la copia: nunca se omite en silencio. */
+function requireReadable(raw: unknown, what: string) {
+  if (typeof raw !== "string" || !raw.trim()) return;
+  try { JSON.parse(raw); } catch { throw new BackupReason(`Hay un dato con formato dañado (${what}); requiere revisión.`); }
+}
+
+/** Detalle para la bitácora: sin parámetros de consultas ni fragmentos de la ficha. */
+export function technicalDetail(error: unknown): string {
+  if (!(error instanceof Error)) return "error";
+  if (error.name === "SyntaxError") return "dato con formato dañado";
+  if (error.message.startsWith("Failed query")) {
+    const cause = (error.cause as Error | undefined)?.message;
+    return "falló una consulta" + (cause ? ": " + cause.slice(0, 120) : "");
+  }
+  return error.message.slice(0, 160);
+}
 
 /** Una tabla opcional que aún no existe no tiene nada que copiar; cualquier otro fallo hace fallar el respaldo. */
 function emptyIfNoTable<T>(query: () => PromiseLike<T[]>): Promise<T[]> {
@@ -34,7 +56,7 @@ function emptyIfNoTable<T>(query: () => PromiseLike<T[]>): Promise<T[]> {
   });
 }
 
-export async function getDriveSnapshot(ownerId: string, patientId: number, connectedAt: string | null = null) {
+export async function getDriveSnapshot(ownerId: string, patientId: number, connectedAt: string | null = null, cost?: QueryCost) {
   const db = getDb();
   const filter = (ownerColumn: AnyColumn, patientColumn: AnyColumn) =>
     and(eq(ownerColumn, ownerId), eq(patientColumn, patientId));
@@ -77,6 +99,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
     } catch { rows = null; /* p. ej. una tabla opcional aún no existe: se lee por separado */ }
   }
   if (!rows) {
+    if (cost) cost.extra += FALLBACK_QUERIES;
     const [patient, notes, plans, visits, exams, teeth, images, documents, backups, signatures, products, implantRows] = await Promise.all([
       queries.patient(), queries.notes(), queries.plans(), queries.visits(), queries.exams(), queries.teeth(), queries.attachments(),
       // Nada se omite en silencio: si una consulta falla, falla el respaldo y se reintenta (nunca queda «verificado» incompleto).
@@ -94,8 +117,12 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
 
   const [address, anamnesis] = await Promise.all([
     loadAddresses(ownerId, true).then(map => map.get(patientId) ?? null),
-    loadAnamnesis(ownerId, patientId).then(found => found ? (({ updatedAt: _u, ...rest }) => rest)(found) : null),
+    loadAnamnesis(ownerId, patientId, true).then(found => found ? (({ updatedAt: _u, ...rest }) => rest)(found) : null),
   ]);
+  exams.forEach(exam => requireReadable(exam.teeth, "periodontograma"));
+  requireReadable(teeth[0]?.data, "odontograma");
+  products.forEach(product => requireReadable(product.details, "productos"));
+  implantRows.forEach(({ history, images: attached, stageNotes }) => [history, attached, stageNotes].forEach(value => requireReadable(value, "implantes")));
   // The backup document contains clinical data, not its own Drive pointers or
   // verification state. This keeps the digest stable after acknowledgement.
   const record = {
@@ -173,7 +200,9 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   };
 }
 
-export const backupReason = (error: unknown) => error instanceof BackupReason ? error.message : "No se pudo leer o copiar la ficha completa; se reintentará.";
+export const backupReason = (error: unknown) => error instanceof BackupReason ? error.message
+  : error instanceof Error && error.name === "SyntaxError" ? "Hay un dato con formato dañado en la ficha; requiere revisión."
+    : "No se pudo leer o copiar la ficha completa; se reintentará.";
 
 export async function listDriveBackupQueue(ownerId: string, afterPatientId: number, limit = 10, connectedAt: string | null = null) {
   const db = getDb();
@@ -183,24 +212,26 @@ export async function listDriveBackupQueue(ownerId: string, afterPatientId: numb
   const hasMore = page.length > limit;
   const selected = page.slice(0, limit);
   // Cada ficha se revisa por separado: una que falle no detiene a las demás.
-  const checked = await Promise.allSettled(selected.map(p => getDriveSnapshot(ownerId, p.id, connectedAt)));
+  const cost: QueryCost = { extra: 0 };
+  const checked = await Promise.allSettled(selected.map(p => getDriveSnapshot(ownerId, p.id, connectedAt, cost)));
   const snapshots = checked.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
   const failed = checked.flatMap((result, index) => result.status === "rejected" ? [{ patientId: selected[index].id, error: result.reason as unknown }] : []);
   return {
     pending: snapshots.filter(s => s.pending).map(s => ({
       patientId: s.patientId, name: s.name, driveFolderId: s.driveFolderId,
       previousDocumentId: s.previousDocumentId, documentTitle: s.documentTitle,
-      digest: s.digest, attachmentCount: s.attachmentCount,
+      digest: s.digest, attachmentCount: s.attachmentCount, large: s.documentText.length > LARGE_BACKUP_CHARS,
     })),
     upToDate: snapshots.filter(s => !s.pending).map(s => s.patientId),
-    failed: failed.map(({ patientId, error }) => ({ patientId, message: backupReason(error), detail: error instanceof Error ? error.message : "error" })),
+    failed: failed.map(({ patientId, error }) => ({ patientId, message: backupReason(error), detail: technicalDetail(error) })),
+    extraQueries: cost.extra,
     nextAfterPatientId: hasMore ? selected[selected.length - 1].id : null,
     scanned: selected.length,
   };
 }
 
-export async function confirmDriveSnapshot(ownerId: string, patientId: number, documentId: string, digest: string, folderId: string | null, allowReplacement = false, connectedAt: string | null = null) {
-  const snapshot = await getDriveSnapshot(ownerId, patientId, connectedAt);
+export async function confirmDriveSnapshot(ownerId: string, patientId: number, documentId: string, digest: string, folderId: string | null, allowReplacement = false, connectedAt: string | null = null, cost?: QueryCost) {
+  const snapshot = await getDriveSnapshot(ownerId, patientId, connectedAt, cost);
   if (!snapshot) return { saved: false, error: "Ficha no encontrada." };
   if (snapshot.digest !== digest) return { saved: false, stale: true, message: "La ficha cambió durante el respaldo. Vuelve a copiar la versión actual." };
   if (snapshot.previousDocumentId && snapshot.previousDocumentId !== documentId && !allowReplacement) {
@@ -218,6 +249,6 @@ export async function confirmDriveSnapshot(ownerId: string, patientId: number, d
   }
   await db.update(evolutions).set({ sourceDocumentId: documentId, backupStatus: "source_in_drive" })
     .where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId), eq(evolutions.backupStatus, "not_configured")));
-  const verified = await getDriveSnapshot(ownerId, patientId);
+  const verified = await getDriveSnapshot(ownerId, patientId, null, cost);
   return { saved: !!verified && !verified.pending, patientId, documentId, digest, verifiedAt, attachmentCount: snapshot.attachmentCount };
 }

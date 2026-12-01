@@ -10,6 +10,7 @@ type DriveStatus = {
   lastCheck?: { ranAt: string; detail: string } | null;
   mirrors?: Array<{ email: string; backedUp: number; total: number; lastVerifiedAt: string | null }>;
   failures?: Array<{ patientId: number; name: string; reason: string }>;
+  accountProblems?: Array<{ email: string; mirror: boolean }>;
 };
 type SyncResult = { saved?: boolean; message?: string };
 const fechaChile = (iso: string) => new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(iso));
@@ -194,10 +195,10 @@ export function GoogleDriveBackup() {
     <section className="group relative mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" aria-label="Respaldo de Google Drive" role="status" tabIndex={0} data-testid="drive-backup-status">
       <div>
         <p className="font-semibold text-emerald-950">Respaldo automático activo en {status.email || "Google Drive"}.</p>
-        {syncError && !failures.length && <p className="mt-1 text-xs text-rose-800" data-testid="drive-sync-error">Algunas fichas no se pudieron respaldar; pasa el ratón por aquí para ver el motivo.</p>}
+        {syncError && <p className="mt-1 text-xs text-rose-800" data-testid="drive-sync-error">Algunas fichas no se pudieron respaldar; pasa el ratón por aquí para ver el motivo.</p>}
         {status.lastRun && !status.lastRun.ok && status.lastRun.detail.includes("insufficientPermissions") && <p className="mt-1"><a href="/api/drive/connect" className="font-semibold text-emerald-950 underline">Volver a conectar Google Drive</a> y dejar marcada la casilla de Drive.</p>}
         {needsReconnect(status.lastRun, message) && <p className="mt-2"><a href="/api/drive/connect" className="inline-flex min-h-10 items-center rounded-lg bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3a2f5a]" data-testid="drive-reconnect">Volver a conectar Google Drive</a></p>}
-        {status.lastRun && !status.lastRun.ok && !failures.length && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; pasa el ratón por aquí para ver el detalle.</p>}
+        {status.lastRun && !status.lastRun.ok && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; pasa el ratón por aquí para ver el detalle.</p>}
         {/* Detalle: solo al pasar el ratón (o al tocar / enfocar), para que el aviso ocupe una línea. */}
         <div className="absolute left-0 top-full z-30 hidden w-[min(34rem,92vw)] pt-1 group-hover:block group-focus-within:block group-focus:block" data-testid="drive-backup-details"><div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-lg">
         {message && <p className="text-xs text-emerald-900" data-testid="drive-backup-message">{message}</p>}
@@ -207,6 +208,12 @@ export function GoogleDriveBackup() {
         <p className="mt-1 text-xs text-emerald-800" data-testid="drive-last-check">{status.lastCheck ? `Última revisión automática: ${fechaChile(status.lastCheck.ranAt)} (${status.lastCheck.detail}). Se revisa cada 20 minutos.` : "La revisión automática corre cada 20 minutos; aún no hay constancia de la primera."}</p>
         </div></div>
       </div>
+      {(status.accountProblems ?? []).map(problem => (
+        <div key={problem.email} className="order-last w-full rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-900" data-testid="drive-account-problem">
+          <p className="font-semibold">No se está copiando en {problem.email}.</p>
+          <p className="mt-1 text-xs">No se pudo entrar a esa cuenta de Drive. Si el aviso sigue, <a href={problem.mirror ? "/api/drive/connect?mirror=1" : "/api/drive/connect"} className="font-semibold underline">vuelve a conectarla</a>.</p>
+        </div>
+      ))}
       {failures.length > 0 && (
         <div className="order-last w-full rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-900" data-testid="drive-backup-failures">
           <p className="font-semibold">{failures.length === 1 ? "1 ficha sin respaldo al día en Drive" : `${failures.length} fichas sin respaldo al día en Drive`}</p>
