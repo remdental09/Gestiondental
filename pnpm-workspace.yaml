@@ -19,3 +19,7 @@ verifyDepsBeforeRun: false
 optimisticRepeatInstall: false
 overrides:
   miniflare>sharp: 0.35.4
+  # Avisos de seguridad en dependencias transitivas (1-dic-2026): exigir la versión corregida.
+  "browserslist@<4.28.7": ^4.28.7
+  "source-map-js@<1.2.2": ^1.2.2
+  "baseline-browser-mapping@<2.11.0": ^2.11.0
