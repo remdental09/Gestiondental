@@ -32,7 +32,7 @@ export function AppointmentWhatsApp({ phone, patientName, day, start, clinicName
   const input = { patientName, day, start, clinicName, link: target ? answerLink(answerTokenFor(target)) : undefined };
   const open = () => { onOpen?.(); if (target) void registerAnswerLink(target).then(ok => setFailed(!ok)); };
   const direct = confirmationLink(phone, input);
-  const label = compact ? (sent ? "Reenviar WhatsApp" : "Confirmar por WhatsApp") : "Enviar hora por WhatsApp";
+  const label = compact ? (!direct ? "Sin celular: elegir chat" : sent ? "Reenviar WhatsApp" : "Confirmar por WhatsApp") : "Enviar hora por WhatsApp";
   const size = compact ? "mt-1 min-h-9 gap-1 rounded px-1 text-[12px] sm:min-h-7 sm:text-[11px]" : "min-h-9 gap-2 rounded-lg px-3 text-sm";
   return <><a href={direct ?? `https://wa.me/?text=${encodeURIComponent(confirmationText(input))}`} target="_blank" rel="noopener noreferrer" onClick={open} title={direct ? "Abre el chat del paciente con el mensaje listo" : "Sin celular del paciente: elige el chat en WhatsApp"} data-testid={compact ? "agenda-semanal-whatsapp" : "ficha-cita-whatsapp"} className={`inline-flex w-full items-center justify-center border border-[#25a244]/50 bg-[#f1fbf4] text-center font-semibold leading-tight text-[#1d6b30] hover:bg-[#e3f6e9] ${size}`}>
     <Logo/><span>{label}{direct || compact ? "" : " (elegir chat)"}</span>
