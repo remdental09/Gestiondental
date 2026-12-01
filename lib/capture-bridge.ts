@@ -31,6 +31,16 @@ export function needsCut(options: { viewer: string | null; view: CaptureView; ma
   return !options.wholeWindow && options.view !== "Radiografía" && !options.marked?.includes(options.view);
 }
 
+/** Programas 3D o de planificación: lo que muestran en pantalla no es una radiografía. */
+const NOT_RADIOGRAPH_VIEWERS = /^(blue ?sky ?plan|codiagnostix|exoplan|implant studio|3d slicer|cs 3d imaging|ondemand3d|ez3d|invivo|galileos|one volume viewer)/i;
+/**
+ * Se pidió una radiografía y no hay dónde verla: no hay visor, o el que se ve es un programa 3D.
+ * La capturadora reconoce programas, no mira la imagen: en otro visor la comprobación queda en el profesional.
+ */
+export function radiographMissing(view: CaptureView, viewer: string | null): boolean {
+  return view === "Radiografía" && (!viewer || NOT_RADIOGRAPH_VIEWERS.test(viewer));
+}
+
 export type CaptureState =
   | { kind: "receiving"; status: CaptureStatus }
   /** Otra ficha (otra pestaña) tomó el turno. */

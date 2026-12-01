@@ -15,14 +15,13 @@ MARCAR LAS VISTAS (una sola vez)
    Espacio salta una; Esc termina.
 Si cierras o abres paneles (por ejemplo "Lista de notas"), vuelve a marcarlas.
 
-USAR CON LA FICHA
-1. En SpeakDent (Chrome o Edge, en este computador) abre el paciente, Implantología y un implante guardado.
-2. En "Imágenes del implante" pulsa "Conectar capturadora". El navegador pedirá permiso una vez: acepta.
-3. Ubica las líneas de corte en Blue Sky Plan.
-4. En la ficha elige el tipo y pulsa "Capturar" (o F8 en el visor; F9 si la ventana lo indica):
-   entra solo ese recuadro. "Capturar todo" trae las vistas marcadas de una vez.
-   Si agrandaste una vista en el visor, elige "Ventana completa" en la ficha.
-5. Para quitar una imagen usa su basurero.
+USAR CON IMÁGENES DE LA FICHA
+1. En SpeakDent (Chrome o Edge, en este computador) abre la ficha del paciente y entra en "Imágenes".
+2. Elige "Captura CBCT" y la vista que necesitas. Pulsa "Conectar capturadora"; el navegador pedirá permiso una vez: acepta.
+3. Comprueba que el nombre del estudio corresponda al paciente abierto y ubica las líneas de corte en Blue Sky Plan.
+4. Pulsa "Capturar" (o F8 en el visor; F9 si la ventana lo indica) para guardar la vista elegida. "Capturar todo" trae las vistas marcadas de una vez.
+   Si agrandaste una vista en el visor, elige "Ventana completa" en SpeakDent.
+5. Comprueba el corte guardado antes de continuar. Para quitar una imagen usa su basurero.
 Si el nombre que muestra Blue Sky Plan no coincide con la ficha, SpeakDent retiene la imagen y pregunta.
 Igual comprueba que sea el mismo paciente: no siempre se puede leer el nombre.
 
@@ -45,6 +44,6 @@ QUÉ PROBAR
 [ ] ¿Cada vista marcada sale bien recortada y con su nombre en la ficha?
 [ ] ¿La imagen sale bien, sin zonas negras donde está el 3D?
 [ ] ¿F8 dentro de Blue Sky deja la imagen en la ficha?
-[ ] ¿"Capturar de Blue Sky" en la ficha trae el visor al frente, captura y vuelve al navegador?
+[ ] ¿"Capturar" en Imágenes trae el visor al frente, captura y vuelve al navegador?
 [ ] ¿Se abre sola después de reiniciar?
 [ ] Con dos pantallas o zoom de Windows, ¿captura el área correcta?

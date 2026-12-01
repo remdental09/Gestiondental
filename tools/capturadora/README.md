@@ -24,7 +24,9 @@ así falló la versión 0.1), ejecuta `Pruebas.cs` y deja el paquete en `public/
 Si cambia el código, hay que ejecutar el script y subir el paquete. Las ventanas solo se pueden probar en Windows.
 `FakeViewer.cs` es una ventana de ejemplo para probar a mano.
 
-## Pendiente antes de ofrecerla a otros profesionales
+## Estado de distribución
 
-Probar en Windows con Blue Sky Plan, firmar el ejecutable y resolver la actualización. Mientras tanto la descarga y la
-conexión solo aparecen a la cuenta de desarrollo.
+Por indicación del titular, el ZIP de prueba se descarga desde el inicio de la pestaña Imágenes. Se identifica como
+versión de prueba y se advierte que el ejecutable no está firmado. La instalación debe hacerse desde la descarga de
+SpeakDent. La revisión en Windows con distintos equipos, resoluciones y estudios, la firma digital y el mecanismo de
+actualización siguen pendientes antes de considerarla una versión estable.

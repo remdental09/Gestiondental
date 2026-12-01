@@ -1,4 +1,5 @@
 import { chileDay } from "./chile-day.ts";
+import { chileMobile } from "./celular.ts";
 import { budgetProgress, type BudgetItem } from "./budget-plans.ts";
 
 export type TodayEvent = { id: number; title: string; startAt: string; endAt: string; status: string; allDay: boolean; patientId: number | null };
@@ -72,9 +73,7 @@ export function nextDay(day: string): string {
 
 /** Teléfono chileno de WhatsApp (solo celulares: 9 dígitos que parten en 9) en formato internacional sin «+»; null si no sirve. */
 export function whatsappNumber(phone: string | undefined): string | null {
-  const digits = (phone ?? "").replace(/\D/g, "");
-  const national = digits.startsWith("56") && digits.length === 11 ? digits.slice(2) : digits;
-  return /^9\d{8}$/.test(national) ? `56${national}` : null;
+  return chileMobile(phone);
 }
 
 /** Mensaje de confirmación listo para enviar; el profesional solo toca «enviar». */
@@ -152,4 +151,14 @@ export function quickSearch<P extends TodayPatient>(patients: P[], query: string
       return byName || byRut;
     })
     .slice(0, limit);
+}
+
+/**
+ * Teléfono al que escribir por una cita: el celular de la ficha reconocida; si no hay uno utilizable, el único celular
+ * anotado en la cita de Google (título, descripción o invitados). Con varios no se adivina.
+ */
+export function phoneForEvent(title: string, patient: TodayPatient | null, hint = ""): string | undefined {
+  if (chileMobile(patient?.phone)) return patient?.phone;
+  const written = contactTokens(`${title} ${hint}`).filter(token => /^9\d{8}$/.test(token));
+  return written.length === 1 ? written[0] : patient?.phone;
 }

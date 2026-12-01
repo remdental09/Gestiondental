@@ -1,10 +1,12 @@
-// Página PÚBLICA a la que llega el paciente desde su correo. No usa la sesión del clínico: solo un enlace secreto de un solo uso por cita.
+// Página PÚBLICA a la que llega el paciente desde su correo («t») o desde el mensaje de WhatsApp («w»). No usa la sesión del clínico: solo un enlace secreto por cita.
 // En Cloudflare Access debe haber una política «Bypass» para esta ruta (/api/confirmar).
 import { hashToken } from "@/app/appointment-mail";
 import { reminderByHash, setResponse } from "@/app/appointment-mail-db";
 import { setConfirmation } from "@/app/appointment-confirmations-db";
 import { loadProfile } from "@/app/clinician-profile-db";
+import { closeAnswers, openAnswerLink, recordAnswer } from "@/app/whatsapp-answers-db";
 import { whenParts } from "@/lib/appointment-mail";
+import { ANSWER_TOKEN } from "@/lib/enlace-confirmacion";
 import { env } from "cloudflare:workers";
 
 export const runtime = "edge";
@@ -38,6 +40,25 @@ const thanks = (answer: "si" | "no", clinic: string, test = false) => {
     : page("Aviso recibido", `<h1 style="font-size:20px;margin:0 0 8px">Muchas gracias por avisar</h1><p style="margin:0">Registramos que no podrá asistir. Nos pondremos en contacto para reagendar su hora.</p>${note}`);
 };
 
+const button = (field: "t" | "w", token: string, answer: string, label: string, primary: boolean) => `<form method="post" style="margin:0 0 10px"><input type="hidden" name="${field}" value="${esc(token)}"><input type="hidden" name="a" value="${answer}"><button style="width:100%;padding:14px;border-radius:8px;font-size:16px;font-weight:bold;cursor:pointer;${primary ? "background:#473a6d;color:#fff;border:0" : "background:#fff;color:#473a6d;border:1px solid #bdb7d3"}">${label}</button></form>`;
+const heading = (clinic: string, startAt: string) => { const { day, time } = whenParts(startAt); return `<h1 style="font-size:20px;margin:0 0 8px">Su cita${clinic ? ` en ${esc(clinic)}` : ""}</h1><p style="font-size:18px;margin:0 0 20px"><strong>${esc(day)}</strong> a las <strong>${esc(time)}</strong></p>`; };
+
+/** Enlace de WhatsApp: la respuesta se registra solo cuando el paciente toca un botón (abrirlo o previsualizarlo no hace nada). */
+async function resolveWhatsApp(token: string) {
+  if (!ANSWER_TOKEN.test(token)) return null;
+  const found = await openAnswerLink(await hashToken(token));
+  if (!found) return null;
+  const profile = await loadProfile(found.link.owner_id).catch(() => null);
+  return { ...found, clinic: profile?.clinicName || "" };
+}
+
+async function showWhatsApp(token: string) {
+  const found = await resolveWhatsApp(token);
+  if (!found) return notFound();
+  const previous = found.link.response ? `<p style="margin:0 0 16px;font-size:14px;color:#6b6a7c">Ya respondió: <strong>${found.link.response === "confirmed" ? "confirmó su hora" : "avisó que no asistirá"}</strong>. Puede cambiar su respuesta.</p>` : "";
+  return page("Confirme o anule su cita", heading(found.clinic, found.appointment.startAt) + previous + button("w", token, "si", "Confirmar mi hora", true) + button("w", token, "no", "Anular mi hora", false));
+}
+
 // El GET muestra la cita con los botones. «Confirmo» se envía solo al abrir la página (en un navegador real) y el paciente ve el agradecimiento;
 // «No podré asistir» pide un toque más, para que un programa que revisa enlaces nunca registre una inasistencia por error.
 export async function GET(request: Request) {
@@ -45,13 +66,13 @@ export async function GET(request: Request) {
   // Botones del correo de prueba: muestran lo que verá el paciente, sin registrar nada.
   const test = url.searchParams.get("prueba");
   if (test === "si" || test === "no") return thanks(test, "", true);
+  if (url.searchParams.has("w")) return showWhatsApp(url.searchParams.get("w") || "");
   const found = await resolve(url.searchParams.get("t") || "");
   if (!found) return notFound();
-  const { day, time } = whenParts(found.reminder.start_at);
-  const token = esc(url.searchParams.get("t") || "");
+  const token = url.searchParams.get("t") || "";
   const decline = url.searchParams.get("a") === "no";
-  const btn = (answer: string, label: string, primary: boolean) => `<form method="post" style="margin:0 0 10px"><input type="hidden" name="t" value="${token}"><input type="hidden" name="a" value="${answer}"><button style="width:100%;padding:14px;border-radius:8px;font-size:16px;font-weight:bold;cursor:pointer;${primary ? "background:#473a6d;color:#fff;border:0" : "background:#fff;color:#473a6d;border:1px solid #bdb7d3"}">${label}</button></form>`;
-  return page("Confirma tu cita", `<h1 style="font-size:20px;margin:0 0 8px">Su cita${found.clinic ? ` en ${esc(found.clinic)}` : ""}</h1><p style="font-size:18px;margin:0 0 20px"><strong>${esc(day)}</strong> a las <strong>${esc(time)}</strong></p>${decline ? btn("no", "No podré asistir", true) + btn("si", "Confirmo mi asistencia", false) : btn("si", "Confirmo mi asistencia", true) + btn("no", "No podré asistir", false)}${decline ? "" : "<p style=\"margin:8px 0 0;font-size:13px;color:#6b6a7c\">Confirmando…</p><script>document.forms[0].submit()</script>"}`);
+  const btn = (answer: string, label: string, primary: boolean) => button("t", token, answer, label, primary);
+  return page("Confirma tu cita", `${heading(found.clinic, found.reminder.start_at)}${decline ? btn("no", "No podré asistir", true) + btn("si", "Confirmo mi asistencia", false) : btn("si", "Confirmo mi asistencia", true) + btn("no", "No podré asistir", false)}${decline ? "" : "<p style=\"margin:8px 0 0;font-size:13px;color:#6b6a7c\">Confirmando…</p><script>document.forms[0].submit()</script>"}`);
 }
 
 export async function POST(request: Request) {
@@ -61,12 +82,21 @@ export async function POST(request: Request) {
   const token = String(form?.get("t") ?? "");
   const answer = String(form?.get("a") ?? "");
   if (answer !== "si" && answer !== "no") return notFound();
+  const whatsapp = form?.get("w");
+  if (whatsapp !== null && whatsapp !== undefined) {
+    const found = await resolveWhatsApp(String(whatsapp));
+    if (!found) return notFound();
+    try { await recordAnswer(found, answer === "si"); }
+    catch { return page("Error", "<p>No pudimos registrar tu respuesta. Intenta de nuevo o comunícate con la clínica.</p>", 500); }
+    return thanks(answer, found.clinic);
+  }
   const found = await resolve(token);
   if (!found) return notFound();
   try {
     await setResponse(found.hash, answer === "si" ? "confirmed" : "declined");
     // Confirmar marca la cita como confirmada en la agenda del clínico; avisar que no asiste la deja desmarcada y visible.
     await setConfirmation(found.reminder.owner_id, found.reminder.event_id, answer === "si");
+    await closeAnswers(found.reminder.owner_id, null, found.reminder.event_id).catch(() => undefined);
   } catch { return page("Error", "<p>No pudimos registrar tu respuesta. Intenta de nuevo o comunícate con la clínica.</p>", 500); }
   return thanks(answer, found.clinic);
 }

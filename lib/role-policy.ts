@@ -36,16 +36,16 @@ const READS: Record<StaffRole, string[]> = {
 /** Escrituras permitidas: método + ruta exacta. Lo fino (qué acción, qué estado) lo revisa cada ruta. */
 const WRITES: Record<StaffRole, string[]> = {
   recepcion: [
-    "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations",
+    "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations", "POST /api/appointment-confirmations",
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
     "POST /api/caja",
     "POST /api/ingreso-paciente/enlace",
-    "POST /api/contacto",
+    "POST /api/contacto", "POST /api/ayuda",
     // Agenda semanal (editar/borrar/asignar paciente). Conectar o quitar calendarios sigue siendo solo del dueño (managesSpace en la ruta).
     "POST /api/calendar",
   ],
-  asistente: ["POST /api/agenda-box", "PUT /api/asistencia", "POST /api/images", "POST /api/equipo", "POST /api/contacto"],
+  asistente: ["POST /api/agenda-box", "PUT /api/asistencia", "POST /api/images", "POST /api/images/tipo", "POST /api/equipo", "POST /api/contacto", "POST /api/ayuda"],
 };
 
 /** Las cuentas de equipo de la clínica (/api/equipo) solo aceptan estas acciones de un rol de apoyo. */

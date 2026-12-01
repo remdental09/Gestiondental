@@ -91,3 +91,13 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   .perio-fluid-img, .perio-fluid-solo[data-kind="pus"] .perio-fluid-img { animation: none !important; }
   .perio-fluid-halo { animation: none !important; opacity: .35; }
 }
+
+/* Lienzo de tipos de radiografía: las placas entran una tras otra y se «encienden» como en un negatoscopio. */
+@keyframes rx-in { from { opacity: 0; transform: translateY(26px) scale(.86) rotateX(24deg); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes rx-light { 0% { filter: brightness(.15); } 55% { filter: brightness(1.7); } 100% { filter: brightness(1); } }
+@keyframes rx-scan { from { transform: translateY(-110%); } to { transform: translateY(110%); } }
+.rx-tile { animation: rx-in .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--rx-i) * 60ms); transition: transform .2s, background-color .2s, border-color .2s; }
+.rx-tile:hover { transform: translateY(-3px); }
+.rx-film { position: relative; overflow: hidden; animation: rx-light .9s ease-out both; animation-delay: calc(var(--rx-i) * 60ms + 180ms); }
+.rx-tile:hover .rx-film::after, .rx-tile:focus-visible .rx-film::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent, rgba(159,216,255,.28), transparent); animation: rx-scan 1.100s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .rx-tile, .rx-film, .rx-tile .rx-film::after { animation: none !important; transition: none; } }
