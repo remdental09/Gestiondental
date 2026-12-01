@@ -69,3 +69,22 @@ test("migración 0039: agrega las dos columnas nuevas sin reescribir migraciones
   assert.match(schema, /sentTo: text\("sent_to"\)/);
   assert.match(schema, /emailStatus: text\("email_status"\)/);
 });
+
+test("contador de Preingreso: se revisa solo cada minuto y al volver a la pestaña, con una ruta liviana", () => {
+  const route = source("app/api/ingreso-paciente/pendientes/route.ts");
+  assert.match(route, /eq\(patientIntakeLinks\.ownerId, user\.userId\)/);
+  assert.match(route, /isNull\(patientIntakeLinks\.patientId\)/);
+  const page = source("app/page.tsx");
+  assert.match(page, /fetch\("\/api\/ingreso-paciente\/pendientes"/);
+  assert.match(page, /window\.setInterval\(\(\)=>void check\(\),60_000\)/);
+  assert.match(page, /addEventListener\("visibilitychange",check\)/);
+  assert.match(page, /spaceRole==="asistente"\)return;\s*let live=true/);
+});
+
+test("roles: recepción puede leer el listado y los pendientes; la asistente no", async () => {
+  const { apiDenied } = await import("../lib/role-policy.ts");
+  for (const path of ["/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios"]) {
+    assert.equal(apiDenied("recepcion", "GET", path), null);
+    assert.ok(apiDenied("asistente", "GET", path));
+  }
+});

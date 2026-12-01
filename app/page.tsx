@@ -584,6 +584,26 @@ export default function Home(){
     }catch(error){setPatientError(error instanceof Error?error.message:"No se pudieron actualizar los preingresos.");return null;}
     finally{setRefreshingPatientIntakes(false);}
   };
+  // El contador de «Preingreso» se revisa solo: cada minuto con la pestaña a la vista y al volver a ella, sin recargar toda la ficha.
+  useEffect(()=>{
+    if(!viewerEmail||needsRegistration||spaceRole==="asistente")return;
+    let live=true;
+    const check=async()=>{
+      if(document.visibilityState!=="visible")return;
+      try{
+        const response=await fetch("/api/ingreso-paciente/pendientes",{cache:"no-store"});
+        if(!response.ok)return;
+        const data=await response.json() as {pendingPatientIntakes?:PendingPatientIntake[]};
+        const received=data.pendingPatientIntakes;
+        if(!live||!received)return;
+        setPendingPatientIntakes(current=>current.length===received.length&&current.every((item,index)=>item.id===received[index].id)?current:received);
+        setSelectedPatientIntakeId(current=>current&&!received.some(intake=>intake.id===current)?null:current);
+      }catch{/* sin conexión: se vuelve a intentar en el próximo ciclo */}
+    };
+    const timer=window.setInterval(()=>void check(),60_000);
+    document.addEventListener("visibilitychange",check);
+    return()=>{live=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",check)};
+  },[viewerEmail,needsRegistration,spaceRole]);
   const openReceivedPatientIntake=async()=>{
     openNewPatientForm("");
     const received=await refreshPendingPatientIntakes();
