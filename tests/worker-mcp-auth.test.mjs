@@ -16,6 +16,9 @@ import * as rolePolicy from '../lib/role-policy.ts';
 import * as buildAssets from '../lib/build-assets.ts';
 import * as loginCode from '../lib/login-code.ts';
 import * as emailLogin from '../lib/email-login.ts';
+import * as passkey from '../lib/passkey.ts';
+import * as passkeyPages from '../lib/passkey-pages.ts';
+import * as passkeyStore from '../lib/passkey-store.ts';
 
 const source = readFileSync(new URL('../worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
@@ -52,6 +55,10 @@ function worker(options = {}) {
     './lib/build-assets': buildAssets,
     './lib/login-code': loginCode,
     './lib/email-login': emailLogin,
+    './lib/passkey': passkey,
+    './lib/passkey-pages': passkeyPages,
+    './lib/passkey-store': passkeyStore,
+    './app/passkey-routes': { passkeyAllowed: (userAgent, shared) => passkey.isPhoneUserAgent(userAgent) && !shared, handlePasskeyRoute: options.handlePasskeyRoute ?? (async () => null) },
     './app/login-code-mail': { sendLoginCode: options.sendLoginCode ?? (async () => ({ status: 'sent', from: 'sistema@example.test' })) },
   };
   runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name in imports, name); return imports[name]; }, Request, Response, Headers, URL, URLSearchParams, Map, atob, btoa, console, crypto, TextEncoder, TextDecoder, Date, fetch: options.fetch ?? (async () => { throw new Error('sin red en pruebas'); }) });
@@ -603,3 +610,87 @@ test('2 h 30 sin uso: desde el celular la sesión sigue abierta; desde un comput
   assert.equal((await open(agent.windows)).status, 401);
 });
 
+
+// ---------- Llave de acceso (Face ID) solo en el teléfono ----------
+const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
+const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36';
+
+test('Face ID: con la llave activada, el teléfono entra sin código; computador y equipo compartido siempre lo piden', async () => {
+  const cases = [
+    { name: 'teléfono con llave', ua: PHONE_UA, cookie: 'gd_llave=1', shared: false, location: '/auth/llave', sends: 0 },
+    { name: 'teléfono sin llave activada', ua: PHONE_UA, cookie: '', shared: false, location: '/auth/codigo', sends: 1 },
+    { name: 'computador aunque tenga la cookie', ua: DESKTOP_UA, cookie: 'gd_llave=1', shared: false, location: '/auth/codigo', sends: 1 },
+    { name: 'teléfono en equipo compartido', ua: PHONE_UA, cookie: 'gd_llave=1', shared: true, location: '/auth/codigo', sends: 1 },
+  ];
+  for (const c of cases) {
+    sessionStore.forgetCachedSessions();
+    const DB = sqliteDb();
+    const sent = [];
+    const instance = worker({ sendLoginCode: async (to, code) => { sent.push(code); return { status: 'sent', from: 'codigo@speakdent.cl' }; }, fetch: async (u) => { throw new Error('red inesperada: ' + u); } });
+    const out = await emailPost(instance, DB, { correo: 'colega@outlook.com', entrada: 'personal', ...(c.shared ? { equipo: 'compartido' } : {}) }, { 'User-Agent': c.ua, ...(c.cookie ? { Cookie: c.cookie } : {}) });
+    assert.equal(out.headers.get('location'), c.location, c.name);
+    assert.equal(sent.length, c.sends, c.name + ': envíos del código');
+    // Aun yendo a la pantalla de la llave, la sesión sigue pendiente: sin la llave no hay acceso.
+    const token = /sd_session=(v2\.[^;]+)/.exec(out.headers.get('set-cookie'))[1];
+    const api = await instance.fetch(new Request('https://example.test/api/clinical', { headers: { Cookie: 'sd_session=' + token, 'User-Agent': c.ua } }), openEnv(DB), {});
+    assert.equal(api.status, 401, c.name + ': sin verificar no hay datos');
+  }
+});
+
+test('Face ID: con Google también omite el código solo en teléfono con llave', async () => {
+  const googleFetch = async (url) => {
+    const u = String(url);
+    if (u.includes('oauth2.googleapis.com/token')) return Response.json({ access_token: 'tok' });
+    if (u.includes('openidconnect')) return Response.json({ email, email_verified: true, name: 'Prueba' });
+    throw new Error('red inesperada: ' + u);
+  };
+  for (const c of [{ ua: PHONE_UA, cookie: 'gd_llave=1', location: '/auth/llave', sends: 0 }, { ua: DESKTOP_UA, cookie: 'gd_llave=1', location: '/auth/codigo', sends: 1 }]) {
+    sessionStore.forgetCachedSessions();
+    const DB = sqliteDb();
+    const sent = [];
+    const instance = worker({ fetch: googleFetch, sendLoginCode: async (to, code) => { sent.push(code); return { status: 'sent', from: 'x@example.test' }; } });
+    const callback = await instance.fetch(new Request('https://example.test/auth/google/callback?code=c&state=s', { headers: { Cookie: 'sd_oauth_state=s; ' + c.cookie, 'User-Agent': c.ua } }), { ...googleEnv, DB, DEVELOPER_EMAILS: email }, {});
+    assert.equal(callback.headers.get('location'), c.location);
+    assert.equal(sent.length, c.sends);
+  }
+});
+
+test('Face ID: tras escribir el código en un teléfono se ofrece activarlo, salvo que ya esté activo o se haya dicho «ahora no»', async () => {
+  for (const c of [
+    { ua: PHONE_UA, cookie: '', location: '/auth/llave/activar' },
+    { ua: PHONE_UA, cookie: 'gd_llave=no', location: '/' },
+    { ua: PHONE_UA, cookie: 'gd_llave=1', location: '/' },
+    { ua: DESKTOP_UA, cookie: '', location: '/' },
+  ]) {
+    sessionStore.forgetCachedSessions();
+    const DB = sqliteDb();
+    const instance = worker();
+    const token = await sessionStore.createSession(DB, { email, name: '' }, Date.now(), false, true);
+    await sessionStore.setLoginCode(DB, token, '123456');
+    const out = await instance.fetch(new Request('https://example.test/auth/codigo', { method: 'POST', body: new URLSearchParams({ codigo: '123456' }), headers: { Cookie: 'sd_session=' + token + (c.cookie ? '; ' + c.cookie : ''), 'User-Agent': c.ua, ...same } }), { ...googleEnv, DB }, {});
+    assert.equal(out.headers.get('location'), c.location, JSON.stringify(c));
+  }
+});
+
+test('Face ID: cerrar sesión en todos los equipos retira las llaves y la marca del teléfono', async () => {
+  sessionStore.forgetCachedSessions();
+  const DB = sqliteDb();
+  DB.raw.exec(passkeyStore.PASSKEYS_DDL);
+  await passkeyStore.savePasskey(DB, { id: 'k1', email, publicKey: 'pk', counter: 0, label: 'iPhone' });
+  await passkeyStore.savePasskey(DB, { id: 'k2', email: 'otro@example.test', publicKey: 'pk', counter: 0, label: 'iPhone' });
+  const token = await sessionStore.createSession(DB, { email, name: '' }, Date.now(), false, false);
+  const instance = worker();
+  const out = await instance.fetch(new Request('https://example.test/auth/salir-todo', { method: 'POST', headers: { Cookie: 'sd_session=' + token + '; gd_llave=1', ...same } }), { ...googleEnv, DB }, {});
+  assert.ok(out.status < 400);
+  assert.equal(await passkeyStore.countPasskeys(DB, email), 0, 'sus llaves se borran');
+  assert.equal(await passkeyStore.countPasskeys(DB, 'otro@example.test'), 1, 'las de otras cuentas no se tocan');
+  assert.match(out.headers.get('set-cookie'), /gd_llave=;[^,]*Max-Age=0/);
+});
+
+test('Face ID: sin sesión, los pasos de la llave responden 401 (no abren nada) y las páginas vuelven a la portada', async () => {
+  const instance = worker();
+  const post = await instance.fetch(new Request('https://example.test/auth/llave/opciones', { method: 'POST', headers: { ...same } }), { ...googleEnv, DB: sqliteDb() }, {});
+  assert.equal(post.status, 401);
+  const page = await instance.fetch(new Request('https://example.test/auth/llave'), { ...googleEnv, DB: sqliteDb() }, {});
+  assert.equal(page.headers.get('location'), '/');
+});
