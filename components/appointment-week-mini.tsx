@@ -18,7 +18,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
   const days = useMemo(() => blocksByDay(events, weekStart), [events, weekStart]);
   const proposed = proposedBlock(day, time, minutes);
   const { startHour, endHour } = gridHours(days, proposed);
-  const hourHeight = expanded ? 84 : 30;
+  const hourHeight = expanded ? 84 : 52;
   const height = (endHour - startHour) * hourHeight;
   const top = (minute: number) => ((minute - startHour * 60) / 60) * hourHeight;
   const dayKeys = Object.keys(days);
@@ -31,17 +31,17 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
 
   return (
     <section aria-label="Semana en miniatura" data-testid="appt-week-mini" className="space-y-1.5 rounded-lg border border-[#dddbe6] bg-white p-2">
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center justify-between gap-2 text-sm">
         <div className="flex items-center gap-1">
-          <button type="button" aria-label="Semana anterior" className="h-8 w-8 rounded-md border text-base" onClick={() => setOffset(offset - 1)}>‹</button>
-          <span className="min-w-[5.5rem] text-center font-medium text-[#473a6d]">{rangeLabel}</span>
-          <button type="button" aria-label="Semana siguiente" className="h-8 w-8 rounded-md border text-base" onClick={() => setOffset(offset + 1)}>›</button>
+          <button type="button" aria-label="Semana anterior" className="h-9 w-9 rounded-md border text-lg" onClick={() => setOffset(offset - 1)}>‹</button>
+          <span className="min-w-[6.5rem] text-center font-medium text-[#473a6d]">{rangeLabel}</span>
+          <button type="button" aria-label="Semana siguiente" className="h-9 w-9 rounded-md border text-lg" onClick={() => setOffset(offset + 1)}>›</button>
         </div>
         <button type="button" className="min-h-8 px-2 font-medium text-[#473a6d] underline" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Reducir" : "Ampliar"}</button>
       </div>
-      <div className="flex" style={{ height: height + (expanded ? 24 : 18) }}>
-        <div className={`${expanded ? "w-10 pt-[24px] text-xs" : "w-7 pt-[18px] text-[9px]"} shrink-0 leading-none text-[#6b6a7c]`} aria-hidden="true">
-          {hours.map(hour => <div key={hour} style={{ height: hourHeight }}>{expanded ? `${hour}:00` : hour % 2 === 0 ? hour : ""}</div>)}
+      <div className="flex" style={{ height: height + (expanded ? 26 : 22) }}>
+        <div className={`${expanded ? "w-12 pt-[26px] text-sm" : "w-10 pt-[22px] text-xs"} shrink-0 leading-none text-[#6b6a7c]`} aria-hidden="true">
+          {hours.map(hour => <div key={hour} style={{ height: hourHeight }}>{`${hour}:00`}</div>)}
         </div>
         <div className="grid min-w-0 flex-1 gap-px" style={{ gridTemplateColumns: `repeat(${visibleKeys.length}, minmax(0, 1fr))` }}>
           {visibleKeys.map(key => {
@@ -49,7 +49,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
             const selected = key === day;
             return (
               <div key={key} className="min-w-0">
-                <div className={`${expanded ? "h-[24px] text-sm" : "h-[18px] text-[10px]"} truncate text-center font-medium ${selected ? "text-[#473a6d]" : "text-[#6b6a7c]"}`}>{DAY_NAMES[index]} {Number(key.slice(8))}</div>
+                <div className={`${expanded ? "h-[26px] text-base" : "h-[22px] text-sm"} truncate text-center font-medium ${selected ? "text-[#473a6d]" : "text-[#6b6a7c]"}`}>{DAY_NAMES[index]} {Number(key.slice(8))}</div>
                 <button
                   type="button"
                   aria-label={`Elegir hora el ${DAY_NAMES[index]} ${Number(key.slice(8))}`}
@@ -61,7 +61,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
                   }}
                 >
                   {days[key]!.map(block => (
-                    <span key={block.id} className={`absolute inset-x-0 overflow-hidden break-words border-y border-white bg-[#cfd8e8] ${expanded ? "px-1.5 py-0.5 text-xs" : "px-0.5 py-px text-[10px]"} font-medium leading-[1.15] text-[#1f2a44]`} style={{ top: top(block.start), height: Math.max(12, top(block.end) - top(block.start)) }}>{expanded ? `${formatTime(block.start)} ` : ""}{block.title}</span>
+                    <span key={block.id} className={`absolute inset-x-0 overflow-hidden break-words border-y border-white bg-[#cfd8e8] ${expanded ? "px-1.5 py-1 text-sm" : "px-1 py-0.5 text-xs"} font-medium leading-[1.15] text-[#1f2a44]`} style={{ top: top(block.start), height: Math.max(12, top(block.end) - top(block.start)) }}>{expanded ? `${formatTime(block.start)} ` : ""}{block.title}</span>
                   ))}
                   {proposed && proposed.day === key && (
                     <span data-testid="appt-week-proposed" className={`absolute inset-x-0 border-2 ${conflicts.length ? "border-[#a43542] bg-[#a43542]/40" : "border-[#473a6d] bg-[#b8a4f0]/70"}`} style={{ top: top(proposed.start), height: Math.max(3, top(proposed.end) - top(proposed.start)) }} />
@@ -73,11 +73,11 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
         </div>
       </div>
       {(days[day] ?? []).length > 0 && (
-        <ul aria-label="Citas de ese día" className="space-y-0.5 rounded-md bg-[#f7f5fc] p-2 text-[13px] text-[#1f2a44]">
+        <ul aria-label="Citas de ese día" className="space-y-0.5 rounded-md bg-[#f7f5fc] p-2.5 text-sm text-[#1f2a44]">
           {(days[day] ?? []).map(block => <li key={block.id} className="flex gap-2"><span className="shrink-0 font-semibold tabular-nums">{formatTime(block.start)}–{formatTime(block.end)}</span><span className="min-w-0 break-words">{block.title}</span></li>)}
         </ul>
       )}
-      <p className="text-[13px] text-[#4a4960]" aria-live="polite">
+      <p className="text-sm text-[#4a4960]" aria-live="polite">
         {conflicts.length ? <span role="alert" className="font-medium text-[#a43542]">Se cruza con {conflicts.map(block => `${block.title} (${formatTime(block.start)})`).join(", ")}.</span> : null}
         {conflicts.length ? " " : ""}
         {summary.freeMinutes > 0 ? `Ese día quedan ${formatSpan(summary.freeMinutes)} libres${summary.largest ? `; el mayor hueco es de ${formatTime(summary.largest.start)} a ${formatTime(summary.largest.end)}` : ""}.` : "Ese día no quedan horas libres."}
