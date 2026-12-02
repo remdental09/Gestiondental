@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     const chart = sanitizeChart(record.chart);
     const target = chart[0];
     const review = record.focused === true && chart.length === 1 && target ? focusedToothReview(transcript, target.tooth) : undefined;
-    const outcome = await proposeFromTranscript({ transcript, chart, ...sanitizePatient(record.patient) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, sensitivity: parseSensitivity(record.sensitivity) });
+    const outcome = await proposeFromTranscript({ transcript, chart, ...sanitizePatient(record.patient), ...(typeof record.sessionContext === "string" && record.sessionContext.trim() ? { sessionContext: record.sessionContext.slice(0, 6000) } : {}) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, sensitivity: parseSensitivity(record.sensitivity) });
     await trackAi(account, { calls: Math.max(1, usage.total.calls), inputTokens: usage.total.inputTokens, outputTokens: usage.total.outputTokens });
     return Response.json({ ...outcome, review }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {

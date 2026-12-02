@@ -66,6 +66,7 @@ import {
 } from "@/lib/dictation/proposal";
 import { searchDiagnoses } from "@/lib/icd11";
 import { prestacionName, withPrestacionesSection, type PrestacionItem } from "@/lib/dictation/prestaciones";
+import { mergeIntoSession, sessionLabel } from "@/lib/dictation/session-merge";
 import { searchPrestaciones } from "@/lib/prestaciones-catalog";
 import { procedureSessions } from "@/lib/tooth-evolution-milestones";
 import { treatmentAdvances, type PlannedLink } from "@/lib/tooth-treatments";
@@ -255,6 +256,10 @@ export function ClinicalDictation({
   // Lo ya guardado en este dictado no se repite si hay que reintentar tras un error.
   const savedOnce = useRef(new Map<string, number>());
   const [open, setOpen] = useState(false);
+  // Atención (sesión) que se está rectificando: lo dictado se SUMA a ella en vez de crear un registro nuevo.
+  const [amend, setAmend] = useState<{ id: number; title: string; body: string; clinicalDate?: string; label: string } | null>(null);
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
   const [supported, setSupported] = useState(true);
   const [unsupportedMessage, setUnsupportedMessage] = useState("");
   const [listening, setListening] = useState(false);
@@ -383,6 +388,7 @@ export function ClinicalDictation({
   };
 
   const close = () => {
+    setAmend(null);
     spokenBefore.current.clear();
     autoPending.current = false;
     if (stopFallback.current) { clearTimeout(stopFallback.current); stopFallback.current = null; }
@@ -488,6 +494,7 @@ export function ClinicalDictation({
           sensitivity: reviewLevel,
           // Solo sexo (deducido del nombre, si es claro) y edad: la identidad no sale de la ficha.
           patient: { sex: inferSexFromName(patientName), age: ageFrom(patient?.birthDate, chileTodayIso()) },
+          ...(amend ? { sessionContext: amend.body.slice(0, 6000) } : {}),
           chart: Object.entries(odontogram.teeth).map(([tooth, status]) => ({ tooth: Number(tooth), status, ...(odontogram.crowns?.[Number(tooth)]?.foundation ? { foundation: odontogram.crowns[Number(tooth)]!.foundation } : {}), ...(odontogram.extras?.[Number(tooth)]?.length ? { extras: odontogram.extras[Number(tooth)] } : {}) })),
         }),
       });
@@ -825,9 +832,24 @@ export function ClinicalDictation({
     try {
       if (saveEvolution) {
         requestId.current ||= crypto.randomUUID();
-        const saved = await persist({ action: "addNote", patientId, title: evolutionTitle.trim() || "Evolución dictada", body: finalBody, requestId: requestId.current, ...(attentionDate ? { clinicalDate: attentionDate } : {}) });
-        savedNote = { id: saved.note?.id, title: evolutionTitle.trim() || "Evolución dictada", body: saved.note?.body ?? finalBody, clinicalDate: saved.note?.clinicalDate };
-        if (saved.note?.id && dxTags.length) await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: saved.note.id, tags: dxTags });
+        if (amend) {
+          // Rectificar la misma sesión: lo dictado se suma al texto ya guardado (nunca lo reemplaza); el servidor guarda el texto anterior en su historial.
+          const merged = mergeIntoSession(amend.body, finalBody);
+          await persist({ action: "updateEvolution", patientId, evolutionId: amend.id, title: amend.title, body: merged });
+          savedNote = { id: amend.id, title: amend.title, body: merged, clinicalDate: amend.clinicalDate };
+          if (dxTags.length) {
+            // «setEvolutionDiagnoses» reemplaza las etiquetas: se conservan las que la atención ya tenía y se suman las nuevas.
+            const previous = (notes.find((item) => item.id === amend.id)?.diagnoses ?? []) as Array<Record<string, unknown>>;
+            const tagKey = (tag: Record<string, unknown>) => `${String(tag.code ?? "")}|${String(tag.tooth ?? "")}|${String(tag.title ?? "").toLowerCase()}`;
+            const known = new Set(previous.map(tagKey));
+            const tags = [...previous, ...dxTags.filter((tag) => !known.has(tagKey(tag as unknown as Record<string, unknown>)))];
+            await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: amend.id, tags });
+          }
+        } else {
+          const saved = await persist({ action: "addNote", patientId, title: evolutionTitle.trim() || "Evolución dictada", body: finalBody, requestId: requestId.current, ...(attentionDate ? { clinicalDate: attentionDate } : {}) });
+          savedNote = { id: saved.note?.id, title: evolutionTitle.trim() || "Evolución dictada", body: saved.note?.body ?? finalBody, clinicalDate: saved.note?.clinicalDate };
+          if (saved.note?.id && dxTags.length) await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: saved.note.id, tags: dxTags });
+        }
         const readBack = await reload();
         after = readBack.toothStatuses[patientId] ?? before;
         onApplied(readBack);
@@ -987,7 +1009,12 @@ export function ClinicalDictation({
   // El riel de herramientas de cada evolución abre este dictado («Dictar»).
   useEffect(() => {
     if (!prominent) return;
-    const openFromRail = () => setOpen(true);
+    const openFromRail = (event: Event) => {
+      const evolutionId = Number((event as CustomEvent<{ evolutionId?: number }>).detail?.evolutionId);
+      const note = Number.isSafeInteger(evolutionId) ? notesRef.current.find((item) => item.id === evolutionId && item.status !== "anulada") : undefined;
+      setAmend(note ? { id: note.id, title: note.title, body: note.body, clinicalDate: note.clinicalDate, label: sessionLabel(note) } : null);
+      setOpen(true);
+    };
     window.addEventListener("gd-open-dictation", openFromRail);
     return () => window.removeEventListener("gd-open-dictation", openFromRail);
   }, [prominent]);
@@ -1112,14 +1139,21 @@ export function ClinicalDictation({
 
   return <>
     {prominent
-      ? <Button type="button" size="lg" className="h-auto min-h-12 shrink-0 whitespace-normal bg-[#473a6d] px-5 text-base hover:bg-[#3a2f5a]" onClick={() => setOpen(true)} data-testid="dictation-open" aria-label={`Dictar en la ficha de ${patientName}`}><Mic className="mr-2 size-5" />Dictar</Button>
+      ? <Button type="button" size="lg" className="h-auto min-h-12 shrink-0 whitespace-normal bg-[#473a6d] px-5 text-base hover:bg-[#3a2f5a]" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una sesión nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-5" />Dictar nueva sesión</Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
       <DialogContent className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>
-          <DialogTitle>Dictado de la ficha</DialogTitle>
+          <DialogTitle>{amend ? "Sumar a esta sesión" : "Dictado de una sesión nueva"}</DialogTitle>
           <DialogDescription>Paciente: {patientName}. Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>
         </DialogHeader>
+        {amend
+          ? <div className="rounded-xl border-2 border-[#473a6d] bg-[#ece8f6] p-3 text-sm text-[#3b3355]" role="status" data-testid="dictation-amend-banner">
+              <p className="font-semibold">Estás sumando a la atención{amend.label ? ` del ${amend.label}` : ""}.</p>
+              <p className="mt-1 text-xs leading-5">Lo que dictes se agrega a esa misma sesión; lo ya guardado no se reemplaza y la IA evita repetirlo. Para registrar otra sesión, usa «Dictar nueva sesión».</p>
+              <button type="button" className="mt-1 text-xs font-semibold underline" onClick={() => { if (!evolutionBody.trim() || window.confirm("¿Pasar a una sesión nueva? Se conserva lo dictado en pantalla.")) setAmend(null); }} data-testid="dictation-amend-switch">Mejor registrar una sesión nueva</button>
+            </div>
+          : <p className="rounded-xl bg-[#f7f4f4] px-3 py-2 text-xs text-[#615f73]" data-testid="dictation-new-banner">Se registrará como una sesión nueva. Para sumar a una atención ya guardada, usa «Esta sesión» en su barra de herramientas.</p>}
         <div className="space-y-4 text-sm">
           {!supported && <p className="rounded-lg bg-[#f1f0f5] p-3 leading-6 text-[#3b3355]" role="status">{unsupportedMessage}</p>}
           <div className="flex flex-wrap gap-2">
@@ -1180,15 +1214,15 @@ export function ClinicalDictation({
               </div>
               <p className="mt-1 text-xs leading-5 text-[#615f73]">Revisa la redacción del diagnóstico, los procedimientos y el plan indicado. Las preguntas y los datos de pago o presupuesto quedan abajo y no bloquean el guardado.</p>
               <details className="mt-2">
-                <summary className="cursor-pointer text-xs font-medium text-[#473a6d]">Ver última evolución guardada (no se reemplaza)</summary>
-                <p className="mt-2 whitespace-pre-wrap rounded-lg bg-[#f7f4f4] p-3 text-sm text-[#6b6a7c]">{latestNote ? `${latestNote.title}\n${latestNote.body}` : "Sin evoluciones registradas"}</p>
+                <summary className="cursor-pointer text-xs font-medium text-[#473a6d]">{amend ? "Ver lo ya guardado en esta sesión (no se reemplaza)" : "Ver última evolución guardada (no se reemplaza)"}</summary>
+                <p className="mt-2 whitespace-pre-wrap rounded-lg bg-[#f7f4f4] p-3 text-sm text-[#6b6a7c]">{amend ? `${amend.title}\n${amend.body}` : latestNote ? `${latestNote.title}\n${latestNote.body}` : "Sin evoluciones registradas"}</p>
               </details>
               {proposal.evolution ? <>
                 <p className="mt-3 text-sm font-medium text-[#3b3355]">Nota clínica redactada · <span className="font-normal text-[#615f73]">toca el texto y corrígelo libremente antes de guardar</span></p>
                 <Input className="mt-1" aria-label="Título de la evolución" value={evolutionTitle} onChange={(event) => setEvolutionTitle(event.target.value)} />
-                <label className="mt-2 block text-xs text-[#6b6a7c]">Fecha de atención (opcional; vacío = hoy)
+                {!amend && <label className="mt-2 block text-xs text-[#6b6a7c]">Fecha de atención (opcional; vacío = hoy)
                   <Input className="mt-1 w-full min-w-0 max-w-full" type="date" aria-label="Fecha de atención" max={chileDay(new Date().toISOString())} value={attentionDate} onChange={(event) => setAttentionDate(event.target.value)} />
-                </label>
+                </label>}
                 <Textarea className="mt-2 min-h-56 w-full min-w-0 max-w-full cursor-text border-2 border-emerald-300 bg-emerald-50 p-4 text-base leading-relaxed focus-visible:border-[#473a6d] focus-visible:bg-white sm:min-h-64 md:text-lg" aria-label="Cuerpo de la evolución (editable)" spellCheck lang="es" rows={10} value={evolutionBody} onChange={(event) => setEvolutionBody(event.target.value)} data-testid="dictation-evolution-body" />
                 {(() => { const mismatch = toothMismatch(evolutionTitle, evolutionBody); return mismatch && <p role="alert" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950" data-testid="dictation-tooth-mismatch">El título menciona la pieza {mismatch.title.join(", ")} pero el texto habla de la pieza {mismatch.body.join(", ")}. Corrige el que esté mal antes de guardar.</p>; })()}
                 {fidelity.length > 0 && <section role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="dictation-fidelity">
