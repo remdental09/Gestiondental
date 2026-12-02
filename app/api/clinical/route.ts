@@ -408,7 +408,18 @@ async function handlePost(request: Request) {
       const saved=await db.select({id:calendarEvents.googleEventId,title:calendarEvents.title,startAt:calendarEvents.startAt,endAt:calendarEvents.endAt,status:calendarEvents.status}).from(calendarEvents).where(and(eq(calendarEvents.ownerId,ownerId),eq(calendarEvents.calendarId,calendarId)));
       if (parsed.some(e=>!saved.some(s=>s.id===e.eventId&&s.title===e.title&&s.startAt===e.startAt&&s.endAt===e.endAt&&s.status===e.status))) return error("No se pudo verificar la importación.",503);
       return Response.json({imported:true,count:parsed.length});
-    }    if (action === "createPatient") {
+    }
+    if (action === "discardPatientIntake") {
+      // Elimina un preingreso recibido que aún no es ficha (p. ej. uno de prueba): se borran los datos que envió el paciente.
+      // Solo toca preingresos pendientes de este espacio; uno ya convertido en ficha nunca se elimina desde aquí.
+      const intakeId = Number(input.intakeId);
+      if (!Number.isSafeInteger(intakeId) || intakeId <= 0) return error("Preingreso inválido.");
+      const pending = and(eq(patientIntakeLinks.id, intakeId), eq(patientIntakeLinks.ownerId, ownerId), isNull(patientIntakeLinks.patientId), isNotNull(patientIntakeLinks.usedAt), isNotNull(patientIntakeLinks.submittedName));
+      const removed = await db.delete(patientIntakeLinks).where(pending).returning({ id: patientIntakeLinks.id });
+      if (!removed.length) return error("Este preingreso ya no está pendiente (se usó o ya se eliminó). Actualiza la lista.", 409);
+      return Response.json({ discarded: intakeId });
+    }
+    if (action === "createPatient") {
       const name = string(input.name, 180), birthDateInput = typeof input.birthDate === "string" ? input.birthDate.trim() : "", birthDate = string(birthDateInput, 10), rutRaw = string(input.rut, 30), documentType = asDocumentType(input.documentType), phone = string(input.phone, 24), email = string(input.email, 254);
       if (!validPhone(phone) || !validEmail(email) || !profilePhonesValid(normalizeProfile(input.profile))) return error("Revisa el teléfono y el correo electrónico.");
       if (!hasFourNameParts(name)) return error(fullNameRequiredMessage());
