@@ -72,7 +72,7 @@ export function deriveAdminAlerts(budgets: Array<{ id: number; isAlternative: bo
     const paid = payments.filter(payment => payment.budgetId === plan.id).reduce((sum, payment) => sum + payment.amount, 0);
     owed += budgetProgress(plan.items, paid).owedForDone;
   }
-  return owed > 0 ? [{ key: "saldo", text: `Saldo pendiente ${money(owed)} por prestaciones realizadas` }] : [];
+  return owed > 0 ? [{ key: "saldo", text: `Por cobrar ${money(owed)} por prestaciones realizadas` }] : [];
 }
 
 export const ALERT_TEXT_MAX = 280;

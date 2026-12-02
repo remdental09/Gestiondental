@@ -49,5 +49,6 @@ test('ruta: tabla aditiva, aislamiento por dueño y vista de pagos con asignacio
   const dialog = read('components/budget-payment-dialog.tsx');
   assert.match(dialog, /Abono libre/);
   assert.match(dialog, /Ítems marcados/);
-  assert.match(read('components/budget-plan.tsx'), /Tratamientos realizados/);
+  assert.match(read('components/budget-plan.tsx'), /FinanceTriad/);
+  assert.match(read('components/finance-triad.tsx'), /Ejecutado/);
 });

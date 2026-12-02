@@ -60,7 +60,7 @@ test('alertas médicas: lo negado o vacío no genera alerta', () => {
 
 test('alertas administrativas: saldo por prestaciones realizadas sin pagar', () => {
   const budgets = [{ id: 1, isAlternative: false, items: [item('2026-11-01', 40000), item(undefined, 60000)] }, { id: 2, isAlternative: true, items: [item('2026-11-01', 999999)] }];
-  assert.deepEqual(deriveAdminAlerts(budgets, [{ budgetId: 1, amount: 10000 }]).map(x => x.text), ['Saldo pendiente $30.000 por prestaciones realizadas']);
+  assert.deepEqual(deriveAdminAlerts(budgets, [{ budgetId: 1, amount: 10000 }]).map(x => x.text), ['Por cobrar $30.000 por prestaciones realizadas']);
   assert.deepEqual(deriveAdminAlerts(budgets, [{ budgetId: 1, amount: 40000 }]), []);
   assert.equal(normalizeAlertKind('medica'), 'medica');
   assert.equal(normalizeAlertKind('otra'), null);
