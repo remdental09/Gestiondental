@@ -88,3 +88,9 @@ test("roles: recepción puede leer el listado y los pendientes; la asistente no"
     assert.ok(apiDenied("asistente", "GET", path));
   }
 });
+
+test("contador de Preingreso: la carga inicial de la página también lo llena", () => {
+  const page = source("app/page.tsx");
+  const initial = page.slice(page.indexOf("const refresh=async()=>{"), page.indexOf("}catch(e){if(active)setLoadError("));
+  assert.match(initial, /setPendingPatientIntakes\(data\.pendingPatientIntakes\?\?\[\]\)/);
+});
