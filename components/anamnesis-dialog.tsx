@@ -208,7 +208,7 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
   const busy = status === "starting" || status === "transcribing";
 
   return <Dialog open onOpenChange={v => { if (!v) { engine.current.abort(); onClose(); } }}>
-    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl" data-testid="anamnesis-dialog">
+    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-7xl" data-testid="anamnesis-dialog">
       <DialogHeader className="text-left"><DialogTitle className="flex items-center gap-2 text-left text-[#b81f2f]"><HeartPulse className="size-5" />Anamnesis médico-odontológica</DialogTitle>
         <DialogDescription>Paciente: <strong>{patientName}</strong>{form.updatedAt ? ` · última actualización ${new Date(form.updatedAt).toLocaleDateString("es-CL")}` : " · aún sin registrar"}</DialogDescription></DialogHeader>
 

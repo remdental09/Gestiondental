@@ -57,7 +57,7 @@ export function PatientIntakeDialog({ open, onOpenChange }: { open: boolean; onO
   const expiry = created ? new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(created.expiresAt)) : "";
 
   return <Dialog open={open} onOpenChange={handleOpenChange}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-xl">
+    <DialogContent className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-6xl">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><QrCode className="size-5 text-[#473a6d]"/>Prellenado de datos del paciente</DialogTitle>
         <DialogDescription>Es un prellenado administrativo: el paciente completa antes de la atención, desde casa o la sala de espera, su nombre, RUT (si tiene), fecha de nacimiento, correo y teléfono. Al enviarlo, queda como preingreso pendiente; todavía no crea una ficha clínica. Lo encontrarás en «Nuevo paciente»: sus datos se copiarán al formulario para revisarlos y completar el ingreso. Así reduces las preguntas administrativas en el sillón y puedes enfocarte en la anamnesis. No solicita antecedentes médicos ni reemplaza la entrevista clínica. El enlace personal vence en 7 días y se usa una vez.</DialogDescription>

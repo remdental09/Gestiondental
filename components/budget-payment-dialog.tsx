@@ -99,7 +99,7 @@ export function BudgetPaymentDialog({
   };
 
   return <Dialog open={open && Boolean(budget)} onOpenChange={next => { if (!next && !saving) onOpenChange(false); }}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto border-[#dddbe6] bg-white sm:max-w-lg">
+    <DialogContent className="max-h-[90vh] overflow-y-auto border-[#dddbe6] bg-white sm:max-w-5xl">
       <DialogHeader>
         <DialogTitle>Registrar pago o abono</DialogTitle>
         <DialogDescription>Se asociará a este tratamiento y actualizará su saldo pendiente. La evolución conserva lo dictado, pero no registra un pago automáticamente.</DialogDescription>

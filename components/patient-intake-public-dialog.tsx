@@ -83,7 +83,7 @@ export function PatientIntakePublicDialog({ open, onOpenChange }: { open: boolea
   };
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-2xl">
+    <DialogContent className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-7xl">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><QrCode className="size-5 text-[#473a6d]"/>QR genérico de preingreso</DialogTitle>
         <DialogDescription>Este QR es permanente y se puede compartir con cualquier paciente, aunque todavía no tengas su correo. Cada persona que lo escanee completa su propio formulario; sus datos quedan como preingreso pendiente y aparecen en «Preingreso recibido» para que después los revises al crear su ficha. No se crea una ficha automáticamente ni reemplaza la anamnesis.</DialogDescription>

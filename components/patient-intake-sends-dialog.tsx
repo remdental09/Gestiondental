@@ -37,7 +37,7 @@ export function PatientIntakeSendsDialog({ open, onOpenChange }: { open: boolean
   useEffect(() => { if (open) void load(); }, [open, load]);
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-2xl" data-testid="patient-intake-sends">
+    <DialogContent className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-7xl" data-testid="patient-intake-sends">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><ListChecks className="size-5 text-[#473a6d]"/>Listado de envíos de preingreso</DialogTitle>
         <DialogDescription>Cada formulario que se envió, del más reciente al más antiguo. «Recibido» significa que el paciente ya respondió y falta crear su ficha en «Nuevo paciente».</DialogDescription>
