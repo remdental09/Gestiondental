@@ -4,9 +4,9 @@
  */
 import { RADIOGRAPH_TYPES, type RadiographType } from "./patient-image-view.ts";
 
-/** Lado mayor de la copia que se envía: basta para reconocer el tipo y deja menos legible cualquier texto impreso. */
-export const RECOGNITION_EDGE = 512;
-export const RECOGNITION_MAX_BYTES = 400_000;
+/** Lado mayor de la copia que se envía: alcanza para distinguir periapical de bite-wing y deja poco legible el texto impreso. */
+export const RECOGNITION_EDGE = 768;
+export const RECOGNITION_MAX_BYTES = 600_000;
 export const RECOGNIZED_KINDS = [...RADIOGRAPH_TYPES.map(type => type.id), "tomografia", "otra", "indeterminada"] as const;
 export type RecognizedKind = typeof RECOGNIZED_KINDS[number];
 const CONFIDENCE = ["alta", "media", "baja"] as const;
@@ -23,6 +23,7 @@ export const RECOGNITION_PROMPT = [
   "lateral: telerradiografía de cráneo de perfil. frontal: telerradiografía de cráneo de frente.",
   "carpal: radiografía de mano y muñeca. atm: radiografía de la articulación temporomandibular.",
   "tomografia: tomografía o Cone Beam, incluidos sus cortes, reconstrucciones 3D, la panorámica reconstruida y las pantallas de programas 3D o de planificación (varios paneles, reglas de colores).",
+  "Una radiografía 2D en una sola imagen (periapical, bitewing, panorámica, telerradiografía), aunque venga como foto, captura de pantalla o con bordes, rótulos o marcas de agua, es esa radiografía y no una tomografía; tomografía solo si se ven cortes, reconstrucciones o varios paneles de un programa.",
   "otra: fotografía, documento o pantalla donde no se ve una radiografía.",
   "indeterminada: no puedes decidirlo. Ante la duda usa seguridad baja.",
 ].join("\n");
@@ -39,7 +40,7 @@ export function parseRecognition(value: unknown): Recognition | null {
 }
 
 export type Verdict =
-  | { state: "coincide" | "sin-verificar"; message: string }
+  | { state: "coincide" | "sin-verificar"; message: string; /** Tipo reconocido, para completar el que no se marcó. */ type?: RadiographType }
   | { state: "no-coincide"; message: string; found: RadiographType | "tomografia" | "otra" };
 
 /** `requested`: nombre del tipo elegido en el lienzo, o null si quedó «Sin especificar». */
@@ -50,6 +51,18 @@ export function judgeRadiograph(requested: string | null, result: Recognition | 
   if (result.tipo === "otra") return { state: "no-coincide", found: "otra", message: "No se reconoce una radiografía en esta imagen." };
   const found = RADIOGRAPH_TYPES.find(type => type.id === result.tipo)!;
   // Cada toma de una serie periapical es una periapical.
-  if (!wanted || wanted.id === found.id || (wanted.id === "serie" && found.id === "periapical")) return { state: "coincide", message: `La IA la reconoce como ${found.name.toLowerCase()}.` };
+  if (!wanted || wanted.id === found.id || (wanted.id === "serie" && found.id === "periapical")) return { state: "coincide", type: found, message: `La IA la reconoce como ${found.name.toLowerCase()}.` };
   return { state: "no-coincide", found, message: `Pediste ${wanted.name.toLowerCase()} y esto parece ${found.name.toLowerCase()}.` };
+}
+
+/**
+ * Imagen marcada como «Captura CBCT» que no es una ventana de Blue Sky: solo se detiene si claramente es una radiografía 2D.
+ * Una tomografía, una duda o una imagen que no es radiografía se guardan como el profesional las marcó.
+ */
+export function judgeCapture(result: Recognition | null): Verdict {
+  if (!result || result.tipo === "indeterminada" || result.seguridad === "baja") return { state: "sin-verificar", message: "La IA no pudo reconocer el tipo: revisa la imagen." };
+  if (result.tipo === "tomografia") return { state: "coincide", message: "La IA la reconoce como tomografía." };
+  if (result.tipo === "otra") return { state: "sin-verificar", message: "No se reconoció una radiografía en esta imagen." };
+  const found = RADIOGRAPH_TYPES.find(type => type.id === result.tipo)!;
+  return { state: "no-coincide", found, message: `Marcaste captura CBCT y esto parece ${found.name.toLowerCase()}.` };
 }

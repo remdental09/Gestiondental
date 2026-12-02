@@ -32,7 +32,7 @@ export async function POST(request: Request) {
         model, store: false,
         messages: [
           { role: "system", content: RECOGNITION_PROMPT },
-          { role: "user", content: [{ type: "text", text: "Clasifica esta imagen." }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${btoa(binary)}`, detail: "low" } }] },
+          { role: "user", content: [{ type: "text", text: "Clasifica esta imagen." }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${btoa(binary)}`, detail: "high" } }] },
         ],
         response_format: { type: "json_schema", json_schema: { name: "tipo_imagen", strict: true, schema: RECOGNITION_SCHEMA } },
         ...(isReasoningModel(model) ? { max_completion_tokens: 2000, reasoning_effort: "low" } : { temperature: 0, max_tokens: 100 }),

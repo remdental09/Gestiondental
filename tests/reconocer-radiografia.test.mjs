@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { RECOGNIZED_KINDS, judgeRadiograph, parseRecognition } from "../lib/radiograph-recognition.ts";
+import { RECOGNIZED_KINDS, RECOGNITION_PROMPT, judgeCapture, judgeRadiograph, parseRecognition } from "../lib/radiograph-recognition.ts";
 import { apiDenied } from "../lib/role-policy.ts";
 import { privacyPage } from "../lib/public-pages.ts";
 
@@ -40,4 +40,28 @@ test("reconocer radiografía: a la IA va solo la copia reducida, se puede desact
   assert.match(privacyPage(), /Verificar el tipo con IA/);
   assert.equal(apiDenied("asistente", "POST", "/api/images/tipo"), null);
   assert.ok(apiDenied("recepcion", "POST", "/api/images/tipo"));
+});
+
+test("reconocer radiografía: una imagen marcada como captura CBCT que es radiografía 2D se detiene antes de guardarse", () => {
+  const wrong = judgeCapture(seen("periapical", "media"));
+  assert.equal(wrong.state, "no-coincide");
+  assert.equal(wrong.found.id, "periapical");
+  assert.equal(wrong.message, "Marcaste captura CBCT y esto parece radiografía periapical.");
+  for (const tipo of ["panoramica", "bitewing", "lateral"]) assert.equal(judgeCapture(seen(tipo)).state, "no-coincide", tipo);
+  assert.equal(judgeCapture(seen("tomografia")).state, "coincide");
+  // Con duda, o si no es una radiografía, se guarda como la marcó el profesional.
+  for (const result of [null, seen("indeterminada"), seen("periapical", "baja"), seen("otra")]) assert.equal(judgeCapture(result).state, "sin-verificar");
+  assert.match(RECOGNITION_PROMPT, /radiografía 2D en una sola imagen/);
+});
+
+test("reconocer radiografía: la subida como captura CBCT sin ventana de Blue Sky también se verifica", () => {
+  const images = read("components/patient-images.tsx");
+  assert.match(images, /selectedKind === "Captura CBCT" && verify/);
+  assert.match(images, /verifyCapture\(file\)/);
+  assert.match(images, /!relabel && item\.from/);
+});
+
+test("reconocer radiografía: sin tipo marcado, la imagen queda guardada con el tipo que reconoció la IA", () => {
+  assert.equal(judgeRadiograph(null, seen("bitewing")).type.id, "bitewing");
+  assert.match(read("components/patient-images.tsx"), /radiographName = verdict\.type\.name/);
 });
