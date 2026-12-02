@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- Son vistas previas en memoria, aún sin guardar. */
-import { RECOGNITION_EDGE, judgeRadiograph, type Verdict } from "@/lib/radiograph-recognition";
+import { RECOGNITION_EDGE, judgeCapture, judgeRadiograph, type Recognition, type Verdict } from "@/lib/radiograph-recognition";
+import type { PatientImageView } from "@/lib/patient-image-view";
 import type { ImageTooth } from "@/lib/patient-image-view";
 import { fitWithin } from "@/lib/image-compress";
 import { formatFdi } from "@/app/clinical-data";
@@ -17,19 +18,30 @@ async function reducedCopy(file: File): Promise<Blob> {
   } finally { bitmap.close(); }
 }
 
-/** Nunca lanza: si algo falla, el resultado es «sin verificar» y la imagen no se pierde. */
-export async function verifyRadiograph(file: File, requested: string | null): Promise<Verdict> {
+/** Nunca lanza: si algo falla, no hay resultado y la imagen no se pierde. */
+async function recognize(file: File): Promise<{ result: Recognition | null; notice: string }> {
   try {
     const data = new FormData();
     data.set("image", await reducedCopy(file), "copia.jpg");
     const response = await fetch("/api/images/tipo", { method: "POST", body: data, signal: AbortSignal.timeout(25_000) });
-    const answer = await response.json() as { result?: unknown; notice?: string; error?: string };
-    if (!response.ok || !answer.result) return { state: "sin-verificar", message: answer.notice || answer.error || "No se pudo verificar con IA." };
-    return judgeRadiograph(requested, answer.result as Parameters<typeof judgeRadiograph>[1]);
-  } catch { return { state: "sin-verificar", message: "No se pudo verificar con IA." }; }
+    const answer = await response.json() as { result?: Recognition; notice?: string; error?: string };
+    if (!response.ok || !answer.result) return { result: null, notice: answer.notice || answer.error || "No se pudo verificar con IA." };
+    return { result: answer.result, notice: "" };
+  } catch { return { result: null, notice: "No se pudo verificar con IA." }; }
 }
 
-export type RadiographHold = { id: number; file: File; url: string; tooth: ImageTooth | null; note: string; requested: string | null; verdict: Extract<Verdict, { state: "no-coincide" }> };
+export async function verifyRadiograph(file: File, requested: string | null): Promise<Verdict> {
+  const { result, notice } = await recognize(file);
+  return result ? judgeRadiograph(requested, result) : { state: "sin-verificar", message: notice };
+}
+
+/** Para lo marcado como «Captura CBCT» que no era una ventana de Blue Sky: avisa si en realidad es una radiografía 2D. */
+export async function verifyCapture(file: File): Promise<Verdict> {
+  const { result, notice } = await recognize(file);
+  return result ? judgeCapture(result) : { state: "sin-verificar", message: notice };
+}
+
+export type RadiographHold = { id: number; file: File; url: string; tooth: ImageTooth | null; note: string; requested: string | null; /** Vista marcada como captura CBCT cuando la imagen se subió así; null si se subió como radiografía. */ from?: PatientImageView; verdict: Extract<Verdict, { state: "no-coincide" }> };
 
 const button = "inline-flex min-h-11 items-center rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] disabled:opacity-60";
 
@@ -41,7 +53,7 @@ export function RadiographReview({ item, busy, onKeep, onRelabel, onDiscard }: {
     <img src={item.url} alt="Imagen sin guardar" className="max-h-64 w-full rounded-lg bg-[#1f1b30] object-contain"/>
     <div className="flex flex-wrap gap-2">
       {found !== "otra" && <button type="button" className={button} disabled={busy} onClick={onRelabel} data-testid="radiograph-relabel">Guardar como {found === "tomografia" ? "captura CBCT" : found.label}</button>}
-      <button type="button" className={button} disabled={busy} onClick={onKeep} data-testid="radiograph-keep">Guardar como {item.requested ?? "Radiografía"}</button>
+      <button type="button" className={button} disabled={busy} onClick={onKeep} data-testid="radiograph-keep">Guardar como {item.from ? "captura CBCT" : item.requested ?? "Radiografía"}</button>
       <button type="button" className={button} disabled={busy} onClick={onDiscard}>Descartar</button>
     </div>
     <p className="text-xs">{item.tooth === null ? "Imagen general" : `Pieza FDI ${formatFdi(item.tooth)}`}. La IA puede equivocarse: decides tú. Si cambias de pestaña o de paciente, se descarta.</p>

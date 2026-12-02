@@ -12,7 +12,7 @@ import type { DetectedView } from "@/lib/capture-detect";
 import { thumbUrl } from "@/lib/image-compress";
 import { formatFdi } from "@/app/clinical-data";
 import { RadiographCanvas } from "@/components/radiograph-canvas";
-import { RadiographReview, verifyRadiograph, VERIFY_STORAGE_KEY, type RadiographHold } from "@/components/radiograph-review";
+import { RadiographReview, verifyCapture, verifyRadiograph, VERIFY_STORAGE_KEY, type RadiographHold } from "@/components/radiograph-review";
 import { patientImageDescription, patientImageHasCapacity, patientImageKind, PATIENT_IMAGE_VIEWS, PERMANENT_LOWER_IMAGE_TEETH, PERMANENT_UPPER_IMAGE_TEETH, PRIMARY_LOWER_IMAGE_TEETH, PRIMARY_UPPER_IMAGE_TEETH, type ImageTooth, type PatientImageView, type RadiographType } from "@/lib/patient-image-view";
 
 const MAX_SIZE = 12 * 1024 * 1024;
@@ -101,6 +101,22 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     } else plain.push(...selected);
 
     if (found.length) setOffers(list => [...list, ...found]);
+    // Lo marcado como captura CBCT que no es una ventana de Blue Sky puede ser una radiografía 2D: se comprueba antes de guardar.
+    let toSave = plain;
+    if (plain.length && selectedKind === "Captura CBCT" && verify) {
+      busyRef.current = true; setBusy(true);
+      try {
+        const clear: File[] = [];
+        for (const file of plain) {
+          if (!file.type.startsWith("image/")) { clear.push(file); continue; }
+          setChecked("Verificando el tipo con IA…");
+          const verdict = await verifyCapture(file);
+          if (verdict.state === "no-coincide") { setHolds(list => [...list, { id: ++offered.current, file, url: preview(file), tooth: selectedTooth, note: note.trim(), requested: null, from: view, verdict }]); setNote(""); }
+          else clear.push(file);
+        }
+        toSave = clear;
+      } finally { setChecked(""); busyRef.current = false; setBusy(false); }
+    }
     if (plain.length && selectedKind === "Radiografía" && verify) {
       // Una por una: cada imagen se verifica antes de guardarse.
       for (const file of plain) {
@@ -110,10 +126,10 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
         while (result === "busy") { await new Promise(resolve => window.setTimeout(resolve, 500)); result = await send(); }
         if (result === "failed") break;
       }
-    } else if (plain.length) {
+    } else if (toSave.length) {
       try {
         const description = patientImageDescription(note, view, radiograph?.name);
-        await save(plain, selectedKind, description);
+        await save(toSave, selectedKind, description);
         setNote("");
       } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
     }
@@ -179,7 +195,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     if (busyRef.current) return "busy";
     busyRef.current = true; setBusy(true); setError("");
     try {
-      let notice = "";
+      let notice = "", radiographName = capturedRadiograph;
       if (verify && !confirmed && capturedView === "Radiografía" && file.type.startsWith("image/")) {
         setChecked("Verificando el tipo con IA…");
         const verdict = await verifyRadiograph(file, capturedRadiograph);
@@ -189,8 +205,10 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
           return "held";
         }
         notice = verdict.state === "coincide" ? `✓ ${verdict.message}` : `Quedó guardada sin verificar. ${verdict.message}`;
+        // Sin tipo marcado, queda guardada con el que reconoció la IA.
+        if (verdict.state === "coincide" && !radiographName && verdict.type) radiographName = verdict.type.name;
       }
-      await save([file], patientImageKind(capturedView), patientImageDescription(capturedNote, capturedView, capturedRadiograph), capturedTooth);
+      await save([file], patientImageKind(capturedView), patientImageDescription(capturedNote, capturedView, radiographName), capturedTooth);
       setNote(""); setChecked(notice);
       return "saved";
     } catch (reason) {
@@ -207,6 +225,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     busyRef.current = true; setBusy(true); setError("");
     try {
       const { found } = item.verdict;
+      if (!relabel && item.from) { await save([item.file], "Captura CBCT", patientImageDescription(item.note, item.from), item.tooth); dropHold(item); return; }
       if (relabel && found === "tomografia") await save([item.file], "Captura CBCT", item.note.trim() ? `${item.note.trim()} · Tomografía` : "Tomografía", item.tooth);
       else await save([item.file], "Radiografía", patientImageDescription(item.note, "Radiografía", relabel && typeof found === "object" ? found.name : item.requested), item.tooth);
       dropHold(item);
