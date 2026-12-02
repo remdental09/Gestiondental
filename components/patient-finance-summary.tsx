@@ -10,9 +10,13 @@ type FinancePayment = { budgetId: number | null; amount: number };
 /** Total del paciente: presupuestado, ejecutado y pagado de todos sus planes vigentes (una sola vista, arriba de los planes). */
 export function PatientFinanceSummary({ budgets, payments }: { budgets: FinanceBudget[]; payments: FinancePayment[] }) {
   const paidByBudget: Record<number, number> = {};
-  for (const payment of payments) if (payment.budgetId !== null) paidByBudget[payment.budgetId] = (paidByBudget[payment.budgetId] ?? 0) + payment.amount;
+  let unlinkedPaid = 0;
+  for (const payment of payments) {
+    if (payment.budgetId === null) unlinkedPaid += payment.amount;
+    else paidByBudget[payment.budgetId] = (paidByBudget[payment.budgetId] ?? 0) + payment.amount;
+  }
   const summary = patientFinance(budgets, paidByBudget);
   // Con un solo plan el detalle ya está en su tarjeta: no se repite.
   if (summary.planCount < 2) return null;
-  return <FinanceTriad summary={summary} testId="patient-finance" title={`Total del paciente · ${summary.planCount} planes`}/>;
+  return <FinanceTriad summary={summary} testId="patient-finance" title={`Total del paciente · ${summary.planCount} planes`} unlinkedPaid={unlinkedPaid}/>;
 }

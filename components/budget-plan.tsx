@@ -8,7 +8,7 @@ import { budgetItemTotal, budgetPhases, budgetProgress, budgetTotals, itemStatus
 import type { Prestacion } from "@/lib/prestaciones-catalog";
 import { WherePicker } from "@/components/zone-picker";
 import { cartola, type Allocation } from "@/lib/payment-allocation";
-import { financeSummary } from "@/lib/budget-finance";
+import { financeSummary, isClosedPlan } from "@/lib/budget-finance";
 import { FinanceTriad } from "@/components/finance-triad";
 
 export type BudgetPlan = {
@@ -238,7 +238,7 @@ export function BudgetCard({
       ? <dl className="mt-4 grid grid-cols-1 gap-2 rounded-lg bg-[#faf9fc] p-3 text-sm" data-testid={`budget-money-${budget.id}`}>
         <div><dt className="text-xs text-[#6b6a7c]">Total</dt><dd className="font-semibold text-[#26243a]">{money(totals.total)}</dd></div>
       </dl>
-      : <div className="mt-4"><FinanceTriad summary={financeSummary(budget.items, paid)} testId={`budget-money-${budget.id}`}/></div>}
+      : <div className="mt-4"><FinanceTriad summary={financeSummary(budget.items, paid, { closed: isClosedPlan(budget.status) })} testId={`budget-money-${budget.id}`}/></div>}
     {!budget.isAlternative && <div className="mt-4 border-t border-[#efeef4] pt-3" data-testid={"budget-progress-" + budget.id}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><strong>Avance del tratamiento</strong><span className="text-[#615f73]">{progress.doneCount} de {progress.totalCount} prestaciones realizadas{startedCount > 0 ? ` · ${startedCount} iniciada${startedCount === 1 ? "" : "s"}` : ""} · {progress.percent}%</span></div>
       <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#e6e4ee]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label={`Avance del plan N° ${budget.id}`}><div className="h-full rounded-full bg-[linear-gradient(90deg,#473a6d,#9d93c4)] transition-all" style={{ width: `${progress.percent}%` }}/></div>

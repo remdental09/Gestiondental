@@ -8,9 +8,12 @@
  * - Abono adelantado = pagado − ejecutado (anticipo para lo que falta hacer).
  * - Falta ejecutar = presupuestado − ejecutado.
  * - Falta pagar = presupuestado − pagado (nunca negativo).
+ * Un plan con «Alta» está cerrado: lo que nunca se ejecutó se descartó, así que «falta ejecutar» y «falta pagar» quedan en 0;
+ * presupuestado, ejecutado, pagado y por cobrar se mantienen (lo hecho y no pagado se sigue cobrando).
  * Puro para poder probarlo; no toca la base ni el dictado (el dinero lo confirma un humano).
  */
 import { budgetProgress, type BudgetItem } from "./budget-plans.ts";
+import { BUDGET_ALTA } from "./budget-status.ts";
 
 export type FinanceSummary = {
   budgeted: number;
@@ -24,7 +27,10 @@ export type FinanceSummary = {
   hasUndefinedValue: boolean;
 };
 
-export function financeSummary(items: BudgetItem[], paid: number): FinanceSummary {
+/** Plan dado de alta a mano por el profesional (única marca manual del estado del plan). */
+export const isClosedPlan = (status: string | undefined): boolean => (status ?? "").trim().toLowerCase() === BUDGET_ALTA.toLowerCase();
+
+export function financeSummary(items: BudgetItem[], paid: number, options: { closed?: boolean } = {}): FinanceSummary {
   const progress = budgetProgress(items, paid);
   const budgeted = progress.doneValue + progress.pendingValue;
   return {
@@ -33,8 +39,8 @@ export function financeSummary(items: BudgetItem[], paid: number): FinanceSummar
     paid,
     toCollect: progress.owedForDone,
     advance: progress.advance,
-    toExecute: progress.pendingValue,
-    toPay: Math.max(0, budgeted - paid),
+    toExecute: options.closed ? 0 : progress.pendingValue,
+    toPay: options.closed ? 0 : Math.max(0, budgeted - paid),
     hasUndefinedValue: items.some(item => item.amount === 0),
   };
 }
@@ -54,7 +60,7 @@ export function patientFinance(
   const total: FinanceSummary & { planCount: number } = { budgeted: 0, executed: 0, paid: 0, toCollect: 0, advance: 0, toExecute: 0, toPay: 0, hasUndefinedValue: false, planCount: 0 };
   for (const plan of plans) {
     if (!countsForPatientFinance(plan)) continue;
-    const summary = financeSummary(plan.items, paidByBudget[plan.id] ?? 0);
+    const summary = financeSummary(plan.items, paidByBudget[plan.id] ?? 0, { closed: isClosedPlan(plan.status) });
     total.planCount += 1;
     total.budgeted += summary.budgeted;
     total.executed += summary.executed;
