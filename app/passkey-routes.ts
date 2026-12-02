@@ -134,7 +134,7 @@ export async function handlePasskeyRoute(path: string, ctx: PasskeyContext): Pro
     const failed = () => json({ error: "invalido", message: "No pudimos activar Face ID. Puedes seguir entrando con el código." }, 400);
     if (!body || !challenge) return failed();
     if (!(await consumeChallenge(db, challenge, sessionId, "registro"))) return failed();
-    const verified = await verifyRegistration({ id: body.id, clientDataJSON: body.clientDataJSON, authenticatorData: body.authenticatorData, publicKey: body.publicKey, publicKeyAlgorithm: body.publicKeyAlgorithm }, challenge, origin, rpId);
+    const verified = await verifyRegistration({ id: body.id, clientDataJSON: body.clientDataJSON, attestationObject: body.attestationObject }, challenge, origin, rpId);
     if (!verified) return failed();
     const saved = await savePasskey(db, { id: verified.id, email: ctx.email, publicKey: verified.publicKey, counter: verified.counter, label: /iPhone|iPod/.test(request.headers.get("User-Agent") ?? "") ? "iPhone" : "Teléfono Android" });
     if (!saved) return json({ error: "limite", message: "Este correo ya tiene el máximo de teléfonos con Face ID. Cierra sesión en todos los equipos para empezar de nuevo." }, 409);
