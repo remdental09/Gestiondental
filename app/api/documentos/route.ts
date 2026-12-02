@@ -48,7 +48,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión para guardar documentos.", 401);
   if (request.headers.get("origin") !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
-  const body = await request.json().catch(() => null) as { patientId?: unknown; kind?: unknown; content?: unknown; replacesId?: unknown } | null;
+  const body = await request.json().catch(() => null) as { patientId?: unknown; kind?: unknown; content?: unknown; replacesId?: unknown; draftId?: unknown } | null;
   const patientId = Number(body?.patientId);
   if (!Number.isSafeInteger(patientId) || patientId < 1 || !isClinicalDocumentKind(body?.kind)) return fail("Revisa el paciente y el tipo de documento.");
   const kind: ClinicalDocumentKind = body.kind;
@@ -61,6 +61,18 @@ export async function POST(request: Request) {
     const db = getDb();
     const [patient] = await db.select({ id: patients.id }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, user.userId))).limit(1);
     if (!patient) return fail("Paciente no encontrado.", 404);
+    // Editar un borrador: se corrige el mismo borrador (no se crea otro). Solo borradores del mismo paciente y tipo; un documento emitido nunca se modifica.
+    const draftId = Number(body?.draftId);
+    if (Number.isSafeInteger(draftId) && draftId > 0) {
+      const [updated] = await db.update(patientDocuments).set({ content: JSON.stringify(content) })
+        .where(and(eq(patientDocuments.id, draftId), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId), eq(patientDocuments.kind, kind), eq(patientDocuments.status, "borrador"))).returning();
+      if (!updated) return fail("Este borrador ya no se puede editar (se emitió o se borró). Actualiza la lista.", 409);
+      const documentMark = await loadDocumentMark(personalId).catch(() => "");
+      const stampMark = await loadPrintableStamp(personalId).catch(() => "");
+      const stampLayout = await loadStampLayout(personalId).catch(() => null);
+      const registration = (await loadApprovedRegistrations([personalId]).catch(() => new Map())).get(personalId) ?? null;
+      return Response.json({ document: { ...updated, documentMark, registration, authorTitle: profile?.title ?? null, stampMark, stampLayout } }, { headers: { "Cache-Control": "no-store" } });
+    }
     // Una nueva versión puede reemplazar un documento ya emitido del mismo paciente; se anula solo al emitir la nueva.
     const replacesId = Number(body?.replacesId);
     let replaces: number | null = null;

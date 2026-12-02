@@ -120,6 +120,11 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const [documentMark, setDocumentMark] = useState("");
   const [saving, setSaving] = useState(false);
   const [replacingId, setReplacingId] = useState<number | null>(null);
+  // Borrador que se está editando: al guardar se corrige ese mismo borrador (no se crea otro).
+  const [editingDraftId, setEditingDraftId] = useState<number | null>(null);
+  // Al salir del formulario (volver, cambiar de paciente, abrir otro tipo) se deja de editar ese borrador: nada queda enganchado.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (!composing) setEditingDraftId(null); }, [composing]);
   const prestador = usePrestador();
   const registration = prestador.registration;
   const [busy, setBusy] = useState(false);
@@ -268,14 +273,19 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (!patient || !hasContent || saving) return;
     setSaving(true); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId: patient.id, kind, content, replacesId: replacingId }) });
+      const response = await fetch("/api/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId: patient.id, kind, content, replacesId: replacingId, ...(editingDraftId ? { draftId: editingDraftId } : {}) }) });
       const data = await response.json() as { document?: SavedDocument; error?: string };
       if (!response.ok || !data.document) throw new Error(data.error || "No se pudo guardar el borrador.");
-      setDocumentsState(previous => ({ patientId: patient.id, documents: [data.document!, ...(previous.patientId === patient.id ? previous.documents : [])], error: "" }));
-      setActiveDocumentId(data.document.id);
-      setContent(blankContent()); setReplacingId(null); setComposing(false);
+      const saved = data.document;
+      const wasEditing = editingDraftId !== null;
+      setDocumentsState(previous => {
+        const others = previous.patientId === patient.id ? previous.documents : [];
+        return { patientId: patient.id, documents: wasEditing ? others.map(item => item.id === saved.id ? saved : item) : [saved, ...others], error: "" };
+      });
+      setActiveDocumentId(saved.id);
+      setContent(blankContent()); setReplacingId(null); setEditingDraftId(null); setComposing(false);
       window.setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
-      setNotice("Borrador guardado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo.");
+      setNotice(wasEditing ? "Borrador actualizado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo." : "Borrador guardado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar el borrador."); }
     finally { setSaving(false); }
   };
@@ -311,7 +321,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
 
     {patient && activeDocument && activeContent && <section className="surface" aria-label="Vista previa del documento" ref={previewRef}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#6b5d8e]">Vista previa · {(STATUS_LABEL[activeDocument.status] ?? activeDocument.status).toLowerCase()}</p><h2 className="mt-1 text-lg font-semibold">{activeDocument.title}</h2></div><div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => { setKind(activeDocument.kind); setComposing(true); setContent({ ...blankContent(), ...activeContent }); setReplacingId(activeDocument.status === "emitido" ? activeDocument.id : null); setNotice(activeDocument.status === "emitido" ? "Se cargó el texto para crear una versión nueva. Al emitirla, la versión anterior quedará como reemplazada." : "Se cargó el texto para crear una nueva versión; el borrador anterior se conserva."); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#b9b1ce] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]"><Pencil className="size-4"/>{isIssued(activeDocument) ? "Crear versión nueva" : "Editar una copia"}</button>
+        <button type="button" onClick={() => { setKind(activeDocument.kind); setComposing(true); setContent({ ...blankContent(), ...activeContent }); setReplacingId(activeDocument.status === "emitido" ? activeDocument.id : null); setEditingDraftId(activeDocument.status === "borrador" ? activeDocument.id : null); setNotice(activeDocument.status === "emitido" ? "Se cargó el texto para crear una versión nueva. Al emitirla, la versión anterior quedará como reemplazada." : "Editando este borrador: al guardar se actualiza el mismo borrador, no se crea otro."); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#b9b1ce] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]"><Pencil className="size-4"/>{isIssued(activeDocument) ? "Crear versión nueva" : "Editar borrador"}</button>
         {(activeDocument.status === "borrador" || activeDocument.status === "emitido") && <>
           {activeDocument.status === "borrador" && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#473a6d] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
           <button type="button" data-testid="documentation-save-pdf" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50"><FileDown className="size-4"/>Generar certificado en PDF</button>
@@ -456,7 +466,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
             </li>; })}
           </ul>
         </div> : <>
-        <div className="flex items-center gap-3"><button type="button" onClick={() => { setComposing(false); setReplacingId(null); setError(""); }} aria-label="Volver a tipos de documento" className="flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-[#f3f1f7]"><ArrowLeft className="size-5"/></button><div><h2 className="text-lg font-semibold">{CLINICAL_DOCUMENT_LABEL[kind]}</h2><p className="text-sm font-semibold text-[#473a6d]" data-testid="documentation-compose-patient">Paciente: {patient.name}</p><p className="text-sm text-[#615f73]">Completa solo los datos que correspondan y guarda para abrir la vista de impresión.</p></div></div>
+        <div className="flex items-center gap-3"><button type="button" onClick={() => { setComposing(false); setReplacingId(null); setEditingDraftId(null); setError(""); }} aria-label="Volver a tipos de documento" className="flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-[#f3f1f7]"><ArrowLeft className="size-5"/></button><div><h2 className="text-lg font-semibold">{CLINICAL_DOCUMENT_LABEL[kind]}</h2><p className="text-sm font-semibold text-[#473a6d]" data-testid="documentation-compose-patient">Paciente: {patient.name}</p><p className="text-sm text-[#615f73]">Completa solo los datos que correspondan y guarda para abrir la vista de impresión.</p></div></div>
         {kind === "consentimiento" && <ConsentTemplatePicker onPick={template => {
           if (fields.consentimiento.some(field => content[field.key]?.trim()) && !window.confirm("¿Desea reemplazar lo que ya escribiste por esta plantilla?")) return;
           setContent(previous => ({ ...previous, ...template }));
@@ -470,7 +480,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {notice && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
         <button type="button" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:cursor-not-allowed disabled:opacity-50">
-          {saving ? <LoaderCircle className="size-4 animate-spin"/> : <FileCheck2 className="size-4"/>}{saving ? "Guardando…" : "Guardar borrador"}
+          {saving ? <LoaderCircle className="size-4 animate-spin"/> : <FileCheck2 className="size-4"/>}{saving ? "Guardando…" : editingDraftId ? "Guardar cambios del borrador" : "Guardar borrador"}
         </button>
         </>}
       </section>
