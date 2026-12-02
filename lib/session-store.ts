@@ -13,6 +13,8 @@ export type SessionDb = {
   };
 };
 
+import { isPhoneUserAgent } from "./passkey.ts";
+
 export type StoredSession = { email: string; name: string };
 export const SESSION_TTL_MS = 30 * 86_400_000;
 /** Computador o tableta propios: a las 2 horas sin actividad la sesión se cierra y hay que volver a entrar (Google + código del correo). */
@@ -21,7 +23,7 @@ export const OWN_IDLE_MS = 2 * 3_600_000;
 export const PHONE_IDLE_MS = 3 * 3_600_000;
 /** Tope sin actividad de una sesión propia según el navegador que la usa. En equipo compartido no aplica. */
 export function ownIdleMs(userAgent: string | null | undefined): number {
-  return /iPhone|iPod|Android.*Mobile|Mobile.*Android/.test(userAgent || "") ? PHONE_IDLE_MS : OWN_IDLE_MS;
+  return isPhoneUserAgent(userAgent) ? PHONE_IDLE_MS : OWN_IDLE_MS;
 }
 /** En equipo propio la actividad se anota como máximo cada 5 minutos (basta para un tope de horas). */
 export const OWN_TOUCH_MS = 5 * 60_000;

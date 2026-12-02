@@ -13,6 +13,10 @@ import {
 import { allowLogin, confirmWithoutCode, createSession, crossSiteWrite, isStoredToken, newLoginCode, ownIdleMs, readSession, revokeAllSessions, revokeSession, sameSiteNavigation, setLoginCode, verifyLoginCode, SESSION_TTL_MS, type SessionDb } from "./lib/session-store";
 import { CODE_PATH, CODE_RESEND_PATH, loginCodePage } from "./lib/login-code";
 import { sendLoginCode } from "./app/login-code-mail";
+import { handlePasskeyRoute, passkeyAllowed } from "./app/passkey-routes";
+import { PASSKEY_HINT_COOKIE } from "./lib/passkey";
+import { PASSKEY_ACTIVATE_PATH, PASSKEY_PATHS, PASSKEY_PATH } from "./lib/passkey-pages";
+import { deletePasskeys } from "./lib/passkey-store";
 import { normalizeEmail, EMAIL_LIMIT_SHORT, EMAIL_LIMIT_DAY } from "./lib/email-login";
 import { resolveOwner, resolveOwnerWithRegistration, type OwnerConfig, type ClinicOwner } from "./app/access-owners";
 import { activeMemberships, membershipsOf, type TeamDb } from "./app/clinic-team-db";
@@ -257,8 +261,11 @@ async function startEmailLogin(request: Request, env: OAuthEnv): Promise<Respons
   if (!resolved.ok && resolved.status === 503) return redirect("/?error=configuracion");
   const token = await createSession(db, { email, name: "" }, Date.now(), shared, true).catch(() => null);
   if (!token) return redirect("/?error=configuracion");
-  let next = CODE_PATH;
-  if (resolved.ok) {
+  // Teléfono propio que ya activó Face ID: se entra con la llave y el código del correo solo se envía si la pide («Mejor enviarme el código»).
+  // La cookie solo orienta la pantalla; la llave se verifica siempre en el servidor y la respuesta es igual exista o no la cuenta.
+  const usePasskey = wantsPasskey(request, shared);
+  let next = usePasskey ? PASSKEY_PATH : CODE_PATH;
+  if (resolved.ok && !usePasskey) {
     const delivery = await deliverLoginCode(env, db, token, email, resolved.owner.ownerId);
     if (delivery === "failed" || delivery === "confirmed") next = CODE_PATH + "?m=envio";
   }
@@ -316,16 +323,20 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
     if (!db) return redirect("/?error=configuracion", [clearState]);
     const token = await createSession(db, { email: profile.email, name: profile.name }, Date.now(), shared, true).catch(() => null);
     if (!token) return redirect("/?error=configuracion", [clearState]);
-    const delivery = await deliverLoginCode(env, db, token, profile.email, resolved.owner.ownerId, true);
+    const usePasskey = wantsPasskey(request, shared);
+    const delivery = usePasskey ? "passkey" as const : await deliverLoginCode(env, db, token, profile.email, resolved.owner.ownerId, true);
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
     const support = team ? await membershipsOf(team, profile.email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
-    const next = delivery === "confirmed" ? "/" : CODE_PATH + (delivery === "failed" ? "?m=envio" : "");
+    const next = delivery === "passkey" ? PASSKEY_PATH : delivery === "confirmed" ? "/" : CODE_PATH + (delivery === "failed" ? "?m=envio" : "");
     return redirect(next, [clearState, cookie(SHARED_COOKIE, "", 0), cookie(VIA_COOKIE, "", 0), shared ? browserSessionCookie(SESSION_COOKIE, token) : cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400), ...(support ? [entryCookie("clinica", shared)] : [])]);
   } catch {
     return redirect("/?error=vencido", [clearState]);
   }
 }
+
+/** Teléfono propio (no equipo compartido) donde ya se activó Face ID: el ingreso empieza por la llave, sin código. En computador, siempre código. */
+const wantsPasskey = (request: Request, shared: boolean) => passkeyAllowed(request.headers.get("User-Agent"), shared) && readCookie(request.headers.get("Cookie"), PASSKEY_HINT_COOKIE) === "1";
 
 /** Dueños cuyos Gmail conectados pueden enviar el código: la propia consulta y, de respaldo, la del desarrollador. */
 async function codeSenderOwners(env: OAuthEnv, ownerId: string): Promise<string[]> {
@@ -355,6 +366,28 @@ async function deliverLoginCode(env: OAuthEnv, db: SessionDb, token: string, ema
   }
   console.warn("Código de ingreso: no se pudo enviar.", result.status === "failed" ? result.reason : "sin cuenta de envío");
   return "failed";
+}
+
+/** Pantallas y pasos de la llave de acceso (Face ID): solo con sesión propia, pendiente (ingreso) o abierta (activación). */
+async function passkeyRoute(request: Request, env: OAuthEnv, path: string): Promise<Response> {
+  const db = sessionDb(env);
+  const token = readCookie(request.headers.get("Cookie"), SESSION_COOKIE);
+  const expired = () => request.method === "POST"
+    ? new Response(JSON.stringify({ error: "sesion", message: "La sesión venció. Vuelve a entrar." }), { status: 401, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } })
+    : redirect("/");
+  if (!db || !isStoredToken(token)) return expired();
+  const found = await requestSession(db, token, request);
+  if (!found) return expired();
+  const response = await handlePasskeyRoute(path, {
+    request, db, token, email: found.session.email, pending: found.pending, shared: found.shared, ip: clientIp(request),
+    afterLogin: async () => {
+      // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
+      const team = (env as unknown as { DB?: TeamDb }).DB;
+      const support = team ? await membershipsOf(team, found.session.email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
+      return support ? [entryCookie("clinica", found.shared)] : [];
+    },
+  });
+  return response ?? new Response("No encontrado.", { status: 404, headers: { "Cache-Control": "no-store" } });
 }
 
 function codePageResponse(email: string, message: string | null, method = "GET", status = 200, shared = false) {
@@ -391,7 +424,10 @@ async function loginCodeRoute(request: Request, env: OAuthEnv, resend: boolean):
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
     const support = team ? await membershipsOf(team, email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
-    return redirect("/", support ? [entryCookie("clinica", found.shared)] : []);
+    // Desde un teléfono propio sin Face ID activado (ni rechazado) se ofrece activarlo para la próxima vez.
+    const hint = readCookie(request.headers.get("Cookie"), PASSKEY_HINT_COOKIE);
+    const offer = passkeyAllowed(request.headers.get("User-Agent"), found.shared) && hint !== "1" && hint !== "no";
+    return redirect(offer ? PASSKEY_ACTIVATE_PATH : "/", support ? [entryCookie("clinica", found.shared)] : []);
   }
   if (check === "wrong") return codePageResponse(email, "incorrecto", "POST", 400, found.shared);
   if (check === "expired" && (await requestSession(db, token, request))?.pending) return codePageResponse(email, "vencido", "POST", 400, found.shared);
@@ -428,10 +464,14 @@ async function logoutEverywhere(request: Request, env: OAuthEnv): Promise<Respon
   const db = sessionDb(env);
   if (db && isStoredToken(token)) {
     const found = await requestSession(db, token, request);
-    if (found) await revokeAllSessions(db, found.session.email).catch(() => undefined);
+    if (found) {
+      await revokeAllSessions(db, found.session.email).catch(() => undefined);
+      // Un teléfono perdido no puede volver a entrar con Face ID: hay que usar el código del correo.
+      await deletePasskeys(db, found.session.email).catch(() => undefined);
+    }
   }
   const viaEmail = readCookie(request.headers.get("Cookie"), VIA_COOKIE) === "correo";
-  return sharedLogoutResponse([cookie(SESSION_COOKIE, "", 0), cookie(ENTRY_COOKIE, "", 0), cookie(VIA_COOKIE, "", 0)], request.method, true, viaEmail);
+  return sharedLogoutResponse([cookie(SESSION_COOKIE, "", 0), cookie(ENTRY_COOKIE, "", 0), cookie(VIA_COOKIE, "", 0), cookie(PASSKEY_HINT_COOKIE, "", 0)], request.method, true, viaEmail);
 }
 
 type Identity = { email: string; owner: ClinicOwner; setCookies?: string[]; shared?: boolean };
@@ -701,6 +741,7 @@ const oauthProvider = new OAuthProvider<OAuthEnv>({
       if (path === LOGOUT_ALL_PATH && (request.method === "GET" || request.method === "POST")) return logoutEverywhere(request, env);
       if (path === CODE_PATH && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) return loginCodeRoute(request, env, false);
       if (path === CODE_RESEND_PATH && request.method === "POST") return loginCodeRoute(request, env, true);
+      if ((PASSKEY_PATHS as readonly string[]).includes(path)) return passkeyRoute(request, env, path);
       if (path === "/auth/entrada" && request.method === "GET") return switchEntry(request);
       if (path === "/authorize") return authorize(request, env, context);
       return privateAppFetch(request, env, context);
