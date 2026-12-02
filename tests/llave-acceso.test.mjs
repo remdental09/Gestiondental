@@ -41,16 +41,27 @@ class FakePhone {
     return this;
   }
   get id() { return toBase64Url(this.credId); }
+  /** Clave pública en formato COSE (ES256), como la entrega el autenticador dentro de los datos del registro. */
+  async cose() {
+    const jwk = await crypto.subtle.exportKey("jwk", this.pair.publicKey);
+    const x = fromBase64Url(jwk.x), y = fromBase64Url(jwk.y);
+    return Uint8Array.of(0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20, ...x, 0x22, 0x58, 0x20, ...y);
+  }
   async authData({ rpId = RP_ID, flags = 0x05, counter = 0, withCredential = false }) {
     const parts = [await sha(encoder.encode(rpId)), Uint8Array.of(flags), Uint8Array.of(counter >>> 24, (counter >>> 16) & 255, (counter >>> 8) & 255, counter & 255)];
-    if (withCredential) parts.push(new Uint8Array(16), Uint8Array.of(this.credId.length >> 8, this.credId.length & 255), this.credId, Uint8Array.of(0xa5, 0x01, 0x02));
+    if (withCredential) parts.push(new Uint8Array(16), Uint8Array.of(this.credId.length >> 8, this.credId.length & 255), this.credId, await this.cose());
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
     return out;
   }
   clientData(type, challenge, origin = ORIGIN) { return encoder.encode(JSON.stringify({ type, challenge, origin, crossOrigin: false })); }
-  async create(challenge, { origin = ORIGIN, flags = 0x45, rpId = RP_ID } = {}) {
-    return { id: this.id, clientDataJSON: toBase64Url(this.clientData("webauthn.create", challenge, origin)), authenticatorData: toBase64Url(await this.authData({ rpId, flags, withCredential: true })), publicKey: toBase64Url(this.spki), publicKeyAlgorithm: -7 };
+  /** attestationObject «none»: { fmt: "none", attStmt: {}, authData } en CBOR. */
+  async attestation(authData) {
+    const head = Uint8Array.of(0xa3, 0x63, ...encoder.encode("fmt"), 0x64, ...encoder.encode("none"), 0x67, ...encoder.encode("attStmt"), 0xa0, 0x68, ...encoder.encode("authData"), 0x59, authData.length >> 8, authData.length & 255);
+    return Uint8Array.of(...head, ...authData);
+  }
+  async create(challenge, { origin = ORIGIN, flags = 0x45, rpId = RP_ID, withCredential = true } = {}) {
+    return { id: this.id, clientDataJSON: toBase64Url(this.clientData("webauthn.create", challenge, origin)), attestationObject: toBase64Url(await this.attestation(await this.authData({ rpId, flags, withCredential }))) };
   }
   async get(challenge, { origin = ORIGIN, flags = 0x05, counter = 0, rpId = RP_ID, type = "webauthn.get" } = {}) {
     const clientData = this.clientData(type, challenge, origin);
@@ -87,10 +98,18 @@ test("registro: acepta una llave válida y rechaza desafío, origen, sitio, veri
   assert.equal(await verifyRegistration(await phone.create("desafio-1", { rpId: "evil.example" }), "desafio-1", ORIGIN, RP_ID), null, "sitio distinto");
   assert.equal(await verifyRegistration(await phone.create("desafio-1", { flags: 0x41 }), "desafio-1", ORIGIN, RP_ID), null, "sin verificación del usuario (solo toque)");
   assert.equal(await verifyRegistration(await phone.create("desafio-1", { flags: 0x05 }), "desafio-1", ORIGIN, RP_ID), null, "sin datos de la credencial");
+  assert.equal(await verifyRegistration(await phone.create("desafio-1", { withCredential: false }), "desafio-1", ORIGIN, RP_ID), null, "sin clave pública");
   const mismatched = { ...(await phone.create("desafio-1")), id: toBase64Url(crypto.getRandomValues(new Uint8Array(32))) };
   assert.equal(await verifyRegistration(mismatched, "desafio-1", ORIGIN, RP_ID), null, "el identificador no es el de los datos");
-  assert.equal(await verifyRegistration({ ...(await phone.create("desafio-1")), publicKeyAlgorithm: -257 }, "desafio-1", ORIGIN, RP_ID), null, "solo ES256");
-  assert.equal(await verifyRegistration({ ...(await phone.create("desafio-1")), publicKey: toBase64Url(new Uint8Array(40)) }, "desafio-1", ORIGIN, RP_ID), null, "clave pública inválida");
+  const good = await phone.create("desafio-1");
+  const truncated = toBase64Url(fromBase64Url(good.attestationObject).subarray(0, 40));
+  assert.equal(await verifyRegistration({ ...good, attestationObject: truncated }, "desafio-1", ORIGIN, RP_ID), null, "registro cortado");
+  assert.equal(await verifyRegistration({ ...good, attestationObject: "!!" }, "desafio-1", ORIGIN, RP_ID), null, "registro ilegible");
+  const rs256 = fromBase64Url(good.attestationObject);
+  const algAt = rs256.findIndex((byte, i) => byte === 0x03 && rs256[i + 1] === 0x26 && rs256[i + 2] === 0x20 && rs256[i + 3] === 0x01); // clave COSE «alg: -7» seguida de «crv: 1»
+  assert.ok(algAt > 0);
+  rs256[algAt + 1] = 0x27; // alg: -8 (EdDSA) en lugar de -7 (ES256), mismo largo
+  assert.equal(await verifyRegistration({ ...good, attestationObject: toBase64Url(rs256) }, "desafio-1", ORIGIN, RP_ID), null, "solo ES256");
 });
 
 test("ingreso: la firma debe ser del teléfono registrado, del desafío, del sitio y con verificación del usuario", async () => {

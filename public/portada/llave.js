@@ -44,7 +44,7 @@
   }
   function failure(error, fallback) {
     if (error && (error.name === "NotAllowedError" || error.name === "AbortError")) return "No se completó. Toca el botón para intentar de nuevo.";
-    return fallback;
+    return fallback + (error && error.name ? " (" + error.name + ")" : "");
   }
 
   // El desafío se pide antes del toque: Safari solo abre Face ID si la llamada sale directo del toque del botón.
@@ -111,13 +111,10 @@
     }).then(function (credential) {
       if (!credential) throw new Error("vacio");
       var r = credential.response;
-      if (!r.getPublicKey || !r.getAuthenticatorData || !r.getPublicKeyAlgorithm) throw new Error("navegador");
       return post("/auth/llave/activar/guardar", {
         id: credential.id,
         clientDataJSON: bytesToB64u(r.clientDataJSON),
-        authenticatorData: bytesToB64u(r.getAuthenticatorData()),
-        publicKey: bytesToB64u(r.getPublicKey()),
-        publicKeyAlgorithm: r.getPublicKeyAlgorithm()
+        attestationObject: bytesToB64u(r.attestationObject)
       });
     }).then(function (res) {
       if (res.ok && res.data.ok) { window.location.replace("/"); return; }
