@@ -1,0 +1,32 @@
+import { env } from "cloudflare:workers";
+import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { aiLimitResponse, trackAi } from "@/app/ai-guard";
+import { DOCUMENT_DICTATION_MAX_CHARS, isDictatableDocumentKind, localDocumentFromText } from "@/lib/document-dictation";
+import { structureDocumentDictation } from "@/lib/dictation/openai-document";
+
+export const runtime = "edge";
+export const dynamic = "force-dynamic";
+const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+
+/** Ordena el dictado de un documento (certificado) en sus campos. No guarda: el clínico revisa y guarda el borrador. */
+export async function POST(request: Request) {
+  const user = await getChatGPTUser();
+  if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
+  if (request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Origen no permitido." }, 403);
+  const body = await request.json().catch(() => null) as { kind?: unknown; transcript?: unknown } | null;
+  if (!isDictatableDocumentKind(body?.kind)) return json({ error: "Este documento aún no se puede dictar." }, 400);
+  const transcript = typeof body?.transcript === "string" ? body.transcript.trim() : "";
+  if (transcript.length < 3) return json({ error: "Dicta el certificado primero." }, 400);
+  if (transcript.length > DOCUMENT_DICTATION_MAX_CHARS) return json({ error: `El dictado supera ${DOCUMENT_DICTATION_MAX_CHARS} caracteres.` }, 400);
+  const account = user.userId;
+  const limited = await aiLimitResponse(account, "text", user.email);
+  if (limited) return limited;
+  const key = env.OPENAI_API_KEY?.trim();
+  if (!key) return json({ content: localDocumentFromText(body.kind, transcript), warning: "Falta configurar la IA: lo dictado quedó como motivo. Ordénalo a mano." });
+  void trackAi(account, { calls: 1 });
+  try {
+    return json({ content: await structureDocumentDictation(body.kind, transcript, key, { model: env.OPENAI_TEXT_MODEL }) });
+  } catch {
+    return json({ content: localDocumentFromText(body.kind, transcript), warning: "La IA no respondió: lo dictado quedó como motivo. Ordénalo a mano." });
+  }
+}
