@@ -862,7 +862,7 @@ export default function Home(){
     const teeth=evolutionTeeth(note),where=teethLabel(teeth),items=evolutionItems(open,teeth),pending=pendingItems(items);
     const evolutions=patientNotes.map(n=>({id:n.id,title:n.title,date:n.date}));
     return <Suspense fallback={null}><EvolutionRail latest={latest} actions={{
-    onDictate:()=>{window.dispatchEvent(new CustomEvent("gd-open-dictation",{detail:{evolutionId:note.id,teeth}}));window.scrollTo({top:0,behavior:"smooth"});showRailNotice(`Dictado abierto para ${patient.name}${where?` · ${where}`:""}.`)},
+    onDictate:()=>{window.dispatchEvent(new CustomEvent("gd-open-dictation",{detail:{evolutionId:note.id,teeth}}));window.scrollTo({top:0,behavior:"smooth"});showRailNotice(`Sumando a esta sesión de ${patient.name}${where?` · ${where}`:""}: lo que dictes se agrega a la misma atención.`)},
     onBudget:()=>{navigateTo("Ficha clínica",patient.id,"presupuestos");startNewBudgetWith(draftItemFor(note,teeth),where?`Plan ${where}`:"");},
     onMarkDone:()=>{void markEvolutionDone(pending,where,items.length>0)},
     onCharge:()=>{navigateTo("Ficha clínica",patient.id,"presupuestos");const target=open.find(b=>items.some(i=>i.budgetId===b.id))??open[0];if(target)openManualPayment(target,items.filter(i=>i.budgetId===target.id).map(i=>i.index));else showRailNotice("Este paciente no tiene un presupuesto abierto para cobrar. Crea uno en «Añadir plan».","warn")},

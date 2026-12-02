@@ -32,13 +32,13 @@ const DOCUMENT_TREE: Array<{ kind: ClinicalDocumentKind; label: string; icon: ty
 ];
 /** Curva de resorte suave (estilo Apple): arranque rápido y frenado largo. */
 const SPRING = "duration-[550ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none motion-reduce:duration-0";
-const LABEL = "text-[9px] font-medium leading-none tracking-tight text-[#615f73]";
+const LABEL = "text-center text-[9px] font-medium leading-none tracking-tight text-[#615f73]";
 
 export function EvolutionRail({ actions }: { actions: RailActions; latest?: boolean }) {
   const [open, setOpen] = useState(true);
   const [docsOpen, setDocsOpen] = useState(false);
-  const tools: Array<{ key: string; label: string; icon: typeof Mic; run?: () => void; href?: string | null }> = [
-    { key: "dictar", label: "Dictar", icon: Mic, run: actions.onDictate },
+  const tools: Array<{ key: string; label: string; icon: typeof Mic; run?: () => void; href?: string | null; title?: string }> = [
+    { key: "dictar", label: "Esta sesión", icon: Mic, run: actions.onDictate, title: "Dictar en esta sesión: lo que dictes se suma a esta atención" },
     { key: "presupuestar", label: "Presup.", icon: Calculator, run: actions.onBudget },
     { key: "realizado", label: "Realizado", icon: CheckCircle2, run: actions.onMarkDone },
     { key: "cobrar", label: "Cobrar", icon: Wallet, run: actions.onCharge },
@@ -53,7 +53,7 @@ export function EvolutionRail({ actions }: { actions: RailActions; latest?: bool
       const inner = <><Icon className="size-[18px]" aria-hidden="true" /><span className={LABEL}>{tool.label}</span></>;
       return tool.href
         ? <a key={tool.key} href={tool.href} target="_blank" rel="noopener noreferrer" className={TOOL} data-testid={`rail-${tool.key}`}>{inner}</a>
-        : <button key={tool.key} type="button" className={TOOL} onClick={tool.run} data-testid={`rail-${tool.key}`}>{inner}</button>;
+        : <button key={tool.key} type="button" className={TOOL} onClick={tool.run} title={tool.title} aria-label={tool.title} data-testid={`rail-${tool.key}`}>{inner}</button>;
     })}
     {(actions.onDocument || actions.onProduct) && <div className="flex w-full flex-col items-center" data-testid="rail-documento-grupo">
       <button type="button" className={`${TOOL} ${docsOpen ? "bg-[#ece8f6]" : ""}`} onClick={() => setDocsOpen(value => !value)} aria-expanded={docsOpen} aria-controls="rail-documentos-arbol" data-testid="rail-documento">

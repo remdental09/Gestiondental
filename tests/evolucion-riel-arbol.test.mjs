@@ -27,7 +27,7 @@ test('rama: zona boca y piezas múltiples', () => {
 
 test('riel vertical junto a cada evolución con las 8 acciones; el árbol vive en la pestaña Evolución', () => {
   const rail = read('components/evolution-rail.tsx');
-  for (const label of ['Dictar', 'Presup.', 'Realizado', 'Cobrar', 'Control', 'Cita', 'WhatsApp']) assert.ok(rail.includes(`"${label}"`), label);
+  for (const label of ['Esta sesión', 'Presup.', 'Realizado', 'Cobrar', 'Control', 'Cita', 'WhatsApp']) assert.ok(rail.includes(`"${label}"`), label);
   assert.ok(rail.includes('>Documento<'));
   assert.match(rail, /sticky/);
   const page = read('app/page.tsx');
