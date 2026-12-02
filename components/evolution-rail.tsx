@@ -4,7 +4,7 @@
  * La evolución más reciente lo muestra completo; las anteriores, plegado en un solo botón para no recargar la ficha.
  */
 import { useState } from "react";
-import { Camera, CalendarClock, CalendarPlus, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Ellipsis, FileText, FlaskConical, Calculator, Mic, MessageCircle, Pill, ScrollText, Wallet } from "lucide-react";
+import { CircleHelp, Camera, CalendarClock, CalendarPlus, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Ellipsis, FileText, FlaskConical, Calculator, Mic, MessageCircle, Pill, ScrollText, Wallet } from "lucide-react";
 import type { ClinicalDocumentKind } from "@/lib/clinical-documents";
 
 export type RailActions = {
@@ -34,11 +34,26 @@ const DOCUMENT_TREE: Array<{ kind: ClinicalDocumentKind; label: string; icon: ty
 const SPRING = "duration-[550ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none motion-reduce:duration-0";
 const LABEL = "text-center text-[9px] font-medium leading-none tracking-tight text-[#615f73]";
 
+/** Qué hace cada botón, en palabras simples (globo al pasar el mouse/enfocar y lista del botón «Ayuda»). */
+const HELP: Record<string, { title: string; text: string }> = {
+  dictar: { title: "Esta sesión", text: "Dictas y lo nuevo se SUMA a esta misma atención. No crea otro registro ni reemplaza lo ya guardado. Para otra sesión usa «Dictar nueva sesión», arriba." },
+  presupuestar: { title: "Presup.", text: "Arma un presupuesto nuevo con lo de esta evolución (diagnóstico y pieza): qué se hará y cuánto costará. No cobra ni mueve dinero." },
+  realizado: { title: "Realizado", text: "Marca como terminadas las prestaciones ya presupuestadas de esta pieza (te pide confirmar). Solo cambia el avance del tratamiento; no registra dinero." },
+  cobrar: { title: "Cobrar", text: "Registra un pago o abono del paciente contra el presupuesto de esta pieza. Presup. es el precio del plan; Cobrar es el dinero que entra." },
+  control: { title: "Control", text: "Programa un control de seguimiento de esta evolución (por ejemplo, revisar en 7 días)." },
+  cita: { title: "Cita", text: "Agenda una nueva hora para este paciente en la Agenda, con esta evolución como motivo." },
+  whatsapp: { title: "WhatsApp", text: "Abre WhatsApp con el teléfono del paciente. Tú escribes y envías el mensaje." },
+  documento: { title: "Documento", text: "Receta, receta magistral, orden, certificado o consentimiento, ya con los datos de esta evolución. «Producto»: foto de la etiqueta de un implante o injerto para dejar su trazabilidad." },
+};
+const TIP = "pointer-events-none absolute right-full top-1/2 z-30 mr-2 w-56 -translate-y-1/2 rounded-lg bg-[#2b2342] px-3 py-2 text-left text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover/tip:opacity-100 group-focus-within/tip:opacity-100 motion-reduce:transition-none";
+const Tip = ({ id }: { id: string }) => <span role="tooltip" className={TIP}><strong className="block text-[11px]">{HELP[id].title}</strong>{HELP[id].text}</span>;
+
 export function EvolutionRail({ actions }: { actions: RailActions; latest?: boolean }) {
   const [open, setOpen] = useState(true);
   const [docsOpen, setDocsOpen] = useState(false);
-  const tools: Array<{ key: string; label: string; icon: typeof Mic; run?: () => void; href?: string | null; title?: string }> = [
-    { key: "dictar", label: "Esta sesión", icon: Mic, run: actions.onDictate, title: "Dictar en esta sesión: lo que dictes se suma a esta atención" },
+  const [helpOpen, setHelpOpen] = useState(false);
+  const tools: Array<{ key: string; label: string; icon: typeof Mic; run?: () => void; href?: string | null }> = [
+    { key: "dictar", label: "Esta sesión", icon: Mic, run: actions.onDictate },
     { key: "presupuestar", label: "Presup.", icon: Calculator, run: actions.onBudget },
     { key: "realizado", label: "Realizado", icon: CheckCircle2, run: actions.onMarkDone },
     { key: "cobrar", label: "Cobrar", icon: Wallet, run: actions.onCharge },
@@ -51,21 +66,28 @@ export function EvolutionRail({ actions }: { actions: RailActions; latest?: bool
     {tools.map(tool => {
       const Icon = tool.icon;
       const inner = <><Icon className="size-[18px]" aria-hidden="true" /><span className={LABEL}>{tool.label}</span></>;
-      return tool.href
-        ? <a key={tool.key} href={tool.href} target="_blank" rel="noopener noreferrer" className={TOOL} data-testid={`rail-${tool.key}`}>{inner}</a>
-        : <button key={tool.key} type="button" className={TOOL} onClick={tool.run} title={tool.title} aria-label={tool.title} data-testid={`rail-${tool.key}`}>{inner}</button>;
+      const help = HELP[tool.key];
+      return <div key={tool.key} className="group/tip relative">
+        {tool.href
+          ? <a href={tool.href} target="_blank" rel="noopener noreferrer" className={TOOL} aria-label={`${help.title}: ${help.text}`} data-testid={`rail-${tool.key}`}>{inner}</a>
+          : <button type="button" className={TOOL} onClick={tool.run} aria-label={`${help.title}: ${help.text}`} data-testid={`rail-${tool.key}`}>{inner}</button>}
+        <Tip id={tool.key} />
+      </div>;
     })}
     {(actions.onDocument || actions.onProduct) && <div className="flex w-full flex-col items-center" data-testid="rail-documento-grupo">
-      <button type="button" className={`${TOOL} ${docsOpen ? "bg-[#ece8f6]" : ""}`} onClick={() => setDocsOpen(value => !value)} aria-expanded={docsOpen} aria-controls="rail-documentos-arbol" data-testid="rail-documento">
-        <span className="relative"><FileText className="size-[18px]" aria-hidden="true" /><ChevronDown className={`absolute -right-2.5 -bottom-1 size-3 transition-transform ${SPRING} ${docsOpen ? "rotate-180" : ""}`} aria-hidden="true" /></span>
-        <span className={LABEL}>Documento</span>
-      </button>
+      <div className="group/tip relative">
+        <button type="button" className={`${TOOL} ${docsOpen ? "bg-[#ece8f6]" : ""}`} onClick={() => setDocsOpen(value => !value)} aria-expanded={docsOpen} aria-controls="rail-documentos-arbol" aria-label={`${HELP.documento.title}: ${HELP.documento.text}`} data-testid="rail-documento">
+          <span className="relative"><FileText className="size-[18px]" aria-hidden="true" /><ChevronDown className={`absolute -right-2.5 -bottom-1 size-3 transition-transform ${SPRING} ${docsOpen ? "rotate-180" : ""}`} aria-hidden="true" /></span>
+          <span className={LABEL}>Documento</span>
+        </button>
+        <Tip id="documento" />
+      </div>
       <div id="rail-documentos-arbol" className={`grid w-full transition-[grid-template-rows,opacity] ${SPRING} ${docsOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`} data-testid="rail-documentos-arbol" data-open={docsOpen ? "true" : "false"} inert={!docsOpen}>
         <ul className="relative ml-1.5 min-h-0 overflow-hidden border-l border-[#d9d3ea] pl-1" aria-label="Tipos de documento">
           {(actions.onDocument ? DOCUMENT_TREE : []).map((item, index) => {
             const Icon = item.icon;
             return <li key={item.kind} className={`transition-[opacity,transform] ${SPRING} ${docsOpen ? "translate-y-0 scale-100 opacity-100" : "-translate-y-2 scale-90 opacity-0"}`} style={{ transitionDelay: docsOpen ? `${index * 45}ms` : "0ms" }}>
-              <button type="button" className="group flex min-h-11 w-[2.65rem] flex-col items-center justify-center gap-0.5 rounded-lg text-[#473a6d] hover:bg-[#f3f1f9] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#473a6d] motion-safe:transition-transform" onClick={() => { setDocsOpen(false); actions.onDocument?.(item.kind); }} data-testid={`rail-doc-${item.kind}`}>
+              <button type="button" className="group flex min-h-11 w-[2.65rem] flex-col items-center justify-center gap-0.5 rounded-lg text-[#473a6d] hover:bg-[#f3f1f9] active:scale-95 focus-visible:outline-2 focus-visible:outline-[#473a6d] motion-safe:transition-transform" onClick={() => { setDocsOpen(false); actions.onDocument?.(item.kind); }} title={`${item.label}: crea este documento con los datos de la evolución`} data-testid={`rail-doc-${item.kind}`}>
                 <span className={`flex size-7 items-center justify-center rounded-full ${item.tint} ${item.color} shadow-[inset_0_0_0_1px_rgba(255,255,255,.6)]`}><Icon className="size-4" aria-hidden="true" /></span>
                 <span className={LABEL}>{item.label}</span>
               </button>
@@ -80,5 +102,17 @@ export function EvolutionRail({ actions }: { actions: RailActions; latest?: bool
         </ul>
       </div>
     </div>}
+    <div className="relative w-full border-t border-[#ebeaf1] pt-0.5">
+      <button type="button" className={`${TOOL} ${helpOpen ? "bg-[#ece8f6]" : ""}`} onClick={() => setHelpOpen(value => !value)} aria-expanded={helpOpen} aria-label="Ayuda: qué hace cada botón" data-testid="rail-ayuda">
+        <CircleHelp className="size-[18px]" aria-hidden="true" /><span className={LABEL}>Ayuda</span>
+      </button>
+      {helpOpen && <div role="dialog" aria-label="Qué hace cada botón" className="absolute right-full bottom-0 z-30 mr-2 w-72 rounded-xl border border-[#d9d3ea] bg-white p-3 text-left shadow-xl" data-testid="rail-ayuda-panel">
+        <p className="text-xs font-semibold text-[#473a6d]">Qué hace cada botón</p>
+        <ul className="mt-2 space-y-2">
+          {Object.entries(HELP).map(([key, item]) => <li key={key} className="text-xs leading-snug text-[#3b3355]"><strong>{item.title}:</strong> {item.text}</li>)}
+        </ul>
+        <button type="button" className="mt-2 text-xs font-semibold text-[#473a6d] underline" onClick={() => setHelpOpen(false)}>Cerrar</button>
+      </div>}
+    </div>
   </nav>;
 }

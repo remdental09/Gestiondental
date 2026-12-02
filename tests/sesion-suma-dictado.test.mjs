@@ -45,3 +45,12 @@ test('botones: el de arriba abre sesión nueva y el de la atención rectifica la
   assert.match(rail, /Esta sesión/);
   assert.match(read('lib/dictation/proposal.ts'), /sessionContext/);
 });
+
+test('cada botón del riel explica qué hace y Cobrar se distingue de Presup.', () => {
+  const rail = read('components/evolution-rail.tsx');
+  for (const key of ['dictar', 'presupuestar', 'realizado', 'cobrar', 'control', 'cita', 'whatsapp', 'documento']) assert.match(rail, new RegExp(`${key}: \\{ title:`), key);
+  assert.match(rail, /role="tooltip"/);
+  assert.match(rail, /group-hover\/tip:opacity-100/);
+  assert.match(rail, /data-testid="rail-ayuda"/);
+  assert.match(rail, /Presup\. es el precio del plan; Cobrar es el dinero que entra/);
+});
