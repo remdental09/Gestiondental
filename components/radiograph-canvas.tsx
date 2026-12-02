@@ -27,7 +27,7 @@ export function RadiographCanvas({ open, selected, onSelect, onClose }: {
   onClose: () => void;
 }) {
   return <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-    <DialogContent className="rx-canvas max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] overflow-y-auto border-[#6d4f8f] bg-gradient-to-br from-[#17132a] via-[#2a2540] to-[#473a6d] text-white sm:max-w-3xl [&>button]:text-white">
+    <DialogContent className="rx-canvas max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] overflow-y-auto border-[#6d4f8f] bg-gradient-to-br from-[#17132a] via-[#2a2540] to-[#473a6d] text-white sm:max-w-7xl [&>button]:text-white">
       <DialogHeader><DialogTitle className="text-xl text-white">¿Qué radiografía vas a capturar?</DialogTitle><DialogDescription className="text-[#cec8dc]">Elige el tipo: quedará escrito en las próximas capturas y archivos que agregues.</DialogDescription></DialogHeader>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" role="group" aria-label="Tipo de radiografía">
         {RADIOGRAPH_TYPES.map((type, index) => { const on = selected?.id === type.id; return <button key={type.id} type="button" aria-pressed={on} onClick={() => onSelect(type)} style={{ "--rx-i": index } as CSSProperties} className={`rx-tile group relative flex flex-col items-center gap-2 overflow-hidden rounded-2xl border p-3 text-center ${on ? "border-[#ef895f] bg-white/15 ring-2 ring-[#ef895f]" : "border-white/15 bg-white/5 hover:border-[#9fd8ff]/70 hover:bg-white/10"}`} data-testid={`radiograph-${type.id}`}>

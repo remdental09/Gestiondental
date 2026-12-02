@@ -256,7 +256,7 @@ export function InventoryPanel() {
       </section>
 
       <Dialog open={dialog !== null} onOpenChange={open => { if (!open) { setDialog(null); setFormError(""); } }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
           <DialogHeader>
             <DialogTitle>{dialog === "new" ? "Agregar material" : "Registrar movimiento"}</DialogTitle>
             <DialogDescription>{dialog === "new" ? "Define el material y dónde se guarda." : "Registra una entrada de stock o el consumo de un box."} Este cambio solo vive en la vista de demostración.</DialogDescription>
