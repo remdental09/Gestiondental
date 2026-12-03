@@ -85,7 +85,7 @@ export function privacyPage() {
 <h2>4. Proveedores que procesan datos</h2>
 <ul>
 <li><strong>Cloudflare:</strong> aloja la aplicación, controla el acceso y almacena la base de datos y las imágenes.</li>
-<li><strong>OpenAI:</strong> recibe el audio y el texto de los dictados para transcribirlos y estructurarlos mediante su API, únicamente para generar la evolución solicitada. Si usas el botón «Ayuda», recibe también la pregunta que escribes sobre el uso de la aplicación. Si en «Imágenes» está activada la opción «Verificar el tipo con IA», recibe además una copia reducida de cada imagen que agregas (salvo las ventanas de Blue Sky Plan, que la app reconoce sola), que puede mostrar datos impresos en ella, solo para reconocer de qué tipo es; puedes desactivarla en esa pantalla.</li>
+<li><strong>OpenAI:</strong> recibe el audio y el texto de los dictados para transcribirlos y estructurarlos mediante su API, únicamente para generar la evolución solicitada. Si usas el botón «Ayuda», recibe también la pregunta que escribes sobre el uso de la aplicación. Si en «Imágenes» está activada la opción «Verificar el tipo con IA», recibe además una copia reducida de cada imagen que agregas (salvo las ventanas de Blue Sky Plan, que la app reconoce sola). Si usas «Pegar o subir informe», recibe una copia del informe para leer el centro radiológico, la fecha y el tipo de examen, que puede mostrar datos impresos en ella, solo para reconocer de qué tipo es; puedes desactivarla en esa pantalla.</li>
 <li><strong>Google:</strong> inicio de sesión y, si los autorizas, respaldo en tu propio Drive, lectura, creación, cambio y borrado de citas en tu Calendar y envío de correos desde tu Gmail.</li>
 </ul>
 
