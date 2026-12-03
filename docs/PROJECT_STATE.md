@@ -555,3 +555,5 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 ## 2026-12-03 — Certificado médico: «Mejorar redacción con IA» para el texto escrito
 - Pedido del usuario: además del dictado, un botón opcional que redacta formalmente lo que el cirujano dentista escribió. Usa las mismas reglas del dictado (no agrega hechos) y además no puede omitir ninguno.
 - No guarda nada. Hay «Volver a mi texto»; si la IA falla o se sigue escribiendo mientras responde, el texto no se toca. Un campo que la IA devuelve vacío conserva lo escrito.
+
+- **Lienzo «Ver imágenes» (3-dic-2026):** el botón abre en la misma pantalla un árbol (Radiografías por tipo, Tomografía por vista, Documentos) con barrido aurora; al elegir una imagen el árbol se achica al costado y se ve ahí mismo. Sin ventana emergente. La clasificación sale del texto guardado (`lib/image-tree.ts`).
