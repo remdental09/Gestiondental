@@ -116,3 +116,8 @@ test("pegar imagen: el recuadro «Pegar aquí» está siempre visible para pegar
   assert.match(images, /clipboardData\?\.getData\("text\/plain"\)/);
   assert.match(images, /\[\.\.\.data\.files\]/);
 });
+
+test("reconocer radiografía: varias aletas de mordida juntas son bitewing, no una serie completa", () => {
+  assert.match(RECOGNITION_PROMPT, /serie: lámina de seis o más radiografías intraorales de toda la boca/);
+  assert.match(RECOGNITION_PROMPT, /varias aletas de mordida juntas son bitewing/);
+});
