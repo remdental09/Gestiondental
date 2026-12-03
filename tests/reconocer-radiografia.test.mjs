@@ -111,6 +111,7 @@ test("pegar imagen: el recuadro «Pegar aquí» está siempre visible para pegar
   const images = read("components/patient-images.tsx");
   assert.doesNotMatch(images, /pasteZone/);
   assert.match(images, /Pegar aquí: toca este recuadro/);
+  assert.doesNotMatch(images, /pasteButton|data-testid="patient-image-paste"/);
   assert.match(images, /data-testid="patient-image-paste-zone"/);
   assert.match(images, /clipboardData\?\.getData\("text\/plain"\)/);
   assert.match(images, /\[\.\.\.data\.files\]/);

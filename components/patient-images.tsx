@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Clinical image routes are authenticated and must load with the browser session. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ClipboardPaste, Download, FileText, ImagePlus, Trash2, X } from "lucide-react";
+import { Download, FileText, ImagePlus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ClinicalImage } from "@/app/clinical-data";
@@ -174,22 +174,6 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   }, [auto, images.length, kind, note, patientId, preview, radiograph, save, selectedTooth, verify, view]);
 
   const chooseFiles = (selected: FileList | null) => { if (selected?.length) void receive(Array.from(selected)); };
-  const pasteButton = async () => {
-    setError("");
-    try {
-      const items = await navigator.clipboard.read();
-      const files: File[] = [];
-      for (const item of items) {
-        const type = item.types.find(value => /^image\/(png|jpeg|webp)$/.test(value));
-        if (type) files.push(new File([await item.getType(type)], "captura", { type }));
-      }
-      if (!files.length) { setError("No hay una imagen copiada. Captura el corte y vuelve a intentarlo."); return; }
-      await receive(files);
-    } catch {
-      const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-      setError(phone ? "El teléfono no permitió leer lo copiado. Toca el recuadro «Pegar aquí» y elige «Pegar»; o usa «Subir imagen» (Fototeca)." : "El navegador no permitió leer lo copiado. Presiona Ctrl+V (en Mac, ⌘V) o pega en el recuadro «Pegar aquí».");
-    }
-  };
   const pasteInZone = (event: React.ClipboardEvent<HTMLDivElement>) => {
     const files = clipboardImages(event.clipboardData);
     event.preventDefault();
@@ -323,9 +307,13 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
       <div className="flex flex-wrap items-center gap-2"><button type="button" className={secondary} aria-pressed={selectedTooth === null} onClick={() => setSelectedTooth(null)}>Sin pieza</button><p role="status" className="text-sm font-semibold text-[#473a6d]">{selectedTooth === null ? "Próximas imágenes: generales" : `Próximas imágenes: FDI ${formatFdi(selectedTooth)}`}</p></div>
     </section>
     <input ref={inputRef} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" className="sr-only" aria-label="Seleccionar imágenes o documentos clínicos" onChange={event => { chooseFiles(event.target.files); event.target.value = ""; }} data-testid="patient-image-file"/>
-    <div className="grid gap-2 sm:grid-cols-2"><button type="button" className={primary} disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Preparando imagen…" : <><ImagePlus className="size-4" aria-hidden="true"/>Subir imagen</>}</button><button type="button" className={secondary} disabled={busy} onClick={() => void pasteButton()} data-testid="patient-image-paste"><ClipboardPaste className="size-4" aria-hidden="true"/>Pegar</button></div>
+    <button type="button" className={`${primary} w-full`} disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Preparando imagen…" : <><ImagePlus className="size-4" aria-hidden="true"/>Subir imagen</>}</button>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
-    <div className="relative flex min-h-24 items-center justify-center rounded-xl border-2 border-dashed border-[#473a6d] bg-[#f7f6fa] p-3 text-center text-sm font-semibold text-[#473a6d]"><span className="pointer-events-none"><ClipboardPaste className="mx-auto mb-1 size-5" aria-hidden="true"/>Pegar aquí: toca este recuadro y elige «Pegar»<span className="block text-xs font-normal text-[#615f73]">En computador también sirve Ctrl+V</span></span><div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí la imagen copiada" data-testid="patient-image-paste-zone" className="absolute inset-0 opacity-0" onPaste={pasteInZone}/></div>
+    <div className="space-y-1">
+      <div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí la imagen copiada" data-testid="patient-image-paste-zone" data-placeholder="Pegar aquí: toca este recuadro y elige «Pegar»" onPaste={pasteInZone} onInput={event => { event.currentTarget.textContent = ""; }}
+        className="min-h-24 rounded-xl border-2 border-dashed border-[#473a6d] bg-[#f7f6fa] px-3 py-8 text-center text-sm font-semibold text-[#473a6d] outline-none focus:border-solid focus:bg-white empty:before:content-[attr(data-placeholder)]"/>
+      <p className="text-center text-xs text-[#615f73]">En computador también sirve Ctrl+V (⌘V en Mac).</p>
+    </div>
     <p className="text-xs leading-5 text-[#615f73]">JPG, PNG, WebP o PDF; hasta 12 MB por archivo y {MAX_IMAGES} archivos por paciente. No se carga el volumen CBCT completo. Las capturas no sustituyen el estudio original para diagnóstico.</p>
     {offers.map(offer => <div key={offer.id}><p className="mb-1 text-sm font-semibold text-[#473a6d]">Al confirmar, se guardará {offer.tooth === null ? "como imagen general" : `en la pieza FDI ${formatFdi(offer.tooth)}`}.</p><CutOffer offer={offer} waiting={offers.length - 1} patientName={patientName} view={offer.view} busy={busy}
       onToggle={cutView => toggleCut(offer, cutView)} onSaveCuts={() => void saveCuts(offer)} onSaveWhole={() => void saveWhole(offer)} onDiscard={() => closeOffer(offer)}/></div>)}
