@@ -1,5 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Las rutas de imágenes clínicas son autenticadas y cargan con la sesión del navegador. */
+import { PdfPages } from "@/components/pdf-pages";
+import { embeddedPdfWorks } from "@/lib/pdf-embed";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, FileText, Trash2, X } from "lucide-react";
 import type { ClinicalImage } from "@/app/clinical-data";
@@ -42,7 +44,7 @@ export function ImageLienzo({ images, onRemove, onClose }: { images: ClinicalIma
       {selected ? <div key={selected.id} className="lz-in flex h-full min-h-0 flex-col">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-white"><div className="min-w-0"><strong>{selected.kind}</strong><p className="truncate text-xs text-[#d9d3ee]">{selected.name} · {where(selected)} · {selected.addedAt}</p></div>
           <div className="flex gap-1"><button type="button" aria-label="Imagen anterior" onClick={() => step(-1)} className="rounded-lg p-2 hover:bg-white/10"><ChevronLeft/></button><button type="button" aria-label="Imagen siguiente" onClick={() => step(1)} className="rounded-lg p-2 hover:bg-white/10"><ChevronRight/></button><button type="button" aria-label="Volver al árbol" onClick={() => setSelectedId(null)} className="rounded-lg p-2 hover:bg-white/10"><X/></button></div></div>
-        {isPdfImage(selected) ? <iframe src={selected.url} title={selected.name} className="min-h-[60vh] flex-1 rounded-lg bg-white"/> : <img src={selected.url} alt={selected.note || selected.name} className="min-h-[50vh] w-full flex-1 rounded-lg bg-black/30 object-contain"/>}
+        {isPdfImage(selected) ? (typeof navigator === "undefined" || embeddedPdfWorks(navigator) ? <iframe src={selected.url} title={selected.name} className="min-h-[60vh] flex-1 rounded-lg bg-white"/> : <PdfPages key={selected.url} url={selected.url} title={selected.name} openLink className="h-[60vh] shrink-0 rounded-lg bg-white"/>) : <img src={selected.url} alt={selected.note || selected.name} className="min-h-[50vh] w-full flex-1 rounded-lg bg-black/30 object-contain"/>}
         {selected.note && <p className="mt-2 text-sm text-white">{selected.note}</p>}
         <div className="mt-2 flex items-center gap-3"><button type="button" onClick={() => { setError(""); void onRemove(selected.id).then(() => setSelectedId(null)).catch(reason => setError(reason instanceof Error ? reason.message : "No se pudo quitar el archivo.")); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-[#ffb3bb] hover:bg-white/10"><Trash2 className="size-4" aria-hidden="true"/>Quitar archivo</button>{error && <span role="alert" className="text-sm text-[#ffb3bb]">{error}</span>}</div>
       </div> : <p className="lz-hint">Elige una imagen del árbol para abrirla aquí.</p>}
