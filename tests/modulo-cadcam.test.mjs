@@ -158,7 +158,7 @@ test("elegir de Drive: el selector solo se ofrece con clave, y lo vinculado se v
   for (const piece of ["sameOrigin", "driveFileInfo", "es una carpeta", "formato no aceptado", "ya estaba vinculado", "MAX_PER_CALL", "owner_id = ? AND patient_id = ? AND drive_id = ?"]) assert.ok(link.includes(piece), piece);
   assert.match(read("app/api/cadcam/estado/route.ts"), /picker: Boolean\(email\) && drivePickerEnabled\(\)/);
   const loader = read("components/drive-picker.ts");
-  for (const piece of ["apis.google.com/js/api.js", "setIncludeFolders(false)", "MULTISELECT_ENABLED", "setAppId"]) assert.ok(loader.includes(piece), piece);
+  for (const piece of ["apis.google.com/js/api.js", "setIncludeFolders(true)", "MULTISELECT_ENABLED", "setAppId"]) assert.ok(loader.includes(piece), piece);
   const panel = read("components/cadcam-panel.tsx");
   for (const piece of ["Elegir de mi Drive", "/api/cadcam/vincular", "/api/cadcam/picker", "space?.drive.picker"]) assert.ok(panel.includes(piece), piece);
   for (const role of ["recepcion", "asistente"]) for (const path of ["/api/cadcam/picker", "/api/cadcam/vincular"]) assert.ok(apiDenied(role, "GET", path) && apiDenied(role, "POST", path), `${role} ${path}`);
