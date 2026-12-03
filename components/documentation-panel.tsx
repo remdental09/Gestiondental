@@ -394,9 +394,9 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
                 {contact && <p>{contact}</p>}
               </div>
             </div>
-            {reg?.qrUrl && <div className="flex w-full max-w-[6.3cm] shrink-0 items-center gap-2.5 rounded-lg sm:w-[6.3cm] print:w-[6.3cm] border border-[#cfcbe0] p-2 [break-inside:avoid]" data-testid="habilitacion-row" title={qrCaption(reg.regSis)}>
-              <div className="size-[2.2cm] shrink-0 bg-white [&_svg]:size-full" role="img" aria-label="Código QR de habilitación del profesional (Superintendencia de Salud)" data-testid="habilitacion-qr" dangerouslySetInnerHTML={{ __html: qrSvg(reg.qrUrl) }}/>
-              <div className="min-w-0 text-[10px] leading-snug text-[#3b3950]"><p className="font-semibold text-[#1f1d2b]">Verifique la habilitación del profesional</p><p>Superintendencia de Salud</p><p className="mt-1 font-semibold text-[#1f1d2b]">REG-SIS N° {reg.regSis}</p>{reg.validationCode && <p className="mt-0.5">Código <span className="font-mono">{reg.validationCode}</span></p>}</div>
+            {reg?.qrUrl && <div className="flex w-full max-w-[5cm] shrink-0 items-center gap-2 rounded-lg sm:w-[5cm] print:w-[5cm] border border-[#cfcbe0] p-1.5 [break-inside:avoid]" data-testid="habilitacion-row" title={qrCaption(reg.regSis)}>
+              <div className="size-[1.1cm] shrink-0 bg-white [&_svg]:size-full" role="img" aria-label="Código QR de habilitación del profesional (Superintendencia de Salud)" data-testid="habilitacion-qr" dangerouslySetInnerHTML={{ __html: qrSvg(reg.qrUrl) }}/>
+              <div className="min-w-0 text-[8.5px] leading-tight text-[#3b3950]"><p className="font-semibold text-[#1f1d2b]">Verifique la habilitación del profesional</p><p>Superintendencia de Salud</p><p className="mt-0.5 font-semibold text-[#1f1d2b]">REG-SIS N° {reg.regSis}</p>{reg.validationCode && <p className="mt-0.5">Código <span className="font-mono">{reg.validationCode}</span></p>}</div>
             </div>}
           </header>
           {missingQr ? <div className="mt-6 rounded-lg border-2 border-rose-300 bg-rose-50 p-5 text-center text-sm text-rose-900" data-testid={prescription ? "receta-sin-qr" : "consent-sin-qr"} role="alert"><p className="font-bold">{habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.</p><p className="mt-1">Sube tu certificado de inscripción (PDF) en «Habilitación para emitir recetas» y vuelve a abrir {prescription ? "la receta" : "el consentimiento"}.</p></div> : <>
@@ -431,7 +431,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
               </ol> : <p className="mt-2 text-[#615f73]">—</p>}
             </section>
             {activeContent.instrucciones?.trim() && <section><h3 className="font-semibold">Indicaciones al paciente</h3><p className="whitespace-pre-wrap">{activeContent.instrucciones.trim()}</p></section>}
-          </div> : <div className="mt-3 space-y-3 print:space-y-2">{fields[doc.kind].map(field => <section key={field.key}><h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6b5d8e]">{field.label}</h3><p className="mt-1 min-h-5 whitespace-pre-wrap text-sm leading-relaxed">{activeContent[field.key]?.trim() || "—"}</p></section>)}</div>}
+          </div> : <div className="mt-3 space-y-3 print:space-y-2">{fields[doc.kind].filter(field => !(doc.kind === "certificado" && field.key === "vigencia" && !activeContent.vigencia?.trim())).map(field => <section key={field.key}><h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6b5d8e]">{field.label}</h3><p className="mt-1 min-h-5 whitespace-pre-wrap text-sm leading-relaxed">{activeContent[field.key]?.trim() || "—"}</p></section>)}</div>}
           {doc.kind === "consentimiento" && <p className="mt-4 rounded-lg border border-[#dddbe6] p-3 text-sm leading-relaxed print:p-2 print:text-xs">Borrador para revisión clínica. Este texto no sustituye la conversación con el paciente ni la verificación del contenido aplicable al procedimiento y sus circunstancias.</p>}
           {doc.kind === "consentimiento" ? <>
             <footer className="mt-12 grid gap-10 text-center text-xs sm:grid-cols-2 print:mt-6 print:grid-cols-2 [break-inside:avoid]">

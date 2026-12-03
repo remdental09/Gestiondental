@@ -92,7 +92,7 @@ test("el QR se lee del PDF en el teléfono (pdf.js + jsQR) y la tarjeta ya no di
 
 test("recetas y certificados: QR de habilitación arriba a la derecha (encabezado), con REG-SIS, sin romper la hoja Carta", () => {
   const panel = read("components/documentation-panel.tsx");
-  assert.match(panel, /size-\[2\.2cm\][^>]*data-testid="habilitacion-qr"/);
+  assert.match(panel, /size-\[1\.1cm\][^>]*data-testid="habilitacion-qr"/);
   assert.match(panel, /const reg: PublicRegistration \| null = doc\.registration \?\?/);
   assert.match(panel, /qrSvg\(reg\.qrUrl\)/);
   assert.match(panel, /title=\{qrCaption\(reg\.regSis\)\}/);

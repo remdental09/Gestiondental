@@ -62,6 +62,9 @@ async function embed(pdf: PDFDocument, dataUrl: string | undefined): Promise<PDF
   } catch { return null; }
 }
 
+/** Lado del QR de habilitación en el PDF: 1,1 cm (a pedido del usuario, la mitad del anterior). */
+const HABILITACION_QR_PT = 31;
+
 /** Dibuja un QR (módulos negros) en un cuadrado de `size` puntos con su esquina inferior izquierda en (x, y). */
 export function drawQr(page: PDFPage, url: string, x: number, y: number, size: number) {
   const qr = qrcode(0, "M");
@@ -90,7 +93,7 @@ export async function buildDocumentPdf(input: DocumentPdfInput): Promise<Uint8Ar
   };
 
   // Cabecera: izquierda el profesional; derecha, el QR de habilitación de la Superintendencia de Salud.
-  const boxW = input.habilitacion ? 196 : 0, headTop = y;
+  const boxW = input.habilitacion ? 160 : 0, headTop = y;
   const leftW = R - M - boxW - (boxW ? 14 : 0);
   let textX = M;
   if (logo) {
@@ -103,13 +106,16 @@ export async function buildDocumentPdf(input: DocumentPdfInput): Promise<Uint8Ar
   const left = [{ value: input.doctorName, size: 13, font: bold }, ...input.doctorLines.concat(input.clinicLines).map(value => ({ value, size: 9.5, font: regular }))];
   for (const item of left) for (const line of wrap(item.value, item.font, item.size, leftW)) { y -= item.size * 1.4; text(line, M, item.size, item.font, item.font === bold ? INK : MUTED); }
   if (input.habilitacion) {
-    const hx = R - boxW, size = 62, boxH = size + 14;
-    page.drawRectangle({ x: hx, y: headTop - boxH, width: boxW, height: boxH, borderColor: LINE, borderWidth: 0.8 });
-    drawQr(page, input.habilitacion.url, hx + 7, headTop - boxH + 7, size);
-    let ty = headTop - 17;
-    const label = (value: string, font: PDFFont, color = INK) => { for (const line of wrap(value, font, 8, boxW - size - 22)) { page.drawText(line, { x: hx + size + 14, y: ty, size: 8, font, color }); ty -= 10.5; } };
-    label("Verifique la habilitación del profesional", bold); label("Superintendencia de Salud", regular, MUTED); ty -= 2;
+    const hx = R - boxW, size = HABILITACION_QR_PT, textW = boxW - size - 20;
+    const rows: { value: string; font: PDFFont; color: typeof INK }[] = [];
+    const label = (value: string, font: PDFFont, color = INK) => { for (const line of wrap(value, font, 7, textW)) rows.push({ value: line, font, color }); };
+    label("Verifique la habilitación del profesional", bold); label("Superintendencia de Salud", regular, MUTED);
     label(`REG-SIS N° ${input.habilitacion.regSis}`, bold); if (input.habilitacion.code) label(`Código ${input.habilitacion.code}`, regular, MUTED);
+    const boxH = Math.max(size, rows.length * 8.5) + 12;
+    page.drawRectangle({ x: hx, y: headTop - boxH, width: boxW, height: boxH, borderColor: LINE, borderWidth: 0.8 });
+    drawQr(page, input.habilitacion.url, hx + 6, headTop - 6 - size, size);
+    let ty = headTop - 12;
+    for (const row of rows) { page.drawText(row.value, { x: hx + size + 13, y: ty, size: 7, font: row.font, color: row.color }); ty -= 8.5; }
     y = Math.min(y, headTop - boxH);
   }
   y -= 8; page.drawLine({ start: { x: M, y }, end: { x: R, y }, thickness: 1.6, color: PURPLE });
