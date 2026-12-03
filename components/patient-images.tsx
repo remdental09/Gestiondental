@@ -9,7 +9,7 @@ import { CutOffer, type Offer } from "@/components/cut-offer";
 import { cutViews } from "@/lib/capture-crop";
 import type { DetectedView } from "@/lib/capture-detect";
 import { ImageLienzo } from "@/components/image-lienzo";
-import { ReportReview, readReport, type ReportHold } from "@/components/report-review";
+import { ReportReview, readReport, type InboxItem, type ReportHold } from "@/components/report-review";
 import { REPORT_MAX_BYTES, REPORT_TYPES, reportNote } from "@/lib/report-reading";
 import { formatFdi } from "@/app/clinical-data";
 import { RadiographCanvas } from "@/components/radiograph-canvas";
@@ -71,6 +71,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const [busy, setBusy] = useState(false);
   const [showLienzo, setShowLienzo] = useState(false);
   const [reports, setReports] = useState<ReportHold[]>([]);
+  const [inbox, setInbox] = useState<InboxItem[]>([]);
   const reportInput = useRef<HTMLInputElement>(null);
   const reportCount = useRef(0);
   const [windows, setWindows] = useState(false);
@@ -188,7 +189,28 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   }, [auto, images.length, kind, note, patientId, preview, radiograph, save, selectedTooth, verify, view]);
 
   const chooseFiles = (selected: FileList | null) => { if (selected?.length) void receive(Array.from(selected)); };
-  const receiveReport = async (selected: File[]) => {
+  const loadInbox = useCallback(async () => {
+    try {
+      const response = await fetch("/api/inbox", { cache: "no-store" });
+      const data = await response.json() as { items?: InboxItem[] };
+      setInbox(response.ok && Array.isArray(data.items) ? data.items : []);
+    } catch { /* sin bandeja: el resto de Imágenes sigue igual */ }
+  }, []);
+  useEffect(() => { if (active) void loadInbox(); }, [active, patientId, loadInbox]);
+  const removeFromInbox = async (id: number) => {
+    await fetch(`/api/inbox/${id}`, { method: "DELETE" }).catch(() => undefined);
+    setInbox(list => list.filter(item => item.id !== id));
+  };
+  const useFromInbox = async (item: InboxItem) => {
+    if (busyRef.current) return;
+    try {
+      const response = await fetch(`/api/inbox/${item.id}`, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const blob = await response.blob();
+      await receiveReport([new File([blob], item.name, { type: item.contentType })], item.id);
+    } catch { setError("No se pudo abrir el informe de la bandeja."); }
+  };
+  const receiveReport = async (selected: File[], inboxId?: number) => {
     const file = selected[0];
     if (!file || busyRef.current) return;
     if (!(REPORT_TYPES as readonly string[]).includes(file.type)) { setError("El informe debe ser un PDF, JPG o PNG."); return; }
@@ -197,7 +219,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     setError(""); busyRef.current = true; setBusy(true); setChecked("Leyendo el informe…");
     try {
       const { fields, notice } = await readReport(file);
-      setReports(list => [...list, { id: ++reportCount.current, file, fields, notice }]);
+      setReports(list => [...list, { id: ++reportCount.current, file, fields, notice, inboxId }]);
     } finally { busyRef.current = false; setBusy(false); setChecked(""); }
   };
   const saveReport = async (item: ReportHold) => {
@@ -206,6 +228,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     try {
       await save([item.file], "Radiografía", reportNote(item.fields, note), selectedTooth);
       setReports(list => list.filter(other => other.id !== item.id));
+      if (item.inboxId) void removeFromInbox(item.inboxId);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar el informe."); }
     finally { busyRef.current = false; setBusy(false); }
   };
@@ -352,12 +375,19 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
       <p className="text-center text-xs text-[#615f73]">En computador también sirve Ctrl+V (⌘V en Mac).</p>
     </div>
     <section className="space-y-2 rounded-xl border border-[#dddbe6] p-3" data-testid="patient-report-box" aria-label="Informe radiológico">
-      <div><h4 className="font-semibold">Pegar o subir informe</h4><p className="text-xs text-[#615f73]">Para el informe de un centro radiológico (normalmente PDF). La IA lee el centro, la fecha y el tipo de examen; tú lo revisas y lo guardas. Va una copia del informe a OpenAI, y puede incluir el nombre del paciente impreso.</p></div>
+      <div><h4 className="font-semibold">Pegar o subir informe</h4><p className="text-xs text-[#615f73]">Para el informe de un centro radiológico (normalmente PDF). También puedes reenviar el correo con el informe a informes@speakdent.cl (desde el correo con que ingresas) y aparecerá aquí abajo. La IA lee el centro, la fecha y el tipo de examen; tú lo revisas y lo guardas. Va una copia del informe a OpenAI, y puede incluir el nombre del paciente impreso.</p></div>
       <input ref={reportInput} type="file" accept="application/pdf,.pdf,image/jpeg,image/png" className="sr-only" aria-label="Seleccionar informe radiológico" data-testid="patient-report-file" onChange={event => { void receiveReport(Array.from(event.target.files ?? [])); event.target.value = ""; }}/>
       <button type="button" className={`${secondary} w-full`} disabled={busy} data-testid="subir-informe" onClick={() => reportInput.current?.click()}>Subir informe</button>
       <div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí el informe copiado" data-testid="patient-report-paste-zone" data-placeholder="Pegar informe: toca este recuadro y elige «Pegar»" onPaste={pasteReport} onInput={event => { event.currentTarget.textContent = ""; }}
         className="min-h-16 rounded-xl border-2 border-dashed border-[#8175a5] bg-white px-3 py-5 text-center text-sm font-semibold text-[#473a6d] outline-none focus:border-solid empty:before:content-[attr(data-placeholder)]"/>
     </section>
+    {inbox.length > 0 && <section className="space-y-2 rounded-xl border border-[#c9c4da] bg-white p-3" data-testid="report-inbox" aria-label="Informes recibidos por correo">
+      <div><h4 className="font-semibold">Informes recibidos por correo · {inbox.length}</h4><p className="text-xs text-[#615f73]">Llegaron a informes@speakdent.cl desde tu correo. Elige «Usar en este paciente» para leerlo y guardarlo en esta ficha.</p></div>
+      <ul className="space-y-2">{inbox.map(item => <li key={item.id} className="rounded-lg border border-[#e6e3ef] p-2">
+        <p className="truncate text-sm font-semibold">{item.name}</p><p className="truncate text-xs text-[#615f73]">{item.receivedOn}{item.subject ? ` · ${item.subject}` : ""}</p>
+        <div className="mt-2 flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={() => void useFromInbox(item)}>Usar en este paciente</button><a className={secondary} href={`/api/inbox/${item.id}`} target="_blank" rel="noreferrer">Ver</a><button type="button" className={secondary} disabled={busy} onClick={() => void removeFromInbox(item.id)}>Descartar</button></div>
+      </li>)}</ul>
+    </section>}
     {reports.map(item => <ReportReview key={item.id} item={item} busy={busy} onChange={fields => setReports(list => list.map(other => other.id === item.id ? { ...other, fields } : other))} onSave={() => void saveReport(item)} onDiscard={() => setReports(list => list.filter(other => other.id !== item.id))}/>)}
     <p className="text-xs leading-5 text-[#615f73]">JPG, PNG, WebP o PDF; hasta 12 MB por archivo y {MAX_IMAGES} archivos por paciente. No se carga el volumen CBCT completo. Las capturas no sustituyen el estudio original para diagnóstico.</p>
     {offers.map(offer => <div key={offer.id}><p className="mb-1 text-sm font-semibold text-[#473a6d]">Al confirmar, se guardará {offer.tooth === null ? "como imagen general" : `en la pieza FDI ${formatFdi(offer.tooth)}`}.</p><CutOffer offer={offer} waiting={offers.length - 1} patientName={patientName} view={offer.view} busy={busy}

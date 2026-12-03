@@ -258,6 +258,19 @@ export const clinicalImages = sqliteTable("clinical_images", {
   addedAt: text("added_at").notNull(),
 }, table => [index("images_patient_idx").on(table.patientId), index("images_owner_id_idx").on(table.ownerId, table.id)]);
 
+/** Informes recibidos por correo (informes@speakdent.cl) que aún no se asignan a un paciente. Pertenecen a la cuenta del remitente. */
+export const reportInbox = sqliteTable("report_inbox", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerId: text("owner_id").notNull(),
+  fromEmail: text("from_email").notNull(),
+  subject: text("subject").notNull().default(""),
+  objectKey: text("object_key").notNull(),
+  name: text("name").notNull(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  receivedAt: text("received_at").notNull(),
+}, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id)]);
+
 /** Trazabilidad de productos biomédicos (implantes, injertos, membranas…): foto de la etiqueta + datos confirmados por el profesional. */
 export const biomedicalProducts = sqliteTable("biomedical_products", {
   id: integer("id").primaryKey({ autoIncrement: true }),
