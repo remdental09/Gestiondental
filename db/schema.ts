@@ -282,6 +282,18 @@ export const reportInbox = sqliteTable("report_inbox", {
   exam: text("exam").notNull().default(""),
 }, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id)]);
 
+/** Correos adicionales desde los que una cuenta puede reenviar informes a informes@speakdent.cl; cada uno se confirma con un código enviado a esa dirección. */
+export const reportInboxSenders = sqliteTable("report_inbox_senders", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerId: text("owner_id").notNull(),
+  email: text("email").notNull(),
+  codeHash: text("code_hash").notNull().default(""),
+  codeExpiresAt: text("code_expires_at").notNull().default(""),
+  attempts: integer("attempts").notNull().default(0),
+  verifiedAt: text("verified_at").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+}, table => [uniqueIndex("report_inbox_senders_owner_email_idx").on(table.ownerId, table.email)]);
+
 /** Trazabilidad de productos biomédicos (implantes, injertos, membranas…): foto de la etiqueta + datos confirmados por el profesional. */
 export const biomedicalProducts = sqliteTable("biomedical_products", {
   id: integer("id").primaryKey({ autoIncrement: true }),

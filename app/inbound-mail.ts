@@ -13,13 +13,15 @@ export async function handleInboundEmail(message: ForwardableEmailMessage, env: 
   const to = message.to.trim().toLowerCase();
   if (to !== INBOX_ADDRESS) { message.setReject("Dirección no válida."); return; }
   const sender = normalizeEmail(message.from);
-  const owner = sender ? await resolveOwnerWithRegistration(sender, env) : null;
-  if (!sender || !owner?.ok) { message.setReject("Esta dirección solo recibe informes de cuentas de SpeakDent. Envía desde el correo con el que ingresas."); return; }
+  // Primero los correos adicionales que el profesional confirmó en «Imagenología recibida»; si no, el correo con que ingresa.
+  const alias = sender ? await env.DB.prepare("SELECT owner_id FROM report_inbox_senders WHERE email = ? AND verified_at <> '' LIMIT 1").bind(sender).first<{ owner_id: string }>() : null;
+  const owner = alias ? { ok: true as const, owner: { ownerId: alias.owner_id, name: "" } } : sender ? await resolveOwnerWithRegistration(sender, env) : null;
+  if (!sender || !owner?.ok) { message.setReject("Esta dirección solo recibe informes de cuentas de SpeakDent. Envía desde el correo con que ingresas o desde uno autorizado en «Imagenología recibida»."); return; }
   if (senderLooksForged(message.headers.get("authentication-results"))) { message.setReject("No se pudo verificar el remitente."); return; }
   const ownerId = owner.owner.ownerId;
   // Solo cuentas con uso real: con registro abierto cualquier correo tiene un espacio posible, pero no debe llenar el almacenamiento.
   const known = await env.DB.prepare("SELECT 1 AS ok FROM patients WHERE owner_id = ? LIMIT 1").bind(ownerId).first();
-  if (!known) { message.setReject("Esta dirección solo recibe informes de cuentas de SpeakDent. Envía desde el correo con el que ingresas."); return; }
+  if (!known) { message.setReject("Esta cuenta aún no tiene pacientes en SpeakDent."); return; }
   if (message.rawSize > INBOX_MAX_RAW_BYTES) { message.setReject("El correo es demasiado grande."); return; }
   const parsed = await PostalMime.parse(await new Response(message.raw).arrayBuffer());
   const files = pickInboxFiles(parsed.attachments);

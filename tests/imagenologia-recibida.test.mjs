@@ -37,3 +37,22 @@ test("el nombre leído solo sugiere: con homónimos no se elige solo", () => {
   assert.notEqual(bestStoredNameMatches("Gloria Sepúlveda", patients).length, 1);
   assert.deepEqual(bestStoredNameMatches("Persona Inexistente", patients), []);
 });
+
+test("correos autorizados: se confirman con código y el buzón los reconoce", async () => {
+  const route = read("app/api/inbox/remitentes/route.ts");
+  assert.match(route, /origin/);
+  assert.match(route, /judgeSenderCode/);
+  assert.match(route, /SENDERS_MAX/);
+  assert.match(route, /verified_at <> ''/);
+  assert.match(read("app/inbound-mail.ts"), /FROM report_inbox_senders WHERE email = \? AND verified_at <> ''/);
+  assert.match(read("drizzle/0043_report_inbox_senders.sql"), /WHERE `verified_at` <> ''/);
+  assert.match(read("components/received-imaging.tsx"), /<InboxSenders\/>/);
+  assert.match(read("app/page.tsx"), /section==="Imagenología recibida"\?"Informes y radiografías recibidos por correo"/);
+  const { judgeSenderCode } = await import("../lib/inbox-senders.ts");
+  const now = new Date("2026-12-03T12:00:00Z");
+  const row = { code_hash: "abc", code_expires_at: "2026-12-03T12:10:00Z", attempts: 0 };
+  assert.equal(judgeSenderCode(row, "abc", now), "ok");
+  assert.equal(judgeSenderCode(row, "zzz", now), "incorrecto");
+  assert.equal(judgeSenderCode({ ...row, code_expires_at: "2026-12-03T11:00:00Z" }, "abc", now), "expirado");
+  assert.equal(judgeSenderCode({ ...row, attempts: 5 }, "abc", now), "intentos");
+});
