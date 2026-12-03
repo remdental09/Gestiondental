@@ -147,3 +147,44 @@ test('implante: se enumera lo que se reemplaza y no se fecha por debajo de un ca
   assert.match(implantMarkDate({}, 12, '2019-05-02', today).historyDetail, /02-05-2019/);
   assert.match(src('app/page.tsx'), /created&&implantKnown&&product\.category==="implante"/);
 });
+
+test('corona de resina u otro material colocada queda realizada, sin cerrar una provisoria dictada', () => {
+  const corona = (body) => toothTreatments(procedureSessions(body, today), [])[12].find(t => t.family === 'corona').status;
+  for (const material of ['Resina', 'Otro']) assert.equal(corona(evolveNote(12, { kind: 'corona', material }, '').body), 'realizado', material);
+  assert.match(evolveNote(12, { kind: 'corona', material: 'Otro' }, '').body, /corona de otro material colocada/);
+  // Notas ya guardadas con el texto anterior.
+  assert.equal(corona('Procedimientos realizados\n- FDI 1.2: corona de Otro colocada.'), 'realizado');
+  for (const line of ['corona provisoria de resina colocada', 'provisorio: corona de resina colocada', 'corona de resina colocada en forma provisoria'])
+    assert.equal(corona(`Procedimientos realizados\n- FDI 1.2: ${line}.`), 'en curso', line);
+});
+
+test('endodoncia tiene su opción: se anota como procedimiento y no como lesión', () => {
+  const done = { kind: 'endodoncia', status: 'Endodoncia terminada' };
+  const note = evolveNote(12, done, '');
+  assert.equal(note.title, 'Pieza FDI 1.2 · Endodoncia');
+  assert.equal(note.body, 'Procedimientos realizados\n- FDI 1.2: endodoncia terminada.');
+  assert.deepEqual(evolveSteps(12, done, today, ''), [{ action: 'setToothStatus', tooth: 12, status: 'Endodoncia terminada', clinicalDate: today, historyTitle: 'Endodoncia terminada' }]);
+  const states = (...statuses) => toothTreatments(statuses.flatMap((status, i) => procedureSessions(evolveNote(12, { kind: 'endodoncia', status }, '').body, `2026-11-1${i}`)), [])[12].map(t => [t.family, t.status]);
+  assert.deepEqual(states('Endodoncia en proceso'), [['endodoncia', 'en curso']]);
+  assert.deepEqual(states('Endodoncia en proceso', 'Endodoncia terminada'), [['endodoncia', 'realizado']]);
+  assert.ok(evolveBlocker('Implante', done));
+  assert.equal(evolveBlocker('Corona', done), evolveBlocker('Corona', { kind: 'lesion', status: 'Endodoncia terminada' }));
+  assert.doesNotMatch(src('components/tooth-evolve.tsx'), /optgroup label="Endodoncia"/);
+});
+
+test('la corona registrada en «Evolucionar pieza» no vuelve a pedir confirmación', () => {
+  assert.match(src('app/api/clinical/route.ts'), /startsWith\("evolve:"\) \? "manual" : historyMeta\.source/);
+});
+
+test('una corona marcada provisoria no se da por terminada, sobre diente ni sobre implante', () => {
+  const states = (input, status) => toothTreatments(procedureSessions(evolveNote(12, input, 'Falta la definitiva', status).body, today), [])[12].map(t => t.status);
+  for (const material of ['Resina', 'Otro', 'Zirconio']) {
+    assert.deepEqual(states({ kind: 'corona', material, provisional: true }), ['en curso'], material);
+    assert.deepEqual(states({ kind: 'corona', material, provisional: true }, 'Implante'), ['en curso'], material);
+    assert.deepEqual(states({ kind: 'implante', status: 'Implante', crownMaterial: material, provisional: true }), ['en curso'], material);
+  }
+  const input = { kind: 'corona', material: 'Resina', provisional: true };
+  assert.match(evolveSummary(12, input, today), /corona provisoria de Resina/);
+  assert.equal(evolveSteps(12, input, today, '')[0].historyTitle, 'Corona provisoria colocada');
+  assert.match(src('components/tooth-evolve.tsx'), /provisional \?\? \/provisori\/i\.test\(note\)/);
+});
