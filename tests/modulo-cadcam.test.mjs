@@ -171,3 +171,10 @@ test("CAD/CAM: globo de instrucciones junto a «Subir escaneo/diseño»", () => 
   assert.match(help, /Elegir de mi Drive/);
   assert.match(help, /pointerType === "mouse"/);
 });
+
+test("CAD/CAM: el selector de Drive navega carpetas y permite subir desde el computador", () => {
+  const picker = readFileSync(new URL("../components/drive-picker.ts", import.meta.url), "utf8");
+  assert.match(picker, /setIncludeFolders\(true\)\.setSelectFolderEnabled\(false\)/);
+  assert.match(picker, /DocsUploadView/);
+  assert.match(picker, /Compartidos conmigo/);
+});
