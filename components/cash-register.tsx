@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Lock, Printer, Wallet } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Lock, Printer, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CASH_METHODS, CASH_METHOD_LABEL, MOVEMENT_LABEL, differenceOf, openOvernight, type CashDetail, type CashPayment, type CashSession, type MovementKind } from "@/lib/cash";
+import { CASH_METHODS, CASH_METHOD_LABEL, MOVEMENT_LABEL, differenceOf, type CashDetail, type CashPayment, type CashSession, type MovementKind } from "@/lib/cash";
 import { clp } from "@/lib/dashboard";
 import { printNode } from "@/lib/print-node";
 
@@ -193,7 +193,6 @@ export function CashRegisterSection({ onOpenPatient }: { onOpenPatient: (patient
     {error && <p role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{error}<button type="button" className="font-semibold underline" onClick={() => void load()}>Reintentar</button></p>}
 
     {view === "actual" && (!current ? !error && <p role="status" className="surface text-sm text-[#6b6a7c]">Cargando la caja…</p> : <>
-      {detail && openOvernight(detail.session, current.today) && <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="cash-overnight"><AlertTriangle className="mt-0.5 size-4 shrink-0"/><span>Esta caja sigue abierta desde el {dayTime(detail.session.openedAt)}. Cuenta el efectivo, ciérrala y abre la de hoy.</span></p>}
       {current.outside.length > 0 && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="cash-outside">Hoy hay {current.outside.length === 1 ? "un cobro anotado" : `${current.outside.length} cobros anotados`} sin caja abierta ({clp(current.outside.reduce((total, payment) => total + payment.amount, 0))}; en efectivo {clp(outsideCash.reduce((total, payment) => total + payment.amount, 0))}). No {current.outside.length === 1 ? "suma" : "suman"} a ninguna caja: si ese efectivo está en la gaveta, anótalo como ingreso o inclúyelo al abrir.</p>}
       {!detail ? <OpenForm key={current.lastFund ?? "primera"} lastFund={current.lastFund} busy={busy} onSubmit={(amount, note) => void act({ action: "abrir", amount, note })}/> : <div className="surface space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -222,15 +221,4 @@ export function CashRegisterSection({ onOpenPatient }: { onOpenPatient: (patient
         </button></li>)}
       </ul>)}
   </div>;
-}
-
-/** Aviso en Inicio solo si la caja quedó abierta de un día para otro. */
-export function CashHomeNotice({ onOpen }: { onOpen: () => void }) {
-  const [since, setSince] = useState<string | null>(null);
-  useEffect(() => { let alive = true; void read<{ overnightSince: string | null }>("/api/caja?aviso=1").then(data => { if (alive) setSince(data.overnightSince); }).catch(() => undefined); return () => { alive = false; }; }, []);
-  if (!since) return null;
-  return <button type="button" onClick={onOpen} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-left" data-testid="cash-home-notice">
-    <span className="flex items-center gap-3"><AlertTriangle className="size-5 text-amber-800"/><span><strong className="block text-amber-950">La caja quedó abierta</strong><span className="text-sm text-amber-900">Está abierta desde el {dayTime(since)}.</span></span></span>
-    <span className="text-sm font-semibold text-amber-950 underline">Ir a la caja</span>
-  </button>;
 }

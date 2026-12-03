@@ -62,8 +62,6 @@ export function summarizeCash(openingAmount: number, payments: Pick<CashPayment,
   };
 }
 
-/** Quedó abierta de un día para otro (días de Chile). */
-export const openOvernight = (session: Pick<CashSession, "openedAt" | "closedAt">, today: string) => !session.closedAt && chileDay(session.openedAt) < today;
 
 export type DifferenceTone = "ok" | "falta" | "sobra";
 export function differenceOf(counted: number, expected: number): { amount: number; tone: DifferenceTone } {

@@ -2,7 +2,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf, spaceRoleOf, type ChatGPTUser } from "@/app/chatgpt-auth";
 import { loadProfile } from "@/app/clinician-profile-db";
-import { addCashMovement, cashDetail, closeCash, closedCashSessions, openCash, openCashSession, openOvernight, paymentsOutsideCash, voidCashMovement, type CashDb, type CashResult } from "@/lib/cash";
+import { addCashMovement, cashDetail, closeCash, closedCashSessions, openCash, openCashSession, paymentsOutsideCash, voidCashMovement, type CashDb, type CashResult } from "@/lib/cash";
 import { chileDay } from "@/lib/chile-day";
 import { displayName } from "@/lib/clinician-profile";
 import { ROLE_DENIED } from "@/lib/role-policy";
@@ -19,7 +19,7 @@ async function context(): Promise<{ user: ChatGPTUser; db: CashDb } | Response> 
   return db ? { user, db } : json({ error: "La base de datos no está disponible." }, 503);
 }
 
-/** Caja abierta y último fondo; `?id=` una caja con su detalle; `?cerradas=1` la lista; `?aviso=1` solo si quedó abierta. */
+/** Caja abierta y último fondo; `?id=` una caja con su detalle; `?cerradas=1` la lista. */
 export async function GET(request: Request) {
   const ctx = await context();
   if (ctx instanceof Response) return ctx;
@@ -32,7 +32,6 @@ export async function GET(request: Request) {
     }
     if (params.get("cerradas") === "1") return json({ sessions: await closedCashSessions(db, user.userId) });
     const open = await openCashSession(db, user.userId);
-    if (params.get("aviso") === "1") return json({ overnightSince: open && openOvernight(open, today) ? open.openedAt : null });
     const [detail, outside, last] = await Promise.all([
       open ? cashDetail(db, user.userId, open.id) : Promise.resolve(null),
       paymentsOutsideCash(db, user.userId, today),
