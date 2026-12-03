@@ -14,6 +14,7 @@ import { BiomedicalProducts, type ProductTool, type ProductView } from "@/compon
 import { CaptureLink } from "@/components/capture-link";
 import { CutOffer, type Offer } from "@/components/cut-offer";
 import type { EvolutionHistoryNote } from "@/components/evolution-history";
+import { ImplantLabelCards } from "@/components/implant-label";
 import { ImplantIdBox, ImplantSheet, StageList, StagePage, StageStrip, stageDate, stagePending, type SheetTab, type StageEdit } from "@/components/implant-sheet";
 import type { CaptureView } from "@/lib/capture-bridge";
 import { cutViews } from "@/lib/capture-crop";
@@ -684,6 +685,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
             <p className="text-sm text-amber-900">El odontograma aún no muestra el implante en la {current.tooth}.</p>
             <button type="button" className={`${primary} w-full`} disabled={busy !== ""} onClick={() => void markInChart()} data-testid="implant-chart-mark">Marcar implante en el odontograma</button>
           </div>}
+          {!stage && <ImplantLabelCards patientId={patient.id} implant={current} implants={implants ?? []} version={pieces}/>}
           <StageList item={current} pieces={pieces} open={stage?.phase} onOpen={openStage}/>
           {noteAndRemove}
         </div>
