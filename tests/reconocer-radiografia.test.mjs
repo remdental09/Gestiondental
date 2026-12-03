@@ -107,9 +107,10 @@ test("subida automática: modo por defecto, ventanas de Blue Sky sin IA y pregun
   assert.match(privacyPage(), /salvo las ventanas de Blue Sky Plan/);
 });
 
-test("pegar imagen: si el teléfono no deja leer lo copiado, aparece un recuadro donde pegar con el menú del teléfono", () => {
+test("pegar imagen: el recuadro «Pegar aquí» está siempre visible para pegar con el menú del teléfono", () => {
   const images = read("components/patient-images.tsx");
-  assert.match(images, /setPasteZone\(true\)/);
+  assert.doesNotMatch(images, /pasteZone/);
+  assert.match(images, /Pegar aquí: toca este recuadro/);
   assert.match(images, /data-testid="patient-image-paste-zone"/);
   assert.match(images, /clipboardData\?\.getData\("text\/plain"\)/);
   assert.match(images, /\[\.\.\.data\.files\]/);
