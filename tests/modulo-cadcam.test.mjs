@@ -163,3 +163,11 @@ test("elegir de Drive: el selector solo se ofrece con clave, y lo vinculado se v
   for (const piece of ["Elegir de mi Drive", "/api/cadcam/vincular", "/api/cadcam/picker", "space?.drive.picker"]) assert.ok(panel.includes(piece), piece);
   for (const role of ["recepcion", "asistente"]) for (const path of ["/api/cadcam/picker", "/api/cadcam/vincular"]) assert.ok(apiDenied(role, "GET", path) && apiDenied(role, "POST", path), `${role} ${path}`);
 });
+
+test("CAD/CAM: globo de instrucciones junto a «Subir escaneo/diseño»", () => {
+  const help = readFileSync(new URL("../components/cadcam-help.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../components/cadcam-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /<CadcamHelp kind=\{kind\}/);
+  assert.match(help, /Elegir de mi Drive/);
+  assert.match(help, /pointerType === "mouse"/);
+});

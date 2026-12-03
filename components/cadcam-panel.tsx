@@ -1,6 +1,7 @@
 "use client";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Box, Download, ExternalLink, Eye, Folder, Pencil, Trash2, Upload } from "lucide-react";
+import { CadcamHelp } from "@/components/cadcam-help";
 import { pickDriveFiles, type PickedFile } from "@/components/drive-picker";
 import { CADCAM_ACCEPT, CADCAM_ARCHES, CADCAM_JOBS, CADCAM_MAX_BYTES, CADCAM_SCANNERS, CADCAM_SOFTWARES, CADCAM_STATUSES, cadcamFileName, cadcamFormat, guessArch, type CadcamKind } from "@/lib/cadcam";
 
@@ -219,7 +220,10 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
   return <section className="surface space-y-4" data-testid="cadcam-panel" aria-label="CAD/CAM">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="flex items-center gap-2 text-xl font-semibold"><Box className="size-5 text-[#473a6d]" aria-hidden="true"/>CAD/CAM</h2><p className="mt-1 max-w-2xl text-sm text-[#615f73]">Escaneos 3D del paciente y resultados de diseño (exocad u otro programa), sueltos o como carpeta completa. STL, PLY y OBJ se ven y giran aquí; lo demás se guarda y se descarga.</p></div>
-      <button type="button" className={`${button} bg-[#473a6d] text-white`} onClick={() => openAdd(kind)}><Upload className="size-4" aria-hidden="true"/>{TITLE[kind].add}</button>
+      <div className="flex items-center gap-3">
+        <button type="button" className={`${button} bg-[#473a6d] text-white`} onClick={() => openAdd(kind)}><Upload className="size-4" aria-hidden="true"/>{TITLE[kind].add}</button>
+        <CadcamHelp kind={kind} picker={Boolean(space?.drive.picker)}/>
+      </div>
     </div>
     {space && <div className="rounded-xl border border-[#dddbe6] bg-[#faf9fc] p-3 text-sm" data-testid="cadcam-space">
       <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">Espacio de la app: {megabytes(space.usedBytes)} de {megabytes(space.quotaBytes)}</span><span className="text-xs text-[#6b6a7c]">{space.drive.connected ? `Drive conectado: ${space.drive.email}` : "Drive no conectado"}</span></div>
