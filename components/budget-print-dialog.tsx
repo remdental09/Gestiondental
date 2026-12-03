@@ -5,6 +5,8 @@ import { Download, ExternalLink, Mail, Printer, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BudgetFormatEditor } from "@/components/budget-format-editor";
+import { PdfPages } from "@/components/pdf-pages";
+import { embeddedPdfWorks } from "@/lib/pdf-embed";
 import { checkBudgetFormat, previewActions, type BudgetClinicData, type BudgetFormat } from "@/lib/budget-format";
 import type { BudgetPlan } from "@/components/budget-plan";
 
@@ -59,6 +61,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   // URL que el iframe terminó de cargar: imprimir antes de eso imprimiría la hoja anterior o una en blanco.
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [embedded] = useState(() => typeof navigator === "undefined" || embeddedPdfWorks(navigator));
   const budgetId = budget.id;
 
   useEffect(() => {
@@ -184,7 +187,8 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section aria-label="Vista previa del PDF" className="min-w-0">
           <div className="relative h-[70vh] min-h-[420px] overflow-hidden rounded-xl border border-[#dddbe6] bg-[#f1f0f5]" data-testid="budget-pdf-preview">
-            {pdfUrl && <iframe ref={frameRef} onLoad={() => setLoadedUrl(pdfUrl)} title="Vista previa del presupuesto en PDF" src={pdfUrl} className="size-full bg-white"/>}
+            {pdfUrl && (embedded ? <iframe ref={frameRef} onLoad={() => setLoadedUrl(pdfUrl)} title="Vista previa del presupuesto en PDF" src={pdfUrl} className="size-full bg-white"/>
+              : <PdfPages url={pdfUrl} title="Vista previa del presupuesto en PDF" onReady={setLoadedUrl} className="size-full"/>)}
             {(rendering || (!pdfUrl && !problem && !formatError)) && <p role="status" className="absolute left-3 top-3 rounded-lg bg-white/90 px-3 py-1.5 text-xs text-[#4f4e62] shadow">Armando el PDF…</p>}
             {formatError && !problem && <p role="status" className="absolute inset-x-3 top-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">La vista no se actualiza hasta que corrijas el diseño: {formatError}</p>}
             {problem && <p role="alert" className="absolute inset-x-3 top-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{problem}</p>}
