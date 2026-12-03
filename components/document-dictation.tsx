@@ -4,9 +4,9 @@
  * Es un dictado aparte del de evoluciones: solo llena este documento y no toca la ficha, el odontograma ni la evolución.
  */
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, Mic, Square } from "lucide-react";
+import { LoaderCircle, Mic, Sparkles, Square, Undo2 } from "lucide-react";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
-import { filledKeys, type DictatableDocumentKind } from "@/lib/document-dictation";
+import { canRewriteDocument, filledKeys, mergeRewrite, writtenDocumentText, type DictatableDocumentKind } from "@/lib/document-dictation";
 
 const FIELD_NAME: Record<string, string> = { motivo: "motivo", observaciones: "observaciones", vigencia: "vigencia" };
 const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
@@ -66,5 +66,51 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
     <p className="mt-2 text-xs leading-5 text-[#615f73]">Dicta con tus palabras para qué es el certificado y lo que quieras dejar consignado. La IA ordena los campos y tú los revisas; este dictado solo llena el certificado.</p>
     {message && <p role="status" className="mt-2 text-xs font-medium text-[#1d6b4a]" data-testid="document-dictation-message">{message}</p>}
     {error && <p role="alert" className="mt-2 text-xs font-medium text-[#a43542]">{error}</p>}
+  </div>;
+}
+
+/**
+ * Botón «Mejorar redacción con IA», opcional, para el certificado escrito a mano (o ya dictado y corregido).
+ * No guarda nada y deja volver al texto original. Si se escribe mientras la IA responde, no se pisa lo nuevo.
+ */
+export function RewriteDocumentButton({ kind, content, onApply }: { kind: DictatableDocumentKind; content: Record<string, string>; onApply: (content: Record<string, string>) => void }) {
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [change, setChange] = useState<{ before: Record<string, string>; after: Record<string, string> } | null>(null);
+  const current = useRef(content);
+  const alive = useRef(true);
+  useEffect(() => { current.current = content; }, [content]);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // «Volver a mi texto» solo mientras los campos sigan como los dejó la IA: así no borra correcciones posteriores.
+  const applied = change !== null && Object.entries(change.after).every(([key, value]) => (content[key] ?? "") === value);
+
+  const rewrite = async () => {
+    const sent = writtenDocumentText(kind, current.current);
+    setError(""); setChange(null); setWorking(true);
+    try {
+      const response = await fetch("/api/documentos/dictado", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, transcript: sent, written: true }) });
+      const data = await response.json() as { content?: Record<string, string>; error?: string };
+      if (!response.ok || !data.content || !filledKeys(data.content).length) throw new Error(data.error || "No se pudo mejorar la redacción. Tu texto no se cambió.");
+      if (!alive.current) return;
+      if (writtenDocumentText(kind, current.current) !== sent) { setError("Cambiaste el texto mientras la IA respondía: no se aplicó. Toca el botón otra vez."); return; }
+      const before = mergeRewrite(kind, current.current, {});
+      const after = mergeRewrite(kind, before, data.content);
+      onApply(after);
+      setChange({ before, after });
+    } catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : "No se pudo mejorar la redacción. Tu texto no se cambió."); }
+    finally { if (alive.current) setWorking(false); }
+  };
+
+  return <div className="mt-4" data-testid="document-rewrite">
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" onClick={() => void rewrite()} disabled={working || !canRewriteDocument(content)} data-testid="document-rewrite-button" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#473a6d] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:cursor-not-allowed disabled:opacity-50">
+        {working ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}
+        {working ? "Redactando…" : "Mejorar redacción con IA"}
+      </button>
+      {applied && <button type="button" onClick={() => { onApply(change.before); setChange(null); }} data-testid="document-rewrite-undo" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#473a6d] underline"><Undo2 className="size-4" aria-hidden="true" />Volver a mi texto</button>}
+    </div>
+    <p className="mt-2 text-xs leading-5 text-[#615f73]">Opcional: la IA redacta en lenguaje formal lo que escribiste. Revisa antes de guardar.</p>
+    {applied && <p role="status" className="mt-1 text-xs font-medium text-[#1d6b4a]">Redacción aplicada. Compruébala; nada se guarda hasta «Guardar borrador».</p>}
+    {error && <p role="alert" className="mt-1 text-xs font-medium text-[#a43542]">{error}</p>}
   </div>;
 }

@@ -110,7 +110,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "documentos", title: "Recetas, órdenes, certificados y consentimientos", keywords: "receta orden certificado consentimiento documento firmar emitir qr pdf imprimir whatsapp", clinical: true,
-    steps: ["Abre «Documentación» y busca al paciente (o toca «Documentación» dentro de su ficha).", "Elige el tipo de documento, complétalo y usa «Guardar borrador» o «Emitir con QR».", "Ya emitido puedes imprimirlo o usar «Enviar PDF por correo» o «Enviar PDF por WhatsApp».", "El consentimiento se firma en pantalla («Firmar ahora en pantalla») o con «Enviar por correo para firmar»."],
+    steps: ["Abre «Documentación» y busca al paciente (o toca «Documentación» dentro de su ficha).", "Elige el tipo de documento, complétalo y usa «Guardar borrador» o «Emitir con QR».", "En el certificado puedes dictarlo o escribirlo; «Mejorar redacción con IA» es opcional y «Volver a mi texto» lo deshace.", "Ya emitido puedes imprimirlo o usar «Enviar PDF por correo» o «Enviar PDF por WhatsApp».", "El consentimiento se firma en pantalla («Firmar ahora en pantalla») o con «Enviar por correo para firmar»."],
     go: { section: "Documentación" },
   },
   {
