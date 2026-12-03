@@ -8,6 +8,7 @@ import { identifyImage } from "@/components/radiograph-review";
 import type { InboxItem } from "@/components/report-review";
 import { patientImageDescription } from "@/lib/patient-image-view";
 import { reportNote } from "@/lib/report-reading";
+import { InboxSenders } from "@/components/inbox-senders";
 
 type PatientRef = { id: number; name: string; rut?: string };
 type Kind = "informe" | "radiografia" | "tomografia";
@@ -130,10 +131,11 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient }: { p
   const sortedPatients = useMemo(() => [...patients].sort((a, b) => a.name.localeCompare(b.name, "es")), [patients]);
   return <section className="surface space-y-4" data-testid="received-imaging" aria-label="Imagenología recibida">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="text-xl font-semibold">Imagenología recibida</h2><p className="mt-1 max-w-3xl text-sm text-[#615f73]">Informes, radiografías y tomografías que reenvías por correo a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas. La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.</p></div>
+      <div><h2 className="text-xl font-semibold">Imagenología recibida</h2><p className="mt-1 max-w-3xl text-sm text-[#615f73]">Informes, radiografías y tomografías que reenvías por correo a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas o desde otro que autorices abajo. La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.</p></div>
       <div className="flex flex-wrap items-center gap-3"><label className="flex min-h-9 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}/>Solo sin paciente</label>
         <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button></div>
     </div>
+    <InboxSenders/>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {!loaded ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-5 text-center text-sm text-[#6b6a7c]" role="status">Cargando la bandeja…</p>
       : !items.length ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-6 text-center text-sm text-[#6b6a7c]">Aún no llega nada. Reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, JPG o PNG) y aparecerá aquí.</p>

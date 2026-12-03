@@ -129,7 +129,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "imagenologia-recibida", title: "Recibir informes y radiografías por correo", notFor: ["recepcion", "asistente"], keywords: "informe radiologico radiografia correo reenviar iphone pdf tomografia centro radiologico imagenologia",
-    steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl; debe ser el mismo correo con que ingresas.", "Abre «Imagenología recibida»: la IA completa centro, radiólogo, fecha y examen. Elige el paciente y toca «Asignar»."],
+    steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl; puede ser el correo con que ingresas o otro que agregues y confirmes con un código en «Imagenología recibida».", "Abre «Imagenología recibida»: la IA completa centro, radiólogo, fecha y examen. Elige el paciente y toca «Asignar»."],
     go: { section: "Imagenología recibida" },
   },
   {

@@ -97,6 +97,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   waitlist_entries: "lista de espera de la agenda",
   call_contacts: "marcas de «a quién llamar», sin datos clínicos",
   patient_intake_links: "preingreso ya traspasado a la ficha",
+  report_inbox_senders: "correos adicionales autorizados para reenviar informes; dependen de la cuenta y no pertenecen a ninguna ficha",
   report_inbox: "informes recibidos por correo aún sin asignar a un paciente; al guardarlos en una ficha pasan a sus imágenes, que sí se copian",
   patient_intake_public_links: SETTINGS,
   dictation_feedback: "registro para mejorar el dictado; la nota confirmada va en la evolución",
