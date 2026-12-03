@@ -6,6 +6,7 @@ export const CONTACT_TOPICS = { consulta: "Consulta", problema: "Algo no funcion
 export type ContactTopic = keyof typeof CONTACT_TOPICS;
 export const CONTACT_MESSAGE_MIN = 5;
 export const CONTACT_MESSAGE_MAX = 2000;
+export const CONTACT_REPLY_MAX = 4000;
 /** Mensajes por persona cada 10 minutos, y tope diario del formulario abierto (para que nadie llene la base). */
 export const CONTACT_PER_PERSON = 5;
 export const CONTACT_WINDOW_MS = 10 * 60_000;
@@ -68,6 +69,12 @@ export async function pendingContacts(db: ContactDb): Promise<number> {
   await ensure(db);
   const row = await db.prepare("SELECT COUNT(*) AS total FROM contact_messages WHERE resolved_at IS NULL").bind().first<{ total: number }>();
   return Number(row?.total) || 0;
+}
+
+export async function getContact(db: ContactDb, id: number): Promise<ContactMessage | null> {
+  await ensure(db);
+  const row = await db.prepare("SELECT id, source, name, email, topic, message, created_at, resolved_at FROM contact_messages WHERE id = ?").bind(id).first<Row>();
+  return row ? { id: row.id, source: row.source, name: row.name, email: row.email, topic: row.topic, message: row.message, createdAt: row.created_at, resolvedAt: row.resolved_at } : null;
 }
 
 export async function setContactResolved(db: ContactDb, id: number, resolved: boolean, now = Date.now()): Promise<boolean> {

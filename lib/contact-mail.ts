@@ -4,7 +4,7 @@
  * El mensaje ya quedó guardado en la plataforma: si el correo falla, quien escribió no ve un error.
  */
 import { PUBLIC_CONTACT_EMAIL } from "./company.ts";
-import { CONTACT_TOPICS, type ContactInput } from "./contact.ts";
+import { CONTACT_TOPICS, type ContactInput, type ContactMessage } from "./contact.ts";
 import { developerEmails } from "./developer-dashboard.ts";
 
 export type ContactMailEnv = {
@@ -29,7 +29,8 @@ export function contactMail(input: ContactInput, source: ContactSource, now = Da
       input.message,
       "",
       "—",
-      "«Responder» le escribe a quien envió el mensaje. También queda en el Panel del desarrollador.",
+      `Para contestar desde ${PUBLIC_CONTACT_EMAIL}, usa el Panel del desarrollador: https://speakdent.cl/desarrollador`,
+      "(El «Responder» de tu correo sale desde tu propia dirección.)",
     ].join("\n"),
   };
 }
@@ -52,4 +53,40 @@ export async function notifyContact(env: ContactMailEnv | null | undefined, inpu
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * Respuesta escrita en el Panel del desarrollador: sale de contactanos@speakdent.cl y lo que la persona conteste vuelve ahí.
+ * El mensaje original solo se cita si se escribió desde la aplicación: desde la web el correo no está verificado y citarlo
+ * permitiría usar la respuesta para hacer llegar texto ajeno a un tercero.
+ */
+export function contactReplyMail(message: ContactMessage, reply: string) {
+  const quoted = message.source === "app" ? ["", "— Tu mensaje —", ...message.message.split("\n").map(row => "> " + row)] : [];
+  return {
+    subject: `Re: Contáctanos · ${CONTACT_TOPICS[message.topic] ?? message.topic}`,
+    text: [reply, "", "SpeakDent · " + PUBLIC_CONTACT_EMAIL, ...quoted].join("\n"),
+  };
+}
+
+/** Envía la respuesta a quien escribió y deja una copia al desarrollador. Falso si no se pudo confirmar el envío a la persona. */
+export async function sendContactReply(env: ContactMailEnv | null | undefined, message: ContactMessage, reply: string): Promise<boolean> {
+  const binding = env?.EMAIL;
+  if (!binding) return false;
+  const mail = contactReplyMail(message, reply);
+  const from = { email: PUBLIC_CONTACT_EMAIL, name: "SpeakDent" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      binding.send({ from, to: message.email, replyTo: PUBLIC_CONTACT_EMAIL, ...mail }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("sin respuesta a tiempo")), SEND_TIMEOUT_MS); }),
+    ]);
+  } catch (error) {
+    console.error("contacto: no se pudo enviar la respuesta:", error instanceof Error ? error.message.slice(0, 120) : "error");
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  // La copia es solo para tener registro: si falla, la respuesta ya salió.
+  await Promise.allSettled([...developerEmails(env?.DEVELOPER_EMAILS)].map(to => binding.send({ from, to, subject: "[Copia] " + mail.subject, text: `Respondiste a ${message.name} <${message.email}>:\n\n${mail.text}` })));
+  return true;
 }
