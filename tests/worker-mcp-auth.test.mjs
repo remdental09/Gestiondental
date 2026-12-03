@@ -637,6 +637,28 @@ test('Face ID: con la llave activada, el teléfono entra sin código; computador
   }
 });
 
+test('Face ID: sin la marca en el navegador, basta con que la cuenta tenga una llave de ese tipo de teléfono', async () => {
+  const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36';
+  const cases = [
+    { name: 'iPhone sin marca', ua: PHONE_UA, cookie: '', location: '/auth/llave', sends: 0 },
+    { name: 'iPhone que dijo «ahora no» pero tiene llave', ua: PHONE_UA, cookie: 'gd_llave=no', location: '/auth/llave', sends: 0 },
+    { name: 'Android con llave solo de iPhone', ua: ANDROID_UA, cookie: '', location: '/auth/codigo', sends: 1 },
+    { name: 'computador', ua: DESKTOP_UA, cookie: '', location: '/auth/codigo', sends: 1 },
+    { name: 'equipo compartido', ua: PHONE_UA, cookie: '', location: '/auth/codigo', sends: 1, shared: true },
+  ];
+  for (const c of cases) {
+    sessionStore.forgetCachedSessions();
+    const DB = sqliteDb();
+    DB.raw.exec(passkeyStore.PASSKEYS_DDL);
+    await passkeyStore.savePasskey(DB, { id: 'k1', email: 'colega@outlook.com', publicKey: 'pk', counter: 0, label: 'iPhone' });
+    const sent = [];
+    const instance = worker({ sendLoginCode: async (to, code) => { sent.push(code); return { status: 'sent', from: 'codigo@speakdent.cl' }; } });
+    const out = await emailPost(instance, DB, { correo: 'colega@outlook.com', entrada: 'personal', ...(c.shared ? { equipo: 'compartido' } : {}) }, { 'User-Agent': c.ua, ...(c.cookie ? { Cookie: c.cookie } : {}) });
+    assert.equal(out.headers.get('location'), c.location, c.name);
+    assert.equal(sent.length, c.sends, c.name);
+  }
+});
+
 test('Face ID: con Google también omite el código solo en teléfono con llave', async () => {
   const googleFetch = async (url) => {
     const u = String(url);

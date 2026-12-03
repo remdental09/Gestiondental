@@ -274,8 +274,8 @@ const source = (file) => readFileSync(new URL("../" + file, import.meta.url), "u
 
 test("worker: con Face ID activado el teléfono omite el código; en computador siempre se envía", () => {
   const worker = source("worker.ts");
-  assert.match(worker, /const wantsPasskey = \(request: Request, shared: boolean\) => passkeyAllowed\(request\.headers\.get\("User-Agent"\), shared\) && readCookie\(request\.headers\.get\("Cookie"\), PASSKEY_HINT_COOKIE\) === "1"/);
-  assert.match(worker, /const usePasskey = wantsPasskey\(request, shared\);\s*let next = usePasskey \? PASSKEY_PATH : CODE_PATH;\s*if \(resolved\.ok && !usePasskey\)/, "ingreso con correo");
+  assert.match(worker, /if \(!passkeyAllowed\(userAgent, shared\)\) return false;/, "computador y equipo compartido: nunca");
+  assert.match(worker, /const usePasskey = await wantsPasskey\(request, db, email, shared\);\s*let next = usePasskey \? PASSKEY_PATH : CODE_PATH;\s*if \(resolved\.ok && !usePasskey\)/, "ingreso con correo");
   assert.match(worker, /const delivery = usePasskey \? "passkey" as const : await deliverLoginCode\(env, db, token, profile\.email/, "ingreso con Google");
   assert.match(worker, /offer = passkeyAllowed\(request\.headers\.get\("User-Agent"\), found\.shared\) && hint !== "1" && hint !== "no"/, "ofrecer activar tras el código");
   assert.match(worker, /await deletePasskeys\(db, found\.session\.email\)/, "cerrar sesión en todos los equipos retira las llaves");

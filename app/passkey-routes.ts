@@ -5,7 +5,7 @@
  */
 import { CODE_PATH } from "@/lib/login-code";
 import { PASSKEY_ACTIVATE_OPTIONS_PATH, PASSKEY_ACTIVATE_PATH, PASSKEY_ACTIVATE_SAVE_PATH, PASSKEY_LOGIN_PATH, PASSKEY_OPTIONS_PATH, PASSKEY_PATH, PASSKEY_SKIP_PATH, passkeyActivatePage, passkeyLoginPage } from "@/lib/passkey-pages";
-import { PASSKEY_HINT_COOKIE, fromBase64Url, isPhoneUserAgent, passkeyUserId, verifyAssertion, verifyRegistration } from "@/lib/passkey";
+import { PASSKEY_HINT_COOKIE, fromBase64Url, isPhoneUserAgent, passkeyLabel, passkeyUserId, verifyAssertion, verifyRegistration } from "@/lib/passkey";
 import { consumeChallenge, getPasskey, issueChallenge, savePasskey, touchPasskey } from "@/lib/passkey-store";
 import { PORTADA_SCENE_CSP } from "@/lib/portada-page";
 import { allowLogin, confirmWithoutCode, crossSiteWrite, sha256Hex, type SessionDb } from "@/lib/session-store";
@@ -136,7 +136,7 @@ export async function handlePasskeyRoute(path: string, ctx: PasskeyContext): Pro
     if (!(await consumeChallenge(db, challenge, sessionId, "registro"))) return failed();
     const verified = await verifyRegistration({ id: body.id, clientDataJSON: body.clientDataJSON, attestationObject: body.attestationObject }, challenge, origin, rpId);
     if (!verified) return failed();
-    const saved = await savePasskey(db, { id: verified.id, email: ctx.email, publicKey: verified.publicKey, counter: verified.counter, label: /iPhone|iPod/.test(request.headers.get("User-Agent") ?? "") ? "iPhone" : "Teléfono Android" });
+    const saved = await savePasskey(db, { id: verified.id, email: ctx.email, publicKey: verified.publicKey, counter: verified.counter, label: passkeyLabel(request.headers.get("User-Agent")) });
     if (!saved) return json({ error: "limite", message: "Este correo ya tiene el máximo de teléfonos con huella o Face ID. Cierra sesión en todos los equipos para empezar de nuevo." }, 409);
     return json({ ok: true }, 200, [hintCookie("1")]);
   }
