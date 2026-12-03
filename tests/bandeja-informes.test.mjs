@@ -57,9 +57,8 @@ test("existe la migración de la bandeja y el esquema coincide", () => {
   assert.match(readFileSync("db/schema.ts", "utf8"), /sqliteTable\("report_inbox"/);
 });
 
-test("Imágenes muestra la bandeja y la quita al guardar el informe en la ficha", () => {
+test("la ficha del paciente no ofrece la bandeja: se asigna desde «Imagenología recibida»", () => {
   const page = readFileSync("components/patient-images.tsx", "utf8");
-  assert.match(page, /data-testid="report-inbox"/);
-  assert.match(page, /Usar en este paciente/);
-  assert.match(page, /if \(item\.inboxId\) void removeFromInbox\(item\.inboxId\)/);
+  assert.doesNotMatch(page, /report-inbox|Usar en este paciente|\/api\/inbox/);
+  assert.match(readFileSync("components/received-imaging.tsx", "utf8"), /Asignar/);
 });
