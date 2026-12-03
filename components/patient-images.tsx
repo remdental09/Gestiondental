@@ -1,15 +1,14 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Clinical image routes are authenticated and must load with the browser session. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FileText, ImagePlus, Trash2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Download, ImagePlus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { ClinicalImage } from "@/app/clinical-data";
 import { CaptureLink } from "@/components/capture-link";
 import { CutOffer, type Offer } from "@/components/cut-offer";
 import { cutViews } from "@/lib/capture-crop";
 import type { DetectedView } from "@/lib/capture-detect";
-import { thumbUrl } from "@/lib/image-compress";
+import { ImageLienzo } from "@/components/image-lienzo";
 import { formatFdi } from "@/app/clinical-data";
 import { RadiographCanvas } from "@/components/radiograph-canvas";
 import { RadiographReview, identifyImage, verifyCapture, verifyRadiograph, VERIFY_STORAGE_KEY, type RadiographHold } from "@/components/radiograph-review";
@@ -22,11 +21,12 @@ type PatientOffer = Offer & { note: string; kind: ClinicalImage["kind"]; view: P
 
 const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
 const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
-/** Imágenes de un pegado: Safari en iPhone a veces entrega el archivo solo en `files`, no en `items`. */
+/** Imágenes y PDF de un pegado: Safari en iPhone a veces entrega el archivo solo en `files`, no en `items`. */
 const clipboardImages = (data: DataTransfer | null): File[] => {
   if (!data) return [];
-  const fromItems = [...data.items].filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => !!file);
-  return fromItems.length ? fromItems : [...data.files].filter(file => file.type.startsWith("image/"));
+  const wanted = (type: string) => type.startsWith("image/") || type === "application/pdf";
+  const fromItems = [...data.items].filter(item => wanted(item.type)).map(item => item.getAsFile()).filter((file): file is File => !!file);
+  return fromItems.length ? fromItems : [...data.files].filter(file => wanted(file.type));
 };
 const cbctNote = (text: string) => text.trim() ? `${text.trim()} · Tomografía` : "Tomografía";
 const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
@@ -58,7 +58,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const [checked, setChecked] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<ClinicalImage | null>(null);
+  const [showLienzo, setShowLienzo] = useState(false);
   const [windows, setWindows] = useState(false);
   const [offers, setOffers] = useState<PatientOffer[]>([]);
 
@@ -115,7 +115,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
           else setHolds(list => [...list, { id: ++offered.current, file: original, url: preview(original), tooth: selectedTooth, note: note.trim(), requested: null, ask: true,
             verdict: { state: "no-coincide", found: decision.suggest ?? "otra", message: decision.message } }]);
         }
-        if (documents.length) await save(documents, "Radiografía", patientImageDescription(note, "Radiografía", null), selectedTooth);
+        if (documents.length) await save(documents, "Radiografía", note.trim() ? `${note.trim()} · Documento PDF` : "Documento PDF", selectedTooth);
         setNote("");
         setChecked(notes.slice(-3).join(" · "));
       } catch (reason) { setChecked(""); setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
@@ -178,7 +178,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     const files = clipboardImages(event.clipboardData);
     event.preventDefault();
     event.currentTarget.textContent = "";
-    if (!files.length) { setError("Lo copiado no es una imagen. Copia la imagen y vuelve a intentarlo."); return; }
+    if (!files.length) { setError("Lo copiado no es una imagen ni un PDF. Copia el archivo y vuelve a intentarlo."); return; }
     setError("");
     void receive(files);
   };
@@ -272,12 +272,6 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const visibleImages = images.filter(image => toothFilter === "all" || (toothFilter === "none" ? image.tooth == null : image.tooth === toothFilter));
   const imageTeeth = [...new Set(images.flatMap(image => image.tooth == null ? [] : [image.tooth]))].sort((a, b) => a - b);
   const toothRow = (teeth: readonly ImageTooth[]) => <div className="grid min-w-[620px] grid-cols-16 gap-1" role="group">{Array.from({ length: Math.floor((16 - teeth.length) / 2) }, (_, index) => <span key={`spacer-${index}`} aria-hidden="true" className="min-h-10"/>)}{teeth.map(tooth => <button key={tooth} type="button" aria-label={`Pieza FDI ${formatFdi(tooth)}`} aria-pressed={selectedTooth === tooth} onClick={() => setSelectedTooth(previous => previous === tooth ? null : tooth)} className={`min-h-10 rounded-lg border px-1 text-xs font-semibold ${selectedTooth === tooth ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d] hover:border-[#8175a5]"}`}>{formatFdi(tooth)}</button>)}{Array.from({ length: Math.ceil((16 - teeth.length) / 2) }, (_, index) => <span key={`spacer-end-${index}`} aria-hidden="true" className="min-h-10"/>)}</div>;
-  const imageGroups = [...visibleImages.reduce((groups, image) => {
-    const group = groups.get(image.tooth) ?? [];
-    group.push(image);
-    groups.set(image.tooth, group);
-    return groups;
-  }, new Map<number | null, ClinicalImage[]>())].sort(([first], [second]) => first === null ? 1 : second === null ? -1 : first - second);
 
   return <div className="surface space-y-5" data-testid="patient-images" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void receive([...event.dataTransfer.files]); }}>
     <section className="rounded-xl border border-[#c9c4da] bg-[#f7f6fa] p-4" data-testid="patient-image-capturer-install">
@@ -310,19 +304,15 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     <button type="button" className={`${primary} w-full`} disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Preparando imagen…" : <><ImagePlus className="size-4" aria-hidden="true"/>Subir imagen</>}</button>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     <div className="space-y-1">
-      <div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí la imagen copiada" data-testid="patient-image-paste-zone" data-placeholder="Pegar aquí: toca este recuadro y elige «Pegar»" onPaste={pasteInZone} onInput={event => { event.currentTarget.textContent = ""; }}
+      <div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí la imagen o PDF copiado" data-testid="patient-image-paste-zone" data-placeholder="Pegar aquí: toca este recuadro y elige «Pegar»" onPaste={pasteInZone} onInput={event => { event.currentTarget.textContent = ""; }}
         className="min-h-24 rounded-xl border-2 border-dashed border-[#473a6d] bg-[#f7f6fa] px-3 py-8 text-center text-sm font-semibold text-[#473a6d] outline-none focus:border-solid focus:bg-white empty:before:content-[attr(data-placeholder)]"/>
       <p className="text-center text-xs text-[#615f73]">En computador también sirve Ctrl+V (⌘V en Mac).</p>
     </div>
     <p className="text-xs leading-5 text-[#615f73]">JPG, PNG, WebP o PDF; hasta 12 MB por archivo y {MAX_IMAGES} archivos por paciente. No se carga el volumen CBCT completo. Las capturas no sustituyen el estudio original para diagnóstico.</p>
     {offers.map(offer => <div key={offer.id}><p className="mb-1 text-sm font-semibold text-[#473a6d]">Al confirmar, se guardará {offer.tooth === null ? "como imagen general" : `en la pieza FDI ${formatFdi(offer.tooth)}`}.</p><CutOffer offer={offer} waiting={offers.length - 1} patientName={patientName} view={offer.view} busy={busy}
       onToggle={cutView => toggleCut(offer, cutView)} onSaveCuts={() => void saveCuts(offer)} onSaveWhole={() => void saveWhole(offer)} onDiscard={() => closeOffer(offer)}/></div>)}
-    <div className="flex flex-wrap items-center gap-2"><label className="text-sm font-medium">Ver imágenes<select aria-label="Filtrar imágenes por pieza" value={String(toothFilter)} onChange={event => setToothFilter(event.target.value === "all" || event.target.value === "none" ? event.target.value : Number(event.target.value))} className="ml-2 h-10 rounded-lg border border-[#dddbe6] bg-white px-2"><option value="all">Todas las piezas</option><option value="none">Sin pieza asignada</option>{imageTeeth.map(tooth => <option key={tooth} value={tooth}>FDI {formatFdi(tooth)}</option>)}</select></label><span className="text-xs text-[#615f73]">{visibleImages.length} de {images.length}</span></div>
-    {imageGroups.length ? <div className="space-y-5">{imageGroups.map(([tooth, group]) => <section key={tooth ?? "general"} aria-label={tooth === null ? "Imágenes generales" : `Imágenes de la pieza FDI ${formatFdi(tooth)}`}><h4 className="mb-2 text-sm font-semibold text-[#473a6d]">{tooth === null ? "Imágenes generales" : `Pieza FDI ${formatFdi(tooth)}`} <span className="text-xs font-normal text-[#615f73]">· {group.length} {group.length === 1 ? "imagen" : "imágenes"}</span></h4><div className="grid gap-3 sm:grid-cols-2">{group.map(image => { const isPdf = image.contentType === "application/pdf" || image.name.toLowerCase().endsWith(".pdf"); return <div key={image.id} className="overflow-hidden rounded-xl border border-[#dddbe6]">
-      <button type="button" className="flex h-44 w-full items-center justify-center gap-3 bg-[#edf3f3] text-[#315963]" onClick={() => setOpen(image)} aria-label={`Abrir ${image.name}`}>{isPdf ? <><FileText className="size-10"/><span className="font-semibold">Ver PDF</span></> : <img src={thumbUrl(image.url)} loading="lazy" alt={image.note || `${image.kind}: ${image.name}`} className="h-44 w-full object-contain"/>}</button>
-      <div className="space-y-1 p-3"><p className="truncate text-sm font-semibold">{image.name}</p><p className="text-xs text-[#615f73]">{image.kind}{image.tooth == null ? " · Imagen general" : ` · Pieza FDI ${formatFdi(image.tooth)}`} · {(image.size / 1024 / 1024).toFixed(1)} MB · {image.addedAt}</p>{image.note && <p className="text-sm text-[#57566a]">{image.note}</p>}<Button type="button" variant="ghost" size="sm" className="mt-1 text-[#a43542]" onClick={() => { void onRemove(image.id).catch(reason => setError(reason instanceof Error ? reason.message : "No se pudo quitar el archivo.")); }}><Trash2 className="mr-1 size-4"/>Quitar archivo</Button></div>
-    </div>; })}</div></section>)}</div> : <p className="rounded-xl border border-dashed border-[#dddbe6] p-5 text-center text-sm text-[#6b6a7c]">{images.length ? toothFilter === "none" ? "No hay imágenes generales sin pieza asignada." : "No hay imágenes para esta pieza." : "Aún no hay imágenes ni documentos de este paciente."}</p>}
-    {open && <div role="dialog" aria-modal="true" aria-label={open.name} className="fixed inset-0 z-[70] flex flex-col bg-[#2a2540]/95 p-4 text-white"><div className="mb-3 flex items-center justify-between gap-3"><div><strong>{open.kind}</strong><p className="text-sm text-[#d2e1e3]">{open.name} · {open.tooth == null ? "Imagen general" : `Pieza FDI ${formatFdi(open.tooth)}`} · {open.addedAt}</p></div><button type="button" className="rounded-lg p-2 hover:bg-white/10" aria-label="Cerrar archivo" onClick={() => setOpen(null)}><X/></button></div>{open.contentType === "application/pdf" || open.name.toLowerCase().endsWith(".pdf") ? <iframe src={open.url} title={open.name} className="min-h-0 flex-1 rounded-lg bg-white"/> : <img src={open.url} alt={open.note || open.name} className="min-h-0 flex-1 object-contain"/>}{open.note && <p className="mt-3 text-sm">{open.note}</p>}</div>}
+    <div className="flex flex-wrap items-center gap-2"><button type="button" className={primary} aria-expanded={showLienzo} data-testid="ver-imagenes" onClick={() => setShowLienzo(value => !value)}>{showLienzo ? "Ocultar imágenes" : "Ver imágenes"}</button><label className="text-sm font-medium">Pieza<select aria-label="Filtrar imágenes por pieza" value={String(toothFilter)} onChange={event => setToothFilter(event.target.value === "all" || event.target.value === "none" ? event.target.value : Number(event.target.value))} className="ml-2 h-10 rounded-lg border border-[#dddbe6] bg-white px-2"><option value="all">Todas las piezas</option><option value="none">Sin pieza asignada</option>{imageTeeth.map(tooth => <option key={tooth} value={tooth}>FDI {formatFdi(tooth)}</option>)}</select></label><span className="text-xs text-[#615f73]">{visibleImages.length} de {images.length}</span></div>
+    {showLienzo && <ImageLienzo key={String(toothFilter)} images={visibleImages} onRemove={onRemove} onClose={() => setShowLienzo(false)}/>}
   </div>;
 }
 
