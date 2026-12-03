@@ -509,7 +509,11 @@ export function toothClause(sentence: string, tooth: number): string | null {
   return own.length ? own.join(" ") : null;
 }
 
-function surfaceScope(sentence: string): string {
+/** «Tiene una recesión vestibular»: esa cara es de la encía. Si la recesión es lo que se obtura («resina en la recesión»), se conserva. */
+const DESCRIBED_RECESSION = /(?<!(?<!\p{L})(?:en|obtura\p{L}*|restaura\p{L}*|cubre|sella)\s+(?:(?:la|una)\s+)?)(?<!\p{L})recesi[oó]n(?:es)?(?:\s+gingival(?:es)?)?(?:\s+(?:(?:por|en|de)\s+)?(?:(?:la\s+)?cara\s+)?(?:vestibular|bucal|lingual|palatin[ao]|mesial|distal))+/giu;
+
+function surfaceScope(raw: string): string {
+  const sentence = raw.replace(DESCRIBED_RECESSION, "recesión");
   // «fosas y fisuras» es la anatomía del sellante o de la caries oclusal, no una fisura dentaria.
   // En un sellante, las fosas y fisuras son la cara oclusal.
   const sealing = /\b(?:sellante|sellad\p{L}*)\b/iu.test(sentence);
@@ -1098,7 +1102,38 @@ function restoredFinding(sentence: string): SurfaceFinding {
   return { condition: "restored", depth: null, icdas: null, activity: null, ...restorationDetailsFrom(sentence) };
 }
 
-function findingFrom(sentence: string): FindingResult {
+/** El cemento («cemento de resina», «ionómero de cementación») es lo que pega la restauración, no una obturación nueva. */
+const LUTING_CEMENT = /\bcementos?\s+(?:(?:dual|autoadhesivo)\s+)?(?:(?:de|a\s+base\s+de)\s+)?(?:resina|resinos[oa]|(?:vidrio\s+)?ion[oó]mero(?:\s+de\s+vidrio)?)(?:\s+(?:compuesta|dual|autoadhesiv[oa]))?|\b(?:resina|ion[oó]mero)\s+(?:de|para)\s+cementaci[oó]n/giu;
+const INLAY = /(?<!\p{L})(?:incrustaci\p{L}*|inlay|onlay)(?!\p{L})/iu;
+const CEMENTING = /(?<!\p{L})(?:re)?cement(?:a|an|o|ó|é|amos|aron|ado|ada|ados|adas|aci[oó]n)(?!\p{L})/iu;
+const FILLING_VERB = /(?<!\p{L})(?:obtur|restaur)(?:a|an|o|ó|é|amos|ado|ada)(?!\p{L})/iu;
+/** Solo dentro de una cementación: «se obtura con cemento de ionómero» sigue siendo una obturación. */
+const withoutCement = (sentence: string) => (CEMENTING.test(sentence) || INLAY.test(sentence)) && !FILLING_VERB.test(sentence) ? sentence.replace(LUTING_CEMENT, "cemento") : sentence;
+/** Acto de cementar hecho hoy; no «cementada» como adjetivo, ni plan, antecedente o «sin cementación». */
+const SEATED_ACT = /(?<!(?<!\p{L})no\s+)(?<!\p{L})(?:se\s+(?:re)?(?:cementa|cementan|cement[oó]|cementaron)|(?:re)?(?:cementamos|cementé)|se\s+(?:realiza|hace|hizo|efect[uú]a|efectu[oó]|realiz[oó])\s+(?:la\s+)?(?:re)?cementaci[oó]n|quedan?\s+(?:re)?cementad[ao]s?)(?!\p{L})|^\s*(?:re)?cementaci[oó]n(?!\p{L})/iu;
+const NOT_TODAY = /(?<!\p{L})(?:pr[oó]xim[ao]\s+(?:sesi[oó]n|cita|control|visita)|provisoriamente|cementaci[oó]n\s+provisori[ao]|hace\s+(?:\d+|un|dos|tres|cuatro|cinco|varios)\s+(?:años?|mes(?:es)?|semanas?)|refiere|relata)(?!\p{L})/iu;
+const NOT_SEATED = /(?<!\p{L})(?:desaloj\p{L}*|sin\s+cementa\p{L}*|(?:re)?cementar[aá]n?|(?:pendiente|lista)\s+(?:de\s+|para\s+)?(?:la\s+)?cementaci[oó]n)(?!\p{L})/iu;
+
+/** Incrustación cementada hoy: la pieza queda con esa restauración indirecta. */
+const inlaySeated = (sentence: string) => INLAY.test(sentence) && SEATED_ACT.test(sentence) && !NOT_TODAY.test(sentence);
+
+/** Las caras de la incrustación son las dichas al nombrarla en ESA pieza. Con varias piezas en una frase o «la otra», no se adivina. */
+function inlaySurfaces(all: string[], tooth: number): OdontogramSurface[] {
+  const teethOf = (line: string) => [...new Set(toothMentions(line).flatMap((m) => (m.ok ? [m.tooth] : [])))];
+  const single = new Set(all.flatMap(teethOf)).size === 1;
+  const found: OdontogramSurface[] = [];
+  let current: number | null = null;
+  for (const line of all) {
+    const teeth = teethOf(line);
+    if (teeth.length) current = teeth.length === 1 ? teeth[0] : null;
+    if (!INLAY.test(line) || /(?<!\p{L})otras?(?!\p{L})/iu.test(line) || teeth.length > 1 || !(single || current === tooth)) continue;
+    for (const surface of resolveDictatedSurfaces(surfaceScope(line), tooth).surfaces) if (!found.includes(surface)) found.push(surface);
+  }
+  return found;
+}
+
+function findingFrom(raw: string): FindingResult {
+  const sentence = withoutCement(raw);
   const deniesCaries = /\b(?:sin|no)\s+(?:se\s+observa\s+)?caries\b/i.test(sentence);
   const hasCaries = /\bcaries\b/i.test(sentence) && !deniesCaries;
   // «resina vestibular» o «amalgama oclusal» dictadas solas son una obturación existente.
@@ -1109,6 +1144,8 @@ function findingFrom(sentence: string): FindingResult {
   // «Se realiza obturación … por caries de dentina»: la caries es el motivo; la cara queda obturada.
   // La pieza y la cara pueden ir antes: «Pieza 1.6 oclusal obturación con resina por caries de dentina».
   const nominalTreated = /^\s*(?:(?:pieza\s+)?(?:fdi\s+)?[1-8]\.?[1-8]?\s+)?(?:(?:oclusal|mesial|distal|vestibular|palatin[ao]|lingual|incisal)\s+)*(?:obturaci[oó]n|restauraci[oó]n)(?!\p{L})/iu.test(sentence) && /(?<!\p{L})(?:por|debido\s+a|a\s+causa\s+de)\s+(?:una\s+|la\s+)?caries/iu.test(sentence);
+  // «Se cementa incrustación … con ionómero»: el material pega la incrustación; la pieza no queda obturada.
+  if (!hasCaries && inlaySeated(sentence) && !FILLING_VERB.test(sentence)) return { finding: { condition: "other_restoration", depth: null, icdas: null, activity: null } };
   // «Se coloca vidrio ionómero para inactivar la caries»: la cara sigue con lesión de caries (inactivada), no queda obturada.
   if (hasCaries && /(?<!\p{L})inactiv(?:ar|a|ad[oa]s?|aci[oó]n|ando)(?!\p{L})/iu.test(sentence)) {
     const reading = cariesDepthFrom(sentence);
@@ -2056,6 +2093,12 @@ export function structureTranscript(transcript: string, options: { today?: strin
           const inherited = resolveDictatedSurfaces(surfaceScope(other), mention.tooth).surfaces;
           if (inherited.length) { resolved = { ...resolved, surfaces: inherited }; break; }
         }
+      }
+      // Dos incrustaciones en piezas distintas en una sola frase: no se sabe qué cara es de cuál, se pregunta.
+      if (ownResult.finding.condition === "other_restoration" && inlaySeated(sentence) && mentions.filter((m) => m.ok).length > 1 && (sentence.match(/(?<!\p{L})(?:oclus|mesi|dist|vestib|lingu|palat)\p{L}*/giu)?.length ?? 0) > 1) {
+        resolved = { surfaces: [], notes: [] };
+      } else if (!resolved.surfaces.length && ownResult.finding.condition === "other_restoration" && inlaySeated(sentence)) {
+        resolved = { ...resolved, surfaces: inlaySurfaces(allSentences, mention.tooth) };
       }
       for (const note of resolved.notes) clarifications.push(note);
       if (!resolved.surfaces.length) {
@@ -3316,17 +3359,23 @@ export function validateAiExtraction(input: unknown, transcript: string, options
       odontogram.push(change);
       continue;
     }
-    const condition = CONDITION_FROM_AI[str(item.condicion)];
+    let condition = CONDITION_FROM_AI[str(item.condicion)];
     // Sin condición (p. ej. un sondaje o un dolor que la IA listó como superficie): no hay hallazgo que registrar y no se pregunta.
     if (!condition && !str(item.condicion)) continue;
     if (!condition) { reject(`Hallazgo de superficie no reconocido en ${heading}.`); continue; }
-    if (!CONDITION_CUE[condition].test(scope)) {
+    if (!CONDITION_CUE[condition].test(withoutCement(scope))) {
       reject(`La cita de ${heading} no respalda «${str(item.condicion)}» (o lo dice junto a una fractura u otro hallazgo): «${clip(segment)}».`);
       continue;
     }
+    if (condition === "restored" && inlaySeated(segment) && !FILLING_VERB.test(segment)) condition = "other_restoration";
+    // Desalojada o por cementar: no se marca, salvo que el dictado diga que se cementó hoy.
+    if (condition === "other_restoration" && INLAY.test(segment) && NOT_SEATED.test(transcript) && !sentences(transcript).some(inlaySeated)) continue;
     if (condition !== "sound" && isNegatedFinding(segment)) { reject(`Hallazgo negado, sin cambio de odontograma: «${clip(segment)}».`); continue; }
     if ((isPlan(segment) || planContextOfSegment(segment, transcript)) && !isPerformed(segment)) { continue; }
-    const resolved = resolveDictatedSurfaces(scope, mention.tooth);
+    let resolved = resolveDictatedSurfaces(scope, mention.tooth);
+    if (!resolved.surfaces.length && condition === "other_restoration" && sentences(transcript).some(inlaySeated) && INLAY.test(segment)) {
+      resolved = { ...resolved, surfaces: inlaySurfaces(sentences(transcript), mention.tooth) };
+    }
     for (const note of resolved.notes) clarifications.push(note);
     const aiFaces = list(item.caras, 5).filter((face): face is OdontogramSurface => typeof face === "string" && ODONTOGRAM_SURFACES.includes(face as OdontogramSurface));
     const faces = aiFaces.length ? aiFaces.filter((face) => resolved.surfaces.includes(face)) : resolved.surfaces;
@@ -3680,6 +3729,27 @@ function mostlyCovered(line: string, text: string): boolean {
   return wanted.filter((word) => have.has(word)).length / wanted.length >= 0.7;
 }
 
+/**
+ * La misma acción ya redactada: UNA oración de la nota ya dice todo (piezas, materiales, colores, negaciones).
+ * Solo se tolera que se sumen caras que la nota consigna y que esa oración no contradice. Ante la duda, se conserva.
+ */
+function alreadyNarrated(text: string, section: string, note: string): boolean {
+  const face = /^(?:oclusal|mesial|distal|vestibular|lingual|palatin[ao]|incisal)$/;
+  const glue = new Set("se el la los las en con y e de del por para un una al tanto como aplicando".split(" "));
+  const words = (value: string) => (value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/\b(ocluso|mesio|disto)\s*-?\s*(?=oclusal|mesial|distal|vestibular|lingual|palatin)/g, (_, prefix: string) => `${prefix === "ocluso" ? "oclusal" : prefix === "mesio" ? "mesial" : "distal"} `)
+    .match(/\d+(?:[.,]\d+)?|[a-z]+\d*/g) ?? []).filter((word) => !glue.has(word));
+  const wanted = words(text);
+  const inNote = new Set(words(note));
+  const negations = (list: string[]) => list.filter((word) => word === "no" || word === "sin").length;
+  return section.split(/(?<=[.!?])\s+/).some((sentence) => {
+    const have = words(sentence);
+    const said = new Set(have);
+    const namesFaces = have.some((word) => face.test(word));
+    return negations(have) === negations(wanted) && wanted.every((word) => said.has(word) || (face.test(word) && !namesFaces && inNote.has(word)));
+  });
+}
+
 function completeProcedureSection(noteBody: string, aiProcedures: ProcedureItem[], localBody: string, clarifications: string[]): string {
   const localProcedures = noteSectionLines(localBody, PROCEDURE_SECTION);
   if (!localProcedures.length) return noteBody;
@@ -3691,6 +3761,7 @@ function completeProcedureSection(noteBody: string, aiProcedures: ProcedureItem[
   const additions: string[] = [];
   for (const item of verifiedProcedures) {
     if (existingNote.some((line) => procedureTextMatches(item.evidence, line) || procedureTextMatches(item.text, line))) continue;
+    if (alreadyNarrated(item.text, existingNote.join(" "), noteBody)) continue;
     additions.push(professionalizeProcedureText(item.text));
   }
   for (const line of localProcedures) {
