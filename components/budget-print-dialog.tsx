@@ -62,6 +62,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   // URL que el iframe terminó de cargar: imprimir antes de eso imprimiría la hoja anterior o una en blanco.
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [embedded] = useState(() => typeof navigator === "undefined" || embeddedPdfWorks(navigator));
+  const [undrawnUrl, setUndrawnUrl] = useState<string | null>(null);
   const budgetId = budget.id;
 
   useEffect(() => {
@@ -87,7 +88,12 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const inSync = renderedKey === wantedKey;
   const rendering = !inSync && !formatError && !problem && formatReady;
   const canEdit = editable === true && Boolean(draft) && !loadFailed;
-  const actions = previewActions({ inSync, hasPdf: Boolean(pdfUrl), problem: Boolean(problem), canEdit, dirty, invalid: Boolean(formatError) });
+  // Donde las páginas las dibuja la app, nada se habilita mientras siga a la vista la hoja anterior.
+  const drawing = !embedded && Boolean(pdfUrl) && loadedUrl !== pdfUrl;
+  const undrawn = !embedded && Boolean(pdfUrl) && undrawnUrl === pdfUrl;
+  const allowed = previewActions({ inSync: inSync && !drawing, hasPdf: Boolean(pdfUrl), problem: Boolean(problem), canEdit, dirty, invalid: Boolean(formatError) });
+  // Sin vista previa no se envía al paciente; descargar sirve para revisarlo.
+  const actions = { canDownload: allowed.canDownload, canSend: allowed.canSend && !undrawn };
 
   // El PDF se vuelve a armar con cada cambio de modo o de diseño (con una pausa corta para no pedir uno por tecla).
   useEffect(() => {
@@ -188,8 +194,8 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
         <section aria-label="Vista previa del PDF" className="min-w-0">
           <div className="relative h-[70vh] min-h-[420px] overflow-hidden rounded-xl border border-[#dddbe6] bg-[#f1f0f5]" data-testid="budget-pdf-preview">
             {pdfUrl && (embedded ? <iframe ref={frameRef} onLoad={() => setLoadedUrl(pdfUrl)} title="Vista previa del presupuesto en PDF" src={pdfUrl} className="size-full bg-white"/>
-              : <PdfPages url={pdfUrl} title="Vista previa del presupuesto en PDF" onReady={setLoadedUrl} className="size-full"/>)}
-            {(rendering || (!pdfUrl && !problem && !formatError)) && <p role="status" className="absolute left-3 top-3 rounded-lg bg-white/90 px-3 py-1.5 text-xs text-[#4f4e62] shadow">Armando el PDF…</p>}
+              : <PdfPages url={pdfUrl} title="Vista previa del presupuesto en PDF" onReady={(url, drawn) => { setLoadedUrl(url); setUndrawnUrl(drawn ? null : url); }} className="size-full"/>)}
+            {(rendering || (drawing && !problem) || (!pdfUrl && !problem && !formatError)) && <p role="status" className="absolute left-3 top-3 rounded-lg bg-white/90 px-3 py-1.5 text-xs text-[#4f4e62] shadow">Armando el PDF…</p>}
             {formatError && !problem && <p role="status" className="absolute inset-x-3 top-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">La vista no se actualiza hasta que corrijas el diseño: {formatError}</p>}
             {problem && <p role="alert" className="absolute inset-x-3 top-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{problem}</p>}
           </div>
@@ -228,6 +234,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
             <Button type="button" size="sm" variant="outline" disabled={busy === "send"} onClick={() => setTarget(null)}>Cancelar</Button>
           </div>
         </div>}
+        {undrawn && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Como no se pudo mostrar la vista previa, el envío queda desactivado. Descarga el PDF para revisarlo.</p>}
         {(blockSend || formatError) && <p role="status" className="rounded-lg bg-[#f7f6fa] p-3 text-sm text-[#4f4e62]">Para enviar el PDF con estos cambios, primero guarda el diseño: así el paciente recibe exactamente lo que ves.</p>}
         {notice && <p role={notice.kind === "error" ? "alert" : "status"} className={"rounded-lg p-3 text-sm " + (notice.kind === "error" ? "bg-amber-50 text-amber-950" : "bg-emerald-50 text-emerald-900")}>{notice.text}</p>}
         <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">

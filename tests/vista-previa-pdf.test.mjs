@@ -17,3 +17,13 @@ test('en el teléfono el PDF no se incrusta: se dibujan sus páginas', () => {
 test('presupuesto e imágenes en PDF usan las páginas dibujadas cuando no se puede incrustar', () => {
   for (const file of ['components/budget-print-dialog.tsx', 'components/image-lienzo.tsx']) assert.match(src(file), /<PdfPages /, file);
 });
+
+test('hojas escaneadas, botones sobre la hoja anterior y PDF largos', () => {
+  const pages = src('components/pdf-pages.tsx');
+  assert.ok(pages.indexOf('registerImageDecoders();') < pages.indexOf('await getDocumentProxy('));
+  assert.match(pages, /ready\.current\?\.\(url, false\)/);
+  const dialog = src('components/budget-print-dialog.tsx');
+  assert.match(dialog, /inSync: inSync && !drawing/);
+  assert.match(dialog, /canSend: allowed\.canSend && !undrawn/);
+  assert.match(src('components/image-lienzo.tsx'), /openLink className="h-\[60vh\] shrink-0/);
+});
