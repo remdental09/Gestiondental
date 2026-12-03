@@ -1362,7 +1362,9 @@ async function handlePost(request: Request) {
       if (foundation === "implant" && data.teeth[tooth] !== "Implante") return error("Primero registra el implante en la pieza indicada.");
       if (foundation === "tooth" && data.teeth[tooth] !== "Corona") return error("Primero registra una corona en la pieza indicada.");
       if (!material && foundation !== "implant") return error("Revisa la pieza y el material de la corona.");
-      data.crowns![tooth] = { material: material || data.crowns?.[tooth]?.material || "", shade: shade || null, source: historyMeta.source, clinicalDate: historyMeta.clinicalDate, foundation };
+      // «Evolucionar pieza» lo escribe y confirma el profesional: no es un dato leído de una evolución que falte confirmar.
+      const crownSource = "sourceActionId" in historyMeta && historyMeta.sourceActionId?.startsWith("evolve:") ? "manual" : historyMeta.source;
+      data.crowns![tooth] = { material: material || data.crowns?.[tooth]?.material || "", shade: shade || null, source: crownSource, clinicalDate: historyMeta.clinicalDate, foundation };
       const updatedAt = now();
       appendToothHistory(data, tooth, "crown", before, { recordedAt: updatedAt, ...historyMeta, title: historyMeta.title || (foundation === "implant" ? "Corona sobre implante" : "Corona sobre diente") });
       await db.insert(toothStatuses).values({ ownerId, patientId, data: JSON.stringify(data), updatedAt }).onConflictDoUpdate({ target: toothStatuses.patientId, set: { data: JSON.stringify(data), updatedAt } });
