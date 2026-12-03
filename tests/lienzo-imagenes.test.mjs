@@ -45,3 +45,10 @@ test("los PDF (informes de tomografía) se pueden subir y pegar", () => {
   assert.match(page, /clipboardSummary/);
   assert.match(page, /Documento PDF/);
 });
+
+test("si el iPhone no entrega nada al pegar, el aviso lo explica y manda a Subir", () => {
+  const page = readFileSync("components/patient-images.tsx", "utf8");
+  assert.match(page, /El iPhone no permite pegar archivos PDF/);
+  assert.match(page, /pasteProblem\(event\.clipboardData, "una imagen ni un PDF", "Subir imagen"\)/);
+  assert.match(page, /pasteProblem\(event\.clipboardData, "un informe en PDF o imagen", "Subir informe"\)/);
+});
