@@ -37,3 +37,10 @@ test("Ver imágenes abre un lienzo en la misma pantalla, sin ventana emergente",
   assert.match(css, /@keyframes lz-reveal/);
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.lz/);
 });
+
+test("los PDF (informes de tomografía) se pueden subir y pegar", () => {
+  const page = readFileSync("components/patient-images.tsx", "utf8");
+  assert.match(page, /application\/pdf/);
+  assert.match(page, /wanted = \(type: string\) => type\.startsWith\("image\/"\) \|\| type === "application\/pdf"/);
+  assert.match(page, /Documento PDF/);
+});

@@ -21,11 +21,12 @@ type PatientOffer = Offer & { note: string; kind: ClinicalImage["kind"]; view: P
 
 const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
 const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
-/** Imágenes de un pegado: Safari en iPhone a veces entrega el archivo solo en `files`, no en `items`. */
+/** Imágenes y PDF de un pegado: Safari en iPhone a veces entrega el archivo solo en `files`, no en `items`. */
 const clipboardImages = (data: DataTransfer | null): File[] => {
   if (!data) return [];
-  const fromItems = [...data.items].filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => !!file);
-  return fromItems.length ? fromItems : [...data.files].filter(file => file.type.startsWith("image/"));
+  const wanted = (type: string) => type.startsWith("image/") || type === "application/pdf";
+  const fromItems = [...data.items].filter(item => wanted(item.type)).map(item => item.getAsFile()).filter((file): file is File => !!file);
+  return fromItems.length ? fromItems : [...data.files].filter(file => wanted(file.type));
 };
 const cbctNote = (text: string) => text.trim() ? `${text.trim()} · Tomografía` : "Tomografía";
 const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
@@ -114,7 +115,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
           else setHolds(list => [...list, { id: ++offered.current, file: original, url: preview(original), tooth: selectedTooth, note: note.trim(), requested: null, ask: true,
             verdict: { state: "no-coincide", found: decision.suggest ?? "otra", message: decision.message } }]);
         }
-        if (documents.length) await save(documents, "Radiografía", patientImageDescription(note, "Radiografía", null), selectedTooth);
+        if (documents.length) await save(documents, "Radiografía", note.trim() ? `${note.trim()} · Documento PDF` : "Documento PDF", selectedTooth);
         setNote("");
         setChecked(notes.slice(-3).join(" · "));
       } catch (reason) { setChecked(""); setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
@@ -177,7 +178,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     const files = clipboardImages(event.clipboardData);
     event.preventDefault();
     event.currentTarget.textContent = "";
-    if (!files.length) { setError("Lo copiado no es una imagen. Copia la imagen y vuelve a intentarlo."); return; }
+    if (!files.length) { setError("Lo copiado no es una imagen ni un PDF. Copia el archivo y vuelve a intentarlo."); return; }
     setError("");
     void receive(files);
   };
@@ -303,7 +304,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     <button type="button" className={`${primary} w-full`} disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Preparando imagen…" : <><ImagePlus className="size-4" aria-hidden="true"/>Subir imagen</>}</button>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     <div className="space-y-1">
-      <div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí la imagen copiada" data-testid="patient-image-paste-zone" data-placeholder="Pegar aquí: toca este recuadro y elige «Pegar»" onPaste={pasteInZone} onInput={event => { event.currentTarget.textContent = ""; }}
+      <div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí la imagen o PDF copiado" data-testid="patient-image-paste-zone" data-placeholder="Pegar aquí: toca este recuadro y elige «Pegar»" onPaste={pasteInZone} onInput={event => { event.currentTarget.textContent = ""; }}
         className="min-h-24 rounded-xl border-2 border-dashed border-[#473a6d] bg-[#f7f6fa] px-3 py-8 text-center text-sm font-semibold text-[#473a6d] outline-none focus:border-solid focus:bg-white empty:before:content-[attr(data-placeholder)]"/>
       <p className="text-center text-xs text-[#615f73]">En computador también sirve Ctrl+V (⌘V en Mac).</p>
     </div>
