@@ -4,6 +4,7 @@
  * para que cada paso deje su hito fechado y la película de la pieza gane una etapa. Lógica pura.
  */
 import { faceName } from "./tooth-story.ts";
+import { NO_SURFACES_ERROR, hasNoSurfaces, lesionBlockedError, lesionBlocker } from "./tooth-status.ts";
 import type { OdontogramSurface } from "../app/clinical-data.ts";
 
 export const EVOLVE_MATERIALS = ["Resina compuesta", "Vidrio ionómero", "Amalgama", "Cavit", "IRM", "Eugenato", "Otro"] as const;
@@ -65,6 +66,36 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
     case "nota":
       return [{ action: "addToothNote", tooth, text: note.trim().slice(0, 400), clinicalDate: date }];
   }
+}
+
+/** Motivo por el que la pieza, en su estado actual, no admite lo elegido. Se revisa antes de crear la evolución. */
+export function evolveBlocker(status: string | undefined, input: EvolveInput): string | null {
+  if (input.kind === "obturacion" && hasNoSurfaces(status)) return NO_SURFACES_ERROR;
+  const lesion = input.kind === "lesion" ? lesionBlocker(status) : null;
+  return input.kind === "lesion" && lesion ? lesionBlockedError(input.status, lesion) : null;
+}
+
+/**
+ * La evolución de la ficha que acompaña al gesto. La pieza va en el título (así queda en su historial y en el filtro por pieza)
+ * y lo hecho va bajo «Procedimientos realizados»; una lesión es un diagnóstico y una nota no es ninguna de las dos cosas.
+ */
+export function evolveNote(tooth: number, input: EvolveInput, note: string): { title: string; body: string } {
+  const fdi = `FDI ${Math.floor(tooth / 10)}.${tooth % 10}`;
+  const detail = note.trim().slice(0, input.kind === "nota" ? 400 : 300);
+  const done = (() => {
+    switch (input.kind) {
+      case "obturacion": return `obturación en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")} (${input.material})`;
+      case "corona": return `corona de ${input.material} colocada`;
+      case "implante": return `${input.status === "Implante" ? "implante colocado" : "implante con pilar"}${input.crownMaterial ? `, con corona de ${input.crownMaterial}` : ""}`;
+      case "extraccion": return `extracción${input.reason === "caries" ? " por caries" : ""} (pieza ausente)`;
+      case "lesion": return input.status;
+      case "nota": return "";
+    }
+  })();
+  const title = `Pieza ${fdi} · ${input.kind === "nota" ? "Evolución" : KIND_LABEL[input.kind]}`;
+  if (input.kind === "nota") return { title, body: detail };
+  const heading = input.kind === "lesion" ? "Diagnóstico" : "Procedimientos realizados";
+  return { title, body: [`${heading}\n- ${fdi}: ${done}.`, detail && `Observaciones\n${detail}`].filter(Boolean).join("\n\n") };
 }
 
 /** Resumen para la confirmación antes de guardar. */

@@ -52,7 +52,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     <button type="button" data-testid="evolve-open" disabled={disabled} onClick={() => { setMessage(""); setOpen(true); }} className="h-8 rounded-lg border border-[#473a6d] bg-white px-3 text-xs font-semibold text-[#473a6d] hover:bg-[#f3f1f8] disabled:opacity-50">+ Evolucionar pieza</button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto bg-white" data-testid="evolve-dialog">
-        <DialogHeader><DialogTitle>Evolucionar pieza FDI {formatFdi(tooth)}</DialogTitle><DialogDescription>Registra qué se hizo y cuándo. Queda como una etapa nueva en la película de la pieza; las anteriores se conservan.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Evolucionar pieza FDI {formatFdi(tooth)}</DialogTitle><DialogDescription>Registra qué se hizo y cuándo. Queda en la evolución de la ficha y como etapa nueva de la pieza; lo anterior se conserva.</DialogDescription></DialogHeader>
         <div className="space-y-3 text-sm">
           <label className="block text-xs font-medium text-[#57566a]">¿Qué se hizo?
             <select data-testid="evolve-kind" value={kind} onChange={e => setKind(e.target.value as EvolveInput["kind"])} className={fieldClass}>{(Object.keys(KIND_LABEL) as EvolveInput["kind"][]).map(item => <option key={item} value={item}>{KIND_LABEL[item]}</option>)}</select>

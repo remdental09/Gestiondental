@@ -762,8 +762,12 @@ async function handlePost(request: Request) {
       }
       const [[n]] = await db.batch([db.insert(evolutions).values({ ownerId, patientId, clinicalDate, recordedAt: t, title, body, requestId, backupStatus: "not_configured" }).returning(), (await authorStatement(db, ownerId)).statement]);
       let chart;
-      try { chart = await syncInstalledImplants(ownerId, patientId, body, t, n.id, clinicalDate); }
-      catch { chart = { updatedTeeth: [], odontogram: null, warning: "Evolución guardada; revisa el odontograma, cuya actualización no pudo verificarse." }; }
+      // `chartHandled`: quien guarda aplica enseguida sus propios cambios ligados a esta evolución («Evolucionar pieza»);
+      // no se vuelve a deducir del texto.
+      if (input.chartHandled !== true) {
+        try { chart = await syncInstalledImplants(ownerId, patientId, body, t, n.id, clinicalDate); }
+        catch { chart = { updatedTeeth: [], odontogram: null, warning: "Evolución guardada; revisa el odontograma, cuya actualización no pudo verificarse." }; }
+      }
       // Lo que esta evolución registra en otra especialidad (sesión/control de endodoncia): si se borra o anula, se deshace.
       const link = input.link && typeof input.link === "object" ? input.link as Record<string, unknown> : null;
       if (link && LINK_KINDS.includes(link.kind as LinkKind) && link.kind !== "perio" && typeof link.ref === "string" && /^[\w-]{1,60}:[\w-]{1,60}$/.test(link.ref)) {
@@ -1283,7 +1287,11 @@ async function handlePost(request: Request) {
       const [old] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
       const data = normalizeOdontogram(old ? JSON.parse(old.data) : {});
       const updatedAt = now();
-      appendToothHistory(data, tooth, "diagnosis", toothHistorySnapshot(data, tooth), { recordedAt: updatedAt, source: "manual", title: "Evolución de la pieza", detail: text, clinicalDate });
+      // Ligada a una evolución de la ficha, el hito se deshace si esa evolución se anula.
+      const historyMeta = await chartHistoryMetadata("Evolución de la pieza");
+      if ("error" in historyMeta) return error(historyMeta.error);
+      if (historyAlreadyRecorded(data, historyMeta)) return Response.json({ odontogram: data });
+      appendToothHistory(data, tooth, "diagnosis", toothHistorySnapshot(data, tooth), { recordedAt: updatedAt, ...historyMeta, title: "Evolución de la pieza", detail: text, clinicalDate: historyMeta.clinicalDate ?? clinicalDate });
       await db.insert(toothStatuses).values({ ownerId, patientId, data: JSON.stringify(data), updatedAt }).onConflictDoUpdate({ target: toothStatuses.patientId, set: { data: JSON.stringify(data), updatedAt } });
       return Response.json({ odontogram: data });
     }

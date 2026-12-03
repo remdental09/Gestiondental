@@ -22,7 +22,7 @@ import { thumbUrl } from "@/lib/image-compress";
 import { IMPLANT_BRANDS } from "@/lib/dictation/implant-brands";
 import {
   COMMON_DIAMETERS, COMMON_LENGTHS, IMPLANT_CONNECTIONS, IMPLANT_VIEWS, LOWER_ARCH, UPPER_ARCH,
-  archOrder, imageKindForView, implantSuggestions, isCutView, labelMeasures, mm, phaseLabel, stageMarks, stageOptions, suggestConnection,
+  archOrder, imageKindForView, implantNotInChart, implantSuggestions, isCutView, labelMeasures, mm, phaseLabel, stageMarks, stageOptions, suggestConnection,
   type Implant, type ImplantFields, type ImplantLabel, type ImplantView, type KnownConnection, type RecordedPhase, type StageChange,
 } from "@/lib/implants";
 import type { Piece } from "@/lib/implant-pieces";
@@ -76,7 +76,7 @@ function withLabel(draft: Draft, old: ImplantLabel | undefined, label: ImplantLa
 }
 
 export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer, onUploadImage, onRemoveImage, onImageGone, onChanged,
-  evolutionRail, odontogram = emptyOdontogram(), onSyncOdontogram = async () => {}, onEditEvolution, onAnnulEvolution = () => {} }: {
+  evolutionRail, odontogram = emptyOdontogram(), onSyncOdontogram = async () => {}, onEditEvolution, onAnnulEvolution = () => {}, onMarkInChart }: {
   patient: { id: number; name: string };
   /** Estados del odontograma actual: de ahí salen las propuestas de fichas. */
   teeth: Record<number, string>;
@@ -99,6 +99,8 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   onSyncOdontogram?: (note: EvolutionHistoryNote) => void | Promise<void>;
   onEditEvolution?: (note: EvolutionHistoryNote, title: string, body: string) => Promise<void>;
   onAnnulEvolution?: (note: EvolutionHistoryNote) => void;
+  /** Marca «Implante» en el odontograma cuando el profesional lo pide desde la ficha del implante. */
+  onMarkInChart?: (tooth: number, date: string) => Promise<void>;
 }) {
   const [implants, setImplants] = useState<Implant[] | null>(null);
   const [labels, setLabels] = useState<ImplantLabel[]>([]);
@@ -599,6 +601,14 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   const label = current?.productId ? labels.find(item => item.id === current.productId) : undefined;
   const trace = current ? [label?.lot && `Lote ${label.lot}`, label?.serial && `Serie ${label.serial}`, label?.reference && `Ref. ${label.reference}`].filter(Boolean).join(" · ") : "";
   const sameTooth = draft && !draft.id ? (implants ?? []).filter(item => item.tooth === draft.tooth).length : 0;
+  const unmarked = current && onMarkInChart ? implantNotInChart(current, teeth) : null;
+  const markInChart = async () => {
+    if (!unmarked || !onMarkInChart || busy) return;
+    setBusy("saving"); setError(""); setNotice("");
+    try { await onMarkInChart(unmarked.tooth, unmarked.date); setNotice("Odontograma actualizado con el implante."); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo actualizar el odontograma."); }
+    finally { setBusy(""); }
+  };
   const proposed = draft && !draft.connection ? suggestConnection(known, draft.brand, draft.system) : "";
 
   const arch = (codes: number[]) => <div className="grid grid-cols-8 gap-1 lg:grid-cols-16">{codes.map(code => {
@@ -670,6 +680,10 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
       {current && <div hidden={tab !== "etapas"} className={canvas ? "md:flex md:h-full" : ""}>
         {/* Las etapas siguen a la vista; en el teléfono, con un lienzo abierto, quedan arriba de él. */}
         <div className={`space-y-4 ${stage ? "max-md:hidden md:w-72 md:shrink-0 md:overflow-y-auto md:overscroll-contain md:pr-3" : ""}`} data-testid="implant-stage-column">
+          {unmarked && <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3" data-testid="implant-chart-pending">
+            <p className="text-sm text-amber-900">El odontograma aún no muestra el implante en la {current.tooth}.</p>
+            <button type="button" className={`${primary} w-full`} disabled={busy !== ""} onClick={() => void markInChart()} data-testid="implant-chart-mark">Marcar implante en el odontograma</button>
+          </div>}
           <StageList item={current} pieces={pieces} open={stage?.phase} onOpen={openStage}/>
           {noteAndRemove}
         </div>

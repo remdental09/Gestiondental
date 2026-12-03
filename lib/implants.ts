@@ -256,6 +256,18 @@ export function setStage(history: PhaseEntry[], current: Staged, change: unknown
   return { history: list, phase: list.at(-1)?.phase ?? "", placedOn };
 }
 
+/**
+ * La ficha del implante dice que ya está en boca (cirugía o una etapa posterior, o fecha de instalación) pero el odontograma
+ * aún no lo muestra: se propone marcarlo, con la fecha de instalación si se conoce. Nunca se marca solo.
+ */
+export function implantNotInChart(item: { tooth: string; history: PhaseEntry[]; phase: string; placedOn: string }, teeth: Record<number, string>): { tooth: number; date: string } | null {
+  const tooth = Number(item.tooth.replace(/\D/g, ""));
+  if (!tooth || ["Implante", "Implante con pilar"].includes(teeth[tooth] ?? "")) return null;
+  const marks = stageMarks(item.history, item.phase, item.placedOn);
+  const placed = Boolean(item.placedOn) || (["cirugia", "osteointegracion", "conexion", "rehabilitacion", "mantencion"] as const).some(phase => marks[phase] !== undefined);
+  return placed ? { tooth, date: marks.cirugia || item.placedOn } : null;
+}
+
 export const mm = (value: number | null) => value === null ? "" : String(value).replace(".", ",");
 
 /** «4,1 × 10 mm», o solo la medida registrada. */

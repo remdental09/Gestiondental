@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { evolveSteps, evolveProblem, evolveSummary } from '../lib/tooth-evolve.ts';
+import { evolveSteps, evolveProblem, evolveSummary, evolveNote, evolveBlocker } from '../lib/tooth-evolve.ts';
+import { teethOfNote, procedureSessions } from '../lib/tooth-evolution-milestones.ts';
+import { implantNotInChart } from '../lib/implants.ts';
 
 const src = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const today = '2026-11-22';
@@ -66,4 +68,42 @@ test('servidor y pantalla: fecha manual validada, nota de pieza y botón en la p
   const ui = src('components/tooth-evolve.tsx');
   for (const id of ['evolve-open', 'evolve-dialog', 'evolve-kind', 'evolve-date', 'evolve-note', 'evolve-save']) assert.ok(ui.includes(id), id);
   assert.match(src('components/tooth-story.tsx'), /actions\?: ReactNode/);
+});
+
+test('la evolución de la ficha nombra la pieza y lo hecho, y queda en el historial de esa pieza', () => {
+  const note = evolveNote(12, { kind: 'obturacion', surfaces: ['V', 'M'], material: 'Resina compuesta' }, 'Sin dolor, control en 1.5 mm');
+  assert.equal(note.title, 'Pieza FDI 1.2 · Obturación');
+  assert.match(note.body, /^Procedimientos realizados\n- FDI 1\.2: obturación en Vestibular, Mesial \(Resina compuesta\)\./);
+  assert.match(note.body, /Observaciones\nSin dolor/);
+  assert.deepEqual(teethOfNote(note), [12]);
+  assert.equal(procedureSessions(note.body).length, 1);
+  const lesion = evolveNote(12, { kind: 'lesion', status: 'Granuloma apical' }, '');
+  assert.equal(procedureSessions(lesion.body).length, 0);
+  assert.equal(evolveNote(12, { kind: 'nota' }, ' Control ').body, 'Control');
+});
+
+test('lo que la pieza no admite se rechaza antes de crear la evolución', () => {
+  const filling = { kind: 'obturacion', surfaces: ['O'], material: 'Resina compuesta' };
+  assert.match(evolveBlocker('Implante', filling), /superficies/);
+  assert.match(evolveBlocker('Ausente', filling), /superficies/);
+  assert.equal(evolveBlocker('Corona', filling), null);
+  assert.match(evolveBlocker('Ausente', { kind: 'lesion', status: 'Granuloma apical' }), /No se registró/);
+  assert.equal(evolveBlocker(undefined, { kind: 'corona', material: 'Zirconio' }), null);
+});
+
+test('«Evolucionar pieza» crea la evolución y liga a ella los cambios del odontograma', () => {
+  const page = src('app/page.tsx'), route = src('app/api/clinical/route.ts');
+  assert.match(page, /action:"addNote",patientId,\.\.\.evolveNote\(/);
+  assert.match(page, /sourceEvolutionId:saved\.note\.id,sourceActionId:`evolve:\$\{index\}`/);
+  assert.match(route, /input\.chartHandled !== true/);
+});
+
+test('implante registrado que el odontograma no muestra: se propone, con su fecha de instalación', () => {
+  const base = { tooth: '1.2', history: [], phase: '', placedOn: '' };
+  assert.equal(implantNotInChart(base, {}), null);
+  assert.equal(implantNotInChart({ ...base, phase: 'plan', history: [{ phase: 'plan', date: today }] }, {}), null);
+  assert.deepEqual(implantNotInChart({ ...base, phase: 'cirugia', history: [{ phase: 'cirugia', date: today }], placedOn: today }, {}), { tooth: 12, date: today });
+  assert.equal(implantNotInChart({ ...base, placedOn: today }, { 12: 'Implante' }), null);
+  assert.match(src('app/page.tsx'), /onMarkInChart=\{markImplantInChart\}/);
+  assert.match(src('components/implantology.tsx'), /implant-chart-mark/);
 });
