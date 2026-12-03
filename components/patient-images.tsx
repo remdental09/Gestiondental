@@ -22,6 +22,12 @@ type PatientOffer = Offer & { note: string; kind: ClinicalImage["kind"]; view: P
 
 const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
 const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
+/** Imágenes de un pegado: Safari en iPhone a veces entrega el archivo solo en `files`, no en `items`. */
+const clipboardImages = (data: DataTransfer | null): File[] => {
+  if (!data) return [];
+  const fromItems = [...data.items].filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => !!file);
+  return fromItems.length ? fromItems : [...data.files].filter(file => file.type.startsWith("image/"));
+};
 const cbctNote = (text: string) => text.trim() ? `${text.trim()} · Tomografía` : "Tomografía";
 const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
 
@@ -51,6 +57,8 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const [holds, setHolds] = useState<RadiographHold[]>([]);
   const [checked, setChecked] = useState("");
   const [error, setError] = useState("");
+  /** El botón «Pegar» no pudo leer lo copiado (p. ej. Safari en iPhone): se ofrece un recuadro donde pegar con el menú del teléfono. */
+  const [pasteZone, setPasteZone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<ClinicalImage | null>(null);
   const [windows, setWindows] = useState(false);
@@ -178,15 +186,30 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
         if (type) files.push(new File([await item.getType(type)], "captura", { type }));
       }
       if (!files.length) { setError("No hay una imagen copiada. Captura el corte y vuelve a intentarlo."); return; }
+      setPasteZone(false);
       await receive(files);
-    } catch { setError("El navegador no permitió leer lo copiado. Presiona Ctrl+V (en Mac, ⌘V)."); }
+    } catch {
+      const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      setPasteZone(true);
+      setError(phone ? "El teléfono no permitió leer lo copiado. Mantén presionado el recuadro «Pegar aquí» y elige «Pegar»; o usa «Subir imagen» (Fototeca)." : "El navegador no permitió leer lo copiado. Presiona Ctrl+V (en Mac, ⌘V) o pega en el recuadro «Pegar aquí».");
+    }
+  };
+  const pasteInZone = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    const files = clipboardImages(event.clipboardData);
+    event.preventDefault();
+    event.currentTarget.textContent = "";
+    if (!files.length) { setError("Lo copiado no es una imagen. Copia la imagen y vuelve a intentarlo."); return; }
+    setError(""); setPasteZone(false);
+    void receive(files);
   };
 
   useEffect(() => {
     if (!active) return;
     const onPaste = (event: ClipboardEvent) => {
-      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable='true']")) return;
-      const files = [...(event.clipboardData?.items ?? [])].filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => !!file);
+      if (event.target instanceof HTMLElement && event.target.closest("[contenteditable='true']")) return;
+      // En un campo de texto solo se interviene si lo copiado es una imagen sin texto; el texto se pega normal.
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea") && event.clipboardData?.getData("text/plain")) return;
+      const files = clipboardImages(event.clipboardData);
       if (files.length) { event.preventDefault(); void receive(files); }
     };
     document.addEventListener("paste", onPaste);
@@ -306,6 +329,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     <input ref={inputRef} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" className="sr-only" aria-label="Seleccionar imágenes o documentos clínicos" onChange={event => { chooseFiles(event.target.files); event.target.value = ""; }} data-testid="patient-image-file"/>
     <div className="grid gap-2 sm:grid-cols-2"><button type="button" className={primary} disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Preparando imagen…" : <><ImagePlus className="size-4" aria-hidden="true"/>Subir imagen</>}</button><button type="button" className={secondary} disabled={busy} onClick={() => void pasteButton()} data-testid="patient-image-paste"><ClipboardPaste className="size-4" aria-hidden="true"/>Pegar</button></div>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
+    {pasteZone && <div className="relative flex min-h-20 items-center justify-center rounded-xl border-2 border-dashed border-[#473a6d] bg-[#f7f6fa] p-3 text-center text-sm font-semibold text-[#473a6d]"><span className="pointer-events-none">Pegar aquí: mantén presionado y elige «Pegar»</span><div contentEditable suppressContentEditableWarning role="textbox" aria-label="Pegar aquí la imagen copiada" data-testid="patient-image-paste-zone" className="absolute inset-0 opacity-0" onPaste={pasteInZone}/></div>}
     <p className="text-xs leading-5 text-[#615f73]">JPG, PNG, WebP o PDF; hasta 12 MB por archivo y {MAX_IMAGES} archivos por paciente. No se carga el volumen CBCT completo. Las capturas no sustituyen el estudio original para diagnóstico.</p>
     {offers.map(offer => <div key={offer.id}><p className="mb-1 text-sm font-semibold text-[#473a6d]">Al confirmar, se guardará {offer.tooth === null ? "como imagen general" : `en la pieza FDI ${formatFdi(offer.tooth)}`}.</p><CutOffer offer={offer} waiting={offers.length - 1} patientName={patientName} view={offer.view} busy={busy}
       onToggle={cutView => toggleCut(offer, cutView)} onSaveCuts={() => void saveCuts(offer)} onSaveWhole={() => void saveWhole(offer)} onDiscard={() => closeOffer(offer)}/></div>)}

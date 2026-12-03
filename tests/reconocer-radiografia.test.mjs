@@ -106,3 +106,11 @@ test("subida automática: modo por defecto, ventanas de Blue Sky sin IA y pregun
   assert.match(read("components/radiograph-review.tsx"), /Elige cómo guardarla/);
   assert.match(privacyPage(), /salvo las ventanas de Blue Sky Plan/);
 });
+
+test("pegar imagen: si el teléfono no deja leer lo copiado, aparece un recuadro donde pegar con el menú del teléfono", () => {
+  const images = read("components/patient-images.tsx");
+  assert.match(images, /setPasteZone\(true\)/);
+  assert.match(images, /data-testid="patient-image-paste-zone"/);
+  assert.match(images, /clipboardData\?\.getData\("text\/plain"\)/);
+  assert.match(images, /\[\.\.\.data\.files\]/);
+});
