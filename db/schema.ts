@@ -485,4 +485,16 @@ export const cadcamFiles = sqliteTable("cadcam_files", {
   status: text("status").notNull().default(""),
   note: text("note").notNull().default(""),
   addedAt: text("added_at").notNull(),
+  /** app (en R2) | drive (en el Drive del profesional, creado por la app) | enlace (carpeta de Drive solo vinculada). */
+  storage: text("storage").notNull().default("app"),
+  /** Id del archivo o la carpeta en Drive (storage drive o enlace). */
+  driveId: text("drive_id").notNull().default(""),
+  isFolder: integer("is_folder").notNull().default(0),
 }, table => [index("cadcam_files_patient_idx").on(table.ownerId, table.patientId, table.id)]);
+
+/** Carpetas que la app creó en el Drive del profesional para el CAD/CAM: raíz, paciente y escaneos/diseños de cada paciente. */
+export const cadcamDriveFolders = sqliteTable("cadcam_drive_folders", {
+  ownerId: text("owner_id").notNull(),
+  key: text("key").notNull(),
+  folderId: text("folder_id").notNull(),
+}, table => [primaryKey({ columns: [table.ownerId, table.key] })]);

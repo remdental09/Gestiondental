@@ -60,12 +60,43 @@ export function parseCadcamMeta(kind: CadcamKind, input: Record<string, unknown>
 }
 export const cadcamFileName = (value: unknown) => clean(typeof value === "string" ? value.split(/[\\/]/).pop() : "", 220) || "archivo";
 
-export type CadcamRow = { id: number; patient_id: number; kind: string; name: string; format: string; size: number; taken_on: string; arch: string; source: string; job: string; software: string; teeth: string; status: string; note: string; added_at: string };
+export type CadcamStorage = "app" | "drive" | "enlace";
+export const CADCAM_STORAGES: readonly CadcamStorage[] = ["app", "drive", "enlace"];
+/** Columnas que se leen de cadcam_files para mostrar un archivo o carpeta. */
+export const CADCAM_COLUMNS = "id, patient_id, kind, name, format, size, taken_on, arch, source, job, software, teeth, status, note, added_at, storage, drive_id, is_folder, object_key";
+export type CadcamRow = { id: number; patient_id: number; kind: string; name: string; format: string; size: number; taken_on: string; arch: string; source: string; job: string; software: string; teeth: string; status: string; note: string; added_at: string; storage: string; drive_id: string; is_folder: number; object_key: string };
 /** Fila de D1 → lo que ve la interfaz. */
 export const cadcamItem = (row: CadcamRow) => ({
   id: row.id, patientId: row.patient_id, kind: row.kind, name: row.name, format: row.format, size: row.size, takenOn: row.taken_on, arch: row.arch,
-  source: row.source, job: row.job, software: row.software, teeth: row.teeth, status: row.status, note: row.note, addedAt: row.added_at, viewable: cadcamViewable(row.format),
+  source: row.source, job: row.job, software: row.software, teeth: row.teeth, status: row.status, note: row.note, addedAt: row.added_at,
+  storage: row.storage, isFolder: row.is_folder === 1, viewable: row.is_folder !== 1 && cadcamViewable(row.format),
+  driveUrl: row.drive_id ? (row.is_folder === 1 ? `https://drive.google.com/drive/folders/${row.drive_id}` : `https://drive.google.com/file/d/${row.drive_id}/view`) : "",
 });
+
+/** Id de una carpeta de Drive a partir del enlace que el profesional pega (…/drive/folders/<id> o …?id=<id>); "" si no es de Drive. */
+export function driveFolderIdFromUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { return ""; }
+  if (url.protocol !== "https:" || url.hostname !== "drive.google.com") return "";
+  const id = /\/folders\/([A-Za-z0-9_-]{10,})/.exec(url.pathname)?.[1] ?? url.searchParams.get("id") ?? "";
+  return /^[A-Za-z0-9_-]{10,}$/.test(id) ? id : "";
+}
+
+/** Ruta relativa de un archivo dentro de la carpeta subida («pieza/11.stl») como segmentos limpios; null si es insegura. */
+export function cleanRelativePath(value: unknown): string[] | null {
+  if (typeof value !== "string") return null;
+  const parts = value.split(/[\\/]+/).filter(Boolean);
+  if (!parts.length || parts.length > 8) return null;
+  for (const part of parts) if (part === "." || part === ".." || part.length > 160 || /[\u0000-\u001f]/.test(part)) return null;
+  return parts;
+}
+
+/** Texto para una consulta de Drive entre comillas simples. */
+export const driveQuote = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+
+/** Carpeta del paciente en Drive: el nombre limpio y su número de ficha, para ordenar por paciente. */
+export const patientFolderName = (name: string, id: number) => `${name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Paciente"} (ficha ${id})`;
 
 /** Adivina la arcada por el nombre del archivo (superior/upper/maxilar, inferior/lower/mandíbula); si no hay pista, "". */
 export function guessArch(fileName: string): string {

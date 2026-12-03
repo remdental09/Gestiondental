@@ -1792,3 +1792,21 @@ export async function syncAppEventsFromGoogle(ownerId?: string, options: { onDem
   }
   return out;
 }
+
+/** Acceso a Drive para guardar archivos CAD/CAM; null si el profesional no tiene Drive conectado. */
+export async function driveAccessFor(user: ChatGPTUser): Promise<{ accessToken: string; email: string } | null> {
+  const config = configuration();
+  if (!config.configured) return null;
+  const connection = await connectionFor(user.userId);
+  if (!connection) return null;
+  return { accessToken: await getAccessToken(user, connection, config.clientSecret), email: connection.google_email };
+}
+/** Solo para el módulo CAD/CAM: llamada a la API de Drive con error legible y creación de carpetas. */
+export const driveApi = googleApi;
+export const driveCreateFolder = createGoogleFolder;
+export const driveErrorReason = googleErrorReason;
+/** Correo de la cuenta de Drive conectada, sin pedir un token (para mostrar si hay Drive disponible). */
+export async function driveConnectedEmail(user: ChatGPTUser): Promise<string | null> {
+  if (!configuration().configured) return null;
+  return (await connectionFor(user.userId))?.google_email ?? null;
+}
