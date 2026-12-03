@@ -23,6 +23,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   const [crownMaterial, setCrownMaterial] = useState("Zirconio");
   const [implantStatus, setImplantStatus] = useState<"Implante" | "Implante con pilar">("Implante");
   const [withCrown, setWithCrown] = useState(false);
+  const [provisional, setProvisional] = useState<boolean | null>(null);
   const [reason, setReason] = useState<"caries" | "other" | "unknown">("unknown");
   const [lesion, setLesion] = useState<string>(APICAL_STATUSES[0]);
   const [endo, setEndo] = useState<string>(ENDO_STATUSES[0]);
@@ -30,12 +31,15 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   const [message, setMessage] = useState("");
   const cariesFaces = FACES.filter(face => surfaces[face]?.condition === "caries");
   const chosenFaces = faces ?? cariesFaces;
+  // Se propone marcada si la nota dice «provisoria»; decide el cirujano dentista.
+  const isProvisional = provisional ?? /provisori/i.test(note);
+  const temp = isProvisional ? { provisional: true } : {};
 
   const build = (): EvolveInput => {
     switch (kind) {
       case "obturacion": return { kind, surfaces: chosenFaces, material };
-      case "corona": return { kind, material: crownMaterial };
-      case "implante": return { kind, status: implantStatus, ...(withCrown ? { crownMaterial } : {}) };
+      case "corona": return { kind, material: crownMaterial, ...temp };
+      case "implante": return { kind, status: implantStatus, ...(withCrown ? { crownMaterial, ...temp } : {}) };
       case "extraccion": return { kind, reason };
       case "lesion": return { kind, status: lesion };
       case "endodoncia": return { kind, status: endo };
@@ -48,7 +52,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     setSaving(true); setMessage("");
     // Si el guardado queda a medias, el reintento repite las mismas caras y no crea otra evolución.
     if (input.kind === "obturacion") setFaces(input.surfaces);
-    try { await onEvolve(input, date, note); setOpen(false); setNote(""); setFaces(null); setDate(today); }
+    try { await onEvolve(input, date, note); setOpen(false); setNote(""); setFaces(null); setProvisional(null); setDate(today); }
     catch (e) { setMessage(e instanceof Error ? e.message : "No se pudo guardar la evolución."); }
     finally { setSaving(false); }
   };
@@ -71,6 +75,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
             <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]"><input type="checkbox" checked={withCrown} onChange={e => setWithCrown(e.target.checked)} />Ya tiene corona sobre el implante</label>
             {withCrown && <label className="block text-xs font-medium text-[#57566a]">Material de la corona<select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>{CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}</select></label>}
           </>}
+          {(kind === "corona" || (kind === "implante" && withCrown)) && <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]"><input type="checkbox" data-testid="evolve-provisional" checked={isProvisional} onChange={e => setProvisional(e.target.checked)} />La corona es provisoria (falta la definitiva)</label>}
           {kind === "extraccion" && <label className="block text-xs font-medium text-[#57566a]">Causa de la pérdida<select value={reason} onChange={e => setReason(e.target.value as typeof reason)} className={fieldClass}><option value="unknown">Sin registrar</option><option value="caries">Caries</option><option value="other">Otra causa</option></select></label>}
           {kind === "endodoncia" && <label className="block text-xs font-medium text-[#57566a]">¿En qué quedó?<select data-testid="evolve-endo" value={endo} onChange={e => setEndo(e.target.value)} className={fieldClass}>{ENDO_STATUSES.map(item => <option key={item}>{item}</option>)}</select></label>}
           {kind === "lesion" && <label className="block text-xs font-medium text-[#57566a]">Lesión<select value={lesion} onChange={e => setLesion(e.target.value)} className={fieldClass}><optgroup label="Lesiones apicales">{APICAL_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup><optgroup label="Fracturas">{FRACTURE_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup></select></label>}

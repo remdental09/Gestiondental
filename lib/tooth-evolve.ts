@@ -13,8 +13,8 @@ const PROVISIONAL = new Set(["Cavit", "IRM", "Eugenato"]);
 
 export type EvolveInput =
   | { kind: "obturacion"; surfaces: OdontogramSurface[]; material: string }
-  | { kind: "corona"; material: string }
-  | { kind: "implante"; status: "Implante" | "Implante con pilar"; crownMaterial?: string }
+  | { kind: "corona"; material: string; provisional?: boolean }
+  | { kind: "implante"; status: "Implante" | "Implante con pilar"; crownMaterial?: string; provisional?: boolean }
   | { kind: "extraccion"; reason: "caries" | "other" | "unknown" }
   | { kind: "endodoncia"; status: string }
   | { kind: "lesion"; status: string }
@@ -41,6 +41,7 @@ export function evolveProblem(input: EvolveInput, note: string, date: string, to
 export function evolveSteps(tooth: number, input: EvolveInput, date: string, note: string, status?: string): EvolveStep[] {
   const detail = note.trim().slice(0, 300);
   const meta = (title?: string) => ({ clinicalDate: date, ...(title ? { historyTitle: title } : {}), ...(detail ? { historyDetail: detail } : {}) });
+  const temp = "provisional" in input && input.provisional ? " provisoria" : "";
   switch (input.kind) {
     case "obturacion":
       return input.surfaces.map(surface => ({
@@ -50,16 +51,16 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
       }));
     case "corona":
       // Sobre una pieza con implante, la corona va sobre el implante: no lo reemplaza.
-      if (isImplant(status)) return [{ action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "implant", ...meta(`Corona sobre implante (${input.material})`) }];
+      if (isImplant(status)) return [{ action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "implant", ...meta(`Corona${temp} sobre implante (${input.material})`) }];
       return [
-        { action: "setToothStatus", tooth, status: "Corona", ...meta("Corona colocada") },
-        { action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "tooth", clinicalDate: date, historyTitle: `Corona de ${input.material}` },
+        { action: "setToothStatus", tooth, status: "Corona", ...meta(`Corona${temp} colocada`) },
+        { action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "tooth", clinicalDate: date, historyTitle: `Corona${temp} de ${input.material}` },
       ];
     case "implante": {
       // Si el implante ya estaba y solo se agrega la corona, no se registra otra instalación.
-      if (isImplant(status) && input.crownMaterial) return [{ action: "setCrownDetails", tooth, material: input.crownMaterial, shade: "", foundation: "implant", ...meta(`Corona sobre implante (${input.crownMaterial})`) }];
+      if (isImplant(status) && input.crownMaterial) return [{ action: "setCrownDetails", tooth, material: input.crownMaterial, shade: "", foundation: "implant", ...meta(`Corona${temp} sobre implante (${input.crownMaterial})`) }];
       const steps: EvolveStep[] = [{ action: "setToothStatus", tooth, status: input.status, ...meta(input.status === "Implante" ? "Implante colocado" : "Implante con pilar") }];
-      if (input.crownMaterial) steps.push({ action: "setCrownDetails", tooth, material: input.crownMaterial, shade: "", foundation: "implant", clinicalDate: date, historyTitle: `Corona sobre implante (${input.crownMaterial})` });
+      if (input.crownMaterial) steps.push({ action: "setCrownDetails", tooth, material: input.crownMaterial, shade: "", foundation: "implant", clinicalDate: date, historyTitle: `Corona${temp} sobre implante (${input.crownMaterial})` });
       return steps;
     }
     case "extraccion": {
@@ -95,10 +96,11 @@ export function evolveNote(tooth: number, input: EvolveInput, note: string, stat
   const done = (() => {
     switch (input.kind) {
       case "obturacion": return `obturación en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")} (${input.material})`;
-      case "corona": return isImplant(status) ? `corona sobre implante de ${crownText(input.material)} colocada` : `corona de ${crownText(input.material)} colocada`;
+      // Una provisoria lo dice en la misma línea, para que el tratamiento no se dé por terminado.
+      case "corona": return `${isImplant(status) ? crownOnImplant(input.material, input.provisional) : `corona${input.provisional ? " provisoria" : ""} de ${crownText(input.material)}`} colocada`;
       case "implante":
-        if (isImplant(status) && input.crownMaterial) return `corona sobre implante de ${crownText(input.crownMaterial)} colocada`;
-        return `${input.status === "Implante" ? "implante colocado" : "implante con pilar"}${input.crownMaterial ? `, con corona sobre implante de ${crownText(input.crownMaterial)}` : ""}`;
+        if (isImplant(status) && input.crownMaterial) return `${crownOnImplant(input.crownMaterial, input.provisional)} colocada`;
+        return `${input.status === "Implante" ? "implante colocado" : "implante con pilar"}${input.crownMaterial ? `, con ${crownOnImplant(input.crownMaterial, input.provisional)}` : ""}`;
       case "extraccion": return isImplant(status) ? "explantación (pieza ausente)" : `extracción${input.reason === "caries" ? " por caries" : ""} (pieza ausente)`;
       case "endodoncia": return input.status.toLowerCase();
       case "lesion": return input.status;
@@ -113,6 +115,7 @@ export function evolveNote(tooth: number, input: EvolveInput, note: string, stat
 
 /** «Otro» solo no se entiende dentro de una frase. */
 const crownText = (material: string) => (material === "Otro" ? "otro material" : material);
+const crownOnImplant = (material: string, provisional?: boolean) => provisional ? `corona provisoria de ${crownText(material)} sobre implante` : `corona sobre implante de ${crownText(material)}`;
 const isImplant = (status: string | undefined) => status === "Implante" || status === "Implante con pilar";
 
 /** Resumen para la confirmación antes de guardar. */
@@ -120,8 +123,8 @@ export function evolveSummary(tooth: number, input: EvolveInput, date: string): 
   const day = date.split("-").reverse().join("-");
   switch (input.kind) {
     case "obturacion": return `obturación en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")} (${input.material}), fechada ${day}`;
-    case "corona": return `corona de ${crownText(input.material)}, fechada ${day}`;
-    case "implante": return `${input.status.toLowerCase()}${input.crownMaterial ? ` con corona de ${crownText(input.crownMaterial)}` : ""}, fechado ${day}`;
+    case "corona": return `corona${input.provisional ? " provisoria" : ""} de ${crownText(input.material)}, fechada ${day}`;
+    case "implante": return `${input.status.toLowerCase()}${input.crownMaterial ? ` con corona${input.provisional ? " provisoria" : ""} de ${crownText(input.crownMaterial)}` : ""}, fechado ${day}`;
     case "extraccion": return `extracción (pieza ausente), fechada ${day}`;
     case "endodoncia": return `${input.status.toLowerCase()}, fechada ${day}`;
     case "lesion": return `${input.status}, fechada ${day}`;

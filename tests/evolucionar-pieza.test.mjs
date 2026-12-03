@@ -175,3 +175,16 @@ test('endodoncia tiene su opción: se anota como procedimiento y no como lesión
 test('la corona registrada en «Evolucionar pieza» no vuelve a pedir confirmación', () => {
   assert.match(src('app/api/clinical/route.ts'), /startsWith\("evolve:"\) \? "manual" : historyMeta\.source/);
 });
+
+test('una corona marcada provisoria no se da por terminada, sobre diente ni sobre implante', () => {
+  const states = (input, status) => toothTreatments(procedureSessions(evolveNote(12, input, 'Falta la definitiva', status).body, today), [])[12].map(t => t.status);
+  for (const material of ['Resina', 'Otro', 'Zirconio']) {
+    assert.deepEqual(states({ kind: 'corona', material, provisional: true }), ['en curso'], material);
+    assert.deepEqual(states({ kind: 'corona', material, provisional: true }, 'Implante'), ['en curso'], material);
+    assert.deepEqual(states({ kind: 'implante', status: 'Implante', crownMaterial: material, provisional: true }), ['en curso'], material);
+  }
+  const input = { kind: 'corona', material: 'Resina', provisional: true };
+  assert.match(evolveSummary(12, input, today), /corona provisoria de Resina/);
+  assert.equal(evolveSteps(12, input, today, '')[0].historyTitle, 'Corona provisoria colocada');
+  assert.match(src('components/tooth-evolve.tsx'), /provisional \?\? \/provisori\/i\.test\(note\)/);
+});
