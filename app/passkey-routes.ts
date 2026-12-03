@@ -4,8 +4,8 @@
  * La sesión (pendiente o ya abierta) la resuelve el Worker; aquí solo se decide y se verifica.
  */
 import { CODE_PATH } from "@/lib/login-code";
-import { PASSKEY_ACTIVATE_OPTIONS_PATH, PASSKEY_ACTIVATE_PATH, PASSKEY_ACTIVATE_SAVE_PATH, PASSKEY_LOGIN_PATH, PASSKEY_OPTIONS_PATH, PASSKEY_PATH, PASSKEY_SKIP_PATH, passkeyActivatePage, passkeyLoginPage } from "@/lib/passkey-pages";
-import { PASSKEY_HINT_COOKIE, fromBase64Url, isPhoneUserAgent, passkeyUserId, verifyAssertion, verifyRegistration } from "@/lib/passkey";
+import { PASSKEY_ACTIVATE_OPTIONS_PATH, PASSKEY_ACTIVATE_PATH, PASSKEY_ACTIVATE_SAVE_PATH, PASSKEY_LOGIN_PATH, PASSKEY_OPTIONS_PATH, PASSKEY_PATH, PASSKEY_SKIP_PATH, UNLOCK_TEXT, passkeyActivatePage, passkeyLoginPage } from "@/lib/passkey-pages";
+import { PASSKEY_HINT_COOKIE, fromBase64Url, isPhoneUserAgent, passkeyUserId, unlockMethod, verifyAssertion, verifyRegistration } from "@/lib/passkey";
 import { consumeChallenge, getPasskey, issueChallenge, savePasskey, touchPasskey } from "@/lib/passkey-store";
 import { PORTADA_SCENE_CSP } from "@/lib/portada-page";
 import { allowLogin, confirmWithoutCode, crossSiteWrite, sha256Hex, type SessionDb } from "@/lib/session-store";
@@ -82,17 +82,19 @@ export async function handlePasskeyRoute(path: string, ctx: PasskeyContext): Pro
   const origin = new URL(request.url).origin;
   const rpId = new URL(request.url).hostname;
   const phone = passkeyAllowed(request.headers.get("User-Agent"), ctx.shared);
+  const unlock = unlockMethod(request.headers.get("User-Agent"));
+  const word = UNLOCK_TEXT[unlock];
   const sessionId = await sha256Hex(ctx.token);
   const write = method === "POST";
   if (write && crossSiteWrite(request)) return redirectTo("/");
 
   if (path === PASSKEY_PATH && (method === "GET" || method === "HEAD")) {
     if (!ctx.pending) return redirectTo("/");
-    return phone ? pageResponse(passkeyLoginPage(), method) : redirectTo(CODE_PATH);
+    return phone ? pageResponse(passkeyLoginPage(unlock), method) : redirectTo(CODE_PATH);
   }
   if (path === PASSKEY_ACTIVATE_PATH && (method === "GET" || method === "HEAD")) {
     if (ctx.pending || !phone) return redirectTo("/");
-    return pageResponse(passkeyActivatePage(), method);
+    return pageResponse(passkeyActivatePage(unlock), method);
   }
   if (path === PASSKEY_SKIP_PATH && write) return redirectTo("/", [hintCookie("no")]);
 
@@ -100,19 +102,19 @@ export async function handlePasskeyRoute(path: string, ctx: PasskeyContext): Pro
 
   if (path === PASSKEY_OPTIONS_PATH || path === PASSKEY_ACTIVATE_OPTIONS_PATH) {
     const login = path === PASSKEY_OPTIONS_PATH;
-    if (login !== ctx.pending || !phone) return json({ error: "no-disponible", message: "Face ID no está disponible aquí." }, 403);
+    if (login !== ctx.pending || !phone) return json({ error: "no-disponible", message: `${word.name[0].toUpperCase() + word.name.slice(1)} no está disponible aquí.` }, 403);
     if (!(await allowLogin(db, ctx.ip, Date.now(), 30, 600_000, "llave"))) return json({ error: "demasiados", message: "Demasiados intentos. Espera unos minutos." }, 429);
     const challenge = await issueChallenge(db, sessionId, login ? "ingreso" : "registro");
     return json(login ? { challenge, rpId } : { challenge, rpId, userId: await passkeyUserId(ctx.email), email: ctx.email });
   }
 
   if (path === PASSKEY_LOGIN_PATH) {
-    if (!ctx.pending || !phone) return json({ error: "no-disponible", message: "Face ID no está disponible aquí." }, 403);
+    if (!ctx.pending || !phone) return json({ error: "no-disponible", message: `${word.name[0].toUpperCase() + word.name.slice(1)} no está disponible aquí.` }, 403);
     if (!(await allowLogin(db, ctx.ip, Date.now(), 30, 600_000, "llave"))) return json({ error: "demasiados", message: "Demasiados intentos. Espera unos minutos." }, 429);
     const body = await readJson(request);
     const challenge = body ? challengeOf(body.clientDataJSON) : null;
     const id = typeof body?.id === "string" ? body.id : "";
-    const invalid = () => json({ error: "invalido", message: "No pudimos validar tu Face ID. Prueba de nuevo o pide el código al correo." }, 400);
+    const invalid = () => json({ error: "invalido", message: `No pudimos validar ${word.own}. Prueba de nuevo o pide el código al correo.` }, 400);
     if (!body || !challenge || !id) return invalid();
     // El desafío se gasta antes de mirar la firma: un intento fallido no se puede repetir.
     if (!(await consumeChallenge(db, challenge, sessionId, "ingreso"))) return invalid();
@@ -127,17 +129,17 @@ export async function handlePasskeyRoute(path: string, ctx: PasskeyContext): Pro
   }
 
   if (path === PASSKEY_ACTIVATE_SAVE_PATH) {
-    if (ctx.pending || !phone) return json({ error: "no-disponible", message: "Face ID no está disponible aquí." }, 403);
+    if (ctx.pending || !phone) return json({ error: "no-disponible", message: `${word.name[0].toUpperCase() + word.name.slice(1)} no está disponible aquí.` }, 403);
     if (!(await allowLogin(db, ctx.ip, Date.now(), 30, 600_000, "llave"))) return json({ error: "demasiados", message: "Demasiados intentos. Espera unos minutos." }, 429);
     const body = await readJson(request);
     const challenge = body ? challengeOf(body.clientDataJSON) : null;
-    const failed = () => json({ error: "invalido", message: "No pudimos activar Face ID. Puedes seguir entrando con el código." }, 400);
+    const failed = () => json({ error: "invalido", message: `No pudimos activar ${word.name}. Puedes seguir entrando con el código.` }, 400);
     if (!body || !challenge) return failed();
     if (!(await consumeChallenge(db, challenge, sessionId, "registro"))) return failed();
     const verified = await verifyRegistration({ id: body.id, clientDataJSON: body.clientDataJSON, attestationObject: body.attestationObject }, challenge, origin, rpId);
     if (!verified) return failed();
     const saved = await savePasskey(db, { id: verified.id, email: ctx.email, publicKey: verified.publicKey, counter: verified.counter, label: /iPhone|iPod/.test(request.headers.get("User-Agent") ?? "") ? "iPhone" : "Teléfono Android" });
-    if (!saved) return json({ error: "limite", message: "Este correo ya tiene el máximo de teléfonos con Face ID. Cierra sesión en todos los equipos para empezar de nuevo." }, 409);
+    if (!saved) return json({ error: "limite", message: `Este correo ya tiene el máximo de teléfonos con ${word.name}. Cierra sesión en todos los equipos para empezar de nuevo.` }, 409);
     return json({ ok: true }, 200, [hintCookie("1")]);
   }
 

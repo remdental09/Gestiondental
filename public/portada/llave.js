@@ -1,10 +1,14 @@
-/* Llave de acceso (Face ID / huella) de SpeakDent. Sin librerías: solo WebAuthn del navegador y fetch al mismo sitio. */
+/* Llave de acceso de SpeakDent: Face ID en iPhone, huella digital (o bloqueo de pantalla) en Android. Sin librerías: solo WebAuthn del navegador y fetch al mismo sitio. */
 (function () {
   "use strict";
   var body = document.body;
   var mode = body.getAttribute("data-modo");
   var button = document.getElementById("accion");
   var box = document.getElementById("mensaje");
+  // Las pantallas del servidor dicen cómo se llama el desbloqueo en este teléfono («Face ID» o «la huella digital»).
+  var name = body.getAttribute("data-nombre") || "Face ID";
+  var own = body.getAttribute("data-propio") || "tu Face ID";
+  var isFingerprint = body.getAttribute("data-metodo") === "huella";
   if (!button || !box || (mode !== "entrar" && mode !== "activar")) return;
 
   function show(text, ok) {
@@ -39,11 +43,13 @@
   }
 
   if (!window.PublicKeyCredential || !navigator.credentials) {
-    show(mode === "entrar" ? "Este navegador no admite Face ID. Pide el código al correo." : "Este navegador no admite Face ID.", false);
+    show(mode === "entrar" ? "Este navegador no admite " + name + ". Pide el código al correo." : "Este navegador no admite " + name + ".", false);
     return;
   }
   function failure(error, fallback) {
     if (error && (error.name === "NotAllowedError" || error.name === "AbortError")) return "No se completó. Toca el botón para intentar de nuevo.";
+    // Android sin bloqueo de pantalla (huella, patrón o PIN) no puede crear ni usar la llave.
+    if (isFingerprint && error && error.name === "NotSupportedError") return "Para usar la huella, este teléfono necesita un bloqueo de pantalla (huella, patrón o PIN) activado en Ajustes. Mientras tanto puedes entrar con el código del correo.";
     return fallback + (error && error.name ? " (" + error.name + ")" : "");
   }
 
@@ -58,7 +64,7 @@
       options = res.data;
       button.disabled = false;
     }).catch(function () {
-      show("No pudimos preparar Face ID. Recarga la página o pide el código al correo.", false);
+      show("No pudimos preparar " + name + ". Recarga la página o pide el código al correo.", false);
     });
   }
 
@@ -86,9 +92,9 @@
       });
     }).then(function (res) {
       if (res.ok && res.data.ok) { window.location.replace(res.data.next || "/"); return; }
-      afterFailure(res.data.message || "No pudimos validar tu Face ID. Prueba de nuevo o pide el código al correo.");
+      afterFailure(res.data.message || "No pudimos validar " + own + ". Prueba de nuevo o pide el código al correo.");
     }).catch(function (error) {
-      afterFailure(failure(error, "No pudimos usar tu Face ID. Pide el código al correo."));
+      afterFailure(failure(error, "No pudimos usar " + own + ". Pide el código al correo."));
     });
   }
 
@@ -118,9 +124,9 @@
       });
     }).then(function (res) {
       if (res.ok && res.data.ok) { window.location.replace("/"); return; }
-      afterFailure(res.data.message || "No pudimos activar Face ID. Puedes seguir entrando con el código.");
+      afterFailure(res.data.message || "No pudimos activar " + name + ". Puedes seguir entrando con el código.");
     }).catch(function (error) {
-      afterFailure(failure(error, "Este teléfono no pudo activar Face ID. Puedes seguir entrando con el código."));
+      afterFailure(failure(error, "Este teléfono no pudo activar " + name + ". Puedes seguir entrando con el código."));
     });
   }
 
