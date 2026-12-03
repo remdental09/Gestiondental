@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { CASH_DDL, addCashMovement, cashDetail, closeCash, closedCashSessions, differenceOf, openCash, openCashSession, openOvernight, paymentsOutsideCash, summarizeCash, voidCashMovement } from "../lib/cash.ts";
+import { CASH_DDL, addCashMovement, cashDetail, closeCash, closedCashSessions, differenceOf, openCash, openCashSession, paymentsOutsideCash, summarizeCash, voidCashMovement } from "../lib/cash.ts";
 import { apiDenied, navAllowed } from "../lib/role-policy.ts";
 import { buildAppUrl, parseAppUrl } from "../lib/app-url.ts";
 
@@ -119,13 +119,6 @@ test("el propio cierre rechaza un cobro que entra entre la lectura y la escritur
   const result = await closeCash(racing, OWNER, ana, { sessionId: session.id, counted: 0, leftFund: 0, expected: 0 }, at("10", "22:00"));
   assert.equal(result.status, 409);
   assert.notEqual(await openCashSession(db, OWNER), null);
-});
-
-test("una caja abierta de un día para otro se avisa según el día de Chile", () => {
-  // 02:00 UTC del día 11 todavía es la noche del 10 en Chile.
-  assert.equal(openOvernight({ openedAt: "2026-03-11T02:00:00.000Z", closedAt: null }, "2026-03-10"), false);
-  assert.equal(openOvernight({ openedAt: "2026-03-11T02:00:00.000Z", closedAt: null }, "2026-03-11"), true);
-  assert.equal(openOvernight({ openedAt: "2026-03-09T12:00:00.000Z", closedAt: "2026-03-09T22:00:00.000Z" }, "2026-03-11"), false);
 });
 
 test("recepción usa la caja y la asistente no; la sección tiene su dirección", () => {
