@@ -550,3 +550,7 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Con dos o más planes vigentes aparece arriba de la pestaña Presupuestos el total del paciente (`components/patient-finance-summary.tsx`). Cuentan solo planes principales no anulados ni rechazados; la deuda de un plan no se compensa con el anticipo de otro.
 - Un plan con «Alta» está cerrado: cuenta en presupuestado, ejecutado, pagado y por cobrar, pero no en «falta ejecutar» ni «falta pagar» (lo que no se hizo se descartó). Los abonos sin plan no suman en «Pagado»; el total del paciente los avisa aparte. Los rótulos son los mismos en la tarjeta, el aviso al registrar un pago («Falta pagar») y la alerta («Por cobrar»).
 - Solo lectura: no cambia pagos, caja ni el reparto de abonos por ítem (`lib/payment-allocation.ts`); el dictado sigue sin tocar dinero.
+
+## 2026-12-03 — Certificado médico: «Mejorar redacción con IA» para el texto escrito
+- Pedido del usuario: además del dictado, un botón opcional que redacta formalmente lo que el cirujano dentista escribió. Usa las mismas reglas del dictado (no agrega hechos) y además no puede omitir ninguno.
+- No guarda nada. Hay «Volver a mi texto»; si la IA falla o se sigue escribiendo mientras responde, el texto no se toca. Un campo que la IA devuelve vacío conserva lo escrito.

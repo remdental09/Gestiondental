@@ -29,3 +29,18 @@ export function localDocumentFromText(kind: DictatableDocumentKind, text: string
 
 /** Campos que el dictado completó (los que vienen con texto), para avisarlo y no pisar en vano lo ya escrito. */
 export const filledKeys = (content: Record<string, string>) => Object.entries(content).filter(([, value]) => value.trim()).map(([key]) => key);
+
+const WRITTEN_LABEL: Record<string, string> = { motivo: "Motivo del certificado", observaciones: "Observaciones", vigencia: "Fecha o vigencia" };
+
+/** Hay algo que redactar: motivo u observaciones. La fecha sola no basta. */
+export const canRewriteDocument = (content: Record<string, string>) => Boolean(content.motivo?.trim() || content.observaciones?.trim());
+
+/** Lo escrito a mano, con el nombre de cada campo, para pedirle a la IA que mejore la redacción. */
+export function writtenDocumentText(kind: DictatableDocumentKind, content: Record<string, string>): string {
+  return Object.keys(LIMITS[kind]).filter(key => content[key]?.trim()).map(key => `${WRITTEN_LABEL[key] ?? key}: ${content[key]!.trim()}`).join("\n");
+}
+
+/** Aplica la redacción de la IA sobre lo escrito: un campo que la IA devolvió vacío conserva el texto del clínico. */
+export function mergeRewrite(kind: DictatableDocumentKind, written: Record<string, string>, rewritten: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.keys(LIMITS[kind]).map(key => [key, rewritten[key]?.trim() ? rewritten[key]! : written[key] ?? ""]));
+}

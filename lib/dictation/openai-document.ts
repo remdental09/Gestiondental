@@ -11,8 +11,11 @@ Reglas: no inventes ni completes. Mejorar la redacción no autoriza a agregar he
 
 const PROMPTS: Record<DictatableDocumentKind, string> = { certificado: CERTIFICADO_PROMPT };
 
-/** Ordena el dictado en los campos del documento. No guarda nada: el clínico revisa y corrige. */
-export async function structureDocumentDictation(kind: DictatableDocumentKind, transcript: string, apiKey: string, options: { model?: string; fetcher?: typeof fetch } = {}): Promise<Record<string, string>> {
+/** Se agrega cuando el clínico escribió el texto y pidió «Mejorar redacción con IA». */
+const WRITTEN_NOTE = `Esta vez no es un dictado: es el texto que el profesional ESCRIBIÓ en los campos del certificado (donde las reglas dicen «dictado» o «lo dictado», entiende este texto). Mejora la redacción y deja cada cosa en su campo. Conserva TODOS los hechos, fechas, plazos, cifras, piezas, procedimientos e indicaciones escritos: no omitas ninguno ni cambies su sentido. Quita encabezados o rótulos sueltos (por ejemplo «OBSERVACIONES») y frases repetidas. «observaciones» no puede superar 1700 caracteres.`;
+
+/** Ordena el dictado (o mejora el texto escrito, con `written`) en los campos del documento. No guarda nada: el clínico revisa y corrige. */
+export async function structureDocumentDictation(kind: DictatableDocumentKind, transcript: string, apiKey: string, options: { model?: string; fetcher?: typeof fetch; written?: boolean } = {}): Promise<Record<string, string>> {
   const fetcher = options.fetcher ?? fetch;
   const model = options.model || OPENAI_CORRECTION_MODEL;
   const reasoning = isReasoningModel(model);
@@ -24,7 +27,7 @@ export async function structureDocumentDictation(kind: DictatableDocumentKind, t
       model,
       ...(reasoning ? { max_completion_tokens: 6000, reasoning_effort: "low" } : { temperature: 0, max_tokens: 1500 }),
       response_format: { type: "json_object" },
-      messages: [{ role: "system", content: PROMPTS[kind] }, { role: "user", content: `Dictado:\n«${transcript.trim()}»` }],
+      messages: [{ role: "system", content: options.written ? `${PROMPTS[kind]}\n${WRITTEN_NOTE}` : PROMPTS[kind] }, { role: "user", content: `${options.written ? "Texto escrito por el profesional" : "Dictado"}:\n«${transcript.trim()}»` }],
     }),
   });
   if (!response.ok) throw new Error(`OpenAI respondió HTTP ${response.status}.`);
