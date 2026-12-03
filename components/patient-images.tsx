@@ -35,6 +35,10 @@ const clipboardImages = (data: DataTransfer | null): File[] => {
 };
 /** Qué llegó realmente al pegar, para entender por qué no se reconoció. */
 const clipboardSummary = (data: DataTransfer | null) => data ? [...new Set([...data.items].map(item => `${item.kind}:${item.type || "sin tipo"}`))].join(", ") || "nada" : "nada";
+/** Aviso al pegar algo que no sirvió: si no llegó nada, es el iPhone, que no entrega archivos PDF al pegar. */
+const pasteProblem = (data: DataTransfer | null, what: string, upload: string) => clipboardSummary(data) === "nada"
+  ? `El iPhone no permite pegar archivos PDF en la página (solo imágenes). Usa «${upload}» y elige el PDF desde Archivos.`
+  : `Lo copiado no es ${what} (llegó: ${clipboardSummary(data)}). Usa «${upload}».`;
 const cbctNote = (text: string) => text.trim() ? `${text.trim()} · Tomografía` : "Tomografía";
 const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
 
@@ -209,7 +213,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     const files = clipboardImages(event.clipboardData);
     event.preventDefault();
     event.currentTarget.textContent = "";
-    if (!files.length) { setError(`Lo copiado no es un informe en PDF o imagen (llegó: ${clipboardSummary(event.clipboardData)}). Usa «Subir informe».`); return; }
+    if (!files.length) { setError(pasteProblem(event.clipboardData, "un informe en PDF o imagen", "Subir informe")); return; }
     setError("");
     void receiveReport(files);
   };
@@ -217,7 +221,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     const files = clipboardImages(event.clipboardData);
     event.preventDefault();
     event.currentTarget.textContent = "";
-    if (!files.length) { setError(`Lo copiado no es una imagen ni un PDF (llegó: ${clipboardSummary(event.clipboardData)}). Si es un PDF, usa «Subir imagen» y elígelo desde Archivos.`); return; }
+    if (!files.length) { setError(pasteProblem(event.clipboardData, "una imagen ni un PDF", "Subir imagen")); return; }
     setError("");
     void receive(files);
   };
