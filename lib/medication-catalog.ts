@@ -93,9 +93,8 @@ export function searchCatalog(catalog: CatalogProduct[], query: string, limit = 
   return [...gen, ...prod];
 }
 
-/** Aviso legal para fármacos de control. No reemplaza la receta retenida/cheque que exige la normativa. */
+/** Aviso solo para estupefacientes: la receta cheque es un formulario oficial. Los psicotrópicos no llevan aviso. */
 export function controlNotice(control: CatalogProduct["control"]): string {
   if (control === "Estupefaciente") return "Estupefaciente: requiere receta cheque especial; esta receta simple no la reemplaza.";
-  if (control === "Psicotrópico") return "Psicotrópico: requiere receta retenida; esta receta simple no la reemplaza.";
   return "";
 }

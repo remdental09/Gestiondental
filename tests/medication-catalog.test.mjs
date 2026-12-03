@@ -48,8 +48,8 @@ test("la forma farmacéutica sugerida existe en las listas de la receta y no inv
   for (const p of catalog) { const f = formFromName(p.nombre); assert.ok(!f.unidad || DOSE_UNIT_KEYS.includes(f.unidad), `${p.nombre}: ${f.unidad}`); assert.ok(!f.via || VIAS.includes(f.via), `${p.nombre}: ${f.via}`); }
 });
 
-test("los fármacos de control muestran un aviso y los demás no", () => {
-  assert.match(controlNotice("Psicotrópico"), /retenida/);
+test("solo los estupefacientes muestran aviso; los psicotrópicos conservan su etiqueta sin advertencia", () => {
+  assert.equal(controlNotice("Psicotrópico"), "");
   assert.match(controlNotice("Estupefaciente"), /cheque/);
   assert.equal(controlNotice(""), "");
   const psico = catalog.find(p => p.control === "Psicotrópico");
