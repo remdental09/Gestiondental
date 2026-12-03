@@ -1,0 +1,157 @@
+"use client";
+/* eslint-disable @next/next/no-img-element -- Las rutas de la bandeja son autenticadas y cargan con la sesión del navegador. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ExternalLink, FileText, RefreshCw, Trash2 } from "lucide-react";
+import type { ClinicalImage } from "@/app/clinical-data";
+import { bestStoredNameMatches } from "@/app/patient-identity";
+import { identifyImage } from "@/components/radiograph-review";
+import type { InboxItem } from "@/components/report-review";
+import { patientImageDescription } from "@/lib/patient-image-view";
+import { reportNote } from "@/lib/report-reading";
+
+type PatientRef = { id: number; name: string; rut?: string };
+type Kind = "informe" | "radiografia" | "tomografia";
+type Edit = Partial<{ kind: Kind; patientId: number | ""; center: string; radiologist: string; reportDate: string; exam: string }>;
+type SortKey = "id" | "kind" | "patient" | "center" | "radiologist" | "date";
+
+const KIND_LABEL: Record<Kind, string> = { informe: "Informe", radiografia: "Radiografía", tomografia: "Tomografía" };
+const isPdf = (item: InboxItem) => item.contentType === "application/pdf";
+/** Lo que la IA dijo que es; si no lo sabe, un PDF se trata como informe y una imagen como radiografía. */
+const guessKind = (item: InboxItem): Kind => item.docKind === "informe" || item.docKind === "radiografia" || item.docKind === "tomografia" ? item.docKind : isPdf(item) ? "informe" : "radiografia";
+const cell = "w-full min-w-[8rem] rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm hover:border-[#dddbe6] focus:border-[#473a6d] focus:bg-white focus:outline-none";
+const head = "whitespace-nowrap border-b border-[#dddbe6] bg-[#f3f1f7] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#473a6d]";
+const button = "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg px-3 text-sm font-semibold disabled:opacity-50";
+
+/** Módulo «Imagenología recibida»: tabla de lo que llegó por correo a informes@speakdent.cl, para asignar cada archivo a su paciente. */
+export function ReceivedImagingSection({ patients, onSaved, onOpenPatient }: { patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void }) {
+  const [items, setItems] = useState<InboxItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [edits, setEdits] = useState<Record<number, Edit>>({});
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "id", dir: -1 });
+  const [onlyOpen, setOnlyOpen] = useState(false);
+  const polls = useRef(0);
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch("/api/inbox", { cache: "no-store" });
+      const data = await response.json() as { items?: InboxItem[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "No se pudo leer la bandeja.");
+      setItems(data.items ?? []); setError("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo leer la bandeja."); }
+    finally { setLoaded(true); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  // Mientras la IA lee archivos recién llegados, la tabla se refresca sola unas cuantas veces.
+  const reading = items.some(item => item.readStatus === "pendiente");
+  useEffect(() => {
+    if (!reading) { polls.current = 0; return; }
+    const timer = setInterval(() => { if (++polls.current <= 12) void load(); }, 5000);
+    return () => clearInterval(timer);
+  }, [reading, load]);
+
+  const edit = (id: number, patch: Edit) => setEdits(previous => ({ ...previous, [id]: { ...previous[id], ...patch } }));
+  const suggestions = useMemo(() => new Map(items.map(item => [item.id, item.patientName ? bestStoredNameMatches(item.patientName, [...patients]) : []])), [items, patients]);
+  /** Con una sola coincidencia se propone; con varias, el profesional elige (no se adivina entre homónimos). */
+  const chosenPatient = (item: InboxItem): number | "" => {
+    const own = edits[item.id]?.patientId;
+    if (own !== undefined) return own;
+    const found = suggestions.get(item.id) ?? [];
+    return found.length === 1 ? found[0].id : "";
+  };
+  const value = (item: InboxItem) => ({
+    kind: edits[item.id]?.kind ?? guessKind(item),
+    center: edits[item.id]?.center ?? item.center, radiologist: edits[item.id]?.radiologist ?? item.radiologist,
+    reportDate: edits[item.id]?.reportDate ?? (item.reportDate || item.examDate), exam: edits[item.id]?.exam ?? item.exam,
+  });
+
+  const rows = useMemo(() => {
+    const patientName = (item: InboxItem) => patients.find(patient => patient.id === chosenPatient(item))?.name ?? item.patientName;
+    const keyOf = (item: InboxItem): string | number => {
+      const current = value(item);
+      return sort.key === "id" ? item.id : sort.key === "kind" ? current.kind : sort.key === "patient" ? patientName(item).toLocaleLowerCase("es") : sort.key === "center" ? current.center.toLocaleLowerCase("es") : sort.key === "radiologist" ? current.radiologist.toLocaleLowerCase("es") : current.reportDate;
+    };
+    return items.filter(item => !onlyOpen || chosenPatient(item) === "").sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0) * sort.dir);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- chosenPatient/value dependen de items, edits y suggestions.
+  }, [items, edits, suggestions, sort, onlyOpen, patients]);
+
+  const sortBy = (key: SortKey) => setSort(previous => ({ key, dir: previous.key === key ? (previous.dir === 1 ? -1 : 1) : key === "id" ? -1 : 1 }));
+  const header = (key: SortKey, label: string) => <th className={head} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}><button type="button" className="inline-flex items-center gap-1 uppercase" onClick={() => sortBy(key)}>{label}{sort.key === key && (sort.dir === 1 ? <ArrowUp className="size-3"/> : <ArrowDown className="size-3"/>)}</button></th>;
+
+  const reread = async (item: InboxItem) => {
+    setBusyId(item.id); setError("");
+    try {
+      const response = await fetch(`/api/inbox/${item.id}/leer`, { method: "POST" });
+      if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error || "No se pudo leer el archivo.");
+      await load();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo leer el archivo."); await load(); }
+    finally { setBusyId(null); }
+  };
+  const discard = async (item: InboxItem) => {
+    setBusyId(item.id); setError("");
+    try { await fetch(`/api/inbox/${item.id}`, { method: "DELETE" }); setItems(list => list.filter(other => other.id !== item.id)); }
+    finally { setBusyId(null); }
+  };
+  const assign = async (item: InboxItem) => {
+    const patientId = chosenPatient(item);
+    if (patientId === "") return;
+    setBusyId(item.id); setError("");
+    try {
+      const current = value(item);
+      const response = await fetch(`/api/inbox/${item.id}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("No se pudo abrir el archivo de la bandeja.");
+      const file = new File([await response.blob()], item.name, { type: item.contentType });
+      const fields = { centro: current.center, radiologo: current.radiologist, fechaInforme: current.reportDate, fechaExamen: "", examen: current.exam };
+      let kind: ClinicalImage["kind"] = "Radiografía", note: string;
+      if (current.kind === "informe") note = reportNote(fields);
+      else if (current.kind === "tomografia") { kind = "Captura CBCT"; note = reportNote({ ...fields, examen: current.exam || "Tomografía" }).replace(/^Informe/, "Tomografía"); }
+      else {
+        // Una radiografía suelta: la app reconoce de qué tipo es, igual que al subirla desde la ficha.
+        const decision = file.type.startsWith("image/") ? await identifyImage(file) : null;
+        const name = decision && decision.action === "radiografia" ? decision.type.name : "Radiografía";
+        note = patientImageDescription([current.center, current.reportDate ? `examen ${current.reportDate.split("-").reverse().join("-")}` : "", current.radiologist ? `firma ${current.radiologist}` : ""].filter(Boolean).join(" · "), "Radiografía", name);
+      }
+      const { prepareImageUpload } = await import("@/lib/image-compress");
+      const { file: ready, thumb } = await prepareImageUpload(file);
+      const data = new FormData();
+      data.set("file", ready); data.set("name", ready.name); data.set("patientId", String(patientId)); data.set("kind", kind); data.set("note", note);
+      if (thumb) data.set("thumb", thumb, "miniatura.jpg");
+      const saved = await fetch("/api/images", { method: "POST", body: data });
+      const result = await saved.json() as { error?: string; image?: ClinicalImage };
+      if (!saved.ok || !result.image) throw new Error(result.error || "No se pudo guardar en la ficha.");
+      await fetch(`/api/inbox/${item.id}`, { method: "DELETE" }).catch(() => undefined);
+      setItems(list => list.filter(other => other.id !== item.id));
+      onSaved(result.image);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo asignar el archivo."); }
+    finally { setBusyId(null); }
+  };
+
+  const sortedPatients = useMemo(() => [...patients].sort((a, b) => a.name.localeCompare(b.name, "es")), [patients]);
+  return <section className="surface space-y-4" data-testid="received-imaging" aria-label="Imagenología recibida">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><h2 className="text-xl font-semibold">Imagenología recibida</h2><p className="mt-1 max-w-3xl text-sm text-[#615f73]">Informes, radiografías y tomografías que reenvías por correo a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas. La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.</p></div>
+      <div className="flex flex-wrap items-center gap-3"><label className="flex min-h-9 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}/>Solo sin paciente</label>
+        <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button></div>
+    </div>
+    {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
+    {!loaded ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-5 text-center text-sm text-[#6b6a7c]" role="status">Cargando la bandeja…</p>
+      : !items.length ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-6 text-center text-sm text-[#6b6a7c]">Aún no llega nada. Reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, JPG o PNG) y aparecerá aquí.</p>
+      : <div className="overflow-x-auto rounded-xl border border-[#dddbe6]"><table className="min-w-[1180px] w-full border-collapse text-sm">
+        <thead><tr><th className={head}>Archivo</th>{header("id", "Recibido")}{header("kind", "Tipo")}{header("patient", "Paciente")}{header("center", "Centro radiológico")}{header("radiologist", "Radiólogo que firma")}{header("date", "Fecha")}<th className={head}>Examen</th><th className={head}>Acciones</th></tr></thead>
+        <tbody>{rows.map(item => { const current = value(item), found = suggestions.get(item.id) ?? [], chosen = chosenPatient(item), busy = busyId === item.id; return <tr key={item.id} className="border-b border-[#eceaf2] align-top odd:bg-white even:bg-[#faf9fc]">
+          <td className="px-2 py-2"><a href={`/api/inbox/${item.id}`} target="_blank" rel="noreferrer" className="flex w-24 flex-col items-center gap-1 text-xs text-[#473a6d]" aria-label={`Ver ${item.name}`}>{isPdf(item) ? <span className="flex size-16 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-7"/></span> : <img src={`/api/inbox/${item.id}`} alt="" loading="lazy" className="size-16 rounded-lg bg-black/5 object-cover"/>}<span className="line-clamp-2 break-all text-center">{item.name}</span></a></td>
+          <td className="whitespace-nowrap px-2 py-2 text-xs text-[#615f73]">{item.receivedOn}{item.subject && <span className="block max-w-[10rem] truncate">{item.subject}</span>}{item.readStatus === "pendiente" && <span className="block font-semibold text-[#473a6d]" role="status">Leyendo…</span>}{item.readStatus === "fallido" && <button type="button" className="mt-1 font-semibold text-[#a43542] underline" disabled={busy} onClick={() => void reread(item)}>Leer con IA</button>}</td>
+          <td className="px-2 py-2"><select aria-label="Tipo de archivo" className={cell} value={current.kind} onChange={event => edit(item.id, { kind: event.target.value as Kind })}>{(Object.keys(KIND_LABEL) as Kind[]).map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}</select></td>
+          <td className="px-2 py-2"><select aria-label="Paciente" className={cell} value={String(chosen)} onChange={event => edit(item.id, { patientId: event.target.value ? Number(event.target.value) : "" })}><option value="">Elegir paciente…</option>{found.length > 0 && <optgroup label="Coincidencias con el nombre leído">{found.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup>}<optgroup label="Todos los pacientes">{sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup></select>
+            {item.patientName && <span className="mt-1 block text-xs text-[#615f73]">Dice: «{item.patientName}»{found.length === 0 ? " · sin ficha con ese nombre" : found.length > 1 ? ` · ${found.length} posibles, elige` : ""}</span>}</td>
+          <td className="px-2 py-2"><input aria-label="Centro radiológico" className={cell} value={current.center} onChange={event => edit(item.id, { center: event.target.value })} placeholder="—"/></td>
+          <td className="px-2 py-2"><input aria-label="Radiólogo que firma" className={cell} value={current.radiologist} onChange={event => edit(item.id, { radiologist: event.target.value })} placeholder="—"/></td>
+          <td className="px-2 py-2"><input aria-label="Fecha del informe" type="date" className={cell} value={current.reportDate} onChange={event => edit(item.id, { reportDate: event.target.value })}/></td>
+          <td className="px-2 py-2"><input aria-label="Examen" className={`${cell} min-w-[12rem]`} value={current.exam} onChange={event => edit(item.id, { exam: event.target.value })} placeholder="—"/></td>
+          <td className="whitespace-nowrap px-2 py-2"><div className="flex flex-wrap gap-1"><button type="button" className={`${button} bg-[#473a6d] text-white hover:bg-[#3a2f5a]`} disabled={busy || chosen === ""} onClick={() => void assign(item)}>{busy ? "Guardando…" : "Asignar"}</button>
+            {chosen !== "" && <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => onOpenPatient(Number(chosen))} aria-label="Abrir la ficha del paciente"><ExternalLink className="size-4"/></button>}
+            <button type="button" className={`${button} text-[#a43542] hover:bg-[#fbeff1]`} disabled={busy} onClick={() => void discard(item)} aria-label="Descartar archivo"><Trash2 className="size-4"/></button></div></td>
+        </tr>; })}</tbody></table></div>}
+  </section>;
+}

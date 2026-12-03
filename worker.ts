@@ -777,9 +777,9 @@ const worker = {
     return oauthProvider.fetch(request, env, context);
   },
   // Correo entrante (Email Routing → informes@speakdent.cl): informes por reenvío desde el celular.
-  async email(message: ForwardableEmailMessage, env: OAuthEnv) {
+  async email(message: ForwardableEmailMessage, env: OAuthEnv, context: ExecutionContext) {
     const { handleInboundEmail } = await import("./app/inbound-mail");
-    try { await handleInboundEmail(message, env as unknown as Parameters<typeof handleInboundEmail>[1]); }
+    try { await handleInboundEmail(message, env as unknown as Parameters<typeof handleInboundEmail>[1], context); }
     catch { message.setReject("No se pudo procesar el correo. Intenta otra vez."); }
   },
   async scheduled(controller: ScheduledController, env: OAuthEnv, context: ExecutionContext) {

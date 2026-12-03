@@ -4,11 +4,12 @@ import PostalMime from "postal-mime";
 import { normalizeEmail } from "@/lib/email-login";
 import { resolveOwnerWithRegistration, type OwnerConfig } from "@/app/access-owners";
 import { checkUploadQuota, type QuotaDb } from "@/lib/space-quota";
+import { readInboxItem, type InboxReadEnv } from "@/app/inbox-reading";
 import { INBOX_ADDRESS, INBOX_MAX_PENDING, INBOX_MAX_RAW_BYTES, pickInboxFiles, senderLooksForged } from "@/lib/inbound-mail";
 
-export type InboundEnv = OwnerConfig & { DB: D1Database; BUCKET: R2Bucket };
+export type InboundEnv = OwnerConfig & InboxReadEnv;
 
-export async function handleInboundEmail(message: ForwardableEmailMessage, env: InboundEnv): Promise<void> {
+export async function handleInboundEmail(message: ForwardableEmailMessage, env: InboundEnv, context: ExecutionContext): Promise<void> {
   const to = message.to.trim().toLowerCase();
   if (to !== INBOX_ADDRESS) { message.setReject("Dirección no válida."); return; }
   const sender = normalizeEmail(message.from);
@@ -27,12 +28,16 @@ export async function handleInboundEmail(message: ForwardableEmailMessage, env: 
   if ((pending?.n ?? 0) + files.length > INBOX_MAX_PENDING) { message.setReject("Tienes muchos informes sin asignar. Asigna o descarta algunos desde la ficha."); return; }
   if (await checkUploadQuota(env.DB as unknown as QuotaDb, ownerId, files.reduce((sum, file) => sum + file.bytes.length, 0))) { message.setReject("No hay espacio de almacenamiento disponible en tu cuenta."); return; }
   const subject = (parsed.subject ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const saved: number[] = [];
   for (const file of files) {
     const key = `inbox/${ownerId}/${crypto.randomUUID()}`;
     await env.BUCKET.put(key, file.bytes, { httpMetadata: { contentType: file.contentType } });
     try {
-      await env.DB.prepare("INSERT INTO report_inbox (owner_id, from_email, subject, object_key, name, content_type, size, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      const result = await env.DB.prepare("INSERT INTO report_inbox (owner_id, from_email, subject, object_key, name, content_type, size, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(ownerId, sender, subject, key, file.name, file.contentType, file.bytes.length, new Date().toISOString()).run();
+      if (result.meta.last_row_id) saved.push(result.meta.last_row_id);
     } catch (error) { await env.BUCKET.delete(key); throw error; }
   }
+  // La tabla se llena sola: la lectura corre después de aceptar el correo, sin hacer esperar al remitente.
+  context.waitUntil(Promise.all(saved.map(id => readInboxItem(env, ownerId, id, sender).catch(() => false))));
 }

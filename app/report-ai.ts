@@ -1,0 +1,34 @@
+// Llamada a OpenAI que lee los datos de identificación de un informe o imagen recibida. La usan la lectura manual
+// (/api/images/informe) y la bandeja por correo. No guarda nada.
+import { OPENAI_STRUCTURE_MODEL, isReasoningModel } from "@/lib/dictation/openai-structure";
+import { REPORT_PROMPT, REPORT_SCHEMA, parseReport, type ReportReading } from "@/lib/report-reading";
+
+export type ReportAiEnv = { OPENAI_API_KEY?: string; OPENAI_VISION_MODEL?: string };
+export type ReportAiResult = { reading: ReportReading | null; notice: string; inputTokens?: number; outputTokens?: number };
+
+export async function readReportWithAi(env: ReportAiEnv, bytes: Uint8Array, contentType: string, signal = AbortSignal.timeout(45_000)): Promise<ReportAiResult> {
+  const key = env.OPENAI_API_KEY?.trim();
+  if (!key) return { reading: null, notice: "La lectura con IA no está configurada." };
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const dataUrl = `data:${contentType};base64,${btoa(binary)}`;
+  const model = env.OPENAI_VISION_MODEL?.trim() || OPENAI_STRUCTURE_MODEL;
+  const part = contentType === "application/pdf"
+    ? { type: "file", file: { filename: "informe.pdf", file_data: dataUrl } }
+    : { type: "image_url", image_url: { url: dataUrl, detail: "high" } };
+  try {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, signal,
+      body: JSON.stringify({
+        model, store: false,
+        messages: [{ role: "system", content: REPORT_PROMPT }, { role: "user", content: [{ type: "text", text: "Lee los datos de identificación de este archivo." }, part] }],
+        response_format: { type: "json_schema", json_schema: { name: "datos_informe", strict: true, schema: REPORT_SCHEMA } },
+        ...(isReasoningModel(model) ? { max_completion_tokens: 3000, reasoning_effort: "low" } : { temperature: 0, max_tokens: 400 }),
+      }),
+    });
+    if (!response.ok) return { reading: null, notice: "La IA no respondió." };
+    const data = await response.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+    const reading = parseReport(JSON.parse(data.choices?.[0]?.message?.content ?? "null"));
+    return { reading, notice: reading ? "" : "La IA no entregó una respuesta legible.", inputTokens: data.usage?.prompt_tokens, outputTokens: data.usage?.completion_tokens };
+  } catch { return { reading: null, notice: "La IA no respondió." }; }
+}
