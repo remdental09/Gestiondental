@@ -36,6 +36,7 @@
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "tailwind-merge": "3.6.0",
+    "three": "^0.187.0",
     "unpdf": "^2.1.0",
     "xlsx": "npm:@e965/xlsx@0.20.3",
     "zxing-wasm": "3.1.7"
@@ -47,6 +48,7 @@
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "6.0.2",
     "@vitejs/plugin-rsc": "0.5.26",
     "drizzle-kit": "0.31.10",

@@ -464,3 +464,25 @@ export const cashMovements = sqliteTable("cash_movements", {
   index("cash_movements_session_idx").on(table.ownerId, table.sessionId),
   uniqueIndex("cash_movements_request_unique").on(table.ownerId, table.requestId),
 ]);
+
+/** Módulo CAD/CAM: escaneos 3D y resultados de diseño de un paciente. El archivo vive en R2 (`object_key`). */
+export const cadcamFiles = sqliteTable("cadcam_files", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  /** escaneo | diseno */
+  kind: text("kind").notNull(),
+  objectKey: text("object_key").notNull(),
+  name: text("name").notNull(),
+  format: text("format").notNull(),
+  size: integer("size").notNull(),
+  takenOn: text("taken_on").notNull().default(""),
+  arch: text("arch").notNull().default(""),
+  source: text("source").notNull().default(""),
+  job: text("job").notNull().default(""),
+  software: text("software").notNull().default(""),
+  teeth: text("teeth").notNull().default(""),
+  status: text("status").notNull().default(""),
+  note: text("note").notNull().default(""),
+  addedAt: text("added_at").notNull(),
+}, table => [index("cadcam_files_patient_idx").on(table.ownerId, table.patientId, table.id)]);
