@@ -188,7 +188,7 @@ test("rutas: activar Face ID con la sesión abierta y luego entrar solo con la l
   const open = await openSession(db, email, { pending: false });
   const page = await route("/auth/llave/activar", { method: "GET", ...open });
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Activar Face ID en este teléfono/);
+  assert.match(await page.text(), /Activar huella o Face ID en este teléfono/);
   const options = await json(await route("/auth/llave/activar/opciones", open));
   assert.equal(options.status, 200);
   assert.equal(options.body.rpId, RP_ID);
@@ -202,7 +202,7 @@ test("rutas: activar Face ID con la sesión abierta y luego entrar solo con la l
   const pending = await openSession(db, email, { pending: true });
   const login = await route("/auth/llave", { method: "GET", ...pending });
   assert.equal(login.status, 200);
-  assert.match(await login.text(), /Entra con Face ID/);
+  assert.match(await login.text(), /Entra con tu huella o Face ID/);
   const challenge = (await json(await route("/auth/llave/opciones", pending))).body.challenge;
   const entered = await json(await route("/auth/llave/entrar", { ...pending, body: await phone.get(challenge), afterLogin: async () => ["gd_espacio=clinica; Path=/"] }));
   assert.equal(entered.status, 200, JSON.stringify(entered.body));
