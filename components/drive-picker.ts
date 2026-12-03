@@ -7,9 +7,9 @@ type Builder = {
   setAppId(id: string): Builder; setOrigin(origin: string): Builder; setLocale(locale: string): Builder; setTitle(title: string): Builder;
   setCallback(callback: (result: PickerResult) => void): Builder; build(): { setVisible(visible: boolean): void };
 };
-type DocsView = { setIncludeFolders(on: boolean): DocsView; setSelectFolderEnabled(on: boolean): DocsView };
+type DocsView = { setIncludeFolders(on: boolean): DocsView; setSelectFolderEnabled(on: boolean): DocsView; setOwnedByMe(on: boolean): DocsView; setLabel(label: string): DocsView; setMode(mode: unknown): DocsView };
 type PickerApi = {
-  PickerBuilder: new () => Builder; DocsView: new (id?: unknown) => DocsView; ViewId: { DOCS: unknown }; Feature: { MULTISELECT_ENABLED: unknown };
+  PickerBuilder: new () => Builder; DocsView: new (id?: unknown) => DocsView; DocsUploadView: new () => unknown; DocsViewMode: { LIST: unknown }; ViewId: { DOCS: unknown }; Feature: { MULTISELECT_ENABLED: unknown };
   Action: { PICKED: string; CANCEL: string }; Response: { ACTION: string; DOCUMENTS: string }; Document: { ID: string; NAME: string };
 };
 type Page = { gapi?: { load(name: string, callback: () => void): void }; google?: { picker?: PickerApi } };
@@ -32,8 +32,11 @@ function loadPicker(): Promise<PickerApi> {
 export async function pickDriveFiles(config: { apiKey: string; appId: string; accessToken: string }): Promise<PickedFile[]> {
   const api = await loadPicker();
   return new Promise<PickedFile[]>(resolve => {
-    const view = new api.DocsView(api.ViewId.DOCS).setIncludeFolders(false).setSelectFolderEnabled(false);
-    const picker = new api.PickerBuilder().addView(view).enableFeature(api.Feature.MULTISELECT_ENABLED)
+    // Como en Drive: «Mi unidad» con sus carpetas para entrar en ellas (solo se pueden elegir archivos), «Compartidos conmigo» y «Subir»
+    // para traer un archivo desde el computador. Lo que se sube o elige queda accesible para la app (drive.file).
+    const drive = new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setOwnedByMe(true).setMode(api.DocsViewMode.LIST).setLabel("Mi unidad");
+    const shared = new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setOwnedByMe(false).setMode(api.DocsViewMode.LIST).setLabel("Compartidos conmigo");
+    const picker = new api.PickerBuilder().addView(drive).addView(shared).addView(new api.DocsUploadView()).enableFeature(api.Feature.MULTISELECT_ENABLED)
       .setOAuthToken(config.accessToken).setDeveloperKey(config.apiKey).setAppId(config.appId)
       .setOrigin(`${window.location.protocol}//${window.location.host}`).setLocale("es").setTitle("Elige los escaneos o diseños")
       .setCallback(result => {
