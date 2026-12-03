@@ -71,7 +71,9 @@ export function revertEvolution(chart: OdontogramData, evolutionId: number): { c
   const removed = history.filter((event) => event.sourceEvolutionId === evolutionId);
   if (!removed.length) return { chart, teeth: [] };
   const next: OdontogramData = { ...clone(chart), history: history.filter((event) => event.sourceEvolutionId !== evolutionId) };
-  const teeth = [...new Set(removed.map((event) => event.tooth))];
+  // Un hito sin cambio de estado (una nota) se quita sin recalcular la pieza.
+  const changed = removed.filter((event) => !(event.before && event.after && JSON.stringify(event.before) === JSON.stringify(event.after)));
+  const teeth = [...new Set(changed.map((event) => event.tooth))];
   for (const tooth of teeth) {
     const all = history.filter((event) => event.tooth === tooth).sort(chronological);
     const base = all.find((event) => event.before)?.before ?? { status: "Sin hallazgos", surfaces: {}, missingReason: null, crown: null };
