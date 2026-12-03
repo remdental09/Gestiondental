@@ -25,13 +25,13 @@ const head = (title: string) => `<!doctype html>
 
 /** Ingreso con la llave: sin código. Si no sirve, se pide el código al correo (mismo camino de siempre). */
 export function passkeyLoginPage(): string {
-  return `${head("Entrar con Face ID")}
+  return `${head("Entrar con huella o Face ID")}
 <body data-modo="entrar"><main>
-<h1>Entra con Face ID</h1>
-<p>Usa el Face ID o la huella de este teléfono. No necesitas el código del correo.</p>
+<h1>Entra con tu huella o Face ID</h1>
+<p>Usa tu huella, tu rostro o la clave de este teléfono. No necesitas el código del correo.</p>
 <p id="mensaje" class="msg" role="status" hidden></p>
-<button id="accion" type="button" disabled>Entrar con Face ID</button>
-<noscript><p class="msg err">Para usar Face ID hace falta JavaScript. Pide el código al correo.</p></noscript>
+<button id="accion" type="button" disabled>Entrar con huella o Face ID</button>
+<noscript><p class="msg err">Para usar la huella o Face ID hace falta JavaScript. Pide el código al correo.</p></noscript>
 <form method="post" action="${CODE_RESEND_PATH}"><button class="link" type="submit">Mejor enviarme el código al correo</button></form>
 <p style="margin-top:14px;font-size:13px"><a href="/auth/salir">Cancelar y volver al inicio</a></p>
 </main><script src="/portada/llave.js" defer></script></body></html>`;
@@ -39,13 +39,13 @@ export function passkeyLoginPage(): string {
 
 /** Ofrecimiento tras entrar con código desde un teléfono: activar Face ID para la próxima vez. */
 export function passkeyActivatePage(): string {
-  return `${head("Activar Face ID")}
+  return `${head("Activar huella o Face ID")}
 <body data-modo="activar"><main>
-<h1>¿Entrar con Face ID la próxima vez?</h1>
-<p>Este teléfono podrá entrar sin el código del correo, solo con tu Face ID o huella. En un computador seguirá pidiéndose el código.</p>
+<h1>¿Entrar con huella o Face ID la próxima vez?</h1>
+<p>Este teléfono podrá entrar sin el código del correo, solo con tu huella, tu rostro o la clave del teléfono. En un computador seguirá pidiéndose el código.</p>
 <p id="mensaje" class="msg" role="status" hidden></p>
-<button id="accion" type="button" disabled>Activar Face ID en este teléfono</button>
-<noscript><p class="msg err">Para activar Face ID hace falta JavaScript.</p></noscript>
+<button id="accion" type="button" disabled>Activar huella o Face ID en este teléfono</button>
+<noscript><p class="msg err">Para activar la huella o Face ID hace falta JavaScript.</p></noscript>
 <form method="post" action="${PASSKEY_SKIP_PATH}"><button class="link" type="submit">Ahora no</button></form>
 </main><script src="/portada/llave.js" defer></script></body></html>`;
 }

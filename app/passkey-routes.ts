@@ -100,19 +100,19 @@ export async function handlePasskeyRoute(path: string, ctx: PasskeyContext): Pro
 
   if (path === PASSKEY_OPTIONS_PATH || path === PASSKEY_ACTIVATE_OPTIONS_PATH) {
     const login = path === PASSKEY_OPTIONS_PATH;
-    if (login !== ctx.pending || !phone) return json({ error: "no-disponible", message: "Face ID no está disponible aquí." }, 403);
+    if (login !== ctx.pending || !phone) return json({ error: "no-disponible", message: "El ingreso con huella o Face ID no está disponible aquí." }, 403);
     if (!(await allowLogin(db, ctx.ip, Date.now(), 30, 600_000, "llave"))) return json({ error: "demasiados", message: "Demasiados intentos. Espera unos minutos." }, 429);
     const challenge = await issueChallenge(db, sessionId, login ? "ingreso" : "registro");
     return json(login ? { challenge, rpId } : { challenge, rpId, userId: await passkeyUserId(ctx.email), email: ctx.email });
   }
 
   if (path === PASSKEY_LOGIN_PATH) {
-    if (!ctx.pending || !phone) return json({ error: "no-disponible", message: "Face ID no está disponible aquí." }, 403);
+    if (!ctx.pending || !phone) return json({ error: "no-disponible", message: "El ingreso con huella o Face ID no está disponible aquí." }, 403);
     if (!(await allowLogin(db, ctx.ip, Date.now(), 30, 600_000, "llave"))) return json({ error: "demasiados", message: "Demasiados intentos. Espera unos minutos." }, 429);
     const body = await readJson(request);
     const challenge = body ? challengeOf(body.clientDataJSON) : null;
     const id = typeof body?.id === "string" ? body.id : "";
-    const invalid = () => json({ error: "invalido", message: "No pudimos validar tu Face ID. Prueba de nuevo o pide el código al correo." }, 400);
+    const invalid = () => json({ error: "invalido", message: "No pudimos validar tu huella o Face ID. Prueba de nuevo o pide el código al correo." }, 400);
     if (!body || !challenge || !id) return invalid();
     // El desafío se gasta antes de mirar la firma: un intento fallido no se puede repetir.
     if (!(await consumeChallenge(db, challenge, sessionId, "ingreso"))) return invalid();
@@ -127,17 +127,17 @@ export async function handlePasskeyRoute(path: string, ctx: PasskeyContext): Pro
   }
 
   if (path === PASSKEY_ACTIVATE_SAVE_PATH) {
-    if (ctx.pending || !phone) return json({ error: "no-disponible", message: "Face ID no está disponible aquí." }, 403);
+    if (ctx.pending || !phone) return json({ error: "no-disponible", message: "El ingreso con huella o Face ID no está disponible aquí." }, 403);
     if (!(await allowLogin(db, ctx.ip, Date.now(), 30, 600_000, "llave"))) return json({ error: "demasiados", message: "Demasiados intentos. Espera unos minutos." }, 429);
     const body = await readJson(request);
     const challenge = body ? challengeOf(body.clientDataJSON) : null;
-    const failed = () => json({ error: "invalido", message: "No pudimos activar Face ID. Puedes seguir entrando con el código." }, 400);
+    const failed = () => json({ error: "invalido", message: "No pudimos activar la huella o Face ID. Puedes seguir entrando con el código." }, 400);
     if (!body || !challenge) return failed();
     if (!(await consumeChallenge(db, challenge, sessionId, "registro"))) return failed();
     const verified = await verifyRegistration({ id: body.id, clientDataJSON: body.clientDataJSON, attestationObject: body.attestationObject }, challenge, origin, rpId);
     if (!verified) return failed();
     const saved = await savePasskey(db, { id: verified.id, email: ctx.email, publicKey: verified.publicKey, counter: verified.counter, label: /iPhone|iPod/.test(request.headers.get("User-Agent") ?? "") ? "iPhone" : "Teléfono Android" });
-    if (!saved) return json({ error: "limite", message: "Este correo ya tiene el máximo de teléfonos con Face ID. Cierra sesión en todos los equipos para empezar de nuevo." }, 409);
+    if (!saved) return json({ error: "limite", message: "Este correo ya tiene el máximo de teléfonos con huella o Face ID. Cierra sesión en todos los equipos para empezar de nuevo." }, 409);
     return json({ ok: true }, 200, [hintCookie("1")]);
   }
 

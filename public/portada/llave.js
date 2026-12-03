@@ -39,7 +39,7 @@
   }
 
   if (!window.PublicKeyCredential || !navigator.credentials) {
-    show(mode === "entrar" ? "Este navegador no admite Face ID. Pide el código al correo." : "Este navegador no admite Face ID.", false);
+    show(mode === "entrar" ? "Este navegador no admite el ingreso con huella o Face ID. Pide el código al correo." : "Este navegador no admite el ingreso con huella o Face ID.", false);
     return;
   }
   function failure(error, fallback) {
@@ -58,7 +58,7 @@
       options = res.data;
       button.disabled = false;
     }).catch(function () {
-      show("No pudimos preparar Face ID. Recarga la página o pide el código al correo.", false);
+      show("No pudimos preparar el ingreso con huella o Face ID. Recarga la página o pide el código al correo.", false);
     });
   }
 
@@ -86,9 +86,9 @@
       });
     }).then(function (res) {
       if (res.ok && res.data.ok) { window.location.replace(res.data.next || "/"); return; }
-      afterFailure(res.data.message || "No pudimos validar tu Face ID. Prueba de nuevo o pide el código al correo.");
+      afterFailure(res.data.message || "No pudimos validar tu huella o Face ID. Prueba de nuevo o pide el código al correo.");
     }).catch(function (error) {
-      afterFailure(failure(error, "No pudimos usar tu Face ID. Pide el código al correo."));
+      afterFailure(failure(error, "No pudimos usar tu huella o Face ID. Pide el código al correo."));
     });
   }
 
@@ -118,9 +118,9 @@
       });
     }).then(function (res) {
       if (res.ok && res.data.ok) { window.location.replace("/"); return; }
-      afterFailure(res.data.message || "No pudimos activar Face ID. Puedes seguir entrando con el código.");
+      afterFailure(res.data.message || "No pudimos activar la huella o Face ID. Puedes seguir entrando con el código.");
     }).catch(function (error) {
-      afterFailure(failure(error, "Este teléfono no pudo activar Face ID. Puedes seguir entrando con el código."));
+      afterFailure(failure(error, "Este teléfono no pudo activar la huella o Face ID. Puedes seguir entrando con el código."));
     });
   }
 
