@@ -100,7 +100,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   onEditEvolution?: (note: EvolutionHistoryNote, title: string, body: string) => Promise<void>;
   onAnnulEvolution?: (note: EvolutionHistoryNote) => void;
   /** Marca «Implante» en el odontograma cuando el profesional lo pide desde la ficha del implante. */
-  onMarkInChart?: (tooth: number, date: string) => Promise<void>;
+  onMarkInChart?: (tooth: number, date: string) => Promise<boolean>;
 }) {
   const [implants, setImplants] = useState<Implant[] | null>(null);
   const [labels, setLabels] = useState<ImplantLabel[]>([]);
@@ -605,7 +605,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   const markInChart = async () => {
     if (!unmarked || !onMarkInChart || busy) return;
     setBusy("saving"); setError(""); setNotice("");
-    try { await onMarkInChart(unmarked.tooth, unmarked.date); setNotice("Odontograma actualizado con el implante."); }
+    try { if (await onMarkInChart(unmarked.tooth, unmarked.date)) setNotice("Odontograma actualizado con el implante."); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo actualizar el odontograma."); }
     finally { setBusy(""); }
   };

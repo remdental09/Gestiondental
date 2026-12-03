@@ -53,6 +53,7 @@ const validRut = (value: string) => {
 };
 const dateInChile = (value = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
 const diagnosisView = (d: typeof evolutionDiagnoses.$inferSelect) => ({ id: d.id, evolutionId: d.evolutionId, code: d.code, title: d.title, tooth: d.tooth, findings: d.findings, evidence: d.evidence, origin: d.origin, suggestedFrom: d.suggestedFrom });
+const ANNULLED_REQUEST = "La evolución anterior de este gesto fue anulada. Pulsa Guardar otra vez para registrarlo de nuevo.";
 type ChartHistoryMetadata = { source: "manual" | "evolution"; sourceEvolutionId?: number; sourceActionId?: string; clinicalDate?: string; title: string; detail?: string };
 const error = (message: string, status = 400) => Response.json({ error: message }, { status });
 const string = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -205,8 +206,9 @@ function budgetView(b: typeof budgets.$inferSelect) {
 async function revertChartOf(db: ReturnType<typeof getDb>, ownerId: string, patientId: number, evolutionId: number): Promise<number[]> {
   const [row] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
   if (!row) return [];
-  const { chart, teeth } = revertEvolution(normalizeOdontogram(JSON.parse(row.data)), evolutionId);
-  if (!teeth.length) return [];
+  const current = normalizeOdontogram(JSON.parse(row.data));
+  const { chart, teeth } = revertEvolution(current, evolutionId);
+  if ((chart.history?.length ?? 0) === (current.history?.length ?? 0)) return [];
   await db.update(toothStatuses).set({ data: JSON.stringify(chart), updatedAt: now() }).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
   return teeth;
 }
@@ -476,9 +478,10 @@ async function handlePost(request: Request) {
       const sourceEvolutionId = Number(rawId);
       const sourceActionId = string(input.sourceActionId, 180);
       if (!Number.isSafeInteger(sourceEvolutionId) || sourceEvolutionId <= 0 || !sourceActionId) return { error: "La vinculación con la evolución clínica no es válida." };
-      const [sourceNote] = await db.select({ id: evolutions.id, clinicalDate: evolutions.clinicalDate }).from(evolutions)
+      const [sourceNote] = await db.select({ id: evolutions.id, clinicalDate: evolutions.clinicalDate, status: evolutions.status }).from(evolutions)
         .where(and(eq(evolutions.id, sourceEvolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!sourceNote) return { error: "La evolución vinculada no pertenece a esta ficha." };
+      if (sourceNote.status === "anulada") return { error: "La evolución vinculada está anulada." };
       return { source: "evolution", sourceEvolutionId, sourceActionId, clinicalDate: sourceNote.clinicalDate, title: string(input.historyTitle, 180) || fallbackTitle, ...(string(input.historyDetail, 300) ? { detail: string(input.historyDetail, 300) } : {}) };
     };
     const historyAlreadyRecorded = (data: OdontogramData, metadata: ChartHistoryMetadata) =>
@@ -758,6 +761,7 @@ async function handlePost(request: Request) {
       if (requestId) {
         const [existing] = await db.select().from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.requestId, requestId)));
         if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
+        if (existing && input.chartHandled === true && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
         if (existing) return Response.json({ note: { id: existing.id, patientId: existing.patientId, date: displayDate(existing.clinicalDate), clinicalDate: existing.clinicalDate, recordedAt: existing.recordedAt, title: existing.title, body: existing.body, backupStatus: existing.backupStatus } });
       }
       const [[n]] = await db.batch([db.insert(evolutions).values({ ownerId, patientId, clinicalDate, recordedAt: t, title, body, requestId, backupStatus: "not_configured" }).returning(), (await authorStatement(db, ownerId)).statement]);

@@ -44,6 +44,8 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     const input = build(), problem = evolveProblem(input, note, date, today);
     if (problem) { setMessage(problem); return; }
     setSaving(true); setMessage("");
+    // Si el guardado queda a medias, el reintento repite las mismas caras y no crea otra evolución.
+    if (input.kind === "obturacion") setFaces(input.surfaces);
     try { await onEvolve(input, date, note); setOpen(false); setNote(""); setFaces(null); setDate(today); }
     catch (e) { setMessage(e instanceof Error ? e.message : "No se pudo guardar la evolución."); }
     finally { setSaving(false); }

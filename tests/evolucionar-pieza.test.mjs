@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evolveSteps, evolveProblem, evolveSummary, evolveNote, evolveBlocker } from '../lib/tooth-evolve.ts';
 import { teethOfNote, procedureSessions } from '../lib/tooth-evolution-milestones.ts';
-import { implantNotInChart } from '../lib/implants.ts';
+import { implantNotInChart, chartLosses, implantMarkDate } from '../lib/implants.ts';
+import { toothTreatments } from '../lib/tooth-treatments.ts';
+import { revertEvolution } from '../lib/odontogram-timeline.ts';
 
 const src = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const today = '2026-11-22';
@@ -106,4 +108,42 @@ test('implante registrado que el odontograma no muestra: se propone, con su fech
   assert.equal(implantNotInChart({ ...base, placedOn: today }, { 12: 'Implante' }), null);
   assert.match(src('app/page.tsx'), /onMarkInChart=\{markImplantInChart\}/);
   assert.match(src('components/implantology.tsx'), /implant-chart-mark/);
+});
+
+test('corona sobre una pieza con implante no reemplaza el implante; no se registra corona en una ausente', () => {
+  const crown = { kind: 'corona', material: 'Zirconio' };
+  const steps = evolveSteps(12, crown, today, '', 'Implante');
+  assert.deepEqual(steps.map(s => [s.action, s.foundation]), [['setCrownDetails', 'implant']]);
+  assert.match(evolveNote(12, crown, '', 'Implante').body, /corona sobre implante de Zirconio/);
+  assert.match(evolveBlocker('Ausente', crown), /no se puede registrar una corona/);
+  assert.match(evolveNote(12, { kind: 'extraccion', reason: 'unknown' }, '', 'Implante').body, /explantación/);
+});
+
+test('una corona colocada o una corona sobre implante no quedan como tratamiento a medias', () => {
+  const states = (input, status) => toothTreatments(procedureSessions(evolveNote(12, input, '', status).body, today), [])[12].map(t => t.status);
+  assert.deepEqual(states({ kind: 'corona', material: 'Zirconio' }), ['realizado']);
+  assert.deepEqual(states({ kind: 'corona', material: 'Disilicato' }, 'Implante'), ['realizado']);
+  assert.deepEqual(states({ kind: 'implante', status: 'Implante', crownMaterial: 'Zirconio' }), ['realizado']);
+});
+
+test('anular una nota no cambia el estado de la pieza, y el hito se va', () => {
+  const state = status => ({ status, surfaces: {}, missingReason: null, crown: null });
+  const event = (id, before, after, extra) => ({ id, tooth: 24, eventType: 'status', source: 'manual', before: state(before), after: state(after), ...extra });
+  const chart = { teeth: { 24: 'Corona' }, surfaces: {}, missingReason: {}, history: [
+    event('a', 'Sin hallazgos', 'Ausente', { recordedAt: '2026-11-22T10:00:00Z' }),
+    event('b', 'Ausente', 'Corona', { recordedAt: '2026-11-22T11:00:00Z', clinicalDate: '2026-01-10' }),
+    event('c', 'Corona', 'Corona', { recordedAt: '2026-11-22T12:00:00Z', source: 'evolution', sourceEvolutionId: 7 }),
+  ] };
+  const result = revertEvolution(chart, 7);
+  assert.equal(result.chart.teeth[24], 'Corona');
+  assert.equal(result.chart.history.length, 2);
+});
+
+test('implante: se enumera lo que se reemplaza y no se fecha por debajo de un cambio posterior', () => {
+  const chart = { teeth: { 12: 'Corona' }, crowns: { 12: { material: 'Zirconio' } }, surfaces: { 12: { M: {} } }, history: [{ tooth: 12, clinicalDate: '2026-11-01', recordedAt: '2026-11-01T10:00:00Z' }] };
+  assert.equal(chartLosses(chart, 12).length, 3);
+  assert.deepEqual(implantMarkDate(chart, 12, '2026-11-10', today), { clinicalDate: '2026-11-10' });
+  assert.match(implantMarkDate(chart, 12, '2026-10-01', today).historyDetail, /01-10-2026/);
+  assert.match(implantMarkDate({}, 12, '2019-05-02', today).historyDetail, /02-05-2019/);
+  assert.match(src('app/page.tsx'), /created&&implantKnown&&product\.category==="implante"/);
 });

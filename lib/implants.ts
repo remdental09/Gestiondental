@@ -268,6 +268,26 @@ export function implantNotInChart(item: { tooth: string; history: PhaseEntry[]; 
   return placed ? { tooth, date: marks.cirugia || item.placedOn } : null;
 }
 
+/** Lo que deja de figurar en el estado actual de la pieza al pasar a implante o ausente (queda en su historial). */
+export function chartLosses(chart: { teeth: Record<number, string>; surfaces?: Record<number, object>; crowns?: Record<number, { material?: string; foundation?: string }>; extras?: Record<number, string[]>; missingReason?: Record<number, string> } | undefined, tooth: number): string[] {
+  if (!chart) return [];
+  const status = chart.teeth[tooth], crown = chart.crowns?.[tooth], faces = Object.keys(chart.surfaces?.[tooth] ?? {}), extras = chart.extras?.[tooth] ?? [];
+  return [
+    status && status !== "Sin hallazgos" ? `el estado «${status}»` : "",
+    crown ? `la corona${crown.material ? ` de ${crown.material}` : ""}${crown.foundation === "implant" ? " sobre implante" : ""}` : "",
+    faces.length ? `lo anotado en las caras ${faces.join(", ")}` : "",
+    extras.length ? extras.join(", ") : "",
+  ].filter(Boolean);
+}
+
+/** El hito se fecha en la instalación solo si no es anterior a otro cambio de la pieza ni a 5 años; si no, la fecha va en el detalle. */
+export function implantMarkDate(chart: { history?: Array<{ tooth: number; clinicalDate?: string; recordedAt: string }> } | undefined, tooth: number, date: string, today: string): { clinicalDate?: string; historyDetail?: string } {
+  if (!date) return {};
+  const later = (chart?.history ?? []).some(event => event.tooth === tooth && (event.clinicalDate || event.recordedAt.slice(0, 10)) > date);
+  if (!later && Number(date.slice(0, 4)) >= Number(today.slice(0, 4)) - 5) return { clinicalDate: date };
+  return { historyDetail: `Instalado el ${date.split("-").reverse().join("-")}` };
+}
+
 export const mm = (value: number | null) => value === null ? "" : String(value).replace(".", ",");
 
 /** «4,1 × 10 mm», o solo la medida registrada. */
