@@ -2,7 +2,7 @@
 import { Input } from "@/components/ui/input";
 import type { ReportFields } from "@/lib/report-reading";
 
-export type ReportHold = { id: number; file: File; fields: ReportFields; notice: string; /** Si vino de la bandeja de correo: se quita de ahí al guardarlo. */ inboxId?: number };
+export type ReportHold = { id: number; file: File; fields: ReportFields; notice: string };
 export type InboxItem = {
   id: number; name: string; contentType: string; size: number; subject: string; receivedOn: string;
   /** pendiente | leido | fallido */ readStatus: string; docKind: string; patientName: string;
