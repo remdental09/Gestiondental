@@ -24,10 +24,15 @@ const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounde
 /** Imágenes y PDF de un pegado: Safari en iPhone a veces entrega el archivo solo en `files`, no en `items`. */
 const clipboardImages = (data: DataTransfer | null): File[] => {
   if (!data) return [];
-  const wanted = (type: string) => type.startsWith("image/") || type === "application/pdf";
-  const fromItems = [...data.items].filter(item => wanted(item.type)).map(item => item.getAsFile()).filter((file): file is File => !!file);
-  return fromItems.length ? fromItems : [...data.files].filter(file => wanted(file.type));
+  const isPdf = (file: File) => file.type === "application/pdf" || (!file.type && file.name.toLowerCase().endsWith(".pdf"));
+  // Safari a veces entrega el PDF sin tipo: se le pone para que pase la validación.
+  const fix = (file: File) => file.type || !isPdf(file) ? file : new File([file], file.name, { type: "application/pdf" });
+  const wanted = (file: File) => file.type.startsWith("image/") || isPdf(file);
+  const fromItems = [...data.items].filter(item => item.kind === "file").map(item => item.getAsFile()).filter((file): file is File => !!file).filter(wanted).map(fix);
+  return fromItems.length ? fromItems : [...data.files].filter(wanted).map(fix);
 };
+/** Qué llegó realmente al pegar, para entender por qué no se reconoció. */
+const clipboardSummary = (data: DataTransfer | null) => data ? [...new Set([...data.items].map(item => `${item.kind}:${item.type || "sin tipo"}`))].join(", ") || "nada" : "nada";
 const cbctNote = (text: string) => text.trim() ? `${text.trim()} · Tomografía` : "Tomografía";
 const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
 
@@ -178,7 +183,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     const files = clipboardImages(event.clipboardData);
     event.preventDefault();
     event.currentTarget.textContent = "";
-    if (!files.length) { setError("Lo copiado no es una imagen ni un PDF. Copia el archivo y vuelve a intentarlo."); return; }
+    if (!files.length) { setError(`Lo copiado no es una imagen ni un PDF (llegó: ${clipboardSummary(event.clipboardData)}). Si es un PDF, usa «Subir imagen» y elígelo desde Archivos.`); return; }
     setError("");
     void receive(files);
   };
