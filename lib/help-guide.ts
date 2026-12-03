@@ -30,7 +30,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "paciente-nuevo", title: "Ingresar un paciente nuevo o corregir sus datos", notFor: ["asistente"], keywords: "nuevo paciente crear registrar ingresar datos editar telefono correo direccion",
-    steps: ["En «Inicio» o «Pacientes» toca «Nuevo paciente», completa los datos y guarda. El nombre necesita al menos nombre y dos apellidos.", "Para corregir datos, abre la ficha y toca «Editar datos».", "Si el paciente ya llenó su preingreso, elígelo dentro del mismo formulario y revísalo antes de guardar."],
+    steps: ["En «Inicio» o «Pacientes» toca «Nuevo paciente», completa los datos y guarda. Solo se exigen el nombre y un apellido; lo que falte queda advertido y se completa después.", "Para corregir datos, abre la ficha y toca «Editar datos».", "Si el paciente ya llenó su preingreso, elígelo dentro del mismo formulario y revísalo antes de guardar."],
     go: { section: "Pacientes" },
   },
   {

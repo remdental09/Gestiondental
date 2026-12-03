@@ -1,16 +1,30 @@
 /**
- * A clinical write requires a patient name with at least one given name and
- * two surname tokens (many people have no second name). This deliberately checks only completeness; it does not
- * guess where compound names or surnames begin and end.
+ * Lo único que exige el ingreso de un paciente nuevo: un nombre y un apellido (para poder reconocer la ficha).
+ * El segundo apellido y la fecha de nacimiento se advierten, pero no bloquean (ver `pendingPatientData`).
+ */
+export function hasMinimumPatientName(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  return parts.length >= 2 && parts.every(part => /[\p{L}]/u.test(part));
+}
+
+export function minimumNameRequiredMessage() {
+  return "Escribe al menos el nombre y un apellido del paciente.";
+}
+
+/** Datos que conviene completar después. Solo se advierten. */
+export function pendingPatientData(name: string, birthDate: string): string[] {
+  return [...(hasMinimumPatientName(name) && !hasFourNameParts(name) ? ["segundo apellido"] : []), ...(!birthDate.trim() ? ["fecha de nacimiento"] : [])];
+}
+
+/**
+ * Complete name: at least one given name and two surname tokens (many people have no second name). This deliberately
+ * checks only completeness; it does not guess where compound names or surnames begin and end.
  */
 export function hasFourNameParts(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const parts = value.trim().split(/\s+/).filter(Boolean);
   return parts.length >= 3 && parts.every(part => /[\p{L}]/u.test(part));
-}
-
-export function fullNameRequiredMessage() {
-  return "Completa el nombre y los dos apellidos del paciente antes de guardar (el segundo nombre es opcional).";
 }
 
 export function normalizePatientName(value: string): string {

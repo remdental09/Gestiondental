@@ -11,12 +11,12 @@ import { validRut } from "@/lib/dictation/patient-check";
 import { PatientDocumentField } from "@/components/patient-document-field";
 import { asDocumentType, isValidDocument, type DocumentType } from "@/lib/patient-document";
 import type { DictatedIdentity, PatientDecision } from "@/lib/dictation/patient-identify";
-import { hasFourNameParts } from "@/app/patient-identity";
+import { hasMinimumPatientName, pendingPatientData } from "@/app/patient-identity";
 import { WordDiffView, useTextCorrection } from "@/components/text-correction";
 import { VoiceCommandCard, type AnnulReplacement, type RemovalMode } from "@/components/evolution-annul";
 import { chileTodayIso, parseVoiceCommand, type CommandNote } from "@/lib/dictation/voice-command";
 
-const fourNames = (value: string): boolean => hasFourNameParts(value);
+const minimumName = (value: string): boolean => hasMinimumPatientName(value);
 
 type PatientOption = { id: number; name: string; rut?: string | null; birthDate?: string | null; phone?: string | null; email?: string | null };
 export type NewPatientFields = { name: string; rut: string; documentType?: DocumentType; birthDate: string; phone: string; email: string };
@@ -186,15 +186,15 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
   const validPhoneValue = (value: string) => !value || (/^[+\d()\s.-]{7,24}$/.test(value) && value.replace(/\D/g, "").length >= 8);
   const validEmailValue = (value: string) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
   const validBirthDate = /^\d{4}-\d{2}-\d{2}$/.test(fields.birthDate);
-  const canCreate = fourNames(fields.name) && validBirthDate
+  const canCreate = minimumName(fields.name) && (!fields.birthDate || validBirthDate)
     && (!fields.rut.trim() || isValidDocument(fields.rut, asDocumentType(fields.documentType)))
     && validPhoneValue(fields.phone.trim())
     && validEmailValue(fields.email.trim());
   const missingRequired = [
-    ...(!fourNames(fields.name) ? ["nombre completo (nombre y dos apellidos)"] : []),
-    ...(!validBirthDate ? ["fecha de nacimiento"] : []),
+    ...(!minimumName(fields.name) ? ["nombre y un apellido"] : []),
   ];
   const missingOptional = [
+    ...pendingPatientData(fields.name, fields.birthDate),
     ...(!fields.rut.trim() ? ["documento de identidad"] : []),
     ...(!fields.phone.trim() ? ["teléfono"] : []),
     ...(!fields.email.trim() ? ["correo"] : []),
@@ -299,13 +299,13 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
             </section>}
             {choice === "new" && onOpenNewPatientForm && <p className="rounded-lg border border-[#dddbe6] bg-white p-3 text-xs leading-5 text-[#615f73]" data-testid="global-dictation-new-form-note">Se abrirá el formulario de nuevo paciente para que escribas tú el nombre, la fecha de nacimiento, el RUT, el teléfono y el correo. El dictado no llena esos datos.</p>}
             {choice === "new" && !onOpenNewPatientForm && <div className="space-y-2 rounded-lg border border-[#dddbe6] bg-white p-3" data-testid="global-dictation-new-patient">
-              <p className="text-xs leading-5 text-[#615f73]">Para crear la ficha la app pide el nombre y los dos apellidos (el segundo nombre es opcional) y la fecha de nacimiento. Lo demás es opcional y se puede completar después.</p>
+              <p className="text-xs leading-5 text-[#615f73]">Para crear la ficha basta el nombre y un apellido. Lo demás se puede completar después.</p>
               <p className="text-xs leading-5 text-[#615f73]">El dictado ya se distribuyó en los campos detectados. Los datos marcados en rojo quedan pendientes; el RUT, teléfono y correo se pueden completar después.</p>
               <label className="block space-y-1 font-medium">Nombre completo *
-                <Input aria-invalid={!fourNames(fields.name)} className={fourNames(fields.name) ? "text-base sm:text-sm" : "border-rose-400 text-base text-rose-900 ring-1 ring-rose-300 sm:text-sm"} value={fields.name} onChange={(event) => setFields((current) => ({ ...current, name: event.target.value }))} autoCapitalize="words" data-testid="global-dictation-new-name" />
+                <Input aria-invalid={!minimumName(fields.name)} className={minimumName(fields.name) ? "text-base sm:text-sm" : "border-rose-400 text-base text-rose-900 ring-1 ring-rose-300 sm:text-sm"} value={fields.name} onChange={(event) => setFields((current) => ({ ...current, name: event.target.value }))} autoCapitalize="words" data-testid="global-dictation-new-name" />
               </label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="block space-y-1 font-medium">Fecha de nacimiento *
+                <label className="block space-y-1 font-medium">Fecha de nacimiento
                   <Input type="date" aria-invalid={!validBirthDate} className={validBirthDate ? "text-base sm:text-sm" : "border-rose-400 text-base text-rose-900 ring-1 ring-rose-300 sm:text-sm"} value={fields.birthDate} onChange={(event) => setFields((current) => ({ ...current, birthDate: event.target.value }))} data-testid="global-dictation-new-birth" />
                 </label>
                 <PatientDocumentField value={fields.rut} docType={asDocumentType(fields.documentType)} testId="global-dictation-new-document" onChange={(value, type) => setFields((current) => ({ ...current, rut: value, documentType: type }))} />
@@ -317,9 +317,9 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
                 </label>
               </div>
               {(missingRequired.length > 0 || missingOptional.length > 0 || (fields.rut.trim() && !isValidDocument(fields.rut, asDocumentType(fields.documentType))) || (fields.phone.trim() && !validPhoneValue(fields.phone.trim())) || (fields.email.trim() && !validEmailValue(fields.email.trim()))) && <p role="alert" className="rounded-md bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">
-                Pendiente en rojo: {[...missingRequired, ...missingOptional.filter((field) => !fields[field === "RUT" ? "rut" : field === "teléfono" ? "phone" : "email"].trim())].join(", ")}
+                Pendiente en rojo: {[...missingRequired, ...missingOptional].join(", ")}
                 {(fields.rut.trim() && !isValidDocument(fields.rut, asDocumentType(fields.documentType))) || (fields.phone.trim() && !validPhoneValue(fields.phone.trim())) || (fields.email.trim() && !validEmailValue(fields.email.trim())) ? " Hay un dato dictado con formato inválido; corrígelo antes de continuar." : ""}
-                {missingRequired.length > 0 ? " Completa nombre y fecha para crear la ficha; el dictado clínico no se pierde." : ""}
+                {missingRequired.length > 0 ? " Escribe nombre y apellido para crear la ficha; el dictado clínico no se pierde." : ""}
               </p>}
             </div>}
             {command && chosenId && onAnnul && <VoiceCommandCard key={`${chosenId}-${command.evidence}`} command={command} patientName={chosenName} notes={notes.filter((note) => note.patientId === chosenId)} onConfirm={(evolutionId, mode, reason, replacement) => onAnnul(chosenId, evolutionId, mode, reason, replacement)} onDismiss={() => setCommandDismissed(true)} />}

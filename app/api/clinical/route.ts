@@ -21,7 +21,7 @@ import { displayName } from "@/lib/clinician-profile";
 import { ClinicalImportError, runDriveRecordImport } from "@/app/clinical-import";
 import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { cementedCrownFromEvolution } from "@/app/crown-evidence";
-import { fullNameRequiredMessage, hasFourNameParts } from "@/app/patient-identity";
+import { hasMinimumPatientName, minimumNameRequiredMessage } from "@/app/patient-identity";
 import { getDb } from "@/db";
 import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
@@ -422,8 +422,8 @@ async function handlePost(request: Request) {
     if (action === "createPatient") {
       const name = string(input.name, 180), birthDateInput = typeof input.birthDate === "string" ? input.birthDate.trim() : "", birthDate = string(birthDateInput, 10), rutRaw = string(input.rut, 30), documentType = asDocumentType(input.documentType), phone = string(input.phone, 24), email = string(input.email, 254);
       if (!validPhone(phone) || !validEmail(email) || !profilePhonesValid(normalizeProfile(input.profile))) return error("Revisa el teléfono y el correo electrónico.");
-      if (!hasFourNameParts(name)) return error(fullNameRequiredMessage());
-      if (birthDateInput.length > 10 || !birthDate || !validDate(birthDate) || birthDate > dateInChile() || Number(birthDate.slice(0, 4)) < Number(dateInChile().slice(0, 4)) - 125 || (rutRaw && !isValidDocument(rutRaw, documentType))) return error("Revisa el nombre, fecha de nacimiento y documento de identidad. La fecha de nacimiento es obligatoria.");
+      if (!hasMinimumPatientName(name)) return error(minimumNameRequiredMessage());
+      if ((birthDateInput && (birthDateInput.length > 10 || !validDate(birthDate) || birthDate > dateInChile() || Number(birthDate.slice(0, 4)) < Number(dateInChile().slice(0, 4)) - 125)) || (rutRaw && !isValidDocument(rutRaw, documentType))) return error("Revisa el nombre, fecha de nacimiento y documento de identidad.");
       const rut = rutRaw ? storedDocument(rutRaw, documentType) : null;
       if (rut && (await db.select({ id: patients.id }).from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.rut, rut)))).length) return error("Ya existe un paciente con ese documento de identidad.", 409);
       const intakeId = input.intakeId === undefined || input.intakeId === null ? null : Number(input.intakeId);
