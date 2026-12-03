@@ -269,6 +269,17 @@ export const reportInbox = sqliteTable("report_inbox", {
   contentType: text("content_type").notNull(),
   size: integer("size").notNull(),
   receivedAt: text("received_at").notNull(),
+  /** pendiente | leido | fallido: lectura con IA de los datos del documento. */
+  readStatus: text("read_status").notNull().default("pendiente"),
+  /** informe | radiografia | tomografia | otro (según la IA; el profesional puede corregirlo). */
+  docKind: text("doc_kind").notNull().default(""),
+  /** Nombre del paciente tal como figura en el documento: solo sirve para sugerir la ficha. */
+  patientName: text("patient_name").notNull().default(""),
+  center: text("center").notNull().default(""),
+  radiologist: text("radiologist").notNull().default(""),
+  reportDate: text("report_date").notNull().default(""),
+  examDate: text("exam_date").notNull().default(""),
+  exam: text("exam").notNull().default(""),
 }, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id)]);
 
 /** Trazabilidad de productos biomédicos (implantes, injertos, membranas…): foto de la etiqueta + datos confirmados por el profesional. */

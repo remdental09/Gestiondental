@@ -124,8 +124,13 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "imagenes", title: "Subir radiografías, fotos y capturas", keywords: "imagen radiografia foto subir cbct capturadora blue sky pdf",
-    steps: ["En la ficha abre «Imágenes» y toca «Subir imagen». Si quieres, elige antes la pieza en el odontograma pequeño.", "Para capturar desde Blue Sky Plan en Windows: «Descargar capturadora», instálala y toca «Conectar capturadora»."],
-    go: tab("imagenes", "Imágenes"),
+    steps: ["En la ficha abre «Imagenología» y toca «Subir imagen». Si quieres, elige antes la pieza en el odontograma pequeño.", "Para capturar desde Blue Sky Plan en Windows: «Descargar capturadora», instálala y toca «Conectar capturadora»."],
+    go: tab("imagenes", "Imagenología"),
+  },
+  {
+    id: "imagenologia-recibida", title: "Recibir informes y radiografías por correo", notFor: ["recepcion", "asistente"], keywords: "informe radiologico radiografia correo reenviar iphone pdf tomografia centro radiologico imagenologia",
+    steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl; debe ser el mismo correo con que ingresas.", "Abre «Imagenología recibida»: la IA completa centro, radiólogo, fecha y examen. Elige el paciente y toca «Asignar»."],
+    go: { section: "Imagenología recibida" },
   },
   {
     id: "productos", title: "Registrar productos e implantes usados (trazabilidad)", keywords: "producto etiqueta qr lote serie implante injerto trazabilidad implantologia", clinical: true,

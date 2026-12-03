@@ -35,7 +35,7 @@ import { emptyAddress, formatAddress, type PatientAddress } from "@/lib/patient-
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewerInitials } from "@/app/access-owners";
 import { displayName as clinicianDisplayName } from "@/lib/clinician-profile";
-import { Activity, ArrowLeft, Banknote, BarChart3, BellRing, Boxes, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Home as HomeIcon, FilePlus2, FileText, LayoutDashboard, LogOut, Menu, Mail, Mic, Pencil, Plus, Search, Trash2, Receipt, ScrollText, Settings, UserRound, Users, Wallet, X } from "lucide-react";
+import { Activity, Inbox, ArrowLeft, Banknote, BarChart3, BellRing, Boxes, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Home as HomeIcon, FilePlus2, FileText, LayoutDashboard, LogOut, Menu, Mail, Mic, Pencil, Plus, Search, Trash2, Receipt, ScrollText, Settings, UserRound, Users, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -89,6 +89,7 @@ const BudgetCard = lazy(() => import("@/components/budget-plan").then(module => 
 const BudgetItemsEditor = lazy(() => import("@/components/budget-plan").then(module => ({ default: module.BudgetItemsEditor })));
 const BudgetCardsBoard = lazy(() => import("@/components/budget-cards-board").then(module => ({ default: module.BudgetCardsBoard })));
 const BudgetTree = lazy(() => import("@/components/budget-tree").then(module => ({ default: module.BudgetTree })));
+const ReceivedImagingSection = lazy(() => import("@/components/received-imaging").then(module => ({ default: module.ReceivedImagingSection })));
 const CashRegisterSection = lazy(() => import("@/components/cash-register").then(module => ({ default: module.CashRegisterSection })));
 const EvolutionHistory = lazy(() => import("@/components/evolution-history").then(module => ({ default: module.EvolutionHistory })));
 const PatientTimeline = lazy(() => import("@/components/patient-timeline").then(module => ({ default: module.PatientTimeline })));
@@ -112,7 +113,7 @@ const PATIENT_TABS=[
   {value:"historial",label:"Historial",style:"border-[#d5d0e1]! bg-[#efedf5]! text-[#4f3d76]! hover:bg-[#e5e1ee]! data-[state=active]:border-[#8a7ab0]! data-[state=active]:bg-[#8a7ab0]! data-[state=active]:text-white!"},
   {value:"odontograma",label:"Odontograma",style:"border-[#d2ccde]! bg-[#eae8f0]! text-[#514076]! hover:bg-[#e1ddea]! data-[state=active]:border-[#8772b3]! data-[state=active]:bg-[#8772b3]! data-[state=active]:text-white!"},
   {value:"periodontograma",label:"Periodontograma",style:"border-[#d7d2e2]! bg-[#eeebf3]! text-[#503f75]! hover:bg-[#e4e0ec]! data-[state=active]:border-[#7d66ad]! data-[state=active]:bg-[#7d66ad]! data-[state=active]:text-white!"},
-  {value:"imagenes",label:"Imágenes",style:"border-[#c4c9f2]! bg-[#e4e7fb]! text-[#33408f]! hover:bg-[#d8dcf8]! data-[state=active]:border-[#5b6bd6]! data-[state=active]:bg-[#5b6bd6]! data-[state=active]:text-white!"},
+  {value:"imagenes",label:"Imagenología",style:"border-[#c4c9f2]! bg-[#e4e7fb]! text-[#33408f]! hover:bg-[#d8dcf8]! data-[state=active]:border-[#5b6bd6]! data-[state=active]:bg-[#5b6bd6]! data-[state=active]:text-white!"},
   {value:"productos",label:"Productos",style:"border-[#b9dccb]! bg-[#e0f5ea]! text-[#1f6e4d]! hover:bg-[#d2eedf]! data-[state=active]:border-[#2f9e6e]! data-[state=active]:bg-[#2f9e6e]! data-[state=active]:text-white!"},
   {value:"endodoncia",label:"Endodoncia",style:"border-[#c7c0d6]! bg-[#e0dce9]! text-[#49396b]! hover:bg-[#d5d0e1]! data-[state=active]:border-[#473a6d]! data-[state=active]:bg-[#473a6d]! data-[state=active]:text-white!"},
   {value:"implantologia",label:"Implantología",style:"border-[#cdc3e0]! bg-[#e9e3f4]! text-[#4b2f78]! hover:bg-[#ded5ef]! data-[state=active]:border-[#6b4aa0]! data-[state=active]:bg-[#6b4aa0]! data-[state=active]:text-white!"},
@@ -497,7 +498,7 @@ export default function Home(){
     title:diagnosis.title,
     detail:[diagnosis.code?`CIE-11 ${diagnosis.code}`:"",diagnosis.findings].filter(Boolean).join(" · "),
   }))) as ToothHistoryEvent[]).concat(evolutionMilestones(patientNotes),endoMilestones(endoByPatient[selectedId]?.cases??[],patientNotes));
-  const nav=([{name:"Inicio",icon:HomeIcon},{name:"Resumen",icon:LayoutDashboard},{name:"Dashboard",icon:BarChart3},{name:"Pacientes",icon:Users},{name:"Agenda",icon:CalendarDays},{name:"Controles",icon:BellRing},{name:"Presupuestos",icon:Wallet},{name:"Caja",icon:Banknote},{name:"Aranceles",icon:Receipt},{name:"Configuración",icon:Settings},{name:"Documentación",icon:FileText},{name:"Inventario",icon:Boxes}]).filter(item=>navAllowed(spaceRole,item.name));
+  const nav=([{name:"Inicio",icon:HomeIcon},{name:"Resumen",icon:LayoutDashboard},{name:"Dashboard",icon:BarChart3},{name:"Pacientes",icon:Users},{name:"Agenda",icon:CalendarDays},{name:"Controles",icon:BellRing},{name:"Presupuestos",icon:Wallet},{name:"Caja",icon:Banknote},{name:"Imagenología recibida",icon:Inbox},{name:"Aranceles",icon:Receipt},{name:"Configuración",icon:Settings},{name:"Documentación",icon:FileText},{name:"Inventario",icon:Boxes}]).filter(item=>navAllowed(spaceRole,item.name));
   const goHome=()=>{setSection("Inicio");setNavigationHistory([]);setMobileNav(false)};
   const navigateTo=(destination:string,id=selectedId,tab=activeTab)=>{
     setLinkNotice("");
@@ -1253,6 +1254,7 @@ export default function Home(){
         {section==="Documentación"&&<Suspense fallback={<div className="min-h-[220px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando documentación…</div>}><DocumentationPanel key={docStart?.nonce??0} start={docStart} patients={patients} budgetCounts={Object.fromEntries(patients.map(p=>[p.id,budgets.filter(b=>b.patientId===p.id).length]))} onOpenBudgets={id=>openPatient(id,"presupuestos")}/></Suspense>}
         {section==="Dashboard"&&<Suspense fallback={<div className="min-h-[220px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando dashboard…</div>}><DashboardPanel/></Suspense>}
         {section==="Controles"&&<ControlsSection key={controlStart?.nonce??0} start={controlStart} onOpenPatient={id=>openPatient(id)} clinicName={clinicName}/>}
+        {section==="Imagenología recibida"&&navAllowed(spaceRole,"Imagenología recibida")&&<Suspense fallback={<div className="min-h-[220px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando la imagenología recibida…</div>}><ReceivedImagingSection patients={patients} onSaved={image=>{setClinicalImages(previous=>[image,...previous]);requestDriveBackup(image.patientId);}} onOpenPatient={id=>openPatient(id,"imagenes")}/></Suspense>}
         {section==="Caja"&&navAllowed(spaceRole,"Caja")&&<Suspense fallback={<div className="min-h-[220px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando la caja…</div>}><CashRegisterSection onOpenPatient={id=>openPatient(id,"presupuestos")}/></Suspense>}
         {section==="Inventario"&&<Suspense fallback={<div className="min-h-[220px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando inventario…</div>}><InventoryPanel/></Suspense>}
         

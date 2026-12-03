@@ -20,8 +20,8 @@ export async function GET() {
       await env.BUCKET.delete(row.object_key);
       await env.DB.prepare("DELETE FROM report_inbox WHERE id = ? AND owner_id = ?").bind(row.id, ownerId).run();
     }
-    const rows = await env.DB.prepare("SELECT id, name, content_type, size, subject, received_at FROM report_inbox WHERE owner_id = ? ORDER BY id DESC LIMIT 50").bind(ownerId)
-      .all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string }>();
-    return Response.json({ items: rows.results.map(row => ({ id: row.id, name: row.name, contentType: row.content_type, size: row.size, subject: row.subject, receivedOn: chileDay(row.received_at) })) }, { headers: { "Cache-Control": "no-store" } });
+    const rows = await env.DB.prepare("SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam FROM report_inbox WHERE owner_id = ? ORDER BY id DESC LIMIT 100").bind(ownerId)
+      .all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string }>();
+    return Response.json({ items: rows.results.map(row => ({ id: row.id, name: row.name, contentType: row.content_type, size: row.size, subject: row.subject, receivedOn: chileDay(row.received_at), readStatus: row.read_status, docKind: row.doc_kind, patientName: row.patient_name, center: row.center, radiologist: row.radiologist, reportDate: row.report_date, examDate: row.exam_date, exam: row.exam })) }, { headers: { "Cache-Control": "no-store" } });
   } catch { return fail("No se pudo leer la bandeja.", 503); }
 }
