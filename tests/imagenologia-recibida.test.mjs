@@ -56,3 +56,22 @@ test("correos autorizados: se confirman con código y el buzón los reconoce", a
   assert.equal(judgeSenderCode({ ...row, code_expires_at: "2026-12-03T11:00:00Z" }, "abc", now), "expirado");
   assert.equal(judgeSenderCode({ ...row, attempts: 5 }, "abc", now), "intentos");
 });
+
+test("la IA también lee el correo: asunto, archivo, reenvío y fecha", async () => {
+  const { mailContextText, REPORT_PROMPT, MAIL_BODY_MAX } = await import("../lib/report-reading.ts");
+  const text = mailContextText({ subject: "Fwd: WILLIANIS URDANETA TORO", fileName: "URDANETA_TORO_WILLIANIS_150.jpg", date: "2026-04-15", body: "De: 3DRay Centro Radiológico\n\n\n\nJunto con saludar, adjunto lo solicitado." });
+  assert.match(text, /^Asunto: WILLIANIS URDANETA TORO/);
+  assert.match(text, /Nombre del archivo: URDANETA_TORO_WILLIANIS_150\.jpg/);
+  assert.match(text, /Fecha del correo: 2026-04-15/);
+  assert.match(text, /3DRay Centro Radiológico/);
+  assert.doesNotMatch(text, /\n\n\n/);
+  assert.equal(mailContextText({ subject: "", fileName: "", date: "", body: "x".repeat(MAIL_BODY_MAX + 500) }).length < MAIL_BODY_MAX + 40, true);
+  assert.match(REPORT_PROMPT, /Lo que dice el archivo manda sobre el correo/);
+  assert.match(read("app/report-ai.ts"), /mailContextText\(mail\)/);
+  assert.match(read("app/inbox-reading.ts"), /mail_body, mail_date/);
+  assert.match(read("app/inbox-reading.ts"), /row\.mail_date/);
+  const inbound = read("app/inbound-mail.ts");
+  assert.match(inbound, /mail_body, mail_date/);
+  assert.match(inbound, /parsed\.text/);
+  for (const column of ["mail_body", "mail_date"]) assert.match(read("drizzle/0044_report_inbox_mail.sql"), new RegExp(column));
+});

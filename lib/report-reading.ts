@@ -17,8 +17,22 @@ export const REPORT_PROMPT = [
   "fecha_informe: la fecha en que se emitió el informe, como AAAA-MM-DD. En formato chileno 28-11-2026 es 28 de noviembre. Si no hay fecha, null.",
   "fecha_examen: la fecha en que se tomó la radiografía o el examen, solo si el documento la indica expresamente (por ejemplo en el encabezado de una tomografía o en la propia imagen); si solo hay una fecha de informe, null.",
   "examen: el tipo de examen pedido o informado, en pocas palabras, copiado del documento (por ejemplo «Tomografía computada cone beam diente 7» o «Radiografía panorámica»). Si no se ve, null.",
+  "Si junto al archivo viene el correo en que llegó (asunto, nombre del archivo y texto, a veces con un reenvío), úsalo para completar lo que el archivo no muestra: el nombre del paciente suele estar en el asunto o en el nombre del archivo (puede venir como APELLIDO_NOMBRE); el centro radiológico, en el remitente original, el reenvío o la firma del correo; la fecha, en el encabezado del correo. Lo que dice el archivo manda sobre el correo. Ignora saludos, direcciones y teléfonos.",
   "No devuelvas edad, diagnóstico ni hallazgos. No inventes datos: si algo no aparece claramente, usa null.",
 ].join("\n");
+
+export type MailContext = { subject: string; fileName: string; body: string; date: string };
+export const MAIL_BODY_MAX = 3000;
+/** Texto del correo para la IA: sin «Fwd:», sin espacios sobrantes y acotado. */
+export function mailContextText(context: MailContext): string {
+  const lines = [
+    context.subject ? `Asunto: ${context.subject.replace(/^((fwd?|rv|re):\s*)+/i, "")}` : "",
+    context.fileName ? `Nombre del archivo: ${context.fileName}` : "",
+    context.date ? `Fecha del correo: ${context.date}` : "",
+    context.body.trim() ? `Texto del correo:\n${context.body.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAIL_BODY_MAX)}` : "",
+  ].filter(Boolean);
+  return lines.join("\n");
+}
 
 const FIELD = { anyOf: [{ type: "string" }, { type: "null" }] };
 export const REPORT_SCHEMA = {
