@@ -1,0 +1,38 @@
+// Correos a informes@speakdent.cl: el informe adjunto queda en la bandeja de la cuenta cuyo correo lo envió.
+// No se asigna a ningún paciente ni se lee con IA aquí: el profesional lo abre desde la ficha y confirma.
+import PostalMime from "postal-mime";
+import { normalizeEmail } from "@/lib/email-login";
+import { resolveOwnerWithRegistration, type OwnerConfig } from "@/app/access-owners";
+import { checkUploadQuota, type QuotaDb } from "@/lib/space-quota";
+import { INBOX_ADDRESS, INBOX_MAX_PENDING, INBOX_MAX_RAW_BYTES, pickInboxFiles, senderLooksForged } from "@/lib/inbound-mail";
+
+export type InboundEnv = OwnerConfig & { DB: D1Database; BUCKET: R2Bucket };
+
+export async function handleInboundEmail(message: ForwardableEmailMessage, env: InboundEnv): Promise<void> {
+  const to = message.to.trim().toLowerCase();
+  if (to !== INBOX_ADDRESS) { message.setReject("Dirección no válida."); return; }
+  const sender = normalizeEmail(message.from);
+  const owner = sender ? await resolveOwnerWithRegistration(sender, env) : null;
+  if (!sender || !owner?.ok) { message.setReject("Esta dirección solo recibe informes de cuentas de SpeakDent. Envía desde el correo con el que ingresas."); return; }
+  if (senderLooksForged(message.headers.get("authentication-results"))) { message.setReject("No se pudo verificar el remitente."); return; }
+  const ownerId = owner.owner.ownerId;
+  // Solo cuentas con uso real: con registro abierto cualquier correo tiene un espacio posible, pero no debe llenar el almacenamiento.
+  const known = await env.DB.prepare("SELECT 1 AS ok FROM patients WHERE owner_id = ? LIMIT 1").bind(ownerId).first();
+  if (!known) { message.setReject("Esta dirección solo recibe informes de cuentas de SpeakDent. Envía desde el correo con el que ingresas."); return; }
+  if (message.rawSize > INBOX_MAX_RAW_BYTES) { message.setReject("El correo es demasiado grande."); return; }
+  const parsed = await PostalMime.parse(await new Response(message.raw).arrayBuffer());
+  const files = pickInboxFiles(parsed.attachments);
+  if (!files.length) { message.setReject("No encontré un informe adjunto en PDF, JPG o PNG de hasta 10 MB."); return; }
+  const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM report_inbox WHERE owner_id = ?").bind(ownerId).first<{ n: number }>();
+  if ((pending?.n ?? 0) + files.length > INBOX_MAX_PENDING) { message.setReject("Tienes muchos informes sin asignar. Asigna o descarta algunos desde la ficha."); return; }
+  if (await checkUploadQuota(env.DB as unknown as QuotaDb, ownerId, files.reduce((sum, file) => sum + file.bytes.length, 0))) { message.setReject("No hay espacio de almacenamiento disponible en tu cuenta."); return; }
+  const subject = (parsed.subject ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  for (const file of files) {
+    const key = `inbox/${ownerId}/${crypto.randomUUID()}`;
+    await env.BUCKET.put(key, file.bytes, { httpMetadata: { contentType: file.contentType } });
+    try {
+      await env.DB.prepare("INSERT INTO report_inbox (owner_id, from_email, subject, object_key, name, content_type, size, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(ownerId, sender, subject, key, file.name, file.contentType, file.bytes.length, new Date().toISOString()).run();
+    } catch (error) { await env.BUCKET.delete(key); throw error; }
+  }
+}

@@ -776,6 +776,12 @@ const worker = {
     if (assets && isBuildAssetPath(new URL(request.url).pathname)) return serveBuildAsset(request, assets);
     return oauthProvider.fetch(request, env, context);
   },
+  // Correo entrante (Email Routing → informes@speakdent.cl): informes por reenvío desde el celular.
+  async email(message: ForwardableEmailMessage, env: OAuthEnv) {
+    const { handleInboundEmail } = await import("./app/inbound-mail");
+    try { await handleInboundEmail(message, env as unknown as Parameters<typeof handleInboundEmail>[1]); }
+    catch { message.setReject("No se pudo procesar el correo. Intenta otra vez."); }
+  },
   async scheduled(controller: ScheduledController, env: OAuthEnv, context: ExecutionContext) {
     const { runScheduled } = await import("./app/scheduled");
     context.waitUntil(runScheduled(controller.cron, env as unknown as Parameters<typeof runScheduled>[1]));

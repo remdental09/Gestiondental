@@ -2,7 +2,8 @@
 import { Input } from "@/components/ui/input";
 import type { ReportFields } from "@/lib/report-reading";
 
-export type ReportHold = { id: number; file: File; fields: ReportFields; notice: string };
+export type ReportHold = { id: number; file: File; fields: ReportFields; notice: string; /** Si vino de la bandeja de correo: se quita de ahí al guardarlo. */ inboxId?: number };
+export type InboxItem = { id: number; name: string; contentType: string; size: number; subject: string; receivedOn: string };
 
 /** Pide a la IA el centro, las fechas y el examen del informe; si no responde, devuelve campos vacíos para completar a mano. */
 export async function readReport(file: File): Promise<{ fields: ReportFields; notice: string }> {
