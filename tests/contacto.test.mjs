@@ -5,7 +5,7 @@ import { cleanContact, saveContact, listContacts, pendingContacts, setContactRes
 import { contactRoute } from "../lib/contact-web.ts";
 import { AUTH_RATE_DDL, AUTH_SESSIONS_DDL } from "../lib/session-store.ts";
 import { apiDenied } from "../lib/role-policy.ts";
-import { contactMail, notifyContact } from "../lib/contact-mail.ts";
+import { contactMail, contactReplyMail, notifyContact, sendContactReply } from "../lib/contact-mail.ts";
 
 const source = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const sqlite = await import("node:sqlite").catch(() => null);
@@ -163,4 +163,18 @@ test("tabla aditiva: migración 0036 con el mismo contenido que la aplicación y
   const at = journal.entries.findIndex((entry) => entry.tag === "0036_contact_messages");
   assert.equal(journal.entries[at].idx, 36);
   assert.ok(journal.entries[at].when > journal.entries[at - 1].when);
+});
+
+test("la respuesta sale de contactanos@speakdent.cl hacia quien escribió y deja copia al desarrollador", async () => {
+  const sent = [];
+  const env = { DEVELOPER_EMAILS: "dev@example.com", EMAIL: { send: async (mail) => { sent.push(mail); } } };
+  const stored = { ...message, id: 1, source: "app", createdAt: "2026-11-29T12:00:00.000Z", resolvedAt: null };
+  assert.equal(await sendContactReply(env, stored, "Gracias por escribir"), true);
+  assert.deepEqual(sent.map((m) => [m.from.email, m.to]), [["contactanos@speakdent.cl", "prueba@example.com"], ["contactanos@speakdent.cl", "dev@example.com"]]);
+  assert.equal(sent[0].replyTo, "contactanos@speakdent.cl");
+  assert.match(sent[0].text, /Gracias por escribir[\s\S]*> Mensaje de ejemplo/);
+  assert.doesNotMatch(contactReplyMail({ ...stored, source: "web" }, "Hola").text, /Mensaje de ejemplo/, "correo sin verificar: no se cita");
+  const log = console.error; console.error = () => {};
+  try { assert.equal(await sendContactReply({ EMAIL: { send: async () => { throw new Error("caído"); } } }, stored, "Hola"), false); } finally { console.error = log; }
+  assert.equal(await sendContactReply({}, stored, "Hola"), false);
 });

@@ -1,7 +1,8 @@
 // Mensajes de «Contáctanos». Solo el desarrollador (DEVELOPER_EMAILS).
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
-import { listContacts, pendingContacts, setContactResolved, type ContactDb } from "@/lib/contact";
+import { CONTACT_REPLY_MAX, getContact, listContacts, pendingContacts, setContactResolved, type ContactDb } from "@/lib/contact";
+import { sendContactReply, type ContactMailEnv } from "@/lib/contact-mail";
 import { isDeveloperEmail } from "@/lib/developer-dashboard";
 
 export const runtime = "edge";
@@ -28,10 +29,22 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const refused = await denied(); if (refused) return refused;
   if (request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Origen no permitido." }, 403);
-  const body = await request.json().catch(() => null) as { id?: unknown; resolved?: unknown } | null;
+  const body = await request.json().catch(() => null) as { id?: unknown; resolved?: unknown; reply?: unknown } | null;
   const id = Number(body?.id);
-  if (!Number.isSafeInteger(id) || id <= 0 || typeof body?.resolved !== "boolean") return json({ error: "Solicitud no válida." }, 400);
+  const reply = typeof body?.reply === "string" ? body.reply.replace(/\r\n?/g, "\n").trim() : null;
+  if (!Number.isSafeInteger(id) || id <= 0 || (reply === null && typeof body?.resolved !== "boolean")) return json({ error: "Solicitud no válida." }, 400);
   if (!config.DB) return json({ error: "Base de datos no disponible." }, 503);
-  try { return (await setContactResolved(config.DB, id, body.resolved)) ? json({ ok: true }) : json({ error: "Mensaje no encontrado." }, 404); }
+  if (reply !== null) {
+    if (!reply || reply.length > CONTACT_REPLY_MAX) return json({ error: `Escribe una respuesta de hasta ${CONTACT_REPLY_MAX} caracteres.` }, 400);
+    // El destinatario sale siempre del mensaje guardado, nunca de la solicitud.
+    const message = await getContact(config.DB, id).catch(() => null);
+    if (!message) return json({ error: "Mensaje no encontrado." }, 404);
+    if (!(await sendContactReply(env as unknown as ContactMailEnv, message, reply))) return json({ error: "No se pudo confirmar el envío. Intenta de nuevo en un momento." }, 502);
+    // Ya salió: si no se alcanza a marcar, queda pendiente y se puede marcar a mano.
+    await setContactResolved(config.DB, id, true).catch(() => false);
+    return json({ ok: true });
+  }
+  const resolved = body?.resolved === true;
+  try { return (await setContactResolved(config.DB, id, resolved)) ? json({ ok: true }) : json({ error: "Mensaje no encontrado." }, 404); }
   catch { return json({ error: "No se pudo guardar." }, 500); }
 }
