@@ -14,6 +14,9 @@ export const PASSKEY_MAX_PER_EMAIL = 4;
 /** Teléfono (no tableta ni computador): la misma regla que el tope de inactividad de la sesión. */
 export const isPhoneUserAgent = (userAgent: string | null | undefined): boolean => /iPhone|iPod|Android.*Mobile|Mobile.*Android/.test(userAgent || "");
 
+/** Nombre con que se guarda la llave. iPhone y Android no se comparten llaves entre sí. */
+export const passkeyLabel = (userAgent: string | null | undefined): string => /iPhone|iPod/.test(userAgent || "") ? "iPhone" : "Teléfono Android";
+
 export function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);

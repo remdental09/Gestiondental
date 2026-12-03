@@ -32,6 +32,12 @@ export async function countPasskeys(db: SessionDb, email: string): Promise<numbe
   return Number(row?.n ?? 0);
 }
 
+/** ¿La cuenta tiene una llave de este tipo de teléfono? */
+export async function hasPasskey(db: SessionDb, email: string, label: string): Promise<boolean> {
+  const row = await db.prepare("SELECT 1 AS n FROM auth_passkeys WHERE email = ? AND label = ? LIMIT 1").bind(email.trim().toLowerCase(), label).first<{ n: number }>();
+  return Boolean(row);
+}
+
 /** Guarda una llave nueva. Falso si ya hay el máximo para ese correo o si el identificador ya existe. */
 export async function savePasskey(db: SessionDb, key: { id: string; email: string; publicKey: string; counter: number; label: string }, now = Date.now()): Promise<boolean> {
   const email = key.email.trim().toLowerCase();

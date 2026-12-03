@@ -14,9 +14,9 @@ import { allowLogin, confirmWithoutCode, createSession, crossSiteWrite, isStored
 import { CODE_PATH, CODE_RESEND_PATH, loginCodePage } from "./lib/login-code";
 import { sendLoginCode } from "./app/login-code-mail";
 import { handlePasskeyRoute, passkeyAllowed } from "./app/passkey-routes";
-import { PASSKEY_HINT_COOKIE } from "./lib/passkey";
+import { PASSKEY_HINT_COOKIE, passkeyLabel } from "./lib/passkey";
 import { PASSKEY_ACTIVATE_PATH, PASSKEY_PATHS, PASSKEY_PATH } from "./lib/passkey-pages";
-import { deletePasskeys } from "./lib/passkey-store";
+import { deletePasskeys, hasPasskey } from "./lib/passkey-store";
 import { normalizeEmail, EMAIL_LIMIT_SHORT, EMAIL_LIMIT_DAY } from "./lib/email-login";
 import { resolveOwner, resolveOwnerWithRegistration, type OwnerConfig, type ClinicOwner } from "./app/access-owners";
 import { activeMemberships, membershipsOf, type TeamDb } from "./app/clinic-team-db";
@@ -262,8 +262,8 @@ async function startEmailLogin(request: Request, env: OAuthEnv): Promise<Respons
   const token = await createSession(db, { email, name: "" }, Date.now(), shared, true).catch(() => null);
   if (!token) return redirect("/?error=configuracion");
   // Teléfono propio que ya activó Face ID: se entra con la llave y el código del correo solo se envía si la pide («Mejor enviarme el código»).
-  // La cookie solo orienta la pantalla; la llave se verifica siempre en el servidor y la respuesta es igual exista o no la cuenta.
-  const usePasskey = wantsPasskey(request, shared);
+  // La llave se verifica siempre en el servidor; la sesión sigue pendiente hasta entonces.
+  const usePasskey = await wantsPasskey(request, db, email, shared);
   let next = usePasskey ? PASSKEY_PATH : CODE_PATH;
   if (resolved.ok && !usePasskey) {
     const delivery = await deliverLoginCode(env, db, token, email, resolved.owner.ownerId);
@@ -323,7 +323,7 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
     if (!db) return redirect("/?error=configuracion", [clearState]);
     const token = await createSession(db, { email: profile.email, name: profile.name }, Date.now(), shared, true).catch(() => null);
     if (!token) return redirect("/?error=configuracion", [clearState]);
-    const usePasskey = wantsPasskey(request, shared);
+    const usePasskey = await wantsPasskey(request, db, profile.email, shared);
     const delivery = usePasskey ? "passkey" as const : await deliverLoginCode(env, db, token, profile.email, resolved.owner.ownerId, true);
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
@@ -335,8 +335,17 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
   }
 }
 
-/** Teléfono propio (no equipo compartido) donde ya se activó Face ID: el ingreso empieza por la llave, sin código. En computador, siempre código. */
-const wantsPasskey = (request: Request, shared: boolean) => passkeyAllowed(request.headers.get("User-Agent"), shared) && readCookie(request.headers.get("Cookie"), PASSKEY_HINT_COOKIE) === "1";
+/**
+ * Teléfono propio (no equipo compartido) con llave activada: el ingreso empieza por la llave, sin código. En computador, siempre código.
+ * Basta con la marca de este navegador o con que la cuenta ya tenga una llave de este tipo de teléfono: en iPhone la llave viaja por
+ * iCloud entre Safari y el acceso de la pantalla de inicio, pero las cookies no, y la marca por sí sola volvía a pedir el código.
+ */
+async function wantsPasskey(request: Request, db: SessionDb, email: string, shared: boolean): Promise<boolean> {
+  const userAgent = request.headers.get("User-Agent");
+  if (!passkeyAllowed(userAgent, shared)) return false;
+  if (readCookie(request.headers.get("Cookie"), PASSKEY_HINT_COOKIE) === "1") return true;
+  return hasPasskey(db, email, passkeyLabel(userAgent)).catch(() => false);
+}
 
 /** Dueños cuyos Gmail conectados pueden enviar el código: la propia consulta y, de respaldo, la del desarrollador. */
 async function codeSenderOwners(env: OAuthEnv, ownerId: string): Promise<string[]> {
