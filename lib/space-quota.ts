@@ -67,7 +67,7 @@ export function computeQuotaStatus(usedBytes: number, quotaBytes: number, planNa
  */
 export async function getQuotaStatus(db: QuotaDb, ownerId: string): Promise<QuotaStatus> {
   const usedRow = await db
-    .prepare("SELECT (SELECT COALESCE(SUM(size), 0) FROM clinical_images WHERE owner_id = ?) + (SELECT COALESCE(SUM(size), 0) FROM cadcam_files WHERE owner_id = ?) AS used")
+    .prepare("SELECT (SELECT COALESCE(SUM(size), 0) FROM clinical_images WHERE owner_id = ?) + (SELECT COALESCE(SUM(size), 0) FROM cadcam_files WHERE owner_id = ? AND storage = 'app') AS used")
     .bind(ownerId, ownerId)
     .first<{ used: number }>();
   const usedBytes = Number(usedRow?.used ?? 0);

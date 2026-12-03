@@ -40,15 +40,18 @@ test("la fila de la base se muestra con el visor solo si se puede abrir", () => 
 test("la API valida dueño, origen, tamaño real y cuota; el archivo nunca se interpreta", () => {
   const route = read("app/api/cadcam/route.ts");
   assert.match(route, /owner_id = \?/);
-  assert.match(route, /request\.headers\.get\("origin"\) !== new URL\(request\.url\)\.origin/);
+  assert.match(route, /sameOrigin\(request\)/);
+  assert.match(read("app/cadcam-server.ts"), /request\.headers\.get\("origin"\) === new URL\(request\.url\)\.origin/);
   assert.match(route, /content-length/);
   assert.match(route, /stored\.size !== size/);
   assert.match(route, /checkUploadQuota/);
   assert.match(route, /env\.BUCKET\.put\(key, request\.body/);
   const file = read("app/api/cadcam/[id]/route.ts");
-  assert.match(file, /application\/octet-stream/);
-  assert.match(file, /nosniff/);
-  assert.match(file, /attachment/);
+  const headers = read("app/cadcam-server.ts");
+  assert.match(headers, /application\/octet-stream/);
+  assert.match(headers, /nosniff/);
+  assert.match(headers, /attachment/);
+  assert.match(file, /downloadHeaders/);
   for (const verb of ["GET", "PATCH", "DELETE"]) assert.match(file, new RegExp(`export async function ${verb}`));
   assert.match(file, /owner_id = \?/);
 });
@@ -78,4 +81,65 @@ test("la pestaña, el visor y la migración existen", () => {
   for (const column of ["owner_id", "patient_id", "object_key", "format", "size", "arch", "job", "software", "teeth", "status"]) assert.match(migration, new RegExp(column));
   assert.match(read("lib/drive-backup-tables.ts"), /cadcam_files:/);
   assert.match(read("lib/help-guide.ts"), /id: "cadcam"/);
+});
+
+test("enlaces de Drive: solo carpetas de drive.google.com", async () => {
+  const { driveFolderIdFromUrl } = await import("../lib/cadcam.ts");
+  assert.equal(driveFolderIdFromUrl("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp?usp=sharing"), "1AbCdEfGhIjKlMnOp");
+  assert.equal(driveFolderIdFromUrl("https://drive.google.com/drive/u/0/folders/1AbCdEfGhIjKlMnOp"), "1AbCdEfGhIjKlMnOp");
+  assert.equal(driveFolderIdFromUrl("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp"), "1AbCdEfGhIjKlMnOp");
+  for (const bad of ["http://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp", "https://evil.com/drive/folders/1AbCdEfGhIjKlMnOp", "https://drive.google.com/drive/folders/x", "hola", "", null]) assert.equal(driveFolderIdFromUrl(bad), "", String(bad));
+});
+
+test("rutas de carpeta: sin escapes ni rutas raras", async () => {
+  const { cleanRelativePath, driveQuote, patientFolderName } = await import("../lib/cadcam.ts");
+  assert.deepEqual(cleanRelativePath("pieza 11/corona.stl"), ["pieza 11", "corona.stl"]);
+  assert.deepEqual(cleanRelativePath("a\\b\\c.ply"), ["a", "b", "c.ply"]);
+  for (const bad of ["../x.stl", "a/../b.stl", "", "///", "a/\u0000b", Array(9).fill("a").join("/"), "x".repeat(200)]) assert.equal(cleanRelativePath(bad), null, bad);
+  assert.equal(driveQuote("O'Brien\\x"), "'O\\'Brien\\\\x'");
+  assert.equal(patientFolderName("Ana / Pérez: <x>", 12), "Ana Pérez x (ficha 12)");
+  assert.equal(patientFolderName("   ", 3), "Paciente (ficha 3)");
+});
+
+test("recorrido de carpetas: rutas, límites y papelera", async () => {
+  const { walkTree, isInsideFolder, TREE_MAX_ENTRIES } = await import("../lib/cadcam-tree.ts");
+  const tree = { root: [{ id: "f1", name: "pieza", mimeType: "application/vnd.google-apps.folder" }, { id: "a", name: "caso.xml", size: "10" }, { id: "t", name: "viejo.stl", trashed: true }], f1: [{ id: "b", name: "corona.stl", size: "2048" }] };
+  const out = await walkTree(async id => tree[id] ?? [], "root");
+  assert.deepEqual(out.entries.map(entry => entry.path), ["caso.xml", "pieza/corona.stl"]);
+  assert.equal(out.entries[1].size, 2048);
+  assert.equal(TREE_MAX_ENTRIES, 300);
+  const parents = { b: ["f1"], f1: ["root"], z: ["otra"], otra: [] };
+  assert.equal(await isInsideFolder(async id => parents[id] ?? null, "b", "root"), true);
+  assert.equal(await isInsideFolder(async id => parents[id] ?? null, "z", "root"), false);
+});
+
+test("Drive: estructura por paciente, sin permisos nuevos y sin borrar en Drive", () => {
+  const drive = read("app/cadcam-drive.ts");
+  assert.match(drive, /SpeakDent CAD-CAM/);
+  assert.match(drive, /patientFolderName/);
+  assert.match(drive, /FixedLengthStream/);
+  assert.match(read("lib/cadcam-tree.ts"), /export async function walkTree/);
+  assert.match(drive, /isInsideFolder/);
+  assert.doesNotMatch(drive, /method: "DELETE"/);
+  assert.doesNotMatch(read("app/drive-oauth.ts"), /auth\/drive(?!\.file)["'\s]/);
+  const archivo = read("app/api/cadcam/[id]/archivo/route.ts");
+  assert.match(archivo, /insideFolder/);
+  assert.match(archivo, /cleanRelativePath/);
+  assert.match(archivo, /sameOrigin/);
+  assert.match(read("app/api/cadcam/enlace/route.ts"), /driveFolderIdFromUrl/);
+  assert.match(read("app/api/cadcam/carpeta/route.ts"), /driveCreateFolder/);
+  assert.match(read("app/api/cadcam/[id]/route.ts"), /keptInDrive/);
+  assert.doesNotMatch(read("app/api/cadcam/[id]/route.ts"), /driveApi|method: "DELETE"/);
+  assert.match(read("app/api/cadcam/route.ts"), /storage === "drive"/);
+  assert.match(read("lib/space-quota.ts"), /storage = 'app'/);
+  assert.match(read("lib/public-pages.ts"), /SpeakDent CAD-CAM/);
+  for (const column of ["storage", "drive_id", "is_folder"]) assert.match(read("drizzle/0046_cadcam_drive.sql"), new RegExp(column));
+  assert.match(read("drizzle/0046_cadcam_drive.sql"), /cadcam_drive_folders/);
+});
+
+test("el panel ofrece guardar en la app o en Drive, carpetas y enlaces, y muestra el espacio", () => {
+  const panel = read("components/cadcam-panel.tsx");
+  for (const text of ["cadcam-space", "Mi Google Drive", "Una carpeta", "Enlazar carpeta de Drive", "webkitdirectory", "/api/cadcam/carpeta", "/api/cadcam/estado", "/contenido", "Abrir en Drive"]) assert.ok(panel.includes(text), text);
+  assert.match(panel, /isApple/);
+  for (const role of ["recepcion", "asistente"]) for (const path of ["/api/cadcam/estado", "/api/cadcam/carpeta", "/api/cadcam/enlace", "/api/cadcam/3/archivo", "/api/cadcam/3/contenido"]) assert.ok(apiDenied(role, "POST", path) && apiDenied(role, "GET", path), `${role} ${path}`);
 });
