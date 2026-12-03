@@ -5,6 +5,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, FileText, Trash2, X } from "luc
 import type { ClinicalImage } from "@/app/clinical-data";
 import { formatFdi } from "@/app/clinical-data";
 import { thumbUrl } from "@/lib/image-compress";
+import { isReportNote } from "@/lib/report-reading";
 import { buildImageTree, flattenImageTree, isPdfImage } from "@/lib/image-tree";
 
 const where = (image: ClinicalImage) => image.tooth == null ? "Imagen general" : `Pieza FDI ${formatFdi(image.tooth)}`;
@@ -32,7 +33,7 @@ export function ImageLienzo({ images, onRemove, onClose }: { images: ClinicalIma
           <p className="px-1 pt-1 text-xs font-semibold uppercase tracking-wide text-[#d9d3ee]">{leaf.label} <span className="font-normal">· {leaf.images.length}</span></p>
           <ul className="space-y-1">{leaf.images.map(image => <li key={image.id} role="treeitem" aria-selected={image.id === selectedId}><button type="button" onClick={() => setSelectedId(image.id)} aria-label={`Abrir ${image.name}`} className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-1.5 text-left ${image.id === selectedId ? "border-[#ef895f] bg-white/15" : "border-transparent hover:bg-white/10"}`}>
             <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-black/30">{isPdfImage(image) ? <FileText className="size-5 text-white" aria-hidden="true"/> : <img src={thumbUrl(image.url)} alt="" loading="lazy" className="size-10 object-cover"/>}</span>
-            <span className="min-w-0 text-xs text-white"><span className="block truncate font-semibold">{where(image)}</span><span className="block truncate text-[#d9d3ee]">{image.addedOn ?? image.addedAt}</span></span>
+            <span className="min-w-0 text-xs text-white"><span className="block truncate font-semibold">{where(image)}</span><span className="block truncate text-[#d9d3ee]">{isReportNote(image.note) ? image.note.replace(/^Informe · /, "") : image.addedOn ?? image.addedAt}</span></span>
           </button></li>)}</ul>
         </li>)}</ul>}
       </li>)}</ul> : <p className="rounded-lg border border-dashed border-white/30 p-4 text-center text-sm text-white">No hay imágenes para mostrar.</p>}

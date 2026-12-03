@@ -1,5 +1,6 @@
 import type { ClinicalImage } from "../app/clinical-data.ts";
 import { RADIOGRAPH_TYPES } from "./patient-image-view.ts";
+import { isReportNote } from "./report-reading.ts";
 
 /** Árbol ordenado de las imágenes de un paciente: rama → hoja → imágenes. */
 export type ImageLeaf = { id: string; label: string; images: ClinicalImage[] };
@@ -29,6 +30,7 @@ export function cutLeaf(text: string): string {
 }
 
 const branchOf = (image: ClinicalImage): { branch: ImageBranch["id"]; leaf: string } => {
+  if (isReportNote(image.note)) return { branch: "documentos", leaf: "Informes" };
   if (isPdfImage(image)) return { branch: "documentos", leaf: "PDF" };
   if (image.kind === "Radiografía") return { branch: "radiografias", leaf: radiographLeaf(`${image.note} ${image.name}`) };
   if (image.kind === "Captura CBCT") return { branch: "tomografia", leaf: cutLeaf(image.note) };
@@ -38,7 +40,7 @@ const branchOf = (image: ClinicalImage): { branch: ImageBranch["id"]; leaf: stri
 const BRANCHES: ReadonlyArray<{ id: ImageBranch["id"]; label: string; leaves: readonly string[] }> = [
   { id: "radiografias", label: "Radiografías", leaves: [...RADIOGRAPH_TYPES.map(type => type.label), "Sin tipo"] },
   { id: "tomografia", label: "Tomografía", leaves: [...CUT_LEAVES, "Sin vista"] },
-  { id: "documentos", label: "Documentos", leaves: ["PDF"] },
+  { id: "documentos", label: "Documentos", leaves: ["Informes", "PDF"] },
   { id: "otras", label: "Otras imágenes", leaves: [] },
 ];
 

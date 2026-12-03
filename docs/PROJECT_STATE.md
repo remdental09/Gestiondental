@@ -557,3 +557,5 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - No guarda nada. Hay «Volver a mi texto»; si la IA falla o se sigue escribiendo mientras responde, el texto no se toca. Un campo que la IA devuelve vacío conserva lo escrito.
 
 - **Lienzo «Ver imágenes» (3-dic-2026):** el botón abre en la misma pantalla un árbol (Radiografías por tipo, Tomografía por vista, Documentos) con barrido aurora; al elegir una imagen el árbol se achica al costado y se ve ahí mismo. Sin ventana emergente. La clasificación sale del texto guardado (`lib/image-tree.ts`).
+
+- **Pegar o subir informe (3-dic-2026):** recuadro bajo «Subir imagen». La IA (`/api/images/informe`, PDF o imagen) lee centro radiológico, fecha del informe, fecha del examen (si consta) y tipo de examen; el profesional revisa y confirma. Se guarda el archivo con la descripción «Informe · centro · informe dd-mm-aaaa · examen» y aparece en Documentos › Informes. No interpreta hallazgos ni extrae datos del paciente. Pendiente posible: comparar el nombre del paciente del informe con la ficha.
