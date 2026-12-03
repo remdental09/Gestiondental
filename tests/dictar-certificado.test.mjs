@@ -34,6 +34,9 @@ test('la IA recibe el dictado con reglas de no inventar y devuelve solo los camp
   const system = request.messages[0].content;
   assert.match(system, /no inventes/i);
   assert.match(system, /deduce el tema central/);
+  assert.match(system, /recursos humanos[\s\S]*aseguradora/);
+  assert.match(system, /Se certifica que/);
+  assert.match(system, /no autoriza a agregar hechos/);
   assert.match(system, /cirujano dentista/);
   assert.match(request.messages[1].content, /reposo dos días/);
 });
