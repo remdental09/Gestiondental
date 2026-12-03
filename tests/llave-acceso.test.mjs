@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AUTH_RATE_DDL, AUTH_SESSIONS_DDL, createSession, forgetCachedSessions, readSession, sha256Hex } from "../lib/session-store.ts";
 import { PASSKEYS_DDL, PASSKEY_CHALLENGES_DDL, consumeChallenge, countPasskeys, deletePasskeys, getPasskey, issueChallenge, savePasskey } from "../lib/passkey-store.ts";
-import { PASSKEY_MAX_PER_EMAIL, fromBase64Url, isPhoneUserAgent, toBase64Url, verifyAssertion, verifyRegistration } from "../lib/passkey.ts";
+import { PASSKEY_MAX_PER_EMAIL, fromBase64Url, isPhoneUserAgent, toBase64Url, unlockMethod, verifyAssertion, verifyRegistration } from "../lib/passkey.ts";
 
 // «@/…» solo existe en la compilación del Worker: aquí se resuelve al repositorio para probar las rutas completas.
 const root = pathToFileURL(fileURLToPath(new URL("..", import.meta.url))).href;
@@ -21,6 +21,7 @@ const { handlePasskeyRoute } = await import("../app/passkey-routes.ts");
 const ORIGIN = "https://speakdent.cl";
 const RP_ID = "speakdent.cl";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
+const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36";
 const encoder = new TextEncoder();
 const sha = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -292,4 +293,76 @@ test("pantallas: la llave siempre ofrece el código como salida y el script es d
   assert.match(script, /authenticatorAttachment: "platform"/);
   assert.match(script, /alg: -7/);
   assert.equal(await sha256Hex("x") !== "", true);
+});
+
+// ---- Android: huella digital (o bloqueo de pantalla) ----
+test("el método de desbloqueo se elige por teléfono: Face ID en iPhone y huella digital en Android", () => {
+  assert.equal(unlockMethod(IPHONE), "face");
+  assert.equal(unlockMethod(ANDROID), "huella");
+  assert.equal(unlockMethod(WINDOWS), "face");
+  assert.equal(unlockMethod(null), "face");
+});
+
+test("pantallas en Android hablan de huella y no de Face ID; en iPhone siguen igual", async () => {
+  const { passkeyLoginPage, passkeyActivatePage } = await import("../lib/passkey-pages.ts");
+  for (const html of [passkeyLoginPage("huella"), passkeyActivatePage("huella")]) {
+    assert.doesNotMatch(html.replace(/<style>[\s\S]*?<\/style>/, ""), /Face ID/);
+    assert.match(html, /data-metodo="huella"/);
+    assert.match(html, /huella digital/);
+  }
+  assert.match(passkeyLoginPage("huella"), /Entrar con huella digital/);
+  assert.match(passkeyLoginPage("huella"), /bloqueo de pantalla/);
+  assert.match(passkeyActivatePage("huella"), /Activar huella en este teléfono/);
+  assert.match(passkeyLoginPage("huella"), /Mejor enviarme el código al correo/, "el código sigue siendo la salida");
+  assert.match(passkeyLoginPage(), /Entra con Face ID/, "por defecto (iPhone) no cambia");
+  assert.match(passkeyActivatePage(), /Activar Face ID en este teléfono/);
+});
+
+test("rutas: un Android activa la huella con la sesión abierta y luego entra solo con la llave, sin código", async () => {
+  const db = sqliteDb();
+  const phone = await new FakePhone().init();
+  const email = "doctor@example.test";
+  const open = await openSession(db, email, { pending: false });
+  const page = await route("/auth/llave/activar", { method: "GET", ua: ANDROID, ...open });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Activar huella en este teléfono/);
+  const options = await json(await route("/auth/llave/activar/opciones", { ua: ANDROID, ...open }));
+  assert.equal(options.status, 200);
+  const saved = await json(await route("/auth/llave/activar/guardar", { ua: ANDROID, ...open, body: await phone.create(options.body.challenge) }));
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(await countPasskeys(db, email), 1);
+
+  const pending = await openSession(db, email, { pending: true });
+  const login = await route("/auth/llave", { method: "GET", ua: ANDROID, ...pending });
+  assert.equal(login.status, 200);
+  assert.match(await login.text(), /Entra con tu huella/);
+  const challenge = (await json(await route("/auth/llave/opciones", { ua: ANDROID, ...pending }))).body.challenge;
+  const entered = await json(await route("/auth/llave/entrar", { ua: ANDROID, ...pending, body: await phone.get(challenge) }));
+  assert.equal(entered.status, 200, JSON.stringify(entered.body));
+  forgetCachedSessions();
+  assert.equal((await readSession(db, pending.token, Date.now()))?.pending, false, "la sesión quedó abierta");
+  // Un intento sin verificación del usuario (huella o bloqueo) no entra, también en Android.
+  const again = await openSession(db, email, { pending: true });
+  const c2 = (await json(await route("/auth/llave/opciones", { ua: ANDROID, ...again }))).body.challenge;
+  const weak = await json(await route("/auth/llave/entrar", { ua: ANDROID, ...again, body: await phone.get(c2, { flags: 0x01 }) }));
+  assert.equal(weak.status, 400);
+  assert.match(weak.body.message, /tu huella/);
+});
+
+test("rutas: los avisos de error en Android hablan de la huella y no de Face ID", async () => {
+  const db = sqliteDb();
+  const shared = await openSession(db, "doctor@example.test", { pending: true, shared: true });
+  const blocked = await json(await route("/auth/llave/opciones", { ua: ANDROID, ...shared }));
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.message, "La huella digital no está disponible aquí.");
+  const iphone = await json(await route("/auth/llave/opciones", { ua: IPHONE, ...shared }));
+  assert.equal(iphone.body.message, "Face ID no está disponible aquí.");
+});
+
+test("script: usa el nombre que dice la pantalla y explica el Android sin bloqueo de pantalla", () => {
+  const script = source("public/portada/llave.js");
+  assert.match(script, /getAttribute\("data-nombre"\)/);
+  assert.match(script, /getAttribute\("data-propio"\)/);
+  assert.match(script, /NotSupportedError/);
+  assert.match(script, /bloqueo de pantalla \(huella, patrón o PIN\)/);
 });

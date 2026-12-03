@@ -12,6 +12,10 @@ export const PASSKEY_CHALLENGE_MS = 5 * 60_000;
 export const PASSKEY_MAX_PER_EMAIL = 4;
 
 /** Teléfono (no tableta ni computador): la misma regla que el tope de inactividad de la sesión. */
+/** Cómo se desbloquea la llave en este teléfono: Face ID en iPhone, huella digital (o bloqueo de pantalla) en Android. */
+export type UnlockMethod = "face" | "huella";
+export const unlockMethod = (userAgent: string | null | undefined): UnlockMethod => (/Android/i.test(userAgent || "") ? "huella" : "face");
+
 export const isPhoneUserAgent = (userAgent: string | null | undefined): boolean => /iPhone|iPod|Android.*Mobile|Mobile.*Android/.test(userAgent || "");
 
 export function toBase64Url(bytes: Uint8Array): string {
