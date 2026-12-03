@@ -408,7 +408,7 @@ function clip(value: string, max = 180): string {
 }
 
 /** Hallazgos clínicos que no son estados del odontograma: no aportan caras ni caries. */
-const OTHER_FINDING = /(?<!\p{L})(?:fractur\p{L}*|fisur\p{L}*|c[uú]spides?|desgaste|abfracci\p{L}*|abrasi[oó]n|erosi[oó]n|atrici[oó]n|movilidad|tinci[oó]n|manchas?|absceso|f[ií]stula|dolor|sensibilidad)(?!\p{L})/iu;
+const OTHER_FINDING = /(?<!\p{L})(?:fractur\p{L}*|fisur\p{L}*|c[uú]spides?|desgaste|abfracci\p{L}*|abrasi[oó]n|erosi[oó]n|atrici[oó]n|recesi\p{L}*|retracci[oó]n\p{L}*|movilidad|tinci[oó]n|manchas?|absceso|f[ií]stula|dolor|sensibilidad)(?!\p{L})/iu;
 const FINDING_CUE = /(?<!\p{L})(?:caries|obtura\p{L}*|restaura\p{L}*|resina|amalgama|sellante|san[oa]|ausente|implantes?|coronas?|exodoncia|extra[ií]d\p{L}*|resto\s+radicular|endodoncia|fractur\p{L}*|fisur\p{L}*|c[uú]spides?|icdas|esmalte|dentina|pulpar|penetrante|lesi[oó]n|movilidad|sondaje|dolor|sensibilidad|absceso|f[ií]stula|desgaste|abfracci\p{L}*|pulpitis|necrosis|periodontitis|activ[ao]|inactiv[ao]|oclusal|mesial|distal|vestibular|palatin[ao]|lingual|incisal|mod)(?!\p{L})/iu;
 const TOOTH_START = /(?:^|\s)((?:(?:la|el)\s+)?(?:(?:pieza|diente)s?\s+(?:(?:fdi|iso|chilena|nacional|universal)\s+)?(?:\d|un[oa]?\b|dos\b|tres\b|cuatro\b|cinco\b|seis\b|siete\b|ocho\b|nueve\b|diez\b|once\b|doce\b|trece\b|catorce\b|quince\b|diec|veint|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|temporal|decidu|de\s+leche)|(?:fdi|iso)\s+(?:\d|un[oa]?\b|dos\b|tres\b|cuatro\b|cinco\b|seis\b|siete\b|ocho\b)))/giu;
 const CLAUSE_START = /(?:^|\s)((?:(?:el|la)\s+)?(?:paciente\s+)?(?:refiere|relata|comenta|niega)(?!\p{L})|se\s+(?:le\s+)?(?:indica|planifica|realiz[oó]|instal[oó]|cement[oó]|observa|encuentra)(?!\p{L})|(?:el\s+)?motivo\s+de\s+(?:la\s+)?consulta(?!\p{L})|viene\s+(?:a|por|para)\s|nos\s+vemos(?!\p{L})|est[aá]\s+conectad[oa](?!\p{L})|fue\s+(?:una\s+)?t[eé]cnica(?!\p{L})|(?:sondaje|sondeo|movilidad)(?!\p{L})|(?:con\s+)?sangrado\s+al\s+(?:sondaje|sondeo)(?!\p{L})|(?:presupuesto|se\s+presupuesta)(?!\p{L})|(?:el\s+paciente\s+|la\s+paciente\s+)?(?:abon[oó]|pag[oó]|cancel[oó])(?!\p{L})|pr[oó]xim[oa]\s+(?:cita|control|sesi[oó]n|hora)(?!\p{L})|se\s+(?:cita|agenda|reagenda)(?!\p{L})|se\s+controla(?:r[aá])?\s+(?:en|el|para|dentro)(?!\p{L})|aclaraci[oó]n:)/giu;
@@ -1098,7 +1098,28 @@ function restoredFinding(sentence: string): SurfaceFinding {
   return { condition: "restored", depth: null, icdas: null, activity: null, ...restorationDetailsFrom(sentence) };
 }
 
-function findingFrom(sentence: string): FindingResult {
+/** El cemento («cemento de resina», «ionómero de cementación») es lo que pega la restauración, no una obturación nueva. */
+const LUTING_CEMENT = /\bcementos?\s+(?:(?:dual|autoadhesivo)\s+)?(?:(?:de|a\s+base\s+de)\s+)?(?:resina|resinos[oa]|ion[oó]mero(?:\s+de\s+vidrio)?)(?:\s+(?:compuesta|dual|autoadhesiv[oa]))?|\b(?:resina|ion[oó]mero)\s+(?:de|para)\s+cementaci[oó]n/giu;
+const withoutCement = (sentence: string) => sentence.replace(LUTING_CEMENT, "cemento");
+const INLAY = /(?<!\p{L})(?:incrustaci\p{L}*|inlay|onlay)(?!\p{L})/iu;
+const INLAY_SEATED = /(?<!\p{L})(?:(?:re)?cementaci[oó]n|(?:re)?cement(?:a|an|ado|ada|ó|é))(?!\p{L})/iu;
+const NOT_SEATED_YET = /(?<!\p{L})(?:pendiente|pr[oó]xim\p{L}*|planific\p{L}*|plantea|propone|provisori\p{L}*|no\s+se)(?!\p{L})/iu;
+
+/** Incrustación cementada hoy: la pieza queda con esa restauración indirecta. */
+const inlaySeated = (sentence: string) => INLAY.test(sentence) && INLAY_SEATED.test(sentence) && !NOT_SEATED_YET.test(sentence);
+
+/** Las caras de la incrustación son las dichas al nombrarla («la incrustación es ocluso mesial»), no las de otros hallazgos. */
+function inlaySurfaces(all: string[], tooth: number): OdontogramSurface[] {
+  const found: OdontogramSurface[] = [];
+  for (const line of all) {
+    if (!INLAY.test(line) || toothMentions(line).some((m) => m.ok && m.tooth !== tooth)) continue;
+    for (const surface of resolveDictatedSurfaces(surfaceScope(line), tooth).surfaces) if (!found.includes(surface)) found.push(surface);
+  }
+  return found;
+}
+
+function findingFrom(raw: string): FindingResult {
+  const sentence = withoutCement(raw);
   const deniesCaries = /\b(?:sin|no)\s+(?:se\s+observa\s+)?caries\b/i.test(sentence);
   const hasCaries = /\bcaries\b/i.test(sentence) && !deniesCaries;
   // «resina vestibular» o «amalgama oclusal» dictadas solas son una obturación existente.
@@ -1135,6 +1156,7 @@ function findingFrom(sentence: string): FindingResult {
   }
   if (restored) return { finding: restoredFinding(sentence) };
   if (sealant) return { finding: { condition: "sealant", depth: null, icdas: null, activity: null } };
+  if (inlaySeated(sentence)) return { finding: { condition: "other_restoration", depth: null, icdas: null, activity: null } };
   if (other) return { finding: { condition: "other_restoration", depth: null, icdas: null, activity: null } };
   if (sound) return { finding: { condition: "sound", depth: null, icdas: null, activity: null } };
   return null;
@@ -2056,6 +2078,9 @@ export function structureTranscript(transcript: string, options: { today?: strin
           const inherited = resolveDictatedSurfaces(surfaceScope(other), mention.tooth).surfaces;
           if (inherited.length) { resolved = { ...resolved, surfaces: inherited }; break; }
         }
+      }
+      if (!resolved.surfaces.length && ownResult.finding.condition === "other_restoration" && inlaySeated(sentence)) {
+        resolved = { ...resolved, surfaces: inlaySurfaces(allSentences, mention.tooth) };
       }
       for (const note of resolved.notes) clarifications.push(note);
       if (!resolved.surfaces.length) {
@@ -3320,13 +3345,16 @@ export function validateAiExtraction(input: unknown, transcript: string, options
     // Sin condición (p. ej. un sondaje o un dolor que la IA listó como superficie): no hay hallazgo que registrar y no se pregunta.
     if (!condition && !str(item.condicion)) continue;
     if (!condition) { reject(`Hallazgo de superficie no reconocido en ${heading}.`); continue; }
-    if (!CONDITION_CUE[condition].test(scope)) {
+    if (!CONDITION_CUE[condition].test(withoutCement(scope))) {
       reject(`La cita de ${heading} no respalda «${str(item.condicion)}» (o lo dice junto a una fractura u otro hallazgo): «${clip(segment)}».`);
       continue;
     }
     if (condition !== "sound" && isNegatedFinding(segment)) { reject(`Hallazgo negado, sin cambio de odontograma: «${clip(segment)}».`); continue; }
     if ((isPlan(segment) || planContextOfSegment(segment, transcript)) && !isPerformed(segment)) { continue; }
-    const resolved = resolveDictatedSurfaces(scope, mention.tooth);
+    let resolved = resolveDictatedSurfaces(scope, mention.tooth);
+    if (!resolved.surfaces.length && condition === "other_restoration" && INLAY.test(segment)) {
+      resolved = { ...resolved, surfaces: inlaySurfaces(sentences(transcript), mention.tooth) };
+    }
     for (const note of resolved.notes) clarifications.push(note);
     const aiFaces = list(item.caras, 5).filter((face): face is OdontogramSurface => typeof face === "string" && ODONTOGRAM_SURFACES.includes(face as OdontogramSurface));
     const faces = aiFaces.length ? aiFaces.filter((face) => resolved.surfaces.includes(face)) : resolved.surfaces;
@@ -3680,6 +3708,22 @@ function mostlyCovered(line: string, text: string): boolean {
   return wanted.filter((word) => have.has(word)).length / wanted.length >= 0.7;
 }
 
+/** La misma acción ya redactada: mismas piezas y medidas, caras ya consignadas en la nota y casi las mismas palabras. */
+function alreadyNarrated(text: string, section: string, note: string): boolean {
+  const plain = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/\b(ocluso|mesio|disto)\s*-?\s*(?=oclusal|mesial|distal|vestibular|lingual|palatin)/g, (_, face: string) => `${face === "ocluso" ? "oclusal" : face === "mesio" ? "mesial" : "distal"} `);
+  const face = /^(?:oclusal|mesial|distal|vestibular|lingual|palatin[ao]|incisal)$/;
+  const line = plain(text), have = plain(section), all = plain(note);
+  const numbers = line.match(/\d+(?:[.,]\d+)?/g) ?? [];
+  const known = new Set(have.match(/\d+(?:[.,]\d+)?/g) ?? []);
+  if (numbers.some((value) => !known.has(value))) return false;
+  const words = [...new Set(line.match(/[a-z]{4,}/g) ?? [])];
+  if (words.some((word) => face.test(word) && !new RegExp(`\\b${word}\\b`).test(all))) return false;
+  const rest = words.filter((word) => !face.test(word));
+  const said = new Set(have.match(/[a-z]{4,}/g) ?? []);
+  return rest.length >= 4 && rest.filter((word) => said.has(word)).length / rest.length >= 0.9;
+}
+
 function completeProcedureSection(noteBody: string, aiProcedures: ProcedureItem[], localBody: string, clarifications: string[]): string {
   const localProcedures = noteSectionLines(localBody, PROCEDURE_SECTION);
   if (!localProcedures.length) return noteBody;
@@ -3691,6 +3735,7 @@ function completeProcedureSection(noteBody: string, aiProcedures: ProcedureItem[
   const additions: string[] = [];
   for (const item of verifiedProcedures) {
     if (existingNote.some((line) => procedureTextMatches(item.evidence, line) || procedureTextMatches(item.text, line))) continue;
+    if (alreadyNarrated(item.text, existingNote.join(" "), noteBody)) continue;
     additions.push(professionalizeProcedureText(item.text));
   }
   for (const line of localProcedures) {
