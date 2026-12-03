@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
-import { driveConnectedEmail } from "@/app/drive-oauth";
+import { driveConnectedEmail, drivePickerEnabled } from "@/app/drive-oauth";
 import { fail } from "@/app/cadcam-server";
 import { getQuotaStatus } from "@/lib/space-quota";
 
@@ -13,5 +13,5 @@ export async function GET() {
   if (!user?.userId) return fail("Inicia sesión.", 401);
   if (!env.DB) return fail("Base de datos no disponible.", 503);
   const [quota, email] = await Promise.all([getQuotaStatus(env.DB, user.userId), driveConnectedEmail(user).catch(() => null)]);
-  return Response.json({ usedBytes: quota.usedBytes, quotaBytes: quota.quotaBytes, pct: quota.pct, warning: quota.warning, exceeded: quota.exceeded, drive: { connected: Boolean(email), email } }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ usedBytes: quota.usedBytes, quotaBytes: quota.quotaBytes, pct: quota.pct, warning: quota.warning, exceeded: quota.exceeded, drive: { connected: Boolean(email), email, picker: Boolean(email) && drivePickerEnabled() } }, { headers: { "Cache-Control": "no-store" } });
 }

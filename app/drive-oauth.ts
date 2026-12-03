@@ -27,6 +27,7 @@ type DriveEnvironment = {
   BUCKET?: { get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null> };
   GOOGLE_DRIVE_CLIENT_ID?: string;
   GOOGLE_DRIVE_CLIENT_SECRET?: string;
+  GOOGLE_PICKER_API_KEY?: string;
 };
 type DriveConnection = {
   owner_id: string;
@@ -1809,4 +1810,17 @@ export const driveErrorReason = googleErrorReason;
 export async function driveConnectedEmail(user: ChatGPTUser): Promise<string | null> {
   if (!configuration().configured) return null;
   return (await connectionFor(user.userId))?.google_email ?? null;
+}
+
+/** ¿Está configurado el selector de archivos de Google Drive? (clave de navegador + cliente OAuth) */
+export function drivePickerEnabled(): boolean {
+  return Boolean(getEnvironment().GOOGLE_PICKER_API_KEY?.trim() && configuration().configured);
+}
+/** Datos para abrir el selector de Google en el navegador: clave, número de proyecto y un token corto (≈1 h) de drive.file. */
+export async function drivePickerFor(user: ChatGPTUser): Promise<{ apiKey: string; appId: string; accessToken: string } | null> {
+  const apiKey = getEnvironment().GOOGLE_PICKER_API_KEY?.trim();
+  const appId = configuration().clientId.split("-")[0];
+  if (!apiKey || !/^\d+$/.test(appId)) return null;
+  const access = await driveAccessFor(user);
+  return access ? { apiKey, appId, accessToken: access.accessToken } : null;
 }

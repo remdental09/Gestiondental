@@ -1,13 +1,14 @@
 "use client";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Box, Download, ExternalLink, Eye, Folder, Pencil, Trash2, Upload } from "lucide-react";
+import { pickDriveFiles, type PickedFile } from "@/components/drive-picker";
 import { CADCAM_ACCEPT, CADCAM_ARCHES, CADCAM_JOBS, CADCAM_MAX_BYTES, CADCAM_SCANNERS, CADCAM_SOFTWARES, CADCAM_STATUSES, cadcamFileName, cadcamFormat, guessArch, type CadcamKind } from "@/lib/cadcam";
 
 const CadViewer = lazy(() => import("@/components/cad-viewer").then(module => ({ default: module.CadViewer })));
 type Item = { id: number; kind: CadcamKind; name: string; format: string; size: number; takenOn: string; arch: string; source: string; job: string; software: string; teeth: string; status: string; note: string; viewable: boolean; storage: "app" | "drive" | "enlace"; isFolder: boolean; driveUrl: string };
-type Space = { usedBytes: number; quotaBytes: number; pct: number; warning: boolean; exceeded: boolean; drive: { connected: boolean; email: string | null } };
+type Space = { usedBytes: number; quotaBytes: number; pct: number; warning: boolean; exceeded: boolean; drive: { connected: boolean; email: string | null; picker: boolean } };
 type Entry = { id: string; path: string; name: string; size: number; viewable: boolean };
-type Source = "archivo" | "carpeta" | "enlace";
+type Source = "archivo" | "carpeta" | "enlace" | "elegir";
 type Viewing = { url: string; format: string; name: string; key: string };
 type Sent = { ok: boolean; error?: string; item?: Item };
 /** Envía un archivo como cuerpo de la solicitud, con avance; nunca falla con una excepción. */
@@ -74,6 +75,7 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
   const [folderFiles, setFolderFiles] = useState<File[]>([]);
   const [fields, setFields] = useState<Fields>(blank("escaneo"));
   const [link, setLink] = useState("");
+  const [picked, setPicked] = useState<PickedFile[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
   const [step, setStep] = useState("");
   const [error, setError] = useState("");
@@ -105,7 +107,7 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
   const driveReady = Boolean(space?.drive.connected);
   const busy = progress !== null;
 
-  const reset = () => { setFile(null); setFolderFiles([]); setLink(""); setProgress(null); setStep(""); };
+  const reset = () => { setFile(null); setFolderFiles([]); setLink(""); setPicked([]); setProgress(null); setStep(""); };
   const openAdd = (next: CadcamKind) => { setKind(next); setAdding(true); setSource("archivo"); reset(); setFields(blank(next)); setError(""); setNotice(""); };
   const chooseStorage = (next: "app" | "drive") => { setStorage(next); try { localStorage.setItem("cadcam-storage", next); } catch { /* sin memoria del navegador */ } };
 
@@ -136,9 +138,28 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
     return data.item;
   };
 
+  const openPicker = async () => {
+    setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/cadcam/picker", { cache: "no-store" });
+      const config = await response.json() as { apiKey?: string; appId?: string; accessToken?: string; error?: string };
+      if (!response.ok || !config.apiKey || !config.appId || !config.accessToken) throw new Error(config.error || "El selector de Drive no está disponible.");
+      const chosen = await pickDriveFiles({ apiKey: config.apiKey, appId: config.appId, accessToken: config.accessToken });
+      if (chosen.length) setPicked(chosen);
+    } catch (reason) { setError(reason instanceof Error && reason.message !== "script" && reason.message !== "picker" ? reason.message : "No se pudo abrir el selector de Google Drive. Revisa tu conexión e intenta otra vez."); }
+  };
   const upload = async () => {
     setError(""); setNotice("");
     try {
+      if (source === "elegir" && picked.length) {
+        setProgress(0);
+        const response = await fetch("/api/cadcam/vincular", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...params(), ids: picked.map(item => item.id) }) });
+        const data = await response.json().catch(() => ({})) as { items?: Item[]; skipped?: string[]; error?: string };
+        if (!response.ok || !data.items) throw new Error(data.error || "No se pudo vincular.");
+        setItems(previous => [...data.items!, ...previous]);
+        const skipped = data.skipped ?? [];
+        finish(undefined, `${data.items.length} archivo(s) vinculados desde tu Drive; no se copiaron.${skipped.length ? ` Sin vincular: ${skipped.slice(0, 2).join(" · ")}${skipped.length > 2 ? "…" : ""}` : ""}`); return;
+      }
       if (source === "enlace") { setProgress(0); finish(await post("/api/cadcam/enlace", { ...params(), url: link }), "Carpeta vinculada. La app guarda el enlace; los archivos siguen en tu Drive."); return; }
       if (source === "archivo" && file) {
         setProgress(0);
@@ -160,7 +181,7 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
       }
     } catch (reason) { setProgress(null); setStep(""); setError(reason instanceof Error ? reason.message : "No se pudo completar."); }
   };
-  const canSave = source === "archivo" ? Boolean(file) && (storage === "app" || driveReady) : source === "carpeta" ? folderFiles.length > 0 && driveReady : link.trim().length > 10;
+  const canSave = source === "elegir" ? picked.length > 0 : source === "archivo" ? Boolean(file) && (storage === "app" || driveReady) : source === "carpeta" ? folderFiles.length > 0 && driveReady : link.trim().length > 10;
 
   const save = async (item: Item) => {
     setError("");
@@ -212,7 +233,7 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
     {notice && <p role="status" className="text-sm font-medium text-[#1e6b3a]">{notice}</p>}
     {adding && <div className="space-y-3 rounded-xl border border-[#dddbe6] bg-[#faf9fc] p-4" data-testid="cadcam-add">
       <div className="inline-flex flex-wrap rounded-xl border border-[#c9c4da] bg-white p-1" role="tablist" aria-label="Qué subir">
-        {([["archivo", "Un archivo"], ["carpeta", "Una carpeta"], ["enlace", "Enlazar carpeta de Drive"]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={source === value} disabled={busy} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${source === value ? "bg-[#473a6d] text-white" : "text-[#473a6d]"}`} onClick={() => { setSource(value); reset(); setError(""); }}>{label}</button>)}
+        {([["archivo", "Un archivo"], ["carpeta", "Una carpeta"], ...(space?.drive.picker ? [["elegir", "Elegir de mi Drive"] as const] : []), ["enlace", "Enlazar carpeta de Drive"]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={source === value} disabled={busy} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${source === value ? "bg-[#473a6d] text-white" : "text-[#473a6d]"}`} onClick={() => { setSource(value); reset(); setError(""); }}>{label}</button>)}
       </div>
       {source === "archivo" && <fieldset className="space-y-1" disabled={busy}><legend className="text-sm font-medium">Guardar en</legend>
         <label className="flex min-h-9 items-center gap-2 text-sm"><input type="radio" name="cadcam-storage" checked={storage === "app"} onChange={() => chooseStorage("app")}/>La app (usa tu espacio)</label>
@@ -228,13 +249,17 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
         <input ref={folderPicker} type="file" webkitdirectory="" multiple className="hidden" onChange={event => { chooseFolder(event.target.files); event.target.value = ""; }}/>
         <button type="button" className={outline} disabled={busy || apple || !driveReady} onClick={() => folderPicker.current?.click()}>{folderFiles.length ? "Cambiar carpeta" : "Elegir carpeta"}</button>
         {folderFiles.length > 0 && <p className="text-sm text-[#615f73]">{fields.name} · {folderFiles.length} archivos · {megabytes(folderFiles.reduce((sum, item) => sum + item.size, 0))}</p>}</>}
+      {source === "elegir" && <>
+        <p className="text-sm text-[#615f73]">Elige archivos que ya tienes en tu Google Drive (STL, PLY, OBJ, ZIP…). No se copian: se quedan donde están y la app los lee desde ahí.</p>
+        <button type="button" className={outline} disabled={busy} onClick={() => void openPicker()}>{picked.length ? "Elegir otros" : "Abrir mi Drive"}</button>
+        {picked.length > 0 && <ul className="space-y-0.5 text-sm text-[#615f73]">{picked.slice(0, 8).map(item => <li key={item.id} className="truncate">{item.name}</li>)}{picked.length > 8 && <li>y {picked.length - 8} más</li>}</ul>}</>}
       {source === "enlace" && <>
         <p className="text-sm text-[#615f73]">Pega el enlace de una carpeta que ya tienes en Drive. La app solo guarda el enlace y un botón para abrirla: no puede ver lo que hay dentro.</p>
         <label className="block text-sm font-medium">Enlace de la carpeta<input className={input} value={link} placeholder="https://drive.google.com/drive/folders/…" onChange={event => setLink(event.target.value)}/></label></>}
-      {(file || folderFiles.length > 0 || source === "enlace") && <FieldsForm kind={kind} fields={fields} onChange={patch => setFields(previous => ({ ...previous, ...patch }))} nameLabel={source === "archivo" ? "Nombre" : "Nombre de la carpeta"}/>}
+      {(file || folderFiles.length > 0 || picked.length > 0 || source === "enlace") && <FieldsForm kind={kind} fields={fields} onChange={patch => setFields(previous => ({ ...previous, ...patch }))} nameLabel={source === "archivo" ? "Nombre" : source === "elegir" ? undefined : "Nombre de la carpeta"}/>}
       {busy && <><div role="progressbar" aria-valuenow={progress ?? 0} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-[#e7e4ed]"><div className="h-full bg-[#473a6d] transition-all" style={{ width: `${progress}%` }}/></div>{step && <p className="truncate text-xs text-[#615f73]" role="status">{step}</p>}</>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={`${button} bg-[#473a6d] text-white`} disabled={!canSave || busy} onClick={() => void upload()}>{busy ? `Subiendo… ${progress}%` : source === "enlace" ? "Vincular" : "Guardar en la ficha"}</button>
+        <button type="button" className={`${button} bg-[#473a6d] text-white`} disabled={!canSave || busy} onClick={() => void upload()}>{busy ? `Subiendo… ${progress}%` : source === "enlace" || source === "elegir" ? "Vincular" : "Guardar en la ficha"}</button>
         <button type="button" className={outline} disabled={busy} onClick={() => { setAdding(false); reset(); setError(""); }}>Cancelar</button>
       </div>
     </div>}

@@ -129,7 +129,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "cadcam", title: "Guardar escaneos 3D y diseños CAD/CAM", notFor: ["recepcion", "asistente"], keywords: "cad cam escaner intraoral stl ply obj exocad 3shape diseno corona puente guia impresion 3d modelo",
-    steps: ["En la ficha abre «CAD/CAM»; tiene dos partes: «Escaneos» y «Diseños».", "Toca «Subir escaneo» o «Subir diseño», elige el archivo (STL, PLY, OBJ, ZIP… hasta 90 MB) y completa los datos: arcada y escáner, o trabajo, programa, piezas y estado.", "Elige dónde guardarlo: en la app (usa tu espacio) o en tu Google Drive (no lo usa; se conecta en Configuración). Desde un computador también puedes subir una carpeta completa, como la de exocad, o enlazar una carpeta que ya tienes en Drive.", "Con «Ver en 3D» giras y acercas el modelo (STL, PLY y OBJ); los demás formatos se descargan. Con el lápiz corriges los datos."],
+    steps: ["En la ficha abre «CAD/CAM»; tiene dos partes: «Escaneos» y «Diseños».", "Toca «Subir escaneo» o «Subir diseño», elige el archivo (STL, PLY, OBJ, ZIP… hasta 90 MB) y completa los datos: arcada y escáner, o trabajo, programa, piezas y estado.", "Elige dónde guardarlo: en la app (usa tu espacio) o en tu Google Drive (no lo usa; se conecta en Configuración). Desde un computador también puedes subir una carpeta completa, como la de exocad, enlazar una carpeta que ya tienes en Drive o, con «Elegir de mi Drive», vincular archivos sueltos de tu Drive sin copiarlos.", "Con «Ver en 3D» giras y acercas el modelo (STL, PLY y OBJ); los demás formatos se descargan. Con el lápiz corriges los datos."],
     go: tab("cadcam", "CAD/CAM"),
   },
   {

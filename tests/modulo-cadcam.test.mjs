@@ -143,3 +143,23 @@ test("el panel ofrece guardar en la app o en Drive, carpetas y enlaces, y muestr
   assert.match(panel, /isApple/);
   for (const role of ["recepcion", "asistente"]) for (const path of ["/api/cadcam/estado", "/api/cadcam/carpeta", "/api/cadcam/enlace", "/api/cadcam/3/archivo", "/api/cadcam/3/contenido"]) assert.ok(apiDenied(role, "POST", path) && apiDenied(role, "GET", path), `${role} ${path}`);
 });
+
+test("elegir de Drive: el selector solo se ofrece con clave, y lo vinculado se valida contra Drive", async () => {
+  const { cadcamItem, CADCAM_VIEW_MAX_BYTES } = await import("../lib/cadcam.ts");
+  const row = { id: 1, patient_id: 2, kind: "escaneo", name: "a.stl", format: "stl", size: 10, taken_on: "", arch: "", source: "", job: "", software: "", teeth: "", status: "", note: "", added_at: "", storage: "drive", drive_id: "1AbCdEfGhIjKl", is_folder: 0, object_key: "" };
+  assert.equal(cadcamItem(row).viewable, true);
+  assert.equal(cadcamItem({ ...row, size: CADCAM_VIEW_MAX_BYTES + 1 }).viewable, false);
+  assert.equal(cadcamItem(row).driveUrl, "https://drive.google.com/file/d/1AbCdEfGhIjKl/view");
+  const oauth = read("app/drive-oauth.ts");
+  assert.match(oauth, /GOOGLE_PICKER_API_KEY/);
+  assert.match(oauth, /drivePickerEnabled/);
+  assert.match(oauth, /clientId\.split\("-"\)\[0\]/);
+  const link = read("app/api/cadcam/vincular/route.ts");
+  for (const piece of ["sameOrigin", "driveFileInfo", "es una carpeta", "formato no aceptado", "ya estaba vinculado", "MAX_PER_CALL", "owner_id = ? AND patient_id = ? AND drive_id = ?"]) assert.ok(link.includes(piece), piece);
+  assert.match(read("app/api/cadcam/estado/route.ts"), /picker: Boolean\(email\) && drivePickerEnabled\(\)/);
+  const loader = read("components/drive-picker.ts");
+  for (const piece of ["apis.google.com/js/api.js", "setIncludeFolders(false)", "MULTISELECT_ENABLED", "setAppId"]) assert.ok(loader.includes(piece), piece);
+  const panel = read("components/cadcam-panel.tsx");
+  for (const piece of ["Elegir de mi Drive", "/api/cadcam/vincular", "/api/cadcam/picker", "space?.drive.picker"]) assert.ok(panel.includes(piece), piece);
+  for (const role of ["recepcion", "asistente"]) for (const path of ["/api/cadcam/picker", "/api/cadcam/vincular"]) assert.ok(apiDenied(role, "GET", path) && apiDenied(role, "POST", path), `${role} ${path}`);
+});

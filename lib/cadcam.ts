@@ -7,6 +7,8 @@ export const CADCAM_KIND_LABEL: Record<CadcamKind, string> = { escaneo: "Escaneo
 
 /** Tope por archivo: el Worker recibe cuerpos de hasta 100 MB. */
 export const CADCAM_MAX_BYTES = 90 * 1024 * 1024;
+/** Más pesado que esto no se abre en el visor (la memoria del teléfono); se descarga. */
+export const CADCAM_VIEW_MAX_BYTES = 120 * 1024 * 1024;
 /** Formatos aceptados (por extensión). */
 export const CADCAM_FORMATS = ["stl", "ply", "obj", "off", "3mf", "stp", "step", "dcm", "xml", "zip", "7z", "pdf", "jpg", "jpeg", "png"] as const;
 /** Los que el visor 3D abre. */
@@ -69,7 +71,7 @@ export type CadcamRow = { id: number; patient_id: number; kind: string; name: st
 export const cadcamItem = (row: CadcamRow) => ({
   id: row.id, patientId: row.patient_id, kind: row.kind, name: row.name, format: row.format, size: row.size, takenOn: row.taken_on, arch: row.arch,
   source: row.source, job: row.job, software: row.software, teeth: row.teeth, status: row.status, note: row.note, addedAt: row.added_at,
-  storage: row.storage, isFolder: row.is_folder === 1, viewable: row.is_folder !== 1 && cadcamViewable(row.format),
+  storage: row.storage, isFolder: row.is_folder === 1, viewable: row.is_folder !== 1 && cadcamViewable(row.format) && row.size <= CADCAM_VIEW_MAX_BYTES,
   driveUrl: row.drive_id ? (row.is_folder === 1 ? `https://drive.google.com/drive/folders/${row.drive_id}` : `https://drive.google.com/file/d/${row.drive_id}/view`) : "",
 });
 
