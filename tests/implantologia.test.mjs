@@ -270,3 +270,13 @@ test("implantes: la herramienta Producto está en la ventana del implante y no m
   assert.match(read("components/biomedical-products.tsx"), /Primero guarda o descarta el producto/);
   assert.match(read("app/page.tsx"), /onImageGone=\{productImageGone\} onChanged/);
 });
+
+test('al tocar la pieza se ve lo registrado en Productos para ese implante, la etiqueta primero', async () => {
+  const { implantProducts } = await import('../lib/implant-pieces.ts');
+  const piece = (id, extra) => ({ id, implantId: null, stage: '', kind: '', category: 'implante', tooth: '1.2', ...extra });
+  const implants = [{ id: 1, tooth: '1.2', productId: 5 }, { id: 2, tooth: '1.3', productId: 7 }];
+  const pieces = [piece(3, { implantId: 1, stage: 'conexion', category: 'pilar' }), piece(4), piece(5), piece(6, { tooth: '1.3' }), piece(7), piece(8, { implantId: 2, stage: 'cirugia' })];
+  assert.deepEqual(implantProducts(pieces, implants[0], implants).map(p => p.id), [5, 3, 4]);
+  const { readFileSync } = await import('node:fs');
+  assert.match(readFileSync(new URL('../components/implantology.tsx', import.meta.url), 'utf8'), /<ImplantLabelCards patientId=\{patient\.id\}/);
+});

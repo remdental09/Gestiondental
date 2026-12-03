@@ -50,6 +50,14 @@ export function loosePieces<T extends Piece>(pieces: readonly T[], implant: Hold
   return pieces.filter(piece => (!piece.implantId || !existing.has(piece.implantId)) && piece.tooth === implant.tooth && !linked.has(piece.id)).sort((a, b) => a.id - b.id);
 }
 
+/** Todo lo registrado para un implante: su etiqueta primero, lo anotado en sus etapas y lo de esa pieza sin ubicar. */
+export function implantProducts<T extends Piece>(pieces: readonly T[], implant: Holder, implants: readonly Holder[]): T[] {
+  const own = pieces.filter(piece => piece.id === implant.productId || piece.implantId === implant.id);
+  const loose = loosePieces(pieces, implant, implants).filter(piece => !own.includes(piece));
+  const rank = (piece: T) => piece.id === implant.productId ? 0 : 1;
+  return [...own, ...loose].sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+}
+
 /** «Implante · Pilar ×2 · Material». */
 export function pieceSummary(pieces: readonly Pick<Piece, "kind" | "category">[]): string {
   const counts = new Map<string, number>();
