@@ -9,6 +9,8 @@ declare namespace Cloudflare {
     AI?: Ai;
     /** Clave opcional de OpenAI, configurada como secreto del Worker. */
     OPENAI_API_KEY?: string;
+    /** Clave de navegador (restringida a speakdent.cl) del selector de archivos de Google Drive del módulo CAD/CAM; sin ella el selector no se ofrece. */
+    GOOGLE_PICKER_API_KEY?: string;
     /** Modelo de bajo costo para corrección de texto; por defecto gpt-4o-mini. */
     OPENAI_TEXT_MODEL?: string;
     /** Modelo de transcripción de audio; por defecto gpt-transcribe. */

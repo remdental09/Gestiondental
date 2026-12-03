@@ -10,7 +10,9 @@
     "MCP_OAUTH_ALLOWED_EMAIL": "remdental09@gmail.com",
     "DICTATION_AGENT_EMAILS": "remdental09@gmail.com",
     "DEVELOPER_EMAILS": "remdental09@gmail.com",
-    "GCAL_CALENDAR_ID": "lpaulr@gmail.com"
+    "GCAL_CALENDAR_ID": "lpaulr@gmail.com",
+    // Clave pública del selector de Google Drive: restringida a la API Picker y a https://speakdent.cl/* (no da acceso a datos).
+    "GOOGLE_PICKER_API_KEY": "AIzaSyC_fj4103LHnKEfuPKVQ-cRRZkUK_OA4lc"
   },
   "workers_dev": true,
   // Cron Triggers (UTC). Chile UTC-3: calendar 08/13/18 h, Drive backup 23:00-23:50 h.

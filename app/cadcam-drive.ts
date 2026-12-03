@@ -93,5 +93,5 @@ export const insideFolder = (token: string, fileId: string, folderId: string) =>
   }, fileId, folderId);
 };
 export async function driveFileInfo(token: string, fileId: string) {
-  try { return await bind(token)<DriveFile>(`${API}/${encodeURIComponent(fileId)}?fields=id,name,size,trashed`); } catch { return null; }
+  try { return await bind(token)<DriveFile>(`${API}/${encodeURIComponent(fileId)}?fields=id,name,size,mimeType,trashed`); } catch { return null; }
 }
