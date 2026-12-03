@@ -1,9 +1,10 @@
 // Correos a informes@speakdent.cl: el informe adjunto queda en la bandeja de la cuenta cuyo correo lo envió.
-// No se asigna a ningún paciente ni se lee con IA aquí: el profesional lo abre desde la ficha y confirma.
+// La IA lee el archivo y el texto del correo al llegar; el profesional confirma a qué paciente va cada uno.
 import PostalMime from "postal-mime";
 import { normalizeEmail } from "@/lib/email-login";
 import { resolveOwnerWithRegistration, type OwnerConfig } from "@/app/access-owners";
 import { checkUploadQuota, type QuotaDb } from "@/lib/space-quota";
+import { MAIL_BODY_MAX } from "@/lib/report-reading";
 import { readInboxItem, type InboxReadEnv } from "@/app/inbox-reading";
 import { INBOX_ADDRESS, INBOX_MAX_PENDING, INBOX_MAX_RAW_BYTES, pickInboxFiles, senderLooksForged } from "@/lib/inbound-mail";
 
@@ -30,13 +31,16 @@ export async function handleInboundEmail(message: ForwardableEmailMessage, env: 
   if ((pending?.n ?? 0) + files.length > INBOX_MAX_PENDING) { message.setReject("Tienes muchos informes sin asignar. Asigna o descarta algunos desde la ficha."); return; }
   if (await checkUploadQuota(env.DB as unknown as QuotaDb, ownerId, files.reduce((sum, file) => sum + file.bytes.length, 0))) { message.setReject("No hay espacio de almacenamiento disponible en tu cuenta."); return; }
   const subject = (parsed.subject ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const mailBody = (parsed.text ?? (parsed.html ?? "").replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>|<\/(p|div|tr)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")).replace(/\r/g, "").trim().slice(0, MAIL_BODY_MAX);
+  const sent = parsed.date ? new Date(parsed.date) : null;
+  const mailDate = sent && !Number.isNaN(sent.getTime()) && sent.getTime() < Date.now() + 86_400_000 ? sent.toISOString().slice(0, 10) : "";
   const saved: number[] = [];
   for (const file of files) {
     const key = `inbox/${ownerId}/${crypto.randomUUID()}`;
     await env.BUCKET.put(key, file.bytes, { httpMetadata: { contentType: file.contentType } });
     try {
-      const result = await env.DB.prepare("INSERT INTO report_inbox (owner_id, from_email, subject, object_key, name, content_type, size, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(ownerId, sender, subject, key, file.name, file.contentType, file.bytes.length, new Date().toISOString()).run();
+      const result = await env.DB.prepare("INSERT INTO report_inbox (owner_id, from_email, subject, object_key, name, content_type, size, received_at, mail_body, mail_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(ownerId, sender, subject, key, file.name, file.contentType, file.bytes.length, new Date().toISOString(), mailBody, mailDate).run();
       if (result.meta.last_row_id) saved.push(result.meta.last_row_id);
     } catch (error) { await env.BUCKET.delete(key); throw error; }
   }

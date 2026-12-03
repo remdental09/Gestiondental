@@ -280,6 +280,10 @@ export const reportInbox = sqliteTable("report_inbox", {
   reportDate: text("report_date").notNull().default(""),
   examDate: text("exam_date").notNull().default(""),
   exam: text("exam").notNull().default(""),
+  /** Texto del correo (con el encabezado del reenvío y la firma del centro): contexto para la lectura con IA. */
+  mailBody: text("mail_body").notNull().default(""),
+  /** Fecha en que el centro envió el correo original (AAAA-MM-DD), si se pudo leer. */
+  mailDate: text("mail_date").notNull().default(""),
 }, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id)]);
 
 /** Correos adicionales desde los que una cuenta puede reenviar informes a informes@speakdent.cl; cada uno se confirma con un código enviado a esa dirección. */
