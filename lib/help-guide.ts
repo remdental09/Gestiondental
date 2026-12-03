@@ -128,6 +128,11 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: tab("imagenes", "Imagenología"),
   },
   {
+    id: "cadcam", title: "Guardar escaneos 3D y diseños CAD/CAM", notFor: ["recepcion", "asistente"], keywords: "cad cam escaner intraoral stl ply obj exocad 3shape diseno corona puente guia impresion 3d modelo",
+    steps: ["En la ficha abre «CAD/CAM»; tiene dos partes: «Escaneos» y «Diseños».", "Toca «Subir escaneo» o «Subir diseño», elige el archivo (STL, PLY, OBJ, ZIP… hasta 90 MB) y completa los datos: arcada y escáner, o trabajo, programa, piezas y estado.", "Con «Ver en 3D» giras y acercas el modelo (STL, PLY y OBJ); los demás formatos se descargan. Con el lápiz corriges los datos."],
+    go: tab("cadcam", "CAD/CAM"),
+  },
+  {
     id: "imagenologia-recibida", title: "Recibir informes y radiografías por correo", notFor: ["recepcion", "asistente"], keywords: "informe radiologico radiografia correo reenviar iphone pdf tomografia centro radiologico imagenologia",
     steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl; puede ser el correo con que ingresas o otro que agregues y confirmes con un código en «Imagenología recibida».", "Abre «Imagenología recibida»: la IA completa centro, radiólogo, fecha y examen. Elige el paciente y toca «Asignar»."],
     go: { section: "Imagenología recibida" },

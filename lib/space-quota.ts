@@ -6,7 +6,7 @@
  * - El titular puede ampliar el límite (plan pagado) sin redesplegar, solo cambiando la tabla.
  * - La lectura, exportación y respaldo NUNCA se bloquean por cuota.
  * - Solo se bloquea la subida de nuevos archivos al BUCKET R2.
- * - El uso se calcula desde D1 (SUM de clinical_images.size) para evitar listar R2.
+ * - El uso se calcula desde D1 (SUM de clinical_images.size y cadcam_files.size) para evitar listar R2.
  */
 
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
@@ -67,8 +67,8 @@ export function computeQuotaStatus(usedBytes: number, quotaBytes: number, planNa
  */
 export async function getQuotaStatus(db: QuotaDb, ownerId: string): Promise<QuotaStatus> {
   const usedRow = await db
-    .prepare("SELECT COALESCE(SUM(size), 0) AS used FROM clinical_images WHERE owner_id = ?")
-    .bind(ownerId)
+    .prepare("SELECT (SELECT COALESCE(SUM(size), 0) FROM clinical_images WHERE owner_id = ?) + (SELECT COALESCE(SUM(size), 0) FROM cadcam_files WHERE owner_id = ?) AS used")
+    .bind(ownerId, ownerId)
     .first<{ used: number }>();
   const usedBytes = Number(usedRow?.used ?? 0);
 
