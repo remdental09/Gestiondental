@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { RECOGNIZED_KINDS, RECOGNITION_PROMPT, judgeCapture, judgeRadiograph, parseRecognition } from "../lib/radiograph-recognition.ts";
+import { COLOR_LIMIT, WIDE_ASPECT, decideUpload, imageTraits } from "../lib/image-rules.ts";
 import { apiDenied } from "../lib/role-policy.ts";
 import { privacyPage } from "../lib/public-pages.ts";
 
@@ -34,7 +35,7 @@ test("reconocer radiografía: a la IA va solo la copia reducida, se puede desact
   assert.match(route, /store: false/);
   assert.doesNotMatch(route, /patient|getDb|BUCKET/);
   const review = read("components/radiograph-review.tsx");
-  assert.match(review, /data\.set\("image", await reducedCopy\(file\), "copia\.jpg"\)/);
+  assert.match(review, /data\.set\("image", copy\.blob, "copia\.jpg"\)/);
   assert.doesNotMatch(review, /data\.set\("(?!image)/);
   assert.match(read("components/patient-images.tsx"), /verify && !confirmed && capturedView === "Radiografía"/);
   assert.match(privacyPage(), /Verificar el tipo con IA/);
@@ -58,10 +59,50 @@ test("reconocer radiografía: la subida como captura CBCT sin ventana de Blue Sk
   const images = read("components/patient-images.tsx");
   assert.match(images, /selectedKind === "Captura CBCT" && verify/);
   assert.match(images, /verifyCapture\(file\)/);
-  assert.match(images, /!relabel && item\.from/);
+  assert.match(images, /mode === "keep" && item\.from/);
 });
 
 test("reconocer radiografía: sin tipo marcado, la imagen queda guardada con el tipo que reconoció la IA", () => {
   assert.equal(judgeRadiograph(null, seen("bitewing")).type.id, "bitewing");
   assert.match(read("components/patient-images.tsx"), /radiographName = verdict\.type\.name/);
+});
+
+const flat = (width, height, paint) => ({ width, height, data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 255 : paint(i % 4)) });
+
+test("subida automática: el color y la proporción se miden en el equipo", () => {
+  const gray = imageTraits(flat(40, 20, () => 120), 2800, 1400);
+  assert.equal(gray.color, 0);
+  assert.equal(gray.aspect, 2);
+  const colored = imageTraits(flat(40, 20, channel => channel === 0 ? 220 : 40), 100, 100);
+  assert.equal(colored.color, 1);
+});
+
+test("subida automática: guarda sola solo cuando la IA y las reglas coinciden; con duda pregunta", () => {
+  const gray = { aspect: 1.4, color: 0.01 };
+  const ok = decideUpload(seen("bitewing"), gray);
+  assert.equal(ok.action, "radiografia");
+  assert.equal(ok.type.id, "bitewing");
+  assert.equal(decideUpload(seen("periapical", "media"), { aspect: 0.7, color: 0 }).action, "radiografia");
+  assert.equal(decideUpload(seen("panoramica"), { aspect: 2.1, color: 0.02 }).action, "radiografia");
+  assert.equal(decideUpload(seen("tomografia"), gray).action, "tomografia");
+  // La IA dice intraoral pero la imagen es muy ancha, o con mucho color: no se guarda sola.
+  const wide = decideUpload(seen("periapical"), { aspect: WIDE_ASPECT + 0.2, color: 0 });
+  assert.equal(wide.action, "preguntar");
+  assert.equal(wide.suggest.id, "periapical");
+  assert.equal(decideUpload(seen("panoramica"), { aspect: 1.1, color: 0 }).action, "preguntar");
+  assert.equal(decideUpload(seen("bitewing"), { aspect: 1.4, color: COLOR_LIMIT + 0.1 }).action, "preguntar");
+  // Sin certeza o sin respuesta: pregunta y no adivina.
+  for (const result of [null, seen("indeterminada"), seen("bitewing", "baja"), seen("otra"), seen("tomografia", "media")]) assert.equal(decideUpload(result, gray).action, "preguntar");
+  assert.equal(decideUpload(seen("bitewing"), null).action, "radiografia");
+});
+
+test("subida automática: modo por defecto, ventanas de Blue Sky sin IA y pregunta antes de guardar con duda", () => {
+  const images = read("components/patient-images.tsx");
+  assert.match(images, /useState\(true\)/);
+  assert.match(images, /if \(auto\) \{/);
+  assert.ok(images.indexOf("cutViews(original") < images.indexOf("identifyImage(original)"));
+  assert.match(images, /ask: true/);
+  assert.match(images, /data-testid="image-auto"/);
+  assert.match(read("components/radiograph-review.tsx"), /Elige cómo guardarla/);
+  assert.match(privacyPage(), /salvo las ventanas de Blue Sky Plan/);
 });

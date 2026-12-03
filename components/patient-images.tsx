@@ -12,7 +12,7 @@ import type { DetectedView } from "@/lib/capture-detect";
 import { thumbUrl } from "@/lib/image-compress";
 import { formatFdi } from "@/app/clinical-data";
 import { RadiographCanvas } from "@/components/radiograph-canvas";
-import { RadiographReview, verifyCapture, verifyRadiograph, VERIFY_STORAGE_KEY, type RadiographHold } from "@/components/radiograph-review";
+import { RadiographReview, identifyImage, verifyCapture, verifyRadiograph, VERIFY_STORAGE_KEY, type RadiographHold } from "@/components/radiograph-review";
 import { patientImageDescription, patientImageHasCapacity, patientImageKind, PATIENT_IMAGE_VIEWS, PERMANENT_LOWER_IMAGE_TEETH, PERMANENT_UPPER_IMAGE_TEETH, PRIMARY_LOWER_IMAGE_TEETH, PRIMARY_UPPER_IMAGE_TEETH, type ImageTooth, type PatientImageView, type RadiographType } from "@/lib/patient-image-view";
 
 const MAX_SIZE = 12 * 1024 * 1024;
@@ -22,6 +22,7 @@ type PatientOffer = Offer & { note: string; kind: ClinicalImage["kind"]; view: P
 
 const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
 const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
+const cbctNote = (text: string) => text.trim() ? `${text.trim()} · Tomografía` : "Tomografía";
 const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
 
 export function PatientImages({ active, patientName, patientId, images, onAdd, onRemove }: {
@@ -36,6 +37,8 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const previews = useRef(new Set<string>());
   const offered = useRef(0);
   const busyRef = useRef(false);
+  /** Modo por defecto: la app reconoce si es tomografía o qué radiografía es, y el profesional solo confirma si hay duda. */
+  const [auto, setAuto] = useState(true);
   const [kind, setKind] = useState<ClinicalImage["kind"]>("Captura CBCT");
   const [view, setView] = useState<PatientImageView>("Transversal");
   const [dentition, setDentition] = useState<"permanent" | "primary">("permanent");
@@ -85,6 +88,35 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
     const selectedKind = patientImageKind(view);
     const plain: File[] = [];
     const found: PatientOffer[] = [];
+    if (auto) {
+      busyRef.current = true; setBusy(true);
+      const notes: string[] = [];
+      try {
+        const documents: File[] = [];
+        for (const original of selected) {
+          if (!original.type.startsWith("image/")) { documents.push(original); continue; }
+          setChecked("Reconociendo la imagen…");
+          // 1) Ventana de Blue Sky: se reconoce sin IA. 2) Lo demás: la IA propone y las reglas simples contrastan.
+          const cuts = await cutViews(original, "all", null, { date: null, partsOnly: true });
+          if (cuts.length) {
+            found.push({ id: ++offered.current, target: patientId, original, url: preview(original),
+              cuts: cuts.map(cutItem => ({ ...cutItem, url: preview(cutItem.file) })), chosen: [cuts[0].view], note: note.trim(), kind: "Captura CBCT", view: cuts[0].view, tooth: selectedTooth });
+            continue;
+          }
+          const decision = verify ? await identifyImage(original) : { action: "preguntar" as const, message: "La verificación con IA está apagada." };
+          if (decision.action === "radiografia") { await save([original], "Radiografía", patientImageDescription(note, "Radiografía", decision.type.name), selectedTooth); notes.push(`✓ ${decision.message}`); }
+          else if (decision.action === "tomografia") { await save([original], "Captura CBCT", cbctNote(note), selectedTooth); notes.push(`✓ ${decision.message}`); }
+          else setHolds(list => [...list, { id: ++offered.current, file: original, url: preview(original), tooth: selectedTooth, note: note.trim(), requested: null, ask: true,
+            verdict: { state: "no-coincide", found: decision.suggest ?? "otra", message: decision.message } }]);
+        }
+        if (documents.length) await save(documents, "Radiografía", patientImageDescription(note, "Radiografía", null), selectedTooth);
+        setNote("");
+        setChecked(notes.slice(-3).join(" · "));
+      } catch (reason) { setChecked(""); setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
+      finally { busyRef.current = false; setBusy(false); }
+      if (found.length) setOffers(list => [...list, ...found]);
+      return;
+    }
     if (selectedKind === "Captura CBCT") {
       busyRef.current = true;
       setBusy(true);
@@ -133,7 +165,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
         setNote("");
       } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar las imágenes."); }
     }
-  }, [images.length, kind, note, patientId, preview, radiograph, save, selectedTooth, verify, view]);
+  }, [auto, images.length, kind, note, patientId, preview, radiograph, save, selectedTooth, verify, view]);
 
   const chooseFiles = (selected: FileList | null) => { if (selected?.length) void receive(Array.from(selected)); };
   const pasteButton = async () => {
@@ -219,15 +251,15 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   };
   useEffect(() => { captureRef.current = capture; });
   const dropHold = (item: RadiographHold) => { release([item.url]); setHolds(list => list.filter(other => other.id !== item.id)); };
-  /** `relabel`: guardar como lo que reconoció la IA; si no, como lo pidió el profesional. */
-  const saveHold = async (item: RadiographHold, relabel: boolean) => {
+  /** `keep`: como lo pidió el profesional; `relabel`: como lo que reconoció la IA; `cbct`: como captura CBCT. */
+  const saveHold = async (item: RadiographHold, mode: "keep" | "relabel" | "cbct") => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true); setError("");
     try {
       const { found } = item.verdict;
-      if (!relabel && item.from) { await save([item.file], "Captura CBCT", patientImageDescription(item.note, item.from), item.tooth); dropHold(item); return; }
-      if (relabel && found === "tomografia") await save([item.file], "Captura CBCT", item.note.trim() ? `${item.note.trim()} · Tomografía` : "Tomografía", item.tooth);
-      else await save([item.file], "Radiografía", patientImageDescription(item.note, "Radiografía", relabel && typeof found === "object" ? found.name : item.requested), item.tooth);
+      if (mode === "cbct" || (mode === "relabel" && found === "tomografia")) await save([item.file], "Captura CBCT", cbctNote(item.note), item.tooth);
+      else if (mode === "keep" && item.from) await save([item.file], "Captura CBCT", patientImageDescription(item.note, item.from), item.tooth);
+      else await save([item.file], "Radiografía", patientImageDescription(item.note, "Radiografía", mode === "relabel" && typeof found === "object" ? found.name : item.requested), item.tooth);
       dropHold(item);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar la imagen."); }
     finally { busyRef.current = false; setBusy(false); }
@@ -256,15 +288,15 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
       <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs leading-5 text-amber-950">Versión de prueba sin firma digital: Windows puede mostrar un aviso al abrirla. Confirma que descargaste el archivo desde SpeakDent y revisa el aviso antes de ejecutarla. Si cambias la disposición de Blue Sky Plan, vuelve a marcar las vistas.</p>
     </section>
     <div><h3 className="font-semibold">Imágenes y documentos clínicos</h3><p className="mt-1 text-sm text-[#615f73]">Adjunta radiografías, capturas CBCT o documentos PDF a este paciente. Las vistas quedan disponibles aquí, aunque no exista una ficha de implantología.</p></div>
-    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]"><label className="text-sm font-medium">Tipo<select value={kind} onChange={event => { const nextKind = event.target.value as ClinicalImage["kind"]; setKind(nextKind); setView(nextKind === "Radiografía" ? "Radiografía" : "Transversal"); if (nextKind === "Radiografía") setChoosingRadiograph(true); }} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label><label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura">{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={view === item} className={chip(view === item)} onClick={() => { setView(item); setKind(patientImageKind(item)); if (item === "Radiografía") setChoosingRadiograph(true); }} aria-haspopup={item === "Radiografía" ? "dialog" : undefined}>{item === "Radiografía" && radiograph ? `Radiografía · ${radiograph.label}` : item}</button>)}</div>
+    <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">{!auto && <label className="text-sm font-medium">Tipo<select value={kind} onChange={event => { const nextKind = event.target.value as ClinicalImage["kind"]; setKind(nextKind); setView(nextKind === "Radiografía" ? "Radiografía" : "Transversal"); if (nextKind === "Radiografía") setChoosingRadiograph(true); }} className="mt-1 block h-10 w-full rounded-lg border border-[#dddbe6] bg-white px-2"><option>Captura CBCT</option><option>Radiografía</option></select></label>}<label className="text-sm font-medium">Descripción (opcional)<Input value={note} onChange={event => setNote(event.target.value)} className="mt-1" placeholder="Ej. planificación de zona 3.6"/></label></div>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de la captura"><button type="button" aria-pressed={auto} className={chip(auto)} onClick={() => setAuto(true)} data-testid="image-auto">Automático</button>{PATIENT_IMAGE_VIEWS.map(item => <button key={item} type="button" aria-pressed={!auto && view === item} className={chip(!auto && view === item)} onClick={() => { setAuto(false); setView(item); setKind(patientImageKind(item)); if (item === "Radiografía") setChoosingRadiograph(true); }} aria-haspopup={item === "Radiografía" ? "dialog" : undefined}>{item === "Radiografía" && radiograph ? `Radiografía · ${radiograph.label}` : item}</button>)}</div>
     <RadiographCanvas open={choosingRadiograph} selected={radiograph} onSelect={type => { setRadiograph(type); setChoosingRadiograph(false); }} onClose={() => setChoosingRadiograph(false)}/>
-    {view === "Radiografía" && <div className="rounded-xl border border-[#dddbe6] p-3">
+    {(auto || view === "Radiografía") && <div className="rounded-xl border border-[#dddbe6] p-3">
       <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-[#473a6d]"><input type="checkbox" className="size-4" checked={verify} data-testid="radiograph-verify" onChange={event => { const next = event.target.checked; setVerify(next); setChecked(""); try { localStorage.setItem(VERIFY_STORAGE_KEY, next ? "si" : "no"); } catch { /* sin almacenamiento: vale por esta vez */ } }}/>Verificar el tipo con IA</label>
-      <p className="text-xs text-[#615f73]">Antes de guardar, envía una copia reducida de la imagen a OpenAI para avisarte si no es lo que elegiste. La copia puede mostrar datos impresos en la imagen. La IA puede equivocarse.</p>
+      <p className="text-xs text-[#615f73]">{auto ? "Envía una copia reducida de la imagen a OpenAI para reconocer si es tomografía o qué radiografía es, y la guarda donde corresponde; si hay duda, te pregunta." : "Antes de guardar, envía una copia reducida de la imagen a OpenAI para avisarte si no es lo que elegiste."} La copia puede mostrar datos impresos en la imagen. La IA puede equivocarse.</p>
       {checked && <p role="status" className="mt-1 text-sm font-semibold text-[#473a6d]" data-testid="radiograph-checked">{checked}</p>}
     </div>}
-    {holds.map(item => <RadiographReview key={item.id} item={item} busy={busy} onKeep={() => void saveHold(item, false)} onRelabel={() => void saveHold(item, true)} onDiscard={() => dropHold(item)}/>)}
+    {holds.map(item => <RadiographReview key={item.id} item={item} busy={busy} onKeep={() => void saveHold(item, "keep")} onRelabel={() => void saveHold(item, "relabel")} onCbct={() => void saveHold(item, "cbct")} onDiscard={() => dropHold(item)}/>)}
     {active && windows && <CaptureLink key={patientId} target="paciente" patientName={patientName} view={view} busy={busy} tooth={selectedTooth} detail={radiograph?.name ?? null} onCapture={capture} onProblem={setError}/>}
     <section className="space-y-3 rounded-xl border border-[#dddbe6] p-3" data-testid="patient-image-tooth-chart" aria-label="Odontograma para ordenar imágenes">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-semibold">Pieza FDI para próximas imágenes (opcional)</h4><p className="text-xs text-[#615f73]">Elige una pieza para asociarla a las próximas capturas o archivos. Si no eliges ninguna, quedarán como imágenes generales.</p></div><div className="flex gap-2" role="group" aria-label="Dentición">{(["permanent", "primary"] as const).map(item => <button key={item} type="button" aria-pressed={dentition === item} onClick={() => setDentition(item)} className={chip(dentition === item)}>{item === "permanent" ? "Permanente" : "Temporal"}</button>)}</div></div>
