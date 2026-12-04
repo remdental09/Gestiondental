@@ -589,3 +589,6 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Las evoluciones de una etapa tienen fecha clínica propia, aparte de la fecha con que se marca el hito. El orden da avisos cuando falta un hito esperable, pero no bloquea protocolos inmediatos, casos de una etapa ni registros retrospectivos; no formula diagnósticos.
 - Mantención añade examen por seis sitios (sondaje, margen mucoso con signo, sangrado y supuración), ancho de mucosa queratinizada, placa y observaciones. Cada examen crea un registro que no sobrescribe los anteriores y una evolución fechada con las mediciones ingresadas, sin conclusiones automáticas. Si se elimina la ficha del implante, el examen permanece en la ficha del paciente.
 - Plan y controles se incluyen en los respaldos y exportaciones JSON/Markdown. Las etapas y datos ya registrados continúan en su ubicación actual.
+
+## 2026-12-04 - Implantología: abrir directo en la etapa vigente
+- Al tocar una pieza con implante, el lienzo abre la fase más avanzada registrada. Si no hay hitos, abre Evaluación. También aplica al cambiar de implante con las flechas y al terminar de crear una ficha; no marca fechas ni altera los datos por sí solo.
