@@ -1,5 +1,6 @@
 "use client";
 import { isAndroid } from "@/lib/android-back";
+import { AUDIO_CONFIG_TIMEOUT_MS } from "@/lib/dictation/audio-policy";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Mic, Pause, Play, Square } from "lucide-react";
@@ -57,7 +58,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const [transcribing, setTranscribing] = useState(false);
   useKeepAwake(Boolean(state && !state.done));
   // Respaldo con OpenAI: graba en memoria solo mientras se escucha; si el reconocimiento del navegador no da una medida válida, se transcribe ese fragmento y se descarta.
-  const clip = useRef<{ stream: MediaStream | null; recorder: MediaRecorder | null; chunks: Blob[]; timer?: ReturnType<typeof setTimeout>; enabled: boolean }>({ stream: null, recorder: null, chunks: [], enabled: false });
+  const clip = useRef<{ stream: MediaStream | null; recorder: MediaRecorder | null; chunks: Blob[]; startedAt?: number; timer?: ReturnType<typeof setTimeout>; enabled: boolean }>({ stream: null, recorder: null, chunks: [], enabled: false });
   const dropClip = useCallback(() => {
     const c = clip.current;
     if (c.timer) clearTimeout(c.timer);
@@ -74,6 +75,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
       const recorder = new MediaRecorder(c.stream, mimeType ? { mimeType } : undefined);
       recorder.ondataavailable = event => { if (event.data.size) c.chunks.push(event.data); };
       recorder.start(250);
+      c.startedAt = Date.now();
       c.recorder = recorder;
       // Un fragmento largo de silencio no sirve: se renueva cada 12 s.
       c.timer = setTimeout(() => { if (clip.current.recorder === recorder) rotateClip.current(); }, 12_000);
@@ -152,11 +154,13 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
       try { recognizer.current?.abort(); } catch { /* sin sesión */ }
       setListening(false); setTranscribing(true);
       try {
+        const durationMs = Date.now() - (clip.current.startedAt ?? Date.now());
         const audio = await takeClip();
         if (audio) {
           const form = new FormData();
           form.append("audio", audio, `perio.${audio.type.includes("mp4") ? "m4a" : "webm"}`);
           form.append("purpose", "perio");
+          if (durationMs >= 300) form.append("durationMs", String(durationMs));
           const response = await fetch("/api/audio-transcription", { method: "POST", body: form, signal: AbortSignal.timeout(12_000) });
           const data = await response.json().catch(() => ({})) as { text?: string };
           if (response.ok && data.text?.trim() && stateRef.current === current) {
@@ -195,7 +199,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const prepareClip = useCallback(async () => {
     if (isIOS() || isAndroid() || typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
     try {
-      const config = await fetch("/api/audio-transcription", { cache: "no-store" }).then(r => r.json()) as { available?: boolean };
+      const config = await fetch("/api/audio-transcription", { cache: "no-store", signal: AbortSignal.timeout(AUDIO_CONFIG_TIMEOUT_MS) }).then(r => r.json()) as { available?: boolean };
       if (!config.available || !active.current) return;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (!active.current) { stream.getTracks().forEach(track => track.stop()); return; }

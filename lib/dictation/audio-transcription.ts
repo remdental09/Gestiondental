@@ -1,4 +1,5 @@
 import { IS_IOS, type DictationHandlers, type TranscriptionEngine } from "./transcription.ts";
+import { AUDIO_CONFIG_TIMEOUT_MS, AUDIO_UPLOAD_TIMEOUT_MS } from "./audio-policy.ts";
 import { TOOTH_ANSWER_SILENCE_MS, updateVoiceSilence, VOICE_ACTIVITY_THRESHOLD } from "./voice-answer.ts";
 
 type PreviewResult = { isFinal: boolean; length: number; [index: number]: { transcript: string } };
@@ -8,7 +9,7 @@ type PreviewRecognizer = {
   continuous: boolean;
   interimResults: boolean;
   onresult: ((event: PreviewEvent) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   abort: () => void;
@@ -18,7 +19,8 @@ type Session = {
   handlers: DictationHandlers; base: string; purpose?: "tooth_command"; cancelled: boolean; stream?: MediaStream;
   recorder?: MediaRecorder; chunks: Blob[]; bytes: number; audio?: Blob;
   controller: AbortController; timer?: ReturnType<typeof setTimeout>; silenceTimer?: ReturnType<typeof setTimeout>;
-  audioContext?: AudioContext; preview?: PreviewRecognizer; startedAt: number; uploading?: boolean; captureFailed?: boolean;
+  audioContext?: AudioContext; preview?: PreviewRecognizer; startedAt: number; durationMs?: number; uploading?: boolean; captureFailed?: boolean;
+  previewTimer?: ReturnType<typeof setTimeout>;
 };
 const LIMIT = 10 * 1024 * 1024;
 export const MAX_DICTATION_MS = 4 * 60 * 1000;
@@ -34,6 +36,8 @@ export function createAudioTranscription(): TranscriptionEngine {
   let configurationAvailable = false;
   const valid = (session: Session) => current === session && !session.cancelled;
   const stopPreview = (session: Session) => {
+    if (session.previewTimer) clearTimeout(session.previewTimer);
+    session.previewTimer = undefined;
     const preview = session.preview;
     session.preview = undefined;
     if (!preview) return;
@@ -53,6 +57,8 @@ export function createAudioTranscription(): TranscriptionEngine {
     const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
     if (!Recognition) return;
     let committedPreview = "";
+    let restarts = 0;
+    let disabled = false;
     const launch = () => {
       if (!valid(session) || session.uploading || recorder.state !== "recording") return;
       try {
@@ -74,10 +80,15 @@ export function createAudioTranscription(): TranscriptionEngine {
           const liveText = [committedPreview, interimPiece.trim()].filter(Boolean).join(" ");
           if (liveText) session.handlers.onTranscript(session.base, liveText);
         };
-        recognizer.onerror = () => { /* la grabación real sigue en MediaRecorder */ };
+        recognizer.onerror = (event) => {
+          // Permission/service errors must not repeatedly reopen recognition.
+          if (!["no-speech", "network"].includes(event.error)) disabled = true;
+        };
         recognizer.onend = () => {
           if (!valid(session) || session.preview !== recognizer || session.uploading || recorder.state !== "recording") return;
-          launch();
+          if (disabled || restarts >= 3) return;
+          const delay = 500 * 2 ** restarts++;
+          session.previewTimer = setTimeout(launch, delay);
         };
         recognizer.start();
       } catch {
@@ -148,8 +159,9 @@ export function createAudioTranscription(): TranscriptionEngine {
       const form = new FormData();
       const extension = session.audio.type.includes("mp4") ? "m4a" : "webm";
       form.append("audio", session.audio, `dictado.${extension}`);
+      if (session.durationMs !== undefined) form.append("durationMs", String(session.durationMs));
       if (session.purpose) form.append("purpose", session.purpose);
-      const response = await fetch("/api/audio-transcription", { method: "POST", body: form, signal: AbortSignal.any([session.controller.signal, AbortSignal.timeout(100_000)]) });
+      const response = await fetch("/api/audio-transcription", { method: "POST", body: form, signal: AbortSignal.any([session.controller.signal, AbortSignal.timeout(AUDIO_UPLOAD_TIMEOUT_MS)]) });
       const data = await response.json() as { text?: string; error?: string };
       if (!response.ok || typeof data.text !== "string" || !data.text.trim()) throw new Error(data.error || "No se recibió la transcripción. Reintenta el audio.");
       if (!valid(session)) return;
@@ -159,7 +171,11 @@ export function createAudioTranscription(): TranscriptionEngine {
       session.handlers.onTranscript(text, "");
       session.handlers.onStatus?.("idle");
       session.handlers.onEnd();
-    } catch (cause) { session.uploading = false; fail(session, cause); }
+    } catch (cause) {
+      session.uploading = false;
+      fail(session, cause instanceof Error && cause.name === "TimeoutError"
+        ? new Error("La transcripción tardó demasiado. Puedes reintentar el audio sin volver a dictar.") : cause);
+    }
     finally { session.uploading = false; }
   };
   const abort = () => {
@@ -185,7 +201,7 @@ export function createAudioTranscription(): TranscriptionEngine {
       void (async () => {
         try {
           if (!configurationAvailable) {
-            const response = await fetch("/api/audio-transcription", { cache: "no-store", signal: session.controller.signal });
+            const response = await fetch("/api/audio-transcription", { cache: "no-store", signal: AbortSignal.any([session.controller.signal, AbortSignal.timeout(AUDIO_CONFIG_TIMEOUT_MS)]) });
             const config = await response.json() as { available?: boolean; error?: string };
             if (!response.ok || !config.available) throw new Error(config.error || "Falta configurar OPENAI_API_KEY en Cloudflare para activar la transcripción de audio.");
             configurationAvailable = true;
@@ -207,9 +223,10 @@ export function createAudioTranscription(): TranscriptionEngine {
           recorder.onstop = () => {
             cleanCapture(session);
             if (!valid(session) || session.captureFailed) return;
+            session.durationMs = Math.max(0, Date.now() - session.startedAt);
             session.audio = new Blob(session.chunks, { type: recorder.mimeType || mimeType || "audio/webm" });
             session.chunks = [];
-            if (session.bytes > LIMIT || Date.now() - session.startedAt < 300 || session.audio.size < 100) {
+            if (session.bytes > LIMIT || session.durationMs < 300 || session.audio.size < 100) {
               session.audio = undefined;
               fail(session, new Error(session.bytes > LIMIT ? "La grabación supera 10 MB. Dicta en fragmentos más cortos." : "La grabación es demasiado corta. Vuelve a dictar."));
               return;
@@ -232,7 +249,7 @@ export function createAudioTranscription(): TranscriptionEngine {
           monitorSilence(session, stream, recorder, Number.isFinite(stopOnSilenceMs) && stopOnSilenceMs > 0 ? Math.max(500, Math.min(stopOnSilenceMs, TOOTH_ANSWER_SILENCE_MS * 3)) : 0);
           handlers.onStatus?.("recording");
         } catch (cause) {
-          const message = cause instanceof Error && (cause.name === "NotAllowedError" || cause.name === "SecurityError") ? new Error("Permite el micrófono para esta aplicación en Safari o Chrome y vuelve a intentar.") : cause;
+          const message = cause instanceof Error && cause.name === "TimeoutError" ? new Error("No se pudo comprobar el servicio a tiempo. Revisa tu conexión y vuelve a intentar.") : cause instanceof Error && (cause.name === "NotAllowedError" || cause.name === "SecurityError") ? new Error("Permite el micrófono para esta aplicación en Safari o Chrome y vuelve a intentar.") : cause;
           fail(session, message);
         }
       })();
