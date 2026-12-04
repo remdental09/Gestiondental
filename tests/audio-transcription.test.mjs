@@ -37,15 +37,26 @@ test('server rejects empty, oversized and unsupported files before calling the p
 });
 test('missing new model uses a compatible OpenAI transcriber with the correct context fields', async () => {
   const requests = [];
+  const signals = [];
   const result = await transcribeDentalAudio(audio(), 'secret', { fetcher: async (_url, init) => {
     requests.push(init.body);
+    signals.push(init.signal);
     return requests.length === 1 ? new Response('', { status: 404 }) : Response.json({ text: 'Destartraje.' });
   } });
   assert.equal(result.model, 'gpt-4o-transcribe');
   assert.equal(requests.length, 2);
+  assert.equal(signals[0], signals[1], 'fallback must reuse the original deadline');
   assert.equal(requests[1].get('language'), 'es');
   assert.deepEqual(requests[1].getAll('keywords[]'), []);
   assert.equal(requests[1].get('file').size, requests[0].get('file').size);
+});
+test('cancellation before fallback prevents a second provider request', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(transcribeDentalAudio(audio(), 'secret', { signal: controller.signal, fetcher: async () => {
+    calls++; controller.abort(); return new Response('', { status: 404 });
+  } }), { name: 'AbortError' });
+  assert.equal(calls, 1);
 });
 test('provider failure and silence are explicit; provider body is not leaked', async () => {
   await assert.rejects(transcribeDentalAudio(audio(), 'secret', { fetcher: async () => new Response('private-provider-body', { status: 429 }) }), /límite|saldo/);
@@ -78,6 +89,69 @@ test('recording waits for audio transcription before ending and preserves the ex
   engine.stop(); await tick(); assert.ok(stops() > 0); assert.ok(events.includes('transcribing')); assert.ok(!events.includes('ended'));
   release(Response.json({ text: 'Pulpectomía.' })); await tick();
   assert.deepEqual(events.slice(-3), ['Nota previa. Pulpectomía.', 'idle', 'ended']); engine.abort();
+}));
+
+test('permission denial stops live preview retries while audio recording continues', async () => environment(async () => {
+  const previews = [];
+  class Preview { constructor() { previews.push(this); } start() {} abort() {} }
+  window.SpeechRecognition = Preview;
+  globalThis.fetch = async () => Response.json({ available: true });
+  const engine = createAudioTranscription();
+  engine.start('', { onTranscript() {}, onError() {}, onEnd() {} });
+  await tick();
+  previews[0].onerror({ error: 'not-allowed' });
+  previews[0].onend();
+  assert.equal(previews.length, 1);
+  assert.equal(Recorder.current.state, 'recording');
+  engine.abort();
+}));
+
+test('preview retries use backoff and stop after three restarts', async t => environment(async () => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const previews = [];
+  class Preview { constructor() { previews.push(this); } start() {} abort() {} }
+  window.SpeechRecognition = Preview;
+  globalThis.fetch = async () => Response.json({ available: true });
+  const engine = createAudioTranscription();
+  engine.start('', { onTranscript() {}, onError() {}, onEnd() {} });
+  await tick();
+  for (const delay of [500, 1000, 2000]) {
+    const previous = previews.length;
+    previews.at(-1).onerror({ error: 'network' }); previews.at(-1).onend();
+    assert.equal(previews.length, previous);
+    t.mock.timers.tick(delay); assert.equal(previews.length, previous + 1);
+  }
+  previews.at(-1).onend(); t.mock.timers.tick(4000);
+  assert.equal(previews.length, 4);
+  engine.abort(); t.mock.timers.reset();
+}));
+
+test('availability timeout never opens microphone and gives a recoverable message', async t => environment(async () => {
+  const controller = new AbortController(); let mediaCalls = 0;
+  t.mock.method(AbortSignal, 'timeout', ms => { assert.equal(ms, 10000); return controller.signal; });
+  navigator.mediaDevices.getUserMedia = async () => { mediaCalls++; throw new Error('unexpected'); };
+  globalThis.fetch = async (_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+  const errors = [];
+  const engine = createAudioTranscription();
+  engine.start('', { onTranscript() {}, onError: e => errors.push(e), onEnd() {} });
+  controller.abort(new DOMException('timeout', 'TimeoutError')); await tick();
+  assert.equal(mediaCalls, 0); assert.match(errors[0], /a tiempo/);
+  engine.abort(); t.mock.restoreAll();
+}));
+
+test('retry keeps the measured duration without counting the waiting time', async () => environment(async () => {
+  const durations = []; let calls = 0;
+  globalThis.fetch = async (_url, init) => {
+    if (!init.method) return Response.json({ available: true });
+    durations.push(init.body.get('durationMs'));
+    return ++calls === 1 ? Response.json({ error: 'temporal' }, { status: 502 }) : Response.json({ text: 'Control.' });
+  };
+  const engine = createAudioTranscription();
+  engine.start('', { onTranscript() {}, onError() {}, onEnd() {} });
+  await tick(); engine.stop(); await tick();
+  clock += 10000; engine.retry(); await tick();
+  assert.deepEqual(durations, ['1000', '1000']);
+  engine.abort();
 }));
 test('failure keeps the same audio for retry; repeated retry cannot submit twice', async () => environment(async () => {
   let calls = 0; const texts = []; let release;

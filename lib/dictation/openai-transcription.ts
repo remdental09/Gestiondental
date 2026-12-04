@@ -1,4 +1,5 @@
 import { TOOTH_NUMBERING_PROMPT } from "./clinical-writing.ts";
+import { AUDIO_PROVIDER_TIMEOUT_MS } from "./audio-policy.ts";
 import { DENTAL_SPEECH_HINTS } from "./dental-lexicon.ts";
 import { PERIO_TRANSCRIPTION_KEYWORDS, PERIO_TRANSCRIPTION_PROMPT } from "./perio-voice.ts";
 import { voiceReviewApprovalPhrase } from "./voice-answer.ts";
@@ -18,6 +19,13 @@ export function audioExtension(type: string): string | null {
 
 /** Solo audio y vocabulario general: nunca se añade identidad ni ficha previa al contexto. */
 export async function transcribeDentalAudio(audio: Blob, apiKey: string, options: { model?: string; fetcher?: typeof fetch; signal?: AbortSignal; /** Contexto opcional para respuestas breves del periodontograma o para órdenes de revisión de una pieza. */ purpose?: "perio" | "tooth_command" } = {}): Promise<{ text: string; model: string }> {
+  const deadline = AbortSignal.timeout(AUDIO_PROVIDER_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  return transcribeAttempt(audio, apiKey, { ...options, signal });
+}
+
+async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullable<Parameters<typeof transcribeDentalAudio>[2]> & { signal: AbortSignal }): Promise<{ text: string; model: string }> {
+  options.signal.throwIfAborted();
   const perio = options.purpose === "perio";
   const toothCommand = options.purpose === "tooth_command";
   const extension = audioExtension(audio.type);
@@ -36,12 +44,12 @@ export async function transcribeDentalAudio(audio: Blob, apiKey: string, options
   }
   const response = await (options.fetcher ?? fetch)("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form,
-    signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
+    signal: options.signal,
   });
   // No devolver cuerpos del proveedor, que podrían contener datos del dictado.
   if (!response.ok) {
     if (response.status === 404 && model === AUDIO_TRANSCRIPTION_MODEL) {
-      return transcribeDentalAudio(audio, apiKey, { ...options, model: AUDIO_COMPATIBILITY_MODEL });
+      return transcribeAttempt(audio, apiKey, { ...options, model: AUDIO_COMPATIBILITY_MODEL });
     }
     if (response.status === 401 || response.status === 403) throw new Error("La clave de OpenAI no tiene acceso a la transcripción de audio.");
     if (response.status === 429) throw new Error("OpenAI alcanzó su límite o no tiene saldo disponible. Puedes reintentar la grabación.");

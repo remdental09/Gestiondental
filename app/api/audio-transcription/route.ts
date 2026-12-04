@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
-import { approxAudioSeconds } from "@/lib/ai-usage";
+import { AUDIO_BODY_TIMEOUT_MS, recordingSeconds } from "@/lib/dictation/audio-policy";
+import { acquireAudioLease, releaseAudioLease } from "@/lib/dictation/audio-lease";
 import { AUDIO_TRANSCRIPTION_MODEL, AUDIO_COMPATIBILITY_MODEL, MAX_AUDIO_BYTES, MAX_RECORDING_MS, transcribeDentalAudio } from "@/lib/dictation/openai-transcription";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-const active = new Set<string>();
 
 export async function GET(request: Request) {
   if (!(await getChatGPTUser())) return json({ error: "Inicia sesión para usar el dictado." }, 401);
@@ -38,8 +38,10 @@ export async function POST(request: Request) {
   const owner = personalIdOf(user);
   const limited = await aiLimitResponse(user.userId, "audio");
   if (limited) return limited;
-  if (active.has(owner)) return json({ error: "Ya hay una transcripción en curso. Espera que termine." }, 429);
-  active.add(owner);
+  const db = env.DB;
+  if (!db) return json({ error: "El servicio de dictado no está disponible. Reintenta en unos momentos." }, 503);
+  const token = crypto.randomUUID();
+  let leased = false;
   try {
     // Límite real del cuerpo, incluso si no hay Content-Length.
     const limit = MAX_AUDIO_BYTES + 64 * 1024;
@@ -48,24 +50,40 @@ export async function POST(request: Request) {
     if (!reader) return json({ error: "No se recibió audio." }, 400);
     const chunks: Uint8Array[] = [];
     let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) { await reader.cancel(); return json({ error: "La grabación supera 10 MB." }, 413); }
-      chunks.push(value);
-    }
+    let bodyExpired = false;
+    const bodyTimer = setTimeout(() => { bodyExpired = true; void reader.cancel().catch(() => {}); }, AUDIO_BODY_TIMEOUT_MS);
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (bodyExpired) return json({ error: "La subida del audio tardó demasiado. Reintenta la grabación." }, 408);
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) { await reader.cancel(); return json({ error: "La grabación supera 10 MB." }, 413); }
+        chunks.push(value);
+      }
+    } finally { clearTimeout(bodyTimer); }
     const body = new Uint8Array(size);
     let offset = 0;
     for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
     const form = await new Response(body, { headers: { "Content-Type": request.headers.get("content-type")! } }).formData();
     const audio = form.get("audio");
     if (!(audio instanceof File)) return json({ error: "No se recibió una grabación de audio." }, 400);
+    let seconds: number;
+    try { seconds = recordingSeconds(form.get("durationMs"), audio.size); }
+    catch { return json({ error: "Duración de grabación inválida. Vuelve a dictar." }, 400); }
+    try { leased = await acquireAudioLease(db, owner, token); }
+    catch { return json({ error: "El servicio de dictado no está disponible. Reintenta en unos momentos." }, 503); }
+    if (!leased) return json({ error: "Ya hay una transcripción en curso. Espera que termine." }, 429);
+    // Recheck after acquisition: a previous request may have just consumed the quota.
+    const limitedAfterLease = await aiLimitResponse(user.userId, "audio");
+    if (limitedAfterLease) return limitedAfterLease;
     const purpose = form.get("purpose");
     const result = await transcribeDentalAudio(audio, env.OPENAI_API_KEY.trim(), { model: env.OPENAI_TRANSCRIPTION_MODEL, signal: request.signal, purpose: purpose === "perio" || purpose === "tooth_command" ? purpose : undefined });
-    await trackAi(user.userId, { calls: 1, audioSeconds: approxAudioSeconds(audio.size) });
+    await trackAi(user.userId, { calls: 1, audioSeconds: seconds });
     return json({ ...result, provider: "openai" });
   } catch (cause) {
     return json({ error: cause instanceof Error && cause.name !== "AbortError" && cause.name !== "TimeoutError" ? cause.message : "La transcripción tardó demasiado. Reintenta la grabación." }, 502);
-  } finally { active.delete(owner); }
+  } finally {
+    if (leased) await releaseAudioLease(db, owner, token).catch(() => { /* lease expires automatically */ });
+  }
 }
