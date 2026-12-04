@@ -177,7 +177,7 @@ const STATE_BUTTONS: Array<{ status: ItemStatus; active: string }> = [
 ];
 
 export function BudgetCard({
-  budget, patientName, parentTitle, paid = 0, payments = [], board, onEdit, onPrint, onCreateAlternative, onSelectPrimary, onRegisterPayment, onSetItemDone, onSetItemStatus,
+  budget, patientName, parentTitle, paid = 0, payments = [], board, onEdit, onPrint, onCreateAlternative, onSelectPrimary, onRegisterPayment, onSetItemDone, onSetItemStatus, onDelete,
 }: {
   budget: BudgetPlan;
   patientName?: string;
@@ -188,6 +188,8 @@ export function BudgetCard({
   onPrint?: () => void;
   onCreateAlternative?: () => void;
   onSelectPrimary?: () => void;
+  /** Envía el plan a la papelera (con confirmación en la ficha). */
+  onDelete?: () => void;
   onRegisterPayment?: () => void;
   board?: BudgetBoardInfo;
   /** Corrige la fecha (AAAA-MM-DD) de una prestación terminada. Solo planes principales. */
@@ -232,6 +234,7 @@ export function BudgetCard({
         {onSelectPrimary && budget.editable !== false && <Button type="button" variant="outline" size="sm" onClick={onSelectPrimary}>Establecer como principal</Button>}
         {onEdit && budget.editable !== false && <Button type="button" variant="outline" size="sm" onClick={onEdit}>Editar</Button>}
         {board?.alta && <Button type="button" variant="outline" size="sm" disabled={board.alta.disabled} onClick={board.alta.onClick} data-testid={`budget-alta-${budget.id}`}>{board.alta.label}</Button>}
+        {onDelete && budget.editable !== false && <Button type="button" variant="outline" size="sm" className="text-[#a43542]" onClick={onDelete} data-testid={`budget-delete-${budget.id}`}><Trash2 className="mr-1 size-4"/>Eliminar</Button>}
       </div>
     </div>
     {budget.isAlternative

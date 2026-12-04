@@ -29,6 +29,7 @@ El usuario es un dentista que quiere dedicarse a la clínica, no a la administra
 4. **Lo administrativo corre solo.** Respaldos, sincronización de agenda, recordatorios y cobros pendientes no dependen de que el usuario se acuerde; si algo falla, la app avisa sola.
 5. **Rápido y sin sorpresas.** Respuestas en segundos, estados de carga claros, nunca una pantalla pegada. Los efectos visuales son sutiles y respetan «reducir movimiento».
 6. **Arreglar la causa, no el síntoma.** Ante un error clínico, corregir el modelo (reglas de coherencia, historial por fecha) y agregar un caso de prueba; no parchar caso por caso.
+7. **Software universal.** SpeakDent es para cualquier cirujano dentista: prestaciones, aranceles, valores, repartos y flujos de trabajo los elige cada uno. Nada del modo de trabajar o de cobrar de un profesional queda fijo en el código.
 
 ## Control de calidad (gate)
 - `npm run check` (tipos + pruebas) debe pasar antes de abrir un PR; en GitHub, `.github/workflows/gate.yml` ejecuta tipos, pruebas y compilación en cada PR y el despliegue a Cloudflare repite tipos y pruebas antes de publicar.
