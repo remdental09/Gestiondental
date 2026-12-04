@@ -142,7 +142,7 @@ export function PatientNextControl({ patientId, evolutions }: { patientId: numbe
           ? <span className={`font-semibold ${overdue ? "text-rose-800" : "text-[#26243a]"}`}>{longDate(next.dueOn)}{next.appointmentTime ? ` ${next.appointmentTime}` : ""} · {next.reason}{overdue ? " (vencido)" : ""} <WeekendHint day={next.dueOn} className="ml-1"/> <span className={`ml-1 rounded-full border px-1.5 text-[10px] font-semibold uppercase ${STATUS_STYLE[next.status]}`}>{next.status}</span></span>
           : <span className="text-[#6b6a7c]">Sin control programado</span>}
       </p>
-      {!showForm && <Button type="button" size="sm" variant="outline" onClick={() => setFormFor(patientId)} data-testid="schedule-control"><Plus className="mr-1 size-4"/>Programar control</Button>}
+      {!showForm && <Button type="button" variant="outline" onClick={() => setFormFor(patientId)} data-testid="schedule-control" className="fx-shine fx-shine-hover min-h-12 rounded-xl border-[#473a6d] bg-white px-5 text-base font-semibold text-[#473a6d] shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-[#ef895f] hover:bg-[#f8f6fb] hover:shadow-[0_14px_28px_-18px_rgba(71,58,109,.62)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]"><Plus className="mr-1 size-5"/>Programar próxima cita</Button>}
     </div>
     {showForm && <ScheduleControlForm patientId={patientId} evolutions={evolutions} defaultEvolutionId={evolutions[0]?.id ?? null} onDone={(_, status) => { setFormFor(null); setNotice({ patientId, status }); }} onCancel={() => setFormFor(null)}/>}
     {notice?.patientId === patientId && <ControlCalendarNotice status={notice.status} onClose={() => setNotice(null)}/>}

@@ -69,7 +69,7 @@ export function PatientImages({ active, patientName, patientId, images, onAdd, o
   const [checked, setChecked] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showLienzo, setShowLienzo] = useState(false);
+  const [showLienzo, setShowLienzo] = useState(true);
   const [reports, setReports] = useState<ReportHold[]>([]);
   const reportInput = useRef<HTMLInputElement>(null);
   const reportCount = useRef(0);

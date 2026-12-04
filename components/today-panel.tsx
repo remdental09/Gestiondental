@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, Check, MessageCircle, Search, Wallet } from "lucide-react";
 import { PatientBriefCard } from "@/components/patient-brief-card";
+import { RecentPatientsDropdown } from "@/components/recent-patients-dropdown";
 import type { BriefBudget, BriefNote } from "@/lib/patient-brief";
 import { useAgendaRefresh } from "@/components/use-agenda-refresh";
 import { confirmationLink } from "@/lib/confirmacion-whatsapp";
@@ -31,6 +32,7 @@ export function TodayPanel({ patients, events, budgets, payments, clinicName, sp
   onOpenAgenda: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [recentOpen, setRecentOpen] = useState(false);
   const [confirmed, setConfirmed] = useState<Record<number, string>>({});
   const [confirmError, setConfirmError] = useState("");
   const [hints, setHints] = useState<EventHints>({});
@@ -113,7 +115,7 @@ export function TodayPanel({ patients, events, budgets, payments, clinicName, sp
     <div className="space-y-5">
       <div className="surface fx-rise" style={{ animationDelay: "70ms" }}>
         <label htmlFor="today-search" className="flex items-center gap-2 text-sm font-semibold"><Search className="size-4" aria-hidden="true" />Buscar paciente</label>
-        <input id="today-search" data-testid="today-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nombre o RUT" autoComplete="off" className="mt-2 w-full rounded-lg border border-[#d2d4df] bg-white px-3 py-2.5 text-base outline-none focus:border-[#473a6d] focus:ring-2 focus:ring-[#473a6d]/20" />
+        <div className="relative mt-2" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRecentOpen(false); }}><input id="today-search" data-testid="today-search" value={query} onChange={event => setQuery(event.target.value)} onFocus={() => setRecentOpen(true)} placeholder="Nombre o RUT" autoComplete="off" className="w-full rounded-lg border border-[#d2d4df] bg-white px-3 py-2.5 text-base outline-none focus:border-[#473a6d] focus:ring-2 focus:ring-[#473a6d]/20" /><RecentPatientsDropdown patients={patients} query={query} open={recentOpen} onOpen={id => { setRecentOpen(false); onOpenPatient(id); }}/></div>
         {query.trim().length >= 2 && (results.length > 0
           ? <ul className="mt-2 space-y-1" data-testid="today-search-results">{results.map(patient => <li key={patient.id}><button type="button" onClick={() => onOpenPatient(patient.id)} className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-[#f1f0f5]"><span className="truncate font-medium">{patient.name}</span><span className="shrink-0 text-xs text-[#6b6a7c]">{patient.rut}</span></button></li>)}</ul>
           : <p className="mt-2 text-sm text-[#6b6a7c]">Sin coincidencias.</p>)}

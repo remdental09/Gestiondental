@@ -4,6 +4,8 @@
  */
 export type SearchablePatient = { id: number; name: string; rut?: string; phone?: string };
 
+export const RECENT_PATIENTS_KEY = "gd-recent-patients";
+
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").replace(/\s+/g, " ").trim();
 const compact = (text: string) => fold(text).replace(/[^a-z0-9]/g, "");
 
@@ -34,6 +36,15 @@ export function searchPatients<P extends SearchablePatient>(patients: readonly P
 }
 
 export const MAX_RECENT_PATIENTS = 5;
+
+export function parseRecentPatientIds(serialized: string | null): number[] {
+  try {
+    const saved = JSON.parse(serialized || "[]");
+    return Array.isArray(saved)
+      ? saved.filter((id): id is number => Number.isSafeInteger(id)).slice(0, MAX_RECENT_PATIENTS)
+      : [];
+  } catch { return []; }
+}
 
 /** Deja la ficha recién abierta al principio de las recientes (solo se guardan los identificadores). */
 export const rememberPatient = (recent: readonly number[], id: number): number[] =>

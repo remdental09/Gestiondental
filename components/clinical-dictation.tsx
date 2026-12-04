@@ -1142,7 +1142,7 @@ export function ClinicalDictation({
 
   return <>
     {prominent
-      ? <Button type="button" size="lg" className="h-auto min-h-12 shrink-0 whitespace-normal bg-[#473a6d] px-5 text-base hover:bg-[#3a2f5a]" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una sesión nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-5" />Dictar nueva sesión</Button>
+      ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#5a4b7c] via-[#473a6d] to-[#3a2f5a] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(71,58,109,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#6a5a8e] hover:via-[#4f4175] hover:to-[#41355f] hover:shadow-[0_18px_38px_-18px_rgba(71,58,109,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6" />Dictar nueva evolución</Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
       <DialogContent data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
