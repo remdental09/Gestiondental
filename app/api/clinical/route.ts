@@ -26,7 +26,7 @@ import { getDb } from "@/db";
 import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, validIsoDate, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
-import { budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, type TrashDb } from "@/app/budget-trash";
+import { budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, trashGroup, type TrashDb } from "@/app/budget-trash";
 import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
 import { EVOLUTION_PIECES_DDL, sanitizeChips, type PieceChip } from "@/lib/evolution-lines";
@@ -1010,7 +1010,8 @@ async function handlePost(request: Request) {
       const trash = trashDb();
       if (!trash) return error("No se pudo abrir la papelera.", 503);
       await purgeBudgetTrash(trash, ownerId);
-      if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
+      // Se restaura el grupo completo: hace falta permiso sobre cada uno, igual que para eliminarlo.
+      for (const id of await trashGroup(trash, ownerId, patientId, budgetId)) if (!(await budgetAccess(ownerId, id)).editable) return error(NOT_BUDGET_OWNER, 403);
       const result = await restoreBudgets(trash, ownerId, patientId, budgetId);
       if ("reason" in result) return error(result.reason, 409);
       const rows = (await db.select().from(budgets).where(and(eq(budgets.ownerId, ownerId), eq(budgets.patientId, patientId)))).filter(row => result.ids.includes(row.id));
@@ -1033,6 +1034,8 @@ async function handlePost(request: Request) {
         if (linkedPayments.length) return error("Este plan tiene abonos registrados; no se puede eliminar. Revisa los abonos antes.", 409);
         const trash = trashDb();
         if (!trash) return error("No se pudo usar la papelera; el plan no se eliminó.", 503);
+        // Con alternativas se elimina desde su tarjeta, que avisa que se van juntas.
+        if ((await budgetGroup(trash, ownerId, patientId, budgetId)).length > 1) return error("Es la única prestación de un plan con alternativas: elimínalo con el botón «Eliminar» de su tarjeta.", 409);
         await trashBudgets(trash, ownerId, patientId, [budgetId], (await getChatGPTUser())?.email ?? "");
         return Response.json({ removedBudgetId: budgetId });
       }

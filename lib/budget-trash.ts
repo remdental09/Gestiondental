@@ -18,6 +18,6 @@ export function deleteBudgetWarning(budget: { title: string; items: BudgetItem[]
   if (alternatives) lines.push(`• También se eliminan sus ${alternatives === 1 ? "1 alternativa" : `${alternatives} alternativas`}.`);
   if (started || done) lines.push(`• Tiene avance registrado (${done} realizada(s), ${started} iniciada(s)): dejará de verse junto con el plan.`);
   lines.push(`• Va a la papelera: puedes restaurarlo durante ${TRASH_DAYS} días. Después se borra definitivamente.`);
-  lines.push("• Las evoluciones y el odontograma no cambian.");
+  lines.push("• Las evoluciones no cambian. Lo planificado o realizado solo en este plan deja de verse en el odontograma.");
   return lines.join("\n");
 }

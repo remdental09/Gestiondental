@@ -64,6 +64,16 @@ test('una alternativa sola no vuelve sin su principal', async () => {
   assert.deepEqual(await store.restoreBudgets(db, 'owner', 1, 2), { ids: [2] });
 });
 
+test('restaurar una alternativa respeta los abonos del principal y el grupo completo se conoce antes', async () => {
+  const { db, sqlite, add } = database();
+  add(1); add(2, 1);
+  await store.trashBudgets(db, 'owner', 1, [2], 'x');
+  assert.deepEqual(await store.trashGroup(db, 'owner', 1, 2), [2]);
+  const columns = sqlite.prepare('PRAGMA table_info(payments)').all().filter(c => c.notnull && c.dflt_value === null && !c.pk).map(c => c.name).filter(n => !['owner_id', 'budget_id'].includes(n));
+  sqlite.prepare(`INSERT INTO payments (owner_id, budget_id, ${columns.join(', ')}) VALUES ('owner', 1, ${columns.map(() => 1).join(', ')})`).run();
+  assert.match((await store.restoreBudgets(db, 'owner', 1, 2)).reason, /abonos/);
+});
+
 test('a los 30 días se borra definitivamente, no antes', async () => {
   const { db, add, ids } = database();
   add(1); add(2);
@@ -92,6 +102,8 @@ test('ruta: eliminar exige permiso y sin abonos; recepción y asistente no elimi
   assert.match(block, /budgetAccess\(ownerId, id\)/);
   assert.match(block, /hasPayments/);
   for (const role of ['recepcion', 'asistente']) for (const action of ['deleteBudget', 'restoreBudget']) assert.ok(clinicalActionDenied(role, action));
+  assert.match(route.slice(route.indexOf('action === "restoreBudget"')), /for \(const id of await trashGroup\(/);
+  assert.match(route, /plan con alternativas/);
   // Quitar la última prestación tampoco borra de inmediato.
   assert.doesNotMatch(route, /db\.delete\(budgets\)/);
 });

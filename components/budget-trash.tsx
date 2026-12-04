@@ -19,14 +19,14 @@ export function BudgetTrash({ patientId, version, onLoad, onRestore }: {
   const [error, setError] = useState("");
   useEffect(() => {
     let cancelled = false;
-    onLoad(patientId).then(result => { if (!cancelled) setRows(result); }).catch(() => { if (!cancelled) setRows([]); });
+    onLoad(patientId).then(result => { if (!cancelled) { setRows(result); setError(""); } }).catch(() => { if (!cancelled) setError("No se pudo cargar la papelera. Lo eliminado sigue guardado: vuelve a abrir la pestaña."); });
     return () => { cancelled = true; };
     // onLoad cambia en cada dibujo de la ficha; solo importan el paciente y la versión.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId, version]);
   // Una fila por eliminación: las alternativas vuelven junto con su plan.
   const groups = rows.filter(row => row.id === row.groupId || !rows.some(other => other.id === row.groupId));
-  if (!groups.length) return null;
+  if (!groups.length) return error ? <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-2 text-sm text-rose-900">{error}</p> : null;
   const restore = async (id: number) => {
     setBusy(true); setError("");
     try { await onRestore(id); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo restaurar."); } finally { setBusy(false); }

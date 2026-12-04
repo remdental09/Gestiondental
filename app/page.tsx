@@ -915,7 +915,8 @@ export default function Home(){
   const loadBudgetTrash=async(patientId:number)=>{
     // Solo lectura: sin `persist`, para no pedir una copia en Drive cada vez que se abre la pestaña.
     const response=await fetch("/api/clinical",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"listBudgetTrash",patientId})});
-    return response.ok?((await response.json()) as {trash:TrashedBudget[]}).trash:[];
+    if(!response.ok)throw new Error("papelera");
+    return ((await response.json()) as {trash:TrashedBudget[]}).trash;
   };
   const restoreBudget=async(budgetId:number)=>{
     const data=await persist({action:"restoreBudget",patientId:selectedId,budgetId}) as unknown as {budgets:Budget[]};

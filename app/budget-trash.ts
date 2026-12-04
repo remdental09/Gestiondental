@@ -52,6 +52,13 @@ export async function listBudgetTrash(db: TrashDb, ownerId: string, patientId: n
     .bind(ownerId, patientId).all<TrashRow>()).results;
 }
 
+/** Los números que vuelven juntos al restaurar `budgetId` (vacío si no está en la papelera de esa ficha). */
+export async function trashGroup(db: TrashDb, ownerId: string, patientId: number, budgetId: number): Promise<number[]> {
+  const trash = await listBudgetTrash(db, ownerId, patientId);
+  const chosen = trash.find(row => row.budget_id === budgetId);
+  return chosen ? trash.filter(row => row.group_id === chosen.group_id).map(row => row.budget_id) : [];
+}
+
 /**
  * Restaura el presupuesto con lo que se eliminó junto a él. Una alternativa eliminada sola vuelve bajo su plan
  * principal: si ese plan está en la papelera hay que restaurarlo primero; si entretanto pasó a ser alternativa, se
@@ -72,7 +79,12 @@ export async function restoreBudgets(db: TrashDb, ownerId: string, patientId: nu
       const parent = live.find(plan => plan.id === data.parentBudgetId);
       if (!parent) return { reason: "Es una alternativa de un plan que ya no está: restaura primero el plan principal." };
       const parentData = decodeBudgetData(parent.items);
-      if (parentData.isAlternative) items = encodeBudgetData(data.items, { isAlternative: true, parentBudgetId: parentData.parentBudgetId });
+      const primaryId = parentData.isAlternative ? parentData.parentBudgetId! : parent.id;
+      // Las mismas reglas que al crear una alternativa.
+      if (await hasPayments(db, ownerId, [primaryId])) return { reason: "El plan principal ya tiene abonos: no se pueden sumar alternativas." };
+      const alternatives = live.filter(plan => { const other = decodeBudgetData(plan.items); return other.isAlternative && other.parentBudgetId === primaryId; }).length;
+      if (alternatives >= 12) return { reason: "El plan principal ya tiene el máximo de 12 alternativas." };
+      if (parentData.isAlternative) items = encodeBudgetData(data.items, { isAlternative: true, parentBudgetId: primaryId });
     }
     statements.push(db.prepare(RESTORE).bind(items, ownerId, patientId, row.budget_id));
     statements.push(db.prepare("DELETE FROM budget_trash WHERE owner_id = ? AND patient_id = ? AND budget_id = ?").bind(ownerId, patientId, row.budget_id));
