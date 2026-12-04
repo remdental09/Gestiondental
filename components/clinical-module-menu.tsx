@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown } from "lucide-react";
 
 type Module = { value: string; label: string; style: string };
@@ -42,7 +42,7 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
       aria-controls="clinical-module-menu"
       onClick={() => setOpen(current => !current)}
       data-testid="clinical-module-trigger"
-      className="inline-flex min-h-10 items-center gap-1 rounded-lg px-1 text-xs font-semibold text-[#35343f] transition-colors hover:bg-[#e6e4ee] focus-visible:outline-2 focus-visible:outline-[#473a6d] sm:px-2 sm:text-sm"
+      className="fx-clinical-trigger inline-flex min-h-10 items-center gap-1 rounded-lg px-1 text-xs font-semibold text-[#35343f] transition-colors hover:bg-[#e6e4ee] focus-visible:outline-2 focus-visible:outline-[#473a6d] sm:px-2 sm:text-sm"
     >
       <span className="sm:hidden">Ficha</span><span className="hidden sm:inline">Ficha clínica</span>
       <ChevronDown aria-hidden="true" className={"size-4 shrink-0 transition-transform duration-200 " + (open ? "rotate-180" : "")}/>
@@ -57,7 +57,14 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
           aria-current={activeTab === tab.value ? "page" : undefined}
           onClick={() => { setOpen(false); onSelect(tab.value); }}
           className={"fx-clinical-tab fx-clinical-menu-tile flex min-h-[68px] items-center justify-center rounded-xl border px-1.5 py-2 text-center text-[11px] font-bold leading-tight [overflow-wrap:anywhere] sm:min-h-20 sm:px-3 sm:text-sm " + tab.style}
-          style={{ animationDelay: String(index * 25) + "ms" }}
+          style={{
+            animationDelay: String(index * 20) + "ms",
+            "--cube-x-mobile": String(((index % 3) - 1) * 110) + "px",
+            "--cube-y-mobile": String((Math.floor(index / 3) - 1.5) * 80) + "px",
+            "--cube-x-desktop": String(((index % 4) - 1.5) * 110) + "px",
+            "--cube-y-desktop": String((Math.floor(index / 4) - 1) * 90) + "px",
+            "--cube-turn": String(((index % 4) - 1.5) * 5) + "deg",
+          } as CSSProperties}
         >{tab.label}</button>)}
       </div>
     </nav>}
