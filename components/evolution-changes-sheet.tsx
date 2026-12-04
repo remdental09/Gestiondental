@@ -11,9 +11,14 @@ export function EvolutionChangesSheet({ cards, patientName, extra = [], busy = f
   const key = (card: ChangeCard) => card.ids.join("|");
   const chosen = useMemo(() => cards.filter((card) => !off.has(key(card))), [cards, off]);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (escape && event.key === "Escape" && !busy) onDecide({ action: "cancel" }); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // En captura sobre window: corre antes que el diálogo de abajo, que si no se cerraría en lugar de esta hoja.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (escape && !busy) onDecide({ action: "cancel" });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [busy, escape, onDecide]);
   const toggle = (card: ChangeCard) => setOff((previous) => { const next = new Set(previous); if (next.has(key(card))) next.delete(key(card)); else next.add(key(card)); return next; });
   if (typeof document === "undefined") return null;

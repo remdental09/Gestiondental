@@ -27,7 +27,7 @@ export function CreatePrestacionDialog({ onClose, onCreated }: { onClose: () => 
   const total = dimension === NONE ? 1 : chosen.length;
   const setRow = (option: string, patch: Partial<{ on: boolean; price: string }>) => setRows(previous => ({ ...previous, [option]: { ...(previous[option] ?? { on: true, price: "" }), ...patch } }));
   const dirty = !!(name.trim() || single || ownText || Object.values(rows).some(row => row.price));
-  const close = () => { if (!dirty || window.confirm("¿Cerrar sin crear la prestación? Se perderá lo escrito.")) onClose(); };
+  const close = () => { if (saving) return; if (!dirty || window.confirm("¿Cerrar sin crear la prestación? Se perderá lo escrito.")) onClose(); };
   const closeRef = useRef(close);
   useEffect(() => { closeRef.current = close; });
   useEffect(() => {
@@ -52,7 +52,7 @@ export function CreatePrestacionDialog({ onClose, onCreated }: { onClose: () => 
     finally { setSaving(false); }
   };
 
-  return <div role="dialog" aria-modal="true" aria-labelledby="crear-prestacion-titulo" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2a2540]/70 p-4 sm:items-center" data-testid="create-prestacion-dialog">
+  return <div role="dialog" aria-modal="true" aria-labelledby="crear-prestacion-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2a2540]/70 p-4 sm:items-center" data-testid="create-prestacion-dialog">
     <div className="w-full max-w-2xl rounded-xl bg-white p-5 shadow-2xl sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div><h2 id="crear-prestacion-titulo" className="text-xl font-semibold text-[#35343f]">Crear prestación</h2><p className="mt-1 text-sm text-[#615f73]">Para lo que no está en el catálogo. Queda solo en tu cuenta y se ofrece al armar presupuestos.</p></div>

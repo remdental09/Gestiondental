@@ -3,6 +3,7 @@
  * Botón «Dictar certificado médico»: graba, la IA ordena el dictado en los campos del documento y el clínico revisa y corrige.
  * Es un dictado aparte del de evoluciones: solo llena este documento y no toca la ficha, el odontograma ni la evolución.
  */
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Mic, Sparkles, Square, Undo2 } from "lucide-react";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
@@ -15,6 +16,7 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
   const engine = useRef(createAudioTranscription());
   const latest = useRef("");
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
+  useKeepAwake(status === "starting" || status === "recording");
   const [organizing, setOrganizing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
@@ -55,7 +57,7 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
   };
 
   const busy = status === "starting" || status === "transcribing" || organizing;
-  return <div className="rounded-xl border border-[#e0dcef] bg-[#f7f6fc] p-3" data-testid="document-dictation">
+  return <div data-back={status === "starting" || status === "recording" || status === "transcribing" ? "retener" : undefined} className="rounded-xl border border-[#e0dcef] bg-[#f7f6fc] p-3" data-testid="document-dictation">
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={toggle} disabled={busy} aria-pressed={status === "recording"} data-testid="document-dictate" className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold disabled:opacity-60 ${status === "recording" ? "bg-[#d62839] text-white hover:bg-[#b81f2f]" : "border border-[#473a6d] bg-white text-[#473a6d] hover:bg-[#f3f1f7]"}`}>
         {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : status === "recording" ? <Square className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}

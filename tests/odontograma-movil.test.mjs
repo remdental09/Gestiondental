@@ -23,5 +23,5 @@ test("la ficha de la pieza se abre como hoja inferior en el celular y se cierra"
   assert.match(src, /max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0/);
   assert.match(src, /"max-sm:hidden"/);
   assert.match(src, /Cerrar ficha de la pieza/);
-  assert.match(src, /e\.key==="Escape"\)setSheetOpen\(false\)/);
+  assert.match(src, /e\.key==="Escape"&&!escapeTaken\([^;]*\)setSheetOpen\(false\)/);
 });

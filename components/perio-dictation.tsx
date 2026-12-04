@@ -1,4 +1,5 @@
 "use client";
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ type Phase = "idle" | "starting" | "recording" | "transcribing" | "review";
 export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) => number; onApply: (result: PerioDictationResult) => void }) {
   const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
+  useKeepAwake(phase === "starting" || phase === "recording");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [help, setHelp] = useState(false);
@@ -37,7 +39,7 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
   const discard = () => { engine.current?.abort(); setText(""); setError(""); setPhase("idle"); };
   const busy = phase === "starting" || phase === "transcribing";
 
-  return <div className="mb-3 rounded-lg border border-[#d9d4ea] bg-white p-2.5">
+  return <div data-back={phase === "starting" || phase === "recording" || phase === "transcribing" ? "retener" : undefined} className="mb-3 rounded-lg border border-[#d9d4ea] bg-white p-2.5">
     <div className="flex flex-wrap items-center gap-2">
       {phase === "recording"
         ? <Button type="button" onClick={stop} className="bg-rose-700 hover:bg-rose-800"><Square className="size-4" /> Detener y revisar</Button>

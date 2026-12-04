@@ -184,9 +184,9 @@ export function SignatureEditor({ compact = false, kind = "firma" }: { compact?:
     if (!full) return;
     const html = document.documentElement, previous = html.style.overflow;
     html.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setFull(false); };
-    window.addEventListener("keydown", onKey);
-    return () => { html.style.overflow = previous; window.removeEventListener("keydown", onKey); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); setFull(false); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => { html.style.overflow = previous; window.removeEventListener("keydown", onKey, true); };
   }, [full]);
 
   useEffect(() => {

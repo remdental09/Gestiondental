@@ -58,8 +58,9 @@ export function useWaitlist(enabled: boolean) {
   return { entries, error, reload };
 }
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEscape(onClose);
+function Sheet({ title, onClose, children, busy = false, dirty = false }: { title: string; onClose: () => void; children: React.ReactNode; busy?: boolean; dirty?: boolean }) {
+  // Escape (y «atrás» en Android) no cierra mientras guarda, y pregunta antes de descartar lo escrito.
+  useEscape(() => { if (!busy && (!dirty || window.confirm("¿Cerrar sin guardar lo escrito?"))) onClose(); });
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
     <div className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:max-w-lg sm:rounded-2xl" onClick={event => event.stopPropagation()}>
       <div className="mb-3 flex items-center justify-between gap-2"><h4 className="text-lg font-semibold">{title}</h4><button type="button" aria-label="Cerrar" className="grid size-11 place-items-center rounded-full hover:bg-[#efeef4]" onClick={onClose}><X className="size-5" /></button></div>
@@ -91,7 +92,7 @@ export function WaitlistSheet({ patients, canEdit, onClose }: { patients: Patien
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "No se pudo agregar."); } finally { setBusy(false); }
   };
   const remove = async (id: number) => { try { await waitlistCall({ action: "quitar", id }); reload(); } catch (cause) { setMessage(cause instanceof Error ? cause.message : "No se pudo quitar."); } };
-  return <Sheet title="Lista de espera" onClose={onClose}>
+  return <Sheet title="Lista de espera" onClose={onClose} busy={busy} dirty={Boolean(query.trim() || name.trim() || phone.trim() || note.trim())}>
     <p className="text-sm text-[#615f73]">Pacientes que quieren una hora antes. Cuando se cancele o reagende una cita, la agenda te sugerirá a quién ofrecerle el cupo por WhatsApp.</p>
     {canEdit && <div className="mt-3 space-y-2 rounded-xl border border-[#e6e4ee] p-3" data-testid="waitlist-form">
       {patient ? <p className="flex items-center justify-between rounded-lg bg-[#efeef4] p-2 text-sm"><span className="font-medium">{patient.name}</span><button type="button" className="text-[#473a6d] underline" onClick={() => setPatient(null)}>Cambiar</button></p> : <>

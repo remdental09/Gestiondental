@@ -7,6 +7,7 @@
  * Se pasa de un implante a otro deslizando o con las flechas.
  * Nada cambia sin un toque del profesional; quitar una marca y descartar lo escrito piden confirmación.
  */
+import { escapeTaken } from "@/lib/android-back";
 import { CameraButton } from "@/components/camera-button";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
@@ -305,7 +306,7 @@ export function ImplantSheet({ title, patientName, position, summary, tabs, tab,
     const onKey = (event: KeyboardEvent) => {
       // Con una imagen o el lector de códigos encima, las teclas son para ellos.
       if (covered || document.querySelector('[data-testid="code-scanner"]')) return;
-      if (event.key === "Escape") { if (!onEscape?.()) close(); return; }
+      if (event.key === "Escape") { if (!escapeTaken(event, panel.current) && !onEscape?.()) close(); return; }
       if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
       if (event.key === "ArrowRight") go(1);
       if (event.key === "ArrowLeft") go(-1);

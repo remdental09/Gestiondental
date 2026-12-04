@@ -58,7 +58,7 @@ export function StageDictation({ onInsert, disabled }: { onInsert: (text: string
   };
   const discard = () => { setOpen(false); setTranscript(""); setInterim(""); setError(""); correction.reset(); };
 
-  return <div data-back={listening || transcribing ? "retener" : undefined} className="space-y-2" data-testid="stage-dictation">
+  return <div data-back={listening || transcribing || retryable ? "retener" : undefined} className="space-y-2" data-testid="stage-dictation">
     <button type="button" disabled={disabled || transcribing} onClick={listening ? stop : start}
       className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${listening ? "border-[#a43542] bg-[#a43542] text-white" : "border-[#473a6d] bg-white text-[#473a6d] hover:bg-[#f3f1f7]"} disabled:opacity-50`}
       data-testid="stage-dictation-mic">

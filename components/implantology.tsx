@@ -728,7 +728,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
           <button type="button" className={primary} disabled={busy !== ""} onClick={() => fileRef.current?.click()}>{busy === "image" ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true"/> : <ImagePlus className="size-4" aria-hidden="true"/>}{busy === "image" ? "Guardando…" : "Subir imagen"}</button>
           <button type="button" className={secondary} disabled={busy !== ""} onClick={() => void pasteButton()} data-testid="implant-paste"><ClipboardPaste className="size-4" aria-hidden="true"/>Pegar</button>
           <input ref={fileRef} type="file" multiple accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { void receive([...(e.target.files ?? [])]); e.target.value = ""; }} data-testid="implant-file"/>
-          <CameraButton className={`${secondary} col-span-2 flex items-center justify-center gap-2`} disabled={busy !== ""} onPick={file => void receive([file])}/>
+          <CameraButton className={`${secondary} col-span-2 flex items-center justify-center gap-2`} disabled={busy !== ""} label="Tomar foto clínica" onPick={file => void addFiles([file], "Foto clínica")}/>
         </div>
         {offer && <CutOffer key={offer.id} offer={offer} waiting={offers.length - 1} patientName={patient.name} view={view} busy={busy !== ""}
           onToggle={cut => toggleCut(offer, cut)} onSaveCuts={() => void saveCuts(offer)} onSaveWhole={() => void saveWhole(offer)} onDiscard={() => closeOffer(offer)}/>}

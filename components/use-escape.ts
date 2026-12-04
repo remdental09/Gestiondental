@@ -7,7 +7,7 @@ export function useEscape(onEscape: () => void) {
   const latest = useRef(onEscape);
   useEffect(() => { latest.current = onEscape; });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") latest.current(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) latest.current(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);

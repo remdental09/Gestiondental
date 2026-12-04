@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createBackController, topTarget } from "../lib/android-back.ts";
+import { createBackController, escapeTaken, topTarget } from "../lib/android-back.ts";
 import { keepAwake } from "../lib/keep-awake.ts";
 
 const element = (attributes = {}, { visible = true, inside = null } = {}) => ({
@@ -51,6 +51,27 @@ test("grabando, «atrás» no cierra; en un paso obligatorio no se intercepta", 
   gate.stack.push(element({ "data-back": "ignorar" }));
   gate.controller.sync();
   assert.equal(gate.made.length, 0);
+});
+
+test("si se escribió algo y no se confirma, la ventana queda abierta", () => {
+  const stack = [element()], queue = [];
+  let watcher, escapes = 0;
+  const controller = createBackController({ top: () => topTarget(stack), watcher: () => (watcher = { onclose: null, destroy() {} }), escape: () => { escapes++; }, later: run => queue.push(run), mayLose: () => false });
+  controller.sync();
+  watcher.onclose();
+  assert.equal(escapes, 0);
+  assert.equal(escapeTaken({ defaultPrevented: true }, null), true);
+  assert.equal(escapeTaken({ defaultPrevented: false }, null), false);
+});
+
+test("las grabaciones en la página y el audio pendiente detienen «atrás»", async () => {
+  const read = path => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+  for (const path of ["components/perio-dictation.tsx", "components/document-dictation.tsx"]) {
+    const source = await read(path);
+    assert.match(source, /useKeepAwake\(/);
+    assert.match(source, /data-back=\{[^}]*"retener"/);
+  }
+  for (const path of ["components/clinical-dictation.tsx", "components/global-dictation.tsx"]) assert.match(await read(path), /audioRetry !== null \? "retener"/);
 });
 
 test("las ventanas ocultas o cerrándose no cuentan, y al cerrarse a mano se suelta el observador", () => {
