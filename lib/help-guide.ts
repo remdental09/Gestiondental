@@ -100,7 +100,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "controles", title: "Programar controles", notFor: ["asistente"], keywords: "control controles seguimiento reevaluacion llamar proximo",
-    steps: ["En la ficha usa «Programar control», elige fecha y hora y toca «Guardar y agendar control».", "La sección «Controles» muestra los próximos y permite anotar el contacto."],
+    steps: ["En la ficha usa «Programar próxima cita», elige fecha y hora y toca «Guardar y agendar control».", "La sección «Controles» muestra los próximos y permite anotar el contacto."],
     go: { section: "Controles" },
   },
   {
