@@ -1,4 +1,5 @@
 import { applyEvolutionPolicy, describeFinding, facesLabel, planChartWrites, structureTranscript, surfacesNotApplied, toothMentions, type ChartAction, type ChartSnapshot, type OdontogramChange, type OdontogramSurface } from "./dictation/proposal.ts";
+import { doneTodayText, ENDO_ACT, FACE_WORD, fillingDone, noteSentences, PROVISIONAL, sealantDone } from "./dictation/done-today.ts";
 import { formatFdiTooth } from "./tooth-numbering.ts";
 import { hasNoSurfaces, isLesionStatus, isNotInMouth, lesionBlocker } from "./tooth-status.ts";
 
@@ -48,46 +49,29 @@ export function proposeChangesFromEvolution(body: string, today: string, chart: 
     }
     return false;
   });
-  // Una endodoncia sin etapa dicha no se ofrece sobre una pieza que ya tiene un estado que se perdería o que ya la incluye.
-  const offered = items.filter((item) => !(item.status === "Endodoncia en proceso" && item.advisory && /^(?:Endodoncia|Corona|Implante|Ausente)/.test(chart.teeth?.[item.tooth] ?? "")));
-  const checked = fitToMouth(offered, chart);
-  return { items: checked.items, notices: [...new Set([...filtered, ...checked.notices, ...missingFaceNotices(body, proposal.clarifications, checked.items)])], cards: cardsFromChanges(checked.items, chart) };
-}
-
-/** Sellante aplicado en la sesión. */
-const SEALANT_APPLIED = /(?<!\p{L})(?:(?:se\s+(?:realiz[aó]|aplic[aó])\s+(?:(?:el|un|los)\s+)?|aplicaci[oó]n\s+de\s+)sellantes?)(?!\p{L})/iu;
-/** Restauración hecha en la sesión: un hallazgo («se observa…») o una obturación antigua no cuentan. */
-const FILLING_DONE = /(?<!\p{L})se\s+(?:(?:re)?(?:realiz|efect[uú]|coloc|dej)\p{L}*|obtura|restaura|reconstruye)(?!\p{L})[^.;]*?(?<!\p{L})(?:restauraci\p{L}*|obturaci[oó]n|obturaciones|reconstrucci[oó]n|resina|amalgama|ion[oó]mero)(?!\p{L})/iu;
-const NOT_YET = /(?<!\p{L})(?:planific\p{L}*|pr[oó]xim\p{L}*|se\s+indic\p{L}*|program\p{L}*|no\s+se)(?!\p{L})/iu;
-/** Secciones que arma la app o que no son lo hecho hoy: no se pregunta por sus líneas. */
-const NOT_TODAY_SECTION = /^(?:examen \(odontograma\)|prestaciones \(arancel\)|diagn[oó]sticos?(?: \(cie-11\))?|plan de tratamiento|transcripci[oó]n completa|examen|anamnesis y antecedentes|motivo de consulta|indicaciones|presupuesto)\s*:?$/iu;
-const SECTION_HEADER = /^(?:procedimientos(?: realizados)?)\s*:?$/iu;
-
-function doneToday(body: string): string {
-  let skipping = false;
-  return body.split("\n").filter((line) => {
-    const header = line.trim();
-    if (NOT_TODAY_SECTION.test(header)) skipping = true;
-    else if (SECTION_HEADER.test(header)) skipping = false;
-    else return !skipping;
-    return false;
-  }).join("\n");
+  const checked = fitToMouth(items, chart);
+  return { items: checked.items, notices: [...new Set([...filtered, ...checked.notices, ...missingFaceNotices(body, today, checked.items)])], cards: cardsFromChanges(checked.items, chart) };
 }
 
 /** Lo que se hizo en una pieza pero no se puede marcar porque falta la cara: se pregunta en vez de callar. */
-function missingFaceNotices(body: string, clarifications: string[], items: OdontogramChange[]): string[] {
-  const quoted = new Set(clarifications.flatMap((text) => text.match(/^Falta la superficie del hallazgo: «([^]*)»\.$/u)?.[1] ?? []));
+function missingFaceNotices(body: string, today: string, items: OdontogramChange[]): string[] {
+  const all = noteSentences(body);
   const withFace = new Set(items.filter((item) => item.kind === "surface").map((item) => item.tooth));
-  const sentences = doneToday(body).split(/\n+|(?<=[.;])\s+/u).map((sentence) => sentence.trim()).filter((sentence) => {
-    if (NOT_YET.test(sentence)) return false;
+  // «… en la 4.6 y otra restauración en la 3.6»: cada una dice (o no) su cara.
+  const asked = noteSentences(doneTodayText(body)).flatMap((line) => line.split(/\s+y\s+(?=otr[ao]s?\s)/iu).map((part, index) => (index ? `Se realiza ${part}` : part))).filter((sentence) => {
+    const filling = fillingDone(sentence);
+    if (!filling && !sealantDone(sentence)) return false;
+    const teeth = toothMentions(sentence).flatMap((found) => (found.ok ? [found.tooth] : []));
+    // La obturación provisoria que sella una endodoncia entre sesiones no lleva cara.
+    if (filling && PROVISIONAL.test(sentence) && all.some((other) => ENDO_ACT.test(other)
+      && (other === sentence || toothMentions(other).some((found) => found.ok && teeth.includes(found.tooth))))) return false;
+    const marked = new Set(structureTranscript(sentence, { today }).odontogram.filter((item) => item.kind === "surface").map((item) => item.tooth));
+    // Cara dicha para toda la frase: ya está dicha, aunque las reglas no la conviertan en propuesta.
+    if (FACE_WORD.test(sentence) && !marked.size) return false;
     // Si la nota ya marca una cara en esas piezas, no se vuelve a preguntar.
-    const teeth = toothMentions(sentence).filter((found) => found.ok);
-    if (teeth.length && teeth.every((found) => withFace.has(found.tooth))) return false;
-    if (quoted.has(sentence) && FILLING_DONE.test(sentence)) return true;
-    // Sin cara dicha, ni siquiera «fosas y fisuras», las reglas no proponen el sellante.
-    return SEALANT_APPLIED.test(sentence) && teeth.length > 0 && !structureTranscript(sentence, { today: "2000-01-01" }).odontogram.length;
+    return !teeth.length || teeth.some((tooth) => !marked.has(tooth) && !withFace.has(tooth));
   });
-  return [...new Set(sentences)].map((sentence) => `Falta la cara: «${sentence.replace(/\.$/, "")}». No se marca en el odontograma; vuelve y agrégala a la nota, o márcala en la pieza.`);
+  return [...new Set(asked)].map((sentence) => `Falta la cara: «${sentence.replace(/\.$/, "")}». No se marca en el odontograma; vuelve y agrégala a la nota, o márcala en la pieza.`);
 }
 
 const isImplantStatus = (status: string | undefined) => status === "Implante" || status === "Implante con pilar";
