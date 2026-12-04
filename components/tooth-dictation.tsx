@@ -839,7 +839,14 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
       <button type="button" className="self-start text-xs font-semibold text-[#473a6d] underline" onClick={() => setChoosing(false)}>Cancelar</button>
     </div>}
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent data-back={listeningFor !== null ? "retener" : undefined} className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden border-[#dddbe6] bg-white p-0 sm:max-w-[96vw] 2xl:max-w-[90rem]">
+      <DialogContent data-back={listeningFor !== null || audioStatus !== "idle" ? "retener" : "confirma"}
+        // Un toque afuera o «Escape» no deben borrar lo dictado o escrito sin preguntar.
+        onInteractOutside={event => event.preventDefault()}
+        onEscapeKeyDown={event => {
+          const busy = listeningFor !== null || audioStatus !== "idle" || applying;
+          const written = Boolean(diagnosisText.trim() || planText.trim() || rawAnswerText.trim() || reviewDraft);
+          if (busy || (written && !window.confirm("¿Cerrar el dictado? Se perderá lo que no hayas aplicado."))) event.preventDefault();
+        }} className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden border-[#dddbe6] bg-white p-0 sm:max-w-[96vw] 2xl:max-w-[90rem]">
 
         <div className="shrink-0 border-b border-[#ebe9f2] bg-white px-4 py-4 sm:px-7 sm:py-5">
         <DialogHeader className="pr-10">

@@ -20,7 +20,7 @@ test("la API quita una prestación sin dejar el total bajo los abonos", () => {
 test("el plan del odontograma ofrece Eliminar con confirmación", () => {
   assert.match(odontogram, /data-testid="plan-delete"/);
   assert.match(odontogram, /window\.confirm\(`¿Eliminar «/);
-  assert.match(page, /onDeletePlanned=\{removeBudgetItem\}/);
+  assert.match(page, /onDeletePlanned=\{chartDate\?undefined:removeBudgetItem\}/);
 });
 
 test("el aviso de la acción se ve dentro del panel del plan, no solo al pie del odontograma", () => {
