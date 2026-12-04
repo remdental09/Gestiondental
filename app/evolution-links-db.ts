@@ -56,3 +56,12 @@ export async function revertLinks(ownerId: string, patientId: number, evolutionI
   await db.prepare("DELETE FROM evolution_links WHERE owner_id = ? AND patient_id = ? AND evolution_id = ?").bind(ownerId, patientId, evolutionId).run();
   return [...new Set(done)];
 }
+
+/** ¿La evolución generó algo en el endograma o el periodontograma? */
+export async function hasLinks(ownerId: string, patientId: number, evolutionId: number): Promise<boolean> {
+  const db = database();
+  if (!db) return false;
+  await ensure(db);
+  const { results } = await db.prepare("SELECT kind, ref FROM evolution_links WHERE owner_id = ? AND patient_id = ? AND evolution_id = ?").bind(ownerId, patientId, evolutionId).all<{ kind: string }>();
+  return results.length > 0;
+}

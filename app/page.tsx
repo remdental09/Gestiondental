@@ -20,6 +20,7 @@ import { patientForEvent, phoneForEvent } from "@/lib/today-agenda";
 import { PatientSearch } from "@/components/patient-search";
 import "@/lib/window-origin";
 import { endoMilestones, evolutionMilestones } from "@/lib/tooth-evolution-milestones";
+import { removableEvents, toothNotes, toothOfTitle } from "@/lib/tooth-clear";
 import { toothTreatments } from "@/lib/tooth-treatments";
 import type { ToothDictationOperation } from "@/lib/dictation/tooth-mode";
 import { procedureSessions } from "@/lib/tooth-evolution-milestones";
@@ -27,7 +28,7 @@ import { chileTodayIso } from "@/lib/dictation/voice-command";
 import { OdontogramDateBar } from "@/components/odontogram-date-bar";
 import { EvolutionChangesSheet, type ChangesDecision } from "@/components/evolution-changes-sheet";
 import type { ChangeCard } from "@/lib/evolution-changes";
-import { chartAt, chartDates } from "@/lib/odontogram-timeline";
+import { chartAt, chartDates, eventDate } from "@/lib/odontogram-timeline";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { COMPANY_NAME } from "@/lib/company";
 import { ContactDialog } from "@/components/contact-dialog";
@@ -495,6 +496,7 @@ export default function Home(){
   const toothTreatmentMap=toothTreatments(evolutionMilestones(patientNotes).filter(e=>/:proc\d+$/.test(e.id)).map(e=>({tooth:e.tooth,date:e.clinicalDate,text:e.detail??e.title??"",noteId:e.sourceEvolutionId})),Object.entries(plannedTeeth).flatMap(([tooth,items])=>items.map(item=>({...item,tooth:Number(tooth)}))));
   const paymentTargetBudget=patientBudgets.find(b=>b.id===paymentBudgetId)??null;
   const paymentTargetPaid=paymentTargetBudget?patientPayments.filter(p=>p.budgetId===paymentTargetBudget.id).reduce((sum,p)=>sum+p.amount,0):0;
+  const ownNoteTeeth=[...new Set(patientNotes.flatMap(note=>toothOfTitle(note.title)??[]))].filter(tooth=>toothNotes(patientNotes,tooth,toothStatuses[selectedId]?.history??[]).own.length>0);
   const toothEvolutionHistory:ToothHistoryEvent[]=(patientNotes.flatMap(note=>(note.diagnoses??[]).filter(diagnosis=>diagnosis.tooth!==null).map((diagnosis,index)=>({
     id:`diagnosis:${note.id}:${diagnosis.id??index}`,
     tooth:diagnosis.tooth as number,
@@ -764,6 +766,26 @@ export default function Home(){
     if(!await reviewChange({patientId:selectedId,heading:"Eliminar hito de la pieza",details:[`Pieza FDI ${formatFdi(tooth)}: se quitará «${title}» de su historial. El estado actual de la pieza no cambia.`]}))throw new Error("Cambio cancelado; no se guardó.");
     const data=await persist({action:"deleteToothHistoryEvent",patientId:selectedId,eventId});
     setToothStatuses(previous=>({...previous,[selectedId]:data.odontogram}));
+  };
+  /** La pieza quedó sin nada: con la confirmación del profesional se quita también su evolución. */
+  const removeToothEvolution=async(tooth:number)=>{
+    const patientId=selectedId,chart=toothStatuses[patientId]??emptyOdontogram(),{own,kept}=toothNotes(patientNotes,tooth,chart.history??[]);
+    const events=removableEvents(chart,tooth,own.map(note=>note.id),patientNotesAll),day=(value?:string)=>value?` (${value.slice(0,10).split("-").reverse().join("-")})`:"";
+    if(!own.length||!await reviewChange({patientId,heading:"Borrar la evolución de la pieza",details:[
+      `Pieza FDI ${formatFdi(tooth)}: está sin registros.`,
+      ...own.map(note=>`Sale de la ficha: «${note.title}»${day(note.clinicalDate)} — ${note.body.replace(/\s+/g," ")}`),
+      ...events.map(event=>`Sale del historial de la pieza: «${event.title??"Cambio"}»${day(eventDate(event))}${event.detail?` — ${event.detail}`:""}`),
+      "Se guarda una copia archivada.",
+      ...(kept.length?[`Se conservan ${kept.length} evolución(es) que nombran la pieza y no son solo de ella.`]:[]),
+      "Presupuestos, pagos y endograma no cambian.",
+    ]}))return false;
+    try{await persist({action:"removeToothEvolution",patientId,tooth,evolutionIds:own.map(note=>note.id),eventIds:events.map(event=>event.id),confirm:"eliminar"})}
+    finally{
+      const response=await fetch("/api/clinical",{cache:"no-store"}).catch(()=>null);
+      if(response?.ok)applyClinicalLoad(await response.json() as ClinicalLoadResponse);
+    }
+    requestDriveBackup(patientId);
+    return true;
   };
   const editToothEvent=async(tooth:number,eventId:string,fields:{title:string;detail:string;clinicalDate:string})=>{
     if(!await reviewChange({patientId:selectedId,heading:"Corregir hito de la pieza",details:[`Pieza FDI ${formatFdi(tooth)}: «${fields.title}»${fields.detail?` — ${fields.detail}`:""}${fields.clinicalDate?`, fecha ${fields.clinicalDate.split("-").reverse().join("-")}`:""}.`]}))throw new Error("Cambio cancelado; no se guardó.");
@@ -1292,7 +1314,7 @@ export default function Home(){
     else setActiveTab(target);
   }}
 /></Suspense>}</TabsContent>
-            <TabsContent value="odontograma"><OdontogramDateBar dates={chartDates(toothStatuses[selectedId]??emptyOdontogram())} value={chartDate} onChange={setChartDate}/><Suspense fallback={<div className="min-h-[320px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando odontograma…</div>}><Odontogram key={`${selectedId}-${chartDate??"hoy"}`} age={patient?ageFromBirthDate(patient.birthDate):null} endo={endoMarks} onOpenEndo={tooth=>{setEndoFocus(tooth);setActiveTab("endodoncia")}} onSetPriorEndo={endoData&&!chartDate?setPriorEndo:undefined} priorEndo={Object.fromEntries((endoData?.cases??[]).filter(c=>c.prior).map(c=>[c.tooth,c.priorYear??""]))} treatments={toothTreatmentMap} planned={plannedTeeth} onSetPlannedDone={chartDate?undefined:setBudgetItemDone} onDeletePlanned={chartDate?undefined:removeBudgetItem} onOpenPlan={()=>setActiveTab("presupuestos")} onDeleteEvent={deleteToothEvent} onEditEvent={editToothEvent} pastDate={chartDate??undefined} data={chartDate?chartAt(toothStatuses[selectedId]??emptyOdontogram(),chartDate):toothStatuses[selectedId]??emptyOdontogram()} evolutionEvents={toothEvolutionHistory} onSetStatus={chartDate?readOnlyChart:updateTooth} onRemoveLesion={chartDate?readOnlyChart:removeToothLesion} onSetMissingReason={chartDate?readOnlyChart:updateMissingReason} onSetSurface={chartDate?readOnlyChart:updateSurface} onSetCrownDetails={chartDate?readOnlyChart:updateCrownDetails} onApplyToothDictation={chartDate?undefined:applyToothDictation} onEvolveTooth={chartDate?undefined:evolveTooth}/></Suspense></TabsContent>
+            <TabsContent value="odontograma"><OdontogramDateBar dates={chartDates(toothStatuses[selectedId]??emptyOdontogram())} value={chartDate} onChange={setChartDate}/><Suspense fallback={<div className="min-h-[320px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando odontograma…</div>}><Odontogram key={`${selectedId}-${chartDate??"hoy"}`} age={patient?ageFromBirthDate(patient.birthDate):null} endo={endoMarks} onOpenEndo={tooth=>{setEndoFocus(tooth);setActiveTab("endodoncia")}} onSetPriorEndo={endoData&&!chartDate?setPriorEndo:undefined} priorEndo={Object.fromEntries((endoData?.cases??[]).filter(c=>c.prior).map(c=>[c.tooth,c.priorYear??""]))} treatments={toothTreatmentMap} planned={plannedTeeth} onSetPlannedDone={chartDate?undefined:setBudgetItemDone} onDeletePlanned={chartDate?undefined:removeBudgetItem} onOpenPlan={()=>setActiveTab("presupuestos")} onDeleteEvent={deleteToothEvent} onEditEvent={editToothEvent} ownNoteTeeth={ownNoteTeeth} onRemoveToothEvolution={writesClinical(spaceRole)?removeToothEvolution:undefined} pastDate={chartDate??undefined} data={chartDate?chartAt(toothStatuses[selectedId]??emptyOdontogram(),chartDate):toothStatuses[selectedId]??emptyOdontogram()} evolutionEvents={toothEvolutionHistory} onSetStatus={chartDate?readOnlyChart:updateTooth} onRemoveLesion={chartDate?readOnlyChart:removeToothLesion} onSetMissingReason={chartDate?readOnlyChart:updateMissingReason} onSetSurface={chartDate?readOnlyChart:updateSurface} onSetCrownDetails={chartDate?readOnlyChart:updateCrownDetails} onApplyToothDictation={chartDate?undefined:applyToothDictation} onEvolveTooth={chartDate?undefined:evolveTooth}/></Suspense></TabsContent>
             <TabsContent value="presupuestos"><div className="surface"><div className="flex flex-wrap justify-between gap-3"><div><h3 className="font-semibold">Planes de tratamiento y presupuestos</h3><p className="mt-1 text-sm text-[#615f73]">Organiza prestaciones por fases y revisa total, abonos y saldo en cada plan.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>setQuickBudgetOpen(true)}><Mic className="mr-1 size-4"/>Presupuesto rápido</Button><Button variant="outline" size="sm" onClick={startNewBudget}>Añadir plan</Button></div></div><div className="mt-5 space-y-4">{patientBudgets.length?<>
               <PatientFinanceSummary budgets={patientBudgets} payments={patientPayments}/>
               <Suspense fallback={null}><BudgetCardsBoard budgets={patientBudgets} today={chileTodayIso()} validityDays={budgetValidityDays} onSetAlta={setBudgetAlta} onChangeValidity={saveBudgetValidity} renderDetail={(primary,info)=>{
