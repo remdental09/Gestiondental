@@ -18,6 +18,8 @@ import { DEFAULT_BUDGET_VALIDITY_DAYS } from "@/lib/budget-status";
 import { ATTENDANCE_LABEL, ATTENDANCE_STATUSES, type AttendanceStatus } from "@/lib/dashboard";
 import { patientForEvent, phoneForEvent } from "@/lib/today-agenda";
 import { PatientSearch } from "@/components/patient-search";
+import { ClinicalModuleMenu } from "@/components/clinical-module-menu";
+import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { RecentPatientsDropdown } from "@/components/recent-patients-dropdown";
 import "@/lib/window-origin";
 import { endoMilestones, evolutionMilestones } from "@/lib/tooth-evolution-milestones";
@@ -1252,7 +1254,7 @@ export default function Home(){
             <button type="button" className="lg:hidden" aria-label="Abrir menú" onClick={()=>setMobileNav(true)}><Menu className="size-6"/></button>
             {section!=="Inicio"&&<button type="button" onClick={goBack} className="flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-medium text-[#473a6d] hover:bg-[#e6e4ee]" aria-label="Volver a la sección anterior"><ArrowLeft className="size-4"/><span className="hidden sm:inline">Volver</span></button>}
             <button type="button" onClick={goHome} className="flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-medium text-[#473a6d] hover:bg-[#e6e4ee]"><HomeIcon className="size-4"/><span className="hidden sm:inline">Inicio</span></button>
-            {section!=="Inicio"&&<span className="hidden min-w-0 truncate text-sm font-semibold text-[#35343f] sm:inline">{section}</span>}
+            {section==="Ficha clínica"&&patient?<ClinicalModuleMenu tabs={PATIENT_TABS.filter(tab=>tabAllowed(spaceRole,tab.value))} activeTab={shownTab} onSelect={tab=>{setActiveTab(tab);requestAnimationFrame(()=>scrollBelowHeader(document.querySelector('[data-testid="patient-tabs"]'),12));}}/>:section!=="Inicio"&&<span className="hidden min-w-0 truncate text-sm font-semibold text-[#35343f] sm:inline">{section}</span>}
           </div>
           {!needsRegistration&&<PatientSearch patients={patients} activeId={section==="Ficha clínica"?selectedId:0} onOpen={id=>openPatient(id)} onCreate={spaceRole==="asistente"?undefined:typed=>{openNewPatientForm("");setName(typed);patientDraftRef.current={...patientDraftRef.current,name:typed}}}/>}
           <div className="flex shrink-0 items-center gap-1 sm:gap-3">
