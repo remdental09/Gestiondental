@@ -380,12 +380,29 @@ export const implants = sqliteTable("implants", {
   images: text("images").notNull().default("[]"),
   /** JSON {fase: nota} con lo que el profesional anotó en cada fase. */
   stageNotes: text("stage_notes").notNull().default("{}"),
+  /** JSON de planificación prevista; separado de los datos reales del implante instalado. */
+  treatmentPlan: text("treatment_plan").notNull().default("{}"),
   note: text("note").notNull().default(""),
   createdBy: text("created_by").notNull(),
   createdByName: text("created_by_name").notNull().default(""),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 }, table => [index("implants_patient_idx").on(table.ownerId, table.patientId)]);
+
+/** Mediciones periimplantarias repetibles; los hallazgos se conservan aunque se quite la ficha del implante. */
+export const implantPeriImplantAssessments = sqliteTable("implant_periimplant_assessments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull().references(() => patients.id, { onDelete: "cascade" }),
+  implantId: integer("implant_id").references(() => implants.id, { onDelete: "set null" }),
+  tooth: text("tooth").notNull(),
+  examDate: text("exam_date").notNull().default(""),
+  sites: text("sites").notNull().default("{}"),
+  keratinizedWidth: real("keratinized_width"),
+  plaque: integer("plaque"),
+  note: text("note").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+}, table => [index("implant_periimplant_patient_date_idx").on(table.ownerId, table.patientId, table.examDate), index("implant_periimplant_implant_idx").on(table.ownerId, table.implantId)]);
 
 export const driveBackups = sqliteTable("drive_backups", {
   patientId: integer("patient_id").primaryKey().references(() => patients.id),

@@ -16,7 +16,7 @@ import { CaptureLink } from "@/components/capture-link";
 import { CutOffer, type Offer } from "@/components/cut-offer";
 import type { EvolutionHistoryNote } from "@/components/evolution-history";
 import { ImplantLabelCards } from "@/components/implant-label";
-import { ImplantIdBox, ImplantSheet, StageList, StagePage, StageStrip, stageDate, stagePending, type SheetTab, type StageEdit } from "@/components/implant-sheet";
+import { ImplantIdBox, ImplantSheet, PeriImplantAssessmentEditor, StageList, StagePage, StageStrip, stageDate, stagePending, type SheetTab, type StageEdit } from "@/components/implant-sheet";
 import type { CaptureView } from "@/lib/capture-bridge";
 import { cutViews } from "@/lib/capture-crop";
 import type { DetectedView } from "@/lib/capture-detect";
@@ -24,8 +24,9 @@ import { thumbUrl } from "@/lib/image-compress";
 import { IMPLANT_BRANDS } from "@/lib/dictation/implant-brands";
 import {
   COMMON_DIAMETERS, COMMON_LENGTHS, IMPLANT_CONNECTIONS, IMPLANT_VIEWS, LOWER_ARCH, UPPER_ARCH,
-  archOrder, imageKindForView, implantNotInChart, implantSuggestions, isCutView, labelMeasures, mm, phaseLabel, stageMarks, stageOptions, suggestConnection,
-  type Implant, type ImplantFields, type ImplantLabel, type ImplantView, type KnownConnection, type RecordedPhase, type StageChange,
+  LOADING_PROTOCOLS, PLACEMENT_TIMINGS, RESTORATION_TYPES,
+  archOrder, emptyImplantTreatmentPlan, imageKindForView, implantNotInChart, implantSuggestions, isCutView, labelMeasures, mm, phaseLabel, stageMarks, stageOptions, suggestConnection,
+  type Implant, type ImplantFields, type ImplantLabel, type ImplantTreatmentPlan, type ImplantView, type KnownConnection, type PeriImplantAssessmentRecord, type RecordedPhase, type StageChange,
 } from "@/lib/implants";
 import type { Piece } from "@/lib/implant-pieces";
 
@@ -34,20 +35,25 @@ const dayLabel = (iso: string) => iso.split("-").reverse().join("-");
 const fdi = (code: number) => `${Math.floor(code / 10)}.${code % 10}`;
 const BRANDS = [...new Set(IMPLANT_BRANDS.map(item => item.brand))].sort((a, b) => a.localeCompare(b, "es"));
 
-type Draft = { id: number | null; tooth: string; phase: string; brand: string; system: string; connection: string; diameter: string; length: string; placedOn: string; torque: string; isq: string; productId: string; note: string };
+type PlanDraft = Omit<ImplantTreatmentPlan, "plannedDiameter" | "plannedLength"> & { plannedDiameter: string; plannedLength: string };
+type Draft = { id: number | null; tooth: string; phase: string; brand: string; system: string; connection: string; diameter: string; length: string; placedOn: string; torque: string; isq: string; productId: string; note: string; treatmentPlan: PlanDraft };
+const planToDraft = (plan: ImplantTreatmentPlan | undefined): PlanDraft => {
+  const value = plan ?? emptyImplantTreatmentPlan();
+  return { ...value, plannedDiameter: mm(value.plannedDiameter), plannedLength: mm(value.plannedLength) };
+};
 const toDraft = (item: Partial<ImplantFields> & { id?: number }): Draft => ({
   id: item.id ?? null, tooth: item.tooth ?? "", phase: item.phase ?? "", brand: item.brand ?? "", system: item.system ?? "", connection: item.connection ?? "",
   diameter: mm(item.diameter ?? null), length: mm(item.length ?? null), placedOn: item.placedOn ?? "",
   torque: item.torque == null ? "" : String(item.torque), isq: item.isq == null ? "" : String(item.isq),
-  productId: item.productId ? String(item.productId) : "", note: item.note ?? "",
+  productId: item.productId ? String(item.productId) : "", note: item.note ?? "", treatmentPlan: planToDraft(item.treatmentPlan),
 });
 
 /** Lleva la ficha abierta a lo último guardado: lo que no se tocó desde `from` sigue a `saved`; lo escrito queda pendiente. */
-const rebase = (draft: Draft, from: Draft, saved: Draft) => Object.fromEntries((Object.keys(saved) as (keyof Draft)[]).map(key => [key, draft[key] === from[key] ? saved[key] : draft[key]])) as Draft;
+const rebase = (draft: Draft, from: Draft, saved: Draft) => Object.fromEntries((Object.keys(saved) as (keyof Draft)[]).map(key => [key, JSON.stringify(draft[key]) === JSON.stringify(from[key]) ? saved[key] : draft[key]])) as Draft;
 
 const PHASE_COLOR: Record<string, string> = {
   "": "border-[#473a6d] bg-[#e6e4ee] text-[#2a2540]", evaluacion: "border-slate-500 bg-slate-100 text-slate-800", plan: "border-sky-600 bg-sky-100 text-sky-900",
-  cirugia: "border-rose-600 bg-rose-100 text-rose-900", osteointegracion: "border-stone-500 bg-stone-100 text-stone-800", conexion: "border-amber-600 bg-amber-100 text-amber-900",
+  cirugia: "border-rose-600 bg-rose-100 text-rose-900", cicatrizacion: "border-stone-500 bg-stone-100 text-stone-800", osteointegracion: "border-zinc-500 bg-zinc-100 text-zinc-800", conexion: "border-amber-600 bg-amber-100 text-amber-900",
   rehabilitacion: "border-violet-600 bg-violet-100 text-violet-900", mantencion: "border-emerald-600 bg-emerald-100 text-emerald-900",
 };
 const input = "mt-1 block min-h-11 w-full rounded-lg border border-[#d8d5e4] bg-white px-3 text-base";
@@ -110,6 +116,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   const [known, setKnown] = useState<KnownConnection[]>([]);
   /** Evoluciones que compilaron las etapas de los implantes de este paciente (una por cada vez que se guardó algo). */
   const [evolutions, setEvolutions] = useState<StageEvolutionNote[]>([]);
+  const [periImplantAssessments, setPeriImplantAssessments] = useState<PeriImplantAssessmentRecord[]>([]);
   /** La ficha de la ventana abierta; null = ventana cerrada. */
   const [draft, setDraft] = useState<Draft | null>(null);
   const [baseline, setBaseline] = useState("");
@@ -155,12 +162,12 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   useEffect(() => { setWindows(/Windows/i.test(navigator.userAgent)); }, []);
   const load = useCallback(async () => {
     try {
-      let data: { implants: Implant[]; labels: ImplantLabel[]; connections?: KnownConnection[]; pieces?: Piece[]; kinds?: string[]; evolutions?: StageEvolutionNote[] }, before: number;
+      let data: { implants: Implant[]; labels: ImplantLabel[]; connections?: KnownConnection[]; pieces?: Piece[]; kinds?: string[]; evolutions?: StageEvolutionNote[]; periImplantAssessments?: PeriImplantAssessmentRecord[] }, before: number;
       do {
         before = written.current;
         data = await call(`/api/implantes?patientId=${patient.id}`, { cache: "no-store" });
       } while (before !== written.current);
-      setImplants(data.implants); setLabels(data.labels); setKnown(data.connections ?? []); setPieces(data.pieces ?? []); setKinds(data.kinds ?? []); setEvolutions(data.evolutions ?? []); setError("");
+      setImplants(data.implants); setLabels(data.labels); setKnown(data.connections ?? []); setPieces(data.pieces ?? []); setKinds(data.kinds ?? []); setEvolutions(data.evolutions ?? []); setPeriImplantAssessments(data.periImplantAssessments ?? []); setError("");
       return data;
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron cargar los implantes."); return null; }
   }, [patient.id]);
@@ -230,6 +237,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   };
 
   const set = (key: keyof Draft, value: string) => setDraft(previous => previous ? { ...previous, [key]: value } : previous);
+  const setPlan = (key: keyof PlanDraft, value: string) => setDraft(previous => previous ? { ...previous, treatmentPlan: { ...previous.treatmentPlan, [key]: value } } : previous);
   const chooseLabel = (value: string) => {
     autoLabel.current = "";
     setDraft(previous => {
@@ -250,7 +258,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   const closeStage = () => { if (releaseStage()) { setStage(null); setError(""); setNotice(""); } };
   const openStage = (phase: RecordedPhase) => {
     if (stage?.phase === phase || (stage && !releaseStage())) return;
-    setStage({ phase, date: null, note: null }); setError(""); setNotice("");
+    setStage({ phase, date: null, eventDate: null, note: null }); setError(""); setNotice("");
   };
 
   const save = async () => {
@@ -556,7 +564,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   /** Agrega lo escrito o dictado en la etapa como una evolución más (nunca reemplaza lo ya guardado). */
   const saveNote = async () => {
     if (!current || !stage || stage.note === null || !stage.note.trim() || busy) return;
-    const { phase } = stage, date = stageDate(current, stage, today()), id = current.id;
+    const { phase } = stage, clinicalDate = stage.eventDate === null ? today() : stage.eventDate, date = stageDate(current, stage, today()), id = current.id;
     const was = stage.noteFrom ?? current.stageNotes[phase] ?? "";
     const note = was ? `${was}\n\n${stage.note.trim()}` : stage.note.trim();
     setBusy("saving"); setError(""); setNotice("");
@@ -564,14 +572,30 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
       // Primero se marca la etapa con la fecha elegida (si aún no tenía marca): así, si esta es la primera nota,
       // el servidor ya encuentra esa fecha al compilar la evolución y no cae en «hoy» por falta de marca.
       await ensureMarked(id, phase, date);
-      const { implant } = await send<{ implant: Implant }>("PATCH", { id, stageNote: { phase, was, note } });
+      const { implant } = await send<{ implant: Implant }>("PATCH", { id, stageNote: { phase, was, note, clinicalDate } });
       apply(implant);
-      setStage(previous => previous?.phase !== phase ? previous : { ...previous, note: null, noteFrom: undefined });
+      setStage(previous => previous?.phase !== phase ? previous : { ...previous, note: null, eventDate: null, noteFrom: undefined });
       await load();
       setNotice("Agregado a la evolución de esta etapa."); onChanged();
     } catch (reason) {
       await load();
       setError(reason instanceof Error ? reason.message : "No se pudo agregar a la evolución.");
+    } finally { setBusy(""); }
+  };
+
+  const savePeriImplantAssessment = async (input: unknown): Promise<boolean> => {
+    if (!current || busy) return false;
+    const implantId = current.id;
+    setBusy("saving"); setError(""); setNotice("");
+    try {
+      const { assessment } = await send<{ assessment: PeriImplantAssessmentRecord }>("POST", { implantId, periImplantAssessment: input });
+      setPeriImplantAssessments(previous => [assessment, ...previous]);
+      await load();
+      setNotice(`Control periimplantario guardado para el implante ${assessment.tooth}.`); onChanged();
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo guardar el control periimplantario.");
+      return false;
     } finally { setBusy(""); }
   };
 
@@ -633,7 +657,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   /** El lienzo de una etapa está a la vista. */
   const canvas = stage !== null && tab === "etapas";
 
-  /** Datos propios del implante: en la ficha nueva y dentro de Cirugía. */
+  /** Datos reales del implante: en la ficha nueva y dentro de Cirugía. */
   const dataFields = draft && <>
         <div className="grid grid-cols-2 items-end gap-3 @2xl:grid-cols-4">
           <label className="min-w-0 text-sm font-semibold">Pieza (FDI)<select value={draft.tooth} onChange={e => set("tooth", e.target.value)} className={input}>{[...UPPER_ARCH, ...LOWER_ARCH].map(code => <option key={code} value={fdi(code)}>{fdi(code)}</option>)}</select></label>
@@ -648,11 +672,30 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
         <datalist id="implant-brand-list">{BRANDS.map(brand => <option key={brand} value={brand}/>)}</datalist>
         <datalist id="implant-diameter-list">{COMMON_DIAMETERS.map(value => <option key={value} value={mm(value)}/>)}</datalist>
         <datalist id="implant-length-list">{COMMON_LENGTHS.map(value => <option key={value} value={mm(value)}/>)}</datalist>
-        <fieldset data-testid="implant-connection"><legend className="text-sm font-semibold">Tipo de conexión</legend><div className="mt-1 flex flex-wrap gap-2">{IMPLANT_CONNECTIONS.map(item => <button key={item.id} type="button" aria-pressed={draft.connection === item.id} className={chip(draft.connection === item.id)} onClick={() => set("connection", draft.connection === item.id ? "" : item.id)}>{item.label}</button>)}</div>
+        <fieldset data-testid="implant-connection"><legend className="text-sm font-semibold">Tipo de conexión protésica del implante</legend><p className="text-xs font-normal text-[#615f73]">Dato técnico del implante; la etapa de descubrimiento/cicatrizador se registra por separado.</p><div className="mt-1 flex flex-wrap gap-2">{IMPLANT_CONNECTIONS.map(item => <button key={item.id} type="button" aria-pressed={draft.connection === item.id} className={chip(draft.connection === item.id)} onClick={() => set("connection", draft.connection === item.id ? "" : item.id)}>{item.label}</button>)}</div>
           {proposed && <button type="button" onClick={() => set("connection", proposed)} data-testid="implant-connection-proposal" className="mt-2 min-h-11 rounded-xl border border-dashed border-[#473a6d] bg-white px-3 py-2 text-left text-sm font-semibold text-[#473a6d]">Usar «{IMPLANT_CONNECTIONS.find(item => item.id === proposed)?.label}», la que ya registraste para {[draft.brand.trim(), draft.system.trim()].filter(Boolean).join(" ")}</button>}
         </fieldset>
         <label className="block text-sm font-semibold">Etiqueta (trazabilidad)<select value={draft.productId} onChange={e => chooseLabel(e.target.value)} className={input} data-testid="implant-label"><option value="">Sin etiqueta vinculada</option>{labels.map(item => <option key={item.id} value={item.id}>{[item.tooth || "sin pieza", item.brand, item.lot && `lote ${item.lot}`, item.serial && `serie ${item.serial}`, dayLabel(item.placedOn)].filter(Boolean).join(" · ")}</option>)}</select></label>
   </>;
+  const planFields = draft && <section className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/60 p-3" data-testid="implant-plan-form">
+    <div><h4 className="font-semibold text-[#2b2540]">Plan previsto</h4><p className="text-sm text-[#615f73]">Estos campos no reemplazan los datos reales de Cirugía.</p></div>
+    <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+      <label className="text-sm font-semibold">Momento de instalación
+        <select value={draft.treatmentPlan.placementTiming} onChange={e => setPlan("placementTiming", e.target.value)} className={input} data-testid="implant-plan-placement"><option value="">Sin definir</option>{PLACEMENT_TIMINGS.map(value => <option key={value} value={value}>{({ inmediata: "Inmediata", temprana: "Temprana", diferida: "Diferida", por_definir: "Por definir" } as const)[value]}</option>)}</select>
+      </label>
+      <label className="text-sm font-semibold">Protocolo de carga
+        <select value={draft.treatmentPlan.loadingProtocol} onChange={e => setPlan("loadingProtocol", e.target.value)} className={input} data-testid="implant-plan-loading"><option value="">Sin definir</option>{LOADING_PROTOCOLS.map(value => <option key={value} value={value}>{({ inmediata_funcional: "Inmediata funcional", inmediata_no_funcional: "Inmediata no funcional", temprana: "Temprana", convencional: "Convencional", por_definir: "Por definir" } as const)[value]}</option>)}</select>
+      </label>
+      <label className="text-sm font-semibold">Restauración prevista
+        <select value={draft.treatmentPlan.restorationType} onChange={e => setPlan("restorationType", e.target.value)} className={input} data-testid="implant-plan-restoration"><option value="">Sin definir</option>{RESTORATION_TYPES.map(value => <option key={value} value={value}>{({ corona_unitaria: "Corona unitaria", puente_fijo: "Puente fijo", arcada_completa_fija: "Arcada completa fija", sobredentadura: "Sobredentadura", por_definir: "Por definir" } as const)[value]}</option>)}</select>
+      </label>
+      <label className="text-sm font-semibold">Marca planificada<input value={draft.treatmentPlan.plannedBrand} maxLength={80} onChange={e => setPlan("plannedBrand", e.target.value)} className={input}/></label>
+      <label className="text-sm font-semibold">Sistema planificado<input value={draft.treatmentPlan.plannedSystem} maxLength={80} onChange={e => setPlan("plannedSystem", e.target.value)} className={input}/></label>
+      <label className="text-sm font-semibold">Diámetro previsto (mm)<input list="implant-diameter-list" inputMode="decimal" value={draft.treatmentPlan.plannedDiameter} onChange={e => setPlan("plannedDiameter", e.target.value)} className={input}/></label>
+      <label className="text-sm font-semibold">Largo previsto (mm)<input list="implant-length-list" inputMode="decimal" value={draft.treatmentPlan.plannedLength} onChange={e => setPlan("plannedLength", e.target.value)} className={input}/></label>
+    </div>
+    <label className="block text-sm font-semibold">Alternativa prevista (opcional)<textarea rows={2} maxLength={500} value={draft.treatmentPlan.alternative} onChange={e => setPlan("alternative", e.target.value)} className={`${input} py-2`}/></label>
+  </section>;
   const noteField = draft && <label className="block text-sm font-semibold">{draft.id === null ? "Nota (opcional)" : "Nota general del implante (opcional)"}<textarea rows={2} value={draft.note} maxLength={600} onChange={e => set("note", e.target.value)} className={`${input} py-2`} data-testid="implant-note"/></label>;
   const noteAndRemove = draft && draft.id !== null && <>
     {noteField}
@@ -702,7 +745,9 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
             slot={{ implant: current, implants: implants ?? [], phase: stage.phase, date: stageDate(current, stage, today()), kinds }}
             onSaved={(product, added) => void pieceSaved(product, added)}
             onUploadImage={onUploadImage} onRemoveImage={onRemoveImage} onImageGone={onImageGone} onChanged={() => { void load(); onChanged(); }}/>
-          {stage.phase === "cirugia" && <details className="rounded-xl border border-[#e6e4ee] px-3" data-testid="implant-data"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#473a6d]">Datos del implante (medidas, conexión, torque, ISQ)</summary><div className="space-y-4 pb-3" data-testid="implant-form">{dataFields}</div></details>}
+          {stage.phase === "plan" && planFields}
+          {stage.phase === "mantencion" && <PeriImplantAssessmentEditor today={today()} assessments={periImplantAssessments.filter(item => item.implantId === current.id)} busy={busy !== ""} onSave={savePeriImplantAssessment}/>}
+          {stage.phase === "cirugia" && <details className="rounded-xl border border-[#e6e4ee] px-3" data-testid="implant-data"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#473a6d]">Datos reales del implante (medidas, conexión, torque, ISQ y etiqueta)</summary><div className="space-y-4 pb-3" data-testid="implant-form">{dataFields}</div></details>}
         </StagePage>
         </div>}
       </div>}

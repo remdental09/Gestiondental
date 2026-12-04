@@ -8,13 +8,13 @@ import { authorsOf, type TeamDb } from "@/app/clinic-team-db";
 import { evolutionAuthor } from "@/lib/clinic-team";
 import { annulView, displayDate } from "@/app/evolution-view";
 import { getDb } from "@/db";
-import { biomedicalProducts, clinicalImages, evolutions, implants, patients } from "@/db/schema";
-import { PRODUCT_IMAGE_KIND, santiagoToday } from "@/lib/biomedical-products";
+import { biomedicalProducts, clinicalImages, evolutions, implantPeriImplantAssessments, implants, patients } from "@/db/schema";
+import { isDay, PRODUCT_IMAGE_KIND, santiagoToday } from "@/lib/biomedical-products";
 import { stagePieces } from "@/lib/implant-pieces";
 import {
-  MAX_IMPLANTS_PER_PATIENT, MAX_IMPLANT_IMAGES, addedStageNote, cleanImplantFields, cleanImplantImage, cleanStageNote,
+  MAX_IMPLANTS_PER_PATIENT, MAX_IMPLANT_IMAGES, addedStageNote, cleanImplantFields, cleanImplantImage, cleanPeriImplantAssessment, cleanStageNote,
   mergeImplantEdit, parseHistory, parseImplantImages, parseStageNotes, recordPhase, setStage, setStageNote, stageEvolutionEntry, stageMarks,
-  type ImplantConnection, type ImplantImage, type RecordedPhase,
+  parseImplantTreatmentPlan, parsePeriImplantSites, periImplantAssessmentEntry, type ImplantConnection, type ImplantImage, type RecordedPhase,
 } from "@/lib/implants";
 
 export const runtime = "edge";
@@ -31,6 +31,7 @@ const view = (row: Row, available?: Set<number>) => ({
   // Una imagen borrada desde la pestaña Imágenes deja de aparecer aquí.
   images: parseImplantImages(row.images).filter(image => !available || available.has(image.imageId)),
   stageNotes: parseStageNotes(row.stageNotes),
+  treatmentPlan: parseImplantTreatmentPlan(row.treatmentPlan),
   createdByName: row.createdByName, createdAt: row.createdAt, updatedAt: row.updatedAt,
 });
 
@@ -86,7 +87,7 @@ export async function GET(request: Request) {
   try {
     const db = getDb(), ownerId = checked.user.userId, personalId = personalIdOf(checked.user);
     if (!await ownsPatient(ownerId, patientId)) return fail("Paciente no encontrado.", 404);
-    const [rows, products, images, connections, kinds, stageEvolutions] = await Promise.all([
+    const [rows, products, images, connections, kinds, stageEvolutions, assessmentRows] = await Promise.all([
       db.select().from(implants).where(and(eq(implants.ownerId, ownerId), eq(implants.patientId, patientId))).orderBy(asc(implants.tooth), asc(implants.id)),
       db.select().from(biomedicalProducts).where(and(eq(biomedicalProducts.ownerId, ownerId), eq(biomedicalProducts.patientId, patientId))).orderBy(desc(biomedicalProducts.placedOn), desc(biomedicalProducts.id)),
       db.select({ id: clinicalImages.id }).from(clinicalImages).where(and(eq(clinicalImages.ownerId, ownerId), eq(clinicalImages.patientId, patientId))),
@@ -95,6 +96,8 @@ export async function GET(request: Request) {
       // Nombres de piezas que esta cuenta ya usó, para ofrecerlos. Solo el nombre del tipo, sin datos de pacientes.
       db.select({ kind: biomedicalProducts.kind }).from(biomedicalProducts).where(and(eq(biomedicalProducts.ownerId, ownerId), ne(biomedicalProducts.kind, ""))).orderBy(desc(biomedicalProducts.id)).limit(500),
       stageEvolutionsOf(ownerId, patientId, personalId),
+      db.select().from(implantPeriImplantAssessments).where(and(eq(implantPeriImplantAssessments.ownerId, ownerId), eq(implantPeriImplantAssessments.patientId, patientId)))
+        .orderBy(desc(implantPeriImplantAssessments.examDate), desc(implantPeriImplantAssessments.id)),
     ]);
     const available = new Set(images.map(image => image.id));
     return ok({
@@ -106,6 +109,8 @@ export async function GET(request: Request) {
       labels: products.filter(p => p.category === "implante").map(p => ({ id: p.id, tooth: p.tooth, brand: p.brand, reference: p.reference, lot: p.lot, serial: p.serial, placedOn: p.placedOn, model: p.model, diameter: p.diameter, length: p.length })),
       // Evoluciones compiladas por las etapas de estos implantes, para mostrarlas como la evolución general del módulo.
       evolutions: stageEvolutions,
+      periImplantAssessments: assessmentRows.map(row => ({ id: row.id, implantId: row.implantId, tooth: row.tooth, date: row.examDate,
+        ...parsePeriImplantSites(row.sites), keratinizedWidth: row.keratinizedWidth, plaque: row.plaque === null ? null : row.plaque === 1, note: row.note, createdAt: row.createdAt })),
     });
   } catch { return fail("No se pudieron cargar los implantes.", 500); }
 }
@@ -115,8 +120,34 @@ export async function POST(request: Request) {
   if (checked.error) return checked.error;
   const user = checked.user, ownerId = user.userId;
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  if (!body) return fail("Datos no válidos.");
+  if (body.periImplantAssessment !== undefined) {
+    const implantId = positive(body.implantId);
+    if (!implantId) return fail("Implante no válido.");
+    try {
+      const db = getDb();
+      const [target] = await db.select({ id: implants.id, patientId: implants.patientId, tooth: implants.tooth }).from(implants)
+        .where(and(eq(implants.id, implantId), eq(implants.ownerId, ownerId))).limit(1);
+      if (!target) return fail("Implante no encontrado.", 404);
+      const cleaned = cleanPeriImplantAssessment(body.periImplantAssessment, santiagoToday());
+      if ("error" in cleaned) return fail(cleaned.error);
+      const now = new Date().toISOString();
+      const entry = periImplantAssessmentEntry({ tooth: target.tooth, measurements: cleaned.measurements, note: cleaned.note });
+      const [[row]] = await db.batch([
+        db.insert(implantPeriImplantAssessments).values({
+        ownerId, patientId: target.patientId, implantId: target.id, tooth: target.tooth, examDate: cleaned.date,
+        sites: JSON.stringify(cleaned.measurements.sites), keratinizedWidth: cleaned.measurements.keratinizedWidth,
+        plaque: cleaned.measurements.plaque === null ? null : cleaned.measurements.plaque ? 1 : 0, note: cleaned.note, createdAt: now,
+        }).returning(),
+        db.insert(evolutions).values({ ownerId, patientId: target.patientId, clinicalDate: cleaned.date, recordedAt: now,
+          title: entry.title, body: entry.body, backupStatus: "not_configured", implantId: target.id, stagePhase: "mantencion" }).returning(),
+        (await authorStatement(db, ownerId)).statement,
+      ]);
+      return ok({ assessment: { id: row!.id, implantId: row!.implantId, tooth: row!.tooth, date: row!.examDate, ...cleaned.measurements, note: row!.note, createdAt: row!.createdAt } }, 201);
+    } catch { return fail("No se pudo guardar el control periimplantario.", 503); }
+  }
   const patientId = positive(body?.patientId);
-  if (!body || !patientId) return fail("Selecciona un paciente válido.");
+  if (!patientId) return fail("Selecciona un paciente válido.");
   const cleaned = cleanImplantFields(body, santiagoToday());
   if ("error" in cleaned) return fail(cleaned.error);
   try {
@@ -127,8 +158,9 @@ export async function POST(request: Request) {
     const profile = await loadProfile(personalIdOf(user)).catch(() => null);
     const now = new Date().toISOString();
     const history = recordPhase([], { phase: "", placedOn: "" }, cleaned.fields);
+    const { treatmentPlan, ...fields } = cleaned.fields;
     const [row] = await db.insert(implants).values({
-      ownerId, patientId, ...cleaned.fields, history: JSON.stringify(history), productId: await ownLabel(ownerId, patientId, cleaned.fields.productId),
+      ownerId, patientId, ...fields, treatmentPlan: JSON.stringify(treatmentPlan), history: JSON.stringify(history), productId: await ownLabel(ownerId, patientId, cleaned.fields.productId),
       createdBy: personalIdOf(user), createdByName: (profile ? displayName(profile) : user.displayName).trim().slice(0, 120), createdAt: now, updatedAt: now,
     }).returning();
     return ok({ implant: view(row!) }, 201);
@@ -162,6 +194,7 @@ export async function PATCH(request: Request) {
       // Si se dicta o escribe en la nota de una fase, lo nuevo se compila y se agrega a la evolución general (más abajo).
       let pendingEvolution: { title: string; body: string } | null = null;
       let pendingEvolutionPhase: RecordedPhase | null = null;
+      let pendingEvolutionDate: string | null = null;
       if (body.addImage !== undefined || body.removeImageId !== undefined) {
         let list: ImplantImage[] = parseImplantImages(current.images).filter(i => available.has(i.imageId));
         if (body.addImage !== undefined) {
@@ -180,13 +213,16 @@ export async function PATCH(request: Request) {
         const { phase, was } = body.stageNote as { phase: RecordedPhase; was?: unknown };
         const addedNote = addedStageNote(cleanStageNote(was), edited.notes[phase] ?? "");
         if (addedNote) {
+          const rawDate = (body.stageNote as { clinicalDate?: unknown }).clinicalDate;
+          const requestedDate = typeof rawDate === "string" ? rawDate.trim() : null;
+          if (requestedDate && (!isDay(requestedDate) || requestedDate > santiagoToday())) return fail("La fecha de la evolución no puede ser futura.");
           const products = await db.select({ id: biomedicalProducts.id, implantId: biomedicalProducts.implantId, stage: biomedicalProducts.stage, kind: biomedicalProducts.kind, category: biomedicalProducts.category, tooth: biomedicalProducts.tooth })
             .from(biomedicalProducts).where(and(eq(biomedicalProducts.ownerId, ownerId), eq(biomedicalProducts.patientId, current.patientId)));
           pendingEvolution = stageEvolutionEntry({
             tooth: current.tooth, phaseId: phase, implant: current, connection: current.connection as ImplantConnection,
             pieces: stagePieces(products, current, phase), addedNote,
           });
-          if (pendingEvolution) pendingEvolutionPhase = phase;
+          if (pendingEvolution) { pendingEvolutionPhase = phase; pendingEvolutionDate = requestedDate; }
         }
       } else if (body.markStage !== undefined) {
         const edited = setStage(parseHistory(current.history), current, body.markStage, santiagoToday());
@@ -198,7 +234,7 @@ export async function PATCH(request: Request) {
         if ("error" in merged) return fail(merged.error, 409);
         const cleaned = cleanImplantFields(merged.input, santiagoToday());
         if ("error" in cleaned) return fail(cleaned.error);
-        change = { ...cleaned.fields, productId: await ownLabel(ownerId, current.patientId, cleaned.fields.productId),
+        change = { ...cleaned.fields, treatmentPlan: JSON.stringify(cleaned.fields.treatmentPlan), productId: await ownLabel(ownerId, current.patientId, cleaned.fields.productId),
           history: JSON.stringify(recordPhase(parseHistory(current.history), current, cleaned.fields)) };
       }
       const [row] = await db.update(implants).set({ ...change, updatedAt: new Date().toISOString() })
@@ -212,7 +248,7 @@ export async function PATCH(request: Request) {
       // profesional reintente (al reintentar, la nota ya guardada hace que el servidor detecte el desfase y
       // ofrezca el mismo flujo de «se agregó en otro lado» que ya existe para conflictos).
       if (row && pendingEvolution && pendingEvolutionPhase) {
-        const clinicalDate = stageMarks(parseHistory(row.history), row.phase, row.placedOn)[pendingEvolutionPhase] || santiagoToday();
+        const clinicalDate = pendingEvolutionDate !== null ? pendingEvolutionDate : stageMarks(parseHistory(row.history), row.phase, row.placedOn)[pendingEvolutionPhase] || santiagoToday();
         await db.batch([
           db.insert(evolutions).values({ ownerId, patientId: row.patientId, clinicalDate, recordedAt: row.updatedAt, title: pendingEvolution.title, body: pendingEvolution.body, backupStatus: "not_configured", implantId: row.id, stagePhase: pendingEvolutionPhase }).returning(),
           (await authorStatement(db, ownerId)).statement,

@@ -98,8 +98,19 @@ export function fichaMarkdown(record: MarkdownRecord, generatedAt = ""): string 
     const label = record.biomedicalProducts?.find(product => product.id === item.productId);
     const trace = label ? [label.reference && `ref. ${label.reference}`, label.lot && `lote ${label.lot}`, label.serial && `serie ${label.serial}`].filter(Boolean).join(", ") : "";
     const stages = (item.history ?? []).map(entry => `${phaseLabel(entry.phase)} ${entry.date ? entry.date.split("-").reverse().join("-") : "sin fecha"}`).join(", ");
+    const treatmentPlan = item.treatmentPlan;
+    const planLabel = (value: string, labels: Record<string, string>) => labels[value] ?? value;
+    const planText = treatmentPlan ? [
+      treatmentPlan.placementTiming && `instalación ${planLabel(treatmentPlan.placementTiming, { inmediata: "inmediata", temprana: "temprana", diferida: "diferida", por_definir: "por definir" })}`,
+      treatmentPlan.loadingProtocol && `carga ${planLabel(treatmentPlan.loadingProtocol, { inmediata_funcional: "inmediata funcional", inmediata_no_funcional: "inmediata no funcional", temprana: "temprana", convencional: "convencional", por_definir: "por definir" })}`,
+      treatmentPlan.restorationType && `restauración ${planLabel(treatmentPlan.restorationType, { corona_unitaria: "corona unitaria", puente_fijo: "puente fijo", arcada_completa_fija: "arcada completa fija", sobredentadura: "sobredentadura", por_definir: "por definir" })}`,
+      [treatmentPlan.plannedBrand, treatmentPlan.plannedSystem].filter(Boolean).join(" "),
+      treatmentPlan.plannedDiameter !== null && treatmentPlan.plannedDiameter !== undefined ? `Ø ${treatmentPlan.plannedDiameter} mm` : "",
+      treatmentPlan.plannedLength !== null && treatmentPlan.plannedLength !== undefined ? `largo ${treatmentPlan.plannedLength} mm` : "",
+      treatmentPlan.alternative && `alternativa: ${cell(treatmentPlan.alternative)}`,
+    ].filter(Boolean).join(", ") : "";
     const details = [implantSummary(item), connectionText(item.connection), trace && `etiqueta: ${cell(trace)}`, item.placedOn && `instalado ${item.placedOn.split("-").reverse().join("-")}`, stages && `etapas: ${stages}`, item.torque !== null && `torque ${item.torque} Ncm`, item.isq !== null && `ISQ ${item.isq}`,
-      item.images.length && `imágenes: ${item.images.map(image => `${image.view}${image.stage ? ` de ${phaseLabel(image.stage)}` : ""} (adjunto ${image.imageId})`).join(", ")}`, item.note.replace(/\n/g, " ")].filter(Boolean);
+      planText && `plan previsto: ${planText}`, item.images.length && `imágenes: ${item.images.map(image => `${image.view}${image.stage ? ` de ${phaseLabel(image.stage)}` : ""} (adjunto ${image.imageId})`).join(", ")}`, item.note.replace(/\n/g, " ")].filter(Boolean);
     const pieces = (record.biomedicalProducts ?? []).map(product => ({ ...product, implantId: product.implantId ?? null, stage: product.stage ?? "", kind: product.kind ?? "", category: product.category ?? "otro", tooth: product.tooth ?? "" }));
     const phases = [...stageOptions((item.history ?? []).map(entry => entry.phase)).map(entry => entry.id as RecordedPhase),
       // Una fase retirada también se imprime si tiene algo anotado.
