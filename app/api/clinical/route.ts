@@ -890,7 +890,7 @@ async function handlePost(request: Request) {
       const tags = await db.select({ evolutionId: evolutionDiagnoses.evolutionId, tooth: evolutionDiagnoses.tooth }).from(evolutionDiagnoses).where(and(eq(evolutionDiagnoses.ownerId, ownerId), eq(evolutionDiagnoses.patientId, patientId)));
       const { own } = toothNotes(rows.map(row => ({ ...row, diagnoses: tags.filter(tag => tag.evolutionId === row.id) })), tooth, data.history ?? []);
       const ids = own.map(note => note.id);
-      const events = removableEvents(data, tooth, ids);
+      const events = removableEvents(data, tooth, ids, rows);
       // Se quita exactamente lo que el profesional vio y confirmó.
       const same = (seen: unknown, now: Array<string | number>) => Array.isArray(seen) && JSON.stringify(seen.map(String).sort()) === JSON.stringify(now.map(String).sort());
       if (!ids.length || !same(input.evolutionIds, ids) || !same(input.eventIds, events.map(event => event.id))) return error("La evolución de la pieza cambió mientras confirmabas. Revisa la ficha y vuelve a intentarlo.", 409);

@@ -770,10 +770,10 @@ export default function Home(){
   /** La pieza quedó sin nada: con la confirmación del profesional se quita también su evolución. */
   const removeToothEvolution=async(tooth:number)=>{
     const patientId=selectedId,chart=toothStatuses[patientId]??emptyOdontogram(),{own,kept}=toothNotes(patientNotes,tooth,chart.history??[]);
-    const events=removableEvents(chart,tooth,own.map(note=>note.id)),day=(value?:string)=>value?` (${value.slice(0,10).split("-").reverse().join("-")})`:"";
+    const events=removableEvents(chart,tooth,own.map(note=>note.id),patientNotesAll),day=(value?:string)=>value?` (${value.slice(0,10).split("-").reverse().join("-")})`:"";
     if(!own.length||!await reviewChange({patientId,heading:"Borrar la evolución de la pieza",details:[
       `Pieza FDI ${formatFdi(tooth)}: está sin registros.`,
-      ...own.map(note=>`Sale de la ficha: «${note.title}»${day(note.clinicalDate)} — ${note.body.replace(/\s+/g," ").slice(0,160)}`),
+      ...own.map(note=>`Sale de la ficha: «${note.title}»${day(note.clinicalDate)} — ${note.body.replace(/\s+/g," ")}`),
       ...events.map(event=>`Sale del historial de la pieza: «${event.title??"Cambio"}»${day(eventDate(event))}${event.detail?` — ${event.detail}`:""}`),
       "Se guarda una copia archivada.",
       ...(kept.length?[`Se conservan ${kept.length} evolución(es) que nombran la pieza y no son solo de ella.`]:[]),

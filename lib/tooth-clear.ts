@@ -5,9 +5,11 @@
  * Lógica pura, compartida por pantalla y servidor.
  */
 import { KIND_LABEL } from "./tooth-evolve.ts";
+import { teethInText } from "./dictation/proposal.ts";
+import { fdiToChile } from "./tooth-numbering.ts";
 import type { OdontogramData, ToothHistoryEvent } from "../app/clinical-data.ts";
 
-export type ClearableNote = { id: number; title: string; body: string; status?: string | null; diagnoses?: Array<{ tooth: number | null }> };
+export type ClearableNote = { id: number; title: string; body: string; status?: string | null; recordedAt?: string | null; diagnoses?: Array<{ tooth: number | null }> };
 
 /** Sin estado, lesión, corona, causa de ausencia ni hallazgo en ninguna cara («sin lesión visible» es un hallazgo). */
 export function isToothBlank(chart: OdontogramData, tooth: number): boolean {
@@ -33,29 +35,47 @@ export function toothOfTitle(title: string): number | null {
   return null;
 }
 
-/** Cualquier cosa del texto que pueda ser otra pieza: «2.3», «FDI 23», «pieza 23», «diente 23». Ante la duda, la nota se conserva. */
-const mentioned = (text: string) => [
-  ...text.matchAll(/(?<![\d.,])([1-8])\.([1-8])(?!\d)/g),
-  ...text.matchAll(/\b(?:FDI|piezas?(?!\s+chilena)|dientes?)\s*:?\s*([1-8])([1-8])(?![\d.,])/gi),
-].map(found => Number(found[1]) * 10 + Number(found[2]));
+/**
+ * ¿El texto puede estar hablando de otra pieza? Se descuenta lo que sí es de esta (su número) y lo que claramente no es una
+ * pieza (montos, fechas, medidas). Cualquier otro número que quede —«la 23», «puente 23-25», «2,3»— hace que la nota se conserve.
+ */
+export function mayNameAnotherTooth(body: string, tooth: number): boolean {
+  const fdi = `${Math.floor(tooth / 10)}\\.${tooth % 10}`, chile = fdiToChile(tooth);
+  const rest = body
+    .replace(/\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/g, " ")
+    .replace(/\$\s*\d[\d.]*|\b\d{1,3}(?:\.\d{3})+\b|\b\d+\s*(?:CLP|pesos)\b/gi, " ")
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:(?:mm|cm|ml|mg|cc)\b|%)/gi, " ")
+    .replace(new RegExp(`\\bpiezas?\\s+(?:chilena\\s+)?${chile}(?![\\d.,-])`, "gi"), " ")
+    .replace(new RegExp(`(?:\\bFDI\\s*)?(?<![\\d.,-])${fdi}(?![\\d]|[.,-]\\d)`, "gi"), " ");
+  return /(?<![A-Za-z\d])\d/.test(rest) || teethInText(rest).some(item => item !== tooth);
+}
+
+const namesTooth = (text: string, tooth: number) => new RegExp(`(?<![\\d.,])${Math.floor(tooth / 10)}\\.${tooth % 10}(?!\\d)`).test(text);
 
 /** `own`: notas solo de esta pieza (se pueden quitar). `kept`: la nombran, pero se conservan. */
 export function toothNotes<T extends ClearableNote>(notes: T[], tooth: number, history: ToothHistoryEvent[] = []): { own: T[]; kept: T[] } {
   const own: T[] = [], kept: T[] = [];
   for (const note of notes) {
     if (note.status === "anulada") continue;
-    const named = [...mentioned(`${note.title}\n${note.body}`), ...(note.diagnoses ?? []).flatMap(item => item.tooth === null ? [] : [item.tooth])];
+    const tagged = (note.diagnoses ?? []).flatMap(item => item.tooth === null ? [] : [item.tooth]);
     const onlyThis = toothOfTitle(note.title) === tooth
-      && named.every(item => item === tooth)
+      && tagged.every(item => item === tooth)
+      && !mayNameAnotherTooth(note.body, tooth)
       && history.every(event => event.sourceEvolutionId !== note.id || event.tooth === tooth);
     if (onlyThis) own.push(note);
-    else if (named.includes(tooth)) kept.push(note);
+    else if (toothOfTitle(note.title) === tooth || tagged.includes(tooth) || namesTooth(`${note.title}\n${note.body}`, tooth)) kept.push(note);
   }
   return { own, kept };
 }
 
-/** Hitos de la pieza que salen: los hechos a mano y los de las notas que se quitan. Los de otras evoluciones se conservan. */
-export function removableEvents(chart: OdontogramData, tooth: number, ownNoteIds: number[]): ToothHistoryEvent[] {
+/**
+ * Hitos de la pieza que salen: los hechos a mano y los de las notas que se quitan. Se conservan los de otras evoluciones,
+ * incluidos los del dictado de pieza, que se guardan sin vínculo unos instantes antes que su nota.
+ */
+export function removableEvents(chart: OdontogramData, tooth: number, ownNoteIds: number[], notes: ClearableNote[] = []): ToothHistoryEvent[] {
   const own = new Set(ownNoteIds);
-  return (chart.history ?? []).filter(event => event.tooth === tooth && (event.sourceEvolutionId === undefined || own.has(event.sourceEvolutionId)));
+  const stayed = notes.filter(note => !own.has(note.id) && note.recordedAt).map(note => Date.parse(note.recordedAt!));
+  const dictatedWithStayed = (at: string) => stayed.some(noteAt => noteAt - Date.parse(at) >= 0 && noteAt - Date.parse(at) <= 10_000);
+  return (chart.history ?? []).filter(event => event.tooth === tooth
+    && (event.sourceEvolutionId === undefined ? !dictatedWithStayed(event.recordedAt) : own.has(event.sourceEvolutionId)));
 }

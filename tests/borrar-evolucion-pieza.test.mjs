@@ -46,6 +46,18 @@ test("una nota que nombra o cambió otra pieza se conserva", () => {
   assert.deepEqual(kept.map(note => note.id), [2, 3, 4, 5, 7]);
 });
 
+test("cualquier número dudoso hace que la nota se conserve", () => {
+  for (const body of ["Control; se hace además resina en la 23", "piezas 22 y 23", "piezas 2.2, 23", "pieza 9", "pieza chilena 11", "Exodoncia del 23", "pieza número 23", "puente 23-25", "molar 36", "2,3", "resina en veintitrés y 2.3", "puente 2.2-2.4"])
+    assert.equal(toothNotes([{ id: 1, title: dictated, body }], 22).own.length, 0, body);
+  for (const body of [done, "Resina en la pieza chilena 10 (FDI 2.2): 45.000 CLP el 04-12-2026", "Lidocaína 2% 1,8 cc, color A2, caries de 3 mm en 2.2."])
+    assert.equal(toothNotes([{ id: 1, title: dictated, body }], 22).own.length, 1, body);
+});
+
+test("los hitos del dictado de una nota que se conserva no salen", () => {
+  const history = [{ id: "a", tooth: 22, recordedAt: "2026-01-10T12:00:00.000Z" }, { id: "b", tooth: 22, recordedAt: "2026-01-10T15:00:00.000Z" }];
+  assert.deepEqual(removableEvents(chart({ history }), 22, [1], [{ id: 2, title: "x", body: "", recordedAt: "2026-01-10T12:00:01.000Z" }]).map(event => event.id), ["b"]);
+});
+
 test("salen los hitos a mano y de las notas quitadas; los de otras evoluciones y piezas quedan", () => {
   const history = [{ id: "a", tooth: 22 }, { id: "b", tooth: 22, sourceEvolutionId: 9 }, { id: "c", tooth: 22, sourceEvolutionId: 1 }, { id: "d", tooth: 23 }];
   assert.deepEqual(removableEvents(chart({ history }), 22, [1]).map(event => event.id), ["a", "c"]);
