@@ -25,6 +25,7 @@ import { hasMinimumPatientName, minimumNameRequiredMessage } from "@/app/patient
 import { getDb } from "@/db";
 import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
+import { isToothBlank, toothNotes, withoutToothHistory } from "@/lib/tooth-clear";
 import { budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, validIsoDate, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
 import { budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, trashGroup, type TrashDb } from "@/app/budget-trash";
 import { trashDaysLeft } from "@/lib/budget-trash";
@@ -875,6 +876,38 @@ async function handlePost(request: Request) {
         revertedLinks,
         ...(replacement ? { note: { id: replacement.id, patientId, date: displayDate(replacement.clinicalDate), clinicalDate: replacement.clinicalDate, recordedAt: t, title: replacement.title, body: replacement.body, backupStatus: replacement.backupStatus, status: "vigente" }, chart } : {}),
       });
+    }
+    if (action === "removeToothEvolution") {
+      // La pieza quedó sin nada registrado y el profesional pide quitar su evolución: salen sus hitos y las evoluciones
+      // que tratan solo esa pieza, con la misma copia archivada y regla de autoría que «Eliminar evolución».
+      const tooth = Number(input.tooth);
+      if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth)) return error("Pieza dental inválida.");
+      if (input.confirm !== "eliminar") return error("Falta confirmar la eliminación.");
+      const [old] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
+      const data = normalizeOdontogram(old ? JSON.parse(old.data) : {});
+      if (!isToothBlank(data, tooth)) return error("La pieza todavía tiene registros; quítalos antes de borrar su evolución.", 409);
+      const rows = await db.select().from(evolutions).where(and(eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId)));
+      const tags = await db.select({ evolutionId: evolutionDiagnoses.evolutionId, tooth: evolutionDiagnoses.tooth }).from(evolutionDiagnoses).where(and(eq(evolutionDiagnoses.ownerId, ownerId), eq(evolutionDiagnoses.patientId, patientId)));
+      const { own } = toothNotes(rows.map(row => ({ ...row, status: row.status ?? undefined, diagnoses: tags.filter(tag => tag.evolutionId === row.id) })), tooth);
+      const ids = own.map(note => note.id).sort((a, b) => a - b);
+      // Se quita exactamente lo que el profesional vio y confirmó.
+      const confirmed = Array.isArray(input.evolutionIds) ? input.evolutionIds.map(Number).sort((a, b) => a - b) : [];
+      if (JSON.stringify(ids) !== JSON.stringify(confirmed)) return error("La evolución de la pieza cambió mientras confirmabas. Revisa la ficha y vuelve a intentarlo.", 409);
+      for (const id of ids) if (!await mayChangeEvolution(ownerId, id)) return error(NOT_AUTHOR, 403);
+      const t = now(), removedBy = (await getChatGPTUser())?.email || ownerId;
+      for (const id of ids) if (!await archiveEvolution(ownerId, patientId, id, removedBy, t)) return error("No se pudo guardar la copia de respaldo de la evolución; no se quitó nada.", 500);
+      for (const id of ids) await db.batch([
+        db.delete(evolutionDiagnoses).where(and(eq(evolutionDiagnoses.evolutionId, id), eq(evolutionDiagnoses.ownerId, ownerId))),
+        db.delete(evolutions).where(and(eq(evolutions.id, id), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))),
+      ]);
+      const next = withoutToothHistory(data, tooth, rows.filter(row => !ids.includes(row.id)).map(row => row.id));
+      if (old) await db.update(toothStatuses).set({ data: JSON.stringify(next), updatedAt: t }).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
+      let verified = true;
+      for (const id of ids) {
+        if (await revertChartOf(db, ownerId, patientId, id).catch(() => null) === null) verified = false;
+        if (await revertLinkedRecords(db, ownerId, patientId, id).catch(() => null) === null) verified = false;
+      }
+      return Response.json({ removed: ids, verified });
     }
     if (action === "setEvolutionDiagnoses") {
       // Reemplaza las etiquetas confirmadas de una evolución (idempotente: reenviar deja lo mismo).
