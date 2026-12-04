@@ -65,7 +65,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "pieza", title: "Dictar, escribir o ver el historial de una pieza", keywords: "pieza historial dictar esta pieza plan tratamiento realizado evolucionar diente", clinical: true,
-    steps: ["En «Odontograma» toca la pieza.", "«Dictar esta pieza» te guía por voz: diagnóstico y luego plan o tratamiento realizado. Elige antes si queda pendiente o se hizo hoy. «Escribir a mano» hace lo mismo escribiendo.", "«+ Evolucionar pieza» registra rápido lo que hiciste.", "«Ver historial de la pieza» muestra lo ocurrido en ella con sus fechas."],
+    steps: ["En «Odontograma» toca la pieza.", "«Evolucionar por voz» te guía por voz: diagnóstico y luego plan o tratamiento realizado. Elige antes si queda pendiente o se hizo hoy. «Escribir a mano» hace lo mismo escribiendo.", "«+ Evolucionar pieza» registra rápido lo que hiciste.", "«Ver historial de la pieza» muestra lo ocurrido en ella con sus fechas."],
     go: tab("odontograma", "Odontograma"),
   },
   {

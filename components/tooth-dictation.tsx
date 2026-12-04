@@ -818,7 +818,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
   return <>
     {onApply && !choosing && <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => { setAnswerMethod("voice"); setChoosing(true); }} data-testid="dictate-selected-tooth">
-        <Mic className="mr-2 size-4"/>Dictar esta pieza
+        <Mic className="mr-2 size-4"/>Evolucionar por voz
       </Button>
       <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => { setAnswerMethod("manual"); setChoosing(true); }} data-testid="write-selected-tooth">
         <PenLine className="mr-2 size-4"/>Escribir a mano
