@@ -58,6 +58,7 @@ export const EXTRA_SOURCES: ExtraSource[] = [
     sql: () => "SELECT * FROM payment_allocations WHERE owner_id = ?1 AND payment_id IN (SELECT id FROM payments WHERE owner_id = ?1 AND patient_id = ?2) ORDER BY id",
   },
   { key: "endodontics", label: "endodoncia", table: "endodontic_records", sql: own("endodontic_records", "patient_id"), omit: ["updated_at"], json: ["data"] },
+  { key: "periimplantAssessments", label: "controles periimplantarios", table: "implant_periimplant_assessments", needs: ["implants"], sql: own("implant_periimplant_assessments", "exam_date, id"), omit: ["id", "owner_id", "patient_id", "created_at"], json: ["sites"] },
   {
     // Cada guardado deja una versión; se copia la última de cada día, que es la que la aplicación muestra por fecha.
     key: "endodonticHistory", label: "historial de endodoncia", table: "endodontic_versions", omit: ["id", "saved_at"], json: ["data"],

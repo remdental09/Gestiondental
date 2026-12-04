@@ -94,6 +94,22 @@ export function extrasMarkdown(extras: MarkdownExtras, evolutions: EvolutionRef[
   out.push(...section("Endodoncia", stored("endodontics")));
   if (rows("endodonticHistory").length) out.push("_Endodoncia: hay versiones anteriores guardadas por fecha (" + rows("endodonticHistory").map(row => shown("date", row.day)).join(", ") + "); van completas en los datos estructurados._", "");
   out.push(...section("Ortodoncia", stored("orthodontics")));
+  out.push(...section("Controles periimplantarios", rows("periimplantAssessments").flatMap(row => {
+    const sites = row.sites && typeof row.sites === "object" ? row.sites as Row : {};
+    const tri = (value: unknown) => value === true ? "sí" : value === false ? "no" : "sin consignar";
+    const details = Object.entries(sites).map(([site, value]) => {
+      const reading = value && typeof value === "object" ? value as Row : {};
+      const fields = [reading.probingDepth !== null && reading.probingDepth !== undefined ? `sondaje ${reading.probingDepth} mm` : "",
+        reading.mucosalMargin !== null && reading.mucosalMargin !== undefined ? `margen ${reading.mucosalMargin} mm` : "",
+        reading.bleeding !== null && reading.bleeding !== undefined ? `sangrado: ${tri(reading.bleeding)}` : "",
+        reading.suppuration !== null && reading.suppuration !== undefined ? `supuración: ${tri(reading.suppuration)}` : ""].filter(Boolean);
+      return fields.length ? `  - ${site.toUpperCase()}: ${fields.join("; ")}` : "";
+    }).filter(Boolean);
+    return [`- **Pieza ${oneLine(row.tooth)} · ${day(row.exam_date)}**`, ...details,
+      row.keratinized_width !== null && row.keratinized_width !== undefined ? `  - Ancho de mucosa queratinizada: ${row.keratinized_width} mm` : "",
+      row.plaque !== null && row.plaque !== undefined ? `  - Placa visible: ${tri(row.plaque === 1 || row.plaque === true)}` : "",
+      row.note ? `  - Observaciones: ${oneLine(row.note)}` : ""].filter(Boolean);
+  })));
   out.push(...section("Correcciones de evoluciones", rows("evolutionEdits").flatMap(row => [
     `### ${evolutionName(row.evolution_id)} · texto anterior, corregido el ${day(row.edited_at)} por ${oneLine(row.edited_by)}`, "", `**${oneLine(row.previous_title)}**`, "", block(row.previous_body), "",
   ])));

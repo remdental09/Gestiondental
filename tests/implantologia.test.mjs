@@ -6,7 +6,7 @@ import { addedStageNote, backupImplant, cleanImplantFields, cleanImplantImage, i
 import { fichaMarkdown } from "../lib/backup-markdown.ts";
 import { apiDenied, tabAllowed } from "../lib/role-policy.ts";
 
-const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const today = "2026-11-24";
 const fields = input => cleanImplantFields(input, today);
 
@@ -19,7 +19,7 @@ test("implantes: solo piezas permanentes FDI con punto", () => {
 
 test("implantes: basta la pieza; lo no informado queda vacío", () => {
   const { fields: saved } = fields({ tooth: "3.6" });
-  assert.deepEqual(saved, { tooth: "3.6", phase: "", brand: "", system: "", connection: "", diameter: null, length: null, placedOn: "", torque: null, isq: null, productId: null, note: "" });
+  assert.deepEqual(saved, { tooth: "3.6", phase: "", brand: "", system: "", connection: "", diameter: null, length: null, placedOn: "", torque: null, isq: null, productId: null, note: "", treatmentPlan: { placementTiming: "", loadingProtocol: "", restorationType: "", plannedBrand: "", plannedSystem: "", plannedDiameter: null, plannedLength: null, alternative: "" } });
   assert.ok(fields({ brand: "X" }).error);
 });
 
@@ -28,6 +28,14 @@ test("implantes: medidas con coma decimal; fuera de rango o ilegible se avisa en
   assert.deepEqual([saved.diameter, saved.length, saved.torque, saved.isq, saved.phase], [4.1, 10, 35, 72, "cirugia"]);
   for (const bad of [{ diameter: "41" }, { diameter: "4 mm" }, { length: "1" }, { torque: "400" }, { isq: "0" }, { placedOn: "2027-01-01" }, { placedOn: "ayer" }]) assert.ok(fields({ tooth: "46", ...bad }).error, JSON.stringify(bad));
   assert.equal(fields({ tooth: "46", phase: "fracasado" }).fields.phase, "");
+});
+
+test("plan de implante: separa lo previsto de lo instalado y valida campos estructurados", () => {
+  const result = fields({ tooth: "3.6", treatmentPlan: { placementTiming: "inmediata", loadingProtocol: "inmediata_no_funcional", restorationType: "corona_unitaria", plannedBrand: " Marca A ", plannedSystem: " Sistema 1 ", plannedDiameter: "4,1", plannedLength: "10", alternative: "Si no hay estabilidad, diferir carga." } });
+  assert.deepEqual(result.fields.treatmentPlan, { placementTiming: "inmediata", loadingProtocol: "inmediata_no_funcional", restorationType: "corona_unitaria", plannedBrand: "Marca A", plannedSystem: "Sistema 1", plannedDiameter: 4.1, plannedLength: 10, alternative: "Si no hay estabilidad, diferir carga." });
+  assert.ok(fields({ tooth: "3.6", treatmentPlan: { loadingProtocol: "inventado" } }).error);
+  assert.ok(fields({ tooth: "3.6", treatmentPlan: { plannedDiameter: "41" } }).error);
+  assert.deepEqual(fields({ tooth: "3.6" }).fields.treatmentPlan.plannedLength, null);
 });
 
 test("implantes: imágenes guardadas sin duplicados ni datos dañados", () => {
@@ -66,6 +74,9 @@ test("implantes: resumen y respaldo incluyen solo lo registrado", () => {
   assert.doesNotMatch(markdown, /ISQ/);
   const traced = fichaMarkdown({ ...base, implants: [{ ...saved, productId: 5 }], biomedicalProducts: [{ id: 5, reference: "R1", lot: "L1", serial: "" }] });
   assert.match(traced, /etiqueta: ref\. R1, lote L1/);
+  const planned = backupImplant({ ...row, treatmentPlan: JSON.stringify({ placementTiming: "diferida", loadingProtocol: "convencional", restorationType: "puente_fijo", plannedBrand: "Marca B", plannedSystem: "Línea 2", plannedDiameter: 4.3, plannedLength: 11.5, alternative: "Alternativa clínica." }) });
+  assert.equal(planned.treatmentPlan?.plannedDiameter, 4.3);
+  assert.match(fichaMarkdown({ ...base, implants: [planned] }), /plan previsto: instalación diferida, carga convencional, restauración puente fijo, Marca B Línea 2, Ø 4\.3 mm, largo 11\.5 mm, alternativa: Alternativa clínica\./);
 });
 
 test("implantes: la migración 0027 solo agrega la tabla, la 0029 solo columnas, y ambas coinciden con el esquema", () => {
@@ -81,6 +92,7 @@ test("implantes: la migración 0027 solo agrega la tabla, la 0029 solo columnas,
   for (const statement of added.split("--> statement-breakpoint")) db.exec(statement);
   db.exec("CREATE TABLE biomedical_products (id integer PRIMARY KEY)");
   for (const statement of read("drizzle/0030_implant_stage_records.sql").split("--> statement-breakpoint")) db.exec(statement);
+  for (const statement of read("drizzle/0049_implant_treatment_plan.sql").split("--> statement-breakpoint")) db.exec(statement);
   // Un implante que ya existía queda con su etapa, sin conexión y sin historial inventado.
   assert.deepEqual({ ...db.prepare("SELECT phase, connection, history FROM implants").get() }, { phase: "cirugia", connection: "", history: "[]" });
   const columns = db.prepare("PRAGMA table_info(implants)").all().map(column => column.name);

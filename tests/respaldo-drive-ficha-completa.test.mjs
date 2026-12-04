@@ -54,7 +54,8 @@ const NOT_WRITTEN = {
   // ai_read es sí/no.
   biomedical_products: ['created_by', 'ai_read'], patient_addresses: ['updated_at'], patient_anamnesis: ['updated_at'],
   // Solo columnas simples: el formato de sus listas se prueba en las pruebas de implantes.
-  implants: ['created_by', 'history', 'images', 'stage_notes', 'connection'],
+  // treatment_plan se transforma a objeto validado por backupImplant antes de llegar al documento.
+  implants: ['created_by', 'history', 'images', 'stage_notes', 'connection', 'treatment_plan'],
 };
 
 test('cada columna de cada parte de la ficha llega a la copia, y nada de otra ficha ni de otro espacio', async () => {

@@ -18,7 +18,7 @@ import { pieceSummary, stagePieces, type Piece } from "@/lib/implant-pieces";
 import { StageDictation } from "@/components/stage-dictation";
 import { EvolutionHistory, type EvolutionHistoryNote } from "@/components/evolution-history";
 import type { OdontogramData } from "@/app/clinical-data";
-import { addedStageNote, MAX_STAGE_NOTE, connectionText, implantSize, phaseLabel, stageMarks, stageOptions, type Implant, type RecordedPhase, type StageChange } from "@/lib/implants";
+import { addedStageNote, MAX_STAGE_NOTE, PERI_IMPLANT_SITES, PHASE_DESCRIPTIONS, connectionText, implantSize, phaseLabel, stageMarks, stageOptions, stageSequenceWarning, type Implant, type PeriImplantAssessmentRecord, type PeriImplantSite, type RecordedPhase, type StageChange } from "@/lib/implants";
 
 const dayLabel = (iso: string) => iso ? iso.split("-").reverse().join("-") : "sin fecha";
 
@@ -79,6 +79,57 @@ export function StageStrip({ item, pieces, open, onOpen }: { item: Implant; piec
   </div>;
 }
 
+type PeriDraft = { date: string; sites: Record<PeriImplantSite, { probingDepth: string; mucosalMargin: string; bleeding: string; suppuration: string }>; keratinizedWidth: string; plaque: string; note: string };
+type PeriAssessmentInput = { date: string; sites: PeriDraft["sites"]; keratinizedWidth: string; plaque: string; note: string };
+const emptyPeriDraft = (date: string): PeriDraft => ({ date, sites: Object.fromEntries(PERI_IMPLANT_SITES.map(site => [site, { probingDepth: "", mucosalMargin: "", bleeding: "", suppuration: "" }])) as PeriDraft["sites"], keratinizedWidth: "", plaque: "", note: "" });
+const periSiteLabel: Record<PeriImplantSite, string> = { mv: "MV", v: "V", dv: "DV", ml: "ML", l: "L", dl: "DL" };
+const yesNo = (value: boolean | null) => value === null ? "Sin registrar" : value ? "Sí" : "No";
+
+/** Examen periimplantario fechado, con datos por sitio y sin cálculo diagnóstico. */
+export function PeriImplantAssessmentEditor({ today, assessments, busy, onSave }: {
+  today: string; assessments: PeriImplantAssessmentRecord[]; busy: boolean;
+  onSave: (input: PeriAssessmentInput) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState(() => emptyPeriDraft(today));
+  const [saving, setSaving] = useState(false);
+  const updateSite = (site: PeriImplantSite, key: keyof PeriDraft["sites"][PeriImplantSite], value: string) => setDraft(previous => ({ ...previous, sites: { ...previous.sites, [site]: { ...previous.sites[site], [key]: value } } }));
+  const select = (value: string, onChange: (value: string) => void, label: string) => <select value={value} onChange={event => onChange(event.target.value)} aria-label={label} className="min-h-11 w-full rounded-lg border border-[#d8d5e4] bg-white px-2 text-base"><option value="">—</option><option value="si">Sí</option><option value="no">No</option></select>;
+  const submit = async () => {
+    if (saving || busy) return;
+    setSaving(true);
+    try {
+      const saved = await onSave({ date: draft.date, sites: draft.sites, keratinizedWidth: draft.keratinizedWidth, plaque: draft.plaque, note: draft.note });
+      if (saved) setDraft(emptyPeriDraft(today));
+    } finally { setSaving(false); }
+  };
+  const field = "min-h-11 w-full rounded-lg border border-[#d8d5e4] bg-white px-3 text-base";
+  return <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3" data-testid="peri-implant-assessment">
+    <div><h4 className="font-semibold text-[#2b2540]">Control periimplantario</h4><p className="text-sm text-[#615f73]">MV, V, DV, ML, L y DL: registra sondaje, margen mucoso con signo, sangrado y supuración por sitio. Indica el margen según la referencia clínica usada. La aplicación conserva las mediciones sin interpretarlas ni generar diagnósticos; una corrección se agrega como nuevo control.</p></div>
+    <label className="block text-sm font-semibold">Fecha del control<input type="date" max={today} value={draft.date} onChange={event => setDraft(previous => ({ ...previous, date: event.target.value }))} className={`${field} mt-1 appearance-none`} data-testid="peri-implant-date"/></label>
+    <div className="overflow-x-auto rounded-lg border border-[#d8d5e4] bg-white">
+      <table className="min-w-[720px] w-full text-sm" data-testid="peri-implant-sites"><thead><tr className="border-b bg-[#f7f5fb] text-left"><th className="p-2">Sitio</th><th className="p-2">Sondaje (mm)</th><th className="p-2">Margen mucoso (mm, con signo)</th><th className="p-2">Sangrado</th><th className="p-2">Supuración</th></tr></thead>
+        <tbody>{PERI_IMPLANT_SITES.map(site => <tr key={site} className="border-b last:border-0"><th scope="row" className="p-2 font-semibold">{periSiteLabel[site]}</th>
+          <td className="p-1"><input inputMode="decimal" aria-label={`Sondaje ${periSiteLabel[site]}`} value={draft.sites[site].probingDepth} onChange={event => updateSite(site, "probingDepth", event.target.value)} className={field}/></td>
+          <td className="p-1"><input inputMode="decimal" aria-label={`Margen mucoso ${periSiteLabel[site]}`} value={draft.sites[site].mucosalMargin} onChange={event => updateSite(site, "mucosalMargin", event.target.value)} className={field}/></td>
+          <td className="p-1">{select(draft.sites[site].bleeding, value => updateSite(site, "bleeding", value), `Sangrado ${periSiteLabel[site]}`)}</td>
+          <td className="p-1">{select(draft.sites[site].suppuration, value => updateSite(site, "suppuration", value), `Supuración ${periSiteLabel[site]}`)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <label className="text-sm font-semibold">Ancho de mucosa queratinizada (mm)<input inputMode="decimal" value={draft.keratinizedWidth} onChange={event => setDraft(previous => ({ ...previous, keratinizedWidth: event.target.value }))} className={`${field} mt-1`}/></label>
+      <label className="text-sm font-semibold">Placa visible{select(draft.plaque, value => setDraft(previous => ({ ...previous, plaque: value })), "Placa visible")}</label>
+    </div>
+    <label className="block text-sm font-semibold">Observaciones<textarea rows={2} maxLength={1000} value={draft.note} onChange={event => setDraft(previous => ({ ...previous, note: event.target.value }))} className="mt-1 w-full rounded-lg border border-[#d8d5e4] bg-white px-3 py-2 text-base"/></label>
+    <button type="button" onClick={() => void submit()} disabled={busy || saving} className="min-h-11 w-full rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50" data-testid="peri-implant-save">{saving || busy ? "Guardando…" : "Guardar control periimplantario"}</button>
+    {assessments.length > 0 && <div className="space-y-2" data-testid="peri-implant-history"><h5 className="font-semibold">Controles registrados</h5>{assessments.map(record => <details key={record.id} className="rounded-lg border border-[#d8d5e4] bg-white p-2">
+      <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold">{record.date ? dayLabel(record.date) : "Fecha no consignada"}{record.keratinizedWidth !== null ? ` · mucosa queratinizada ${record.keratinizedWidth} mm` : ""}</summary>
+      <div className="overflow-x-auto"><table className="min-w-[680px] w-full text-xs"><thead><tr><th className="p-1 text-left">Sitio</th><th className="p-1 text-left">Sondaje</th><th className="p-1 text-left">Margen mucoso</th><th className="p-1 text-left">Sangrado</th><th className="p-1 text-left">Supuración</th></tr></thead><tbody>{PERI_IMPLANT_SITES.map(site => { const value = record.sites[site]; return <tr key={site}><th className="p-1 text-left">{periSiteLabel[site]}</th><td className="p-1">{value.probingDepth ?? "—"}</td><td className="p-1">{value.mucosalMargin ?? "—"}</td><td className="p-1">{yesNo(value.bleeding)}</td><td className="p-1">{yesNo(value.suppuration)}</td></tr>; })}</tbody></table></div>
+      <p className="mt-1 text-xs">Placa visible: {yesNo(record.plaque)}{record.note ? ` · ${record.note}` : ""}</p>
+    </details>)}</div>}
+  </section>;
+}
+
 /** Una etapa retirada se sigue mostrando si está marcada o tiene algo anotado. */
 function listedStages(item: Implant, pieces: readonly Piece[], marks: Partial<Record<RecordedPhase, string>>): string[] {
   return [...Object.keys(marks), ...Object.keys(item.stageNotes), ...item.images.flatMap(image => image.stage ?? []),
@@ -91,7 +142,7 @@ function listedStages(item: Implant, pieces: readonly Piece[], marks: Partial<Re
  * solo lo nuevo que se está por agregar ahora mismo; se guarda y se agrega como una evolución más, nunca reemplaza.
  */
 export type StageEdit = {
-  phase: RecordedPhase; date: string | null; note: string | null;
+  phase: RecordedPhase; date: string | null; eventDate: string | null; note: string | null;
   /** Lo que estaba guardado cuando se empezó a escribir: si cambió en otro lado, se muestra y no se pisa solo. */
   dateFrom?: string | null; noteFrom?: string;
   /** Imágenes pegadas en esta etapa que esperan que se diga qué son. */
@@ -140,6 +191,7 @@ export function StagePage({ item, edit, today, busy, images, evolutions, allEvol
 }) {
   const marks = stageMarks(item.history, item.phase, item.placedOn);
   const day = marks[edit.phase], marked = day !== undefined, label = phaseLabel(edit.phase);
+  const sequenceWarning = stageSequenceWarning(edit.phase, marks, item.treatmentPlan);
   const date = stageDate(item, edit, today), installed = edit.phase === "cirugia" ? item.placedOn : "";
   /** Lo que se está por agregar ahora (no la nota acumulada: esa se ve abajo, fechada, como evolución). */
   const draftAddition = edit.note ?? "";
@@ -171,6 +223,8 @@ export function StagePage({ item, edit, today, busy, images, evolutions, allEvol
       <button type="button" onClick={onBack} className="-ml-1 inline-flex min-h-11 items-center gap-1 self-start text-sm font-semibold text-[#473a6d] md:ml-0 md:self-auto md:rounded-lg md:px-3 md:hover:bg-[#f3f1f7]" data-testid="implant-stage-back"><ChevronLeft className="size-5 md:hidden" aria-hidden="true"/><span className="md:hidden">Etapas</span><span className="max-md:hidden">Cerrar etapa</span></button>
       <h3 className="text-lg font-bold text-[#2b2540]" data-testid="implant-stage-title">{label}{item.phase === edit.phase && <span className="ml-2 text-sm font-semibold text-[#473a6d]">etapa actual</span>}</h3>
     </div>
+    {PHASE_DESCRIPTIONS[edit.phase] && <p className="rounded-lg bg-[#f7f5fb] p-3 text-sm text-[#473a6d]">{PHASE_DESCRIPTIONS[edit.phase]}</p>}
+    {sequenceWarning && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status" data-testid="implant-sequence-warning">{sequenceWarning}</p>}
     {/* Con espacio suficiente: lo usado a un lado; imágenes y nota al otro, sin tener que bajar. */}
     <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @2xl:items-start" data-testid="stage-columns">
     <div className="@container min-w-0 space-y-4">
@@ -219,6 +273,9 @@ export function StagePage({ item, edit, today, busy, images, evolutions, allEvol
 
     <div className="space-y-2" data-testid="stage-note-compose">
       <h4 className="font-semibold">Evolución de esta etapa</h4>
+      <label className="block text-sm font-semibold">Fecha de esta evolución
+        <input type="date" max={today} value={edit.eventDate ?? today} onChange={e => onEdit({ eventDate: e.target.value })} className="mt-1 block min-h-11 w-full appearance-none rounded-lg border border-[#d8d5e4] bg-white px-3 text-base font-normal" data-testid="implant-evolution-date"/>
+      </label>
       <StageDictation disabled={busy} onInsert={insertDictation} />
       <label htmlFor="stage-note-field" className="sr-only">Agregar a la evolución de esta etapa</label>
       <textarea id="stage-note-field" ref={noteBox} rows={4} value={draftAddition} maxLength={MAX_STAGE_NOTE} placeholder="Escribe o dicta lo nuevo de esta etapa…"
