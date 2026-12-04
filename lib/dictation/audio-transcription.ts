@@ -25,6 +25,9 @@ export const MAX_DICTATION_MS = 4 * 60 * 1000;
 const MAX_MS = MAX_DICTATION_MS;
 export const AUDIO_DICTATION_NOTICE = "El micrófono graba tu dictado y, al detenerlo, envía el audio a OpenAI para transcribirlo con vocabulario odontológico. Después la IA prepara la propuesta clínica. Máximo 4 minutos por grabación; si falta algo, pulsa «Añadir al dictado» y sigue. Revisa piezas, dosis y montos antes de aceptar. El audio permanece temporalmente en memoria para reintentar; esta aplicación no lo guarda en la ficha ni en Drive.";
 
+/** En el teléfono (iPhone y Android) no hay texto en vivo: el micrófono es solo de la grabación. */
+export const hasLivePreview = () => !IS_IOS && !(typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent ?? ""));
+
 /** MediaRecorder en Chrome/Safari; conserva cada grabación solo en memoria hasta terminar o descartar. */
 export function createAudioTranscription(): TranscriptionEngine {
   let current: Session | null = null;
@@ -40,8 +43,9 @@ export function createAudioTranscription(): TranscriptionEngine {
     try { preview.abort(); } catch { /* vista previa opcional */ }
   };
   const startLivePreview = (session: Session, recorder: MediaRecorder) => {
-    // En iPhone/iPad no se abre SpeechRecognition en paralelo con MediaRecorder para no disputar el micrófono.
-    if (IS_IOS || session.purpose || typeof window === "undefined") return;
+    // En iPhone/iPad y Android no se abre SpeechRecognition en paralelo con MediaRecorder: disputan el micrófono
+    // y en Android cada reapertura de la vista previa suena y puede cortar la grabación.
+    if (!hasLivePreview() || session.purpose || typeof window === "undefined") return;
     const browser = window as Window & {
       SpeechRecognition?: new () => PreviewRecognizer;
       webkitSpeechRecognition?: new () => PreviewRecognizer;

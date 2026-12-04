@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } from "@/app/clinical-data";
-import { createAudioTranscription, AUDIO_DICTATION_NOTICE, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
+import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
@@ -474,7 +474,8 @@ export function ClinicalDictation({
       },
       onError: (message) => { clearAnswerLimit(); setSpeechError(message); setAudioRetry(answerEngine.current.hasPendingAudio?.() ? "answer" : null); setAnswering(null); },
       onEnd: () => { clearAnswerLimit(); setAnswering(null); },
-    });
+      // El silencio se mide en el audio: en el teléfono no hay texto en vivo que avise.
+    }, { stopOnSilenceMs: 8_000 });
   };
 
   const structure = async (text = transcript) => {
@@ -1181,9 +1182,9 @@ export function ClinicalDictation({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="dictation-transcript-box" className="text-base font-semibold text-[#2a2540]">Transcripción del dictado <span className="text-xs font-normal text-[#615f73]">(editable; se usa como referencia y no se incorpora tal cual a la evolución)</span></label>
-              {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#efeef7] px-3 py-1 text-xs font-semibold text-[#473a6d]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · vista en vivo mientras hablas</span>}
+              {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#efeef7] px-3 py-1 text-xs font-semibold text-[#473a6d]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {hasLivePreview() ? "vista en vivo mientras hablas" : "el texto aparece al detener"}</span>}
             </div>
-            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#1f1a33] shadow-xs md:text-xl ${listening ? "border-[#473a6d] bg-[#f8f7fc]" : "border-[#cbc5e2] bg-[#fcfbfe] focus-visible:border-[#473a6d] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder="Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." />
+            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#1f1a33] shadow-xs md:text-xl ${listening ? "border-[#473a6d] bg-[#f8f7fc]" : "border-[#cbc5e2] bg-[#fcfbfe] focus-visible:border-[#473a6d] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
           </div>
           {command && onAnnul && !structuring && <VoiceCommandCard key={command.evidence} command={command} notes={notes} patientName={patientName} onConfirm={onAnnul} onDismiss={() => { setCommandIgnored(true); void structure(transcript); }} />}
           {formError && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-950" data-testid="dictation-error">
