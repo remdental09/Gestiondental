@@ -19,8 +19,8 @@ import { ATTENDANCE_LABEL, ATTENDANCE_STATUSES, type AttendanceStatus } from "@/
 import { patientForEvent, phoneForEvent } from "@/lib/today-agenda";
 import { PatientSearch } from "@/components/patient-search";
 import "@/lib/window-origin";
-import { endoMilestones, evolutionMilestones, teethOfNote } from "@/lib/tooth-evolution-milestones";
-import { toothNotes } from "@/lib/tooth-clear";
+import { endoMilestones, evolutionMilestones } from "@/lib/tooth-evolution-milestones";
+import { removableEvents, toothNotes, toothOfTitle } from "@/lib/tooth-clear";
 import { toothTreatments } from "@/lib/tooth-treatments";
 import type { ToothDictationOperation } from "@/lib/dictation/tooth-mode";
 import { procedureSessions } from "@/lib/tooth-evolution-milestones";
@@ -28,7 +28,7 @@ import { chileTodayIso } from "@/lib/dictation/voice-command";
 import { OdontogramDateBar } from "@/components/odontogram-date-bar";
 import { EvolutionChangesSheet, type ChangesDecision } from "@/components/evolution-changes-sheet";
 import type { ChangeCard } from "@/lib/evolution-changes";
-import { chartAt, chartDates } from "@/lib/odontogram-timeline";
+import { chartAt, chartDates, eventDate } from "@/lib/odontogram-timeline";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { COMPANY_NAME } from "@/lib/company";
 import { ContactDialog } from "@/components/contact-dialog";
@@ -496,7 +496,7 @@ export default function Home(){
   const toothTreatmentMap=toothTreatments(evolutionMilestones(patientNotes).filter(e=>/:proc\d+$/.test(e.id)).map(e=>({tooth:e.tooth,date:e.clinicalDate,text:e.detail??e.title??"",noteId:e.sourceEvolutionId})),Object.entries(plannedTeeth).flatMap(([tooth,items])=>items.map(item=>({...item,tooth:Number(tooth)}))));
   const paymentTargetBudget=patientBudgets.find(b=>b.id===paymentBudgetId)??null;
   const paymentTargetPaid=paymentTargetBudget?patientPayments.filter(p=>p.budgetId===paymentTargetBudget.id).reduce((sum,p)=>sum+p.amount,0):0;
-  const ownNoteTeeth=[...new Set(patientNotes.flatMap(note=>teethOfNote({title:note.title,body:""})))].filter(tooth=>toothNotes(patientNotes,tooth).own.length>0);
+  const ownNoteTeeth=[...new Set(patientNotes.flatMap(note=>toothOfTitle(note.title)??[]))].filter(tooth=>toothNotes(patientNotes,tooth,toothStatuses[selectedId]?.history??[]).own.length>0);
   const toothEvolutionHistory:ToothHistoryEvent[]=(patientNotes.flatMap(note=>(note.diagnoses??[]).filter(diagnosis=>diagnosis.tooth!==null).map((diagnosis,index)=>({
     id:`diagnosis:${note.id}:${diagnosis.id??index}`,
     tooth:diagnosis.tooth as number,
@@ -769,17 +769,21 @@ export default function Home(){
   };
   /** La pieza quedó sin nada: con la confirmación del profesional se quita también su evolución. */
   const removeToothEvolution=async(tooth:number)=>{
-    const patientId=selectedId,{own,shared}=toothNotes(patientNotes,tooth);
-    if(!await reviewChange({patientId,heading:"Borrar la evolución de la pieza",details:[
-      `Pieza FDI ${formatFdi(tooth)}: está sin registros. Se borrará también su historial.`,
-      ...own.map(note=>`Sale de la ficha: «${note.title}»${note.clinicalDate?` (${note.clinicalDate.split("-").reverse().join("-")})`:""}. Se guarda una copia archivada.`),
-      ...(shared.length?[`Se conservan ${shared.length} evolución(es) que también tratan otras piezas o temas.`]:[]),
-      "Presupuestos y pagos no cambian.",
+    const patientId=selectedId,chart=toothStatuses[patientId]??emptyOdontogram(),{own,kept}=toothNotes(patientNotes,tooth,chart.history??[]);
+    const events=removableEvents(chart,tooth,own.map(note=>note.id)),day=(value?:string)=>value?` (${value.slice(0,10).split("-").reverse().join("-")})`:"";
+    if(!own.length||!await reviewChange({patientId,heading:"Borrar la evolución de la pieza",details:[
+      `Pieza FDI ${formatFdi(tooth)}: está sin registros.`,
+      ...own.map(note=>`Sale de la ficha: «${note.title}»${day(note.clinicalDate)} — ${note.body.replace(/\s+/g," ").slice(0,160)}`),
+      ...events.map(event=>`Sale del historial de la pieza: «${event.title??"Cambio"}»${day(eventDate(event))}${event.detail?` — ${event.detail}`:""}`),
+      "Se guarda una copia archivada.",
+      ...(kept.length?[`Se conservan ${kept.length} evolución(es) que nombran la pieza y no son solo de ella.`]:[]),
+      "Presupuestos, pagos y endograma no cambian.",
     ]}))return false;
-    await persist({action:"removeToothEvolution",patientId,tooth,evolutionIds:own.map(note=>note.id),confirm:"eliminar"});
-    const response=await fetch("/api/clinical",{cache:"no-store"});
-    if(response.ok)applyClinicalLoad(await response.json() as ClinicalLoadResponse);
-    setEndoByPatient(previous=>{const next={...previous};delete next[patientId];return next});
+    try{await persist({action:"removeToothEvolution",patientId,tooth,evolutionIds:own.map(note=>note.id),eventIds:events.map(event=>event.id),confirm:"eliminar"})}
+    finally{
+      const response=await fetch("/api/clinical",{cache:"no-store"}).catch(()=>null);
+      if(response?.ok)applyClinicalLoad(await response.json() as ClinicalLoadResponse);
+    }
     requestDriveBackup(patientId);
     return true;
   };
