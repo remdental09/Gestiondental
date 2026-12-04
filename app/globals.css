@@ -145,3 +145,18 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   .lz-view { padding: 0 12px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .lz, .lz-aurora, .lz-node, .lz-in { animation: none !important; transition: none !important; } .lz-aurora { display: none; } }
+
+/* En pantallas angostas, deja sitio al acceso de módulos y separa el dictado del nombre. */
+@media (max-width: 639px) {
+  header.fx-glass > div:first-child { padding-inline: 8px; gap: 4px; }
+  header.fx-glass > div:first-child > div:first-child { gap: 2px; flex-shrink: 0; }
+  header.fx-glass > div:first-child > div:first-child > button:nth-of-type(3) { display: none; }
+  header.fx-glass [data-testid="open-profile"] { padding-inline: 10px; }
+  header.fx-glass [data-testid="open-profile"] span { display: none; }
+  [data-testid="ficha-dictar-bar"] { flex-direction: column; align-items: stretch; }
+  [data-testid="ficha-dictar-bar"] > div:first-child { width: 100%; }
+  [data-testid="ficha-dictar-bar"] [data-testid="sticky-patient-name"] {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  [data-testid="ficha-dictar-bar"] [data-testid="dictation-open"] { width: 100%; min-width: 0; }
+}
