@@ -40,6 +40,8 @@ import { Activity, Inbox, ArrowLeft, Banknote, BarChart3, BellRing, Boxes, Calen
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { deleteBudgetWarning } from "@/lib/budget-trash";
+import type { TrashedBudget } from "@/components/budget-trash";
 import { ACCESS_ROLE_LABEL, firstTab, isStaffRole, navAllowed, selectableStatuses, tabAllowed, writesClinical, type AccessRole } from "@/lib/role-policy";
 import { SpaceRoleContext } from "@/components/space-role";
 import { Input } from "@/components/ui/input";
@@ -82,6 +84,7 @@ const ProfileDialog = lazy(() => import("@/components/profile-dialog").then(modu
 const ClinicDialog = lazy(() => import("@/components/clinic-dialog").then(module => ({ default: module.ClinicDialog })));
 const ProfessionalRegistration = lazy(() => import("@/components/professional-registration").then(module => ({ default: module.ProfessionalRegistration })));
 const BudgetPrintDialog = lazy(() => import("@/components/budget-print-dialog").then(module => ({ default: module.BudgetPrintDialog })));
+const BudgetTrash = lazy(() => import("@/components/budget-trash").then(module => ({ default: module.BudgetTrash })));
 const QuickBudgetDialog = lazy(() => import("@/components/quick-budget-dialog").then(module => ({ default: module.QuickBudgetDialog })));
 const BudgetPaymentDialog = lazy(() => import("@/components/budget-payment-dialog").then(module => ({ default: module.BudgetPaymentDialog })));
 const AnnulEvolutionDialog = lazy(() => import("@/components/evolution-annul").then(module => ({ default: module.AnnulEvolutionDialog })));
@@ -457,6 +460,7 @@ export default function Home(){
   const [alternativeParentBudgetId,setAlternativeParentBudgetId]=useState<number|null>(null);
   const [printingBudgetId,setPrintingBudgetId]=useState<number|null>(null);
   const [quickBudgetOpen,setQuickBudgetOpen]=useState(false);
+  const [trashVersion,setTrashVersion]=useState(0);
   const [paymentBudgetId,setPaymentBudgetId]=useState<number|null>(null),[paymentPreselect,setPaymentPreselect]=useState<number[]>([]);
   const [editingAppointmentId,setEditingAppointmentId]=useState<number|null>(null);
   const [apptDate,setApptDate]=useState(""),[apptTime,setApptTime]=useState(""),[apptReason,setApptReason]=useState("");
@@ -896,6 +900,28 @@ export default function Home(){
     setBudgets(previous=>[data.budget,...previous]);
     setPrintingBudgetId(data.budget.id);
   };
+  // Eliminar = enviar a la papelera por 30 días. Con abonos no se puede: quedarían pagos sin plan.
+  const deleteBudget=async(budget:Budget)=>{
+    if(!patient||budget.patientId!==selectedId)return;
+    const alternatives=patientBudgets.filter(other=>other.isAlternative&&other.parentBudgetId===budget.id);
+    if(patientPayments.some(payment=>payment.budgetId===budget.id)){window.alert("Este presupuesto tiene abonos registrados: no se puede eliminar, para no dejar pagos sin plan.");return}
+    if(!window.confirm(deleteBudgetWarning(budget,alternatives.length)))return;
+    try{
+      const data=await persist({action:"deleteBudget",patientId:selectedId,budgetId:budget.id}) as unknown as {removedBudgetIds:number[]};
+      setBudgets(previous=>previous.filter(other=>!data.removedBudgetIds.includes(other.id)));
+      setTrashVersion(version=>version+1);
+    }catch(error){window.alert(error instanceof Error?error.message:"No se pudo eliminar el presupuesto.")}
+  };
+  const loadBudgetTrash=async(patientId:number)=>{
+    // Solo lectura: sin `persist`, para no pedir una copia en Drive cada vez que se abre la pestaña.
+    const response=await fetch("/api/clinical",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"listBudgetTrash",patientId})});
+    return response.ok?((await response.json()) as {trash:TrashedBudget[]}).trash:[];
+  };
+  const restoreBudget=async(budgetId:number)=>{
+    const data=await persist({action:"restoreBudget",patientId:selectedId,budgetId}) as unknown as {budgets:Budget[]};
+    setBudgets(previous=>[...data.budgets,...previous].sort((a,b)=>b.id-a.id));
+    setTrashVersion(version=>version+1);
+  };
   // Riel de la evolución: plan nuevo con la prestación de la pieza ya escrita (se revisa el valor antes de guardar).
   const startNewBudgetWith=(item:BudgetPlan["items"][number],title:string)=>{setBudgetTitle(title);setBudgetItems([item]);setEditingBudgetId(null);setAlternativeParentBudgetId(null);setModal("budget")};
   const [railNotice,setRailNotice]=useState<{text:string;tone:"ok"|"warn";at:number}|null>(null);
@@ -1268,19 +1294,19 @@ export default function Home(){
             <TabsContent value="presupuestos"><div className="surface"><div className="flex flex-wrap justify-between gap-3"><div><h3 className="font-semibold">Planes de tratamiento y presupuestos</h3><p className="mt-1 text-sm text-[#615f73]">Organiza prestaciones por fases y revisa total, abonos y saldo en cada plan.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>setQuickBudgetOpen(true)}><Mic className="mr-1 size-4"/>Presupuesto rápido</Button><Button variant="outline" size="sm" onClick={startNewBudget}>Añadir plan</Button></div></div><div className="mt-5 space-y-4">{patientBudgets.length?<>
               <PatientFinanceSummary budgets={patientBudgets} payments={patientPayments}/>
               <Suspense fallback={null}><BudgetCardsBoard budgets={patientBudgets} today={chileTodayIso()} validityDays={budgetValidityDays} onSetAlta={setBudgetAlta} onChangeValidity={saveBudgetValidity} renderDetail={(primary,info)=>{
-                if(primary.isAlternative)return <Suspense fallback={null}><BudgetCard budget={primary} board={info} onEdit={()=>editBudget(primary)} onPrint={()=>setPrintingBudgetId(primary.id)}/></Suspense>;
+                if(primary.isAlternative)return <Suspense fallback={null}><BudgetCard budget={primary} board={info} onEdit={()=>editBudget(primary)} onPrint={()=>setPrintingBudgetId(primary.id)} onDelete={isStaffRole(spaceRole)?undefined:()=>void deleteBudget(primary)}/></Suspense>;
                 const paid=patientPayments.filter(payment=>payment.budgetId===primary.id).reduce((sum,payment)=>sum+payment.amount,0);
                 const alternatives=patientBudgets.filter(budget=>budget.isAlternative&&budget.parentBudgetId===primary.id);
                 return <section key={primary.id} className="space-y-3">
-                  <Suspense fallback={null}><BudgetCard budget={primary} board={info} paid={paid} payments={patientPayments.filter(payment=>payment.budgetId===primary.id)} onRegisterPayment={()=>openManualPayment(primary)} onSetItemDone={(index,doneOn)=>setBudgetItemDone(primary.id,index,doneOn)} onSetItemStatus={(index,status)=>setBudgetItemStatus(primary.id,index,status)} onEdit={()=>editBudget(primary)} onPrint={()=>setPrintingBudgetId(primary.id)} onCreateAlternative={paid===0&&alternatives.length<12?()=>startBudgetAlternative(primary):undefined}/></Suspense>
+                  <Suspense fallback={null}><BudgetCard budget={primary} board={info} paid={paid} payments={patientPayments.filter(payment=>payment.budgetId===primary.id)} onRegisterPayment={()=>openManualPayment(primary)} onSetItemDone={(index,doneOn)=>setBudgetItemDone(primary.id,index,doneOn)} onSetItemStatus={(index,status)=>setBudgetItemStatus(primary.id,index,status)} onEdit={()=>editBudget(primary)} onDelete={isStaffRole(spaceRole)?undefined:()=>void deleteBudget(primary)} onPrint={()=>setPrintingBudgetId(primary.id)} onCreateAlternative={paid===0&&alternatives.length<12?()=>startBudgetAlternative(primary):undefined}/></Suspense>
                   {paid>0&&alternatives.length>0&&<p className="ml-4 text-xs text-[#8a5b1c]">Este plan tiene abonos; no se puede cambiar la alternativa principal para conservar el historial financiero.</p>}
                   {alternatives.length>0&&<div className="ml-4 space-y-3 border-l-2 border-amber-200 pl-4">
                     <h4 className="text-sm font-semibold text-[#4f4e62]">Opciones alternativas</h4>
-                    {alternatives.map(alternative=><Suspense key={alternative.id} fallback={null}><BudgetCard budget={alternative} parentTitle={primary.title} onEdit={()=>editBudget(alternative)} onPrint={()=>setPrintingBudgetId(alternative.id)} onSelectPrimary={paid===0?()=>selectBudgetAlternative(alternative):undefined}/></Suspense>)}
+                    {alternatives.map(alternative=><Suspense key={alternative.id} fallback={null}><BudgetCard budget={alternative} parentTitle={primary.title} onEdit={()=>editBudget(alternative)} onDelete={isStaffRole(spaceRole)?undefined:()=>void deleteBudget(alternative)} onPrint={()=>setPrintingBudgetId(alternative.id)} onSelectPrimary={paid===0?()=>selectBudgetAlternative(alternative):undefined}/></Suspense>)}
                   </div>}
                 </section>;
               }}/></Suspense>
-            </>:<Empty text="Aún no hay planes de tratamiento para este paciente."/>}</div><PatientPaymentSummary payments={patientPayments}/></div></TabsContent>
+            </>:<Empty text="Aún no hay planes de tratamiento para este paciente."/>}</div>{shownTab==="presupuestos"&&patient&&!isStaffRole(spaceRole)&&<Suspense fallback={null}><BudgetTrash key={selectedId} patientId={selectedId} version={trashVersion} onLoad={loadBudgetTrash} onRestore={restoreBudget}/></Suspense>}<PatientPaymentSummary payments={patientPayments}/></div></TabsContent>
             <TabsContent value="aranceles"><Suspense fallback={<div className="min-h-[220px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando aranceles…</div>}>{activeTab==="aranceles"&&patient&&<ArancelesPanel patient={{name:patient.name,budgets:patientBudgets.map(budget=>({id:budget.id,title:budget.title})),cart:arancelCart.patientId===selectedId?arancelCart.items:[],onCartChange:items=>setArancelCart({patientId:selectedId,items}),onSend:sendArancelToBudget}}/>}</Suspense></TabsContent>
             <TabsContent value="periodontograma"><Suspense fallback={<div className="min-h-[320px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando periodontograma…</div>}><OdontogramDateBar what="Periodontograma" dates={[...new Set((periodontalExams[selectedId]??[]).map(perioDay))].sort().reverse()} value={perioDate} onChange={setPerioDate}/><Periodontogram key={`${selectedId}-${perioDate??"hoy"}`} onDeleteReading={perioDate?readOnlyChart:deletePerioReading} onEditReading={perioDate?readOnlyChart:editPerioReading} exams={(periodontalExams[selectedId]??[]).filter(exam=>!perioDate||perioDay(exam)<=perioDate)} toothStatuses={toothStatuses[selectedId]?.teeth??{}} toothHistory={[...(toothStatuses[selectedId]?.history??[]),...toothEvolutionHistory]} onSave={perioDate?readOnlyChart:savePerio} clinicianName={viewerName} onMarkAbsent={perioDate?undefined:tooth=>updateTooth(tooth,"Ausente")}/></Suspense></TabsContent>
             <TabsContent value="endodoncia"><Suspense fallback={<div className="min-h-[220px] rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Cargando endograma…</div>}>{activeTab==="endodoncia"&&<OdontogramDateBar what="Endograma" dates={endoDays} value={endoDate} onChange={setEndoDate}/>}{activeTab==="endodoncia"&&(endoData&&(!endoDate||endoPast)?<EndodonticsPanel key={`${selectedId}-${endoDate??"hoy"}`} data={endoDate&&endoPast?endoPast:endoData} onSave={endoDate?readOnlyChart:saveEndo} focusTooth={endoFocus} patientName={patient?.name||""} images={endoImages} onUploadImage={uploadOrthoImage} onRemoveImage={removeImage} onAddNote={addOrthoNote}/>:<div className="surface" role="status">{endoError?<p role="alert" className="text-[#a43542]">{endoError}</p>:"Cargando endograma…"}</div>)}</Suspense></TabsContent>

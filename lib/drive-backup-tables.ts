@@ -95,6 +95,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   calendar_event_hints: "teléfonos y correos leídos de Google Calendar para reconocer al paciente",
   appointment_confirmations: AGENDA, appointment_reminders: AGENDA, appointment_whatsapp_links: AGENDA,
   waitlist_entries: "lista de espera de la agenda",
+  budget_trash: "presupuestos eliminados: se pueden restaurar 30 días y después se borran",
   call_contacts: "marcas de «a quién llamar», sin datos clínicos",
   patient_intake_links: "preingreso ya traspasado a la ficha",
   cadcam_files: "escaneos y diseños 3D (STL, PLY, exocad…): archivos pesados que viven en el almacenamiento y no se copian a Drive; se descargan desde la pestaña CAD/CAM",

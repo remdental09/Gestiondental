@@ -11,7 +11,7 @@ test("la API quita una prestación sin dejar el total bajo los abonos", () => {
   assert.match(block, /budgetAccess\(ownerId, budgetId\)\)\.editable/);
   assert.doesNotMatch(block.slice(0, block.indexOf('setBudgetItemDone')), /única prestación del plan; elimina/, 'ya no bloquea quitar la única prestación');
   assert.match(block, /if \(!items\.length\)/);
-  assert.match(block, /db\.delete\(budgets\)/);
+  assert.match(block, /trashBudgets\(/, 'el plan vacío pasa a la papelera');
   assert.match(block, /abonos registrados; no se puede eliminar/, 'con abonos no se borra el plan');
   assert.match(block, /removedBudgetId/);
   assert.match(block, /total < paid/);

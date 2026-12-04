@@ -15,6 +15,7 @@ export const CLINICAL_AUDIT: Record<string, string> = {
   addAppointment: "cita.crear", updateAppointment: "cita.editar", deleteAppointment: "cita.borrar", updateAppointmentReason: "cita.motivo",
   addPayment: "pago.crear", addBudget: "presupuesto.crear", updateBudget: "presupuesto.editar", setBudgetStatus: "presupuesto.estado",
   addBudgetItems: "presupuesto.items", selectBudgetAlternative: "presupuesto.alternativa", setBudgetItemStatus: "presupuesto.avance", setBudgetItemDone: "presupuesto.realizado",
+  deleteBudget: "presupuesto.eliminar", restoreBudget: "presupuesto.restaurar",
   createPatient: "paciente.crear", updatePatient: "paciente.editar",
 };
 

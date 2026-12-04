@@ -116,6 +116,21 @@ export const budgets = sqliteTable("budgets", {
   createdAt: text("created_at").notNull(),
 }, table => [index("budgets_patient_idx").on(table.patientId), index("budgets_owner_id_idx").on(table.ownerId, table.id)]);
 
+/** Presupuestos eliminados: se pueden restaurar durante 30 días y después se borran (lib/budget-trash). */
+export const budgetTrash = sqliteTable("budget_trash", {
+  ownerId: text("owner_id").notNull(),
+  budgetId: integer("budget_id").notNull(),
+  patientId: integer("patient_id").notNull(),
+  /** Presupuesto que se eliminó: las alternativas que se fueron con él lo comparten. */
+  groupId: integer("group_id").notNull(),
+  title: text("title").notNull(),
+  items: text("items").notNull(),
+  status: text("status").notNull(),
+  createdAt: text("created_at").notNull(),
+  deletedAt: text("deleted_at").notNull(),
+  deletedBy: text("deleted_by").notNull(),
+}, table => [primaryKey({ columns: [table.ownerId, table.budgetId] })]);
+
 /** Recetas, certificados y consentimientos guardados por paciente como borradores imprimibles. */
 export const patientDocuments = sqliteTable("patient_documents", {
   id: integer("id").primaryKey({ autoIncrement: true }),
