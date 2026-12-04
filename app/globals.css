@@ -66,6 +66,12 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 .fx-clinical-tab:hover, .fx-clinical-tab:focus-visible { transform: translateY(-4px); box-shadow: 0 16px 28px -15px rgba(71,58,109,.6); }
 .fx-clinical-tab:hover::before, .fx-clinical-tab:focus-visible::before { animation: fx-sweep .9s ease-out 1; }
 .fx-clinical-tab[data-state="active"] { box-shadow: 0 8px 20px -10px rgba(71,58,109,.55); }
+/* La cabecera abre los módulos como cubos; el barrido y la elevación usan los efectos Aurora existentes. */
+.fx-clinical-menu { animation: fx-menu-open .18s cubic-bezier(.2,.8,.2,1) both; transform-origin: 15% 0; }
+.fx-clinical-menu-tile { animation: fx-menu-tile .26s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes fx-menu-open { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes fx-menu-tile { from { opacity: 0; transform: translateY(-12px) scale(.92) rotateX(8deg); } to { opacity: 1; transform: none; } }
+
 .fx-rise { animation: fx-rise .55s cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes fx-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 .fx-nav-active { background: linear-gradient(120deg, rgba(239,137,95,.38), rgba(255,255,255,.14)) !important; box-shadow: 0 0 0 1px rgba(255,255,255,.18) inset, 0 8px 22px -8px rgba(239,137,95,.65); animation: fx-pill .35s cubic-bezier(.2,.8,.2,1) backwards; }
@@ -77,6 +83,7 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   .fx-card:hover, .fx-card:focus-visible { transform: none; }
   .fx-clinical-tab:hover, .fx-clinical-tab:focus-visible { transform: none; }
   .fx-clinical-tab::before { animation: none !important; }
+  .fx-clinical-menu, .fx-clinical-menu-tile { animation: none !important; }
 }
 
 /* Periodontograma: sangrado y supuración fotográficos que brotan del surco y quedan con brillo húmedo. */
