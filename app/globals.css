@@ -167,13 +167,13 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   padding: 0; border: 0; background: transparent; isolation: auto; overflow: visible;
   transform-style: preserve-3d; backface-visibility: visible;
   box-shadow: none !important;
-  transform: rotateX(14deg) rotateY(-14deg);
+  transform: none;
   animation: fx-menu-cube-flight .9s cubic-bezier(.16,.84,.28,1) backwards;
   will-change: transform, opacity;
 }
 .fx-clinical-menu-tile::before, .fx-clinical-menu-tile::after { display: none; }
 .fx-clinical-menu-tile:hover, .fx-clinical-menu-tile:focus-visible {
-  transform: translateY(-7px) rotateX(8deg) rotateY(8deg) translateZ(18px);
+  transform: translateY(-7px) translateZ(18px);
   box-shadow: none !important;
 }
 .fx-clinical-cube { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
@@ -214,7 +214,7 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   82% {
     transform: translate3d(0,0,24px) rotateX(-8deg) rotateY(12deg) rotateZ(0) scale(1.04);
   }
-  100% { opacity: 1; transform: rotateX(14deg) rotateY(-14deg); }
+  100% { opacity: 1; transform: none; }
 }
 @media (max-width: 639px) { .fx-clinical-menu-tile { --cube-depth: 28px; } }
 @media (prefers-reduced-motion: reduce) {
