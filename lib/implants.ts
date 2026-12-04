@@ -389,6 +389,12 @@ export function stageMarks(history: PhaseEntry[], phase: string, placedOn: strin
   return marks;
 }
 
+/** Fase que debe abrir el implantograma: la más avanzada marcada o Evaluación si aún no hay ninguna. */
+export function currentImplantStage(item: { history: PhaseEntry[]; phase: string; placedOn: string }): RecordedPhase {
+  const marks = stageMarks(item.history, item.phase, item.placedOn);
+  return stageOptions(Object.keys(marks)).filter(stage => marks[stage.id] !== undefined).at(-1)?.id ?? (item.placedOn ? "cirugia" : "evaluacion");
+}
+
 /** `was` es lo que mostraba la pantalla para esa etapa: su fecha, "" si estaba sin fecha o null si no estaba marcada. */
 export type StageChange = { phase: RecordedPhase; was: string | null } & ({ date: string } | { remove: true });
 

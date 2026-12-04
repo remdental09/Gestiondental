@@ -187,6 +187,9 @@ test("implantes: la nota de la etapa es su propia evolución fechada, con la mis
 
 test("implantes: la pantalla de implantología pasa la barra de accesos directos y el odontograma, con valores por defecto para seguir funcionando sola", () => {
   const panel = read("components/implantology.tsx");
+  assert.match(panel, /show\(toDraft\(last\), "etapas", currentImplantStage\(last\)\)/, "el clic de cualquier pieza abre su etapa actual");
+  assert.match(panel, /setStage\(\{ phase: currentImplantStage\(implant\), date: null, eventDate: null, note: null \}\)/, "al crear una ficha sin hitos se abre Evaluación, y una ficha prellenada va a su etapa");
+  assert.match(panel, /tab === "etapas" \? currentImplantStage\(next\) : null/, "las flechas entre implantes respetan la etapa actual de cada pieza");
   assert.match(panel, /evolutionRail, odontogram = emptyOdontogram\(\), onSyncOdontogram = async \(\) => \{\}, onEditEvolution, onAnnulEvolution = \(\) => \{\}/, "props opcionales con valores por defecto que no hacen nada (p. ej. para el arnés de pruebas)");
   assert.match(panel, /evolutions=\{evolutions\.filter\(n => n\.implantId === current\.id && n\.stagePhase === stage\.phase\)\}/, "cada etapa muestra solo sus propias evoluciones");
   assert.match(panel, /onNote=\{\(\) => void saveNote\(\)\}/, "ya no se pasa un «was» a reemplazar");
