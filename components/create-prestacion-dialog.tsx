@@ -28,6 +28,13 @@ export function CreatePrestacionDialog({ onClose, onCreated }: { onClose: () => 
   const setRow = (option: string, patch: Partial<{ on: boolean; price: string }>) => setRows(previous => ({ ...previous, [option]: { ...(previous[option] ?? { on: true, price: "" }), ...patch } }));
   const dirty = !!(name.trim() || single || ownText || Object.values(rows).some(row => row.price));
   const close = () => { if (!dirty || window.confirm("¿Cerrar sin crear la prestación? Se perderá lo escrito.")) onClose(); };
+  const closeRef = useRef(close);
+  useEffect(() => { closeRef.current = close; });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeRef.current(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const submit = async () => {
     setError("");

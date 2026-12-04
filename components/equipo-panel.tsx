@@ -104,7 +104,7 @@ export function ClinicSpaceBar() {
 
   if (state.entry === "clinica" && !state.space.inClinic) {
     return (
-      <div role="dialog" aria-modal="true" aria-labelledby="puerta-clinica" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2b1d14]/75 p-4 sm:items-center" data-testid="clinic-entry-gate">
+      <div role="dialog" aria-modal="true" aria-labelledby="puerta-clinica" data-back="ignorar" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2b1d14]/75 p-4 sm:items-center" data-testid="clinic-entry-gate">
         <div className="my-6 w-full max-w-lg space-y-4 rounded-xl border-t-4 border-[#e07a50] bg-white p-6 shadow-xl">
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#c95f35]"><Building2 className="size-4"/>Entrada de clínica</p>
           <h2 id="puerta-clinica" className="text-2xl font-semibold text-[#35343f]">{state.invitations.length ? "Acepta la invitación para entrar" : "Aún no perteneces a ninguna clínica"}</h2>

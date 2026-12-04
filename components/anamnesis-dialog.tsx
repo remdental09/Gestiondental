@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, HeartPulse, Loader2, Mic, Pill, Plus, Sparkles, Square, Users, X } from "lucide-react";
@@ -127,6 +128,7 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
   const [form, setForm] = useState<Anamnesis>(initial ?? emptyAnamnesis());
   const [transcript, setTranscript] = useState("");
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
+  useKeepAwake(status === "starting" || status === "recording");
   const [organizing, setOrganizing] = useState(false);
   const [fromNotes, setFromNotes] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -208,7 +210,7 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
   const busy = status === "starting" || status === "transcribing";
 
   return <Dialog open onOpenChange={v => { if (!v) { engine.current.abort(); onClose(); } }}>
-    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-7xl" data-testid="anamnesis-dialog">
+    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-7xl" data-testid="anamnesis-dialog" data-back={status === "starting" || status === "recording" || status === "transcribing" ? "retener" : undefined}>
       <DialogHeader className="text-left"><DialogTitle className="flex items-center gap-2 text-left text-[#b81f2f]"><HeartPulse className="size-5" />Anamnesis médico-odontológica</DialogTitle>
         <DialogDescription>Paciente: <strong>{patientName}</strong>{form.updatedAt ? ` · última actualización ${new Date(form.updatedAt).toLocaleDateString("es-CL")}` : " · aún sin registrar"}</DialogDescription></DialogHeader>
 

@@ -41,7 +41,7 @@ export function ProfessionalRegistration({ email, onSaved }: { email: string; on
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="registro-titulo" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0f2a30]/70 p-4 sm:items-center">
+    <div role="dialog" aria-modal="true" aria-labelledby="registro-titulo" data-back="ignorar" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0f2a30]/70 p-4 sm:items-center">
       <form onSubmit={submit} className="my-6 w-full max-w-md rounded-xl bg-white p-6 shadow-xl" noValidate>
         <p className="text-xs font-bold uppercase tracking-wide text-[#473a6d]">Gestión Dental</p>
         <h2 id="registro-titulo" className="mt-1 text-2xl font-semibold text-[#35343f]">Completa tu registro</h2>

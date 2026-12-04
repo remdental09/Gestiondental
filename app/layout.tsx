@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { AndroidBack } from "@/components/android-back";
 import "@fontsource/fira-sans/latin-400.css";
 import "@fontsource/fira-sans/latin-500.css";
 import "@fontsource/fira-sans/latin-600.css";
@@ -35,6 +36,7 @@ export default function RootLayout({
     <html lang="es-CL">
       <body className="antialiased">
         {children}
+        <AndroidBack />
         {/* Si la página quedó de una versión anterior (tras una actualización) y no arrancó, se recarga sola una vez; antes se vuelve a pedir el archivo que falló sin caché, para reemplazar un 404 guardado por Safari. */}
         <script dangerouslySetInnerHTML={{ __html: RECOVER }} />
       </body>

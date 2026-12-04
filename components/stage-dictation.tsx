@@ -5,6 +5,7 @@
  * palabra (tachado = como se dictó, verde = corregido) para revisar que se entendió bien.
  * El profesional elige qué versión agregar a la nota; nada se guarda sin su toque.
  */
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff } from "lucide-react";
 import { AUDIO_DICTATION_NOTICE, createAudioTranscription } from "@/lib/dictation/audio-transcription";
@@ -16,6 +17,7 @@ export function StageDictation({ onInsert, disabled }: { onInsert: (text: string
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  useKeepAwake(listening);
   const [transcript, setTranscript] = useState("");
   const [interim, setInterim] = useState("");
   const [error, setError] = useState("");
@@ -56,7 +58,7 @@ export function StageDictation({ onInsert, disabled }: { onInsert: (text: string
   };
   const discard = () => { setOpen(false); setTranscript(""); setInterim(""); setError(""); correction.reset(); };
 
-  return <div className="space-y-2" data-testid="stage-dictation">
+  return <div data-back={listening || transcribing ? "retener" : undefined} className="space-y-2" data-testid="stage-dictation">
     <button type="button" disabled={disabled || transcribing} onClick={listening ? stop : start}
       className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${listening ? "border-[#a43542] bg-[#a43542] text-white" : "border-[#473a6d] bg-white text-[#473a6d] hover:bg-[#f3f1f7]"} disabled:opacity-50`}
       data-testid="stage-dictation-mic">

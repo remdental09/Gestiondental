@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Mic, MicOff, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ function QuickBudgetBody({ busy, onClose, onCreate }: { busy: MutableRefObject<b
   const [numbering, setNumbering] = useState<ToothNumbering>("fdi");
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  useKeepAwake(listening);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [prices, setPrices] = useState<Record<string, number>>({});
@@ -83,7 +85,7 @@ function QuickBudgetBody({ busy, onClose, onCreate }: { busy: MutableRefObject<b
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo crear el presupuesto."); setSaving(false); busy.current = false; }
   };
 
-  return <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-7xl">
+  return <DialogContent data-back={listening || transcribing ? "retener" : undefined} className="max-h-[92vh] overflow-y-auto sm:max-w-7xl">
     <DialogHeader>
       <DialogTitle>Presupuesto rápido por dictado</DialogTitle>
       <DialogDescription>Di dónde y qué, tramo a tramo: «{QUICK_BUDGET_EXAMPLE}». Puedes saltarte piezas. Los valores salen de tus aranceles; si falta uno queda «por definir».</DialogDescription>

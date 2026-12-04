@@ -1,4 +1,6 @@
 "use client";
+import { isAndroid } from "@/lib/android-back";
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Mic, Pause, Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -53,6 +55,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const [voiceOff, setVoiceOff] = useState(() => typeof window !== "undefined" && window.localStorage?.getItem(MUTE_KEY) === "1");
   const voiceOffRef = useRef(voiceOff);
   const [transcribing, setTranscribing] = useState(false);
+  useKeepAwake(Boolean(state && !state.done));
   // Respaldo con OpenAI: graba en memoria solo mientras se escucha; si el reconocimiento del navegador no da una medida válida, se transcribe ese fragmento y se descarta.
   const clip = useRef<{ stream: MediaStream | null; recorder: MediaRecorder | null; chunks: Blob[]; timer?: ReturnType<typeof setTimeout>; enabled: boolean }>({ stream: null, recorder: null, chunks: [], enabled: false });
   const dropClip = useCallback(() => {
@@ -188,9 +191,9 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     clip.current.stream = null; clip.current.enabled = false;
   }, [dropClip]);
   useEffect(() => stopAll, [stopAll]);
-  /** Respaldo de transcripción: solo en escritorio/Android con el servicio configurado; el audio queda en memoria y se descarta. */
+  /** Respaldo de transcripción: solo en escritorio con el servicio configurado; el audio queda en memoria y se descarta. */
   const prepareClip = useCallback(async () => {
-    if (isIOS() || typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+    if (isIOS() || isAndroid() || typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
     try {
       const config = await fetch("/api/audio-transcription", { cache: "no-store" }).then(r => r.json()) as { available?: boolean };
       if (!config.available || !active.current) return;

@@ -1,5 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Las rutas de imágenes clínicas son autenticadas y se cargan con la sesión del navegador. */
+import { CameraButton } from "@/components/camera-button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,6 +139,7 @@ export function OrthodonticsPanel({ patientId, patientName, images, onUploadImag
       <p className="text-xs font-medium text-[#57566a]">{slot.label}</p>
       {image ? <div className="group relative aspect-[4/3] overflow-hidden rounded-lg border border-[#dddbe6] bg-[#f7f6fa]"><a href={image.url} target="_blank" rel="noreferrer"><img src={thumbUrl(image.url)} loading="lazy" alt={`${template.label} · ${slot.label}`} className="size-full object-cover" /></a><button type="button" aria-label={`Quitar foto ${slot.label}`} onClick={() => void removePhoto(template, slot.key)} className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-[#a43542] shadow"><Trash2 className="size-3.5" /></button></div>
         : <label className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#d0cadd] bg-[#f9f9fb] text-xs text-[#473a6d] hover:bg-[#efeef4]"><Camera className="size-5" aria-hidden="true" />Subir foto<input type="file" accept="image/jpeg,image/png,image/webp" capture={undefined} className="sr-only" disabled={saving} aria-label={`Subir foto ${slot.label}`} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void uploadPhoto(template, slot.key, slot.label, file); }} /></label>}
+      {!image && <CameraButton className="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#d0cadd] text-xs font-semibold text-[#473a6d]" disabled={saving} ariaLabel={`Tomar foto ${slot.label}`} onPick={file => void uploadPhoto(template, slot.key, slot.label, file)}/>}
     </div>;
   };
   const renderPhotos = () => <div className="space-y-5" data-testid="ortho-photos">
