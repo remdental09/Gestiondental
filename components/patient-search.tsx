@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
 import { displayDocument } from "@/lib/patient-document";
-import { isSearchShortcut, rememberPatient, searchPatients, type SearchablePatient } from "@/lib/patient-search";
+import { isSearchShortcut, RECENT_PATIENTS_KEY, rememberPatient, searchPatients, type SearchablePatient } from "@/lib/patient-search";
 
-const RECENT_KEY = "gd-recent-patients";
+const RECENT_KEY = RECENT_PATIENTS_KEY;
 
 type Props = {
   patients: SearchablePatient[];
