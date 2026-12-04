@@ -163,22 +163,23 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 
 /* Navegación clínica: prismas reales con seis caras que giran desde el vacío, como los voxeles de portada. */
 .fx-clinical-menu-tile {
-  --cube-depth: 26px;
+  --cube-depth: 44px;
   padding: 0; border: 0; background: transparent; isolation: auto; overflow: visible;
   transform-style: preserve-3d; backface-visibility: visible;
   box-shadow: none !important;
-  transform: rotateX(7deg) rotateY(-5deg);
+  transform: rotateX(14deg) rotateY(-14deg);
   animation: fx-menu-cube-flight .9s cubic-bezier(.16,.84,.28,1) backwards;
   will-change: transform, opacity;
 }
 .fx-clinical-menu-tile::before, .fx-clinical-menu-tile::after { display: none; }
 .fx-clinical-menu-tile:hover, .fx-clinical-menu-tile:focus-visible {
-  transform: translateY(-7px) rotateX(1deg) rotateY(4deg) translateZ(18px);
+  transform: translateY(-7px) rotateX(8deg) rotateY(8deg) translateZ(18px);
   box-shadow: none !important;
 }
 .fx-clinical-cube { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
 .fx-clinical-face { position: absolute; display: block; backface-visibility: hidden; }
 .fx-clinical-front {
+  display: flex; align-items: center; justify-content: center;
   inset: 0; transform: translateZ(calc(var(--cube-depth) / 2));
   box-shadow: 0 12px 23px -12px rgba(48,35,79,.5);
 }
@@ -213,9 +214,9 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   82% {
     transform: translate3d(0,0,24px) rotateX(-8deg) rotateY(12deg) rotateZ(0) scale(1.04);
   }
-  100% { opacity: 1; transform: rotateX(7deg) rotateY(-5deg); }
+  100% { opacity: 1; transform: rotateX(14deg) rotateY(-14deg); }
 }
-@media (max-width: 639px) { .fx-clinical-menu-tile { --cube-depth: 18px; } }
+@media (max-width: 639px) { .fx-clinical-menu-tile { --cube-depth: 28px; } }
 @media (prefers-reduced-motion: reduce) {
   .fx-clinical-menu-tile { animation: none !important; will-change: auto; }
 }
