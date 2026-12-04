@@ -66,16 +66,19 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 .fx-clinical-tab:hover, .fx-clinical-tab:focus-visible { transform: translateY(-4px); box-shadow: 0 16px 28px -15px rgba(71,58,109,.6); }
 .fx-clinical-tab:hover::before, .fx-clinical-tab:focus-visible::before { animation: fx-sweep .9s ease-out 1; }
 .fx-clinical-tab[data-state="active"] { box-shadow: 0 8px 20px -10px rgba(71,58,109,.55); }
-/* Los módulos convergen como las piezas de la portada y quedan quietos para elegir. */
-.fx-clinical-menu { animation: fx-menu-open .18s cubic-bezier(.2,.8,.2,1) both; transform-origin: 15% 0; }
-.fx-clinical-menu-tile { --cube-x: var(--cube-x-mobile); --cube-y: var(--cube-y-mobile); animation: fx-menu-assemble .46s cubic-bezier(.16,1,.3,1) backwards; backface-visibility: hidden; }
+/* Las tarjetas llegan con perspectiva y profundidad, y terminan como cubos estables. */
+.fx-clinical-menu { perspective: 900px; scrollbar-width: none; animation: fx-menu-open .16s cubic-bezier(.2,.8,.2,1) both; transform-origin: 15% 0; }
+.fx-clinical-menu::-webkit-scrollbar { display: none; }
+.fx-clinical-menu-tile { --cube-x: var(--cube-x-mobile); --cube-y: var(--cube-y-mobile); overflow: visible; isolation: auto; transform-style: preserve-3d; backface-visibility: hidden; transform: perspective(900px) rotateX(7deg) rotateY(-5deg); box-shadow: 0 7px 0 rgba(71,58,109,.2), 0 18px 25px -14px rgba(48,35,79,.55); animation: fx-menu-assemble .7s cubic-bezier(.16,1,.3,1) backwards; }
+.fx-clinical-menu-tile::after { content: ""; position: absolute; inset: 4px; z-index: -1; border-radius: inherit; background: rgba(71,58,109,.18); transform: translateZ(-14px) translateY(9px); pointer-events: none; }
+.fx-clinical-menu-tile:hover, .fx-clinical-menu-tile:focus-visible { transform: perspective(900px) translateY(-7px) rotateX(1deg) rotateY(2deg) translateZ(18px); box-shadow: 0 9px 0 rgba(71,58,109,.22), 0 24px 32px -15px rgba(48,35,79,.62); }
 @media (min-width: 640px) { .fx-clinical-menu-tile { --cube-x: var(--cube-x-desktop); --cube-y: var(--cube-y-desktop); } }
 @keyframes fx-menu-open { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
-@keyframes fx-menu-assemble { from { opacity: 0; filter: blur(3px); transform: translate3d(var(--cube-x),var(--cube-y),0) scale(.72) rotate(var(--cube-turn)); } to { opacity: 1; filter: none; transform: none; } }
-/* Un gesto breve invita a abrir la ficha sin mantener el botón en movimiento constante. */
-.fx-clinical-trigger { animation: fx-clinical-nudge 5s ease-in-out infinite; }
-.fx-clinical-trigger:hover, .fx-clinical-trigger[aria-expanded="true"] { animation: none; }
-@keyframes fx-clinical-nudge { 0%, 65%, 91%, 100% { transform: none; box-shadow: none; } 71% { transform: translateY(-2px) rotate(-2deg); box-shadow: 0 6px 14px -9px rgba(71,58,109,.6); } 77% { transform: translateY(1px) rotate(2deg); } 83% { transform: translateY(-1px) scale(1.04); box-shadow: 0 8px 18px -9px rgba(71,58,109,.6); } }
+@keyframes fx-menu-assemble { from { opacity: 0; filter: blur(4px); transform: perspective(900px) translate3d(var(--cube-x),var(--cube-y),var(--cube-z)) rotateX(40deg) rotateY(var(--cube-turn)) scale(.52); } to { opacity: 1; filter: none; transform: perspective(900px) rotateX(7deg) rotateY(-5deg); } }
+/* El título flota con un pulso visible y continuo, también cuando el menú está abierto. */
+.fx-clinical-trigger { border: 1px solid #cec5e3; background: #f1edf8; transform-origin: center; animation: fx-clinical-float 2.8s ease-in-out infinite; }
+.fx-clinical-trigger[aria-expanded="true"] { background: #e9e3f4; }
+@keyframes fx-clinical-float { 0%, 100% { transform: translateY(0) rotate(-1deg) scale(1); box-shadow: 0 3px 7px -5px rgba(71,58,109,.4); } 50% { transform: translateY(-5px) rotate(1deg) scale(1.06); box-shadow: 0 10px 19px -8px rgba(71,58,109,.6); } }
 
 .fx-rise { animation: fx-rise .55s cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes fx-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }

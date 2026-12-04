@@ -58,12 +58,13 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
           onClick={() => { setOpen(false); onSelect(tab.value); }}
           className={"fx-clinical-tab fx-clinical-menu-tile flex min-h-[68px] items-center justify-center rounded-xl border px-1.5 py-2 text-center text-[11px] font-bold leading-tight [overflow-wrap:anywhere] sm:min-h-20 sm:px-3 sm:text-sm " + tab.style}
           style={{
-            animationDelay: String(index * 20) + "ms",
-            "--cube-x-mobile": String(((index % 3) - 1) * 110) + "px",
-            "--cube-y-mobile": String((Math.floor(index / 3) - 1.5) * 80) + "px",
-            "--cube-x-desktop": String(((index % 4) - 1.5) * 110) + "px",
-            "--cube-y-desktop": String((Math.floor(index / 4) - 1) * 90) + "px",
-            "--cube-turn": String(((index % 4) - 1.5) * 5) + "deg",
+            animationDelay: String(index * 22) + "ms",
+            "--cube-x-mobile": String(((index % 3) - 1) * 280) + "px",
+            "--cube-y-mobile": String((Math.floor(index / 3) - 1.5) * 170) + "px",
+            "--cube-x-desktop": String(((index % 4) - 1.5) * 260) + "px",
+            "--cube-y-desktop": String((Math.floor(index / 4) - 1) * 170) + "px",
+            "--cube-turn": String(((index % 4) - 1.5) * 22) + "deg",
+            "--cube-z": String(150 + (index % 3) * 35) + "px",
           } as CSSProperties}
         >{tab.label}</button>)}
       </div>
