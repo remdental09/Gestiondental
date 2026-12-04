@@ -1,13 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MAX_PHASE_HISTORY, backupImplant, cleanImplantFields, connectionText, mergeImplantEdit, parseHistory, phaseLabel, recordPhase, setStage, stageMarks, stageOptions, stageSequenceWarning, suggestConnection } from "../lib/implants.ts";
+import { MAX_PHASE_HISTORY, backupImplant, cleanImplantFields, connectionText, currentImplantStage, mergeImplantEdit, parseHistory, phaseLabel, recordPhase, setStage, stageMarks, stageOptions, stageSequenceWarning, suggestConnection } from "../lib/implants.ts";
 import { fichaMarkdown } from "../lib/backup-markdown.ts";
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const today = "2026-11-25";
 const none = { phase: "", placedOn: "" };
 const at = (phase, placedOn = "") => ({ phase, placedOn });
+
+test("al abrir una pieza, cada implante entra a su etapa actual; sin hitos inicia en Evaluación", () => {
+  const phases = ["evaluacion", "plan", "cirugia", "cicatrizacion", "osteointegracion", "conexion", "rehabilitacion", "mantencion"];
+  for (const phase of phases) {
+    const item = { phase, history: [{ phase, date: "2026-11-20" }], placedOn: phase === "cirugia" ? "2026-11-20" : "" };
+    assert.equal(currentImplantStage(item), phase, `debe abrir ${phase}`);
+  }
+  assert.equal(currentImplantStage({ phase: "", history: [], placedOn: "" }), "evaluacion");
+  assert.equal(currentImplantStage({ phase: "", history: [{ phase: "mantencion", date: "2026-11-20" }], placedOn: "" }), "mantencion", "usa el hito más avanzado aunque falte el campo phase");
+  assert.equal(currentImplantStage({ phase: "", history: [], placedOn: "2026-11-20" }), "cirugia", "la fecha real de instalación identifica Cirugía");
+});
 
 test("conexión: solo las opciones ofrecidas; lo demás queda sin registrar", () => {
   const saved = connection => cleanImplantFields({ tooth: "3.6", connection }, today).fields.connection;

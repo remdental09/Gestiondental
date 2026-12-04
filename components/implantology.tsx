@@ -26,7 +26,7 @@ import {
   COMMON_DIAMETERS, COMMON_LENGTHS, IMPLANT_CONNECTIONS, IMPLANT_VIEWS, LOWER_ARCH, UPPER_ARCH,
   LOADING_PROTOCOLS, PLACEMENT_TIMINGS, RESTORATION_TYPES,
   archOrder, emptyImplantTreatmentPlan, imageKindForView, implantNotInChart, implantSuggestions, isCutView, labelMeasures, mm, phaseLabel, stageMarks, stageOptions, suggestConnection,
-  type Implant, type ImplantFields, type ImplantLabel, type ImplantTreatmentPlan, type ImplantView, type KnownConnection, type PeriImplantAssessmentRecord, type RecordedPhase, type StageChange,
+  currentImplantStage, type Implant, type ImplantFields, type ImplantLabel, type ImplantTreatmentPlan, type ImplantView, type KnownConnection, type PeriImplantAssessmentRecord, type RecordedPhase, type StageChange,
 } from "@/lib/implants";
 import type { Piece } from "@/lib/implant-pieces";
 
@@ -205,9 +205,10 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   }, [implants, draft, dropOffers]);
 
   /** Abre la ventana (o cambia su contenido) con otra ficha. */
-  const show = (next: Draft, section: SheetTab) => {
+  const show = (next: Draft, section: SheetTab, stageToOpen?: RecordedPhase | null) => {
     session.current++; setVisit(value => value + 1); dropOffers(); setStage(null);
     setDraft(next); setBaseline(JSON.stringify(next)); setTab(section); setError(""); setNotice("");
+    if (section === "etapas" && next.id !== null && stageToOpen) setStage({ phase: stageToOpen, date: null, eventDate: null, note: null });
   };
   /** Antes de cerrar o cambiar de implante: si queda algo sin guardar, se pregunta. */
   const leave = (): boolean => {
@@ -278,7 +279,10 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
         // Lo que se haya escrito mientras se guardaba se conserva como cambio pendiente.
         setDraft(previous => previous ? rebase(previous, draft, next) : next); setBaseline(JSON.stringify(next));
       }
-      if (!id && session.current === opened) setTab("etapas");
+      if (!id && session.current === opened) {
+        setTab("etapas");
+        setStage({ phase: currentImplantStage(implant), date: null, eventDate: null, note: null });
+      }
       setNotice(id ? `Cambios guardados en el implante ${implant.tooth}.` : `Implante ${implant.tooth} guardado. Marca sus etapas o agrega imágenes.`);
       onChanged();
     } catch (reason) {
@@ -619,7 +623,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   const step = (direction: 1 | -1) => {
     const next = ordered[at + direction];
     if (!next || !leave()) return false;
-    show(toDraft(next), tab);
+    show(toDraft(next), tab, tab === "etapas" ? currentImplantStage(next) : null);
     return true;
   };
 
@@ -640,7 +644,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
   const arch = (codes: number[]) => <div className="grid grid-cols-8 gap-1 lg:grid-cols-16">{codes.map(code => {
     const tooth = fdi(code), found = (implants ?? []).filter(item => item.tooth === tooth), last = found.at(-1);
     const suggested = last ? undefined : suggestions.find(item => item.tooth === tooth);
-    return <button key={code} type="button" disabled={!implants} onClick={() => last ? show(toDraft(last), "etapas") : startNew(tooth, suggested?.draft)} data-testid={`implant-tooth-${code}`}
+    return <button key={code} type="button" disabled={!implants} onClick={() => last ? show(toDraft(last), "etapas", currentImplantStage(last)) : startNew(tooth, suggested?.draft)} data-testid={`implant-tooth-${code}`}
       aria-label={last ? `Implante ${tooth}, ${phaseLabel(last.phase)}` : `Registrar implante en ${tooth}${suggested ? `, sugerido desde ${suggested.source === "etiqueta" ? "la etiqueta" : "el odontograma"}` : ""}`}
       className={`flex min-h-14 flex-col items-center justify-center rounded-lg border text-sm font-semibold ${last ? `${PHASE_COLOR[last.phase]} border-2` : suggested ? "border-2 border-dashed border-[#473a6d] bg-white text-[#473a6d]" : "border-[#e0dde9] bg-white text-[#6b6a7c] hover:border-[#473a6d]"}`}>
       <span>{tooth}</span>
