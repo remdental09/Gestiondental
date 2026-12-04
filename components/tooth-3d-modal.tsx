@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { escapeTaken } from "@/lib/android-back";
 import { X } from "lucide-react";
 import { CariesOverlay } from "@/components/caries-overlay";
 import { ToothTimeline } from "@/components/tooth-timeline";
@@ -50,6 +51,7 @@ export function Tooth3DModal({
   onEditReading,
   extras = [],
   endoDone = false,
+  editor,
 }: {
   tooth: number;
   status: string;
@@ -71,6 +73,8 @@ export function Tooth3DModal({
   /** Lesiones y fracturas que conviven con el estado principal. */
   extras?: string[];
   endoDone?: boolean;
+  /** Controles para editar la pieza sin cerrar la ventana (los mismos del panel de abajo). */
+  editor?: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -116,9 +120,10 @@ export function Tooth3DModal({
     media.addEventListener("change", apply);
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); onCloseRef.current(); }
-      if (event.key === "Tab") {
-        const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button, [tabindex]:not([tabindex='-1'])") ?? []);
+      // Con otra ventana encima (p. ej. dictar la pieza), la tecla es de esa.
+      if (event.key === "Escape" && !escapeTaken(event, dialogRef.current)) { event.preventDefault(); onCloseRef.current(); }
+      if (event.key === "Tab" && dialogRef.current?.contains(event.target as Node)) {
+        const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])") ?? []);
         if (!items.length) return;
         const first = items[0], last = items[items.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -215,6 +220,7 @@ export function Tooth3DModal({
         <button ref={closeRef} type="button" className="rounded-lg p-2 text-[#3b3355] hover:bg-[#e7f3f1]" onClick={onClose} aria-label="Cerrar"><X className="size-5" /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
+        {editor}
         <div className={`grid grid-cols-1 gap-4 ${periodontalHistory !== undefined ? "lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]" : "lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.9fr)]"}`}>
         <div className="min-w-0">
         {periodontalSites ? <div className="mb-3 grid grid-cols-3 gap-1.5 text-center text-xs sm:gap-2" aria-label="Seis sitios periodontales">
