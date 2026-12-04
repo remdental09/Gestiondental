@@ -122,11 +122,13 @@ export function Tooth3DModal({
     const onKey = (event: KeyboardEvent) => {
       // Con otra ventana encima (p. ej. dictar la pieza), la tecla es de esa.
       if (event.key === "Escape" && !escapeTaken(event, dialogRef.current)) { event.preventDefault(); onCloseRef.current(); }
-      if (event.key === "Tab" && dialogRef.current?.contains(event.target as Node)) {
-        const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])") ?? []);
+      // Con el foco perdido (control deshabilitado o ya desmontado) el tabulador vuelve a la ventana, no a lo de atrás.
+      if (event.key === "Tab" && !escapeTaken(event, dialogRef.current)) {
+        const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex='-1'])") ?? []).filter(item => item.getClientRects().length > 0);
         if (!items.length) return;
         const first = items[0], last = items[items.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        if (!dialogRef.current?.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+        else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     };
