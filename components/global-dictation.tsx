@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Sparkles, UserPlus, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  useKeepAwake(listening);
   const [audioRetry, setAudioRetry] = useState<"main" | "answer" | null>(null);
   const [transcript, setTranscript] = useState("");
   const [interim, setInterim] = useState("");
@@ -221,7 +223,7 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
       <span className="min-w-0"><strong className="block text-lg">Dictar</strong><span className="block text-sm text-white/85">Dicta la atención de cualquier paciente, nuevo o con ficha. La app elige la ficha y la IA ordena la nota; tú confirmas.</span></span>
     </button>
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
-      <DialogContent className="max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] overflow-y-auto overflow-x-hidden overscroll-contain [&>*]:min-w-0 bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-2xl">
+      <DialogContent data-back={listening || transcribing || audioRetry !== null ? "retener" : undefined} className="max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] overflow-y-auto overflow-x-hidden overscroll-contain [&>*]:min-w-0 bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Dictar atención</DialogTitle>
           <DialogDescription>Di el nombre o RUT del paciente (o «paciente nuevo, …») y luego todo lo de la atención. Nada se guarda sin tu confirmación.</DialogDescription>

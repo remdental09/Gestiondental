@@ -1,5 +1,6 @@
 "use client";
 
+import { useEscape } from "@/components/use-escape";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ListOrdered, MessageCircle, Palette, Rows3, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,9 @@ const answerTarget = (appt: Appt) => ({ source: appt.source, refId: appt.id, day
 const askMessage = (appt: Appt, clinicName?: string) => confirmationLink(appt.phone, { patientName: appt.patientName, day: appt.day, start: appt.start, clinicName, link: answerLink(answerTokenFor(answerTarget(appt))) });
 
 /** Hoja inferior en iPhone, ventana centrada en escritorio. */
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Sheet({ title, onClose, children, busy = false, dirty = false }: { title: string; onClose: () => void; children: React.ReactNode; busy?: boolean; dirty?: boolean }) {
+  // Escape (y «atrás» en Android) no cierra mientras guarda, y pregunta antes de descartar lo escrito.
+  useEscape(() => { if (!busy && (!dirty || window.confirm("¿Cerrar sin guardar lo escrito?"))) onClose(); });
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
     <div className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:max-w-lg sm:rounded-2xl" onClick={event => event.stopPropagation()}>
       <div className="mb-3 flex items-center justify-between gap-2"><h4 className="text-lg font-semibold">{title}</h4><button type="button" aria-label="Cerrar" className="grid size-11 place-items-center rounded-full hover:bg-[#efeef4]" onClick={onClose}><X className="size-5" /></button></div>
@@ -276,7 +279,7 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
   const legend = LEGEND.filter(item => selectableStatuses(spaceRole, [item.status], appt.status).length > 0);
   const [busy, setBusy] = useState(false);
   const move = async (change: Record<string, unknown>) => { setBusy(true); try { await onMove(change); } finally { setBusy(false); } };
-  return <Sheet title={appt.patientName} onClose={onClose}>
+  return <Sheet title={appt.patientName} onClose={onClose} busy={busy}>
     <div className="flex items-center gap-2 text-sm"><span className="size-3 rounded-full" style={{ background: STATUS_COLOR[appt.status] }} aria-hidden="true" /><span className="font-medium">{ATTENDANCE_LABEL[appt.status]}</span></div>
     {(appt.arrivedAt || appt.inBoxAt || appt.doneAt) && <p className="mt-1 text-xs text-[#615f73]" data-testid="cycle-times">{[appt.arrivedAt && `Llegó ${chileClock(appt.arrivedAt)}`, appt.inBoxAt && `En box ${chileClock(appt.inBoxAt)}`, appt.doneAt && `Atendida ${chileClock(appt.doneAt)}`, appt.arrivedAt && appt.inBoxAt && `esperó ${waitLabel(minutesBetween(appt.arrivedAt, appt.inBoxAt))}`].filter(Boolean).join(" · ")}</p>}
     <p className="mt-1 text-sm">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)} · {boxName(appt.boxId)}{(() => { const pro = professionals.find(p => p.id === professionalId); const name = pro?.name ?? appt.professional; return name ? <span> · <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: pro?.color ?? "#473a6d" }} aria-hidden="true" />{name}</span></span> : null; })()}</p>
@@ -355,7 +358,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
     <select className={fieldCls} value={boxId ?? ""} onChange={event => setBoxId(event.target.value === "" ? null : Number(event.target.value))}>{allOption ? <option value="">Todos los box</option> : <option value="">Sin box</option>}{boxes.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
   </label>;
 
-  return <Sheet title="Detalle cita" onClose={onClose}>
+  return <Sheet title="Detalle cita" onClose={onClose} busy={busy} dirty={Boolean(query.trim() || newName.trim() || newPhone.trim() || reason.trim() || blockReason.trim() || note.trim())}>
     <p className="text-sm capitalize text-[#615f73]">{longDay(draft.day)}</p>
     <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-[#efeef4] p-1" role="tablist">
       {(["cita", "bloqueo"] as const).map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"min-h-11 rounded-md text-sm font-semibold " + (tab === t ? "bg-white shadow" : "text-[#615f73]")}>{t === "cita" ? "Cita" : "Bloqueos"}</button>)}

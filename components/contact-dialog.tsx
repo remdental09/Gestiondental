@@ -36,7 +36,7 @@ export function ContactDialog({ onClose }: { onClose: () => void }) {
     try { await navigator.clipboard.writeText(PUBLIC_CONTACT_EMAIL); setCopied(true); } catch { setCopied(false); }
   }
 
-  return <div role="dialog" aria-modal="true" aria-labelledby="contacto-titulo" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2a2540]/70 p-4 sm:items-center" data-testid="contact-dialog">
+  return <div role="dialog" aria-modal="true" aria-labelledby="contacto-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2a2540]/70 p-4 sm:items-center" data-testid="contact-dialog">
     <form onSubmit={submit} noValidate className="my-6 w-full max-w-md rounded-xl bg-white p-5 text-[#35343f] shadow-xl sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <h2 id="contacto-titulo" className="text-2xl font-semibold">Contáctanos</h2>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PenLine, Plus, Sparkles, Trash2, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -96,6 +97,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
   const [redrafting, setRedrafting] = useState(false);
   const [rawAnswerText, setRawAnswerText] = useState("");
   const [listeningFor, setListeningFor] = useState<"answer" | "review" | "proposal" | null>(null);
+  useKeepAwake(listeningFor !== null);
   const [proposalVoiceRound, setProposalVoiceRound] = useState(0);
   const [proposalReady, setProposalReady] = useState(false);
   const [diagnosisPreview, setDiagnosisPreview] = useState<DiagnosisPreview | null>(null);
@@ -837,7 +839,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
       <button type="button" className="self-start text-xs font-semibold text-[#473a6d] underline" onClick={() => setChoosing(false)}>Cancelar</button>
     </div>}
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden border-[#dddbe6] bg-white p-0 sm:max-w-[96vw] 2xl:max-w-[90rem]">
+      <DialogContent data-back={listeningFor !== null ? "retener" : undefined} className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden border-[#dddbe6] bg-white p-0 sm:max-w-[96vw] 2xl:max-w-[90rem]">
 
         <div className="shrink-0 border-b border-[#ebe9f2] bg-white px-4 py-4 sm:px-7 sm:py-5">
         <DialogHeader className="pr-10">

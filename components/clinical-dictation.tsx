@@ -1,5 +1,6 @@
 "use client";
 
+import { useKeepAwake } from "@/components/use-keep-awake";
 import { dxStartsChecked, reviewableDiagnoses, withoutAutoProposal } from "@/lib/dictation/diagnosis-review";
 import { chileDay } from "@/lib/chile-day";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -306,6 +307,7 @@ export function ClinicalDictation({
   const [priorEndoItems, setPriorEndoItems] = useState<ReviewPriorEndo[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [answering, setAnswering] = useState<string | null>(null);
+  useKeepAwake(listening || answering !== null);
   // Respuesta dictada: el micrófono se detiene solo (60 s como máximo, u 8 s de silencio después de hablar). Aplicar las respuestas es decisión del dentista.
   const answerLimit = useRef<{ hard?: ReturnType<typeof setTimeout>; quiet?: ReturnType<typeof setTimeout> }>({});
   const clearAnswerLimit = () => { clearTimeout(answerLimit.current.hard); clearTimeout(answerLimit.current.quiet); answerLimit.current = {}; };
@@ -1143,7 +1145,7 @@ export function ClinicalDictation({
       ? <Button type="button" size="lg" className="h-auto min-h-12 shrink-0 whitespace-normal bg-[#473a6d] px-5 text-base hover:bg-[#3a2f5a]" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una sesión nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-5" />Dictar nueva sesión</Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
-      <DialogContent className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
+      <DialogContent data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{amend ? "Sumar a esta sesión" : "Dictado de una sesión nueva"}</DialogTitle>
           <DialogDescription>Paciente: {patientName}. Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>
