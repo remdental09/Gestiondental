@@ -21,7 +21,7 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
     if (!visible || closing) return;
     setClosing(true);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const exitDuration = reducedMotion ? 20 : 900 + Math.max(0, tabs.length - 1) * 28 + 190;
+    const exitDuration = reducedMotion ? 20 : 900 + Math.max(0, menuTileCount - 1) * 28 + 190;
     closeTimerRef.current = window.setTimeout(() => {
       setVisible(false);
       setClosing(false);
@@ -76,9 +76,9 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
       className="fx-clinical-trigger inline-flex min-h-10 items-center gap-0.5 rounded-lg px-1 text-xs font-semibold text-[#35343f] transition-colors hover:bg-[#e6e4ee] focus-visible:outline-2 focus-visible:outline-[#473a6d] sm:px-2 sm:text-sm"
     >
       <span className="whitespace-nowrap text-[10px] min-[420px]:text-xs sm:text-sm">Accesos directos</span>
-      <ChevronDown aria-hidden="true" className={"size-4 shrink-0 transition-transform duration-200 " + (open ? "rotate-180" : "")}/>
+      <ChevronDown aria-hidden="true" className={"size-4 shrink-0 transition-transform duration-200 " + (visible && !closing ? "rotate-180" : "")}/>
     </button>
-    {visible && <nav id="clinical-module-menu" aria-label="Módulos de la ficha clínica" aria-hidden={closing} data-state={closing ? "closing" : "open"} data-testid="clinical-module-menu" style={{ "--cube-count": tabs.length, "--panel-exit-delay": String(900 + Math.max(0, tabs.length - 1) * 28) + "ms" } as CSSProperties} className={"fx-clinical-menu absolute inset-x-3 top-full z-30 mx-auto max-h-[calc(100dvh-88px)] max-w-[950px] overflow-y-auto rounded-2xl border border-[#d8d3e5] bg-white/95 p-3 shadow-[0_24px_60px_-20px_rgba(48,35,79,.5)] backdrop-blur-xl sm:p-5" + (closing ? " fx-clinical-menu-closing" : "")}>
+    {visible && <nav id="clinical-module-menu" aria-label="Módulos de la ficha clínica" aria-hidden={closing} data-state={closing ? "closing" : "open"} data-testid="clinical-module-menu" style={{ "--panel-exit-delay": String(900 + Math.max(0, menuTileCount - 1) * 28) + "ms" } as CSSProperties} className={"fx-clinical-menu absolute inset-x-3 top-full z-30 mx-auto max-h-[calc(100dvh-88px)] max-w-[950px] overflow-y-auto rounded-2xl border border-[#d8d3e5] bg-white/95 p-3 shadow-[0_24px_60px_-20px_rgba(48,35,79,.5)] backdrop-blur-xl sm:p-5" + (closing ? " fx-clinical-menu-closing" : "")}>
       <p className="mb-3 px-1 text-sm font-semibold text-[#473a6d]">Ir a un módulo de esta ficha</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3">
         {tabs.map((tab, index) => <button
