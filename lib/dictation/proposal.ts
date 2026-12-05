@@ -409,7 +409,7 @@ function clip(value: string, max = 180): string {
 
 /** Hallazgos clínicos que no son estados del odontograma: no aportan caras ni caries. */
 const OTHER_FINDING = /(?<!\p{L})(?:fractur\p{L}*|fisur\p{L}*|c[uú]spides?|desgaste|abfracci\p{L}*|abrasi[oó]n|erosi[oó]n|atrici[oó]n|movilidad|tinci[oó]n|manchas?|absceso|f[ií]stula|dolor|sensibilidad)(?!\p{L})/iu;
-const FINDING_CUE = /(?<!\p{L})(?:caries|obtura\p{L}*|restaura\p{L}*|resina|amalgama|sellante|san[oa]|ausente|implantes?|coronas?|exodoncia|extra[ií]d\p{L}*|resto\s+radicular|endodoncia|fractur\p{L}*|fisur\p{L}*|c[uú]spides?|icdas|esmalte|dentina|pulpar|penetrante|lesi[oó]n|movilidad|sondaje|dolor|sensibilidad|absceso|f[ií]stula|desgaste|abfracci\p{L}*|pulpitis|necrosis|periodontitis|activ[ao]|inactiv[ao]|oclusal|mesial|distal|vestibular|palatin[ao]|lingual|incisal|mod)(?!\p{L})/iu;
+const FINDING_CUE = /(?<!\p{L})(?:caries|obtura\p{L}*|restaura\p{L}*|resina|amalgama|sellante|san[oa]|ausente|implantes?|coronas?|exodoncia|extra[ií]d\p{L}*|resto\s+radicular|endodoncia|fractur\p{L}*|fisur\p{L}*|c[uú]spides?|icdas|esmalte|dentina|pulpar|penetrante|lesi[oó]n|movilidad|sondaje|dolor|sensibilidad|absceso|f[ií]stula|desgaste|abfracci\p{L}*|pulpitis|necrosis|periodontitis|activ[ao]|inactiv[ao]|oclus(?:al|o)|mesial|distal|vestibular|palatin[ao]|lingual|incisal|mod)(?!\p{L})/iu;
 const TOOTH_START = /(?:^|\s)((?:(?:la|el)\s+)?(?:(?:pieza|diente)s?\s+(?:(?:fdi|iso|chilena|nacional|universal)\s+)?(?:\d|un[oa]?\b|dos\b|tres\b|cuatro\b|cinco\b|seis\b|siete\b|ocho\b|nueve\b|diez\b|once\b|doce\b|trece\b|catorce\b|quince\b|diec|veint|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|temporal|decidu|de\s+leche)|(?:fdi|iso)\s+(?:\d|un[oa]?\b|dos\b|tres\b|cuatro\b|cinco\b|seis\b|siete\b|ocho\b)))/giu;
 const CLAUSE_START = /(?:^|\s)((?:(?:el|la)\s+)?(?:paciente\s+)?(?:refiere|relata|comenta|niega)(?!\p{L})|se\s+(?:le\s+)?(?:indica|planifica|realiz[oó]|instal[oó]|cement[oó]|observa|encuentra)(?!\p{L})|(?:el\s+)?motivo\s+de\s+(?:la\s+)?consulta(?!\p{L})|viene\s+(?:a|por|para)\s|nos\s+vemos(?!\p{L})|est[aá]\s+conectad[oa](?!\p{L})|fue\s+(?:una\s+)?t[eé]cnica(?!\p{L})|(?:sondaje|sondeo|movilidad)(?!\p{L})|(?:con\s+)?sangrado\s+al\s+(?:sondaje|sondeo)(?!\p{L})|(?:presupuesto|se\s+presupuesta)(?!\p{L})|(?:el\s+paciente\s+|la\s+paciente\s+)?(?:abon[oó]|pag[oó]|cancel[oó])(?!\p{L})|pr[oó]xim[oa]\s+(?:cita|control|sesi[oó]n|hora)(?!\p{L})|se\s+(?:cita|agenda|reagenda)(?!\p{L})|se\s+controla(?:r[aá])?\s+(?:en|el|para|dentro)(?!\p{L})|aclaraci[oó]n:)/giu;
 const OPEN_ENDING = /(?:^|\s)(?:en|de|del|la|el|los|las|a|al|para|entre|sobre|por|un|una|que|o|con|desde|hasta|observa|observan|extrae|extrajo|restaura|restaur[oó]|obtura|obtur[oó]|presenta|presentan|indica|planifica|realiza|realiz[oó]|instal[oó]|cement[oó]|tiene|hay|evidencia|paciente)$/iu;
@@ -457,6 +457,8 @@ function splitAtCues(piece: string): string[] {
     if (endsOpen) return;
     const kind = points.get(index);
     if (kind === "tooth" && !FINDING_CUE.test(right.replace(/^\S+\s+\S+/, ""))) return;
+    // «Pieza 20 ocluso mesial y pieza 21 ocluso distal: se obturan»: el verbo final vale para ambas piezas.
+    if (kind === "tooth" && collectRawSurfaces(core).length && !/(?<!\p{L})(?:caries|obtur\p{L}*|restaura\p{L}*|resina|composite|amalgama|sellante)(?!\p{L})/iu.test(core) && /(?<!\p{L})(?:obtur\p{L}*|restaura\p{L}*|resina|composite|amalgama)(?!\p{L})/iu.test(right)) return;
     const hasTooth = toothMentions(core).length > 0;
     const complete = hasTooth ? FINDING_CUE.test(core) : core.split(/\s+/).length >= 2;
     if (!complete) return;
@@ -487,12 +489,22 @@ function sentences(text: string): string[] {
  * frase no se puede separar por piezas (una sola pieza, o una lista con una sola descripción).
  */
 export function toothClause(sentence: string, tooth: number): string | null {
-  const raw = sentence.split(/\s*(?:,\s*)?(?:\by\s+)?(?=(?:en\s+)?(?:la|el|las|los)\s+(?:(?:pieza|piezas|diente|dientes)\s+)?(?:fdi\s+)?\d{1,2}(?:\.\d)?(?![\d.]?\d))/iu).filter((part) => part.trim());
+  // «... pieza 20 y ocluso distal en la pieza 21»: la cara anterior al segundo número pertenece a la segunda pieza.
+  const separated = sentence.replace(/\s+(?:y|,)\s+(?=(?:ocluso|oclusal|mesio|disto|vestibulo|linguo|palato)\s*-?\s*(?:oclusal|oclus[o]?|mesial|distal|vestibular|palatin[oa]|lingual)\s+(?:en|de)\s+(?:(?:la|el)\s+)?(?:pieza|diente)\s+\d{1,2}(?:\.\d)?)/giu, " ; ");
+  // Consumir la mención completa evita partir «en la pieza 20» en «en», «la» y «pieza 20».
+  const marker = /((?:(?:en|de)\s+)?(?:la|el|las|los)\s+(?:(?:pieza|piezas|diente|dientes)\s+)?(?:fdi\s+)?\d{1,2}(?:\.\d)?(?![\d.]?\d)|(?:(?:en|de)\s+)?(?:pieza|piezas|diente|dientes)\s+(?:fdi\s+)?\d{1,2}(?:\.\d)?(?![\d.]?\d))/iu;
+  const raw = separated.split(/\s*;\s*/).flatMap(chunk => {
+    const split = chunk.split(marker);
+    if (split.length < 3) return [chunk];
+    const parts: string[] = [];
+    for (let index = 1; index < split.length; index += 2) parts.push(`${index === 1 ? split[0] : ""} ${split[index]} ${split[index + 1] ?? ""}`.trim());
+    return parts;
+  }).filter((part) => part.trim());
   const parts: string[] = [];
   let carry = "";
   for (const part of raw) {
     if (!toothMentions(part).some((m) => m.ok)) { carry = `${carry} ${part}`.trim(); continue; }
-    parts.push(`${carry} ${part}`.trim());
+    parts.push(stripEdge(`${carry} ${part}`.replace(/\s+/g, " ")));
     carry = "";
   }
   if (carry && parts.length) parts[parts.length - 1] = `${parts[parts.length - 1]} ${carry}`.trim();
@@ -847,7 +859,7 @@ function collectRawSurfaces(sentence: string): RawSurface[] {
       if (letter === "l") add("P", "lingual");
     }
   }
-  if (/\b(?:oclusal|oclual)\b/.test(text)) add("O", "oclusal");
+  if (/\b(?:oclusal|oclual|ocluso)\b/.test(text)) add("O", "oclusal");
   if (/\bincisal\b/.test(text)) add("O", "incisal");
   if (/\b(?:vestibular|bucal|labial)\b/.test(text)) add("V", "vestibular");
   if (/\bpalatin[oa]\b/.test(text)) add("P", "palatina");
@@ -1143,7 +1155,7 @@ function findingFrom(raw: string): FindingResult {
   const sound = /\b(?:sana|sano|sin\s+lesi[oó]n)\b/i.test(sentence) || deniesCaries;
   // «Se realiza obturación … por caries de dentina»: la caries es el motivo; la cara queda obturada.
   // La pieza y la cara pueden ir antes: «Pieza 1.6 oclusal obturación con resina por caries de dentina».
-  const nominalTreated = /^\s*(?:(?:pieza\s+)?(?:fdi\s+)?[1-8]\.?[1-8]?\s+)?(?:(?:oclusal|mesial|distal|vestibular|palatin[ao]|lingual|incisal)\s+)*(?:obturaci[oó]n|restauraci[oó]n)(?!\p{L})/iu.test(sentence) && /(?<!\p{L})(?:por|debido\s+a|a\s+causa\s+de)\s+(?:una\s+|la\s+)?caries/iu.test(sentence);
+  const nominalTreated = /^\s*(?:(?:pieza\s+)?(?:fdi\s+)?[1-8]\.?[1-8]?\s+)?(?:(?:oclus(?:al|o)|mesial|distal|vestibular|palatin[ao]|lingual|incisal)\s+)*(?:obturaci[oó]n|restauraci[oó]n)(?!\p{L})/iu.test(sentence) && /(?<!\p{L})(?:por|debido\s+a|a\s+causa\s+de)\s+(?:una\s+|la\s+)?caries/iu.test(sentence);
   // «Se cementa incrustación … con ionómero»: el material pega la incrustación; la pieza no queda obturada.
   if (!hasCaries && inlaySeated(sentence) && !FILLING_VERB.test(sentence)) return { finding: { condition: "other_restoration", depth: null, icdas: null, activity: null } };
   // «Se coloca vidrio ionómero para inactivar la caries»: la cara sigue con lesión de caries (inactivada), no queda obturada.
@@ -3378,7 +3390,8 @@ export function validateAiExtraction(input: unknown, transcript: string, options
     }
     for (const note of resolved.notes) clarifications.push(note);
     const aiFaces = list(item.caras, 5).filter((face): face is OdontogramSurface => typeof face === "string" && ODONTOGRAM_SURFACES.includes(face as OdontogramSurface));
-    const faces = aiFaces.length ? aiFaces.filter((face) => resolved.surfaces.includes(face)) : resolved.surfaces;
+    // Las caras comprobadas en el dictado son la fuente: una lista parcial de la IA no debe omitirlas.
+    const faces = resolved.surfaces;
     const dropped = aiFaces.filter((face) => !resolved.surfaces.includes(face));
     if (dropped.length) clarifications.push(`${heading}: la IA marcó la cara ${dropped.join(", ")}, que no está en la cita. No se marcó.`);
     // Carillas, coronas, puentes e incrustaciones no son una cara del odontograma: no se pregunta la cara, el procedimiento va en la nota.
@@ -3791,7 +3804,7 @@ function wordsCovered(phrase: string, transcript: string): boolean {
 }
 
 function vagueSurfaceClarifications(transcript: string): string[] {
-  const explicitSurface = /(?<!\p{L})(?:oclusal|incisal|vestibular|bucal|palatin[ao]|lingual|mesial|distal)(?!\p{L})/iu;
+  const explicitSurface = /(?<!\p{L})(?:oclus(?:al|o)|incisal|vestibular|bucal|palatin[ao]|lingual|mesial|distal)(?!\p{L})/iu;
   return sentences(transcript)
     .filter((sentence) =>
       /(?<!\p{L})(?:por arriba|parte de arriba|por encima)(?!\p{L})/iu.test(sentence)
