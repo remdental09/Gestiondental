@@ -12,18 +12,18 @@ export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
   const summaryOnly = new URL(request.url).searchParams.get("summary") === "1";
-  if (!env.DB || !env.BUCKET) return Response.json(summaryOnly ? { count: 0 } : { items: [] }, { headers: { "Cache-Control": "no-store" } });
+  if (!env.DB || (!env.BUCKET && !summaryOnly)) return Response.json(summaryOnly ? { count: 0 } : { items: [] }, { headers: { "Cache-Control": "no-store" } });
   const ownerId = user.personalId ?? user.userId;
   try {
     const limit = new Date(Date.now() - INBOX_KEEP_DAYS * 86_400_000).toISOString();
+    if (summaryOnly) {
+      const total = await env.DB.prepare("SELECT COUNT(DISTINCT message_id) AS count FROM report_inbox WHERE owner_id = ? AND received_at >= ?").bind(ownerId, limit).first<{ count: number }>();
+      return Response.json({ count: Number(total?.count ?? 0) }, { headers: { "Cache-Control": "no-store" } });
+    }
     const old = await env.DB.prepare("SELECT id, object_key FROM report_inbox WHERE owner_id = ? AND received_at < ?").bind(ownerId, limit).all<{ id: number; object_key: string }>();
     for (const row of old.results) {
-      await env.BUCKET.delete(row.object_key);
+      await env.BUCKET!.delete(row.object_key);
       await env.DB.prepare("DELETE FROM report_inbox WHERE id = ? AND owner_id = ?").bind(row.id, ownerId).run();
-    }
-    if (summaryOnly) {
-      const total = await env.DB.prepare("SELECT COUNT(DISTINCT message_id) AS count FROM report_inbox WHERE owner_id = ?").bind(ownerId).first<{ count: number }>();
-      return Response.json({ count: Number(total?.count ?? 0) }, { headers: { "Cache-Control": "no-store" } });
     }
     const rows = await env.DB.prepare("SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam FROM report_inbox WHERE owner_id = ? ORDER BY id DESC LIMIT 100").bind(ownerId)
       .all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string }>();
