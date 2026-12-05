@@ -130,8 +130,8 @@ export default function PanelDesarrollador() {
 
             {rows.length > 0 && (
               <>
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full text-left text-sm" data-testid="tabla-dentistas">
+                <div className="hidden overflow-hidden 2xl:block">
+                  <table className="w-full table-fixed text-left text-sm" data-testid="tabla-dentistas">
                     <thead className="bg-[#f7f6fa] text-xs uppercase tracking-wide text-[#6f6d80]">
                       <tr><th className="px-4 py-3 font-medium">Dentista</th><th className="px-4 py-3 font-medium">RUT</th><th className="px-4 py-3 font-medium">Especialidad</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Primer ingreso</th><th className="px-4 py-3 font-medium">Último ingreso</th><th className="px-4 py-3 text-right font-medium">Visitas</th><th className="px-4 py-3 text-right font-medium">Pacientes</th><th className="px-4 py-3 text-right font-medium">Evoluciones</th></tr>
                     </thead>
@@ -152,7 +152,7 @@ export default function PanelDesarrollador() {
                     </tbody>
                   </table>
                 </div>
-                <ul className="divide-y divide-[#eceaf2] md:hidden" data-testid="lista-dentistas-movil">
+                <ul className="divide-y divide-[#eceaf2] 2xl:hidden" data-testid="lista-dentistas-movil">
                   {rows.map(r => (
                     <li key={r.key} className="space-y-2 p-4">
                       <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate font-semibold">{r.name || r.googleName || r.email}</p><p className="truncate text-xs text-[#6f6d80]">{r.email}</p></div><Status row={r} /></div>
