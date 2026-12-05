@@ -58,14 +58,14 @@ export async function PUT(request: Request) {
   }
 }
 
-/** Envía el enlace guardado a la ficha elegida. No registra el pago ni modifica el presupuesto. */
+/** Envía el enlace guardado al paciente de la ficha abierta. No registra el pago ni modifica el presupuesto. */
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
   if (!sameOrigin(request)) return fail("Origen no permitido.", 403);
   const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown } | null;
   const patientId = Number(body?.patientId);
-  if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("Selecciona un paciente.");
+  if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("La ficha activa no es válida.");
 
   let amount: number | null = null;
   if (body?.amount !== undefined && body.amount !== null && body.amount !== "") {
