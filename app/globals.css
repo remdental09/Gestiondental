@@ -234,3 +234,21 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 @media (prefers-reduced-motion: reduce) {
   .fx-clinical-menu-tile { animation: none !important; will-change: auto; }
 }
+/* El cierre reproduce en reversa el mismo vuelo 3D de entrada. */
+.fx-clinical-menu-closing {
+  pointer-events: none;
+  animation: fx-menu-panel-close .16s ease-in var(--panel-exit-delay, 900ms) forwards;
+}
+.fx-clinical-menu-closing .fx-clinical-menu-tile {
+  pointer-events: none;
+  animation: fx-menu-cube-flight .9s cubic-bezier(.16,.84,.28,1) reverse both;
+  animation-delay: var(--cube-exit-delay) !important;
+}
+@keyframes fx-menu-panel-close {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-8px) scale(.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-clinical-menu-closing,
+  .fx-clinical-menu-closing .fx-clinical-menu-tile { animation: none !important; }
+}
