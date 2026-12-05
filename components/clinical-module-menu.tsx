@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown } from "lucide-react";
 
 type Module = { value: string; label: string; style: string };
@@ -15,8 +15,9 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const menuTileCount = tabs.length;
 
-  const closeMenu = () => {
+  const closeMenu = useCallback(() => {
     if (!visible || closing) return;
     setClosing(true);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -26,16 +27,16 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
       setClosing(false);
       closeTimerRef.current = null;
     }, exitDuration);
-  };
+  }, [visible, closing, menuTileCount]);
 
-  const openMenu = () => {
+  const openMenu = useCallback(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
     setClosing(false);
     setVisible(true);
-  };
+  }, []);
 
   useEffect(() => {
     if (!visible || closing) return;
@@ -54,7 +55,7 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [visible, closing]);
+  }, [visible, closing, closeMenu]);
 
   useEffect(() => () => {
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
