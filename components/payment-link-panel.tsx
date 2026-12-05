@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, Link2, Mail, MessageCircle, Save } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Check, Copy, ExternalLink, FileText, Link2, Mail, MessageCircle, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { budgetItemTotal, budgetTotals, type BudgetItem } from "@/lib/budget-plans";
 import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
+import type { BudgetPlan } from "@/components/budget-plan";
+
+const BudgetPrintDialog = lazy(() => import("@/components/budget-print-dialog").then(module => ({ default: module.BudgetPrintDialog })));
 
 type PaymentPatient = { id: number; name: string; phone: string; email: string };
-type PaymentBudget = { id: number; title: string; date: string; status: string; items: BudgetItem[]; paid: number };
+type PaymentBudget = Pick<BudgetPlan, "id" | "patientId" | "title" | "items" | "status" | "date" | "isAlternative" | "parentBudgetId"> & { paid: number };
 type Props = { patient: PaymentPatient | null; budgets?: PaymentBudget[]; clinicName: string };
 
 function whatsappNumber(phone: string): string {
@@ -31,6 +33,7 @@ export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
   const [copied, setCopied] = useState(false);
   const [amount, setAmount] = useState("");
   const [selectedBudgetId, setSelectedBudgetId] = useState("");
+  const [budgetPreviewOpen, setBudgetPreviewOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [mailBusy, setMailBusy] = useState(false);
   const [mailError, setMailError] = useState("");
@@ -159,37 +162,23 @@ export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
         <Input id="payment-link-amount" type="number" inputMode="numeric" min="1" max="1000000000" step="1" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Ej.: 90000" aria-invalid={!validAmount} data-testid="payment-link-amount"/>
       </label>
       <label className="block space-y-1.5 text-sm font-medium" htmlFor="payment-link-budget">Presupuesto asociado (opcional)
-        <select id="payment-link-budget" className="h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={selectedBudgetId} onChange={event => setSelectedBudgetId(event.target.value)} disabled={budgets.length===0} data-testid="payment-link-budget">
+        <select id="payment-link-budget" className="h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={selectedBudgetId} onChange={event => { const value = event.target.value; setSelectedBudgetId(value); setBudgetPreviewOpen(Boolean(value)); }} disabled={budgets.length===0} data-testid="payment-link-budget">
           <option value="">{budgets.length ? "Sin asociar presupuesto" : "Esta ficha no tiene presupuestos disponibles"}</option>
           {budgets.map(budget=><option key={budget.id} value={budget.id}>N° {budget.id} · {budget.title} · {budget.date} · {budget.status}</option>)}
         </select>
       </label>
-      {selectedBudget && (() => {
-        const totals = budgetTotals(selectedBudget.items);
-        const balance = Math.max(0, totals.total - selectedBudget.paid);
-        return <section className="space-y-3 rounded-lg border border-[#dddbe6] bg-[#f8f7fa] p-3" data-testid="payment-link-budget-preview">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#615f73]">Detalle del presupuesto</p>
-            <p className="mt-1 font-semibold">N° {selectedBudget.id} · {selectedBudget.title}</p>
-            <p className="mt-0.5 text-sm text-[#615f73]">{selectedBudget.date} · {selectedBudget.status}</p>
-          </div>
-          {selectedBudget.items.length ? <ul className="divide-y divide-[#e6e4ee] rounded-md border border-[#e6e4ee] bg-white px-3">
-            {selectedBudget.items.map((item, index) => <li key={index} className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2" data-testid="payment-link-budget-item">
-              <div className="min-w-0 flex-1">
-                <p className="break-words text-sm font-medium">{item.label}</p>
-                {item.phase && <p className="mt-0.5 text-xs text-[#615f73]">{item.phase}</p>}
-              </div>
-              <span className="shrink-0 text-sm font-semibold">{formatPaymentAmount(budgetItemTotal(item))}</span>
-            </li>)}
-          </ul> : <p className="rounded-md border border-[#e6e4ee] bg-white p-3 text-sm text-[#615f73]">Este presupuesto no tiene prestaciones guardadas.</p>}
-          {totals.discount > 0 && <p className="text-sm text-[#615f73]">Descuento incluido: {formatPaymentAmount(totals.discount)}</p>}
-          <dl className="grid gap-2 border-t border-[#dddbe6] pt-3 sm:grid-cols-3">
-            <div><dt className="text-xs text-[#615f73]">Total del presupuesto</dt><dd className="font-semibold">{formatPaymentAmount(totals.total)}</dd></div>
-            <div><dt className="text-xs text-[#615f73]">Abonado</dt><dd className="font-semibold">{formatPaymentAmount(selectedBudget.paid)}</dd></div>
-            <div><dt className="text-xs text-[#615f73]">Saldo pendiente</dt><dd className="font-semibold">{formatPaymentAmount(balance)}</dd></div>
-          </dl>
-        </section>;
-      })()}
+      {selectedBudget && <section className="flex flex-col gap-3 rounded-lg border border-[#dddbe6] bg-[#f8f7fa] p-3 sm:flex-row sm:items-center sm:justify-between" data-testid="payment-link-budget-preview">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#615f73]">Presupuesto N° {selectedBudget.id}</p>
+          <p className="mt-1 text-sm text-[#615f73]">Abre la vista de emisión: el mismo PDF que se entrega al paciente.</p>
+        </div>
+        <Button type="button" variant="outline" className="w-full shrink-0 border-[#473a6d] text-[#473a6d] sm:w-auto" onClick={() => setBudgetPreviewOpen(true)} data-testid="payment-link-budget-open">
+          <FileText className="mr-2 size-4"/>Ver presupuesto completo
+        </Button>
+      </section>}
+      <Suspense fallback={null}>
+        <BudgetPrintDialog open={budgetPreviewOpen && Boolean(selectedBudget)} onOpenChange={setBudgetPreviewOpen} budget={selectedBudget} patientName={patient.name}/>
+      </Suspense>
       <p className="text-xs leading-5 text-[#615f73]">{selectedBudget?`El folio N° ${selectedBudget.id} se incluirá en el mensaje. El pago no se registra automáticamente en SpeakDent.`:budgets.length?"Elige un presupuesto para incluir su folio en el mensaje.":"Esta ficha no tiene presupuestos disponibles para asociar."} El monto es informativo; el pago se completa en Mercado Pago.</p>
       {!validAmount && <p role="alert" className="text-sm text-rose-800">Ingresa un monto entero entre $1 y $1.000.000.000.</p>}
       {!savedUrl && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Primero guarda tu link de Mercado Pago.</p>}
