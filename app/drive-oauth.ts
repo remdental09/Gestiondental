@@ -1143,11 +1143,16 @@ async function backupPatientToMirror(user: ChatGPTUser, mirror: MirrorConnection
   const config = configuration();
   let snapshot: Awaited<ReturnType<typeof getDriveSnapshot>>;
   try {
-    snapshot = await getDriveSnapshot(user.userId, patientId, null, cost);
+    // Un tropiezo pasajero de la base no debe dejar un aviso: se intenta una segunda vez (un dato dañado no se reintenta).
+    snapshot = await getDriveSnapshot(user.userId, patientId, null, cost).catch((error: unknown) => {
+      if (error instanceof BackupReason) throw error;
+      if (cost) cost.extra += SNAPSHOT_QUERIES;
+      return getDriveSnapshot(user.userId, patientId, null, cost);
+    });
   } catch (error) {
     // La ficha no se pudo armar (no es un problema de la cuenta de Drive): se avisa y se sigue con la siguiente.
     await noteBackupFailure(user.userId, "copia:" + mirror.google_sub, patientId, backupReason(error));
-    return { saved: false, patientId, message: backupReason(error) };
+    return { saved: false, patientId, message: backupReason(error), detail: technicalDetail(error) };
   }
   if (!snapshot) return { saved: false, patientId, message: "Ficha no encontrada." };
   const previous = await mirrorBackupOf(mirror, patientId);
@@ -1239,7 +1244,7 @@ export async function syncDriveMirrors(user: ChatGPTUser, source: "manual" | "cr
         after = id;
         results.push({ mirror: mirror.google_email, ...result });
         if (result.saved) upToDate.push(id);
-        await recordBackupRun(user.userId, source, Boolean(result.saved), "copia en " + mirror.google_email + ": ficha " + id + (result.saved ? " respaldada" : " " + String((result as { message?: string }).message || "")));
+        await recordBackupRun(user.userId, source, Boolean(result.saved), "copia en " + mirror.google_email + ": ficha " + id + (result.saved ? " respaldada" : " " + String((result as { message?: string }).message || "") + ("detail" in result ? " Causa: " + String(result.detail) : "")));
       } catch (error) {
         budget--;
         after = id;
