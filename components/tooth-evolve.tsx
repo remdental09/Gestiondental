@@ -2,11 +2,40 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES } from "@/lib/tooth-status";
-import { CROWN_MATERIALS, EVOLVE_MATERIALS, KIND_LABEL, evolveProblem, type EvolveInput } from "@/lib/tooth-evolve";
+import {
+  BRIDGE_ROLES,
+  CROWN_MATERIALS,
+  DESTARTRAJE_SCOPES,
+  EVOLVE_MATERIALS,
+  EVOLVE_PRESETS,
+  INLAY_MATERIALS,
+  INLAY_SUBTYPES,
+  KIND_LABEL,
+  ORTHO_ACTIONS,
+  POST_SUBTYPES,
+  REMOVABLE_KINDS,
+  REMOVABLE_STAGES,
+  VENEER_SUBTYPES,
+  evolveProblem,
+  type EvolveInput,
+  type EvolvePreset,
+  type EvolveSpecialty,
+} from "@/lib/tooth-evolve";
 import { faceName } from "@/lib/tooth-story";
 import { formatFdi, type OdontogramSurface, type SurfaceFinding } from "@/app/clinical-data";
 
 const FACES: OdontogramSurface[] = ["V", "P", "M", "D", "O"];
+const SPECIALTIES: readonly ("Todas" | EvolveSpecialty)[] = [
+  "Todas",
+  "Básicas",
+  "Operatoria",
+  "Prótesis fija",
+  "Prótesis removible",
+  "Conductos",
+  "Cirugía / Implantes",
+  "Perio / Orto",
+];
+
 const sameFaces = (a: OdontogramSurface[], b: OdontogramSurface[]) => a.length === b.length && b.every(face => a.includes(face));
 const surfacePresets = (tooth: number): Array<{ id: string; label: string; faces: OdontogramSurface[] }> => {
   const quadrant = Math.floor(tooth / 10);
@@ -24,18 +53,77 @@ const surfacePresets = (tooth: number): Array<{ id: string; label: string; faces
 };
 const fieldClass = "mt-1 block h-10 w-full rounded-lg border border-[#d8d3e3] bg-white px-3 text-sm";
 
-/** Botón + formulario para evolucionar la pieza a mano (qué se hizo y cuándo). */
+function SurfacePicker({
+  tooth,
+  legend,
+  chosenFaces,
+  onChange,
+}: {
+  tooth: number;
+  legend: string;
+  chosenFaces: OdontogramSurface[];
+  onChange: (next: OdontogramSurface[]) => void;
+}) {
+  return (
+    <fieldset className="text-xs font-medium text-[#57566a]">
+      <legend>{legend}</legend>
+      <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Combinaciones rápidas de caras">
+        {surfacePresets(tooth).map(preset => {
+          const active = preset.faces.length > 0 && sameFaces(chosenFaces, preset.faces);
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              data-testid={`evolve-preset-${preset.id}`}
+              onClick={() => onChange([...preset.faces])}
+              className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${active ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d3e3] bg-[#f8f7fb] text-[#473a6d] hover:bg-[#efeaf8]"}`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {FACES.map(face => (
+          <label key={face} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 ${chosenFaces.includes(face) ? "border-[#473a6d] bg-[#efeaf8]" : "border-[#dddbe6]"}`}>
+            <input
+              type="checkbox"
+              checked={chosenFaces.includes(face)}
+              onChange={e => onChange(e.target.checked ? [...chosenFaces, face] : chosenFaces.filter(item => item !== face))}
+            />
+            {faceName(face, tooth)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Botón + formulario para evolucionar la pieza a mano (20 prestaciones frecuentes por especialidad, con fecha). */
 export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   tooth: number; surfaces: Partial<Record<OdontogramSurface, SurfaceFinding>>; today: string; disabled?: boolean;
   onEvolve: (input: EvolveInput, date: string, note: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [specialty, setSpecialty] = useState<"Todas" | EvolveSpecialty>("Todas");
+  const [presetId, setPresetId] = useState<string>("resina");
   const [kind, setKind] = useState<EvolveInput["kind"]>("obturacion");
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
   const [faces, setFaces] = useState<OdontogramSurface[] | null>(null);
   const [material, setMaterial] = useState("Resina compuesta");
   const [crownMaterial, setCrownMaterial] = useState("Zirconio");
+  const [inlaySubtype, setInlaySubtype] = useState<typeof INLAY_SUBTYPES[number]>("Overlay");
+  const [inlayMaterial, setInlayMaterial] = useState<string>("Disilicato");
+  const [inlayFaces, setInlayFaces] = useState<OdontogramSurface[]>(["O", "D"]);
+  const [sealFaces, setSealFaces] = useState<OdontogramSurface[]>(["O"]);
+  const [veneerSubtype, setVeneerSubtype] = useState<typeof VENEER_SUBTYPES[number]>("Indirecta cerámica / disilicato");
+  const [postSubtype, setPostSubtype] = useState<typeof POST_SUBTYPES[number]>("Perno de fibra y muñón");
+  const [bridgeRole, setBridgeRole] = useState<typeof BRIDGE_ROLES[number]>("Pilar de puente");
+  const [removableKind, setRemovableKind] = useState<typeof REMOVABLE_KINDS[number]>("Parcial metálica");
+  const [removableStage, setRemovableStage] = useState<typeof REMOVABLE_STAGES[number]>("Instalación / entrega");
+  const [destartrajeScope, setDestartrajeScope] = useState<typeof DESTARTRAJE_SCOPES[number]>("supragingival y profilaxis");
+  const [orthoAction, setOrthoAction] = useState<typeof ORTHO_ACTIONS[number]>("Instalación / control de bracket o aditamento");
   const [implantStatus, setImplantStatus] = useState<"Implante" | "Implante con pilar">("Implante");
   const [withCrown, setWithCrown] = useState(false);
   const [provisional, setProvisional] = useState<boolean | null>(null);
@@ -50,17 +138,52 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   const isProvisional = provisional ?? /provisori/i.test(note);
   const temp = isProvisional ? { provisional: true } : {};
 
+  const applyPreset = (preset: EvolvePreset) => {
+    setPresetId(preset.id);
+    setKind(preset.kind);
+    const d = preset.defaults;
+    if (d?.material) setMaterial(d.material);
+    if (d?.crownMaterial) setCrownMaterial(d.crownMaterial);
+    if (typeof d?.provisional === "boolean") setProvisional(d.provisional);
+    else setProvisional(null);
+    if (d?.inlaySubtype) setInlaySubtype(d.inlaySubtype);
+    if (d?.inlayMaterial) setInlayMaterial(d.inlayMaterial);
+    if (d?.veneerSubtype) setVeneerSubtype(d.veneerSubtype);
+    if (d?.postSubtype) setPostSubtype(d.postSubtype);
+    if (d?.bridgeRole) setBridgeRole(d.bridgeRole);
+    if (d?.removableKind) setRemovableKind(d.removableKind);
+    if (d?.removableStage) setRemovableStage(d.removableStage);
+    if (d?.destartrajeScope) setDestartrajeScope(d.destartrajeScope);
+    if (d?.endoStatus) setEndo(d.endoStatus);
+    if (d?.orthoAction) setOrthoAction(d.orthoAction);
+  };
+
+  const visiblePresets = specialty === "Todas"
+    ? EVOLVE_PRESETS
+    : EVOLVE_PRESETS.filter(item => item.specialty === specialty);
+
   const build = (): EvolveInput => {
     switch (kind) {
       case "obturacion": return { kind, surfaces: chosenFaces, material };
+      case "sellante": return { kind, surfaces: sealFaces };
+      case "destartraje": return { kind, scope: destartrajeScope };
+      case "fluor": return { kind };
       case "corona": return { kind, material: crownMaterial, ...temp };
+      case "incrustacion": return { kind, subtype: inlaySubtype, surfaces: inlayFaces, material: inlayMaterial, ...temp };
+      case "carilla": return { kind, subtype: veneerSubtype, ...temp };
+      case "perno": return { kind, subtype: postSubtype };
+      case "puente": return { kind, role: bridgeRole, material: crownMaterial, ...temp };
+      case "protesis_removible": return { kind, prosthesisKind: removableKind, stage: removableStage };
       case "implante": return { kind, status: implantStatus, ...(withCrown ? { crownMaterial, ...temp } : {}) };
       case "extraccion": return { kind, reason };
-      case "lesion": return { kind, status: lesion };
       case "endodoncia": return { kind, status: endo };
+      case "pulido_radicular": return { kind };
+      case "ortodoncia": return { kind, actionKind: orthoAction };
+      case "lesion": return { kind, status: lesion };
       default: return { kind: "nota" };
     }
   };
+
   const save = async () => {
     const input = build(), problem = evolveProblem(input, note, date, today);
     if (problem) { setMessage(problem); return; }
@@ -71,42 +194,238 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     catch (e) { setMessage(e instanceof Error ? e.message : "No se pudo guardar la evolución."); }
     finally { setSaving(false); }
   };
+
+  const supportsProvisional =
+    kind === "corona" ||
+    kind === "incrustacion" ||
+    kind === "carilla" ||
+    kind === "puente" ||
+    (kind === "implante" && withCrown);
+
   return <>
     <button type="button" data-testid="evolve-open" disabled={disabled} onClick={() => { setMessage(""); setOpen(true); }} className="h-8 rounded-lg border border-[#473a6d] bg-white px-3 text-xs font-semibold text-[#473a6d] hover:bg-[#f3f1f8] disabled:opacity-50">+ Evolucionar pieza</button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto bg-white" data-testid="evolve-dialog">
-        <DialogHeader><DialogTitle>Evolucionar pieza FDI {formatFdi(tooth)}</DialogTitle><DialogDescription>Registra qué se hizo y cuándo. Queda en la evolución de la ficha y como etapa nueva de la pieza; lo anterior se conserva.</DialogDescription></DialogHeader>
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto bg-white" data-testid="evolve-dialog">
+        <DialogHeader>
+          <DialogTitle>Evolucionar pieza FDI {formatFdi(tooth)}</DialogTitle>
+          <DialogDescription>Elige entre las 20 prestaciones frecuentes o el tipo de registro y cuándo se realizó.</DialogDescription>
+        </DialogHeader>
         <div className="space-y-3 text-sm">
+          <div>
+            <p className="text-xs font-medium text-[#57566a]">Prestaciones frecuentes por especialidad</p>
+            <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label="Filtrar prestaciones por especialidad">
+              {SPECIALTIES.map(item => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => setSpecialty(item)}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${specialty === item ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d3e3] bg-[#f8f7fb] text-[#473a6d] hover:bg-[#efeaf8]"}`}
+                >
+                  {item === "Todas" ? "Todas (20)" : item}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-[#ebe9f2] bg-[#faf9fc] p-2 sm:grid-cols-2" data-testid="evolve-presets-grid">
+              {visiblePresets.map(preset => {
+                const selected = presetId === preset.id && kind === preset.kind;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`evolve-quick-${preset.id}`}
+                    onClick={() => applyPreset(preset)}
+                    className={`rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition ${selected ? "border-[#473a6d] bg-[#efeaf8] font-semibold text-[#3b3355]" : "border-[#e2dfeb] bg-white text-[#42565c] hover:border-[#b9b1ce]"}`}
+                  >
+                    <span className="block truncate">{preset.label}</span>
+                    <span className="block text-[10px] text-[#6b6a7c]">{preset.specialty}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <label className="block text-xs font-medium text-[#57566a]">¿Qué se hizo?
-            <select data-testid="evolve-kind" value={kind} onChange={e => setKind(e.target.value as EvolveInput["kind"])} className={fieldClass}>{(Object.keys(KIND_LABEL) as EvolveInput["kind"][]).map(item => <option key={item} value={item}>{KIND_LABEL[item]}</option>)}</select>
+            <select
+              data-testid="evolve-kind"
+              value={kind}
+              onChange={e => { setKind(e.target.value as EvolveInput["kind"]); setPresetId(""); }}
+              className={fieldClass}
+            >
+              {(Object.keys(KIND_LABEL) as EvolveInput["kind"][]).map(item => (
+                <option key={item} value={item}>{KIND_LABEL[item]}</option>
+              ))}
+            </select>
           </label>
+
           {kind === "obturacion" && <>
-            <fieldset className="text-xs font-medium text-[#57566a]">
-              <legend>Caras obturadas{cariesFaces.length ? " (marcadas las que tienen caries)" : ""}</legend>
-              <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Combinaciones rápidas de caras">
-                {surfacePresets(tooth).map(preset => {
-                  const active = preset.faces.length > 0 && sameFaces(chosenFaces, preset.faces);
-                  return <button key={preset.id} type="button" data-testid={`evolve-preset-${preset.id}`} onClick={() => setFaces([...preset.faces])} className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${active ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d3e3] bg-[#f8f7fb] text-[#473a6d] hover:bg-[#efeaf8]"}`}>{preset.label}</button>;
-                })}
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">{FACES.map(face => <label key={face} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 ${chosenFaces.includes(face) ? "border-[#473a6d] bg-[#efeaf8]" : "border-[#dddbe6]"}`}><input type="checkbox" checked={chosenFaces.includes(face)} onChange={e => setFaces(e.target.checked ? [...chosenFaces, face] : chosenFaces.filter(item => item !== face))} />{faceName(face, tooth)}</label>)}</div>
-            </fieldset>
-            <label className="block text-xs font-medium text-[#57566a]">Material<select value={material} onChange={e => setMaterial(e.target.value)} className={fieldClass}>{EVOLVE_MATERIALS.map(item => <option key={item}>{item}</option>)}</select></label>
+            <SurfacePicker
+              tooth={tooth}
+              legend={`Caras obturadas${cariesFaces.length ? " (marcadas las que tienen caries)" : ""}`}
+              chosenFaces={chosenFaces}
+              onChange={setFaces}
+            />
+            <label className="block text-xs font-medium text-[#57566a]">Material
+              <select value={material} onChange={e => setMaterial(e.target.value)} className={fieldClass}>
+                {EVOLVE_MATERIALS.map(item => <option key={item}>{item}</option>)}
+              </select>
+            </label>
           </>}
-          {kind === "corona" && <label className="block text-xs font-medium text-[#57566a]">Material de la corona<select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>{CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}</select></label>}
+
+          {kind === "sellante" && (
+            <SurfacePicker tooth={tooth} legend="Caras selladas" chosenFaces={sealFaces} onChange={setSealFaces} />
+          )}
+
+          {kind === "destartraje" && (
+            <label className="block text-xs font-medium text-[#57566a]">Alcance
+              <select value={destartrajeScope} onChange={e => setDestartrajeScope(e.target.value as typeof destartrajeScope)} className={fieldClass}>
+                {DESTARTRAJE_SCOPES.map(item => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
+
+          {kind === "corona" && (
+            <label className="block text-xs font-medium text-[#57566a]">Material de la corona
+              <select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>
+                {CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
+
+          {kind === "incrustacion" && <>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="block text-xs font-medium text-[#57566a]">Tipo
+                <select value={inlaySubtype} onChange={e => setInlaySubtype(e.target.value as typeof inlaySubtype)} className={fieldClass}>
+                  {INLAY_SUBTYPES.map(item => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-[#57566a]">Material
+                <select value={inlayMaterial} onChange={e => setInlayMaterial(e.target.value)} className={fieldClass}>
+                  {INLAY_MATERIALS.map(item => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+            </div>
+            <SurfacePicker tooth={tooth} legend="Caras abarcadas (opcional)" chosenFaces={inlayFaces} onChange={setInlayFaces} />
+          </>}
+
+          {kind === "carilla" && (
+            <label className="block text-xs font-medium text-[#57566a]">Tipo de carilla (vestibular)
+              <select value={veneerSubtype} onChange={e => setVeneerSubtype(e.target.value as typeof veneerSubtype)} className={fieldClass}>
+                {VENEER_SUBTYPES.map(item => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
+
+          {kind === "perno" && (
+            <label className="block text-xs font-medium text-[#57566a]">Tipo de perno / muñón
+              <select value={postSubtype} onChange={e => setPostSubtype(e.target.value as typeof postSubtype)} className={fieldClass}>
+                {POST_SUBTYPES.map(item => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
+
+          {kind === "puente" && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="block text-xs font-medium text-[#57566a]">Rol en el puente
+                <select value={bridgeRole} onChange={e => setBridgeRole(e.target.value as typeof bridgeRole)} className={fieldClass}>
+                  {BRIDGE_ROLES.map(item => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-[#57566a]">Material
+                <select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>
+                  {CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+
+          {kind === "protesis_removible" && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="block text-xs font-medium text-[#57566a]">Tipo de prótesis
+                <select value={removableKind} onChange={e => setRemovableKind(e.target.value as typeof removableKind)} className={fieldClass}>
+                  {REMOVABLE_KINDS.map(item => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-[#57566a]">Etapa
+                <select value={removableStage} onChange={e => setRemovableStage(e.target.value as typeof removableStage)} className={fieldClass}>
+                  {REMOVABLE_STAGES.map(item => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+
           {kind === "implante" && <>
-            <label className="block text-xs font-medium text-[#57566a]">Etapa del implante<select value={implantStatus} onChange={e => setImplantStatus(e.target.value as "Implante" | "Implante con pilar")} className={fieldClass}><option value="Implante">Implante (sumergido o con corona)</option><option value="Implante con pilar">Implante con pilar, sin corona</option></select></label>
-            <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]"><input type="checkbox" checked={withCrown} onChange={e => setWithCrown(e.target.checked)} />Ya tiene corona sobre el implante</label>
-            {withCrown && <label className="block text-xs font-medium text-[#57566a]">Material de la corona<select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>{CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}</select></label>}
+            <label className="block text-xs font-medium text-[#57566a]">Etapa del implante
+              <select value={implantStatus} onChange={e => setImplantStatus(e.target.value as "Implante" | "Implante con pilar")} className={fieldClass}>
+                <option value="Implante">Implante (sumergido o con corona)</option>
+                <option value="Implante con pilar">Implante con pilar, sin corona</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]">
+              <input type="checkbox" checked={withCrown} onChange={e => setWithCrown(e.target.checked)} />
+              Ya tiene corona sobre el implante
+            </label>
+            {withCrown && (
+              <label className="block text-xs font-medium text-[#57566a]">Material de la corona
+                <select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>
+                  {CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}
+                </select>
+              </label>
+            )}
           </>}
-          {(kind === "corona" || (kind === "implante" && withCrown)) && <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]"><input type="checkbox" data-testid="evolve-provisional" checked={isProvisional} onChange={e => setProvisional(e.target.checked)} />La corona es provisoria (falta la definitiva)</label>}
-          {kind === "extraccion" && <label className="block text-xs font-medium text-[#57566a]">Causa de la pérdida<select value={reason} onChange={e => setReason(e.target.value as typeof reason)} className={fieldClass}><option value="unknown">Sin registrar</option><option value="caries">Caries</option><option value="other">Otra causa</option></select></label>}
-          {kind === "endodoncia" && <label className="block text-xs font-medium text-[#57566a]">¿En qué quedó?<select data-testid="evolve-endo" value={endo} onChange={e => setEndo(e.target.value)} className={fieldClass}>{ENDO_STATUSES.map(item => <option key={item}>{item}</option>)}</select></label>}
-          {kind === "lesion" && <label className="block text-xs font-medium text-[#57566a]">Lesión<select value={lesion} onChange={e => setLesion(e.target.value)} className={fieldClass}><optgroup label="Lesiones apicales">{APICAL_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup><optgroup label="Fracturas">{FRACTURE_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup></select></label>}
-          <label className="block text-xs font-medium text-[#57566a]">Fecha en que se hizo<input type="date" data-testid="evolve-date" value={date} max={today} onChange={e => setDate(e.target.value)} className={fieldClass} /></label>
-          <label className="block text-xs font-medium text-[#57566a]">{kind === "nota" ? "Evolución" : "Nota (opcional)"}<textarea data-testid="evolve-note" value={note} maxLength={kind === "nota" ? 400 : 300} onChange={e => setNote(e.target.value)} rows={3} className="mt-1 block w-full rounded-lg border border-[#d8d3e3] bg-white px-3 py-2 text-sm" /></label>
+
+          {supportsProvisional && (
+            <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]">
+              <input type="checkbox" data-testid="evolve-provisional" checked={isProvisional} onChange={e => setProvisional(e.target.checked)} />
+              Es provisoria / temporal (falta la definitiva)
+            </label>
+          )}
+
+          {kind === "extraccion" && (
+            <label className="block text-xs font-medium text-[#57566a]">Causa de la pérdida
+              <select value={reason} onChange={e => setReason(e.target.value as typeof reason)} className={fieldClass}>
+                <option value="unknown">Sin registrar</option>
+                <option value="caries">Caries</option>
+                <option value="other">Otra causa</option>
+              </select>
+            </label>
+          )}
+
+          {kind === "endodoncia" && (
+            <label className="block text-xs font-medium text-[#57566a]">¿En qué quedó?
+              <select data-testid="evolve-endo" value={endo} onChange={e => setEndo(e.target.value)} className={fieldClass}>
+                {ENDO_STATUSES.map(item => <option key={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
+
+          {kind === "ortodoncia" && (
+            <label className="block text-xs font-medium text-[#57566a]">Actividad de ortodoncia / plano
+              <select value={orthoAction} onChange={e => setOrthoAction(e.target.value as typeof orthoAction)} className={fieldClass}>
+                {ORTHO_ACTIONS.map(item => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
+
+          {kind === "lesion" && (
+            <label className="block text-xs font-medium text-[#57566a]">Lesión
+              <select value={lesion} onChange={e => setLesion(e.target.value)} className={fieldClass}>
+                <optgroup label="Lesiones apicales">{APICAL_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup>
+                <optgroup label="Fracturas">{FRACTURE_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup>
+              </select>
+            </label>
+          )}
+
+          <label className="block text-xs font-medium text-[#57566a]">Fecha en que se hizo
+            <input type="date" data-testid="evolve-date" value={date} max={today} onChange={e => setDate(e.target.value)} className={fieldClass} />
+          </label>
+          <label className="block text-xs font-medium text-[#57566a]">{kind === "nota" ? "Evolución" : "Nota (opcional)"}
+            <textarea data-testid="evolve-note" value={note} maxLength={kind === "nota" ? 400 : 300} onChange={e => setNote(e.target.value)} rows={3} className="mt-1 block w-full rounded-lg border border-[#d8d3e3] bg-white px-3 py-2 text-sm" />
+          </label>
           {message && <p role="alert" className="text-xs font-medium text-rose-700">{message}</p>}
-          <div className="flex justify-end gap-2"><button type="button" onClick={() => setOpen(false)} className="h-10 rounded-lg border border-[#d8d3e3] px-4 text-sm font-medium text-[#473a6d]">Cancelar</button><button type="button" data-testid="evolve-save" disabled={saving} onClick={() => void save()} className="h-10 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : "Guardar evolución"}</button></div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setOpen(false)} className="h-10 rounded-lg border border-[#d8d3e3] px-4 text-sm font-medium text-[#473a6d]">Cancelar</button>
+            <button type="button" data-testid="evolve-save" disabled={saving} onClick={() => void save()} className="h-10 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : "Guardar evolución"}</button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
