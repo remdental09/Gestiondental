@@ -79,7 +79,7 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 @keyframes fx-menu-open { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes fx-menu-assemble { from { opacity: 0; filter: blur(4px); transform: perspective(900px) translate3d(var(--cube-x),var(--cube-y),var(--cube-z)) rotateX(40deg) rotateY(var(--cube-turn)) scale(.52); } to { opacity: 1; filter: none; transform: perspective(900px) rotateX(7deg) rotateY(-5deg); } }
 /* El título flota con un pulso visible y continuo, también cuando el menú está abierto. */
-.fx-clinical-trigger { border: 1px solid #cec5e3; background: #f1edf8; transform-origin: center; animation: fx-clinical-float 2.8s ease-in-out infinite; }
+.fx-clinical-trigger { border: 1px solid #cec5e3; background: #f1edf8; transform-origin: center; animation: fx-clinical-float 2.2s ease-in-out infinite; }
 .fx-clinical-trigger[aria-expanded="true"] { background: #e9e3f4; }
 @keyframes fx-clinical-float { 0%, 100% { transform: translateY(0) rotate(-1deg) scale(1); box-shadow: 0 3px 7px -5px rgba(71,58,109,.4); } 50% { transform: translateY(-5px) rotate(1deg) scale(1.06); box-shadow: 0 10px 19px -8px rgba(71,58,109,.6); } }
 
@@ -220,6 +220,17 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   100% { opacity: 1; transform: none; }
 }
 @media (max-width: 639px) { .fx-clinical-menu-tile { --cube-depth: 28px; } }
+
+/* Deja sitio al nombre completo «Accesos directos» en la barra móvil. */
+@media (max-width: 639px) {
+  header.fx-glass > div:first-child { padding-inline: 4px; }
+  header.fx-glass > div:first-child > div:first-child { gap: 0; }
+  header.fx-glass > div:first-child > div:last-child { gap: 2px; }
+  header.fx-glass [data-testid="open-profile"],
+  header.fx-glass a[aria-label^="Panel del desarrollador"],
+  header.fx-glass a[aria-label^="Cerrar sesión"] { padding-inline: 6px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fx-clinical-menu-tile { animation: none !important; will-change: auto; }
 }
