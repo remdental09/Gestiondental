@@ -18,6 +18,9 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   html.gd-print-node body>*:not(#gd-print-root){display:none!important}
   html.gd-print-node #gd-print-root{display:block!important;visibility:visible!important;margin:0!important;padding:0!important}
   #gd-print-root [data-print-copy]{display:block!important;width:100%!important;max-width:none!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important;background:#fff!important}
+  /* Documentos: la hoja ocupa al menos una página (Carta menos márgenes, con holgura) y el pie baja hasta el final. */
+  #gd-print-root [data-print-copy][data-print-sheet]{display:flex!important;flex-direction:column;min-height:255mm}
+  #gd-print-root [data-print-copy][data-print-sheet]>[data-print-foot]{margin-top:auto}
   #gd-print-root [data-print-copy] *{break-before:auto!important;break-after:auto!important}
   #gd-print-root [data-print-copy] footer,#gd-print-root [data-print-copy] aside,#gd-print-root [data-print-copy] [data-testid="signature-block"]{break-inside:avoid!important}
   /* Presupuesto en su diálogo (si se imprime la página entera). */
