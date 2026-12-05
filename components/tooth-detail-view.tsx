@@ -53,7 +53,7 @@ export function ToothDetailView({ toothLabel, marks, crown = false, absent = fal
         {absent && <text x="120" y="170" fontSize="14" textAnchor="middle" fill="#6b6a7c" fontWeight="600">{absentLabel}</text>}
         <text x="120" y="314" fontSize="10" textAnchor="middle" fill="#6b6a7c">Esquema, no a escala</text>
       </svg>}
-      <div className="min-w-[180px] flex-1 text-sm">
+      <div className="min-w-0 flex-1 text-sm">
         {photo && photo.lesions.length > 0 && <p className="mb-2 font-medium text-rose-800" data-testid="tooth-photo-caries">Caries registrada: {photo.lesions.map(cariesSpotText).map(t => t.replace(/^caries /, "")).join(", ")}. Marcada en rojo sobre la imagen.</p>}
         {marks.length === 0 && !crown ? <p className="text-[#6b6a7c]">Sin endodoncia, perno, carilla, incrustación, prótesis ni ortodoncia registradas en esta pieza.</p> : <ul className="space-y-2">
           {crown && <li className="flex items-center gap-2"><span className="size-3 rounded-full" style={{ background: "#0284c7" }} />Corona <span className="text-xs text-[#6b6a7c]">registrada</span></li>}
