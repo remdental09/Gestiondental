@@ -119,6 +119,7 @@ const EndodonticsPanel = lazy(() => import("@/components/endodontics").then(modu
 /** Cada pestaña clínica tiene su propio tono lila para reconocerla de un vistazo; la activa va con fondo sólido y letra blanca. */
 const PATIENT_TABS=[
   {value:"evoluciones",label:"Evoluciones",style:"border-[#dfdbe8]! bg-[#f3f2f6]! text-[#594682]! hover:bg-[#eae7f0]! data-[state=active]:border-[#9a8db6]! data-[state=active]:bg-[#9a8db6]! data-[state=active]:text-white!"},
+  {value:"linkpago",label:"Link de pago",style:"border-[#c7c0d6]! bg-[#e0dce9]! text-[#49396b]! hover:bg-[#d5d0e1]! data-[state=active]:border-[#473a6d]! data-[state=active]:bg-[#473a6d]! data-[state=active]:text-white!"},
   {value:"historial",label:"Historial",style:"border-[#d5d0e1]! bg-[#efedf5]! text-[#4f3d76]! hover:bg-[#e5e1ee]! data-[state=active]:border-[#8a7ab0]! data-[state=active]:bg-[#8a7ab0]! data-[state=active]:text-white!"},
   {value:"odontograma",label:"Odontograma",style:"border-[#d2ccde]! bg-[#eae8f0]! text-[#514076]! hover:bg-[#e1ddea]! data-[state=active]:border-[#8772b3]! data-[state=active]:bg-[#8772b3]! data-[state=active]:text-white!"},
   {value:"periodontograma",label:"Periodontograma",style:"border-[#d7d2e2]! bg-[#eeebf3]! text-[#503f75]! hover:bg-[#e4e0ec]! data-[state=active]:border-[#7d66ad]! data-[state=active]:bg-[#7d66ad]! data-[state=active]:text-white!"},
@@ -129,7 +130,6 @@ const PATIENT_TABS=[
   {value:"implantologia",label:"Implantología",style:"border-[#cdc3e0]! bg-[#e9e3f4]! text-[#4b2f78]! hover:bg-[#ded5ef]! data-[state=active]:border-[#6b4aa0]! data-[state=active]:bg-[#6b4aa0]! data-[state=active]:text-white!"},
   {value:"ortodoncia",label:"Ortodoncia",style:"border-[#d0cadd]! bg-[#edebf2]! text-[#4d3c70]! hover:bg-[#e3dfeb]! data-[state=active]:border-[#765ea9]! data-[state=active]:bg-[#765ea9]! data-[state=active]:text-white!"},
   {value:"presupuestos",label:"Presupuestos",style:"border-[#c0b8d2]! bg-[#d9d4e4]! text-[#423360]! hover:bg-[#cfc9dc]! data-[state=active]:border-[#473a6d]! data-[state=active]:bg-[#473a6d]! data-[state=active]:text-white!"},
-  {value:"linkpago",label:"Link de pago",style:"border-[#c7c0d6]! bg-[#e0dce9]! text-[#49396b]! hover:bg-[#d5d0e1]! data-[state=active]:border-[#473a6d]! data-[state=active]:bg-[#473a6d]! data-[state=active]:text-white!"},
   {value:"aranceles",label:"Aranceles",style:"border-[#bdb4cf]! bg-[#e1dde9]! text-[#443663]! hover:bg-[#d5d0e1]! data-[state=active]:border-[#5c4886]! data-[state=active]:bg-[#5c4886]! data-[state=active]:text-white!"},
 ] as const;
 const HelpPanel = lazy(() => import("@/components/help-panel").then(module => ({ default: module.HelpPanel })));

@@ -23,7 +23,7 @@ const READ = new Set(["GET", "HEAD"]);
 const READS: Record<StaffRole, string[]> = {
   recepcion: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/appointment-confirmations", "/api/controles", "/api/dashboard",
-    "/api/calendar", "/api/presupuesto", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
+    "/api/calendar", "/api/presupuesto", "/api/payment-link", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
     "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar", "/api/caja",
     "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios",
   ],
@@ -40,7 +40,7 @@ const WRITES: Record<StaffRole, string[]> = {
     "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations", "POST /api/appointment-confirmations",
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
-    "POST /api/caja",
+    "POST /api/caja", "POST /api/payment-link", "PUT /api/payment-link",
     "POST /api/ingreso-paciente/enlace",
     "POST /api/contacto", "POST /api/ayuda",
     // Agenda semanal (editar/borrar/asignar paciente). Conectar o quitar calendarios sigue siendo solo del dueño (managesSpace en la ruta).
@@ -106,7 +106,7 @@ export const navAllowed = (role: string | null | undefined, section: string) => 
 
 /** Pestañas de la ficha por rol. Recepción: presupuestos y el historial sin lo clínico (datos administrativos van en el encabezado). */
 const TABS: Record<StaffRole, Set<string>> = {
-  recepcion: new Set(["presupuestos", "historial"]),
+  recepcion: new Set(["presupuestos", "historial", "linkpago"]),
   asistente: new Set(["evoluciones", "historial", "odontograma", "periodontograma", "imagenes", "endodoncia", "ortodoncia", "presupuestos"]),
 };
 export const tabAllowed = (role: string | null | undefined, tab: string) => !isStaffRole(role) || TABS[role].has(tab);
