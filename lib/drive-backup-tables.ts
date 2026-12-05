@@ -107,7 +107,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   dictation_feedback: "registro para mejorar el dictado; la nota confirmada va en la evolución",
   audit_note_claims: "cálculo derivado de las evoluciones",
   audit_decisions: SETTINGS, agenda_blocks: SETTINGS, box_schedules: SETTINGS, treatment_boxes: SETTINGS, treatment_boxes_seeded: SETTINGS,
-  professionals: SETTINGS, professionals_seeded: SETTINGS, professional_document_settings: SETTINGS, professional_registrations: SETTINGS,
+  professionals: SETTINGS, professionals_seeded: SETTINGS, professional_document_settings: SETTINGS, professional_payment_links: SETTINGS, professional_registrations: SETTINGS,
   clinician_profiles: SETTINGS, clinic_members: SETTINGS, clinic_settings: SETTINGS, owner_prefs: SETTINGS, budget_formats: SETTINGS,
   custom_prestaciones: SETTINGS, hidden_prestaciones: SETTINGS, prestacion_names: SETTINGS, prestacion_prices: SETTINGS, import_header_mappings: SETTINGS,
   signature_history: "firma del profesional, no del paciente", signature_unlock: CREDENTIALS,
