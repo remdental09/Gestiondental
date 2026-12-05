@@ -156,8 +156,10 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
         finding: { condition: "sealant", depth: null, icdas: null, activity: null },
         ...meta(`Sellante en ${faceName(surface, tooth)}`),
       }));
-    case "destartraje":
-      return [{ action: "addToothNote", tooth, text: detail ? `Destartraje ${input.scope}. ${detail}` : `Destartraje ${input.scope} y pulido coronario`, clinicalDate: date }];
+    case "destartraje": {
+      const scope = input.scope ?? "supragingival";
+      return [{ action: "addToothNote", tooth, text: detail ? `Destartraje ${scope}. ${detail}` : `Destartraje ${scope} y pulido coronario`, clinicalDate: date }];
+    }
     case "fluor":
       return [{ action: "addToothNote", tooth, text: detail ? `Aplicación de flúor barniz. ${detail}` : "Aplicación de flúor barniz", clinicalDate: date }];
     case "corona":
@@ -168,9 +170,11 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
         { action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "tooth", clinicalDate: date, historyTitle: `Corona${temp} de ${input.material}` },
       ];
     case "incrustacion": {
-      const title = `${input.subtype}${input.provisional ? " provisorio" : ""} (${input.material})`;
-      if (input.surfaces.length > 0) {
-        return input.surfaces.map(surface => ({
+      const subtype = input.subtype ?? "Overlay";
+      const surfaces = input.surfaces ?? [];
+      const title = `${subtype}${input.provisional ? " provisorio" : ""} (${input.material})`;
+      if (surfaces.length > 0) {
+        return surfaces.map(surface => ({
           action: "setToothSurface", tooth, surface,
           finding: { condition: "other_restoration", depth: null, icdas: null, activity: null },
           ...meta(`${title} en ${faceName(surface, tooth)}`),
@@ -179,18 +183,22 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
       return [{ action: "addToothNote", tooth, text: detail ? `${title}. ${detail}` : title, clinicalDate: date }];
     }
     case "carilla": {
-      const title = `Carilla vestibular${input.provisional ? " provisoria" : ""} (${input.subtype})`;
+      const subtype = input.subtype ?? "Cerámica";
+      const title = `Carilla vestibular${input.provisional ? " provisoria" : ""} (${subtype})`;
       return [{
         action: "setToothSurface", tooth, surface: "V",
         finding: { condition: "other_restoration", depth: null, icdas: null, activity: null },
         ...meta(title),
       }];
     }
-    case "perno":
-      return [{ action: "addToothNote", tooth, text: detail ? `${input.subtype}. ${detail}` : `${input.subtype} instalado`, clinicalDate: date }];
+    case "perno": {
+      const subtype = input.subtype ?? "Perno fibra de vidrio";
+      return [{ action: "addToothNote", tooth, text: detail ? `${subtype}. ${detail}` : `${subtype} instalado`, clinicalDate: date }];
+    }
     case "puente": {
+      const role = input.role ?? "Pilar de puente";
       const tempBridge = input.provisional ? " provisorio" : "";
-      if (input.role === "Pilar de puente") {
+      if (role === "Pilar de puente") {
         if (isImplant(status)) {
           return [{ action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "implant", ...meta(`Pilar de puente${tempBridge} sobre implante (${input.material})`) }];
         }
@@ -201,8 +209,11 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
       }
       return [{ action: "addToothNote", tooth, text: detail ? `Póntico de puente${tempBridge} (${input.material}). ${detail}` : `Póntico de puente${tempBridge} (${input.material})`, clinicalDate: date }];
     }
-    case "protesis_removible":
-      return [{ action: "addToothNote", tooth, text: detail ? `Prótesis removible (${input.prosthesisKind}): ${input.stage.toLowerCase()}. ${detail}` : `Prótesis removible (${input.prosthesisKind}): ${input.stage.toLowerCase()}`, clinicalDate: date }];
+    case "protesis_removible": {
+      const prosthesisKind = input.prosthesisKind ?? "Parcial acrílica";
+      const stage = input.stage ?? "Instalación / entrega";
+      return [{ action: "addToothNote", tooth, text: detail ? `Prótesis removible (${prosthesisKind}): ${stage.toLowerCase()}. ${detail}` : `Prótesis removible (${prosthesisKind}): ${stage.toLowerCase()}`, clinicalDate: date }];
+    }
     case "implante": {
       // Si el implante ya estaba y solo se agrega la corona, no se registra otra instalación.
       if (isImplant(status) && input.crownMaterial) return [{ action: "setCrownDetails", tooth, material: input.crownMaterial, shade: "", foundation: "implant", ...meta(`Corona${temp} sobre implante (${input.crownMaterial})`) }];
@@ -219,8 +230,10 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
       return [{ action: "setToothStatus", tooth, status: input.status, ...meta(input.status) }];
     case "pulido_radicular":
       return [{ action: "addToothNote", tooth, text: detail ? `Pulido radicular / curetaje periodontal. ${detail}` : "Pulido radicular / curetaje periodontal", clinicalDate: date }];
-    case "ortodoncia":
-      return [{ action: "addToothNote", tooth, text: detail ? `Ortodoncia: ${input.actionKind.toLowerCase()}. ${detail}` : `Ortodoncia: ${input.actionKind.toLowerCase()}`, clinicalDate: date }];
+    case "ortodoncia": {
+      const actionKind = input.actionKind ?? "Control / activación";
+      return [{ action: "addToothNote", tooth, text: detail ? `Ortodoncia: ${actionKind.toLowerCase()}. ${detail}` : `Ortodoncia: ${actionKind.toLowerCase()}`, clinicalDate: date }];
+    }
     case "lesion":
       return [{ action: "setToothStatus", tooth, status: input.status, ...meta(`Diagnóstico: ${input.status}`) }];
     case "nota":
@@ -271,34 +284,43 @@ export function evolveNote(tooth: number, input: EvolveInput, note: string, stat
     switch (input.kind) {
       case "obturacion": return `obturación en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")} (${input.material})`;
       case "sellante": return `sellante en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")}`;
-      case "destartraje": return `destartraje ${input.scope} y pulido coronario`;
+      case "destartraje": return `destartraje ${input.scope ?? "supragingival"} y pulido coronario`;
       case "fluor": return "aplicación de flúor barniz";
       // Una provisoria lo dice en la misma línea, para que el tratamiento no se dé por terminado.
       case "corona": return `${isImplant(status) ? crownOnImplant(input.material, input.provisional) : `corona${input.provisional ? " provisoria" : ""} de ${crownText(input.material)}`} colocada`;
       case "incrustacion": {
-        const faces = input.surfaces.length ? ` en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")}` : "";
-        return `incrustación tipo ${input.subtype.toLowerCase()} ${input.provisional ? "provisoria" : "definitiva colocada"} de ${crownText(input.material)}${faces}`;
+        const subtype = (input.subtype ?? "Overlay").toLowerCase();
+        const surfaces = input.surfaces ?? [];
+        const faces = surfaces.length ? ` en ${surfaces.map(surface => faceName(surface, tooth)).join(", ")}` : "";
+        return `incrustación tipo ${subtype} ${input.provisional ? "provisoria" : "definitiva colocada"} de ${crownText(input.material)}${faces}`;
       }
-      case "carilla": return `carilla vestibular (${input.subtype.toLowerCase()}) ${input.provisional ? "provisoria" : "definitiva colocada"}`;
-      case "perno": return `${input.subtype.toLowerCase()} instalado`;
-      case "puente":
+      case "carilla": return `carilla vestibular (${(input.subtype ?? "Cerámica").toLowerCase()}) ${input.provisional ? "provisoria" : "definitiva colocada"}`;
+      case "perno": return `${(input.subtype ?? "Perno fibra de vidrio").toLowerCase()} instalado`;
+      case "puente": {
+        const role = (input.role ?? "Pilar de puente").toLowerCase();
         return input.provisional
-          ? `puente fijo provisorio: ${input.role.toLowerCase()} de ${crownText(input.material)}`
-          : `se cementa el puente fijo (${input.role.toLowerCase()} de ${crownText(input.material)})`;
-      case "protesis_removible":
-        if (input.stage === "Instalación / entrega") return `se instala la prótesis removible (${input.prosthesisKind.toLowerCase()})`;
-        if (input.stage === "Impresión / prueba") return `impresión y prueba de prótesis removible (${input.prosthesisKind.toLowerCase()})`;
-        return `reparación de prótesis removible (${input.prosthesisKind.toLowerCase()})`;
+          ? `puente fijo provisorio: ${role} de ${crownText(input.material)}`
+          : `se cementa el puente fijo (${role} de ${crownText(input.material)})`;
+      }
+      case "protesis_removible": {
+        const prosthesisKind = (input.prosthesisKind ?? "Parcial acrílica").toLowerCase();
+        const stage = input.stage ?? "Instalación / entrega";
+        if (stage === "Instalación / entrega") return `se instala la prótesis removible (${prosthesisKind})`;
+        if (stage === "Impresión / prueba") return `impresión y prueba de prótesis removible (${prosthesisKind})`;
+        return `reparación de prótesis removible (${prosthesisKind})`;
+      }
       case "implante":
         if (isImplant(status) && input.crownMaterial) return `${crownOnImplant(input.crownMaterial, input.provisional)} colocada`;
         return `${input.status === "Implante" ? "implante colocado" : "implante con pilar"}${input.crownMaterial ? `, con ${crownOnImplant(input.crownMaterial, input.provisional)}` : ""}`;
       case "extraccion": return isImplant(status) ? "explantación (pieza ausente)" : `extracción${input.reason === "caries" ? " por caries" : ""} (pieza ausente)`;
       case "endodoncia": return input.status.toLowerCase();
       case "pulido_radicular": return "pulido radicular / curetaje periodontal";
-      case "ortodoncia":
-        return input.actionKind === "Entrega de contención / retenedor"
+      case "ortodoncia": {
+        const actionKind = input.actionKind ?? "Control / activación";
+        return actionKind === "Entrega de contención / retenedor"
           ? "entrega de retenedor de ortodoncia"
-          : `${input.actionKind.toLowerCase()} (ortodoncia)`;
+          : `${actionKind.toLowerCase()} (ortodoncia)`;
+      }
       case "lesion": return input.status;
       case "nota": return "";
     }
@@ -320,19 +342,19 @@ export function evolveSummary(tooth: number, input: EvolveInput, date: string): 
   switch (input.kind) {
     case "obturacion": return `obturación en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")} (${input.material}), fechada ${day}`;
     case "sellante": return `sellante en ${input.surfaces.map(surface => faceName(surface, tooth)).join(", ")}, fechado ${day}`;
-    case "destartraje": return `destartraje ${input.scope}, fechado ${day}`;
+    case "destartraje": return `destartraje ${input.scope ?? "supragingival"}, fechado ${day}`;
     case "fluor": return `flúor barniz, fechado ${day}`;
     case "corona": return `corona${input.provisional ? " provisoria" : ""} de ${crownText(input.material)}, fechada ${day}`;
-    case "incrustacion": return `${input.subtype.toLowerCase()}${input.provisional ? " provisorio" : ""} de ${crownText(input.material)}, fechado ${day}`;
-    case "carilla": return `carilla vestibular (${input.subtype.toLowerCase()}), fechada ${day}`;
-    case "perno": return `${input.subtype.toLowerCase()}, fechado ${day}`;
-    case "puente": return `${input.role.toLowerCase()}${input.provisional ? " provisorio" : ""} de ${crownText(input.material)}, fechado ${day}`;
-    case "protesis_removible": return `prótesis removible ${input.prosthesisKind.toLowerCase()} (${input.stage.toLowerCase()}), fechada ${day}`;
+    case "incrustacion": return `${(input.subtype ?? "Overlay").toLowerCase()}${input.provisional ? " provisorio" : ""} de ${crownText(input.material)}, fechado ${day}`;
+    case "carilla": return `carilla vestibular (${(input.subtype ?? "Cerámica").toLowerCase()}), fechada ${day}`;
+    case "perno": return `${(input.subtype ?? "Perno fibra de vidrio").toLowerCase()}, fechado ${day}`;
+    case "puente": return `${(input.role ?? "Pilar de puente").toLowerCase()}${input.provisional ? " provisorio" : ""} de ${crownText(input.material)}, fechado ${day}`;
+    case "protesis_removible": return `prótesis removible ${(input.prosthesisKind ?? "Parcial acrílica").toLowerCase()} (${(input.stage ?? "Instalación / entrega").toLowerCase()}), fechada ${day}`;
     case "implante": return `${input.status.toLowerCase()}${input.crownMaterial ? ` con corona${input.provisional ? " provisoria" : ""} de ${crownText(input.crownMaterial)}` : ""}, fechado ${day}`;
     case "extraccion": return `extracción (pieza ausente), fechada ${day}`;
     case "endodoncia": return `${input.status.toLowerCase()}, fechado ${day}`;
     case "pulido_radicular": return `pulido radicular, fechado ${day}`;
-    case "ortodoncia": return `${input.actionKind.toLowerCase()}, fechado ${day}`;
+    case "ortodoncia": return `${(input.actionKind ?? "Control / activación").toLowerCase()}, fechado ${day}`;
     case "lesion": return `${input.status}, fechado ${day}`;
     case "nota": return `nota de evolución, fechada ${day}`;
   }
