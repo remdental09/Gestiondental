@@ -30,6 +30,7 @@ El usuario es un dentista que quiere dedicarse a la clínica, no a la administra
 5. **Rápido y sin sorpresas.** Respuestas en segundos, estados de carga claros, nunca una pantalla pegada. Los efectos visuales son sutiles y respetan «reducir movimiento».
 6. **Arreglar la causa, no el síntoma.** Ante un error clínico, corregir el modelo (reglas de coherencia, historial por fecha) y agregar un caso de prueba; no parchar caso por caso.
 7. **Software universal.** SpeakDent es para cualquier cirujano dentista: prestaciones, aranceles, valores, repartos y flujos de trabajo los elige cada uno. Nada del modo de trabajar o de cobrar de un profesional queda fijo en el código.
+8. **Sin desplazamiento lateral.** En módulos y formularios, el contenido debe adaptarse al ancho: envolver controles, usar tarjetas o cuadrantes, o escalar el diagrama. No agregar `overflow-x-auto` ni `overflow-x-scroll`; el gate lo detecta. Si una vista clínica realmente requiere desplazamiento horizontal, justificarlo con `horizontal-scroll-exception:` inmediatamente antes del contenedor y mantener toda la información accesible.
 
 ## Control de calidad (gate)
 - `npm run check` (tipos + pruebas) debe pasar antes de abrir un PR; en GitHub, `.github/workflows/gate.yml` ejecuta tipos, pruebas y compilación en cada PR y el despliegue a Cloudflare repite tipos y pruebas antes de publicar.

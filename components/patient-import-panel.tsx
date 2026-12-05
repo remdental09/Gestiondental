@@ -213,18 +213,33 @@ export function PatientImportPanel() {
             </li>)}
           </ul>
         </details>
-        {kind === "pacientes" && <div className="overflow-x-auto rounded-lg border border-[#e6e4ee]">
-          <table className="w-full min-w-[640px] text-left text-sm" data-testid="importar-vista-previa">
-            <thead className="bg-[#f6f5fa] text-xs text-[#4f4e62]"><tr><th className="p-2">Fila</th><th className="p-2">Estado</th><th className="p-2">Nombre</th><th className="p-2">RUT</th><th className="p-2">Nacimiento</th><th className="p-2">Teléfono</th><th className="p-2">Correo</th><th className="p-2">Avisos</th></tr></thead>
-            <tbody>{patientRows.slice(0, 8).map(row => <tr key={row.line} className="border-t border-[#efedf4] align-top">
-              <td className="p-2 text-[#6b6a7c]">{row.line}</td>
-              <td className="p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></td>
-              <td className="p-2">{row.data.name || "—"}</td><td className="p-2 whitespace-nowrap">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</td>
-              <td className="p-2 whitespace-nowrap">{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</td><td className="p-2 whitespace-nowrap">{row.data.phone || "—"}</td><td className="p-2">{row.data.email || "—"}</td>
-              <td className="p-2 text-xs text-[#8a2f3c]">{[...row.errors, ...row.warnings, row.duplicateOf ? `Igual a la fila ${row.duplicateOf}` : ""].filter(Boolean).join(" · ")}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
+        {kind === "pacientes" && <>
+          <div className="hidden overflow-hidden rounded-lg border border-[#e6e4ee] 2xl:block">
+            <table className="w-full table-fixed text-left text-sm" data-testid="importar-vista-previa">
+              <thead className="bg-[#f6f5fa] text-xs text-[#4f4e62]"><tr><th className="p-2">Fila</th><th className="p-2">Estado</th><th className="p-2">Nombre</th><th className="p-2">RUT</th><th className="p-2">Nacimiento</th><th className="p-2">Teléfono</th><th className="p-2">Correo</th><th className="p-2">Avisos</th></tr></thead>
+              <tbody>{patientRows.slice(0, 8).map(row => <tr key={row.line} className="border-t border-[#efedf4] align-top">
+                <td className="break-words p-2 text-[#6b6a7c]">{row.line}</td>
+                <td className="break-words p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></td>
+                <td className="break-words p-2">{row.data.name || "—"}</td><td className="break-words p-2">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</td>
+                <td className="break-words p-2">{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</td><td className="break-words p-2">{row.data.phone || "—"}</td><td className="break-words p-2">{row.data.email || "—"}</td>
+                <td className="break-words p-2 text-xs text-[#8a2f3c]">{[...row.errors, ...row.warnings, row.duplicateOf ? `Igual a la fila ${row.duplicateOf}` : ""].filter(Boolean).join(" · ")}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <div className="space-y-2 2xl:hidden" data-testid="importar-vista-previa-movil">
+            {patientRows.slice(0, 8).map(row => <article key={row.line} className="min-w-0 rounded-lg border border-[#e6e4ee] bg-white p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-[#6b6a7c]">Fila {row.line}</span><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></div>
+              <h3 className="mt-1 break-words font-semibold">{row.data.name || "Sin nombre"}</h3>
+              <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1 text-xs sm:grid-cols-2">
+                <div><dt className="text-[#6b6a7c]">RUT</dt><dd className="break-words">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</dd></div>
+                <div><dt className="text-[#6b6a7c]">Nacimiento</dt><dd>{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</dd></div>
+                <div><dt className="text-[#6b6a7c]">Teléfono</dt><dd className="break-words">{row.data.phone || "—"}</dd></div>
+                <div><dt className="text-[#6b6a7c]">Correo</dt><dd className="break-words">{row.data.email || "—"}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-[#6b6a7c]">Avisos</dt><dd className="break-words text-[#8a2f3c]">{[...row.errors, ...row.warnings, row.duplicateOf ? `Igual a la fila ${row.duplicateOf}` : ""].filter(Boolean).join(" · ") || "—"}</dd></div>
+              </dl>
+            </article>)}
+          </div>
+        </>}
         {(kind === "evoluciones" || kind === "citas") && <ul className="space-y-1 text-sm text-[#4f4e62]">
           {(kind === "evoluciones" ? notes : appts).slice(0, 5).map(row => <li key={row.line} className="rounded bg-[#faf9fc] p-2"><span className="text-[#6b6a7c]">Fila {row.line}:</span> {row.rut ? formatChileanRut(row.rut) : "sin RUT"} · {"date" in row ? `${row.date.split("-").reverse().join("-")} · ${row.text.slice(0, 80)}` : `${row.day.split("-").reverse().join("-")} ${row.time} · ${row.reason}`}{row.errors.length > 0 && <span className="block text-xs text-[#8a2f3c]">{row.errors.join(" · ")}</span>}</li>)}
         </ul>}

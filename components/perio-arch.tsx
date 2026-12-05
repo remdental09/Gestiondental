@@ -282,8 +282,8 @@ export function PerioArch({ teeth, toothStatuses, selected, onSelect, onOpen, re
   const faceLabel = face === "vestibular" ? "Vestibular" : "Lingual / palatino";
   return <div className="space-y-3">
     <FaceAndGum face={face} setFace={setFace} gumPct={gumPct} setGumPct={setGumPct} label="Cara de la arcada" />
-    <div className={`overflow-x-auto ${STAGE}`}>
-      <div className="min-w-[1100px] min-[1800px]:min-w-[780px] px-2 py-3 text-white">
+    <div className={`${STAGE}`}>
+      <div className="w-full min-w-0 px-2 py-3 text-white">
         <p className="px-4 text-[11px] font-semibold uppercase tracking-wider text-white/55">Maxilar · {faceLabel}</p>
         <ArchRow jaw="upper" face={face} geo={geos.upper} view={views.upper} images={images} gumOpacity={gumPct / 100} selected={selected} teeth={teeth} onSelect={onSelect} onOpen={onOpen} />
         <div className="mx-auto my-1 h-px w-[70%] bg-gradient-to-r from-transparent via-white/20 to-transparent" />

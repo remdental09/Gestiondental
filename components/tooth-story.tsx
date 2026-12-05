@@ -55,8 +55,8 @@ export function ToothStory({ tooth, history, endoNow = false, size = "compact", 
         <p className="mt-2 text-[11px] text-[#6b6a7c]">Imagen referencial, no es el paciente.</p>
       </div>
     </div>
-    <ol className="mt-3 flex gap-2 overflow-x-auto pb-1" aria-label="Etapas de la pieza" data-testid="story-strip">
-      {stages.map((item, i) => <li key={item.id} className="shrink-0"><button type="button" data-testid="story-stage" aria-current={i === index} onClick={() => { setPlaying(false); setCompare(false); setIndex(i); }} className={`block w-16 rounded-lg border p-1 text-left ${i === index ? "border-[#473a6d] ring-2 ring-[#473a6d]/30" : "border-[#dddbe6]"}`}><span className="block aspect-[420/576] overflow-hidden rounded bg-[#f7f6fa]"><StageImage stage={item} tooth={tooth} large={false} /></span><span className="mt-1 block text-[10px] font-semibold leading-tight text-[#3b3355]">{shown(item.day)}</span><span className="block truncate text-[10px] text-[#6b6a7c]">{item.current ? "Hoy" : item.label}</span></button></li>)}
+    <ol className="mt-3 flex flex-wrap gap-2 pb-1" aria-label="Etapas de la pieza" data-testid="story-strip">
+      {stages.map((item, i) => <li key={item.id}><button type="button" data-testid="story-stage" aria-current={i === index} onClick={() => { setPlaying(false); setCompare(false); setIndex(i); }} className={`block w-16 rounded-lg border p-1 text-left ${i === index ? "border-[#473a6d] ring-2 ring-[#473a6d]/30" : "border-[#dddbe6]"}`}><span className="block aspect-[420/576] overflow-hidden rounded bg-[#f7f6fa]"><StageImage stage={item} tooth={tooth} large={false} /></span><span className="mt-1 block text-[10px] font-semibold leading-tight text-[#3b3355]">{shown(item.day)}</span><span className="block truncate text-[10px] text-[#6b6a7c]">{item.current ? "Hoy" : item.label}</span></button></li>)}
     </ol>
   </section>;
 }

@@ -130,8 +130,8 @@ export default function PanelDesarrollador() {
 
             {rows.length > 0 && (
               <>
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full text-left text-sm" data-testid="tabla-dentistas">
+                <div className="hidden overflow-hidden 2xl:block">
+                  <table className="w-full table-fixed text-left text-sm" data-testid="tabla-dentistas">
                     <thead className="bg-[#f7f6fa] text-xs uppercase tracking-wide text-[#6f6d80]">
                       <tr><th className="px-4 py-3 font-medium">Dentista</th><th className="px-4 py-3 font-medium">RUT</th><th className="px-4 py-3 font-medium">Especialidad</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Primer ingreso</th><th className="px-4 py-3 font-medium">Último ingreso</th><th className="px-4 py-3 text-right font-medium">Visitas</th><th className="px-4 py-3 text-right font-medium">Pacientes</th><th className="px-4 py-3 text-right font-medium">Evoluciones</th></tr>
                     </thead>
@@ -139,11 +139,11 @@ export default function PanelDesarrollador() {
                       {rows.map(r => (
                         <tr key={r.key} className="align-top hover:bg-[#faf9fc]">
                           <td className="px-4 py-3"><p className="font-semibold">{r.name || r.googleName || "—"}</p><p className="text-xs text-[#6f6d80]">{r.email}</p>{r.clinic && <p className="text-xs text-[#6f6d80]">{r.clinic}</p>}</td>
-                          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{r.rut || "—"}</td>
+                          <td className="break-words px-4 py-3 tabular-nums">{r.rut || "—"}</td>
                           <td className="px-4 py-3">{r.specialty || "—"}{r.extraTitles && <p className="text-xs text-[#6f6d80]">{r.extraTitles}</p>}</td>
                           <td className="px-4 py-3"><Status row={r} /></td>
-                          <td className="whitespace-nowrap px-4 py-3">{fmt(r.firstSeen, false)}</td>
-                          <td className="whitespace-nowrap px-4 py-3">{fmt(r.lastSeen)}</td>
+                          <td className="break-words px-4 py-3">{fmt(r.firstSeen, false)}</td>
+                          <td className="break-words px-4 py-3">{fmt(r.lastSeen)}</td>
                           <td className="px-4 py-3 text-right tabular-nums">{r.visits}</td>
                           <td className="px-4 py-3 text-right tabular-nums">{r.patients}</td>
                           <td className="px-4 py-3 text-right tabular-nums">{r.notes}</td>
@@ -152,7 +152,7 @@ export default function PanelDesarrollador() {
                     </tbody>
                   </table>
                 </div>
-                <ul className="divide-y divide-[#eceaf2] md:hidden" data-testid="lista-dentistas-movil">
+                <ul className="divide-y divide-[#eceaf2] 2xl:hidden" data-testid="lista-dentistas-movil">
                   {rows.map(r => (
                     <li key={r.key} className="space-y-2 p-4">
                       <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate font-semibold">{r.name || r.googleName || r.email}</p><p className="truncate text-xs text-[#6f6d80]">{r.email}</p></div><Status row={r} /></div>
