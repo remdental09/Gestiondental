@@ -174,7 +174,7 @@ export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
             <p className="mt-0.5 text-sm text-[#615f73]">{selectedBudget.date} · {selectedBudget.status}</p>
           </div>
           {selectedBudget.items.length ? <ul className="divide-y divide-[#e6e4ee] rounded-md border border-[#e6e4ee] bg-white px-3">
-            {selectedBudget.items.map((item, index) => <li key={${item.label}-${index}} className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2" data-testid="payment-link-budget-item">
+            {selectedBudget.items.map((item, index) => <li key={index} className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2" data-testid="payment-link-budget-item">
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-medium">{item.label}</p>
                 {item.phase && <p className="mt-0.5 text-xs text-[#615f73]">{item.phase}</p>}
