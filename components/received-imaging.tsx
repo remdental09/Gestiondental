@@ -19,8 +19,8 @@ const KIND_LABEL: Record<Kind, string> = { informe: "Informe", radiografia: "Rad
 const isPdf = (item: InboxItem) => item.contentType === "application/pdf";
 /** Lo que la IA dijo que es; si no lo sabe, un PDF se trata como informe y una imagen como radiografía. */
 const guessKind = (item: InboxItem): Kind => item.docKind === "informe" || item.docKind === "radiografia" || item.docKind === "tomografia" ? item.docKind : isPdf(item) ? "informe" : "radiografia";
-const cell = "w-full min-w-[8rem] rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm hover:border-[#dddbe6] focus:border-[#473a6d] focus:bg-white focus:outline-none";
-const head = "whitespace-nowrap border-b border-[#dddbe6] bg-[#f3f1f7] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#473a6d]";
+const cell = "w-full min-w-0 rounded-md border border-[#d8d3e5] bg-white px-2 py-2 text-sm hover:border-[#9d93c4] focus:border-[#473a6d] focus:outline-none";
+const head = "border-b border-[#dddbe6] bg-[#f3f1f7] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#473a6d]";
 const button = "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg px-3 text-sm font-semibold disabled:opacity-50";
 
 /** Módulo «Imagenología recibida»: tabla de lo que llegó por correo a informes@speakdent.cl, para asignar cada archivo a su paciente. */
@@ -78,7 +78,7 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient, onInb
   }, [items, edits, suggestions, sort, onlyOpen, patients]);
 
   const sortBy = (key: SortKey) => setSort(previous => ({ key, dir: previous.key === key ? (previous.dir === 1 ? -1 : 1) : key === "id" ? -1 : 1 }));
-  const header = (key: SortKey, label: string) => <th className={head} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}><button type="button" className="inline-flex items-center gap-1 uppercase" onClick={() => sortBy(key)}>{label}{sort.key === key && (sort.dir === 1 ? <ArrowUp className="size-3"/> : <ArrowDown className="size-3"/>)}</button></th>;
+  const header = (key: SortKey, label: string) => <th className={head} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}><button type="button" className="inline-flex max-w-full items-center gap-1 text-left uppercase" onClick={() => sortBy(key)}>{label}{sort.key === key && (sort.dir === 1 ? <ArrowUp className="size-3 shrink-0"/> : <ArrowDown className="size-3 shrink-0"/>)}</button></th>;
 
   const reread = async (item: InboxItem) => {
     setBusyId(item.id); setError("");
@@ -132,8 +132,16 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient, onInb
   return <section className="surface space-y-4" data-testid="received-imaging" aria-label="Imagenología recibida">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-semibold">Imagenología recibida</h2><p className="mt-1 max-w-3xl text-sm text-[#615f73]">Informes, radiografías y tomografías que reenvías por correo a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas o desde otro que autorices abajo. La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.</p></div>
-      <div className="flex flex-wrap items-center gap-3"><label className="flex min-h-9 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}/>Solo sin paciente</label>
-        <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex min-h-9 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}/>Solo sin paciente</label>
+        <label className="flex min-h-9 items-center gap-1 text-xs font-medium text-[#615f73] 2xl:hidden">Ordenar
+          <select aria-label="Ordenar por" className="max-w-32 rounded-md border border-[#c9c4da] bg-white px-2 py-1.5 text-xs text-[#473a6d]" value={sort.key} onChange={event => { const key = event.target.value as SortKey; setSort({ key, dir: key === "id" ? -1 : 1 }); }}>
+            <option value="id">Recibido</option><option value="kind">Tipo</option><option value="patient">Paciente</option><option value="center">Centro</option><option value="radiologist">Radiólogo</option><option value="date">Fecha</option>
+          </select>
+        </label>
+        <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d] 2xl:hidden`} onClick={() => setSort(previous => ({ ...previous, dir: previous.dir === 1 ? -1 : 1 }))} aria-label={sort.dir === 1 ? "Orden ascendente" : "Orden descendente"} title={sort.dir === 1 ? "Orden ascendente" : "Orden descendente"}>{sort.dir === 1 ? <ArrowUp className="size-4"/> : <ArrowDown className="size-4"/>}</button>
+        <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button>
+      </div>
     </div>
     <InboxSenders/>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
