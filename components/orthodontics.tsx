@@ -253,7 +253,7 @@ export function OrthodonticsPanel({ patientId, patientName, images, onUploadImag
   return <div className="surface space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">Ortodoncia</h3><p className="mt-1 text-sm text-[#615f73]">Diagnóstico, plan técnico, fotos y controles del tratamiento.</p></div>
       <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle[summary.status]}`}>{summary.status}</span></div>
-    <div role="tablist" aria-label="Secciones de ortodoncia" className="flex gap-1 overflow-x-auto rounded-xl border border-[#dddbe6] bg-[#f7f6fa] p-1">{SECTIONS.map(name => <button key={name} type="button" role="tab" aria-selected={section === name} onClick={() => setSection(name)} className={`shrink-0 rounded-lg px-3 py-2 text-sm font-semibold ${section === name ? "bg-white text-[#473a6d] shadow-sm" : "text-[#615f73]"}`}>{name}</button>)}</div>
+    <div role="tablist" aria-label="Secciones de ortodoncia" className="flex flex-wrap gap-1 rounded-xl border border-[#dddbe6] bg-[#f7f6fa] p-1">{SECTIONS.map(name => <button key={name} type="button" role="tab" aria-selected={section === name} onClick={() => setSection(name)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${section === name ? "bg-white text-[#473a6d] shadow-sm" : "text-[#615f73]"}`}>{name}</button>)}</div>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {message && !error && <p role="status" className="text-sm font-medium text-[#3a2f5a]">{message}</p>}
     {section === "Resumen" && renderSummary()}
