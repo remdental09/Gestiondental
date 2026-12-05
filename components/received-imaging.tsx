@@ -19,8 +19,8 @@ const KIND_LABEL: Record<Kind, string> = { informe: "Informe", radiografia: "Rad
 const isPdf = (item: InboxItem) => item.contentType === "application/pdf";
 /** Lo que la IA dijo que es; si no lo sabe, un PDF se trata como informe y una imagen como radiografía. */
 const guessKind = (item: InboxItem): Kind => item.docKind === "informe" || item.docKind === "radiografia" || item.docKind === "tomografia" ? item.docKind : isPdf(item) ? "informe" : "radiografia";
-const cell = "w-full min-w-[8rem] rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm hover:border-[#dddbe6] focus:border-[#473a6d] focus:bg-white focus:outline-none";
-const head = "whitespace-nowrap border-b border-[#dddbe6] bg-[#f3f1f7] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#473a6d]";
+const cell = "w-full min-w-0 rounded-md border border-[#d8d3e5] bg-white px-2 py-2 text-sm hover:border-[#9d93c4] focus:border-[#473a6d] focus:outline-none";
+const head = "border-b border-[#dddbe6] bg-[#f3f1f7] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#473a6d]";
 const button = "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg px-3 text-sm font-semibold disabled:opacity-50";
 
 /** Módulo «Imagenología recibida»: tabla de lo que llegó por correo a informes@speakdent.cl, para asignar cada archivo a su paciente. */
@@ -78,7 +78,7 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient, onInb
   }, [items, edits, suggestions, sort, onlyOpen, patients]);
 
   const sortBy = (key: SortKey) => setSort(previous => ({ key, dir: previous.key === key ? (previous.dir === 1 ? -1 : 1) : key === "id" ? -1 : 1 }));
-  const header = (key: SortKey, label: string) => <th className={head} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}><button type="button" className="inline-flex items-center gap-1 uppercase" onClick={() => sortBy(key)}>{label}{sort.key === key && (sort.dir === 1 ? <ArrowUp className="size-3"/> : <ArrowDown className="size-3"/>)}</button></th>;
+  const header = (key: SortKey, label: string) => <th className={head} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}><button type="button" className="inline-flex max-w-full items-center gap-1 text-left uppercase" onClick={() => sortBy(key)}>{label}{sort.key === key && (sort.dir === 1 ? <ArrowUp className="size-3 shrink-0"/> : <ArrowDown className="size-3 shrink-0"/>)}</button></th>;
 
   const reread = async (item: InboxItem) => {
     setBusyId(item.id); setError("");
@@ -132,28 +132,85 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient, onInb
   return <section className="surface space-y-4" data-testid="received-imaging" aria-label="Imagenología recibida">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-semibold">Imagenología recibida</h2><p className="mt-1 max-w-3xl text-sm text-[#615f73]">Informes, radiografías y tomografías que reenvías por correo a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas o desde otro que autorices abajo. La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.</p></div>
-      <div className="flex flex-wrap items-center gap-3"><label className="flex min-h-9 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}/>Solo sin paciente</label>
-        <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex min-h-9 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}/>Solo sin paciente</label>
+        <label className="flex min-h-9 items-center gap-1 text-xs font-medium text-[#615f73] 2xl:hidden">Ordenar
+          <select aria-label="Ordenar por" className="max-w-32 rounded-md border border-[#c9c4da] bg-white px-2 py-1.5 text-xs text-[#473a6d]" value={sort.key} onChange={event => { const key = event.target.value as SortKey; setSort({ key, dir: key === "id" ? -1 : 1 }); }}>
+            <option value="id">Recibido</option><option value="kind">Tipo</option><option value="patient">Paciente</option><option value="center">Centro</option><option value="radiologist">Radiólogo</option><option value="date">Fecha</option>
+          </select>
+        </label>
+        <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d] 2xl:hidden`} onClick={() => setSort(previous => ({ ...previous, dir: previous.dir === 1 ? -1 : 1 }))} aria-label={sort.dir === 1 ? "Orden ascendente" : "Orden descendente"} title={sort.dir === 1 ? "Orden ascendente" : "Orden descendente"}>{sort.dir === 1 ? <ArrowUp className="size-4"/> : <ArrowDown className="size-4"/>}</button>
+        <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button>
+      </div>
     </div>
     <InboxSenders/>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {!loaded ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-5 text-center text-sm text-[#6b6a7c]" role="status">Cargando la bandeja…</p>
       : !items.length ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-6 text-center text-sm text-[#6b6a7c]">Aún no llega nada. Reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, JPG o PNG) y aparecerá aquí.</p>
-      : <div className="overflow-x-auto rounded-xl border border-[#dddbe6]"><table className="min-w-[1180px] w-full border-collapse text-sm">
+      : <>
+        <div className="grid min-w-0 gap-3 2xl:hidden" data-testid="received-imaging-cards">
+          {rows.map(item => {
+            const current = value(item), found = suggestions.get(item.id) ?? [], chosen = chosenPatient(item), busy = busyId === item.id;
+            return <article key={item.id} className="min-w-0 rounded-xl border border-[#dddbe6] bg-white p-3 shadow-sm sm:p-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <a href={"/api/inbox/" + item.id} target="_blank" rel="noreferrer" className="flex w-16 shrink-0 flex-col items-center gap-1 text-xs text-[#473a6d]" aria-label={"Ver " + item.name}>
+                  {isPdf(item) ? <span className="flex size-16 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-7"/></span> : <img src={"/api/inbox/" + item.id} alt="" loading="lazy" className="size-16 rounded-lg bg-black/5 object-cover"/>}
+                  <span className="line-clamp-2 w-full break-all text-center">{item.name}</span>
+                </a>
+                <div className="min-w-0 flex-1 pt-1">
+                  <p className="break-words text-xs font-semibold text-[#473a6d] sm:text-sm">{item.receivedOn}{item.subject ? " · " + item.subject : ""}</p>
+                  {item.readStatus === "pendiente" && <span className="mt-1 block text-xs font-semibold text-[#473a6d]" role="status">Leyendo con IA…</span>}
+                  {item.readStatus === "fallido" && <button type="button" className="mt-1 text-xs font-semibold text-[#a43542] underline" disabled={busy} onClick={() => void reread(item)}>Leer con IA</button>}
+                  {item.patientName && <p className="mt-1 break-words text-xs text-[#615f73]">Dice: «{item.patientName}»{found.length === 0 ? " · sin ficha con ese nombre" : found.length > 1 ? " · " + found.length + " posibles, elige" : ""}</p>}
+                </div>
+                <div className="flex shrink-0 flex-col items-stretch gap-2">
+                  <button type="button" className={button + " min-h-10 bg-[#473a6d] px-3 text-white hover:bg-[#3a2f5a]"} disabled={busy || chosen === ""} onClick={() => void assign(item)}>{busy ? "Guardando…" : "Asignar"}</button>
+                  <div className="flex justify-end gap-2">
+                    {chosen !== "" && <button type="button" className={button + " border border-[#c9c4da] bg-white px-2 text-[#473a6d]"} onClick={() => onOpenPatient(Number(chosen))} aria-label="Abrir la ficha del paciente" title="Abrir ficha"><ExternalLink className="size-4"/></button>}
+                    <button type="button" className={button + " border border-transparent px-2 text-[#a43542] hover:bg-[#fbeff1]"} disabled={busy} onClick={() => void discard(item)} aria-label="Descartar archivo" title="Descartar"><Trash2 className="size-4"/></button>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-4 grid min-w-0 grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="min-w-0 text-xs font-semibold text-[#615f73]">Tipo
+                  <select aria-label="Tipo de archivo" className={cell} value={current.kind} onChange={event => edit(item.id, { kind: event.target.value as Kind })}>{(Object.keys(KIND_LABEL) as Kind[]).map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}</select>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-[#615f73]">Paciente
+                  <select aria-label="Paciente" className={cell} value={String(chosen)} onChange={event => edit(item.id, { patientId: event.target.value ? Number(event.target.value) : "" })}><option value="">Elegir paciente…</option>{found.length > 0 && <optgroup label="Coincidencias con el nombre leído">{found.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup>}<optgroup label="Todos los pacientes">{sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup></select>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-[#615f73]">Centro radiológico
+                  <input aria-label="Centro radiológico" className={cell} value={current.center} onChange={event => edit(item.id, { center: event.target.value })} placeholder="—"/>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-[#615f73]">Radiólogo que firma
+                  <input aria-label="Radiólogo que firma" className={cell} value={current.radiologist} onChange={event => edit(item.id, { radiologist: event.target.value })} placeholder="—"/>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-[#615f73]">Fecha
+                  <input aria-label="Fecha del informe" type="date" className={cell} value={current.reportDate} onChange={event => edit(item.id, { reportDate: event.target.value })}/>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-[#615f73]">Examen
+                  <input aria-label="Examen" className={cell} value={current.exam} onChange={event => edit(item.id, { exam: event.target.value })} placeholder="—"/>
+                </label>
+              </div>
+            </article>;
+          })}
+        </div>
+        <div className="hidden overflow-hidden rounded-xl border border-[#dddbe6] 2xl:block"><table className="w-full table-fixed border-collapse text-sm">
+          <colgroup><col className="w-[9%]"/><col className="w-[11%]"/><col className="w-[10%]"/><col className="w-[16%]"/><col className="w-[12%]"/><col className="w-[12%]"/><col className="w-[10%]"/><col className="w-[10%]"/><col className="w-[10%]"/></colgroup>
         <thead><tr><th className={head}>Archivo</th>{header("id", "Recibido")}{header("kind", "Tipo")}{header("patient", "Paciente")}{header("center", "Centro radiológico")}{header("radiologist", "Radiólogo que firma")}{header("date", "Fecha")}<th className={head}>Examen</th><th className={head}>Acciones</th></tr></thead>
         <tbody>{rows.map(item => { const current = value(item), found = suggestions.get(item.id) ?? [], chosen = chosenPatient(item), busy = busyId === item.id; return <tr key={item.id} className="border-b border-[#eceaf2] align-top odd:bg-white even:bg-[#faf9fc]">
-          <td className="px-2 py-2"><a href={`/api/inbox/${item.id}`} target="_blank" rel="noreferrer" className="flex w-24 flex-col items-center gap-1 text-xs text-[#473a6d]" aria-label={`Ver ${item.name}`}>{isPdf(item) ? <span className="flex size-16 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-7"/></span> : <img src={`/api/inbox/${item.id}`} alt="" loading="lazy" className="size-16 rounded-lg bg-black/5 object-cover"/>}<span className="line-clamp-2 break-all text-center">{item.name}</span></a></td>
-          <td className="whitespace-nowrap px-2 py-2 text-xs text-[#615f73]">{item.receivedOn}{item.subject && <span className="block max-w-[10rem] truncate">{item.subject}</span>}{item.readStatus === "pendiente" && <span className="block font-semibold text-[#473a6d]" role="status">Leyendo…</span>}{item.readStatus === "fallido" && <button type="button" className="mt-1 font-semibold text-[#a43542] underline" disabled={busy} onClick={() => void reread(item)}>Leer con IA</button>}</td>
-          <td className="px-2 py-2"><select aria-label="Tipo de archivo" className={cell} value={current.kind} onChange={event => edit(item.id, { kind: event.target.value as Kind })}>{(Object.keys(KIND_LABEL) as Kind[]).map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}</select></td>
-          <td className="px-2 py-2"><select aria-label="Paciente" className={cell} value={String(chosen)} onChange={event => edit(item.id, { patientId: event.target.value ? Number(event.target.value) : "" })}><option value="">Elegir paciente…</option>{found.length > 0 && <optgroup label="Coincidencias con el nombre leído">{found.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup>}<optgroup label="Todos los pacientes">{sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup></select>
-            {item.patientName && <span className="mt-1 block text-xs text-[#615f73]">Dice: «{item.patientName}»{found.length === 0 ? " · sin ficha con ese nombre" : found.length > 1 ? ` · ${found.length} posibles, elige` : ""}</span>}</td>
-          <td className="px-2 py-2"><input aria-label="Centro radiológico" className={cell} value={current.center} onChange={event => edit(item.id, { center: event.target.value })} placeholder="—"/></td>
-          <td className="px-2 py-2"><input aria-label="Radiólogo que firma" className={cell} value={current.radiologist} onChange={event => edit(item.id, { radiologist: event.target.value })} placeholder="—"/></td>
-          <td className="px-2 py-2"><input aria-label="Fecha del informe" type="date" className={cell} value={current.reportDate} onChange={event => edit(item.id, { reportDate: event.target.value })}/></td>
-          <td className="px-2 py-2"><input aria-label="Examen" className={`${cell} min-w-[12rem]`} value={current.exam} onChange={event => edit(item.id, { exam: event.target.value })} placeholder="—"/></td>
-          <td className="whitespace-nowrap px-2 py-2"><div className="flex flex-wrap gap-1"><button type="button" className={`${button} bg-[#473a6d] text-white hover:bg-[#3a2f5a]`} disabled={busy || chosen === ""} onClick={() => void assign(item)}>{busy ? "Guardando…" : "Asignar"}</button>
-            {chosen !== "" && <button type="button" className={`${button} border border-[#c9c4da] bg-white text-[#473a6d]`} onClick={() => onOpenPatient(Number(chosen))} aria-label="Abrir la ficha del paciente"><ExternalLink className="size-4"/></button>}
-            <button type="button" className={`${button} text-[#a43542] hover:bg-[#fbeff1]`} disabled={busy} onClick={() => void discard(item)} aria-label="Descartar archivo"><Trash2 className="size-4"/></button></div></td>
-        </tr>; })}</tbody></table></div>}
+          <td className="break-words px-1 py-2"><a href={"/api/inbox/" + item.id} target="_blank" rel="noreferrer" className="flex w-full flex-col items-center gap-1 text-xs text-[#473a6d]" aria-label={"Ver " + item.name}>{isPdf(item) ? <span className="flex size-12 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-6"/></span> : <img src={"/api/inbox/" + item.id} alt="" loading="lazy" className="size-12 rounded-lg bg-black/5 object-cover"/>}<span className="line-clamp-2 break-all text-center">{item.name}</span></a></td>
+          <td className="break-words px-1 py-2 text-xs text-[#615f73]">{item.receivedOn}{item.subject && <span className="block max-w-full break-words">{item.subject}</span>}{item.readStatus === "pendiente" && <span className="block font-semibold text-[#473a6d]" role="status">Leyendo…</span>}{item.readStatus === "fallido" && <button type="button" className="mt-1 font-semibold text-[#a43542] underline" disabled={busy} onClick={() => void reread(item)}>Leer con IA</button>}</td>
+          <td className="px-1 py-2"><select aria-label="Tipo de archivo" className={cell} value={current.kind} onChange={event => edit(item.id, { kind: event.target.value as Kind })}>{(Object.keys(KIND_LABEL) as Kind[]).map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}</select></td>
+          <td className="px-1 py-2"><select aria-label="Paciente" className={cell} value={String(chosen)} onChange={event => edit(item.id, { patientId: event.target.value ? Number(event.target.value) : "" })}><option value="">Elegir paciente…</option>{found.length > 0 && <optgroup label="Coincidencias con el nombre leído">{found.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup>}<optgroup label="Todos los pacientes">{sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup></select>
+            {item.patientName && <span className="mt-1 block break-words text-xs text-[#615f73]">Dice: «{item.patientName}»{found.length === 0 ? " · sin ficha con ese nombre" : found.length > 1 ? " · " + found.length + " posibles, elige" : ""}</span>}</td>
+          <td className="px-1 py-2"><input aria-label="Centro radiológico" className={cell} value={current.center} onChange={event => edit(item.id, { center: event.target.value })} placeholder="—"/></td>
+          <td className="px-1 py-2"><input aria-label="Radiólogo que firma" className={cell} value={current.radiologist} onChange={event => edit(item.id, { radiologist: event.target.value })} placeholder="—"/></td>
+          <td className="px-1 py-2"><input aria-label="Fecha del informe" type="date" className={cell} value={current.reportDate} onChange={event => edit(item.id, { reportDate: event.target.value })}/></td>
+          <td className="px-1 py-2"><input aria-label="Examen" className={cell} value={current.exam} onChange={event => edit(item.id, { exam: event.target.value })} placeholder="—"/></td>
+          <td className="px-1 py-2"><div className="flex flex-wrap gap-1"><button type="button" className={button + " bg-[#473a6d] px-2 text-white hover:bg-[#3a2f5a]"} disabled={busy || chosen === ""} onClick={() => void assign(item)}>{busy ? "Guardando…" : "Asignar"}</button>
+            {chosen !== "" && <button type="button" className={button + " border border-[#c9c4da] bg-white px-2 text-[#473a6d]"} onClick={() => onOpenPatient(Number(chosen))} aria-label="Abrir la ficha del paciente"><ExternalLink className="size-4"/></button>}
+            <button type="button" className={button + " text-[#a43542] hover:bg-[#fbeff1]"} disabled={busy} onClick={() => void discard(item)} aria-label="Descartar archivo"><Trash2 className="size-4"/></button></div></td>
+        </tr>; })}</tbody></table></div>
+      </>}
   </section>;
 }
