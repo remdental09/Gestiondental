@@ -750,7 +750,7 @@ const PLAN_HEADER = /(?:^|\P{L})plan\s+(?:de\s+tratamiento|opci[oó]n)(?!\p{L})/
 
 /** Lo que se planifica o se presupuesta no es lo que se hizo: «Plan de tratamiento», «Fase dos», «Opción B», «a decidir». */
 function isPlan(sentence: string): boolean {
-  return isPlanStrict(sentence) || PLAN_CUE.test(sentence);
+  return isPlanStrict(sentence) || PLAN_CUE.test(sentence) || /^\s*plan\s*:/iu.test(sentence);
 }
 
 /** Frases que siguen a un «Plan de tratamiento» sin que se diga que algo se hizo: siguen siendo plan. */
@@ -1149,7 +1149,7 @@ function findingFrom(raw: string): FindingResult {
   const deniesCaries = /\b(?:sin|no)\s+(?:se\s+observa\s+)?caries\b/i.test(sentence);
   const hasCaries = /\bcaries\b/i.test(sentence) && !deniesCaries;
   // «resina vestibular» o «amalgama oclusal» dictadas solas son una obturación existente.
-  const restored = /\b(?:obturaci[oó]n|obturad[oa]|restauraci[oó]n|restaurad[oa]|resina|amalgama|ion[oó]mero)\b/i.test(sentence) && !NOT_A_RESTORATION.test(sentence);
+  const restored = (FILLING_VERB.test(sentence) || /\b(?:obturaci[oó]n|obturad[oa]|restauraci[oó]n|restaurad[oa]|resina|amalgama|ion[oó]mero)\b/i.test(sentence)) && !NOT_A_RESTORATION.test(sentence);
   const sealant = /\bsellante\b/i.test(sentence);
   const other = /\botra\s+restauraci[oó]n\b/i.test(sentence);
   const sound = /\b(?:sana|sano|sin\s+lesi[oó]n)\b/i.test(sentence) || deniesCaries;
@@ -1285,6 +1285,9 @@ function examLines(items: OdontogramChange[]): string[] {
       const bucket = buckets.get(key) ?? { finding: item.finding, surfaces: [], root };
       bucket.surfaces.push(item.surface);
       buckets.set(key, bucket);
+    }
+    for (const diagnosis of cariesDiagnoses(group.filter(item => item.treatedCaries && item.finding?.condition === "restored"))) {
+      parts.push(`antes del tratamiento: ${diagnosis.findings}`);
     }
     for (const bucket of buckets.values()) parts.push(describeFinding(tooth, bucket.finding, bucket.surfaces, bucket.root));
     for (const item of group) if (item.kind !== "surface") parts.push(describeStatus(item));
@@ -2177,7 +2180,7 @@ export function structureTranscript(transcript: string, options: { today?: strin
     payments,
     appointments,
   });
-  return { ...routed, ...(priorEndo.length ? { priorEndo } : {}), evolution: composeEvolution(transcript, routed.odontogram, routed.clarifications, ficha) };
+  return { ...routed, odontogram: reconcileTreatedCaries(routed.odontogram, transcript), ...(priorEndo.length ? { priorEndo } : {}), evolution: composeEvolution(transcript, routed.odontogram, routed.clarifications, ficha) };
 }
 
 // ---------------------------------------------------------------------------
@@ -2519,7 +2522,14 @@ function coerceFinding(value: unknown): SurfaceFinding | { error: string } {
   if (!["not_examined", "sound", "caries", "restored", "sealant", "other_restoration"].includes(condition)) {
     return { error: "Estado de superficie no reconocido." };
   }
-  if (condition !== "caries") return { condition: condition as SurfaceFinding["condition"], depth: null, icdas: null, activity: null };
+  if (condition !== "caries") {
+    const stage = text(record.restorationStage, 16);
+    const material = text(record.restorationMaterial, 32);
+    return { condition: condition as SurfaceFinding["condition"], depth: null, icdas: null, activity: null,
+      ...(condition === "restored" && ["Resina compuesta", "Vidrio ionómero", "Amalgama", "Cavit", "IRM", "Eugenato", "Otro"].includes(material) ? { restorationMaterial: material as RestorationMaterial } : {}),
+      ...(condition === "restored" && (stage === "provisional" || stage === "definitive") ? { restorationStage: stage } : {}),
+    };
+  }
   // Profundidad opcional; ICDAS y actividad solo si venían de un registro anterior válido.
   const depth = isCariesDepth(record.depth) ? record.depth : null;
   const icdas = Number(record.icdas);
@@ -3878,6 +3888,7 @@ export function mergeProposals(ai: AiExtraction, local: DictationProposal, trans
       same.origin = "ia+reglas";
       if (!same.material && rule.material) same.material = rule.material;
       if (!same.shade && rule.shade) same.shade = rule.shade;
+      if (!same.treatedCaries && rule.treatedCaries) same.treatedCaries = rule.treatedCaries;
       continue;
     }
     const rival = odontogram.filter((item) => item.origin !== "reglas" && collides(item, rule));
@@ -4525,7 +4536,7 @@ export function applyEvolutionPolicy(proposal: DictationProposal, chart: Structu
   }
   const changed = odontogram.length !== proposal.odontogram.length || odontogram.some((item) => item.advisory) || pilarItems.length > 0;
   const evolution = proposal.evolution ? { ...proposal.evolution, title: finalKind.title, ...(changed ? { body: replaceExamSection(proposal.evolution.body, odontogram.filter((item) => !item.advisory)) } : {}) } : null;
-  return { ...proposal, odontogram, evolution, evolutionKind: finalKind, policyNotes: notes };
+  return { ...proposal, odontogram: reconcileTreatedCaries(odontogram, text), evolution, evolutionKind: finalKind, policyNotes: notes };
 }
 
 /** Motivo de la falla de la IA en palabras simples (el cupo diario gratuito de Workers AI se renueva a las 00:00 UTC). */
@@ -4780,8 +4791,44 @@ function readTeeth(chart: ChartSnapshot): Map<number, string> {
   return teeth;
 }
 
+/** Un diagnóstico seguido de un tratamiento confirmado no es un conflicto de escritura. */
+function reconcileTreatedCaries(items: OdontogramChange[], transcript: string): OdontogramChange[] {
+  const byFace = new Map<string, OdontogramChange[]>();
+  for (const item of items) {
+    if (item.kind !== "surface" || !item.surface) continue;
+    const key = `${item.tooth}:${item.surface}`;
+    byFace.set(key, [...(byFace.get(key) ?? []), item]);
+  }
+  const replaced = new Set<OdontogramChange>();
+  const final = new Map<OdontogramChange, OdontogramChange>();
+  const spoken = normalizeEvidence(transcript);
+  for (const pair of byFace.values()) {
+    if (pair.length !== 2) continue;
+    const [diagnosis, treatment] = pair;
+    if (diagnosis.finding?.condition !== "caries" || treatment.finding?.condition !== "restored"
+      || pair.some(item => item.conflict || item.advisory || item.coherence === "incoherente")) continue;
+    const d = diagnosis.evidence || diagnosis.sourceText;
+    const t = treatment.evidence || treatment.sourceText;
+    if (!d || !t || isPlan(t) || planContextOfSegment(t, transcript) || isPatient(t) || isNegatedFinding(t)
+      || /\b(?:no|sin)\s+(?:se\s+)?(?:obtur|restaur|realiz|coloc)\w*/iu.test(t)) continue;
+    if (!TREATED_RESTORATION.test(t) && !PERFORMED_TODAY.test(t) && !/(?<!\p{L})(?:obtur[eé]|restaur[eé]|obturamos|restauramos|(?:le\s+)?(?:pongo|puse|coloqu[eé]))(?!\p{L})/iu.test(t)) continue;
+    const diagnosedAt = spoken.indexOf(normalizeEvidence(d));
+    const treatedAt = spoken.indexOf(normalizeEvidence(t));
+    if (diagnosedAt < 0 || treatedAt <= diagnosedAt) continue;
+    const details = restorationDetailsFrom(treatment.sourceText);
+    replaced.add(diagnosis);
+    final.set(treatment, { ...treatment, treatedCaries: diagnosis.finding, finding: {
+      ...treatment.finding,
+      restorationMaterial: treatment.finding.restorationMaterial ?? details.restorationMaterial,
+      restorationStage: treatment.finding.restorationStage ?? details.restorationStage,
+    } });
+  }
+  return replaced.size ? items.filter(item => !replaced.has(item)).map(item => final.get(item) ?? item) : items;
+}
+
 function cariesBeforeRestoration(item: OdontogramChange): SurfaceFinding | null {
   if (item.kind !== "surface" || !item.surface || item.finding?.condition !== "restored") return null;
+  if (item.treatedCaries?.condition === "caries") return item.treatedCaries;
   const source = item.sourceText;
   const treatmentAt = source.search(TREATED_RESTORATION);
   if (treatmentAt < 0 || !/\bcaries\b/i.test(source)) return null;
