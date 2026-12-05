@@ -93,7 +93,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
     const onSynced = () => void load();
     window.addEventListener(AGENDA_SYNCED, onSynced);
     const timer = window.setInterval(() => { setNowMin(chileNowMinutes()); setNowIso(new Date().toISOString()); }, 30000);
-    const query = window.matchMedia("(max-width: 767px)");
+    const query = window.matchMedia("(max-width: 1535px)");
     const apply = () => setMobile(query.matches);
     apply();
     query.addEventListener?.("change", apply);
@@ -171,8 +171,8 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
   return <div data-testid="agenda-box-day">
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" aria-label="Semana anterior" className="grid size-11 place-items-center rounded-lg border border-[#dddbe6] hover:bg-[#efeef4]" onClick={() => setDay(addDays(day, -7))}><ChevronLeft className="size-5" /></button>
-      <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto" role="tablist" aria-label="Días de la semana">
-        {week.map(d => <button key={d} type="button" role="tab" aria-selected={d === day} onClick={() => setDay(d)} className={"min-h-11 min-w-[3.25rem] flex-1 rounded-lg border px-1 text-center text-xs font-medium " + (d === day ? "border-[#473a6d] bg-[#473a6d] text-white" : d === today ? "border-[#473a6d] text-[#473a6d]" : "border-[#dddbe6] bg-white text-[#3b3355]")}>
+      <div className="grid min-w-0 flex-1 grid-cols-7 gap-1" role="tablist" aria-label="Días de la semana">
+        {week.map(d => <button key={d} type="button" role="tab" aria-selected={d === day} onClick={() => setDay(d)} className={"min-h-11 min-w-0 rounded-lg border px-1 text-center text-xs font-medium " + (d === day ? "border-[#473a6d] bg-[#473a6d] text-white" : d === today ? "border-[#473a6d] text-[#473a6d]" : "border-[#dddbe6] bg-white text-[#3b3355]")}>
           <span className="block">{WEEKDAY_SHORT[weekdayOf(d)]}</span><span className="block text-sm font-semibold">{Number(d.slice(8))}</span>
         </button>)}
       </div>
@@ -206,16 +206,16 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
       </div>
       {hidden.size > 0 && <button type="button" className="mt-2 text-sm font-medium text-[#473a6d] underline" onClick={() => setHidden(new Set())}>Mostrar todos</button>}
     </div>}
-    {mobile && columns.length > 1 && <div className="mt-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Box">
-      {columns.map((c, index) => <button key={c.id ?? "sin"} type="button" role="tab" aria-selected={index === boxIndex} onClick={() => setBoxIndex(index)} className={"min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium " + (index === boxIndex ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#dddbe6] bg-white")}>{boxName(c.id)}</button>)}
+    {mobile && columns.length > 1 && <div className="mt-3 flex flex-wrap gap-1" role="tablist" aria-label="Box">
+      {columns.map((c, index) => <button key={c.id ?? "sin"} type="button" role="tab" aria-selected={index === boxIndex} onClick={() => setBoxIndex(index)} className={"min-h-11 rounded-full border px-4 text-sm font-medium " + (index === boxIndex ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#dddbe6] bg-white")}>{boxName(c.id)}</button>)}
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     {notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">{notice}</p>}
     {freed && <FreedSlotSuggestions slot={{ day: freed.day, start: freed.start, patientId: freed.patientId, boxLabel: boxName(columnOf(boxIds, freed.boxId)) }} canEdit={!assistant} onClose={() => setFreed(null)} />}
     {data && day === today && <WaitingRoom appts={todays} nowIso={nowIso} boxName={id => boxName(columnOf(boxIds, id))} canMove onToBox={appt => void setStatus(appt, "ingresada")} />}
     {!data && !error && <p role="status" className="mt-4 text-sm text-[#6b6a7c]">Cargando agenda por box…</p>}
-    {data && <div className="mt-3 overflow-x-auto rounded-xl border border-[#e6e4ee] bg-[#fbfbfd]" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <div className="flex" style={{ minWidth: mobile ? undefined : 48 + shownColumns.length * 170 }}>
+    {data && <div className="mt-3 rounded-xl border border-[#e6e4ee] bg-[#fbfbfd]" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className="flex min-w-0">
         <div className="w-12 shrink-0 border-r border-[#ebeaf1]">
           <div className="h-10 border-b border-[#ebeaf1]" />
           <div className="relative" style={{ height }}>{Array.from({ length: (range.to - range.from) / 60 }, (_, i) => <span key={i} className="absolute right-1 -translate-y-1/2 text-[11px] text-[#6b6a7c]" style={{ top: i * 4 * row || 6 }}>{toClock(range.from + i * 60)}</span>)}</div>
