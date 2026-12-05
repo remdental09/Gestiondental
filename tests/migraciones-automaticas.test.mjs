@@ -17,10 +17,11 @@ test("migraciones: después solo corren las que faltan, una vez y en orden", () 
   assert.deepEqual(planMigrations(files, [...base, "0022_nueva.sql"]).run, []);
 });
 
-test("migraciones: la línea base existe en drizzle/ y el workflow ejecuta el script tras las migraciones antiguas", () => {
+test("migraciones: la línea base existe en drizzle/ y el workflow ejecuta el script antes de desplegar", () => {
   assert.ok(readdirSync(new URL("../drizzle/", import.meta.url)).includes(BASELINE));
   const workflow = readFileSync(new URL("../.github/workflows/deploy-cloudflare-worker.yml", import.meta.url), "utf8");
-  assert.ok(workflow.indexOf("0018_appointment_cycle.sql") < workflow.indexOf("node scripts/apply-migrations.mjs"));
+  // Reejecutar un archivo en cada publicación bloqueaba la base a todos los usuarios mientras se importaba.
+  assert.doesNotMatch(workflow, /wrangler d1 execute[^\n]*--file/);
   assert.ok(workflow.indexOf("node scripts/apply-migrations.mjs") < workflow.indexOf("Desplegar Worker compilado"));
 });
 

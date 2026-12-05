@@ -43,7 +43,8 @@ jobs:
       - name: Compilar Worker con los bindings D1/R2 existentes
         run: CLOUDFLARE_DEPLOY=1 pnpm build
       - name: Aplicar migraciones aditivas en D1
-        # El token de CI tiene D1:Edit (GES-7). Todas las migraciones son IF NOT EXISTS: re-ejecutarlas no cambia datos.
+        # El token de CI tiene D1:Edit (GES-7). Solo se ejecutan las migraciones que faltan: `d1 execute --file` bloquea la base
+        # mientras importa («Currently processing a long-running import»), así que nunca se repite una ya aplicada.
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN || secrets.CLOUDFLARE_TOKEN || secrets.CF_TOKEN || secrets.WRANGLER_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CF_ACCOUNT_ID }}
@@ -51,15 +52,7 @@ jobs:
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             unset CLOUDFLARE_ACCOUNT_ID
           fi
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0008_awesome_whirlwind.sql
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0009_windy_jackal.sql
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0013_owner_indexes.sql
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0014_auth_sessions.sql
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0015_ai_usage.sql
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0016_cron_health.sql
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0017_account_events.sql
-          pnpm exec wrangler d1 execute DB --remote --yes --config wrangler.cloudflare.jsonc --file drizzle/0018_appointment_cycle.sql
-          # Desde la 0019: cada migración nueva se aplica una sola vez y queda anotada en _gd_migrations (scripts/apply-migrations.mjs).
+          # Cada migración nueva se aplica una sola vez y queda anotada en _gd_migrations (scripts/apply-migrations.mjs).
           node scripts/apply-migrations.mjs
       - name: Desplegar Worker compilado
         env:
