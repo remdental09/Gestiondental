@@ -378,7 +378,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           <div className="size-[1.6cm] shrink-0 bg-white [&_svg]:size-full" role="img" aria-label="Código QR de verificación del documento" dangerouslySetInnerHTML={{ __html: qrSvg(verificationUrl(window.location.origin, doc.verifyToken)) }}/>
           <div className="min-w-0 text-[9.5px] leading-snug text-[#55536a]"><p className="font-semibold uppercase tracking-wider text-[#473a6d]">Verificación de documento</p><p>Escanee para confirmar que fue emitido desde Gestión Dental y está vigente. Código <span className="font-mono font-semibold">{shortCode(doc.contentHash)}</span> · {formatDate(doc.issuedAt || doc.createdAt)}.{!prescription && " No es firma electrónica avanzada."}</p></div>
         </div>;
-        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#e6e4ee] bg-white px-4 py-5 text-[#1f1d2b] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind}>
+        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#e6e4ee] bg-white px-4 py-5 text-[#1f1d2b] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-print-sheet="">
           <header className="flex flex-col gap-3 border-b-2 border-[#473a6d] pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5 print:flex-row print:items-start print:justify-between print:gap-5" data-testid="document-header">
             <div className="min-w-0">
               <div className="flex items-center gap-3">
@@ -433,7 +433,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
             {activeContent.instrucciones?.trim() && <section><h3 className="font-semibold">Indicaciones al paciente</h3><p className="whitespace-pre-wrap">{activeContent.instrucciones.trim()}</p></section>}
           </div> : <div className="mt-3 space-y-3 print:space-y-2">{fields[doc.kind].filter(field => !(doc.kind === "certificado" && field.key === "vigencia" && !activeContent.vigencia?.trim())).map(field => <section key={field.key}><h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6b5d8e]">{field.label}</h3><p className="mt-1 min-h-5 whitespace-pre-wrap text-sm leading-relaxed">{activeContent[field.key]?.trim() || "—"}</p></section>)}</div>}
           {doc.kind === "consentimiento" && <p className="mt-4 rounded-lg border border-[#dddbe6] p-3 text-sm leading-relaxed print:p-2 print:text-xs">Borrador para revisión clínica. Este texto no sustituye la conversación con el paciente ni la verificación del contenido aplicable al procedimiento y sus circunstancias.</p>}
-          {doc.kind === "consentimiento" ? <>
+          {/* Firma, timbre y verificación: al imprimir quedan al pie de la hoja. */}
+          <div data-print-foot="">{doc.kind === "consentimiento" ? <>
             <footer className="mt-12 grid gap-10 text-center text-xs sm:grid-cols-2 print:mt-6 print:grid-cols-2 [break-inside:avoid]">
               <div className="flex justify-center">{signature}</div>
               <div className="flex min-h-[3.4cm] flex-col justify-end [break-inside:avoid]" data-testid="patient-signature-block">
@@ -446,7 +447,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           </> : <footer className="mt-10 grid items-end gap-6 sm:grid-cols-[minmax(0,1fr)_7cm] print:mt-6 print:grid-cols-[minmax(0,1fr)_7cm] [break-inside:avoid]">
             <div className="order-2 sm:order-1 print:order-1" data-testid="qr-strip">{verificacion}</div>
             <div className="order-1 justify-self-center sm:order-2 sm:justify-self-end print:order-2 print:justify-self-end">{signature}</div>
-          </footer>}
+          </footer>}</div>
           </>}
         </article>;
       })()}
