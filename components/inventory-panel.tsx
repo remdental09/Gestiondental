@@ -217,7 +217,7 @@ export function InventoryPanel() {
           </label>
         </div>
 
-        <div className="flex gap-2 overflow-x-auto border-b border-[#eeeaf4] px-5 py-3" role="group" aria-label="Filtrar por categoría">
+        <div className="flex flex-wrap gap-2 border-b border-[#eeeaf4] px-5 py-3" role="group" aria-label="Filtrar por categoría">
           {categories.map(option => (
             <button key={option} type="button" aria-pressed={category === option} onClick={() => setCategory(option)} className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition ${category === option ? "bg-[#473a6d] text-white" : "bg-[#f5f4f8] text-[#555268] hover:bg-[#ece9f3]"}`}>
               {option}
@@ -225,8 +225,8 @@ export function InventoryPanel() {
           ))}
         </div>
 
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full min-w-[760px] text-left text-sm">
+        <div className="hidden overflow-hidden 2xl:block">
+          <table className="w-full table-fixed text-left text-sm">
             <thead className="bg-[#faf9fc] text-xs font-semibold uppercase tracking-wide text-[#716b80]">
               <tr><th className="px-5 py-3">Material</th><th className="px-4 py-3">Categoría</th><th className="px-4 py-3">Existencia</th><th className="px-4 py-3">Mínimo</th><th className="px-4 py-3">Vencimiento</th><th className="px-4 py-3">Estado</th><th className="px-5 py-3"><span className="sr-only">Acción</span></th></tr>
             </thead>
@@ -236,7 +236,7 @@ export function InventoryPanel() {
           </table>
         </div>
 
-        <div className="divide-y divide-[#f0edf4] md:hidden">
+        <div className="divide-y divide-[#f0edf4] 2xl:hidden">
           {filteredItems.map(item => <InventoryMobileCard key={item.id} item={item} onMovement={() => openMovement(item.id)}/>)}
         </div>
         {!filteredItems.length && <div className="p-10 text-center" role="status"><p className="font-semibold text-[#353244]">No encontramos materiales</p><p className="mt-1 text-sm text-[#6b6a7c]">Prueba otra búsqueda o categoría.</p></div>}
