@@ -607,3 +607,8 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - «Link de pago» es un módulo comercial en la barra lila izquierda; deja de aparecer entre las pestañas clínicas de la ficha.
 - Cada profesional conserva la configuración de su propio enlace de Mercado Pago. El módulo siempre permite configurarlo y copiarlo.
 - El envío por correo o WhatsApp se habilita solo al abrir el módulo desde una ficha activa. Sin ficha activa se muestra únicamente la cuenta y su enlace; no se ofrece selector de pacientes.
+
+
+## 2026-12-05 — Presupuesto asociado al enlace de pago
+- En la ficha activa, Link de pago permite elegir un presupuesto principal por folio; el folio seleccionado se agrega a la vista previa y al mensaje de WhatsApp o correo.
+- El correo valida en el servidor que el presupuesto pertenezca al paciente de la ficha y a la cuenta de la clínica. No se registra ni modifica un pago automáticamente; el dentista lo confirma en SpeakDent cuando corresponda.

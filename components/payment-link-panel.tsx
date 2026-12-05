@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
 
 type PaymentPatient = { id: number; name: string; phone: string; email: string };
-type Props = { patient: PaymentPatient | null; clinicName: string };
+type PaymentBudget = { id: number; title: string; date: string; status: string };
+type Props = { patient: PaymentPatient | null; budgets?: PaymentBudget[]; clinicName: string };
 
 function whatsappNumber(phone: string): string {
   let digits = phone.replace(/\D/g, "");
@@ -19,7 +20,7 @@ function whatsappNumber(phone: string): string {
   return digits.length >= 8 && digits.length <= 15 ? digits : "";
 }
 
-export function PaymentLinkPanel({ patient, clinicName }: Props) {
+export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
   const [paymentUrl, setPaymentUrl] = useState("");
   const [savedUrl, setSavedUrl] = useState("");
   const [loadingLink, setLoadingLink] = useState(true);
@@ -28,6 +29,7 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
   const [linkStatus, setLinkStatus] = useState("");
   const [copied, setCopied] = useState(false);
   const [amount, setAmount] = useState("");
+  const [selectedBudgetId, setSelectedBudgetId] = useState("");
   const [mailOpen, setMailOpen] = useState(false);
   const [mailBusy, setMailBusy] = useState(false);
   const [mailError, setMailError] = useState("");
@@ -56,7 +58,8 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
   const validEmail = patient ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patient.email.trim()) : false;
   const readyToShare = Boolean(patient && savedUrl) && !linkChanged && validAmount;
   const phoneNumber = whatsappNumber(patient?.phone ?? "");
-  const message = savedUrl && patient ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber) : "";
+  const selectedBudget = budgets.find(budget => String(budget.id) === selectedBudgetId) ?? null;
+  const message = savedUrl && patient ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber, selectedBudget) : "";
 
   const saveLink = async () => {
     setLinkError("");
@@ -109,7 +112,7 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
       const response = await fetch("/api/payment-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patientId: patient.id, amount: amountNumber }),
+        body: JSON.stringify({ patientId: patient.id, amount: amountNumber, ...(selectedBudget ? { budgetId: selectedBudget.id } : {}) }),
       });
       const data = await response.json().catch(() => ({})) as { ok?: boolean; to?: string; error?: string };
       if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo enviar el correo.");
@@ -154,7 +157,13 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
       <label className="block max-w-xs space-y-1.5 text-sm font-medium" htmlFor="payment-link-amount">Monto en CLP (opcional)
         <Input id="payment-link-amount" type="number" inputMode="numeric" min="1" max="1000000000" step="1" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Ej.: 90000" aria-invalid={!validAmount} data-testid="payment-link-amount"/>
       </label>
-      <p className="text-xs leading-5 text-[#615f73]">El monto solo se informa en el mensaje; SpeakDent no lo carga ni registra el pago en Mercado Pago.</p>
+      <label className="block space-y-1.5 text-sm font-medium" htmlFor="payment-link-budget">Presupuesto asociado (opcional)
+        <select id="payment-link-budget" className="h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={selectedBudgetId} onChange={event => setSelectedBudgetId(event.target.value)} disabled={budgets.length===0} data-testid="payment-link-budget">
+          <option value="">{budgets.length ? "Sin asociar presupuesto" : "Esta ficha no tiene presupuestos disponibles"}</option>
+          {budgets.map(budget=><option key={budget.id} value={budget.id}>N° {budget.id} · {budget.title} · {budget.date} · {budget.status}</option>)}
+        </select>
+      </label>
+      <p className="text-xs leading-5 text-[#615f73]">{selectedBudget?`El folio N° ${selectedBudget.id} se incluirá en el mensaje. El pago no se registra automáticamente en SpeakDent.`:budgets.length?"Elige un presupuesto para incluir su folio en el mensaje.":"Esta ficha no tiene presupuestos disponibles para asociar."} El monto es informativo; el pago se completa en Mercado Pago.</p>
       {!validAmount && <p role="alert" className="text-sm text-rose-800">Ingresa un monto entero entre $1 y $1.000.000.000.</p>}
       {!savedUrl && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Primero guarda tu link de Mercado Pago.</p>}
       {savedUrl && <div className="rounded-lg border border-[#e6e4ee] bg-[#f8f7fa] p-3 text-sm leading-6 text-[#3b3355]" data-testid="payment-link-message-preview"><p className="mb-1 font-semibold">Vista previa del mensaje</p><p className="whitespace-pre-line">{message}</p></div>}
@@ -170,9 +179,9 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
 
     <Dialog open={mailOpen} onOpenChange={open => { if (!open && !mailBusy) setMailOpen(false); }}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Enviar link de pago</DialogTitle><DialogDescription>Revisa la ficha, el correo y el enlace antes de enviarlo.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Enviar link de pago</DialogTitle><DialogDescription>Revisa la ficha, el presupuesto, el correo y el enlace antes de enviarlo.</DialogDescription></DialogHeader>
         <div className="space-y-3 text-sm">
-          <div className="rounded-lg border border-[#e6e4ee] bg-[#f8f7fa] p-3"><p className="font-semibold">{patient.name}</p><p className="mt-1 text-[#473a6d]">{patient.email}</p>{amountNumber && <p className="mt-2">Monto informado: <strong>{formatPaymentAmount(amountNumber)}</strong></p>}<a href={savedUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block break-all text-[#473a6d] underline">{savedUrl}</a></div>
+          <div className="rounded-lg border border-[#e6e4ee] bg-[#f8f7fa] p-3"><p className="font-semibold">{patient.name}</p><p className="mt-1 text-[#473a6d]">{patient.email}</p>{selectedBudget&&<p className="mt-2 text-sm text-[#473a6d]">Presupuesto: N° {selectedBudget.id} · {selectedBudget.title}</p>}{amountNumber && <p className="mt-2">Monto informado: <strong>{formatPaymentAmount(amountNumber)}</strong></p>}<a href={savedUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block break-all text-[#473a6d] underline">{savedUrl}</a></div>
           <p className="text-xs leading-5 text-[#615f73]">El correo saldrá desde la cuenta de envío conectada a la clínica. El pago no se registra automáticamente.</p>
         </div>
         {mailSentTo && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><Check className="mr-1 inline size-4"/>Correo enviado a {mailSentTo}.</p>}

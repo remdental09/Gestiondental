@@ -6,7 +6,7 @@ import { loadProfile } from "@/app/clinician-profile-db";
 import { buildRawMessage, isValidEmail } from "@/lib/appointment-mail";
 import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
 import { getDb } from "@/db";
-import { patients, professionalPaymentLinks } from "@/db/schema";
+import { budgets, patients, professionalPaymentLinks } from "@/db/schema";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
   if (!sameOrigin(request)) return fail("Origen no permitido.", 403);
-  const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown } | null;
+  const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown; budgetId?: unknown } | null;
   const patientId = Number(body?.patientId);
   if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("La ficha activa no es válida.");
 
@@ -71,6 +71,11 @@ export async function POST(request: Request) {
   if (body?.amount !== undefined && body.amount !== null && body.amount !== "") {
     amount = Number(body.amount);
     if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000_000) return fail("Revisa el monto en pesos chilenos.");
+  }
+  let budgetId: number | null = null;
+  if (body?.budgetId !== undefined && body.budgetId !== null && body.budgetId !== "") {
+    budgetId = Number(body.budgetId);
+    if (!Number.isSafeInteger(budgetId) || budgetId < 1) return fail("Selecciona un presupuesto válido.");
   }
 
   try {
@@ -82,6 +87,13 @@ export async function POST(request: Request) {
         .where(eq(professionalPaymentLinks.professionalId, personalIdOf(user))).limit(1).then(rows => rows[0]),
     ]);
     if (!patient) return fail("No encontré esa ficha en esta clínica.", 404);
+    let linkedBudget: { id: number; title: string } | null = null;
+    if (budgetId !== null) {
+      const [row] = await db.select({ id: budgets.id, title: budgets.title }).from(budgets)
+        .where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, user.userId))).limit(1);
+      if (!row) return fail("El presupuesto seleccionado no corresponde a la ficha activa.", 404);
+      linkedBudget = row;
+    }
     if (!isValidEmail(patient.email)) return fail(`La ficha de ${patient.name} no tiene un correo válido. Agrégalo en «Editar datos».`, 409);
     const paymentUrl = normalizeMercadoPagoUrl(savedLink?.paymentUrl);
     if (!paymentUrl) return fail("Guarda primero tu link de Mercado Pago.", 409);
@@ -91,17 +103,18 @@ export async function POST(request: Request) {
     const profile = await loadProfile(personalIdOf(user)).catch(() => null);
     const spaceProfile = personalIdOf(user) === user.userId ? profile : await loadProfile(user.userId).catch(() => null);
     const clinicName = profile?.clinicName?.trim() || spaceProfile?.clinicName?.trim() || "SpeakDent";
-    const text = paymentLinkMessage(patient.name, clinicName, paymentUrl, amount);
+    const text = paymentLinkMessage(patient.name, clinicName, paymentUrl, amount, linkedBudget);
     const firstName = patient.name.trim().split(/\s+/)[0] || "";
     const amountNote = amount ? ` por ${formatPaymentAmount(amount)}` : "";
     const safeUrl = escapeHtml(paymentUrl);
-    const html = `<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:520px;margin:24px auto;padding:24px;border:1px solid #e6e4ee;border-radius:12px"><p>Hola ${escapeHtml(firstName)}.</p><p>${escapeHtml(clinicName)} te comparte su enlace de pago${escapeHtml(amountNote)}.</p><p><a href="${safeUrl}" style="display:inline-block;background:#473a6d;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Ir a Mercado Pago</a></p><p style="font-size:13px;color:#6b6a7c">El pago se completa en Mercado Pago. Si ya pagaste, puedes enviar el comprobante o avisarnos respondiendo este correo.</p></div></body></html>`;
+    const budgetNote = linkedBudget ? `<p>Presupuesto asociado: <strong>N° ${linkedBudget.id} · ${escapeHtml(linkedBudget.title)}</strong></p>` : "";
+    const html = `<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:520px;margin:24px auto;padding:24px;border:1px solid #e6e4ee;border-radius:12px"><p>Hola ${escapeHtml(firstName)}.</p><p>${escapeHtml(clinicName)} te comparte su enlace de pago${escapeHtml(amountNote)}.</p>${budgetNote}<p><a href="${safeUrl}" style="display:inline-block;background:#473a6d;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Ir a Mercado Pago</a></p><p style="font-size:13px;color:#6b6a7c">El pago se completa en Mercado Pago. Si ya pagaste, puedes enviar el comprobante o avisarnos respondiendo este correo.</p></div></body></html>`;
     await sendMailWithSender(sender, buildRawMessage({
       from: sender.google_email,
       fromName: clinicName,
       to: patient.email.trim(),
       replyTo: sender.google_email,
-      subject: `Enlace de pago de ${clinicName}`,
+      subject: `Enlace de pago de ${clinicName}${linkedBudget ? ` · presupuesto N° ${linkedBudget.id}` : ""}`,
       text,
       html,
     }));
