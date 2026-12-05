@@ -241,8 +241,15 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 }
 .fx-clinical-menu-closing .fx-clinical-menu-tile {
   pointer-events: none;
-  animation: fx-menu-cube-flight .9s cubic-bezier(.16,.84,.28,1) reverse both;
+  animation: fx-menu-cube-flight-out .9s cubic-bezier(.72,0,.84,.16) both;
   animation-delay: var(--cube-exit-delay) !important;
+}
+@keyframes fx-menu-cube-flight-out {
+  0% { opacity: 1; filter: none; transform: none; }
+  18% { opacity: 1; filter: none; transform: translate3d(0,0,24px) rotateX(-8deg) rotateY(12deg) rotateZ(0) scale(1.04); }
+  52% { opacity: 1; filter: blur(2px); transform: translate3d(calc(var(--cube-x) * .48),calc(var(--cube-y) * .58),-85px) rotateX(-175deg) rotateY(205deg) rotateZ(-18deg) scale(.75); }
+  80% { opacity: 1; filter: blur(4px); transform: translate3d(var(--cube-x),var(--cube-y),-280px) rotateX(-310deg) rotateY(430deg) rotateZ(-42deg) scale(.36); }
+  100% { opacity: 0; filter: blur(4px); transform: translate3d(var(--cube-x),var(--cube-y),-280px) rotateX(-310deg) rotateY(430deg) rotateZ(-42deg) scale(.36); }
 }
 @keyframes fx-menu-panel-close {
   from { opacity: 1; transform: none; }
