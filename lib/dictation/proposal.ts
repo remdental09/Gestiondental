@@ -60,6 +60,7 @@ import { candidatePrestaciones, matchPrestacion, prestacionByCode, prestacionLab
 import { implantSurgeryLines, SURGERY_TOPIC, surgeryQuestions } from "./surgery-template.ts";
 import { endodonticQuestions, procedureLinesOf, suggestPrestaciones, type PrestacionItem } from "./prestaciones.ts";
 import { buildSpecialtyContext } from "../knowledge/index.ts";
+import { CANALS_LEFT_OPEN, doneTodayText, endoDoneWithoutStage, ENDO_ACT, fillingDone, gutaperchaDone, noteSentences, PROVISIONAL } from "./done-today.ts";
 export { CARIES_DEPTHS, CARIES_DEPTH_LABEL, CARIES_DEPTH_SHORT, cariesDetail } from "../caries.ts";
 export { cariesIcd11, icd11Label } from "../icd11.ts";
 
@@ -1048,7 +1049,45 @@ export function endoStatusFrom(sentence: string): ToothStatus | null {
     if (LESION_NOT_CONFIRMED.test(before) || isNegatedFinding(before + match[0])) continue;
     return status;
   }
+  if (gutaperchaDone(sentence)) return "Endodoncia terminada";
   return isPriorEndoSentence(sentence) ? "Endodoncia terminada" : null;
+}
+
+export const ENDO_STAGE_UNSAID = "No se dijo si la endodoncia quedó terminada. Márcalo solo si la pieza sigue en tratamiento.";
+const ENDO_CANALS_PENDING = "La nota deja algo pendiente en los conductos. Márcala solo si la endodoncia quedó terminada.";
+const mentionsTooth = (text: string) => toothMentions(text).length > 0;
+/** Estados sobre los que no se ofrece una endodoncia sin etapa: se perderían o ya la incluyen. */
+const KEEPS_ENDO = /^(?:Endodoncia|Corona|Implante|Ausente)/;
+
+/** Tras unir IA y reglas: si cada una afirma una etapa distinta, quedan en conflicto para elegir. */
+function oneEndoStageAfterMerge(list: OdontogramChange[], clarifications: string[]): void {
+  const staged = (tooth: number, origin: "ia" | "reglas") => list.find((item) => item.tooth === tooth && /^Endodoncia (?:en proceso|terminada)$/.test(item.status ?? "") && !item.advisory && (origin === "reglas") === (item.origin === "reglas"));
+  for (const tooth of new Set(list.map((item) => item.tooth))) {
+    const ai = staged(tooth, "ia"), rules = staged(tooth, "reglas");
+    if (!ai || !rules || ai.status === rules.status) continue;
+    ai.conflict = true;
+    rules.conflict = true;
+    clarifications.push(`FDI ${formatFdi(tooth)}: la IA y las reglas no coinciden en la etapa de la endodoncia. Elige una antes de guardar.`);
+  }
+  for (let index = list.length - 1; index >= 0; index--) {
+    const item = list[index];
+    if (item.advisory === ENDO_STAGE_UNSAID && list.some((other) => other !== item && other.tooth === item.tooth && /^Endodoncia (?:en proceso|terminada)$/.test(other.status ?? ""))) list.splice(index, 1);
+  }
+}
+
+/** Una pieza no queda a la vez «en proceso» y «terminada». */
+function oneEndoStage(list: OdontogramChange[]): void {
+  const of = (status: ToothStatus, firm: boolean) => new Set(list.filter((item) => item.status === status && (!firm || !item.advisory)).map((item) => item.tooth));
+  const finished = of("Endodoncia terminada", true);
+  const open = of("Endodoncia en proceso", true);
+  const anyFinished = of("Endodoncia terminada", false);
+  for (let index = list.length - 1; index >= 0; index--) {
+    const item = list[index];
+    const drop = item.status === "Endodoncia en proceso"
+      ? finished.has(item.tooth) || (item.advisory === ENDO_STAGE_UNSAID && (open.has(item.tooth) || anyFinished.has(item.tooth)))
+      : item.status === "Endodoncia terminada" && item.advisory === ENDO_CANALS_PENDING && open.has(item.tooth);
+    if (drop) list.splice(index, 1);
+  }
 }
 
 function statusFrom(sentence: string): ToothStatus | null {
@@ -1534,7 +1573,7 @@ export function deducedDiagnoses(odontogram: OdontogramChange[], diagnoses: Diag
   const add = (tooth: number) => { if (!teeth.includes(tooth)) teeth.push(tooth); };
   for (const change of odontogram) if (!change.advisory) add(change.tooth);
   for (const text of all) if ((ENDO_DONE.test(text) && !isPriorEndoSentence(text)) || RESTORATION_DONE.test(text)) for (const tooth of toothOf(text)) add(tooth);
-  const adviseOnly = new Set(odontogram.filter((change) => change.advisory).map((change) => change.tooth));
+  const adviseOnly = new Set(odontogram.filter((change) => change.advisory && change.advisory !== ENDO_STAGE_UNSAID).map((change) => change.tooth));
 
   for (const tooth of teeth) {
     if (covered.has(tooth) || adviseOnly.has(tooth)) continue;
@@ -1762,6 +1801,8 @@ export function structureTranscript(transcript: string, options: { today?: strin
   let counter = 0;
   const nextId = (prefix: string) => `${prefix}-${++counter}`;
 
+  // Frases que no están bajo «Plan», «Diagnóstico», «Antecedentes»…: solo ellas pueden decir lo hecho hoy.
+  const doneToday = new Set(noteSentences(doneTodayText(transcript)).map((line) => normalizeEvidence(line)));
   const allSentences = sentences(transcript).flatMap((line) => {
     const parts = line.split(/,?\s+y\s+(?=ausencia\s+de(?:l|\s+la|\s+las)?\s)/iu).filter((part) => part.trim());
     // «caries … en la 4.6, y caries … en la 4.5»: cada hallazgo con su pieza va aparte para no mezclar las caras.
@@ -1976,7 +2017,13 @@ export function structureTranscript(transcript: string, options: { today?: strin
     }
     const scope = surfaceScope(sentence);
     const onImplant = crownOnImplantSentence(sentence);
-    const status = isPaymentText(sentence) ? null : statusFrom(sentence);
+    const explicitStatus = isPaymentText(sentence) ? null : statusFrom(sentence);
+    // La endodoncia sin etapa dicha se propone «en proceso», sin marcar: la decide el cirujano dentista.
+    const endoUnspecified = !explicitStatus && doneToday.has(normalizeEvidence(sentence)) && !isPlan(sentence) && endoDoneWithoutStage(sentence, mentionsTooth);
+    const canalsPending = explicitStatus === "Endodoncia terminada" && gutaperchaDone(sentence) && CANALS_LEFT_OPEN.test(transcript);
+    // «Plan», «Antecedentes»…: la obturación con gutapercha escrita ahí no es de hoy.
+    const guttaElsewhere = explicitStatus === "Endodoncia terminada" && !ENDO_FINISHED.test(sentence) && gutaperchaDone(sentence) && !doneToday.has(normalizeEvidence(sentence));
+    const status = guttaElsewhere ? null : explicitStatus ?? (endoUnspecified ? "Endodoncia en proceso" : null);
     const surfaceResult = onImplant || status === "Ausente" || status === "Implante" || ROOT_CANAL_FILLING.test(scope) ? null : findingFrom(scope);
     if (!mentions.length && (status || surfaceResult)) {
       // Dictado conversacional: la pieza puede estar en la frase anterior o en la siguiente.
@@ -2036,6 +2083,7 @@ export function structureTranscript(transcript: string, options: { today?: strin
               kind: status === "Corona" ? "crown" : "status",
               status: status ?? "Sin hallazgos",
               ...(status === "Corona" ? { foundation: "tooth" as const, material: materialFrom(sentence), shade: shadeFrom(sentence) } : {}),
+              ...(endoUnspecified ? { advisory: ENDO_STAGE_UNSAID } : canalsPending ? { advisory: ENDO_CANALS_PENDING } : {}),
               ...((status === "Ausente" || status === "Indicación de exodoncia") && missingReasonFrom(sentence) ? { missingReason: missingReasonFrom(sentence) } : {}),
             }];
         // «Fisura coronaria y fractura de esmalte»: cada lesión dictada en la frase es un cambio propio.
@@ -2047,6 +2095,10 @@ export function structureTranscript(transcript: string, options: { today?: strin
           if (!seen.has(key)) {
             seen.add(key);
             odontogram.push(item);
+          } else if (item.status === "Endodoncia en proceso" && !item.advisory) {
+            // La etapa dicha después («se deja medicación») confirma la que estaba sin precisar.
+            const earlier = odontogram.find((done) => dedupeKey(done) === key);
+            if (earlier) delete earlier.advisory;
           }
         }
         // Una lesión apical o fractura convive con lo observado en las caras («caries distal y quiste radicular»).
@@ -2106,7 +2158,9 @@ export function structureTranscript(transcript: string, options: { today?: strin
         if (ownResult.finding.condition === "sound" && /\b(?:sin|no)\s+(?:se\s+observa\s+)?caries\b/i.test(sentence)) continue;
         // «Se procede a eliminación de caries y trepanación»: es un procedimiento realizado, no un hallazgo; no pregunta la cara.
         if (/\b(?:eliminaci[oó]n|remoci[oó]n|retiro|elimina|elimin[oó]|remueve|retira)\s+(?:de\s+(?:la\s+|las\s+)?)?caries\b|\btrepanaci[oó]n\b|\bintraconducto\b|\bblanqueamiento\s+intracoronari\w*|\btope\s+cervical\b/i.test(sentence)) continue;
-        if (!resolved.notes.length && !NOT_A_SURFACE_ACT.test(sentence)) clarifications.push(`Falta la superficie del hallazgo: «${clip(sentence)}».`);
+        const provisionalFilling = PROVISIONAL.test(sentence) && fillingDone(sentence) && !isPlan(sentence)
+          && !allSentences.some((other) => ENDO_ACT.test(other) && (other === sentence || toothMentions(other).some((found) => found.ok && found.tooth === mention.tooth)));
+        if (!resolved.notes.length && (provisionalFilling || !NOT_A_SURFACE_ACT.test(sentence))) clarifications.push(`Falta la superficie del hallazgo: «${clip(sentence)}».`);
         continue;
       }
       if (ownResult.depthNote !== undefined && !/^aclaraci[oó]n:/iu.test(sentence)) clarifications.push(depthQuestion(`FDI ${formatFdi(mention.tooth)}`, ownResult.depthNote || undefined, sentence));
@@ -2149,6 +2203,7 @@ export function structureTranscript(transcript: string, options: { today?: strin
     const quoted = note.match(/«([^»]+)»/)?.[1];
     return !(quoted && /caries/i.test(note) && solved.has(normalizeEvidence(quoted.replace(/…$/, ""))));
   });
+  oneEndoStage(odontogram);
   const implanted = implantedToday(odontogram);
   if (implanted.size) odontogram.splice(0, odontogram.length, ...withoutExtractionBeforeImplant(odontogram, implanted));
   const validated = validateProposal({ evolution: null, odontogram, budget, perio, clarifications: tidyClarifications([...openClarifications, ...numberingDoubts(transcript)], odontogram) });
@@ -2544,6 +2599,7 @@ function coerceOdontogram(value: unknown): OdontogramChange | { error: string } 
     ...(typeof record.evidence === "string" && record.evidence.trim() ? { evidence: clip(record.evidence, 400) } : {}),
     ...(record.origin === "ia" || record.origin === "reglas" || record.origin === "ia+reglas" ? { origin: record.origin as ItemOrigin } : {}),
     ...(record.conflict === true ? { conflict: true } : {}),
+    ...(typeof record.advisory === "string" && record.advisory ? { advisory: text(record.advisory, 240) } : {}),
   };
   if (kind === "surface") {
     const surface = record.surface;
@@ -3887,6 +3943,8 @@ export function mergeProposals(ai: AiExtraction, local: DictationProposal, trans
       }
     }
   }
+  // La IA y las reglas tampoco dejan una pieza con las dos etapas: se elige.
+  oneEndoStageAfterMerge(odontogram, clarifications);
   // Caries dictada y luego restaurada en la misma superficie: queda la restauración y la caries sigue como diagnóstico.
   const folded = new Set<number>();
   for (const restored of odontogram) {
@@ -4434,6 +4492,7 @@ export function applyEvolutionPolicy(proposal: DictationProposal, chart: Structu
   const odontogram: OdontogramChange[] = [];
   for (const item of proposal.odontogram) {
     if (pilarTeeth.includes(item.tooth) && item.kind === "status" && item.status === "Implante") continue;
+    if (item.advisory === ENDO_STAGE_UNSAID && [current.get(item.tooth), ...(extrasOf.get(item.tooth) ?? [])].some((status) => KEEPS_ENDO.test(status ?? ""))) continue;
     // También si la lesión ya figura entre las que conviven en la pieza (corona + granuloma, varias fracturas).
     if (item.kind === "status" && item.status && (current.get(item.tooth) === item.status || (extrasOf.get(item.tooth) ?? []).includes(item.status))) {
       notes.push(`FDI ${formatFdi(item.tooth)} ya figura como ${item.status.toLowerCase()} en el odontograma: no se vuelve a marcar.`);
