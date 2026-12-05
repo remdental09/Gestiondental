@@ -103,61 +103,50 @@ export function ToothTimeline({ tooth, history, exams, mode, editableIds = [], o
       )}
       {mode === "periodontograma" && (
         measured.length === 0 ? <p className="mt-3 text-sm text-[#6b6a7c]">Sin sondaje registrado para esta pieza.</p> : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-sm">
-              <thead><tr className="text-xs text-[#615f73]"><th className="p-1.5">Fecha</th>{sites.map((site) => <th key={site} className="p-1.5">{site}</th>)}<th className="p-1.5">Mov.</th><th className="p-1.5">Furc.</th>{onDeleteReading || onEditReading ? <th className="p-1.5"><span className="sr-only">Acciones</span></th> : null}</tr></thead>
-              <tbody>
-                {measured.map((row, index) => {
-                  const before = index > 0 ? measured[index - 1].data : undefined;
-                  const editing = editingExam === row.exam.id && readingDraft;
-                  return (
-                    <tr key={row.exam.id} className="border-t border-[#efeef4] align-top">
-                      <td className="p-1.5 font-semibold text-[#473a6d]">
-                        {editing ? <input type="date" max={today} aria-label="Fecha del examen" value={examDate} onChange={(e) => setExamDate(e.target.value)} className={inputClass} /> : shown(row.day)}
-                      </td>
-                      {sites.map((site) => {
-                        const now = editing ? readingDraft.sites[site] : row.data.sites[site];
-                        const prev = before?.sites[site];
-                        const depth = now?.depth;
-                        const delta = !editing && depth != null && prev?.depth != null ? depth - prev.depth : null;
-                        if (editing) {
-                          return (
-                            <td key={site} className="p-1">
-                              <input type="number" min={0} max={15} aria-label={`Sondaje ${site}`} value={depth ?? ""} onChange={(e) => patchSite(site, { depth: e.target.value === "" ? null : Math.max(0, Math.min(15, Math.round(Number(e.target.value)))) })} className={`${inputClass} w-14`} />
-                              <label className="mt-1 flex items-center gap-1 text-xs"><input type="checkbox" aria-label={`Sangrado ${site}`} checked={Boolean(now?.bleeding)} onChange={(e) => patchSite(site, { bleeding: e.target.checked })} />sang.</label>
-                            </td>
-                          );
-                        }
-                        return (
-                          <td key={site} className={`p-1.5 ${depth != null && depth >= 6 ? "text-rose-800" : depth != null && depth >= 4 ? "text-amber-800" : ""}`}>
-                            {depth == null ? "–" : depth}{now?.bleeding ? "•" : ""}
-                            {delta ? <span className={`ml-1 text-xs ${delta > 0 ? "text-rose-700" : "text-emerald-700"}`}>{delta > 0 ? `+${delta}` : delta}</span> : null}
-                          </td>
-                        );
-                      })}
-                      <td className="p-1.5">{editing ? <select aria-label="Movilidad" value={readingDraft.mobility} onChange={(e) => setReadingDraft({ ...readingDraft, mobility: e.target.value })} className={inputClass}>{MOBILITY.map((v) => <option key={v} value={v}>{v || "–"}</option>)}</select> : row.data.mobility || "–"}</td>
-                      <td className="p-1.5">{editing ? <select aria-label="Furcación" value={readingDraft.furcation} onChange={(e) => setReadingDraft({ ...readingDraft, furcation: e.target.value })} className={inputClass}>{FURCATION.map((v) => <option key={v} value={v}>{v || "–"}</option>)}</select> : row.data.furcation || "–"}</td>
-                      {onDeleteReading || onEditReading ? (
-                        <td className="whitespace-nowrap p-1.5 text-xs font-semibold">
-                          {editing ? (
-                            <>
-                              <button type="button" disabled={busy} className="text-[#473a6d] underline disabled:opacity-50" onClick={async () => { if (await run(() => onEditReading!(tooth, row.exam.id, readingDraft, examDate && examDate !== row.day ? examDate : ""))) { setEditingExam(null); setReadingDraft(null); } }}>Guardar</button>
-                              <button type="button" className="ml-2 text-[#615f73] underline" onClick={() => { setEditingExam(null); setReadingDraft(null); }}>Cancelar</button>
-                            </>
-                          ) : (
-                            <>
-                              {onEditReading ? <button type="button" className="text-[#473a6d] underline" aria-label={`Editar medición del ${shown(row.day)}`} onClick={() => { setEditingExam(row.exam.id); setReadingDraft(structuredClone(row.data)); setExamDate(row.day); }}>Editar</button> : null}
-                              {onDeleteReading ? <button type="button" className="ml-2 text-rose-700 underline" aria-label={`Eliminar medición del ${shown(row.day)}`} onClick={() => run(() => onDeleteReading(tooth, row.exam.id, shown(row.day)))}>Eliminar</button> : null}
-                            </>
-                          )}
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <p className="mt-2 text-xs text-[#615f73]">Profundidad de sondaje en mm; • = sangrado; +/− = cambio respecto del examen anterior. Cambiar la fecha mueve todo el examen.</p>
+          <div className="mt-3 space-y-3">
+            {measured.map((row, index) => {
+              const before = index > 0 ? measured[index - 1].data : undefined;
+              const editing = editingExam === row.exam.id && readingDraft;
+              return <article key={row.exam.id} className="min-w-0 space-y-3 rounded-xl border border-[#e6e4ee] bg-white p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <label className="min-w-0 text-xs font-semibold text-[#615f73]">Fecha del examen
+                    {editing ? <input type="date" max={today} aria-label="Fecha del examen" value={examDate} onChange={e => setExamDate(e.target.value)} className={`${inputClass} mt-1 block w-full`} /> : <span className="mt-1 block text-sm text-[#473a6d]">{shown(row.day)}</span>}
+                  </label>
+                  <div className="grid min-w-0 grid-cols-2 gap-2 text-xs sm:min-w-[16rem]">
+                    <label className="font-semibold text-[#615f73]">Movilidad{editing ? <select aria-label="Movilidad" value={readingDraft.mobility} onChange={e => setReadingDraft({ ...readingDraft, mobility: e.target.value })} className={`${inputClass} mt-1 w-full`}>{MOBILITY.map(v => <option key={v} value={v}>{v || "–"}</option>)}</select> : <span className="mt-1 block text-sm text-[#35343f]">{row.data.mobility || "–"}</span>}</label>
+                    <label className="font-semibold text-[#615f73]">Furcación{editing ? <select aria-label="Furcación" value={readingDraft.furcation} onChange={e => setReadingDraft({ ...readingDraft, furcation: e.target.value })} className={`${inputClass} mt-1 w-full`}>{FURCATION.map(v => <option key={v} value={v}>{v || "–"}</option>)}</select> : <span className="mt-1 block text-sm text-[#35343f]">{row.data.furcation || "–"}</span>}</label>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {sites.map(site => {
+                    const now = editing ? readingDraft.sites[site] : row.data.sites[site];
+                    const prev = before?.sites[site];
+                    const depth = now?.depth;
+                    const delta = !editing && depth != null && prev?.depth != null ? depth - prev.depth : null;
+                    return <div key={site} className="min-w-0 rounded-lg border border-[#eeeaf4] bg-[#faf9fc] p-2">
+                      <strong className="block text-xs text-[#615f73]">{site}</strong>
+                      {editing ? <>
+                        <input type="number" min={0} max={15} aria-label={`Sondaje ${site}`} value={depth ?? ""} onChange={e => patchSite(site, { depth: e.target.value === "" ? null : Math.max(0, Math.min(15, Math.round(Number(e.target.value)))) })} className={`${inputClass} mt-1 w-full min-w-0 px-2`} />
+                        <label className="mt-2 flex min-h-8 items-center gap-1 text-xs"><input type="checkbox" aria-label={`Sangrado ${site}`} checked={Boolean(now?.bleeding)} onChange={e => patchSite(site, { bleeding: e.target.checked })} />Sangrado</label>
+                      </> : <>
+                        <p className={`mt-1 font-semibold ${depth != null && depth >= 6 ? "text-rose-800" : depth != null && depth >= 4 ? "text-amber-800" : "text-[#35343f]"}`}>{depth == null ? "–" : depth}{now?.bleeding ? " · S" : ""}</p>
+                        {delta ? <span className={`text-xs ${delta > 0 ? "text-rose-700" : "text-emerald-700"}`}>{delta > 0 ? `+${delta}` : delta} vs. anterior</span> : null}
+                      </>}
+                    </div>;
+                  })}
+                </div>
+                {(onDeleteReading || onEditReading) && <div className="flex flex-wrap gap-x-3 gap-y-2 text-sm font-semibold">
+                  {editing ? <>
+                    <button type="button" disabled={busy} className="text-[#473a6d] underline disabled:opacity-50" onClick={async () => { if (await run(() => onEditReading!(tooth, row.exam.id, readingDraft, examDate && examDate !== row.day ? examDate : ""))) { setEditingExam(null); setReadingDraft(null); } }}>Guardar</button>
+                    <button type="button" className="text-[#615f73] underline" onClick={() => { setEditingExam(null); setReadingDraft(null); }}>Cancelar</button>
+                  </> : <>
+                    {onEditReading ? <button type="button" className="text-[#473a6d] underline" aria-label={`Editar medición del ${shown(row.day)}`} onClick={() => { setEditingExam(row.exam.id); setReadingDraft(structuredClone(row.data)); setExamDate(row.day); }}>Editar</button> : null}
+                    {onDeleteReading ? <button type="button" className="text-rose-700 underline" aria-label={`Eliminar medición del ${shown(row.day)}`} onClick={() => run(() => onDeleteReading(tooth, row.exam.id, shown(row.day)))}>Eliminar</button> : null}
+                  </>}
+                </div>}
+              </article>;
+            })}
+            <p className="text-xs text-[#615f73]">Profundidad de sondaje en mm; · S = sangrado; +/− = cambio respecto del examen anterior. Cambiar la fecha mueve todo el examen.</p>
           </div>
         )
       )}
