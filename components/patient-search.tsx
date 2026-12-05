@@ -71,7 +71,7 @@ export function PatientSearch({ patients, activeId, onOpen, onCreate }: Props) {
   };
   const create = () => { const name = typed; setQuery(""); close(); input.current?.blur(); onCreate?.(name); };
 
-  return <div ref={root} className="ml-auto mr-1 shrink-0 xl:mx-4 xl:min-w-[16rem] xl:max-w-md xl:flex-1 xl:shrink" data-testid="patient-search"
+  return <div ref={root} className="ml-auto mr-1 shrink-0 xl:mx-4 xl:min-w-0 xl:max-w-md xl:flex-1 xl:shrink" data-testid="patient-search"
     onBlur={event => { if (!root.current?.contains(event.relatedTarget as Node | null)) close(); }}>
     <button type="button" className="flex size-10 items-center justify-center rounded-lg border border-[#dddbe6] bg-white text-[#473a6d] hover:border-[#9d93c4] xl:hidden" aria-label="Buscar paciente" aria-expanded={panelOpen} onClick={() => (panelOpen ? close() : reveal())} data-testid="patient-search-toggle"><Search className="size-5" /></button>
     <div className={`${panelOpen ? "absolute inset-x-0 top-[76px] z-30 border-b border-[#dddbe6] bg-white p-3 shadow-lg" : "hidden"} xl:relative xl:inset-auto xl:block xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none`}>
