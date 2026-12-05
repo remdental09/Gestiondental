@@ -24,7 +24,7 @@ const head = "whitespace-nowrap border-b border-[#dddbe6] bg-[#f3f1f7] px-2 py-2
 const button = "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg px-3 text-sm font-semibold disabled:opacity-50";
 
 /** Módulo «Imagenología recibida»: tabla de lo que llegó por correo a informes@speakdent.cl, para asignar cada archivo a su paciente. */
-export function ReceivedImagingSection({ patients, onSaved, onOpenPatient }: { patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void }) {
+export function ReceivedImagingSection({ patients, onSaved, onOpenPatient, onInboxChanged }: { patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onInboxChanged: () => void }) {
   const [items, setItems] = useState<InboxItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [edits, setEdits] = useState<Record<number, Edit>>({});
@@ -39,10 +39,10 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient }: { p
       const response = await fetch("/api/inbox", { cache: "no-store" });
       const data = await response.json() as { items?: InboxItem[]; error?: string };
       if (!response.ok) throw new Error(data.error || "No se pudo leer la bandeja.");
-      setItems(data.items ?? []); setError("");
+      setItems(data.items ?? []); setError(""); onInboxChanged();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo leer la bandeja."); }
     finally { setLoaded(true); }
-  }, []);
+  }, [onInboxChanged]);
   useEffect(() => { void load(); }, [load]);
   // Mientras la IA lee archivos recién llegados, la tabla se refresca sola unas cuantas veces.
   const reading = items.some(item => item.readStatus === "pendiente");
@@ -91,7 +91,7 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient }: { p
   };
   const discard = async (item: InboxItem) => {
     setBusyId(item.id); setError("");
-    try { await fetch(`/api/inbox/${item.id}`, { method: "DELETE" }); setItems(list => list.filter(other => other.id !== item.id)); }
+    try { await fetch(`/api/inbox/${item.id}`, { method: "DELETE" }); setItems(list => list.filter(other => other.id !== item.id)); onInboxChanged(); }
     finally { setBusyId(null); }
   };
   const assign = async (item: InboxItem) => {
@@ -122,7 +122,7 @@ export function ReceivedImagingSection({ patients, onSaved, onOpenPatient }: { p
       const result = await saved.json() as { error?: string; image?: ClinicalImage };
       if (!saved.ok || !result.image) throw new Error(result.error || "No se pudo guardar en la ficha.");
       await fetch(`/api/inbox/${item.id}`, { method: "DELETE" }).catch(() => undefined);
-      setItems(list => list.filter(other => other.id !== item.id));
+      setItems(list => list.filter(other => other.id !== item.id)); onInboxChanged();
       onSaved(result.image);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo asignar el archivo."); }
     finally { setBusyId(null); }

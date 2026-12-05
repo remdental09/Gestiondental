@@ -284,6 +284,8 @@ export const reportInbox = sqliteTable("report_inbox", {
   contentType: text("content_type").notNull(),
   size: integer("size").notNull(),
   receivedAt: text("received_at").notNull(),
+  /** Identifica todos los adjuntos de un mismo correo; el contador del menú cuenta sets, no archivos. */
+  messageId: text("message_id").notNull().default(""),
   /** pendiente | leido | fallido: lectura con IA de los datos del documento. */
   readStatus: text("read_status").notNull().default("pendiente"),
   /** informe | radiografia | tomografia | otro (según la IA; el profesional puede corregirlo). */
@@ -299,7 +301,7 @@ export const reportInbox = sqliteTable("report_inbox", {
   mailBody: text("mail_body").notNull().default(""),
   /** Fecha en que el centro envió el correo original (AAAA-MM-DD), si se pudo leer. */
   mailDate: text("mail_date").notNull().default(""),
-}, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id)]);
+}, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id), index("report_inbox_owner_message_idx").on(table.ownerId, table.messageId)]);
 
 /** Correos adicionales desde los que una cuenta puede reenviar informes a informes@speakdent.cl; cada uno se confirma con un código enviado a esa dirección. */
 export const reportInboxSenders = sqliteTable("report_inbox_senders", {
