@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
 
 type PaymentPatient = { id: number; name: string; phone: string; email: string };
-type Props = { patient: PaymentPatient; clinicName: string };
+type Props = { patient: PaymentPatient | null; clinicName: string };
 
 function whatsappNumber(phone: string): string {
   let digits = phone.replace(/\D/g, "");
@@ -53,10 +53,10 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
   const linkChanged = paymentUrl.trim() !== savedUrl;
   const amountNumber = amount.trim() ? Number(amount) : null;
   const validAmount = amountNumber === null || (Number.isSafeInteger(amountNumber) && amountNumber > 0 && amountNumber <= 1_000_000_000);
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patient.email.trim());
-  const readyToShare = Boolean(savedUrl) && !linkChanged && validAmount;
-  const phoneNumber = whatsappNumber(patient.phone);
-  const message = savedUrl ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber) : "";
+  const validEmail = patient ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patient.email.trim()) : false;
+  const readyToShare = Boolean(patient && savedUrl) && !linkChanged && validAmount;
+  const phoneNumber = whatsappNumber(patient?.phone ?? "");
+  const message = savedUrl && patient ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber) : "";
 
   const saveLink = async () => {
     setLinkError("");
@@ -97,12 +97,12 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
   };
 
   const shareOnWhatsApp = () => {
-    if (!readyToShare || !phoneNumber) return;
+    if (!patient || !readyToShare || !phoneNumber) return;
     window.open(`https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
 
   const sendEmail = async () => {
-    if (!readyToShare || !patient.email) return;
+    if (!patient || !readyToShare || !patient.email) return;
     setMailBusy(true);
     setMailError("");
     try {
@@ -143,6 +143,7 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
       {linkError && <p role="alert" className="text-sm font-medium text-rose-800">{linkError}</p>}
     </section>
 
+    {patient ? <>
     <section className="surface space-y-4">
       <div><h3 className="text-lg font-semibold">Compartir un cobro</h3><p className="mt-1 text-sm leading-6 text-[#615f73]">Este link se preparará para la ficha abierta. El pago se completa en Mercado Pago.</p></div>
       <div className="rounded-lg border border-[#dddbe6] bg-[#f8f7fa] p-3" data-testid="payment-link-active-patient">
@@ -179,5 +180,6 @@ export function PaymentLinkPanel({ patient, clinicName }: Props) {
         <DialogFooter><Button type="button" variant="outline" onClick={() => setMailOpen(false)} disabled={mailBusy}>{mailSentTo ? "Cerrar" : "Cancelar"}</Button>{!mailSentTo && <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => void sendEmail()} disabled={mailBusy || !readyToShare}>{mailBusy ? "Enviando…" : "Confirmar y enviar"}</Button>}</DialogFooter>
       </DialogContent>
     </Dialog>
+    </> : <section className="surface" data-testid="payment-link-no-patient"><p className="font-semibold">Para enviar el enlace, abre primero una ficha de paciente.</p><p className="mt-1 text-sm leading-6 text-[#615f73]">El envío se habilitará automáticamente para la ficha activa. Aquí puedes configurar la cuenta y guardar el link del profesional.</p></section>}
   </div>;
 }
