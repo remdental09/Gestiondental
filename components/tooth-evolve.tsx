@@ -7,6 +7,21 @@ import { faceName } from "@/lib/tooth-story";
 import { formatFdi, type OdontogramSurface, type SurfaceFinding } from "@/app/clinical-data";
 
 const FACES: OdontogramSurface[] = ["V", "P", "M", "D", "O"];
+const sameFaces = (a: OdontogramSurface[], b: OdontogramSurface[]) => a.length === b.length && b.every(face => a.includes(face));
+const surfacePresets = (tooth: number): Array<{ id: string; label: string; faces: OdontogramSurface[] }> => {
+  const quadrant = Math.floor(tooth / 10);
+  const innerLabel = quadrant === 3 || quadrant === 4 || quadrant === 7 || quadrant === 8 ? "L" : "P";
+  return [
+    { id: "O", label: "O", faces: ["O"] },
+    { id: "O-M", label: "O-M", faces: ["O", "M"] },
+    { id: "O-D", label: "O-D", faces: ["O", "D"] },
+    { id: "M-O-D", label: "M-O-D", faces: ["M", "O", "D"] },
+    { id: "V", label: "V", faces: ["V"] },
+    { id: innerLabel, label: innerLabel, faces: ["P"] },
+    { id: "todas", label: "Todas", faces: ["V", "P", "M", "D", "O"] },
+    { id: "limpiar", label: "Limpiar", faces: [] },
+  ];
+};
 const fieldClass = "mt-1 block h-10 w-full rounded-lg border border-[#d8d3e3] bg-white px-3 text-sm";
 
 /** Botón + formulario para evolucionar la pieza a mano (qué se hizo y cuándo). */
@@ -66,7 +81,16 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
             <select data-testid="evolve-kind" value={kind} onChange={e => setKind(e.target.value as EvolveInput["kind"])} className={fieldClass}>{(Object.keys(KIND_LABEL) as EvolveInput["kind"][]).map(item => <option key={item} value={item}>{KIND_LABEL[item]}</option>)}</select>
           </label>
           {kind === "obturacion" && <>
-            <fieldset className="text-xs font-medium text-[#57566a]"><legend>Caras obturadas{cariesFaces.length ? " (marcadas las que tienen caries)" : ""}</legend><div className="mt-1 flex flex-wrap gap-2">{FACES.map(face => <label key={face} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 ${chosenFaces.includes(face) ? "border-[#473a6d] bg-[#efeaf8]" : "border-[#dddbe6]"}`}><input type="checkbox" checked={chosenFaces.includes(face)} onChange={e => setFaces(e.target.checked ? [...chosenFaces, face] : chosenFaces.filter(item => item !== face))} />{faceName(face, tooth)}</label>)}</div></fieldset>
+            <fieldset className="text-xs font-medium text-[#57566a]">
+              <legend>Caras obturadas{cariesFaces.length ? " (marcadas las que tienen caries)" : ""}</legend>
+              <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Combinaciones rápidas de caras">
+                {surfacePresets(tooth).map(preset => {
+                  const active = preset.faces.length > 0 && sameFaces(chosenFaces, preset.faces);
+                  return <button key={preset.id} type="button" data-testid={`evolve-preset-${preset.id}`} onClick={() => setFaces([...preset.faces])} className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${active ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d3e3] bg-[#f8f7fb] text-[#473a6d] hover:bg-[#efeaf8]"}`}>{preset.label}</button>;
+                })}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">{FACES.map(face => <label key={face} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 ${chosenFaces.includes(face) ? "border-[#473a6d] bg-[#efeaf8]" : "border-[#dddbe6]"}`}><input type="checkbox" checked={chosenFaces.includes(face)} onChange={e => setFaces(e.target.checked ? [...chosenFaces, face] : chosenFaces.filter(item => item !== face))} />{faceName(face, tooth)}</label>)}</div>
+            </fieldset>
             <label className="block text-xs font-medium text-[#57566a]">Material<select value={material} onChange={e => setMaterial(e.target.value)} className={fieldClass}>{EVOLVE_MATERIALS.map(item => <option key={item}>{item}</option>)}</select></label>
           </>}
           {kind === "corona" && <label className="block text-xs font-medium text-[#57566a]">Material de la corona<select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>{CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}</select></label>}

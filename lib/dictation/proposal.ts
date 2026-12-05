@@ -630,9 +630,9 @@ export function maskInstrumentSizes(sentence: string): string {
 export function toothMentions(rawSentence: string): Mention[] {
   const sentence = maskInstrumentSizes(rawSentence);
   const mentions: Mention[] = [];
-  const numbered = /\b(?:pieza|diente)\s+(?:(fdi|iso|chilena|nacional|universal|estadounidense|ee\.?\s*uu\.?|ada)\s+)?(\d{1,2}(?:\.\d)?)\b|\b(fdi|iso|chilena|nacional|universal|estadounidense|ee\.?\s*uu\.?|ada)\s+(\d{1,2}(?:\.\d)?)\b/gi;
+  const numbered = /\b(?:pieza|diente)\s+(?:(fdi|iso|chilena|nacional|universal|estadounidense|ee\.?\s*uu\.?|ada)\s+)?(\d{1,2}(?:\.\d)?)\b(?:\s+(?:en\s+(?:nomenclatura|sistema)\s+(fdi|iso)\b|(fdi|iso)\b(?!\s+\d)))?|\b(fdi|iso|chilena|nacional|universal|estadounidense|ee\.?\s*uu\.?|ada)\s+(\d{1,2}(?:\.\d)?)\b/gi;
   for (const match of sentence.matchAll(numbered)) {
-    mentions.push(interpretTooth(match[2] || match[4], match[1] || match[3]));
+    mentions.push(interpretTooth(match[2] || match[6], match[1] || match[3] || match[4] || match[5]));
   }
   // «en la 3.6» sin etiqueta: la forma con punto es FDI (la corrección convierte «tres seis» en 3.6).
   // No se lee como pieza si es una medida («4.5 mm») o parte de otro número («50.000», «10.30»).
@@ -3014,7 +3014,7 @@ export function buildModelUserPrompt(input: StructureInput): string {
   const session = input.sessionContext?.trim()
     ? `\n\nEste dictado COMPLEMENTA una atención (sesión) ya registrada; no la reemplaza. Texto ya guardado de esa atención (solo contexto, no lo reescribas ni lo repitas):\n«${input.sessionContext.trim().slice(0, 6000)}»\nRedacta SOLO lo que aporta el dictado nuevo. Si repite algo ya registrado, no lo vuelvas a escribir; si lo precisa o agrega un detalle, escribe solo el detalle nuevo; si parece contradecir lo ya guardado, escríbelo tal como se dictó y no corrijas lo anterior.`
     : "";
-  return `Transcripción literal del dictado:\n«${input.transcript.trim()}»${session}${chart}\n\nNumeración resuelta por la aplicación (conserva el sistema de origen): ${toothContext.join("; ") || "sin piezas identificadas"}.${patientPrompt(input.patient)}\n\n${catalog}${clinicalContext}\n\nDevuelve el JSON.`;
+  return `Transcripción literal del dictado:\n«${input.transcript.trim()}»${session}${chart}\n\nNumeración resuelta por la aplicación (en la narrativa conserva el sistema de origen; si mencionas equivalencia FDI, usa EXCLUSIVAMENTE el número con punto indicado aquí y nunca el número chileno como FDI): ${toothContext.join("; ") || "sin piezas identificadas"}.${patientPrompt(input.patient)}\n\n${catalog}${clinicalContext}\n\nDevuelve el JSON.`;
 }
 
 /** Normaliza para comparar citas: sin tildes, minúsculas y solo letras o números. */
@@ -4170,11 +4170,11 @@ function fdiMentionsWithIndex(text: string): Array<{ tooth: number; index: numbe
  * como primera opción, sin marcarla.
  */
 /** Actos clínicos que no caben en una pieza ausente (salvo implantes e injertos) ni en un implante. */
-const ACT_ON_NATURAL_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|amalgama|exodoncia|extracci\p{L}*|caries)(?!\p{L})/iu;
-const ACT_ON_ABSENT_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|amalgama|exodoncia|extracci\p{L}*|corona|caries)(?!\p{L})/iu;
+const ACT_ON_NATURAL_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|composite|amalgama|ion[oó]mero|base\s+cavitaria|tapadura|incrustaci\p{L}*|carilla|perno|exodoncia|extracci\p{L}*|caries)(?!\p{L})/iu;
+const ACT_ON_ABSENT_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|composite|amalgama|ion[oó]mero|base\s+cavitaria|tapadura|incrustaci\p{L}*|carilla|perno|exodoncia|extracci\p{L}*|corona|caries)(?!\p{L})/iu;
 
 /** En una pieza sin erupcionar sí cabe una exodoncia quirúrgica; lo demás necesita la pieza en boca. */
-const ACT_ON_UNERUPTED_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|amalgama|corona|caries)(?!\p{L})/iu;
+const ACT_ON_UNERUPTED_TOOTH = /(?<!\p{L})(?:conductos?|endodoncia|pulpectom\p{L}*|pulpotom\p{L}*|sellantes?|obturaci\p{L}*|restaura\p{L}*|resina|composite|amalgama|ion[oó]mero|base\s+cavitaria|tapadura|incrustaci\p{L}*|carilla|perno|corona|caries)(?!\p{L})/iu;
 
 /**
  * Pregunta cuando lo dictado no cuadra con el estado actual de la ficha: un tratamiento de diente natural sobre un
@@ -4185,22 +4185,49 @@ export function chartConsistencyDoubts(text: string, chart: StructureInput["char
   const byTooth = new Map(chart.map((item) => [item.tooth, item.status]));
   const out: string[] = [];
   const seen = new Set<string>();
+  let lastTeeth: number[] = [];
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    const mentions = toothMentions(sentence).filter((mention) => mention.ok).map((mention) => mention.tooth);
+    if (mentions.length) lastTeeth = [...new Set(mentions)];
     if (/(?<!\p{L})(?:ausente|implantes?|pilar|planific\p{L}*|se\s+indica|indicaci[oó]n)(?!\p{L})/iu.test(sentence)) continue;
-    for (const mention of toothMentions(sentence)) {
-      if (!mention.ok) continue;
-      const status = byTooth.get(mention.tooth);
+    const targets = mentions.length ? [...new Set(mentions)] : lastTeeth;
+    for (const tooth of targets) {
+      const status = byTooth.get(tooth);
       if (!status) continue;
-      const label = `FDI ${formatFdi(mention.tooth)}`;
+      const label = `FDI ${formatFdi(tooth)}`;
       const absent = ((status === "Ausente" || status === "Exfoliado") && ACT_ON_ABSENT_TOOTH.test(sentence))
         || (status === "Sin erupcionar" && ACT_ON_UNERUPTED_TOOTH.test(sentence));
       const implant = /^Implante/.test(status) && ACT_ON_NATURAL_TOOTH.test(sentence);
       if (!absent && !implant) continue;
-      const key = `${mention.tooth}:${absent ? "a" : "i"}`;
+      const key = `${tooth}:${absent ? "a" : "i"}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(`${label} figura como ${absent ? status.toLowerCase() : "implante"} en la ficha y se dictó un tratamiento en esa pieza: «${clip(sentence)}». ¿Es la pieza correcta?`);
     }
+  }
+  return out;
+}
+
+const CHART_CONTRADICTION_RE = /^FDI [1-8]\.[1-8] figura como (?:ausente|exfoliado|sin erupcionar|implante)/i;
+
+/** Contradicciones críticas entre el dictado y el estado actual del odontograma que requieren confirmación explícita. */
+export function clinicalContradictions(
+  proposal: Pick<DictationProposal, "clarifications" | "odontogram">,
+  teeth?: Array<{ coherence?: string; advisory?: string }>,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (text: string | undefined) => {
+    const trimmed = text?.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    out.push(trimmed);
+  };
+  for (const item of proposal.clarifications ?? []) {
+    if (CHART_CONTRADICTION_RE.test(item)) add(item);
+  }
+  for (const item of teeth ?? proposal.odontogram ?? []) {
+    if (item.coherence === "incoherente" && item.advisory) add(item.advisory);
   }
   return out;
 }
@@ -4667,7 +4694,14 @@ export async function proposeFromTranscript(
     const guard = guardPlannedStatuses(itemsApplied.odontogram, text);
     const applied = guard.removed.length ? { ...itemsApplied, odontogram: guard.odontogram, itemWarnings: [...(itemsApplied.itemWarnings ?? []), ...guard.removed] } : itemsApplied;
     if (!applied.evolution) return applied;
-    const polished = polishNote(applied.evolution.body, input.patient);
+    const chileanTeeth = new Map<number, number>();
+    for (const mention of toothMentions(spokenPunctuation(text))) {
+      if (mention.ok && mention.numbering === "chilena") {
+        const chile = fdiToChile(mention.tooth);
+        if (chile) chileanTeeth.set(chile, mention.tooth);
+      }
+    }
+    const polished = polishNote(applied.evolution.body, input.patient, chileanTeeth);
     let body = polished.body;
     const changed = applied.odontogram.length !== proposal.odontogram.length || applied.odontogram.some((change, index) => change !== proposal.odontogram[index]);
     if (changed && body.split("\n").some((line) => line.trim() === EXAM_REGISTRY_HEADER)) body = replaceExamSection(body, applied.odontogram.filter((item) => !item.advisory));

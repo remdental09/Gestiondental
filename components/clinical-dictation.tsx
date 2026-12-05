@@ -28,6 +28,7 @@ import {
   cariesDetail,
   cariesDiagnoses,
   cariesIcd11,
+  clinicalContradictions,
   diagnosisLabel,
   icd11Label,
   isRootCaries,
@@ -315,6 +316,7 @@ export function ClinicalDictation({
   const [formError, setFormError] = useState("");
   const [result, setResult] = useState<{ ok: boolean; messages: string[] } | null>(null);
   const [patientConfirmed, setPatientConfirmed] = useState(false);
+  const [contradictionAck, setContradictionAck] = useState(false);
   const [dxItems, setDxItems] = useState<ReviewDiagnosis[]>([]);
   // Líneas por pieza al pie de la evolución (qué se presupuesta y en qué presupuesto).
   const [lines, setLines] = useState<EvolutionLine[]>([]);
@@ -488,6 +490,7 @@ export function ClinicalDictation({
     setLastStructured(text);
     setStructuring(true);
     setPatientConfirmed(false);
+    setContradictionAck(false);
     try {
       const response = await fetch("/api/dictation/structure", {
         method: "POST",
@@ -640,6 +643,10 @@ export function ClinicalDictation({
     if (!outcome || saving || result?.ok) return;
     if (patientBlocked) {
       setFormError(`El dictado nombra a otra persona o a otro RUT. Confirma que corresponde a ${patientName} antes de guardar.`);
+      return;
+    }
+    if (contradictions.length > 0 && !contradictionAck) {
+      setFormError("Hay una contradicción clínica con el odontograma (revisa el aviso rojo arriba). Corrige la pieza o marca la confirmación para guardar igual.");
       return;
     }
     // Revisión simple: la misma hoja que al escribir la evolución; el humano aprueba lo que cambia en el odontograma.
@@ -1133,6 +1140,7 @@ export function ClinicalDictation({
     setAnsweredDxPrompts((current) => [...current, promptId]);
   };
   const shownClarifications = proposal ? proposal.clarifications.filter((question) => !(proposal.diagnosisPrompts ?? []).some((prompt) => prompt.question === question)) : [];
+  const contradictions = useMemo(() => (proposal ? clinicalContradictions(proposal, teeth) : []), [proposal, teeth]);
   const updateDx = (id: string, patch: Partial<ReviewDiagnosis>) => setDxItems((current) => current.map((entry) => entry.id === id ? { ...entry, ...patch } : entry));
 
   useEffect(() => {
@@ -1244,6 +1252,17 @@ export function ClinicalDictation({
                 </section>}
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#615f73]"><span>Una vez guardada, la evolución queda cerrada: solo puede anularse y registrarse otra.</span>{proposal.evolution && (evolutionBody !== proposal.evolution.body || evolutionTitle !== proposal.evolution.title) && <button type="button" className="font-semibold text-[#473a6d] underline" onClick={() => { if (window.confirm("¿Descartar tus cambios y volver al texto propuesto?")) { setEvolutionTitle(proposal.evolution?.title ?? ""); setEvolutionBody(proposal.evolution?.body ?? ""); } }}>Volver al texto propuesto</button>}</div>
               </> : <p className="mt-3 text-[#6b6a7c]">El dictado no produjo una evolución.</p>}
+              {contradictions.length > 0 && <section role="alert" className="mt-3 rounded-xl border-2 border-rose-400 bg-rose-50 p-4 text-sm text-rose-950" data-testid="dictation-clinical-contradictions">
+                <h4 className="font-semibold text-rose-900">Contradicción clínica con el odontograma</h4>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
+                  {contradictions.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+                <p className="mt-2 text-xs text-rose-900">El odontograma no registrará cambios en piezas que figuran fuera de boca o con un estado incompatible. Corrige la pieza en la nota/dictado o actualiza primero su estado en el odontograma.</p>
+                <label className="mt-3 flex items-start gap-2 rounded-lg border border-rose-300 bg-white p-2.5 text-xs font-medium text-rose-950">
+                  <input type="checkbox" className="mt-0.5 size-4 shrink-0" data-testid="dictation-contradiction-ack" checked={contradictionAck} onChange={(event) => { setContradictionAck(event.target.checked); if (event.target.checked) setFormError(""); }} />
+                  <span>Revisé esta contradicción clínica y deseo guardar la evolución de todas formas</span>
+                </label>
+              </section>}
             </section>
             {detail && <>
             {lines.length > 0 && <EvolutionLinesBlock lines={lines} onChange={setLines} budgets={openBudgets} selected={lineSelected} onToggle={(id) => setLineSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; })} target={lineTarget} onTarget={setLineTarget} disabled={saving || !!result?.ok} onRetooth={(from, to) => setTeeth((current) => current.map((entry) => entry.tooth === from ? { ...entry, tooth: to, toothText: formatFdi(to) } : entry))} />}
@@ -1352,7 +1371,7 @@ export function ClinicalDictation({
               </div>
             </details>
             </>}
-            <p className="rounded-xl bg-[#f5f2fb] p-3 text-sm text-[#3b3355]" data-testid="dictation-odontogram-simple">Al guardar verás, en una ventana, qué cambiará en el odontograma para aprobarlo.</p>
+            <p className="rounded-xl bg-[#f5f2fb] p-3 text-sm text-[#3b3355]" data-testid="dictation-odontogram-simple">{contradictions.length > 0 && teeth.filter((item) => !item.incompleteCaries).length === 0 ? "No se aplicarán cambios en el odontograma por la contradicción clínica detectada arriba." : "Al guardar verás, en una ventana, qué cambiará en el odontograma para aprobarlo."}</p>
             <section className="space-y-3">
               <h3 className="font-semibold">Periodontograma</h3>
               <p className="text-xs leading-5 text-[#615f73]">Lo aceptado se guarda como un examen nuevo con solo los sitios dictados; no reemplaza el examen completo ni infiere margen, furcación, EPB ni clasificación.</p>

@@ -61,3 +61,10 @@ test('el color no dictado se marca; el dictado no', () => {
   assert.deepEqual(kinds(noteFidelity('Resina color A3 en la pieza 1.1.', ['Resina A2 en la 1.1.'])), ['color:A3']);
   assert.deepEqual(noteFidelity('Resina color A2 en la pieza 1.1.', ['Resina A2 en la 1.1.']), []);
 });
+
+test('marca cuando la nota convierte una pieza chilena en una pieza FDI errónea', () => {
+  const dictado = 'Tiene una caries oclusal distal en la pieza 18.';
+  const nota = 'Examen\nSe observa caries oclusodistal en la pieza 18, correspondiente a la pieza 18 en nomenclatura FDI.';
+  const found = kinds(noteFidelity(nota, [dictado]));
+  assert.ok(found.includes('pieza:18') || found.includes('pieza:1.8'), found.join(' | '));
+});

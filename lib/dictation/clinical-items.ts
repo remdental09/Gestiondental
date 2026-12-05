@@ -739,12 +739,65 @@ export function patientPrompt(patient: PatientContext | undefined): string {
 }
 
 /**
- * Ajustes deterministas de la nota: concordancia con el sexo registrado y quita «aproximadamente» pegado a números de
- * pieza (las piezas se registran exactas; se avisa para confirmar).
+ * Corrige equivalencias FDI erróneas redactadas por la IA junto a una pieza dictada en numeración chilena
+ * (p. ej. «pieza 18, correspondiente a la pieza 18 en nomenclatura FDI» → «… 4.7 en nomenclatura FDI»).
  */
-export function polishNote(body: string, patient: PatientContext | undefined): { body: string; notes: string[] } {
+export function fixWrongFdiEquivalences(body: string, chileanTeeth: ReadonlyMap<number, number>): { body: string; notes: string[] } {
+  if (!chileanTeeth.size || !body) return { body, notes: [] };
   let out = body;
   const notes: string[] = [];
+  const fixedNotes = new Set<number>();
+  const replaceWithExpected = (full: string, chileRaw: string, prefix: string, d1: string | undefined, d2: string | undefined, two: string | undefined, suffix: string, requireFdiTag: boolean): string => {
+    const chile = Number(chileRaw);
+    const expected = chileanTeeth.get(chile);
+    if (!expected) return full;
+    if (requireFdiTag && !/\b(?:fdi|iso)\b/iu.test(prefix) && !/\b(?:fdi|iso)\b/iu.test(suffix)) return full;
+    const stated = d1 && d2 ? `${d1}.${d2}` : two ? `${two[0]}.${two[1]}` : "";
+    const expectedFdi = `${Math.floor(expected / 10)}.${expected % 10}`;
+    if (!stated || stated === expectedFdi) return full;
+    if (!fixedNotes.has(chile)) {
+      fixedNotes.add(chile);
+      notes.push(`Numeración: equivalencia FDI corregida para pieza chilena ${chile} → FDI ${expectedFdi}.`);
+    }
+    return `${full.slice(0, full.indexOf(chileRaw) + chileRaw.length)}${prefix}${expectedFdi}${suffix}`;
+  };
+
+  // 1. «pieza 18, correspondiente/equivalente a [la pieza] [FDI] 18 [en nomenclatura/sistema FDI]»
+  out = out.replace(
+    /\b(?:pieza|diente|nacional\s+chilena)\s+(\d{1,2})\b([^.\n;]{0,60}?\b(?:correspondiente|equivalente)\s+a\s+(?:la\s+)?(?:pieza|diente)?\s*(?:(?:fdi|iso)\s+)?)(?:(\d)\.(\d)|(\d{2}))(\s+en\s+(?:nomenclatura|sistema)\s+(?:fdi|iso)\b)?/giu,
+    (full, chileRaw: string, prefix: string, d1?: string, d2?: string, two?: string, suffix = "") =>
+      replaceWithExpected(full, chileRaw, prefix, d1, d2, two, suffix, true),
+  );
+
+  // 2. «pieza 18 (FDI 18)» o «pieza 18, FDI 1.8»
+  out = out.replace(
+    /\b(?:pieza|diente|nacional\s+chilena)\s+(\d{1,2})\b(\s*(?:\(|,\s*)(?:fdi|iso)\s+)(?:(\d)\.(\d)|(\d{2}))/giu,
+    (full, chileRaw: string, prefix: string, d1?: string, d2?: string, two?: string) =>
+      replaceWithExpected(full, chileRaw, prefix, d1, d2, two, "", false),
+  );
+
+  // 3. «pieza 18 (18 en nomenclatura/sistema FDI)»
+  out = out.replace(
+    /\b(?:pieza|diente|nacional\s+chilena)\s+(\d{1,2})\b(\s*\()(?:(\d)\.(\d)|(\d{2}))(\s+en\s+(?:nomenclatura|sistema)\s+(?:fdi|iso)\))/giu,
+    (full, chileRaw: string, prefix: string, d1?: string, d2?: string, two?: string, suffix = "") =>
+      replaceWithExpected(full, chileRaw, prefix, d1, d2, two, suffix, false),
+  );
+
+  return { body: out, notes };
+}
+
+/**
+ * Ajustes deterministas de la nota: concordancia con el sexo registrado, equivalencias FDI erróneas y quita
+ * «aproximadamente» pegado a números de pieza (las piezas se registran exactas; se avisa para confirmar).
+ */
+export function polishNote(body: string, patient: PatientContext | undefined, chileanTeeth?: ReadonlyMap<number, number>): { body: string; notes: string[] } {
+  let out = body;
+  const notes: string[] = [];
+  if (chileanTeeth?.size) {
+    const fixedFdi = fixWrongFdiEquivalences(out, chileanTeeth);
+    out = fixedFdi.body;
+    notes.push(...fixedFdi.notes);
+  }
   if (patient?.sex === "F") {
     const before = out;
     out = out
