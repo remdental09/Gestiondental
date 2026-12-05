@@ -65,15 +65,10 @@ export function StageList({ item, pieces, open, onOpen }: { item: Implant; piece
 /** En el teléfono el lienzo ocupa el ancho: las demás etapas quedan arriba, a un toque. */
 export function StageStrip({ item, pieces, open, onOpen }: { item: Implant; pieces: readonly Piece[]; open: RecordedPhase; onOpen: (phase: RecordedPhase) => void }) {
   const marks = stageMarks(item.history, item.phase, item.placedOn);
-  const box = useRef<HTMLDivElement | null>(null);
-  // Solo se mueve la tira (nunca la ventana) para que la etapa abierta quede a la vista.
-  useEffect(() => {
-    const strip = box.current, chosen = strip?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (strip && chosen) strip.scrollLeft = chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2;
-  }, [open]);
-  return <div ref={box} data-nostep className="relative -mx-4 flex touch-pan-x gap-2 overflow-x-auto px-4 pb-2 md:hidden" role="group" aria-label="Etapas del implante" data-testid="implant-stage-strip">
+  // En teléfonos, las etapas se acomodan en varias filas para que todas queden visibles.
+  return <div data-nostep className="relative flex flex-wrap gap-2 pb-2 md:hidden" role="group" aria-label="Etapas del implante" data-testid="implant-stage-strip">
     {stageOptions(listedStages(item, pieces, marks)).map(phase => <button key={phase.id} type="button" onClick={() => onOpen(phase.id)} aria-current={open === phase.id ? "true" : undefined} data-testid={`implant-chip-${phase.id}`}
-      className={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border px-3 text-sm font-semibold ${open === phase.id ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`}>
+      className={`inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-sm font-semibold ${open === phase.id ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`}>
       {marks[phase.id] !== undefined && <CircleCheck className="size-4" aria-hidden="true"/>}{phase.label}
     </button>)}
   </div>;
@@ -106,15 +101,16 @@ export function PeriImplantAssessmentEditor({ today, assessments, busy, onSave }
   return <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3" data-testid="peri-implant-assessment">
     <div><h4 className="font-semibold text-[#2b2540]">Control periimplantario</h4><p className="text-sm text-[#615f73]">MV, V, DV, ML, L y DL: registra sondaje, margen mucoso con signo, sangrado y supuración por sitio. Indica el margen según la referencia clínica usada. La aplicación conserva las mediciones sin interpretarlas ni generar diagnósticos; una corrección se agrega como nuevo control.</p></div>
     <label className="block text-sm font-semibold">Fecha del control<input type="date" max={today} value={draft.date} onChange={event => setDraft(previous => ({ ...previous, date: event.target.value }))} className={`${field} mt-1 appearance-none`} data-testid="peri-implant-date"/></label>
-    <div className="overflow-x-auto rounded-lg border border-[#d8d5e4] bg-white">
-      <table className="min-w-[720px] w-full text-sm" data-testid="peri-implant-sites"><thead><tr className="border-b bg-[#f7f5fb] text-left"><th className="p-2">Sitio</th><th className="p-2">Sondaje (mm)</th><th className="p-2">Margen mucoso (mm, con signo)</th><th className="p-2">Sangrado</th><th className="p-2">Supuración</th></tr></thead>
-        <tbody>{PERI_IMPLANT_SITES.map(site => <tr key={site} className="border-b last:border-0"><th scope="row" className="p-2 font-semibold">{periSiteLabel[site]}</th>
-          <td className="p-1"><input inputMode="decimal" aria-label={`Sondaje ${periSiteLabel[site]}`} value={draft.sites[site].probingDepth} onChange={event => updateSite(site, "probingDepth", event.target.value)} className={field}/></td>
-          <td className="p-1"><input inputMode="decimal" aria-label={`Margen mucoso ${periSiteLabel[site]}`} value={draft.sites[site].mucosalMargin} onChange={event => updateSite(site, "mucosalMargin", event.target.value)} className={field}/></td>
-          <td className="p-1">{select(draft.sites[site].bleeding, value => updateSite(site, "bleeding", value), `Sangrado ${periSiteLabel[site]}`)}</td>
-          <td className="p-1">{select(draft.sites[site].suppuration, value => updateSite(site, "suppuration", value), `Supuración ${periSiteLabel[site]}`)}</td>
-        </tr>)}</tbody>
-      </table>
+    <div className="grid gap-2 sm:grid-cols-2" data-testid="peri-implant-sites">
+      {PERI_IMPLANT_SITES.map(site => <article key={site} className="min-w-0 rounded-lg border border-[#d8d5e4] bg-white p-3" data-testid={`peri-implant-site-${site}`}>
+        <h5 className="mb-2 font-semibold">{periSiteLabel[site]}</h5>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="min-w-0 text-xs font-semibold">Sondaje (mm)<input inputMode="decimal" aria-label={`Sondaje ${periSiteLabel[site]}`} value={draft.sites[site].probingDepth} onChange={event => updateSite(site, "probingDepth", event.target.value)} className={`${field} mt-1 min-w-0 px-2 text-sm`}/></label>
+          <label className="min-w-0 text-xs font-semibold">Margen mucoso<input inputMode="decimal" aria-label={`Margen mucoso ${periSiteLabel[site]}`} value={draft.sites[site].mucosalMargin} onChange={event => updateSite(site, "mucosalMargin", event.target.value)} className={`${field} mt-1 min-w-0 px-2 text-sm`}/></label>
+          <label className="min-w-0 text-xs font-semibold">Sangrado{select(draft.sites[site].bleeding, value => updateSite(site, "bleeding", value), `Sangrado ${periSiteLabel[site]}`)}</label>
+          <label className="min-w-0 text-xs font-semibold">Supuración{select(draft.sites[site].suppuration, value => updateSite(site, "suppuration", value), `Supuración ${periSiteLabel[site]}`)}</label>
+        </div>
+      </article>)}
     </div>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <label className="text-sm font-semibold">Ancho de mucosa queratinizada (mm)<input inputMode="decimal" value={draft.keratinizedWidth} onChange={event => setDraft(previous => ({ ...previous, keratinizedWidth: event.target.value }))} className={`${field} mt-1`}/></label>
@@ -124,7 +120,7 @@ export function PeriImplantAssessmentEditor({ today, assessments, busy, onSave }
     <button type="button" onClick={() => void submit()} disabled={busy || saving} className="min-h-11 w-full rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50" data-testid="peri-implant-save">{saving || busy ? "Guardando…" : "Guardar control periimplantario"}</button>
     {assessments.length > 0 && <div className="space-y-2" data-testid="peri-implant-history"><h5 className="font-semibold">Controles registrados</h5>{assessments.map(record => <details key={record.id} className="rounded-lg border border-[#d8d5e4] bg-white p-2">
       <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold">{record.date ? dayLabel(record.date) : "Fecha no consignada"}{record.keratinizedWidth !== null ? ` · mucosa queratinizada ${record.keratinizedWidth} mm` : ""}</summary>
-      <div className="overflow-x-auto"><table className="min-w-[680px] w-full text-xs"><thead><tr><th className="p-1 text-left">Sitio</th><th className="p-1 text-left">Sondaje</th><th className="p-1 text-left">Margen mucoso</th><th className="p-1 text-left">Sangrado</th><th className="p-1 text-left">Supuración</th></tr></thead><tbody>{PERI_IMPLANT_SITES.map(site => { const value = record.sites[site]; return <tr key={site}><th className="p-1 text-left">{periSiteLabel[site]}</th><td className="p-1">{value.probingDepth ?? "—"}</td><td className="p-1">{value.mucosalMargin ?? "—"}</td><td className="p-1">{yesNo(value.bleeding)}</td><td className="p-1">{yesNo(value.suppuration)}</td></tr>; })}</tbody></table></div>
+      <dl className="grid gap-2 sm:grid-cols-2">{PERI_IMPLANT_SITES.map(site => { const value = record.sites[site]; return <div key={site} className="min-w-0 rounded-lg bg-[#f7f5fb] p-2"><dt className="font-semibold">{periSiteLabel[site]}</dt><dd className="mt-1 grid grid-cols-2 gap-x-2 gap-y-1 text-xs"><span>Sondaje: {value.probingDepth ?? "—"} mm</span><span>Margen: {value.mucosalMargin ?? "—"} mm</span><span>Sangrado: {yesNo(value.bleeding)}</span><span>Supuración: {yesNo(value.suppuration)}</span></dd></div>; })}</dl>
       <p className="mt-1 text-xs">Placa visible: {yesNo(record.plaque)}{record.note ? ` · ${record.note}` : ""}</p>
     </details>)}</div>}
   </section>;
