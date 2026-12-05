@@ -42,7 +42,7 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
       aria-controls="clinical-module-menu"
       onClick={() => setOpen(current => !current)}
       data-testid="clinical-module-trigger"
-      className="fx-clinical-trigger inline-flex min-h-10 items-center gap-1 rounded-lg px-1 text-xs font-semibold text-[#35343f] transition-colors hover:bg-[#e6e4ee] focus-visible:outline-2 focus-visible:outline-[#473a6d] sm:px-2 sm:text-sm"
+      className="fx-clinical-trigger inline-flex min-h-10 items-center gap-0.5 rounded-lg px-1 text-xs font-semibold text-[#35343f] transition-colors hover:bg-[#e6e4ee] focus-visible:outline-2 focus-visible:outline-[#473a6d] sm:px-2 sm:text-sm"
     >
       <span className="whitespace-nowrap text-[10px] min-[420px]:text-xs sm:text-sm">Accesos directos</span>
       <ChevronDown aria-hidden="true" className={"size-4 shrink-0 transition-transform duration-200 " + (open ? "rotate-180" : "")}/>
