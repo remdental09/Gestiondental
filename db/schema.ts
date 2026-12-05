@@ -197,6 +197,13 @@ export const professionalDocumentSettings = sqliteTable("professional_document_s
 });
 
 /** Bloqueo de la firma del profesional: huella del código enviado al correo, intentos y hasta cuándo vale el permiso de cambio. */
+/** Enlace de pago de Mercado Pago configurado por cada profesional. */
+export const professionalPaymentLinks = sqliteTable("professional_payment_links", {
+  professionalId: text("professional_id").primaryKey(),
+  paymentUrl: text("payment_url").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export const signatureUnlock = sqliteTable("signature_unlock", {
   professionalId: text("professional_id").primaryKey(),
   codeHash: text("code_hash").notNull().default(""),

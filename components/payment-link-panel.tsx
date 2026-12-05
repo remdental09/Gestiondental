@@ -1,0 +1,183 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Check, Copy, ExternalLink, Link2, Mail, MessageCircle, Save } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
+
+type PaymentPatient = { id: number; name: string; phone: string; email: string };
+type Props = { patient: PaymentPatient; clinicName: string };
+
+function whatsappNumber(phone: string): string {
+  let digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("56") && digits.length === 11) return digits;
+  if (digits.length === 9 && digits.startsWith("9")) return `56${digits}`;
+  if (digits.length === 8) return `569${digits}`;
+  return digits.length >= 8 && digits.length <= 15 ? digits : "";
+}
+
+export function PaymentLinkPanel({ patient, clinicName }: Props) {
+  const [paymentUrl, setPaymentUrl] = useState("");
+  const [savedUrl, setSavedUrl] = useState("");
+  const [loadingLink, setLoadingLink] = useState(true);
+  const [savingLink, setSavingLink] = useState(false);
+  const [linkError, setLinkError] = useState("");
+  const [linkStatus, setLinkStatus] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [mailOpen, setMailOpen] = useState(false);
+  const [mailBusy, setMailBusy] = useState(false);
+  const [mailError, setMailError] = useState("");
+  const [mailSentTo, setMailSentTo] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/payment-link", { cache: "no-store" })
+      .then(async response => {
+        const data = await response.json().catch(() => ({})) as { paymentUrl?: string; error?: string };
+        if (!response.ok) throw new Error(data.error || "No se pudo leer tu link de pago.");
+        if (!cancelled) {
+          setPaymentUrl(data.paymentUrl || "");
+          setSavedUrl(data.paymentUrl || "");
+        }
+      })
+      .catch(error => { if (!cancelled) setLinkError(error instanceof Error ? error.message : "No se pudo leer tu link de pago."); })
+      .finally(() => { if (!cancelled) setLoadingLink(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const normalizedUrl = normalizeMercadoPagoUrl(paymentUrl);
+  const linkChanged = paymentUrl.trim() !== savedUrl;
+  const amountNumber = amount.trim() ? Number(amount) : null;
+  const validAmount = amountNumber === null || (Number.isSafeInteger(amountNumber) && amountNumber > 0 && amountNumber <= 1_000_000_000);
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patient.email.trim());
+  const readyToShare = Boolean(savedUrl) && !linkChanged && validAmount;
+  const phoneNumber = whatsappNumber(patient.phone);
+  const message = savedUrl ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber) : "";
+
+  const saveLink = async () => {
+    setLinkError("");
+    setLinkStatus("");
+    const trimmed = paymentUrl.trim();
+    if (trimmed && !normalizedUrl) {
+      setLinkError("Pega un enlace HTTPS oficial de Mercado Pago, por ejemplo link.mercadopago.cl.");
+      return;
+    }
+    setSavingLink(true);
+    try {
+      const response = await fetch("/api/payment-link", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentUrl: trimmed ? normalizedUrl : "" }),
+      });
+      const data = await response.json().catch(() => ({})) as { paymentUrl?: string; error?: string };
+      if (!response.ok) throw new Error(data.error || "No se pudo guardar el link.");
+      setPaymentUrl(data.paymentUrl || "");
+      setSavedUrl(data.paymentUrl || "");
+      setLinkStatus(data.paymentUrl ? "Link guardado en tu cuenta." : "Link quitado de tu cuenta.");
+    } catch (error) {
+      setLinkError(error instanceof Error ? error.message : "No se pudo guardar el link.");
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  const copyLink = async () => {
+    if (!savedUrl) return;
+    try {
+      await navigator.clipboard.writeText(savedUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setLinkError("No pude copiar el link. Selecciónalo y cópialo manualmente.");
+    }
+  };
+
+  const shareOnWhatsApp = () => {
+    if (!readyToShare || !phoneNumber) return;
+    window.open(`https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  };
+
+  const sendEmail = async () => {
+    if (!readyToShare || !patient.email) return;
+    setMailBusy(true);
+    setMailError("");
+    try {
+      const response = await fetch("/api/payment-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patientId: patient.id, amount: amountNumber }),
+      });
+      const data = await response.json().catch(() => ({})) as { ok?: boolean; to?: string; error?: string };
+      if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo enviar el correo.");
+      setMailSentTo(data.to || patient.email);
+    } catch (error) {
+      setMailError(error instanceof Error ? error.message : "No se pudo enviar el correo.");
+    } finally {
+      setMailBusy(false);
+    }
+  };
+
+  return <div className="mx-auto max-w-3xl space-y-6" data-testid="payment-link-panel">
+    <section className="surface space-y-4">
+      <div className="flex items-start gap-3">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#e6e4ee] text-[#473a6d]"><Link2 className="size-5"/></span>
+        <div><h3 className="text-lg font-semibold">Tu link de Mercado Pago</h3><p className="mt-1 text-sm leading-6 text-[#615f73]">Pega el enlace que creaste en Mercado Pago. Cada usuario guarda el suyo en su cuenta.</p></div>
+      </div>
+      <label className="block space-y-1.5 text-sm font-medium" htmlFor="professional-payment-link">Link de pago
+        <Input id="professional-payment-link" type="url" inputMode="url" autoComplete="url" maxLength={2048} value={paymentUrl} onChange={event => { setPaymentUrl(event.target.value); setLinkError(""); setLinkStatus(""); }} placeholder="https://link.mercadopago.cl/tu-negocio" data-testid="payment-link-input"/>
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => void saveLink()} disabled={loadingLink || savingLink || Boolean(paymentUrl.trim() && !normalizedUrl)} data-testid="payment-link-save"><Save className="mr-2 size-4"/>{savingLink ? "Guardando…" : savedUrl && !paymentUrl.trim() ? "Quitar link" : "Guardar link"}</Button>
+        {savedUrl && <>
+          <Button type="button" variant="outline" onClick={() => void copyLink()}><Copy className="mr-2 size-4"/>{copied ? "Copiado" : "Copiar link"}</Button>
+          <a href={savedUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-[#473a6d] underline underline-offset-4"><ExternalLink className="size-4"/>Abrir Mercado Pago</a>
+        </>}
+      </div>
+      {loadingLink && <p role="status" className="text-sm text-[#615f73]">Cargando tu link…</p>}
+      {linkChanged && <p className="text-sm text-amber-900">Guarda los cambios antes de compartir.</p>}
+      {linkStatus && <p role="status" className="text-sm font-medium text-emerald-800">{linkStatus}</p>}
+      {linkError && <p role="alert" className="text-sm font-medium text-rose-800">{linkError}</p>}
+    </section>
+
+    <section className="surface space-y-4">
+      <div><h3 className="text-lg font-semibold">Compartir un cobro</h3><p className="mt-1 text-sm leading-6 text-[#615f73]">Este link se preparará para la ficha abierta. El pago se completa en Mercado Pago.</p></div>
+      <div className="rounded-lg border border-[#dddbe6] bg-[#f8f7fa] p-3" data-testid="payment-link-active-patient">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#615f73]">Paciente de esta ficha</p>
+        <p className="mt-1 font-semibold">{patient.name}</p>
+        <p className="mt-0.5 text-sm text-[#615f73]">{patient.email || "Sin correo"} · {patient.phone || "Sin teléfono"}</p>
+      </div>
+      <label className="block max-w-xs space-y-1.5 text-sm font-medium" htmlFor="payment-link-amount">Monto en CLP (opcional)
+        <Input id="payment-link-amount" type="number" inputMode="numeric" min="1" max="1000000000" step="1" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Ej.: 90000" aria-invalid={!validAmount} data-testid="payment-link-amount"/>
+      </label>
+      <p className="text-xs leading-5 text-[#615f73]">El monto solo se informa en el mensaje; SpeakDent no lo carga ni registra el pago en Mercado Pago.</p>
+      {!validAmount && <p role="alert" className="text-sm text-rose-800">Ingresa un monto entero entre $1 y $1.000.000.000.</p>}
+      {!savedUrl && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Primero guarda tu link de Mercado Pago.</p>}
+      {savedUrl && <div className="rounded-lg border border-[#e6e4ee] bg-[#f8f7fa] p-3 text-sm leading-6 text-[#3b3355]" data-testid="payment-link-message-preview"><p className="mb-1 font-semibold">Vista previa del mensaje</p><p className="whitespace-pre-line">{message}</p></div>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" className="bg-[#147d58] hover:bg-[#106746]" onClick={shareOnWhatsApp} disabled={!readyToShare || !phoneNumber} data-testid="payment-link-whatsapp"><MessageCircle className="mr-2 size-4"/>WhatsApp</Button>
+        <Button type="button" variant="outline" className="border-[#473a6d] text-[#473a6d]" onClick={() => { setMailError(""); setMailSentTo(""); setMailOpen(true); }} disabled={!readyToShare || !validEmail} data-testid="payment-link-email"><Mail className="mr-2 size-4"/>Enviar por correo</Button>
+      </div>
+      {!phoneNumber && patient.phone && <p className="text-sm text-[#615f73]">El teléfono de esta ficha no tiene un formato válido para WhatsApp.</p>}
+      {!patient.phone && <p className="text-sm text-[#615f73]">Esta ficha no tiene un teléfono registrado.</p>}
+      {!patient.email && <p className="text-sm text-[#615f73]">Esta ficha no tiene un correo registrado.</p>}
+      {patient.email && !validEmail && <p className="text-sm text-[#615f73]">El correo de esta ficha no tiene un formato válido.</p>}
+    </section>
+
+    <Dialog open={mailOpen} onOpenChange={open => { if (!open && !mailBusy) setMailOpen(false); }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Enviar link de pago</DialogTitle><DialogDescription>Revisa la ficha, el correo y el enlace antes de enviarlo.</DialogDescription></DialogHeader>
+        <div className="space-y-3 text-sm">
+          <div className="rounded-lg border border-[#e6e4ee] bg-[#f8f7fa] p-3"><p className="font-semibold">{patient.name}</p><p className="mt-1 text-[#473a6d]">{patient.email}</p>{amountNumber && <p className="mt-2">Monto informado: <strong>{formatPaymentAmount(amountNumber)}</strong></p>}<a href={savedUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block break-all text-[#473a6d] underline">{savedUrl}</a></div>
+          <p className="text-xs leading-5 text-[#615f73]">El correo saldrá desde la cuenta de envío conectada a la clínica. El pago no se registra automáticamente.</p>
+        </div>
+        {mailSentTo && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><Check className="mr-1 inline size-4"/>Correo enviado a {mailSentTo}.</p>}
+        {mailError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{mailError}</p>}
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setMailOpen(false)} disabled={mailBusy}>{mailSentTo ? "Cerrar" : "Cancelar"}</Button>{!mailSentTo && <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => void sendEmail()} disabled={mailBusy || !readyToShare}>{mailBusy ? "Enviando…" : "Confirmar y enviar"}</Button>}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </div>;
+}

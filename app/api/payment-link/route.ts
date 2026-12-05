@@ -1,0 +1,112 @@
+import { and, eq } from "drizzle-orm";
+import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
+import { getSender } from "@/app/appointment-mail-db";
+import { sendMailWithSender } from "@/app/drive-oauth";
+import { loadProfile } from "@/app/clinician-profile-db";
+import { buildRawMessage, isValidEmail } from "@/lib/appointment-mail";
+import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
+import { getDb } from "@/db";
+import { patients, professionalPaymentLinks } from "@/db/schema";
+
+export const runtime = "edge";
+export const dynamic = "force-dynamic";
+
+const noStore = { "Cache-Control": "private, no-store" };
+const json = (data: unknown, status = 200) => Response.json(data, { status, headers: noStore });
+const fail = (message: string, status = 400) => json({ error: message }, status);
+const sameOrigin = (request: Request) => request.headers.get("origin") === new URL(request.url).origin;
+const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+export async function GET() {
+  const user = await getChatGPTUser();
+  if (!user?.userId) return fail("Inicia sesión.", 401);
+  try {
+    const [row] = await getDb().select({ paymentUrl: professionalPaymentLinks.paymentUrl })
+      .from(professionalPaymentLinks)
+      .where(eq(professionalPaymentLinks.professionalId, personalIdOf(user)))
+      .limit(1);
+    return json({ paymentUrl: row?.paymentUrl ?? "" });
+  } catch {
+    return fail("No se pudo leer el link de pago.", 500);
+  }
+}
+
+export async function PUT(request: Request) {
+  const user = await getChatGPTUser();
+  if (!user?.userId) return fail("Inicia sesión.", 401);
+  if (!sameOrigin(request)) return fail("Origen no permitido.", 403);
+  const body = await request.json().catch(() => null) as { paymentUrl?: unknown } | null;
+  if (!body || typeof body.paymentUrl !== "string") return fail("Escribe tu link de Mercado Pago.");
+
+  const input = body.paymentUrl.trim();
+  if (input.length > 2048) return fail("El enlace es demasiado largo.");
+  if (input && !normalizeMercadoPagoUrl(input)) return fail("Usa un enlace HTTPS oficial de Mercado Pago, como link.mercadopago.cl.");
+
+  try {
+    const db = getDb();
+    const professionalId = personalIdOf(user);
+    if (!input) {
+      await db.delete(professionalPaymentLinks).where(eq(professionalPaymentLinks.professionalId, professionalId));
+      return json({ paymentUrl: "" });
+    }
+    const paymentUrl = normalizeMercadoPagoUrl(input)!;
+    await db.insert(professionalPaymentLinks).values({ professionalId, paymentUrl, updatedAt: new Date().toISOString() })
+      .onConflictDoUpdate({ target: professionalPaymentLinks.professionalId, set: { paymentUrl, updatedAt: new Date().toISOString() } });
+    return json({ paymentUrl });
+  } catch {
+    return fail("No se pudo guardar el link de pago.", 500);
+  }
+}
+
+/** Envía el enlace guardado al paciente de la ficha abierta. No registra el pago ni modifica el presupuesto. */
+export async function POST(request: Request) {
+  const user = await getChatGPTUser();
+  if (!user?.userId) return fail("Inicia sesión.", 401);
+  if (!sameOrigin(request)) return fail("Origen no permitido.", 403);
+  const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown } | null;
+  const patientId = Number(body?.patientId);
+  if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("La ficha activa no es válida.");
+
+  let amount: number | null = null;
+  if (body?.amount !== undefined && body.amount !== null && body.amount !== "") {
+    amount = Number(body.amount);
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000_000) return fail("Revisa el monto en pesos chilenos.");
+  }
+
+  try {
+    const db = getDb();
+    const [patient, savedLink] = await Promise.all([
+      db.select({ id: patients.id, name: patients.name, email: patients.email }).from(patients)
+        .where(and(eq(patients.id, patientId), eq(patients.ownerId, user.userId))).limit(1).then(rows => rows[0]),
+      db.select({ paymentUrl: professionalPaymentLinks.paymentUrl }).from(professionalPaymentLinks)
+        .where(eq(professionalPaymentLinks.professionalId, personalIdOf(user))).limit(1).then(rows => rows[0]),
+    ]);
+    if (!patient) return fail("No encontré esa ficha en esta clínica.", 404);
+    if (!isValidEmail(patient.email)) return fail(`La ficha de ${patient.name} no tiene un correo válido. Agrégalo en «Editar datos».`, 409);
+    const paymentUrl = normalizeMercadoPagoUrl(savedLink?.paymentUrl);
+    if (!paymentUrl) return fail("Guarda primero tu link de Mercado Pago.", 409);
+    const sender = await getSender(user.userId).catch(() => null);
+    if (!sender) return fail("Conecta el correo de envío en Agenda → Calendarios, correos y envío de la agenda.", 409);
+
+    const profile = await loadProfile(personalIdOf(user)).catch(() => null);
+    const spaceProfile = personalIdOf(user) === user.userId ? profile : await loadProfile(user.userId).catch(() => null);
+    const clinicName = profile?.clinicName?.trim() || spaceProfile?.clinicName?.trim() || "SpeakDent";
+    const text = paymentLinkMessage(patient.name, clinicName, paymentUrl, amount);
+    const firstName = patient.name.trim().split(/\s+/)[0] || "";
+    const amountNote = amount ? ` por ${formatPaymentAmount(amount)}` : "";
+    const safeUrl = escapeHtml(paymentUrl);
+    const html = `<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:520px;margin:24px auto;padding:24px;border:1px solid #e6e4ee;border-radius:12px"><p>Hola ${escapeHtml(firstName)}.</p><p>${escapeHtml(clinicName)} te comparte su enlace de pago${escapeHtml(amountNote)}.</p><p><a href="${safeUrl}" style="display:inline-block;background:#473a6d;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Ir a Mercado Pago</a></p><p style="font-size:13px;color:#6b6a7c">El pago se completa en Mercado Pago. Si ya pagaste, puedes enviar el comprobante o avisarnos respondiendo este correo.</p></div></body></html>`;
+    await sendMailWithSender(sender, buildRawMessage({
+      from: sender.google_email,
+      fromName: clinicName,
+      to: patient.email.trim(),
+      replyTo: sender.google_email,
+      subject: `Enlace de pago de ${clinicName}`,
+      text,
+      html,
+    }));
+    return json({ ok: true, to: patient.email.trim(), from: sender.google_email });
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "No se pudo enviar el correo.", 502);
+  }
+}
