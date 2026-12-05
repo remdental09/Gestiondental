@@ -490,7 +490,7 @@ export default function Home(){
   const apptDateRef=useRef<HTMLInputElement|null>(null),apptTimeRef=useRef<HTMLInputElement|null>(null);
   const patient=patients.find(p=>p.id===selectedId)??null;
   const paymentLinkPatient=paymentLinkPatientId===null?null:patients.find(p=>p.id===paymentLinkPatientId)??null;
-  const paymentLinkBudgets=paymentLinkPatient?budgets.filter(b=>b.patientId===paymentLinkPatient.id&&!b.isAlternative&&!/anul|rechaz/i.test(b.status)).sort((a,b)=>b.id-a.id).map(({id,title,date,status})=>({id,title,date,status})):[];
+  const paymentLinkBudgets=paymentLinkPatient?budgets.filter(b=>b.patientId===paymentLinkPatient.id&&!b.isAlternative&&!/anul|rechaz/i.test(b.status)).sort((a,b)=>b.id-a.id).map(b=>({id:b.id,title:b.title,date:b.date,status:b.status,items:b.items,paid:payments.filter(payment=>payment.patientId===b.patientId&&payment.budgetId===b.id).reduce((total,payment)=>total+payment.amount,0)})):[];
   const patientValidation=validatePatientDraft({name,birthDate,rut,docType,phone,email,reason});
   const selectedPerio=summarizePerio(periodontalExams[selectedId]?.[0]);
   const patientImages=clinicalImages.filter(item=>item.patientId===selectedId&&!item.kind.endsWith("ortodoncia")&&item.kind!=="RX endodoncia");

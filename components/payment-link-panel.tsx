@@ -5,10 +5,11 @@ import { Check, Copy, ExternalLink, Link2, Mail, MessageCircle, Save } from "luc
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { budgetItemTotal, budgetTotals, type BudgetItem } from "@/lib/budget-plans";
 import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
 
 type PaymentPatient = { id: number; name: string; phone: string; email: string };
-type PaymentBudget = { id: number; title: string; date: string; status: string };
+type PaymentBudget = { id: number; title: string; date: string; status: string; items: BudgetItem[]; paid: number };
 type Props = { patient: PaymentPatient | null; budgets?: PaymentBudget[]; clinicName: string };
 
 function whatsappNumber(phone: string): string {
@@ -163,6 +164,32 @@ export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
           {budgets.map(budget=><option key={budget.id} value={budget.id}>N° {budget.id} · {budget.title} · {budget.date} · {budget.status}</option>)}
         </select>
       </label>
+      {selectedBudget && (() => {
+        const totals = budgetTotals(selectedBudget.items);
+        const balance = Math.max(0, totals.total - selectedBudget.paid);
+        return <section className="space-y-3 rounded-lg border border-[#dddbe6] bg-[#f8f7fa] p-3" data-testid="payment-link-budget-preview">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#615f73]">Detalle del presupuesto</p>
+            <p className="mt-1 font-semibold">N° {selectedBudget.id} · {selectedBudget.title}</p>
+            <p className="mt-0.5 text-sm text-[#615f73]">{selectedBudget.date} · {selectedBudget.status}</p>
+          </div>
+          {selectedBudget.items.length ? <ul className="divide-y divide-[#e6e4ee] rounded-md border border-[#e6e4ee] bg-white px-3">
+            {selectedBudget.items.map((item, index) => <li key={index} className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2" data-testid="payment-link-budget-item">
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-medium">{item.label}</p>
+                {item.phase && <p className="mt-0.5 text-xs text-[#615f73]">{item.phase}</p>}
+              </div>
+              <span className="shrink-0 text-sm font-semibold">{formatPaymentAmount(budgetItemTotal(item))}</span>
+            </li>)}
+          </ul> : <p className="rounded-md border border-[#e6e4ee] bg-white p-3 text-sm text-[#615f73]">Este presupuesto no tiene prestaciones guardadas.</p>}
+          {totals.discount > 0 && <p className="text-sm text-[#615f73]">Descuento incluido: {formatPaymentAmount(totals.discount)}</p>}
+          <dl className="grid gap-2 border-t border-[#dddbe6] pt-3 sm:grid-cols-3">
+            <div><dt className="text-xs text-[#615f73]">Total del presupuesto</dt><dd className="font-semibold">{formatPaymentAmount(totals.total)}</dd></div>
+            <div><dt className="text-xs text-[#615f73]">Abonado</dt><dd className="font-semibold">{formatPaymentAmount(selectedBudget.paid)}</dd></div>
+            <div><dt className="text-xs text-[#615f73]">Saldo pendiente</dt><dd className="font-semibold">{formatPaymentAmount(balance)}</dd></div>
+          </dl>
+        </section>;
+      })()}
       <p className="text-xs leading-5 text-[#615f73]">{selectedBudget?`El folio N° ${selectedBudget.id} se incluirá en el mensaje. El pago no se registra automáticamente en SpeakDent.`:budgets.length?"Elige un presupuesto para incluir su folio en el mensaje.":"Esta ficha no tiene presupuestos disponibles para asociar."} El monto es informativo; el pago se completa en Mercado Pago.</p>
       {!validAmount && <p role="alert" className="text-sm text-rose-800">Ingresa un monto entero entre $1 y $1.000.000.000.</p>}
       {!savedUrl && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Primero guarda tu link de Mercado Pago.</p>}
