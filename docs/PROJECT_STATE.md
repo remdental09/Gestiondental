@@ -601,3 +601,9 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Odontograma usa cuadrantes bajo 1536 px; periodontograma de arcadas y selector de piezas de imagenología se ajustan al ancho. Las etapas y filtros se envuelven; historial periodontal y controles periimplantarios se presentan en tarjetas para conservar campos, mediciones y acciones.
 - Inventario, panel desarrollador e importación mantienen tablas solo en pantallas amplias; en anchos menores usan tarjetas. La búsqueda móvil de secciones sigue disponible en el menú lateral.
 - Este cambio de presentación no modifica registros clínicos ni datos persistidos. La compilación y compatibilidad visual en dispositivos se verifican con el gate y la revisión del PR; todavía no se prueba directamente en cada teléfono.
+
+
+## 2026-12-05 — Link de pago en el menú principal
+- «Link de pago» es un módulo comercial en la barra lila izquierda; deja de aparecer entre las pestañas clínicas de la ficha.
+- Cada profesional conserva la configuración de su propio enlace de Mercado Pago. El módulo siempre permite configurarlo y copiarlo.
+- El envío por correo o WhatsApp se habilita solo al abrir el módulo desde una ficha activa. Sin ficha activa se muestra únicamente la cuenta y su enlace; no se ofrece selector de pacientes.
