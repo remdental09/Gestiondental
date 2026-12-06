@@ -91,7 +91,7 @@ test('cada columna de cada parte de la ficha llega a la copia, y nada de otra fi
     for (const source of EXTRA_SOURCES) {
       if (source.table === 'appointments') continue;
       const fixed = { evolution_id: ids.evolutions, budget_id: ids.budgets, payment_id: ids.payments, ref_id: ids.appointments, schedule_id: ids.payment_schedules, installment_id: ids.payment_schedule_installments, source: 'app' };
-      if (source.table === 'payment_schedules') Object.assign(fixed, { total_amount: 1000, installment_count: 2, frequency: 'monthly' });
+      if (source.table === 'payment_schedules') Object.assign(fixed, { total_amount: 1000, installment_count: 2, frequency: 'monthly', status: 'active' });
       if (source.table === 'payment_schedule_installments') Object.assign(fixed, { number: 1, amount: 1000 });
       if (source.table === 'payment_schedule_allocations') Object.assign(fixed, { amount: 1000 });
       for (const column of source.json ?? []) fixed[column] = json(source.table).replace('-data', '-' + column);
