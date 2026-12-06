@@ -203,7 +203,13 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     (kind === "implante" && withCrown);
 
   return <>
-    <button type="button" data-testid="evolve-open" disabled={disabled} onClick={() => { setMessage(""); setOpen(true); }} className="h-8 rounded-lg border border-[#473a6d] bg-white px-3 text-xs font-semibold text-[#473a6d] hover:bg-[#f3f1f8] disabled:opacity-50">+ Evolucionar pieza</button>
+    <div className="group relative min-w-0 max-w-full">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <button type="button" data-testid="evolve-open" disabled={disabled} onClick={() => { setMessage(""); setOpen(true); }} title="Elige una prestación frecuente, indica la fecha y confirma antes de guardar la evolución de esta pieza." className="min-h-12 max-w-full rounded-xl border-2 border-[#473a6d] bg-white px-4 py-2.5 text-left text-sm font-semibold leading-5 text-[#473a6d] hover:bg-[#f3f1f8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] disabled:opacity-50 sm:text-base">Evolucionar por prestaciones preconfiguradas</button>
+        <button type="button" aria-label="Cómo funciona evolucionar por prestaciones preconfiguradas" aria-describedby="evolve-help" className="flex size-10 shrink-0 items-center justify-center rounded-full border border-[#9d93c4] bg-[#f7f6fa] text-sm font-bold text-[#473a6d] focus-visible:outline-2 focus-visible:outline-[#473a6d]" onClick={event => event.currentTarget.focus()}>?</button>
+      </div>
+      <p id="evolve-help" role="tooltip" className="mt-2 hidden max-w-md rounded-lg border border-[#d8d3e3] bg-[#f7f6fa] p-3 text-sm leading-5 text-[#3b3355] group-hover:block group-focus-within:block">Elige una prestación frecuente para esta pieza, revisa el hallazgo y la fecha, y confirma. La app registra la evolución y actualiza el odontograma según lo que confirmes.</p>
+    </div>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto bg-white" data-testid="evolve-dialog">
         <DialogHeader>
