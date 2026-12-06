@@ -32,7 +32,7 @@ export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null
   const [linkStatus, setLinkStatus] = useState("");
   const [copied, setCopied] = useState(false);
   const [amount, setAmount] = useState("");
-  const [selectedBudgetId, setSelectedBudgetId] = useState(initialBudgetId ? String(initialBudgetId) : "");
+  const [selectedBudgetId, setSelectedBudgetId] = useState(initialBudgetId !== null ? String(initialBudgetId) : "");
   const [budgetPreviewOpen, setBudgetPreviewOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [mailBusy, setMailBusy] = useState(false);
