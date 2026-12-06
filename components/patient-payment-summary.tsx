@@ -9,7 +9,7 @@ type PaymentSummaryEntry = {
   date: string;
 };
 
-const paymentMethodLabel: Record<string, string> = { efectivo: "Efectivo", debito: "Débito", credito: "Crédito", transferencia: "Transferencia", otro: "Otro" };
+const paymentMethodLabel: Record<string, string> = { efectivo: "Efectivo", debito: "Débito", credito: "Crédito", transferencia: "Transferencia", mercadopago: "Mercado Pago", transbank: "Transbank · Webpay", otro: "Otro" };
 
 export function PatientPaymentSummary({ payments }: { payments: PaymentSummaryEntry[] }) {
   const unlinked = payments.filter(payment => payment.budgetId === null);
