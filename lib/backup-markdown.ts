@@ -1,3 +1,4 @@
+import { followUpText, normalizeFollowUps } from "./anamnesis.ts";
 import { chileDay } from "./chile-day.ts";
 import { connectionText, implantSummary, phaseLabel, stageOptions, type backupImplant, type RecordedPhase } from "./implants.ts";
 import { pieceKind, stagePieces } from "./implant-pieces.ts";
@@ -60,6 +61,8 @@ export function fichaMarkdown(record: MarkdownRecord, generatedAt = ""): string 
       const text = Array.isArray(value) ? value.join(", ") : value === "si" ? "Sí" : value === "no" ? "No" : value;
       return text ? `- **${label}:** ${String(text).replace(/\n/g, " ")}` : "";
     }).filter(Boolean);
+    const followUps = Object.entries(normalizeFollowUps(a.followUps)).map(([id, f]) => `${followUpText(id, f.v)} (${day(f.on)})`);
+    if (followUps.length) rows.push(`- **Respuestas a las alertas clínicas:** ${followUps.join("; ")}`);
     out.push("## Anamnesis", "", ...(rows.length ? rows : ["Sin datos registrados."]), "");
   }
 
