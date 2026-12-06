@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Mic, MicOff } from "lucide-react";
+import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES } from "@/lib/tooth-status";
 import {
@@ -17,10 +19,15 @@ import {
   REMOVABLE_STAGES,
   VENEER_SUBTYPES,
   evolveProblem,
+  canEvolveZone,
+  evolveDestination,
+  suggestEvolveTarget,
   type EvolveInput,
   type EvolvePreset,
   type EvolveSpecialty,
+  type EvolveTarget,
 } from "@/lib/tooth-evolve";
+import { zoneOptions, zoneValue } from "@/lib/treatment-zones";
 import { faceName } from "@/lib/tooth-story";
 import { formatFdi, type OdontogramSurface, type SurfaceFinding } from "@/app/clinical-data";
 
@@ -99,17 +106,24 @@ function SurfacePicker({
   );
 }
 
-/** Botón + formulario para evolucionar la pieza a mano (20 prestaciones frecuentes por especialidad, con fecha). */
+/** Una sola propuesta clínica, con alcance y detalle manual o dictado. */
 export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   tooth: number; surfaces: Partial<Record<OdontogramSurface, SurfaceFinding>>; today: string; disabled?: boolean;
-  onEvolve: (input: EvolveInput, date: string, note: string) => Promise<void>;
+  onEvolve: (input: EvolveInput, date: string, note: string, target: EvolveTarget) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [specialty, setSpecialty] = useState<"Todas" | EvolveSpecialty>("Todas");
+  const [presetSearch, setPresetSearch] = useState("");
   const [presetId, setPresetId] = useState<string>("resina");
   const [kind, setKind] = useState<EvolveInput["kind"]>("obturacion");
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
+  const [scopeValue, setScopeValue] = useState("tooth");
+  const [audioStatus, setAudioStatus] = useState("idle");
+  const [voiceError, setVoiceError] = useState("");
+  const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
+  if (engine.current === null) engine.current = createAudioTranscription();
+  useEffect(() => () => engine.current?.abort(), []);
   const [faces, setFaces] = useState<OdontogramSurface[] | null>(null);
   const [material, setMaterial] = useState("Resina compuesta");
   const [crownMaterial, setCrownMaterial] = useState("Zirconio");
@@ -137,10 +151,15 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   // Se propone marcada si la nota dice «provisoria»; decide el cirujano dentista.
   const isProvisional = provisional ?? /provisori/i.test(note);
   const temp = isProvisional ? { provisional: true } : {};
+  const dentition = Math.floor(tooth / 10) >= 5 ? "temp" : "perm";
+  const availableZones = zoneOptions(dentition).filter(option => option.group === "general" && option.key !== "parcial" || option.group === "cuadrante" || option.group === "sextante");
+  const selectedPreset = EVOLVE_PRESETS.find(preset => preset.id === presetId && preset.kind === kind);
 
   const applyPreset = (preset: EvolvePreset) => {
     setPresetId(preset.id);
     setKind(preset.kind);
+    const target = suggestEvolveTarget(preset, tooth);
+    setScopeValue(target.kind === "zone" ? target.zone : "tooth");
     const d = preset.defaults;
     if (d?.material) setMaterial(d.material);
     if (d?.crownMaterial) setCrownMaterial(d.crownMaterial);
@@ -156,11 +175,13 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     if (d?.destartrajeScope) setDestartrajeScope(d.destartrajeScope);
     if (d?.endoStatus) setEndo(d.endoStatus);
     if (d?.orthoAction) setOrthoAction(d.orthoAction);
+    if (d?.implantStatus) setImplantStatus(d.implantStatus);
   };
 
-  const visiblePresets = specialty === "Todas"
+  const specialtyPresets = specialty === "Todas"
     ? EVOLVE_PRESETS
     : EVOLVE_PRESETS.filter(item => item.specialty === specialty);
+  const visiblePresets = specialtyPresets.filter(item => item.label.toLocaleLowerCase("es").includes(presetSearch.trim().toLocaleLowerCase("es")));
 
   const build = (): EvolveInput => {
     switch (kind) {
@@ -180,6 +201,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
       case "pulido_radicular": return { kind };
       case "ortodoncia": return { kind, actionKind: orthoAction };
       case "lesion": return { kind, status: lesion };
+      case "prestacion": return { kind, label: selectedPreset?.label ?? "" };
       default: return { kind: "nota" };
     }
   };
@@ -187,10 +209,11 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   const save = async () => {
     const input = build(), problem = evolveProblem(input, note, date, today);
     if (problem) { setMessage(problem); return; }
+    if (scopeValue !== "tooth" && !canEvolveZone(input)) { setMessage("Esta prestación necesita una pieza concreta para actualizar el odontograma."); return; }
     setSaving(true); setMessage("");
     // Si el guardado queda a medias, el reintento repite las mismas caras y no crea otra evolución.
     if (input.kind === "obturacion") setFaces(input.surfaces);
-    try { await onEvolve(input, date, note); setOpen(false); setNote(""); setFaces(null); setProvisional(null); setDate(today); }
+    try { await onEvolve(input, date, note, scopeValue === "tooth" ? { kind: "tooth", tooth } : { kind: "zone", zone: scopeValue }); setOpen(false); setNote(""); setFaces(null); setProvisional(null); setDate(today); }
     catch (e) { setMessage(e instanceof Error ? e.message : "No se pudo guardar la evolución."); }
     finally { setSaving(false); }
   };
@@ -202,6 +225,17 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     kind === "puente" ||
     (kind === "implante" && withCrown);
 
+  const startDictation = () => {
+    if (!engine.current?.isSupported()) { setVoiceError(engine.current?.unsupportedMessage() ?? "No está disponible el micrófono."); return; }
+    setVoiceError("");
+    engine.current.start(note, {
+      onStatus: status => setAudioStatus(status),
+      onTranscript: text => setNote(text.slice(0, 300)),
+      onEnd: () => setAudioStatus("idle"),
+      onError: error => { setVoiceError(error); setAudioStatus("idle"); },
+    });
+  };
+
   return <>
     <div className="group relative min-w-0 max-w-full">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -210,11 +244,11 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
       </div>
       <p id="evolve-help" role="tooltip" className="mt-2 hidden max-w-md rounded-lg border border-[#d8d3e3] bg-[#f7f6fa] p-3 text-sm leading-5 text-[#3b3355] group-hover:block group-focus-within:block">Elige una prestación frecuente para esta pieza, revisa el hallazgo y la fecha, y confirma. La app registra la evolución y actualiza el odontograma según lo que confirmes.</p>
     </div>
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={next => { if (!next) { engine.current?.abort(); setAudioStatus("idle"); } setOpen(next); }}>
       <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto bg-white" data-testid="evolve-dialog">
         <DialogHeader>
-          <DialogTitle>Evolucionar pieza FDI {formatFdi(tooth)}</DialogTitle>
-          <DialogDescription>Elige entre las 20 prestaciones frecuentes o el tipo de registro y cuándo se realizó.</DialogDescription>
+          <DialogTitle>Evolución rápida · FDI {formatFdi(tooth)}</DialogTitle>
+          <DialogDescription>Elige una prestación y su alcance. Puedes agregar un detalle por voz o escrito antes de confirmar.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm">
           <div>
@@ -227,10 +261,24 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
                   onClick={() => setSpecialty(item)}
                   className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${specialty === item ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d3e3] bg-[#f8f7fb] text-[#473a6d] hover:bg-[#efeaf8]"}`}
                 >
-                  {item === "Todas" ? "Todas (20)" : item}
+                  {item === "Todas" ? `Todas (${EVOLVE_PRESETS.length})` : `${item} (${EVOLVE_PRESETS.filter(preset => preset.specialty === item).length})`}
                 </button>
               ))}
             </div>
+            <label className="mt-3 block text-xs font-semibold text-[#57566a]">Buscar prestación
+              <input type="search" value={presetSearch} onChange={event => setPresetSearch(event.target.value)} placeholder="Ej.: pulpectomía, control, prótesis" className={fieldClass} data-testid="evolve-search" />
+            </label>
+            <label className="mt-3 block text-xs font-semibold text-[#57566a]">Alcance de la atención
+              <select value={scopeValue} onChange={event => setScopeValue(event.target.value)} className={fieldClass} data-testid="evolve-scope">
+                <option value="tooth">Pieza FDI {formatFdi(tooth)}</option>
+                {canEvolveZone(build()) && <>
+                  <optgroup label="Boca y arcadas">{availableZones.filter(option => option.group === "general").map(option => <option key={option.key} value={zoneValue(dentition, option.key)}>{option.label}</option>)}</optgroup>
+                  <optgroup label="Cuadrantes">{availableZones.filter(option => option.group === "cuadrante").map(option => <option key={option.key} value={zoneValue(dentition, option.key)}>{option.label}</option>)}</optgroup>
+                  <optgroup label="Sextantes">{availableZones.filter(option => option.group === "sextante").map(option => <option key={option.key} value={zoneValue(dentition, option.key)}>{option.label}</option>)}</optgroup>
+                </>}
+              </select>
+              <span className="mt-1 block font-normal text-[#6b6a7c]">La app propone el alcance; puedes cambiarlo antes de guardar.</span>
+            </label>
             <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-[#ebe9f2] bg-[#faf9fc] p-2 sm:grid-cols-2" data-testid="evolve-presets-grid">
               {visiblePresets.map(preset => {
                 const selected = presetId === preset.id && kind === preset.kind;
@@ -247,6 +295,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
                   </button>
                 );
               })}
+              {visiblePresets.length === 0 && <p className="p-2 text-xs text-[#6b6a7c]">No hay prestaciones con ese nombre en esta especialidad.</p>}
             </div>
           </div>
 
@@ -254,10 +303,10 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
             <select
               data-testid="evolve-kind"
               value={kind}
-              onChange={e => { setKind(e.target.value as EvolveInput["kind"]); setPresetId(""); }}
+              onChange={e => { setKind(e.target.value as EvolveInput["kind"]); setPresetId(""); setScopeValue("tooth"); }}
               className={fieldClass}
             >
-              {(Object.keys(KIND_LABEL) as EvolveInput["kind"][]).map(item => (
+              {(Object.keys(KIND_LABEL) as EvolveInput["kind"][]).filter(item => item !== "prestacion" || selectedPreset).map(item => (
                 <option key={item} value={item}>{KIND_LABEL[item]}</option>
               ))}
             </select>
@@ -427,10 +476,20 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           <label className="block text-xs font-medium text-[#57566a]">{kind === "nota" ? "Evolución" : "Nota (opcional)"}
             <textarea data-testid="evolve-note" value={note} maxLength={kind === "nota" ? 400 : 300} onChange={e => setNote(e.target.value)} rows={3} className="mt-1 block w-full rounded-lg border border-[#d8d3e3] bg-white px-3 py-2 text-sm" />
           </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={saving || audioStatus === "starting" || audioStatus === "transcribing"} onClick={() => audioStatus === "recording" ? engine.current?.stop() : startDictation()} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#473a6d] px-3 text-sm font-semibold text-[#473a6d] disabled:opacity-50" data-testid="evolve-dictate-detail">{audioStatus === "recording" ? <MicOff className="size-4" /> : <Mic className="size-4" />}{audioStatus === "recording" ? "Terminar dictado" : audioStatus === "transcribing" ? "Transcribiendo…" : "Dictar detalle"}</button>
+            <span className="text-xs text-[#6b6a7c]">Se añade al mismo borrador; revisa el texto antes de guardar.</span>
+          </div>
+          {voiceError && <p role="alert" className="text-xs text-rose-700">{voiceError}</p>}
+          <div data-testid="evolve-destination" className="rounded-lg border border-[#d8d3e3] bg-[#f7f6fa] p-3 text-sm text-[#3b3355]">
+            <strong className="block">Antes de guardar</strong>
+            <span className="mt-1 block">{selectedPreset?.label ?? KIND_LABEL[kind]} · {scopeValue === "tooth" ? `FDI ${formatFdi(tooth)}` : availableZones.find(option => zoneValue(dentition, option.key) === scopeValue)?.label ?? "Alcance por revisar"} · {date ? date.split("-").reverse().join("-") : "fecha pendiente"}</span>
+            <span className="mt-1 block font-semibold">{scopeValue !== "tooth" || evolveDestination(tooth, build(), date) === "historial" ? "Solo evolución: no se dibuja una marca dental." : "Evolución + odontograma: se actualizará esta pieza."}</span>
+          </div>
           {message && <p role="alert" className="text-xs font-medium text-rose-700">{message}</p>}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setOpen(false)} className="h-10 rounded-lg border border-[#d8d3e3] px-4 text-sm font-medium text-[#473a6d]">Cancelar</button>
-            <button type="button" data-testid="evolve-save" disabled={saving} onClick={() => void save()} className="h-10 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : "Guardar evolución"}</button>
+            <button type="button" onClick={() => { engine.current?.abort(); setAudioStatus("idle"); setOpen(false); }} className="h-10 rounded-lg border border-[#d8d3e3] px-4 text-sm font-medium text-[#473a6d]">Cancelar</button>
+            <button type="button" data-testid="evolve-save" disabled={saving || audioStatus !== "idle"} onClick={() => void save()} className="h-10 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : "Revisar y guardar"}</button>
           </div>
         </div>
       </DialogContent>

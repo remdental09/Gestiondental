@@ -1,22 +1,53 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EVOLVE_PRESETS, evolveBlocker, evolveNote, evolveProblem, evolveSteps, evolveSummary } from "../lib/tooth-evolve.ts";
+import { EVOLVE_PRESETS, canEvolveZone, evolveBlocker, evolveDestination, evolveNote, evolveProblem, evolveSteps, evolveSummary, evolveZoneNote, suggestEvolveTarget } from "../lib/tooth-evolve.ts";
 import { procedureSessions } from "../lib/tooth-evolution-milestones.ts";
 import { toothMarks, toothTreatments } from "../lib/tooth-treatments.ts";
 
 const today = "2026-12-05";
 
-test("EVOLVE_PRESETS reúne exactamente las 20 prestaciones clínicas más repetidas por especialidad", () => {
-  assert.equal(EVOLVE_PRESETS.length, 20);
+test("EVOLVE_PRESETS reúne 40 prestaciones por especialidad, con IDs únicos", () => {
+  assert.equal(EVOLVE_PRESETS.length, 280);
   const specialties = new Set(EVOLVE_PRESETS.map((p) => p.specialty));
   for (const required of ["Básicas", "Operatoria", "Prótesis fija", "Prótesis removible", "Conductos", "Cirugía / Implantes", "Perio / Orto"]) {
     assert.ok(specialties.has(required), `Falta especialidad ${required}`);
+    assert.equal(EVOLVE_PRESETS.filter(item => item.specialty === required).length, 40, required);
   }
   const ids = new Set(EVOLVE_PRESETS.map((p) => p.id));
-  assert.equal(ids.size, 20);
+  assert.equal(ids.size, 280);
   for (const id of ["overlay", "carilla", "perno", "puente", "pr_parcial", "pr_total", "sellante", "destartraje", "fluor", "pulido_radicular", "ortodoncia"]) {
     assert.ok(ids.has(id), `Falta prestación ${id}`);
   }
+});
+
+test("una prestación de boca o sextante genera una sola evolución y ninguna marca dental", () => {
+  const prophylaxis = { kind: "prestacion", label: "Profilaxis" };
+  const scaling = { kind: "destartraje", scope: "subgingival" };
+  assert.equal(canEvolveZone(prophylaxis), true);
+  assert.equal(canEvolveZone(scaling), true);
+  assert.equal(evolveDestination(36, scaling, today), "historial");
+  const whole = evolveZoneNote("perm:boca", prophylaxis, "control de placa");
+  assert.match(whole.body, /Boca completa: Profilaxis/);
+  assert.doesNotMatch(whole.body, /FDI 3\.6/);
+  assert.match(evolveZoneNote("perm:sext-4", scaling, "").body, /Sextante 4/);
+  assert.throws(() => evolveZoneNote("perm:boca", { kind: "obturacion", surfaces: ["O"], material: "Resina compuesta" }, ""));
+  assert.equal(canEvolveZone({ kind: "implante", status: "Implante" }), false);
+});
+
+test("solo los procedimientos con estado o superficie confirmados dibujan en la pieza", () => {
+  assert.equal(evolveDestination(36, { kind: "obturacion", surfaces: ["O"], material: "Resina compuesta" }, today), "odontograma");
+  assert.equal(evolveDestination(36, { kind: "sellante", surfaces: ["O"] }, today), "odontograma");
+  assert.equal(evolveDestination(36, { kind: "prestacion", label: "Injerto óseo" }, today), "historial");
+  assert.equal(evolveDestination(36, { kind: "fluor" }, today), "historial");
+});
+
+test("propone boca, sextante o arcada desde la pieza, sin convertir el alcance en piezas marcadas", () => {
+  const preset = id => EVOLVE_PRESETS.find(item => item.id === id);
+  assert.deepEqual(suggestEvolveTarget(preset("profilaxis"), 36), { kind: "zone", zone: "perm:boca" });
+  assert.deepEqual(suggestEvolveTarget(preset("destartraje_sub"), 36), { kind: "zone", zone: "perm:sext-6" });
+  assert.deepEqual(suggestEvolveTarget(preset("pr_parcial"), 36), { kind: "zone", zone: "perm:arc-inf" });
+  assert.deepEqual(suggestEvolveTarget(preset("fluor"), 54), { kind: "zone", zone: "temp:boca" });
+  assert.deepEqual(suggestEvolveTarget(preset("resina"), 36), { kind: "tooth", tooth: 36 });
 });
 
 test("prótesis fija: overlay, carilla, perno y puente generan pasos, notas, marcas y estado clínico", () => {
