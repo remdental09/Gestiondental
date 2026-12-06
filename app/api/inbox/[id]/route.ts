@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { DOC_KINDS } from "@/lib/report-reading";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,26 @@ export async function GET(_request: Request, context: Context) {
   const object = await env.BUCKET.get(row.object_key);
   if (!object) return fail("Informe no disponible.", 404);
   return new Response(object.body, { headers: { "Content-Type": row.content_type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } });
+}
+
+/** Cambia el tipo de un archivo: así pasa de «Imagenología recibida» a «Exámenes y pases», o al revés. */
+export async function PATCH(request: Request, context: Context) {
+  const user = await getChatGPTUser();
+  if (!user?.userId) return fail("Inicia sesión.", 401);
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
+  const body = await request.json().catch(() => null) as { docKind?: unknown } | null;
+  const docKind = DOC_KINDS.find(kind => kind === body?.docKind);
+  if (!docKind) return fail("Tipo de archivo inválido.");
+  if (!env.DB) return fail("Base de datos no disponible.", 503);
+  const ownerId = user.personalId ?? user.userId;
+  const row = await owned((await context.params).id, ownerId);
+  if (!row) return fail("Informe no encontrado.", 404);
+  try {
+    // El estado de lectura no cambia: si falló, se puede reintentar. La lectura respeta el tipo elegido a mano.
+    await env.DB.prepare("UPDATE report_inbox SET doc_kind = ? WHERE id = ? AND owner_id = ?").bind(docKind, row.id, ownerId).run();
+    return Response.json({ ok: true });
+  } catch { return fail("No se pudo cambiar el tipo.", 503); }
 }
 
 /** Quita el informe de la bandeja: al guardarlo en una ficha o al descartarlo. */

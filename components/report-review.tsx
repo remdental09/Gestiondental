@@ -7,6 +7,7 @@ export type InboxItem = {
   id: number; name: string; contentType: string; size: number; subject: string; receivedOn: string;
   /** pendiente | leido | fallido */ readStatus: string; docKind: string; patientName: string;
   center: string; radiologist: string; reportDate: string; examDate: string; exam: string;
+  patientRut?: string; /** Solo exámenes y pases. */ summary?: string;
 };
 
 /** Pide a la IA el centro, las fechas y el examen del informe; si no responde, devuelve campos vacíos para completar a mano. */

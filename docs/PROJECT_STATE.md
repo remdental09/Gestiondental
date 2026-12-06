@@ -621,3 +621,10 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Se pueden planificar 2–36 cuotas semanales, quincenales o mensuales. El sistema reparte los pesos enteros y conserva cada plan reorganizado como historial. Los abonos registrados se imputan a las cuotas pendientes más antiguas y siguen siendo registros manuales; enviar el link de Mercado Pago o Transbank/Webpay no confirma ni registra el pago.
 - La cartola y el comprobante de cada abono se imprimen como documentos internos no tributarios. Los planes y sus imputaciones se guardan en D1 (migración aditiva 0053) y se incluyen en el respaldo de Google Drive; sin un presupuesto principal disponible no se puede crear un plan para esa ficha.
 - PR de beta: «Pagos completos: cuotas, abonos y cartola». No desplegar hasta la revisión y fusión aprobada.
+
+## 2026-12-05 — Exámenes y pases recibidos por correo
+
+- Mismo buzón (informes@speakdent.cl) y mismos remitentes que «Imagenología recibida». La IA clasifica cada adjunto; `examen` y `pase` aparecen en la sección «Exámenes y pases», con contador propio. Cambiar el tipo mueve el archivo de bandeja (`PATCH /api/inbox/[id]`).
+- Lee además el RUT (para sugerir la ficha; si contradice al nombre no se preselecciona) y, solo en exámenes y pases, copia la conclusión o indicaciones, que el cirujano dentista revisa. Migración `0054_report_inbox_medical.sql`.
+- Al asignar queda en `clinical_images` como «Examen médico» o «Pase médico», rama «Exámenes y pases» de la pestaña Imagenología.
+- Límite: se necesita un adjunto PDF, JPG o PNG; un pase escrito solo en el cuerpo del correo se rechaza, igual que antes. El pase recibido no genera alertas ni cambia la anamnesis.

@@ -1,24 +1,32 @@
-/** Lectura de informes radiológicos (normalmente PDF): centro, fechas y tipo de examen. No interpreta el contenido clínico. */
+/** Lectura de informes radiológicos, exámenes médicos y pases (normalmente PDF): identificación del documento. No interpreta el contenido clínico. */
 export const REPORT_MAX_BYTES = 10 * 1024 * 1024;
 export const REPORT_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
 
 export type ReportFields = { centro: string; fechaInforme: string; fechaExamen: string; examen: string; radiologo: string };
-export const DOC_KINDS = ["informe", "radiografia", "tomografia", "otro"] as const;
+export const DOC_KINDS = ["informe", "radiografia", "tomografia", "examen", "pase", "otro"] as const;
 export type DocKind = typeof DOC_KINDS[number];
 /** Lo que se lee del documento: los campos que se guardan más el paciente (solo para sugerir la ficha) y qué es el archivo. */
-export type ReportReading = ReportFields & { paciente: string; tipoDocumento: DocKind };
+export type ReportReading = ReportFields & { paciente: string; rut: string; resumen: string; tipoDocumento: DocKind };
+
+/** Exámenes médicos y pases van a su propia bandeja; todo lo demás sigue en «Imagenología recibida». */
+export type MedicalKind = "examen" | "pase";
+export const isMedicalKind = (kind: string): kind is MedicalKind => kind === "examen" || kind === "pase";
+export const MEDICAL_IMAGE_KIND = { examen: "Examen médico", pase: "Pase médico" } as const;
+export const SUMMARY_MAX = 900;
 
 export const REPORT_PROMPT = [
-  "Lees un archivo que llegó de un centro radiológico o de una clínica dental: un informe (normalmente PDF) o una radiografía o tomografía sin informe. Devuelves solo datos de identificación; no interpretas hallazgos.",
-  "tipo_documento: «informe» si es un texto informado por un radiólogo; «radiografia» si es una radiografía 2D (periapical, bite-wing, panorámica, etc.) sin informe; «tomografia» si son cortes o reconstrucciones de tomografía sin informe; «otro» si no se puede decir.",
-  "centro: el nombre del centro radiológico o de imagenología que emitió el documento, tal como aparece en el logotipo, encabezado o pie (la marca o institución, sin dirección ni teléfono). No es la clínica que derivó al paciente. Si no se ve, null.",
-  "radiologo: el nombre de quien firma el informe (por ejemplo «Dr. Claudio Godoy Téllez»), sin su especialidad. Si no hay firma, null.",
+  "Lees un archivo que llegó por correo a una consulta dental: de un centro radiológico (informe, radiografía o tomografía) o de un laboratorio, médico, enfermera u otro profesional de salud (examen o pase médico). Devuelves datos de identificación; no interpretas hallazgos.",
+  "tipo_documento: «informe» si es un texto informado por un radiólogo; «radiografia» si es una radiografía 2D (periapical, bite-wing, panorámica, etc.) sin informe; «tomografia» si son cortes o reconstrucciones de tomografía sin informe; «examen» si es un resultado de laboratorio u otro examen médico que no es imagenología dental (sangre, orina, coagulación, biopsia, electrocardiograma, etc.); «pase» si un médico u otro profesional de salud responde o certifica cómo atender al paciente (pase médico, interconsulta respondida, certificado, indicaciones previas a un procedimiento); «otro» si no se puede decir.",
+  "centro: el nombre del centro radiológico, laboratorio, centro de salud o consulta que emitió el documento, tal como aparece en el logotipo, encabezado o pie (la marca o institución, sin dirección ni teléfono). No es la clínica que derivó al paciente. Si no se ve, null.",
+  "radiologo: el nombre de quien firma el informe, examen o pase (por ejemplo «Dr. Claudio Godoy Téllez»), sin su especialidad. Si no hay firma, null.",
   "paciente: el nombre del paciente tal como está escrito en el documento. Se usa solo para sugerir la ficha. Si no aparece, null.",
+  "rut: el RUT del paciente tal como está escrito; nunca el del profesional ni el de la institución. Si no aparece claramente como del paciente, null.",
   "fecha_informe: la fecha en que se emitió el informe, como AAAA-MM-DD. En formato chileno 28-11-2026 es 28 de noviembre. Si no hay fecha, null.",
   "fecha_examen: la fecha en que se tomó la radiografía o el examen, solo si el documento la indica expresamente (por ejemplo en el encabezado de una tomografía o en la propia imagen); si solo hay una fecha de informe, null.",
-  "examen: el tipo de examen pedido o informado, en pocas palabras, copiado del documento (por ejemplo «Tomografía computada cone beam diente 7» o «Radiografía panorámica»). Si no se ve, null.",
+  "examen: el tipo de examen o el motivo del pase, en pocas palabras, copiado del documento (por ejemplo «Radiografía panorámica», «Hemograma e INR» o «Pase para exodoncia»). Si no se ve, null.",
+  "resumen: solo para «examen» y «pase»; para lo demás, null. Copia textual y breve de lo que el documento dice: en un pase, la conclusión y las indicaciones (qué suspender, cuándo, cuidados); en un examen, la conclusión escrita o, si no la hay, los valores que el propio documento marca como alterados y los de coagulación o glicemia, con su unidad. No interpretes, no redactes con tus palabras, no agregues recomendaciones. Si no se lee con claridad, null.",
   "Si junto al archivo viene el correo en que llegó (asunto, nombre del archivo y texto, a veces con un reenvío), úsalo para completar lo que el archivo no muestra: el nombre del paciente suele estar en el asunto o en el nombre del archivo (puede venir como APELLIDO_NOMBRE); el centro radiológico, en el remitente original, el reenvío o la firma del correo; la fecha, en el encabezado del correo. Lo que dice el archivo manda sobre el correo. Ignora saludos, direcciones y teléfonos.",
-  "No devuelvas edad, diagnóstico ni hallazgos. No inventes datos: si algo no aparece claramente, usa null.",
+  "Fuera de «resumen», no devuelvas edad, diagnóstico ni hallazgos. No inventes datos: si algo no aparece claramente, usa null.",
 ].join("\n");
 
 export type MailContext = { subject: string; fileName: string; body: string; date: string };
@@ -36,8 +44,8 @@ export function mailContextText(context: MailContext): string {
 
 const FIELD = { anyOf: [{ type: "string" }, { type: "null" }] };
 export const REPORT_SCHEMA = {
-  type: "object", additionalProperties: false, required: ["tipo_documento", "centro", "radiologo", "paciente", "fecha_informe", "fecha_examen", "examen"],
-  properties: { tipo_documento: { type: "string", enum: [...DOC_KINDS] }, centro: FIELD, radiologo: FIELD, paciente: FIELD, fecha_informe: FIELD, fecha_examen: FIELD, examen: FIELD },
+  type: "object", additionalProperties: false, required: ["tipo_documento", "centro", "radiologo", "paciente", "rut", "fecha_informe", "fecha_examen", "examen", "resumen"],
+  properties: { tipo_documento: { type: "string", enum: [...DOC_KINDS] }, centro: FIELD, radiologo: FIELD, paciente: FIELD, rut: FIELD, fecha_informe: FIELD, fecha_examen: FIELD, examen: FIELD, resumen: FIELD },
 } as const;
 
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -54,7 +62,7 @@ export function parseReport(value: unknown): ReportReading | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
   const kind = (DOC_KINDS as readonly unknown[]).includes(raw.tipo_documento) ? raw.tipo_documento as DocKind : "otro";
-  return { centro: text(raw.centro, 120), radiologo: text(raw.radiologo, 120), paciente: text(raw.paciente, 160), fechaInforme: isoDate(raw.fecha_informe), fechaExamen: isoDate(raw.fecha_examen), examen: text(raw.examen, 160), tipoDocumento: kind };
+  return { centro: text(raw.centro, 120), radiologo: text(raw.radiologo, 120), paciente: text(raw.paciente, 160), fechaInforme: isoDate(raw.fecha_informe), fechaExamen: isoDate(raw.fecha_examen), examen: text(raw.examen, 160), rut: text(raw.rut, 20), resumen: isMedicalKind(kind) ? text(raw.resumen, SUMMARY_MAX) : "", tipoDocumento: kind };
 }
 
 const chile = (iso: string) => iso ? iso.split("-").reverse().join("-") : "";
@@ -62,6 +70,11 @@ export const REPORT_NOTE_PREFIX = "Informe";
 /** Descripción con que se guarda: «Informe · INARAD · informe 28-11-2026 · Tomografía…». */
 export function reportNote(fields: ReportFields, extra = ""): string {
   const parts = [REPORT_NOTE_PREFIX, fields.centro.trim(), fields.fechaInforme ? `informe ${chile(fields.fechaInforme)}` : "", fields.fechaExamen ? `examen ${chile(fields.fechaExamen)}` : "", fields.examen.trim(), fields.radiologo.trim() ? `firma ${fields.radiologo.trim()}` : "", extra.trim()];
+  return parts.filter(Boolean).join(" · ");
+}
+/** Descripción de un examen o pase: «Pase médico · Cesfam · 28-11-2026 · Pase para exodoncia · firma Dra. … · indicaciones». */
+export function medicalNote(kind: MedicalKind, fields: { center: string; signer: string; date: string; exam: string; summary: string }): string {
+  const parts = [MEDICAL_IMAGE_KIND[kind], fields.center.trim(), chile(fields.date), fields.exam.trim(), fields.signer.trim() ? `firma ${fields.signer.trim()}` : "", fields.summary.trim()];
   return parts.filter(Boolean).join(" · ");
 }
 export const isReportNote = (note: string) => note === REPORT_NOTE_PREFIX || note.startsWith(`${REPORT_NOTE_PREFIX} · `);

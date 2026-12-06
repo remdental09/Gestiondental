@@ -1,4 +1,4 @@
-// Lectura con IA de un archivo de la bandeja de imagenología: rellena la tabla (tipo, centro, radiólogo, fechas, examen, paciente).
+// Lectura con IA de un archivo de la bandeja de correo: rellena la tabla (tipo, centro, quien firma, fechas, examen, paciente, RUT y, en exámenes y pases, lo que dice).
 import { aiWithinLimit, trackAi } from "@/app/ai-guard";
 import { readReportWithAi, type ReportAiEnv } from "@/app/report-ai";
 import { REPORT_MAX_BYTES } from "@/lib/report-reading";
@@ -20,7 +20,7 @@ export async function readInboxItem(env: InboxReadEnv, ownerId: string, id: numb
   const { reading, inputTokens, outputTokens } = await readReportWithAi(env, bytes, row.content_type, undefined, { subject: row.subject, fileName: row.name, body: row.mail_body, date: row.mail_date });
   void trackAi(ownerId, { calls: 0, inputTokens, outputTokens });
   if (!reading) return fail();
-  await env.DB.prepare("UPDATE report_inbox SET read_status = 'leido', doc_kind = ?, patient_name = ?, center = ?, radiologist = ?, report_date = ?, exam_date = ?, exam = ? WHERE id = ? AND owner_id = ?")
-    .bind(reading.tipoDocumento, reading.paciente, reading.centro, reading.radiologo, reading.fechaInforme || (reading.fechaExamen ? "" : row.mail_date), reading.fechaExamen, reading.examen, id, ownerId).run();
+  await env.DB.prepare("UPDATE report_inbox SET read_status = 'leido', doc_kind = CASE WHEN doc_kind = '' THEN ? ELSE doc_kind END, patient_name = ?, center = ?, radiologist = ?, report_date = ?, exam_date = ?, exam = ?, patient_rut = ?, summary = ? WHERE id = ? AND owner_id = ?")
+    .bind(reading.tipoDocumento, reading.paciente, reading.centro, reading.radiologo, reading.fechaInforme || (reading.fechaExamen ? "" : row.mail_date), reading.fechaExamen, reading.examen, reading.rut, reading.resumen, id, ownerId).run();
   return true;
 }

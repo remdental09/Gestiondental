@@ -337,7 +337,7 @@ export const reportInbox = sqliteTable("report_inbox", {
   messageId: text("message_id").notNull().default(""),
   /** pendiente | leido | fallido: lectura con IA de los datos del documento. */
   readStatus: text("read_status").notNull().default("pendiente"),
-  /** informe | radiografia | tomografia | otro (según la IA; el profesional puede corregirlo). */
+  /** informe | radiografia | tomografia | examen | pase | otro (según la IA; el profesional puede corregirlo). */
   docKind: text("doc_kind").notNull().default(""),
   /** Nombre del paciente tal como figura en el documento: solo sirve para sugerir la ficha. */
   patientName: text("patient_name").notNull().default(""),
@@ -346,6 +346,10 @@ export const reportInbox = sqliteTable("report_inbox", {
   reportDate: text("report_date").notNull().default(""),
   examDate: text("exam_date").notNull().default(""),
   exam: text("exam").notNull().default(""),
+  /** RUT del paciente según el documento: solo sirve para sugerir la ficha. */
+  patientRut: text("patient_rut").notNull().default(""),
+  /** Solo exámenes y pases: copia breve de la conclusión o indicaciones, que el profesional revisa. */
+  summary: text("summary").notNull().default(""),
   /** Texto del correo (con el encabezado del reenvío y la firma del centro): contexto para la lectura con IA. */
   mailBody: text("mail_body").notNull().default(""),
   /** Fecha en que el centro envió el correo original (AAAA-MM-DD), si se pudo leer. */

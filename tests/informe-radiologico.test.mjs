@@ -6,7 +6,7 @@ import { buildImageTree } from "../lib/image-tree.ts";
 
 test("parseReport valida fechas y limpia textos", () => {
   const ok = parseReport({ tipo_documento: "informe", centro: "  INARAD ", radiologo: "Dr. Claudio Godoy Téllez", paciente: "Gloria Sepúlveda Keim", fecha_informe: "2026-11-28", fecha_examen: null, examen: "Tomografía computada cone beam diente 7" });
-  assert.deepEqual(ok, { centro: "INARAD", radiologo: "Dr. Claudio Godoy Téllez", paciente: "Gloria Sepúlveda Keim", fechaInforme: "2026-11-28", fechaExamen: "", examen: "Tomografía computada cone beam diente 7", tipoDocumento: "informe" });
+  assert.deepEqual(ok, { centro: "INARAD", radiologo: "Dr. Claudio Godoy Téllez", paciente: "Gloria Sepúlveda Keim", fechaInforme: "2026-11-28", fechaExamen: "", examen: "Tomografía computada cone beam diente 7", rut: "", resumen: "", tipoDocumento: "informe" });
   assert.equal(parseReport({ tipo_documento: "raro" }).tipoDocumento, "otro");
   assert.equal(parseReport({ centro: null, fecha_informe: "2026-02-31", fecha_examen: "28-11-2026", examen: null }).fechaInforme, "");
   assert.equal(parseReport({ fecha_informe: "2026-02-31" }).fechaExamen, "");
@@ -31,8 +31,8 @@ test("los informes van a Documentos > Informes en el árbol", () => {
   assert.deepEqual(tree[0].leaves.map(leaf => [leaf.label, leaf.images.length]), [["Informes", 2], ["PDF", 1]]);
 });
 
-test("el prompt no pide datos del paciente ni hallazgos y la interfaz pide confirmación", () => {
-  assert.match(REPORT_PROMPT, /No devuelvas edad, diagnóstico ni hallazgos/);
+test("el prompt no pide hallazgos en imagenología y la interfaz pide confirmación", () => {
+  assert.match(REPORT_PROMPT, /Fuera de «resumen», no devuelvas edad, diagnóstico ni hallazgos/);
   const page = readFileSync("components/patient-images.tsx", "utf8");
   assert.match(page, /data-testid="patient-report-box"/);
   assert.match(page, /Pegar o subir informe/);
