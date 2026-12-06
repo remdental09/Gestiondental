@@ -1,5 +1,6 @@
 import { chileDay } from "./chile-day.ts";
 import { PHOTO_SLOTS } from "./orthodontics.ts";
+import { PAYMENT_SCHEDULE_FREQUENCY_LABEL, type PaymentScheduleFrequency } from "./payment-schedule.ts";
 
 /**
  * Texto legible de las demás partes de la ficha. Recorre lo guardado tal cual: un campo nuevo aparece aunque
@@ -133,7 +134,7 @@ export function extrasMarkdown(extras: MarkdownExtras, evolutions: EvolutionRef[
     out.push("## Planes de cuotas", "");
     for (const schedule of paymentSchedules) {
       const state = schedule.status === "active" ? "Activo" : "Reemplazado";
-      out.push(`- ${budgetName(schedule.budget_id)} · ${state} · ${shown("frequency", schedule.frequency)} · ${Number(schedule.installment_count) || 0} cuotas · total planificado ${money(schedule.total_amount)}`);
+      out.push(`- ${budgetName(schedule.budget_id)} · ${state} · ${PAYMENT_SCHEDULE_FREQUENCY_LABEL[schedule.frequency as PaymentScheduleFrequency] ?? shown("frequency", schedule.frequency)} · ${Number(schedule.installment_count) || 0} cuotas · total planificado ${money(schedule.total_amount)}`);
       for (const installment of paymentScheduleInstallments.filter(row => row.schedule_id === schedule.id)) {
         const paid = paymentScheduleAllocations.filter(row => row.installment_id === installment.id).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
         out.push(`  - Cuota ${installment.number}: vence ${shown("due_on", installment.due_on)} · ${money(installment.amount)} · abonado ${money(paid)} · saldo ${money(Math.max(0, Number(installment.amount) - paid))}`);
