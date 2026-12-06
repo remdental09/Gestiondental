@@ -755,6 +755,14 @@ function isPatient(sentence: string): boolean {
     && !/\bse\s+observa\b/i.test(sentence);
 }
 
+/** Verbo de una obturación hecha en esta sesión («se realiza resina», «se restauran», «obturé»). */
+const RESTORED_TODAY = /(?:^|\P{L})(?:se\s+(?:le\s+|les\s+)?(?:realiz\p{L}*|hac(?:e|en)|hizo|hicieron|efect[uú]\p{L}*|obtur\p{L}*|restaur\p{L}*|coloc\p{L}*)|realizad[oa]s?|hoy|en\s+esta\s+sesi[oó]n|obtur[eé]|restaur[eé]|realic[eé]|hice)(?!\p{L})/iu;
+
+/** Pregunta por la cara de una obturación hecha hoy y dictada sin cara. */
+export function missingRestorationFace(tooth: number, sentence: string): string {
+  return `Cara no dictada: la obturación de FDI ${formatFdi(tooth)} quedó sin registrar en el odontograma. Dicta «Aclaración: ${formatFdi(tooth)} y la cara» o elígela al revisar: «${clip(sentence, 120)}».`;
+}
+
 function isPerformed(sentence: string): boolean {
   return PERFORMED.test(sentence) && !NEGATED_PERFORMED.test(sentence);
 }
@@ -2147,6 +2155,14 @@ export function structureTranscript(transcript: string, options: { today?: strin
         if (ownResult.finding.condition === "sound" && /\b(?:sin|no)\s+(?:se\s+observa\s+)?caries\b/i.test(sentence)) continue;
         // «Se procede a eliminación de caries y trepanación»: es un procedimiento realizado, no un hallazgo; no pregunta la cara.
         if (/\b(?:eliminaci[oó]n|remoci[oó]n|retiro|elimina|elimin[oó]|remueve|retira)\s+(?:de\s+(?:la\s+|las\s+)?)?caries\b|\btrepanaci[oó]n\b|\bintraconducto\b|\bblanqueamiento\s+intracoronari\w*|\btope\s+cervical\b/i.test(sentence)) continue;
+        // Obturación hecha hoy con pieza y sin cara: queda registrada como incompleta (la pieza y el material), y se pregunta la cara.
+        if (!resolved.notes.length && ownResult.finding.condition === "restored" && RESTORED_TODAY.test(sentence) && !NEGATED_PERFORMED.test(sentence) && !isPlan(sentence) && !NOT_A_SURFACE_ACT.test(sentence)) {
+          if (!incomplete.some((done) => done.tooth === mention.tooth && !done.surface && done.finding?.condition === "restored")) {
+            incomplete.push({ id: nextId("inc"), tooth: mention.tooth, numbering: mention.numbering, numberingLabel: mention.numberingLabel, sourceText: clip(sentence, 400), evidence: clip(sentence, 400), origin: "reglas", kind: "surface", finding: ownResult.finding });
+            clarifications.push(missingRestorationFace(mention.tooth, sentence));
+          }
+          continue;
+        }
         if (!resolved.notes.length && !NOT_A_SURFACE_ACT.test(sentence)) clarifications.push(`Falta la superficie del hallazgo: «${clip(sentence)}».`);
         continue;
       }
@@ -2182,11 +2198,25 @@ export function structureTranscript(transcript: string, options: { today?: strin
     }
   }
 
+  // «Aclaración: 2.2 vestibular» completa la obturación dictada sin cara: la cara va con el material ya dictado.
+  for (const item of incomplete) {
+    if (item.surface || item.finding?.condition !== "restored") continue;
+    if (odontogram.some((done) => done.kind === "surface" && done.tooth === item.tooth && done.finding?.condition === "restored")) continue;
+    for (const sentence of allSentences) {
+      if (!/^\s*aclaraci[oó]n\s*:/iu.test(sentence) || !toothMentions(sentence).some((found) => found.ok && found.tooth === item.tooth)) continue;
+      const faces = resolveDictatedSurfaces(surfaceScope(sentence), item.tooth).surfaces;
+      if (!faces.length) continue;
+      for (const surface of faces) odontogram.push({ ...item, id: nextId("odo"), surface, evidence: clip(`${item.evidence ?? ""} ${sentence}`, 400) });
+      break;
+    }
+  }
   // Una caries completada después con «Aclaración:» deja de estar incompleta y deja de preguntarse.
-  const completed = (item: OdontogramChange) => odontogram.some((done) => done.kind === "surface" && done.tooth === item.tooth && done.surface === item.surface);
+  // Una obturación sin cara queda completa si otra frase dicta la cara de esa pieza («Aclaración: 2.2 vestibular»).
+  const completed = (item: OdontogramChange) => odontogram.some((done) => done.kind === "surface" && done.tooth === item.tooth && (item.surface ? done.surface === item.surface : done.finding?.condition === item.finding?.condition));
+  const facelessDone = new Set(incomplete.filter((item) => !item.surface && completed(item)).map((item) => missingRestorationFace(item.tooth, item.sourceText ?? "")));
   const solved = new Set(incomplete.filter(completed).map((item) => normalizeEvidence(item.sourceText)));
   const openIncomplete = incomplete.filter((item) => !completed(item));
-  const openClarifications = clarifications.filter((note) => {
+  const openClarifications = clarifications.filter((note) => !facelessDone.has(note)).filter((note) => {
     const quoted = note.match(/«([^»]+)»/)?.[1];
     return !(quoted && /caries/i.test(note) && solved.has(normalizeEvidence(quoted.replace(/…$/, ""))));
   });
@@ -4774,7 +4804,7 @@ export async function proposeFromTranscript(
     const normalizedEvolution = typed.evolution ? (() => { const numbered = normalizeIdentityNumbers(typed.evolution.body); return { ...numbered, text: applyClinicalRegister(numbered.text, `${text} ${transcript}`).text }; })() : null;
     const finished = withCatalogCodes(withoutMoney({
       ...typed,
-      prestaciones: suggestPrestaciones(typed.odontogram, procedureLinesOf(normalizedEvolution?.text ?? typed.evolution?.body ?? ""), (typed.procedures ?? []).map((proc) => ({ text: proc.text, evidence: proc.evidence, code: proc.code })), `${text} ${(typed.diagnoses ?? []).map((dx) => dx.title).join(" ")}`, typed.acts ?? []),
+      prestaciones: suggestPrestaciones([...typed.odontogram, ...(typed.incomplete ?? []).filter((item) => item.kind === "surface" && !item.surface)], procedureLinesOf(normalizedEvolution?.text ?? typed.evolution?.body ?? ""), (typed.procedures ?? []).map((proc) => ({ text: proc.text, evidence: proc.evidence, code: proc.code })), `${text} ${(typed.diagnoses ?? []).map((dx) => dx.title).join(" ")}`, typed.acts ?? []),
       ...(normalizedEvolution ? { evolution: { ...typed.evolution!, body: normalizedEvolution.text } } : {}),
       transcript,
       corrected: { text: normalizedText.text, corrections: [...corrections, ...normalizedText.corrections] },

@@ -662,3 +662,14 @@ El código que elige el modelo ya no se acepta solo por existir en el catálogo 
 - La trepanación o apertura cameral «de urgencia» ahora tiene regla (5001019). Con conductometría u obturación de conductos se sigue quitando.
 
 Pruebas: `tests/dictado-ia-errores-arancel.test.mjs` (dictados ficticios, reglas e IA simulada).
+
+### Resina dictada sin cara (2026-12-06)
+
+Antes, «se realiza resina en la 2.2» no dejaba nada en el odontograma. Ahora:
+- La obturación hecha hoy con pieza y sin cara queda como hallazgo incompleto (pieza + material, sin cara), y se pregunta la cara. No se adivina una cara, ni siquiera la que proponga la IA.
+- «Aclaración: 2.2 vestibular» (u otra frase con la pieza y la cara) la completa.
+- La prestación de una cara se propone desmarcada, con el aviso de ajustarla a las caras restauradas.
+- Una resina del examen («resina antigua en buen estado») o planificada no entra en esta regla.
+- En la revisión detallada, la tarjeta muestra «Elige la cara» en vez de mostrar Mesial como elegida.
+
+Pruebas: `tests/dictado-resina-sin-cara.test.mjs`.

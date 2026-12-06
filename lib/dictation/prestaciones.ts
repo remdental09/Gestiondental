@@ -171,6 +171,17 @@ export function suggestPrestaciones(odontogram: OdontogramChange[], procedureLin
     const code = restorationCode(material, tooth, entry.faces.size);
     if (code) { push(make(code, tooth, line || entry.text.trim(), out.length + 1)); covered.add(tooth); }
   }
+  // Obturación hecha hoy y dictada sin cara (queda incompleta en el odontograma): la de una cara, desmarcada, para ajustar.
+  for (const item of odontogram) {
+    if (item.kind !== "surface" || item.surface || item.finding?.condition !== "restored" || covered.has(item.tooth)) continue;
+    const said = `${procedureLines.find((text) => teethOf(text).includes(item.tooth)) ?? ""} ${item.sourceText ?? ""}`;
+    const act = actForTooth(acts, item.tooth);
+    if ((act && actIsInactivation(act)) || /inactiv/.test(fold(said))) continue;
+    const material = actFamily(act) ?? materialOf(`${said} ${item.material ?? ""} ${item.finding.restorationMaterial ?? ""}`);
+    const code = material ? restorationCode(material, item.tooth, 1) : null;
+    const found = code ? make(code, item.tooth, said.trim(), out.length + 1) : null;
+    if (found) { push({ ...found, advisory: "No se dictó la cara: se propone de una cara. Márcala o cámbiala según las caras restauradas." }); covered.add(item.tooth); }
+  }
   const skipRestoration = (plain: string, teeth: number[]) => teeth.length > 0 && teeth.every((tooth) => covered.has(tooth)) && /obturaci|restauraci|composite|resina/.test(plain);
   // Acto de un procedimiento codificado: por su pieza o, si el texto no la nombra, por la cita que comparten.
   const codedAct = (proc: CodedProcedure, teeth: number[]): ClinicalAct | undefined => {
