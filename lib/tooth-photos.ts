@@ -466,7 +466,6 @@ const TEMP_LAYERED: ReadonlySet<string> = new Set(
 const TEMP_IMAGES: ReadonlySet<string> = new Set(
   [...TEMP_LAYERED].flatMap(key => TEMP_LESION_NAMES.map(n => `${key}-${n}`)),
 );
-const TEMP_LESION_ALIAS: Record<string, string> = { "fractura-coronaria-dentina": "fractura-coronaria-esmalte" };
 
 function temporalPhoto(state: ToothPhotoState): ToothPhoto | null {
   const quadrant = Math.floor(state.fdi / 10), index = state.fdi % 10;
@@ -480,7 +479,7 @@ function temporalPhoto(state: ToothPhotoState): ToothPhoto | null {
     ? { src: `/dientes/${key}-${suffix}.webp`, kind: suffix === "sano" ? "sano" : suffix === "corona" ? "corona" : suffix === "endodoncia" ? "endodoncia" : "lesion", mirror, upper, transform, lesions: [] }
     : null;
   const lesion = !state.crown && state.status ? LESION_PHOTO[state.status] : undefined;
-  if (lesion) { const hit = whole(TEMP_LESION_ALIAS[lesion] ?? lesion); if (hit) return hit; }
+  if (lesion) return whole(lesion);
   if (state.crown || state.status === "Corona") { const hit = whole("corona"); if (hit) return hit; }
   if (state.endo) { const hit = whole("endodoncia"); if (hit) return hit; }
   const caries = state.cariesSurfaces ?? [];
