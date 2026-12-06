@@ -251,6 +251,47 @@ export const payments = sqliteTable("payments", {
   uniqueIndex("payments_owner_request_unique").on(table.ownerId, table.requestId),
 ]);
 
+/** Planes de cuotas acordados para un presupuesto; los pagos recibidos siguen guardándose en payments. */
+export const paymentSchedules = sqliteTable("payment_schedules", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  budgetId: integer("budget_id").notNull().references(() => budgets.id),
+  totalAmount: integer("total_amount").notNull(),
+  installmentCount: integer("installment_count").notNull(),
+  frequency: text("frequency").notNull(),
+  firstDueOn: text("first_due_on").notNull(),
+  status: text("status").notNull().default("active"),
+  createdAt: text("created_at").notNull(),
+}, table => [index("payment_schedules_budget_idx").on(table.ownerId, table.budgetId, table.status)]);
+
+export const paymentScheduleInstallments = sqliteTable("payment_schedule_installments", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  scheduleId: text("schedule_id").notNull().references(() => paymentSchedules.id),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  budgetId: integer("budget_id").notNull().references(() => budgets.id),
+  number: integer("number").notNull(),
+  amount: integer("amount").notNull(),
+  dueOn: text("due_on").notNull(),
+  createdAt: text("created_at").notNull(),
+}, table => [index("payment_schedule_installments_idx").on(table.ownerId, table.scheduleId, table.dueOn, table.number)]);
+
+export const paymentScheduleAllocations = sqliteTable("payment_schedule_allocations", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  budgetId: integer("budget_id").notNull().references(() => budgets.id),
+  scheduleId: text("schedule_id").notNull().references(() => paymentSchedules.id),
+  installmentId: text("installment_id").notNull().references(() => paymentScheduleInstallments.id),
+  paymentId: integer("payment_id").notNull().references(() => payments.id),
+  amount: integer("amount").notNull(),
+  createdAt: text("created_at").notNull(),
+}, table => [
+  index("payment_schedule_allocations_payment_idx").on(table.ownerId, table.paymentId),
+  index("payment_schedule_allocations_installment_idx").on(table.ownerId, table.installmentId),
+]);
+
 export const periodontalExams = sqliteTable("periodontal_exams", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerId: text("owner_id").notNull(),
