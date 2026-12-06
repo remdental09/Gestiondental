@@ -48,38 +48,38 @@ export function HelpPanel({ role, place, onGo }: { role: string; place: string; 
     } finally { setBusy(false); }
   };
 
-  const chip = (topic: HelpTopic) => <button key={topic.id} type="button" onClick={() => showTopic(topic)} className="min-h-11 rounded-xl border border-[#dddbe6] bg-white px-3 py-2 text-left text-sm font-medium text-[#473a6d] hover:border-[#9d93c4] hover:bg-[#f7f6fa]" data-testid="help-topic">{topic.title}</button>;
-  const goButton = (topic: HelpTopic) => topic.go && <Button type="button" size="sm" variant="outline" className="mt-2 min-h-10 border-[#473a6d] bg-white text-[#473a6d]" onClick={() => go(topic.go!)} data-testid="help-go">Llévame a {"section" in topic.go ? topic.go.section : topic.go.label}<ArrowRight className="ml-2 size-4"/></Button>;
+  const chip = (topic: HelpTopic) => <button key={topic.id} type="button" onClick={() => showTopic(topic)} className="min-h-11 rounded-xl border border-[#e9e0d8] bg-white px-3 py-2 text-left text-sm font-medium text-[#594775] hover:border-[#a29cbb] hover:bg-[#fbf8f5]" data-testid="help-topic">{topic.title}</button>;
+  const goButton = (topic: HelpTopic) => topic.go && <Button type="button" size="sm" variant="outline" className="mt-2 min-h-10 border-[#594775] bg-white text-[#594775]" onClick={() => go(topic.go!)} data-testid="help-go">Llévame a {"section" in topic.go ? topic.go.section : topic.go.label}<ArrowRight className="ml-2 size-4"/></Button>;
 
   return <>
-    <button type="button" onClick={() => setOpen(true)} className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3a2f5a] print:hidden" data-testid="help-open"><CircleHelp className="size-5"/>Ayuda</button>
+    <button type="button" onClick={() => setOpen(true)} className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#594775] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#4b3b62] print:hidden" data-testid="help-open"><CircleHelp className="size-5"/>Ayuda</button>
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent className="flex w-full flex-col gap-0 bg-[#f7f6fa] p-0 sm:max-w-md">
-        <SheetHeader className="border-b border-[#dddbe6] bg-white p-4 pr-12"><SheetTitle>Ayuda de SpeakDent</SheetTitle><SheetDescription>Pregunta cómo hacer algo. No escribas nombres ni datos de pacientes.</SheetDescription></SheetHeader>
+      <SheetContent className="flex w-full flex-col gap-0 bg-[#fbf8f5] p-0 sm:max-w-md">
+        <SheetHeader className="border-b border-[#e9e0d8] bg-white p-4 pr-12"><SheetTitle>Ayuda de SpeakDent</SheetTitle><SheetDescription>Pregunta cómo hacer algo. No escribas nombres ni datos de pacientes.</SheetDescription></SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           {log.map((entry, index) => <div key={index} className="space-y-2" data-testid="help-entry">
-            <p className="ml-8 rounded-2xl rounded-br-sm bg-[#473a6d] px-3 py-2 text-sm text-white">{entry.question}</p>
-            <div className="rounded-2xl rounded-bl-sm border border-[#dddbe6] bg-white p-3 text-sm leading-6 text-[#35343f]">
+            <p className="ml-8 rounded-2xl rounded-br-sm bg-[#594775] px-3 py-2 text-sm text-white">{entry.question}</p>
+            <div className="rounded-2xl rounded-bl-sm border border-[#e9e0d8] bg-white p-3 text-sm leading-6 text-[#37353e]">
               {entry.notice && <p className="mb-2 text-xs text-amber-800">{entry.notice}</p>}
               {entry.answer ? <><p className="whitespace-pre-wrap">{entry.answer}</p>{found(entry.topics).slice(0, 1).map(topic => <div key={topic.id}>{goButton(topic)}</div>)}</>
                 : found(entry.topics).map(topic => <div key={topic.id} className="mb-3 last:mb-0"><p className="font-semibold">{topic.title}</p><ol className="mt-1 list-decimal space-y-1 pl-5">{topic.steps.map(step => <li key={step}>{step}</li>)}</ol>{goButton(topic)}</div>)}
               {!entry.answer && !found(entry.topics).length && <p>No encontré ese tema en la guía. Escríbenos por «Contáctanos».</p>}
             </div>
           </div>)}
-          {busy && <p role="status" className="text-sm text-[#615f73]">Buscando la respuesta…</p>}
+          {busy && <p role="status" className="text-sm text-[#646072]">Buscando la respuesta…</p>}
           <div ref={endRef}/>
-          <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]">{showAll ? "Todos los temas" : "Preguntas frecuentes"}</p>
+          <div><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#6e6b7b]">{showAll ? "Todos los temas" : "Preguntas frecuentes"}</p>
             <div className="grid gap-2">{(showAll ? topics : suggested).map(chip)}</div>
-            <button type="button" className="mt-2 min-h-11 text-sm font-medium text-[#473a6d] underline" onClick={() => setShowAll(value => !value)} data-testid="help-all">{showAll ? "Ver menos" : "Ver todos los temas"}</button>
+            <button type="button" className="mt-2 min-h-11 text-sm font-medium text-[#594775] underline" onClick={() => setShowAll(value => !value)} data-testid="help-all">{showAll ? "Ver menos" : "Ver todos los temas"}</button>
           </div>
         </div>
-        <form className="border-t border-[#dddbe6] bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))]" onSubmit={event => { event.preventDefault(); void ask(); }}>
+        <form className="border-t border-[#e9e0d8] bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))]" onSubmit={event => { event.preventDefault(); void ask(); }}>
           {error && <p role="alert" className="mb-2 text-sm text-[#a43542]">{error}</p>}
           <div className="flex gap-2">
-            <input aria-label="Tu pregunta" value={question} maxLength={500} onChange={event => setQuestion(event.target.value)} placeholder="¿Cómo hago un presupuesto?" className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#d2d4df] px-3 text-base" data-testid="help-question"/>
-            <Button type="submit" className="min-h-11 bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={busy || question.trim().length < 3} aria-label="Preguntar" data-testid="help-send"><Send className="size-4"/></Button>
+            <input aria-label="Tu pregunta" value={question} maxLength={500} onChange={event => setQuestion(event.target.value)} placeholder="¿Cómo hago un presupuesto?" className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#dfd8d2] px-3 text-base" data-testid="help-question"/>
+            <Button type="submit" className="min-h-11 bg-[#594775] hover:bg-[#4b3b62]" disabled={busy || question.trim().length < 3} aria-label="Preguntar" data-testid="help-send"><Send className="size-4"/></Button>
           </div>
-          <p className="mt-2 text-xs text-[#6b6a7c]" data-testid="help-quota">{remaining === null ? `Hasta ${HELP_DAILY_LIMIT} preguntas con IA al día.` : `Te quedan ${remaining} de ${HELP_DAILY_LIMIT} preguntas con IA hoy.`} Los temas de la guía no tienen límite.</p>
+          <p className="mt-2 text-xs text-[#6e6b7b]" data-testid="help-quota">{remaining === null ? `Hasta ${HELP_DAILY_LIMIT} preguntas con IA al día.` : `Te quedan ${remaining} de ${HELP_DAILY_LIMIT} preguntas con IA hoy.`} Los temas de la guía no tienen límite.</p>
         </form>
       </SheetContent>
     </Sheet>

@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const page = (title: string, body: string, status = 200) => new Response(
   `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title></head>` +
-  `<body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:460px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e4ee">${body}</div></div></body></html>`,
+  `<body style="margin:0;background:#f9f4ef;font-family:Arial,Helvetica,sans-serif;color:#37353e"><div style="max-width:460px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #efe9e3">${body}</div></div></body></html>`,
   { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex" } });
 const notFound = () => page("Enlace no válido", "<h1 style=\"font-size:20px;margin:0 0 8px\">Este enlace no es válido</h1><p style=\"margin:0\">Puede haber vencido o la cita cambió. Comunícate con la clínica para confirmar tu hora.</p>", 404);
 
@@ -41,14 +41,14 @@ async function resolve(token: string) {
 }
 
 const thanks = (answer: "si" | "no", clinic: string, test = false) => {
-  const note = test ? "<p style=\"margin:16px 0 0;font-size:12px;color:#6b6a7c\">(Correo de prueba: no se registró ninguna respuesta.)</p>" : "";
+  const note = test ? "<p style=\"margin:16px 0 0;font-size:12px;color:#6e6b7b\">(Correo de prueba: no se registró ninguna respuesta.)</p>" : "";
   const from = clinic ? ` ${esc(clinic)}` : "";
   return answer === "si"
     ? page("Cita confirmada", `<h1 style="font-size:20px;margin:0 0 8px">¡Muchas gracias! Su cita quedó confirmada ✔</h1><p style="margin:0">Le esperamos.${from ? ` Atentamente,${from}.` : ""}</p>${note}`)
     : page("Aviso recibido", `<h1 style="font-size:20px;margin:0 0 8px">Muchas gracias por avisar</h1><p style="margin:0">Registramos que no podrá asistir. Nos pondremos en contacto para reagendar su hora.</p>${note}`);
 };
 
-const button = (field: "t" | "w", token: string, answer: string, label: string, primary: boolean) => `<form method="post" style="margin:0 0 10px"><input type="hidden" name="${field}" value="${esc(token)}"><input type="hidden" name="a" value="${answer}"><button style="width:100%;padding:14px;border-radius:8px;font-size:16px;font-weight:bold;cursor:pointer;${primary ? "background:#473a6d;color:#fff;border:0" : "background:#fff;color:#473a6d;border:1px solid #bdb7d3"}">${label}</button></form>`;
+const button = (field: "t" | "w", token: string, answer: string, label: string, primary: boolean) => `<form method="post" style="margin:0 0 10px"><input type="hidden" name="${field}" value="${esc(token)}"><input type="hidden" name="a" value="${answer}"><button style="width:100%;padding:14px;border-radius:8px;font-size:16px;font-weight:bold;cursor:pointer;${primary ? "background:#594775;color:#fff;border:0" : "background:#fff;color:#594775;border:1px solid #c0bcce"}">${label}</button></form>`;
 const heading = (clinic: string, startAt: string) => { const { day, time } = whenParts(startAt); return `<h1 style="font-size:20px;margin:0 0 8px">Su cita${clinic ? ` en ${esc(clinic)}` : ""}</h1><p style="font-size:18px;margin:0 0 20px"><strong>${esc(day)}</strong> a las <strong>${esc(time)}</strong></p>`; };
 
 /** Enlace de WhatsApp: la respuesta se registra solo cuando el paciente toca un botón (abrirlo o previsualizarlo no hace nada). */
@@ -63,7 +63,7 @@ async function resolveWhatsApp(token: string) {
 async function showWhatsApp(token: string) {
   const found = await resolveWhatsApp(token);
   if (!found) return notFound();
-  const previous = found.link.response ? `<p style="margin:0 0 16px;font-size:14px;color:#6b6a7c">Ya respondió: <strong>${found.link.response === "confirmed" ? "confirmó su hora" : "avisó que no asistirá"}</strong>. Puede cambiar su respuesta.</p>` : "";
+  const previous = found.link.response ? `<p style="margin:0 0 16px;font-size:14px;color:#6e6b7b">Ya respondió: <strong>${found.link.response === "confirmed" ? "confirmó su hora" : "avisó que no asistirá"}</strong>. Puede cambiar su respuesta.</p>` : "";
   return page("Confirme o anule su cita", heading(found.clinic, found.appointment.startAt) + previous + button("w", token, "si", "Confirmar mi hora", true) + button("w", token, "no", "Anular mi hora", false));
 }
 
@@ -80,7 +80,7 @@ export async function GET(request: Request) {
   const token = url.searchParams.get("t") || "";
   const decline = url.searchParams.get("a") === "no";
   const btn = (answer: string, label: string, primary: boolean) => button("t", token, answer, label, primary);
-  return page("Confirma tu cita", `${heading(found.clinic, found.reminder.start_at)}${decline ? btn("no", "No podré asistir", true) + btn("si", "Confirmo mi asistencia", false) : btn("si", "Confirmo mi asistencia", true) + btn("no", "No podré asistir", false)}${decline ? "" : "<p style=\"margin:8px 0 0;font-size:13px;color:#6b6a7c\">Confirmando…</p><script>document.forms[0].submit()</script>"}`);
+  return page("Confirma tu cita", `${heading(found.clinic, found.reminder.start_at)}${decline ? btn("no", "No podré asistir", true) + btn("si", "Confirmo mi asistencia", false) : btn("si", "Confirmo mi asistencia", true) + btn("no", "No podré asistir", false)}${decline ? "" : "<p style=\"margin:8px 0 0;font-size:13px;color:#6e6b7b\">Confirmando…</p><script>document.forms[0].submit()</script>"}`);
 }
 
 export async function POST(request: Request) {

@@ -31,14 +31,14 @@ export function BudgetTrash({ patientId, version, onLoad, onRestore }: {
     setBusy(true); setError("");
     try { await onRestore(id); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo restaurar."); } finally { setBusy(false); }
   };
-  return <details className="mt-4 rounded-xl border border-dashed border-[#dddbe6] p-3 text-sm" data-testid="budget-trash">
-    <summary className="flex min-h-9 cursor-pointer items-center gap-2 font-semibold text-[#4f4e62]"><Trash2 className="size-4" aria-hidden="true"/>Papelera ({groups.length})</summary>
-    <p className="mt-1 text-xs text-[#6b6a7c]">Se pueden restaurar durante {TRASH_DAYS} días; después se borran definitivamente.</p>
+  return <details className="mt-4 rounded-xl border border-dashed border-[#e9e0d8] p-3 text-sm" data-testid="budget-trash">
+    <summary className="flex min-h-9 cursor-pointer items-center gap-2 font-semibold text-[#534f61]"><Trash2 className="size-4" aria-hidden="true"/>Papelera ({groups.length})</summary>
+    <p className="mt-1 text-xs text-[#6e6b7b]">Se pueden restaurar durante {TRASH_DAYS} días; después se borran definitivamente.</p>
     {error && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2 text-rose-900">{error}</p>}
     <ul className="mt-2 space-y-2">{groups.map(row => {
       const extra = rows.filter(other => other.groupId === row.groupId && other.id !== row.id).length;
-      return <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#faf9fc] p-2">
-        <span className="min-w-0 break-words">N° {row.id} · <strong>{row.title}</strong> · ${row.total.toLocaleString("es-CL")}{extra ? ` · con ${extra} alternativa${extra === 1 ? "" : "s"}` : ""}<span className="block text-xs text-[#6b6a7c]">Se borra en {row.daysLeft} día{row.daysLeft === 1 ? "" : "s"}</span></span>
+      return <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#fdfaf8] p-2">
+        <span className="min-w-0 break-words">N° {row.id} · <strong>{row.title}</strong> · ${row.total.toLocaleString("es-CL")}{extra ? ` · con ${extra} alternativa${extra === 1 ? "" : "s"}` : ""}<span className="block text-xs text-[#6e6b7b]">Se borra en {row.daysLeft} día{row.daysLeft === 1 ? "" : "s"}</span></span>
         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void restore(row.id)} data-testid={`budget-restore-${row.id}`}><RotateCcw className="mr-1 size-4"/>Restaurar</Button>
       </li>;
     })}</ul>

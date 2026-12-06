@@ -264,19 +264,19 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const picked = selectedTooth ? formatFdi(selectedTooth) : "";
   if (!state) return <div className="mb-2 space-y-1.5">
     <div className="flex flex-wrap items-center gap-2">
-      {selectedTooth && <Button type="button" onClick={() => start("only")} className="bg-[#473a6d] text-white hover:bg-[#3a2f5a]" data-testid="perio-dictate-only"><Mic className="size-4" /> Dictar solo la pieza {picked}</Button>}
-      <Button type="button" variant={selectedTooth ? "outline" : "default"} onClick={() => start("all")} className={selectedTooth ? "" : "bg-[#473a6d] text-white hover:bg-[#3a2f5a]"} data-testid="perio-dictate-all"><Mic className="size-4" /> Dictar periodontograma completo</Button>
+      {selectedTooth && <Button type="button" onClick={() => start("only")} className="bg-[#594775] text-white hover:bg-[#4b3b62]" data-testid="perio-dictate-only"><Mic className="size-4" /> Dictar solo la pieza {picked}</Button>}
+      <Button type="button" variant={selectedTooth ? "outline" : "default"} onClick={() => start("all")} className={selectedTooth ? "" : "bg-[#594775] text-white hover:bg-[#4b3b62]"} data-testid="perio-dictate-all"><Mic className="size-4" /> Dictar periodontograma completo</Button>
       {selectedTooth && selectedTooth !== 18 && <Button type="button" variant="outline" onClick={() => start("from")} data-testid="perio-dictate-from">Desde la {picked} en adelante</Button>}
     </div>
-    <p className="text-xs text-[#615f73]">Marca una pieza en la arcada para dictar solo esa. El completo parte en la 1.8. En todos los casos la aplicación te pide cada sitio, de mesial a distal.</p>
+    <p className="text-xs text-[#646072]">Marca una pieza en la arcada para dictar solo esa. El completo parte en la 1.8. En todos los casos la aplicación te pide cada sitio, de mesial a distal.</p>
   </div>;
 
   const tooth = state.order[state.index];
   const command = (word: string) => () => hear(word);
-  return <div data-perio-guide className="mb-3 rounded-lg border-2 border-[#473a6d] bg-white p-3" aria-live="polite">
+  return <div data-perio-guide className="mb-3 rounded-lg border-2 border-[#594775] bg-white p-3" aria-live="polite">
     {state.done ? <div className="space-y-2">
-      <p className="text-sm font-semibold text-[#2a2540]">Dictado guiado terminado</p>
-      <p className="text-xs text-[#615f73]">Las medidas quedaron en el examen en curso. Revisa la arcada y pulsa «Guardar examen periodontal».</p>
+      <p className="text-sm font-semibold text-[#38304a]">Dictado guiado terminado</p>
+      <p className="text-xs text-[#646072]">Las medidas quedaron en el examen en curso. Revisa la arcada y pulsa «Guardar examen periodontal».</p>
       {state.absent.length > 0 && <div className="rounded-md bg-amber-50 p-2 text-xs text-amber-950">
         <p>Marcaste como ausentes: {state.absent.map(formatFdi).join(", ")}. En el odontograma siguen como estaban.</p>
         {onMarkAbsent && <div className="mt-1.5 flex flex-wrap gap-1.5">{state.absent.map(item => <Button key={item} type="button" size="sm" variant="outline" disabled={saved.includes(item)} onClick={async () => { try { await onMarkAbsent(item); setSaved(old => [...old, item]); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo registrar la ausencia."); } }}>{saved.includes(item) ? `${formatFdi(item)} registrada` : `Registrar ${formatFdi(item)} ausente en el odontograma`}</Button>)}</div>}
@@ -285,24 +285,24 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
       <Button type="button" variant="outline" onClick={close}>Cerrar</Button>
     </div> : <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-2xl font-bold leading-none text-[#2a2540]">Pieza {formatFdi(tooth)} <span className="text-xs font-medium text-[#615f73]">{state.index + 1} de {state.order.length}</span></p>
+        <p className="text-2xl font-bold leading-none text-[#38304a]">Pieza {formatFdi(tooth)} <span className="text-xs font-medium text-[#646072]">{state.index + 1} de {state.order.length}</span></p>
         <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${state.paused ? "bg-amber-100 text-amber-900" : listening ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{state.paused ? "En pausa" : listening ? "Escuchando" : "Hablando…"}</span>
       </div>
       {state.step === "await" && <div className="rounded-md border border-amber-300 bg-amber-50 p-2">
-        <Button type="button" autoFocus onClick={() => authorize(tooth)} className="w-full bg-[#ef895f] text-base font-semibold text-[#2a2540] hover:bg-[#e67a4d]">Autorizar pieza {formatFdi(tooth)}</Button>
+        <Button type="button" autoFocus onClick={() => authorize(tooth)} className="w-full bg-[#ef895f] text-base font-semibold text-[#38304a] hover:bg-[#e67a4d]">Autorizar pieza {formatFdi(tooth)}</Button>
         <p className="mt-1 text-[11px] leading-4 text-amber-950">La aplicación no anota nada hasta que autorices. Para dictar otra pieza, haz clic sobre ella en la arcada.</p>
       </div>}
-      <p className="text-sm font-semibold text-[#473a6d]">{stepLabel(state, tooth)}{state.step === "site" && <span className="font-normal text-[#615f73]"> · sitio {guideSite(state.pos) + 1} de 6</span>}</p>
+      <p className="text-sm font-semibold text-[#594775]">{stepLabel(state, tooth)}{state.step === "site" && <span className="font-normal text-[#646072]"> · sitio {guideSite(state.pos) + 1} de 6</span>}</p>
       {state.noisy && <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
         <p className="font-semibold">Hay mucho ruido o varias voces: no puedo escuchar bien.</p>
         <p className="mt-0.5">Dejé de escuchar para no anotar datos equivocados. Reintenta cuando el ambiente esté tranquilo, o escribe el valor abajo para completar la pieza {formatFdi(tooth)}.</p>
-        <Button type="button" size="sm" className="mt-1.5 bg-[#473a6d] text-white hover:bg-[#3a2f5a]" onClick={command("reintentar")}><Mic className="size-3.5" /> Reintentar escucha</Button>
+        <Button type="button" size="sm" className="mt-1.5 bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={command("reintentar")}><Mic className="size-3.5" /> Reintentar escucha</Button>
       </div>}
-      {said && <div className="space-y-1 rounded-md bg-[#f7f6fa] p-2 text-xs text-[#3b3355]">{said.split("\n").filter(Boolean).map((line, i, all) => <p key={i} className={i === all.length - 1 && all.length > 1 ? "font-semibold text-[#2a2540]" : ""}>{i === 0 && <strong>Aplicación: </strong>}{line}</p>)}</div>}
-      {heard && <p className="text-xs text-[#615f73]"><strong>Escuché:</strong> {heard}</p>}
+      {said && <div className="space-y-1 rounded-md bg-[#fbf8f5] p-2 text-xs text-[#4b3f5e]">{said.split("\n").filter(Boolean).map((line, i, all) => <p key={i} className={i === all.length - 1 && all.length > 1 ? "font-semibold text-[#38304a]" : ""}>{i === 0 && <strong>Aplicación: </strong>}{line}</p>)}</div>}
+      {heard && <p className="text-xs text-[#646072]"><strong>Escuché:</strong> {heard}</p>}
       {error && <p role="alert" className="rounded-md bg-rose-50 p-2 text-xs text-rose-900">{error}</p>}
       <form className="flex gap-1.5" onSubmit={event => { event.preventDefault(); if (typed.trim()) { hear(typed, true); setTyped(""); } }}>
-        <input value={typed} onChange={event => setTyped(event.target.value)} aria-label="Respuesta escrita" placeholder="O escribe: 3 (o 3 1 = sondaje y margen)" className="h-8 min-w-0 flex-1 rounded-md border border-[#dddbe6] px-2 text-sm" />
+        <input value={typed} onChange={event => setTyped(event.target.value)} aria-label="Respuesta escrita" placeholder="O escribe: 3 (o 3 1 = sondaje y margen)" className="h-8 min-w-0 flex-1 rounded-md border border-[#e9e0d8] px-2 text-sm" />
         <Button type="submit" size="sm" variant="outline">Enviar</Button>
       </form>
       <div className="flex flex-wrap gap-1.5">
@@ -314,7 +314,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
         <Button type="button" size="sm" onClick={command("terminar")} className="bg-rose-700 hover:bg-rose-800"><Square className="size-3.5" /> Terminar</Button>
       </div>
       <Button type="button" size="sm" variant="outline" onClick={toggleVoice} aria-pressed={voiceOff}>{voiceOff ? "Voz apagada" : "Voz encendida"}</Button>
-      <p className="text-[11px] leading-4 text-[#615f73]">Órdenes de voz: «corrige» (rehace el último valor), «repite», «atrás», «salta», «ausente», «pausa», «sigue», «sangra», «supura», «pieza …», «terminar». Responde cada sitio con un número: «3» (el margen puede ser «menos 1»). Al final: «nada», «sangrado mesial vestibular», «siguiente».</p>
+      <p className="text-[11px] leading-4 text-[#646072]">Órdenes de voz: «corrige» (rehace el último valor), «repite», «atrás», «salta», «ausente», «pausa», «sigue», «sangra», «supura», «pieza …», «terminar». Responde cada sitio con un número: «3» (el margen puede ser «menos 1»). Al final: «nada», «sangrado mesial vestibular», «siguiente».</p>
     </div>}
   </div>;
 }

@@ -12,7 +12,7 @@ const KINDS: Array<{ kind: Kind; text: string }> = [
   { kind: "cuadrante", text: "Cuadrante" }, { kind: "sextante", text: "Sextante" }, { kind: "grupo", text: "Grupo" },
 ];
 const GROUP_OF: Partial<Record<Kind, ZoneGroup>> = { cuadrante: "cuadrante", sextante: "sextante", grupo: "grupo" };
-const chip = (active: boolean) => "min-h-9 rounded-full border px-3 text-sm " + (active ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#dddbe6] bg-white text-[#35343f] hover:bg-[#efeef4]");
+const chip = (active: boolean) => "min-h-9 rounded-full border px-3 text-sm " + (active ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white text-[#37353e] hover:bg-[#f7f1eb]");
 
 function kindOf(zone: string | undefined): Kind {
   const parsed = parseZone(zone);
@@ -75,30 +75,30 @@ export function WherePicker({ item, onChange }: { item: BudgetItem; onChange: (p
   const summary = itemWhereText(item);
   const marks = itemTeeth(item).length > 0;
 
-  return <div className="space-y-2 rounded-lg border border-[#e6e4ee] bg-white p-3 text-sm sm:col-span-2" data-testid="where-picker">
+  return <div className="space-y-2 rounded-lg border border-[#efe9e3] bg-white p-3 text-sm sm:col-span-2" data-testid="where-picker">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="font-medium text-[#35343f]">¿Dónde se trabaja?</span>
-      <div role="group" aria-label="Dentición" className="flex gap-1 rounded-lg bg-[#efeef4] p-1 text-xs font-semibold">
-        {([["perm", "Permanente"], ["temp", "Temporal"]] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={dentition === key} onClick={() => toggleDentition(key)} className={"rounded-md px-2 py-1 " + (dentition === key ? "bg-white text-[#473a6d] shadow-sm" : "text-[#6b6a7c]")}>{text}</button>)}
+      <span className="font-medium text-[#37353e]">¿Dónde se trabaja?</span>
+      <div role="group" aria-label="Dentición" className="flex gap-1 rounded-lg bg-[#f7f1eb] p-1 text-xs font-semibold">
+        {([["perm", "Permanente"], ["temp", "Temporal"]] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={dentition === key} onClick={() => toggleDentition(key)} className={"rounded-md px-2 py-1 " + (dentition === key ? "bg-white text-[#594775] shadow-sm" : "text-[#6e6b7b]")}>{text}</button>)}
       </div>
     </div>
     <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de zona">
       {KINDS.map(({ kind: k, text }) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => pickKind(k)} className={chip(kind === k) + (isSuggested(k) && kind !== k ? " ring-2 ring-[#ef895f]/50" : "")}>{text}</button>)}
     </div>
-    {unit && <p className="text-xs text-[#6b6a7c]">Tu arancel se cobra {PRICE_UNIT_LABEL[unit].toLowerCase()}.</p>}
+    {unit && <p className="text-xs text-[#6e6b7b]">Tu arancel se cobra {PRICE_UNIT_LABEL[unit].toLowerCase()}.</p>}
     {pending && <p className="text-xs text-[#7c3a16]" data-testid="where-pending">Elige {pending === "grupo" ? "un grupo" : `un ${pending}`}; mientras no elijas, se mantiene lo anterior{summary ? ` (${summary})` : ""}.</p>}
     {options.length > 0 && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Zona">
-      {options.map(o => { const active = current?.option.key === o.key && current.dentition === dentition; return <button key={o.key} type="button" aria-pressed={active} onClick={() => active ? pickKind("piezas") : setZone(o.key)} className={chip(active)} title={o.range}>{o.label}<span className={"ml-1 text-xs " + (active ? "text-white/80" : "text-[#6b6a7c]")}>{o.range}</span></button>; })}
+      {options.map(o => { const active = current?.option.key === o.key && current.dentition === dentition; return <button key={o.key} type="button" aria-pressed={active} onClick={() => active ? pickKind("piezas") : setZone(o.key)} className={chip(active)} title={o.range}>{o.label}<span className={"ml-1 text-xs " + (active ? "text-white/80" : "text-[#6e6b7b]")}>{o.range}</span></button>; })}
     </div>}
     {showTeeth && <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-[#4f4e62]">Escribo en</span>
-        <div role="group" aria-label="Numeración" className="flex gap-1 rounded-lg bg-[#efeef4] p-1 text-xs font-semibold">
-          {([["fdi", "FDI (1.4)"], ["chile", "Chilena (5)"]] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={numbering === key} onClick={() => { setNumbering(key); setDraft(null); }} className={"rounded-md px-2 py-1 " + (numbering === key ? "bg-white text-[#473a6d] shadow-sm" : "text-[#6b6a7c]")} data-testid={`numbering-${key}`}>{text}</button>)}
+        <span className="text-xs font-semibold text-[#534f61]">Escribo en</span>
+        <div role="group" aria-label="Numeración" className="flex gap-1 rounded-lg bg-[#f7f1eb] p-1 text-xs font-semibold">
+          {([["fdi", "FDI (1.4)"], ["chile", "Chilena (5)"]] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={numbering === key} onClick={() => { setNumbering(key); setDraft(null); }} className={"rounded-md px-2 py-1 " + (numbering === key ? "bg-white text-[#594775] shadow-sm" : "text-[#6e6b7b]")} data-testid={`numbering-${key}`}>{text}</button>)}
         </div>
       </div>
-      <input aria-label="Piezas" inputMode="text" maxLength={120} value={draft ?? typed} onChange={e => setDraft(e.target.value)} onBlur={e => commitTeeth(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commitTeeth((e.target as HTMLInputElement).value); } }} placeholder={numbering === "fdi" ? "Ej.: 1.4, 1.5, 3.6" : "Ej.: 5, 4, 30 · temporales con letra mayúscula: C, H"} className="block min-h-10 w-full rounded-lg border border-[#d2d4df] bg-white px-3 text-base sm:text-sm" data-testid="teeth-input"/>
-      {teeth.length > 0 && <div className="flex flex-wrap gap-1">{teeth.map(t => <span key={t} className="rounded bg-[#efeef4] px-1.5 py-0.5 text-[11px] font-semibold text-[#3a2f5a]">{formatFdiTooth(t)} <span className="font-normal text-[#6b6a7c]">· Ch. {fdiToChile(t)}</span></span>)}</div>}
+      <input aria-label="Piezas" inputMode="text" maxLength={120} value={draft ?? typed} onChange={e => setDraft(e.target.value)} onBlur={e => commitTeeth(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commitTeeth((e.target as HTMLInputElement).value); } }} placeholder={numbering === "fdi" ? "Ej.: 1.4, 1.5, 3.6" : "Ej.: 5, 4, 30 · temporales con letra mayúscula: C, H"} className="block min-h-10 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm" data-testid="teeth-input"/>
+      {teeth.length > 0 && <div className="flex flex-wrap gap-1">{teeth.map(t => <span key={t} className="rounded bg-[#f7f1eb] px-1.5 py-0.5 text-[11px] font-semibold text-[#4b3b62]">{formatFdiTooth(t)} <span className="font-normal text-[#6e6b7b]">· Ch. {fdiToChile(t)}</span></span>)}</div>}
       {(hints.fdi.length > 0 || hints.chile.length > 0) && <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#fff7ed] p-2 text-xs text-[#7c3a16]" data-testid="teeth-hints">
         <span>El nombre menciona piezas. ¿Cuáles son?</span>
         {hints.fdi.length > 0 && <button type="button" className="rounded-full border border-[#f0b49a] bg-white px-2 py-1 font-semibold" onClick={() => onChange({ teeth: hints.fdi })}>FDI {hints.fdi.map(formatFdiTooth).join(", ")}</button>}
@@ -106,9 +106,9 @@ export function WherePicker({ item, onChange }: { item: BudgetItem; onChange: (p
       </div>}
     </div>}
     {notice && <p role="alert" className="text-xs font-medium text-[#a43542]" data-testid="where-notice">{notice}</p>}
-    <label className="block space-y-1 text-xs font-semibold text-[#4f4e62]">Detalle (opcional)
-      <input maxLength={160} value={item.area ?? ""} onChange={e => onChange({ area: e.target.value || undefined })} placeholder="Ej.: sitios con sacos > 4 mm · zona edéntula 3.5–3.7 · todas las piezas presentes" className="block min-h-10 w-full rounded-lg border border-[#d2d4df] bg-white px-3 text-base font-normal sm:text-sm" data-testid="where-detail"/>
+    <label className="block space-y-1 text-xs font-semibold text-[#534f61]">Detalle (opcional)
+      <input maxLength={160} value={item.area ?? ""} onChange={e => onChange({ area: e.target.value || undefined })} placeholder="Ej.: sitios con sacos > 4 mm · zona edéntula 3.5–3.7 · todas las piezas presentes" className="block min-h-10 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 text-base font-normal sm:text-sm" data-testid="where-detail"/>
     </label>
-    <p className="text-xs text-[#6b6a7c]" data-testid="where-summary">En el plan y el PDF: <strong className="text-[#3a2f5a]">{summary || "sin indicar"}</strong>{marks ? " · se marca en el odontograma" : ""}</p>
+    <p className="text-xs text-[#6e6b7b]" data-testid="where-summary">En el plan y el PDF: <strong className="text-[#4b3b62]">{summary || "sin indicar"}</strong>{marks ? " · se marca en el odontograma" : ""}</p>
   </div>;
 }

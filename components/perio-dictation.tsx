@@ -39,15 +39,15 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
   const discard = () => { engine.current?.abort(); setText(""); setError(""); setPhase("idle"); };
   const busy = phase === "starting" || phase === "transcribing";
 
-  return <div data-back={phase === "starting" || phase === "recording" || phase === "transcribing" ? "retener" : undefined} className="mb-3 rounded-lg border border-[#d9d4ea] bg-white p-2.5">
+  return <div data-back={phase === "starting" || phase === "recording" || phase === "transcribing" ? "retener" : undefined} className="mb-3 rounded-lg border border-[#e8ded6] bg-white p-2.5">
     <div className="flex flex-wrap items-center gap-2">
       {phase === "recording"
         ? <Button type="button" onClick={stop} className="bg-rose-700 hover:bg-rose-800"><Square className="size-4" /> Detener y revisar</Button>
         : <Button type="button" variant="outline" onClick={start} disabled={busy}><Mic className="size-4" /> {phase === "review" ? "Seguir dictando" : "Dictado libre"}</Button>}
-      <span role="status" className="text-xs text-[#615f73]">{phase === "starting" ? "Preparando el micrófono…" : phase === "recording" ? "Grabando. Di pieza, cara y los tres números de mesial a distal." : phase === "transcribing" ? "Transcribiendo…" : phase === "idle" ? "Sin guía: dictas pieza, cara y valores de corrido." : ""}</span>
-      <button type="button" className="ml-auto text-xs font-medium text-[#473a6d] underline" aria-expanded={help} onClick={() => setHelp(value => !value)}>Cómo dictar</button>
+      <span role="status" className="text-xs text-[#646072]">{phase === "starting" ? "Preparando el micrófono…" : phase === "recording" ? "Grabando. Di pieza, cara y los tres números de mesial a distal." : phase === "transcribing" ? "Transcribiendo…" : phase === "idle" ? "Sin guía: dictas pieza, cara y valores de corrido." : ""}</span>
+      <button type="button" className="ml-auto text-xs font-medium text-[#594775] underline" aria-expanded={help} onClick={() => setHelp(value => !value)}>Cómo dictar</button>
     </div>
-    {help && <div className="mt-2 space-y-1 rounded-md bg-[#f7f6fa] p-2 text-xs leading-5 text-[#3b3355]">
+    {help && <div className="mt-2 space-y-1 rounded-md bg-[#fbf8f5] p-2 text-xs leading-5 text-[#4b3f5e]">
       <p><strong>Pieza, cara y tres números de mesial a distal:</strong> «uno seis vestibular tres dos cuatro, palatino cinco seis cinco».</p>
       <p><strong>Margen:</strong> «margen cero uno uno», «recesión dos dos uno», «margen menos uno» si la encía cubre la UAC.</p>
       <p><strong>Sangrado y supuración:</strong> «sangrado mesial y distal», «sangrado» solo marca los tres sitios de la cara, «supuración distal».</p>
@@ -56,15 +56,15 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
     </div>}
     {error && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-xs text-rose-900">{error}</p>}
     {phase === "review" && <div className="mt-2 space-y-2">
-      <label className="block text-xs font-medium text-[#3b3355]">Lo dictado (puedes corregirlo o escribirlo)
-        <textarea value={text} onChange={event => setText(event.target.value)} rows={2} className="mt-1 block w-full rounded-md border border-[#dddbe6] p-2 text-sm" placeholder="uno seis vestibular tres dos cuatro…" />
+      <label className="block text-xs font-medium text-[#4b3f5e]">Lo dictado (puedes corregirlo o escribirlo)
+        <textarea value={text} onChange={event => setText(event.target.value)} rows={2} className="mt-1 block w-full rounded-md border border-[#e9e0d8] p-2 text-sm" placeholder="uno seis vestibular tres dos cuatro…" />
       </label>
-      {result && result.teeth.length > 0 ? <ul className="space-y-1 text-xs text-[#2a2540]">
-        {result.teeth.map(item => <li key={item.tooth} className="rounded-md bg-[#f7f6fa] p-2"><strong>Pieza FDI {formatFdi(item.tooth)}</strong> <span className="text-[#615f73]">· chilena {chileOf(item.tooth)}</span>{describePerioDictation(item).map(line => <span key={line} className="block">{line}</span>)}</li>)}
-      </ul> : <p className="text-xs text-[#615f73]">{text.trim() ? "No se reconoció ninguna medida. Revisa el texto o mira «Cómo dictar»." : "Aún no hay texto."}</p>}
+      {result && result.teeth.length > 0 ? <ul className="space-y-1 text-xs text-[#38304a]">
+        {result.teeth.map(item => <li key={item.tooth} className="rounded-md bg-[#fbf8f5] p-2"><strong>Pieza FDI {formatFdi(item.tooth)}</strong> <span className="text-[#646072]">· chilena {chileOf(item.tooth)}</span>{describePerioDictation(item).map(line => <span key={line} className="block">{line}</span>)}</li>)}
+      </ul> : <p className="text-xs text-[#646072]">{text.trim() ? "No se reconoció ninguna medida. Revisa el texto o mira «Cómo dictar»." : "Aún no hay texto."}</p>}
       {result && result.ignored.length > 0 && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-950">No se entendió y no se aplicará: {result.ignored.join(", ")}.</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!result?.teeth.length} onClick={() => { if (result) { onApply(result); setText(""); setError(""); setPhase("idle"); } }} className="bg-[#473a6d] hover:bg-[#3a2f5a]">Aplicar al examen</Button>
+        <Button type="button" disabled={!result?.teeth.length} onClick={() => { if (result) { onApply(result); setText(""); setError(""); setPhase("idle"); } }} className="bg-[#594775] hover:bg-[#4b3b62]">Aplicar al examen</Button>
         <Button type="button" variant="outline" onClick={discard}>Descartar</Button>
       </div>
     </div>}

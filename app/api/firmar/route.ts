@@ -32,8 +32,8 @@ const page = (title: string, body: string, status = 200, script = "") => {
   const key = nonce();
   return new Response(
     `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title></head>` +
-    `<body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:560px;margin:0 auto;padding:20px"><div style="background:#fff;border-radius:12px;padding:24px;border:1px solid #e6e4ee">${body}</div>` +
-    `<p style="font-size:12px;line-height:1.5;color:#6b6a7c;margin:14px 4px 0">Tu firma manuscrita en pantalla se registra como firma electrónica simple, con la fecha, la hora y el dispositivo. No es firma electrónica avanzada.</p></div>${script ? `<script nonce="${key}">${script}</script>` : ""}</body></html>`,
+    `<body style="margin:0;background:#f9f4ef;font-family:Arial,Helvetica,sans-serif;color:#37353e"><div style="max-width:560px;margin:0 auto;padding:20px"><div style="background:#fff;border-radius:12px;padding:24px;border:1px solid #efe9e3">${body}</div>` +
+    `<p style="font-size:12px;line-height:1.5;color:#6e6b7b;margin:14px 4px 0">Tu firma manuscrita en pantalla se registra como firma electrónica simple, con la fecha, la hora y el dispositivo. No es firma electrónica avanzada.</p></div>${script ? `<script nonce="${key}">${script}</script>` : ""}</body></html>`,
     { status, headers: { ...baseHeaders, "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${key}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` } });
 };
 const invalid = () => page("Enlace no válido", `<h1 style="font-size:20px;margin:0 0 8px">Este enlace no es válido</h1><p style="margin:0">Puede haber vencido (dura ${SIGN_LINK_HOURS} horas), ya haberse usado o haber sido reemplazado. Pide a la clínica que te envíe uno nuevo.</p>`, 404);
@@ -58,7 +58,7 @@ const SECTIONS: [string, string][] = [["procedimiento", "Procedimiento propuesto
 const CLIENT_SCRIPT = `(function(){
 var token=new URLSearchParams(location.search).get('t')||'';
 var pad=document.getElementById('pad'),ctx=pad.getContext('2d'),drawing=false,length=0,last=null;
-ctx.lineWidth=3;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#1f1d2b';
+ctx.lineWidth=3;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#2b2735';
 function point(e){var r=pad.getBoundingClientRect();return{x:(e.clientX-r.left)*pad.width/r.width,y:(e.clientY-r.top)*pad.height/r.height};}
 pad.addEventListener('pointerdown',function(e){e.preventDefault();drawing=true;last=point(e);try{pad.setPointerCapture(e.pointerId);}catch(x){}ctx.beginPath();ctx.arc(last.x,last.y,1.5,0,6.3);ctx.fill();});
 pad.addEventListener('pointermove',function(e){if(!drawing)return;e.preventDefault();var p=point(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();length+=Math.hypot(p.x-last.x,p.y-last.y);last=p;});
@@ -79,7 +79,7 @@ btn.addEventListener('click',function(){
  btn.disabled=true;btn.textContent='Enviando…';
  fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d};});}).then(function(x){
   if(!x.ok){say(x.d.error||'No se pudo registrar la firma.');btn.disabled=false;btn.textContent='Firmar consentimiento';return;}
-  document.getElementById('card').innerHTML='<h1 style="font-size:20px;margin:0 0 8px">Firma registrada ✔</h1><p style="margin:0">Gracias. Tu firma quedó asociada a tu ficha. Código de verificación: <strong style="font-family:monospace"></strong></p><p id="copy" style="margin:12px 0 0;font-size:14px;color:#35343f"></p>';
+  document.getElementById('card').innerHTML='<h1 style="font-size:20px;margin:0 0 8px">Firma registrada ✔</h1><p style="margin:0">Gracias. Tu firma quedó asociada a tu ficha. Código de verificación: <strong style="font-family:monospace"></strong></p><p id="copy" style="margin:12px 0 0;font-size:14px;color:#37353e"></p>';
   document.querySelector('#card strong').textContent=x.d.code||'';
   if(x.d.copySent)document.getElementById('copy').textContent='También te enviamos una copia firmada en PDF a tu correo.';
  }).catch(function(){say('No hay conexión. Intenta de nuevo.');btn.disabled=false;btn.textContent='Firmar consentimiento';});
@@ -95,15 +95,15 @@ export async function GET(request: Request) {
   try { content = JSON.parse(doc.content) as Record<string, string>; } catch { /* contenido ilegible: se muestra vacío */ }
   const profile = await loadProfile(doc.createdBy).catch(() => null);
   const clinic = profile?.clinicName ?? "";
-  const section = ([key, label]: [string, string]) => content[key]?.trim() ? `<h2 style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#6b5d8e;margin:16px 0 4px">${esc(label)}</h2><p style="margin:0;font-size:14px;line-height:1.55;white-space:pre-wrap">${esc(content[key]!.trim())}</p>` : "";
-  const input = "width:100%;box-sizing:border-box;padding:11px;border:1px solid #cfcde0;border-radius:8px;font-size:16px;margin-top:4px";
+  const section = ([key, label]: [string, string]) => content[key]?.trim() ? `<h2 style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#736289;margin:16px 0 4px">${esc(label)}</h2><p style="margin:0;font-size:14px;line-height:1.55;white-space:pre-wrap">${esc(content[key]!.trim())}</p>` : "";
+  const input = "width:100%;box-sizing:border-box;padding:11px;border:1px solid #ded6cf;border-radius:8px;font-size:16px;margin-top:4px";
   const identity = identityRequired(patient.rut)
     ? `<label style="display:block;margin-top:14px;font-size:14px;font-weight:bold">Para confirmar tu identidad, escribe los últimos 4 caracteres del documento de identidad del paciente (sin puntos ni guion; en el RUT incluye el dígito verificador)<input id="ident" autocomplete="off" maxlength="12" style="${input}"></label>` : "";
   return page("Firma del consentimiento informado",
-    `<div id="card"><p style="margin:0;font-size:13px;color:#6b6a7c">${esc(clinic)}${clinic && doc.createdByName ? " · " : ""}${esc(doc.createdByName)}</p>` +
+    `<div id="card"><p style="margin:0;font-size:13px;color:#6e6b7b">${esc(clinic)}${clinic && doc.createdByName ? " · " : ""}${esc(doc.createdByName)}</p>` +
     `<h1 style="font-size:20px;margin:4px 0 2px">Consentimiento informado</h1><p style="margin:0;font-size:14px">Paciente: <strong>${esc(shortPatientName(patient.name))}</strong></p>` +
     SECTIONS.map(section).join("") +
-    `<hr style="border:0;border-top:1px solid #e6e4ee;margin:20px 0">` +
+    `<hr style="border:0;border-top:1px solid #efe9e3;margin:20px 0">` +
     `<p style="margin:0 0 6px;font-size:14px;font-weight:bold">¿Quién firma?</p>` +
     `<label style="display:block;font-size:15px;margin:4px 0"><input type="radio" name="role" value="paciente" checked> Soy el paciente</label>` +
     `<label style="display:block;font-size:15px;margin:4px 0"><input type="radio" name="role" value="representante"> Soy su representante legal (padre, madre o tutor)</label>` +
@@ -111,10 +111,10 @@ export async function GET(request: Request) {
     identity +
     `<label style="display:flex;gap:10px;margin-top:16px;font-size:14px;line-height:1.5;align-items:flex-start"><input type="checkbox" id="accept" style="margin-top:4px;width:20px;height:20px;flex:none"><span>${esc(SIGN_ACCEPTANCE)}</span></label>` +
     `<p style="margin:16px 0 4px;font-size:14px;font-weight:bold">Firma con el dedo en el recuadro</p>` +
-    `<canvas id="pad" width="600" height="240" style="width:100%;height:auto;aspect-ratio:600/240;border:2px dashed #b9b1ce;border-radius:8px;background:#fff;touch-action:none;display:block;box-sizing:border-box"></canvas>` +
-    `<button id="clear" type="button" style="margin-top:8px;padding:8px 14px;border:1px solid #bdb7d3;border-radius:8px;background:#fff;color:#473a6d;font-size:14px">Borrar y volver a firmar</button>` +
+    `<canvas id="pad" width="600" height="240" style="width:100%;height:auto;aspect-ratio:600/240;border:2px dashed #bbb6c9;border-radius:8px;background:#fff;touch-action:none;display:block;box-sizing:border-box"></canvas>` +
+    `<button id="clear" type="button" style="margin-top:8px;padding:8px 14px;border:1px solid #c0bcce;border-radius:8px;background:#fff;color:#594775;font-size:14px">Borrar y volver a firmar</button>` +
     `<p id="msg" role="alert" style="display:none;margin:14px 0 0;padding:10px;border-radius:8px;background:#fee2e2;color:#7f1d1d;font-size:14px"></p>` +
-    `<button id="send" type="button" style="width:100%;margin-top:16px;padding:15px;border:0;border-radius:8px;background:#473a6d;color:#fff;font-size:16px;font-weight:bold">Firmar consentimiento</button></div>`,
+    `<button id="send" type="button" style="width:100%;margin-top:16px;padding:15px;border:0;border-radius:8px;background:#594775;color:#fff;font-size:16px;font-weight:bold">Firmar consentimiento</button></div>`,
     200, CLIENT_SCRIPT);
 }
 

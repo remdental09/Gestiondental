@@ -39,16 +39,16 @@ export function PrestadoresReview() {
     finally { setBusy(""); }
   };
 
-  return <section className="rounded-xl border border-[#dddbe6] bg-white p-4" aria-label="Habilitaciones para recetas">
+  return <section className="rounded-xl border border-[#e9e0d8] bg-white p-4" aria-label="Habilitaciones para recetas">
     <h2 className="font-semibold">Habilitación para recetas</h2>
-    <p className="mt-1 text-sm text-[#6f6d80]">Compara el N° de registro y el RUN con la búsqueda oficial ({RNPI_SITE}) antes de aprobar. Solo se guardan los datos necesarios, no el PDF.</p>
+    <p className="mt-1 text-sm text-[#726e7f]">Compara el N° de registro y el RUN con la búsqueda oficial ({RNPI_SITE}) antes de aprobar. Solo se guardan los datos necesarios, no el PDF.</p>
     {error && <p role="alert" className="mt-3 text-sm text-rose-800">{error}</p>}
-    {loading ? <p className="mt-3 text-sm text-[#6f6d80]" role="status">Cargando…</p> : !rows.length ? <p className="mt-3 text-sm text-[#6f6d80]">Aún no hay certificados subidos.</p> : <ul className="mt-3 space-y-2">{rows.map(row => <li key={row.professionalId} className="rounded-lg border border-[#e6e4ee] p-3 text-sm">
+    {loading ? <p className="mt-3 text-sm text-[#726e7f]" role="status">Cargando…</p> : !rows.length ? <p className="mt-3 text-sm text-[#726e7f]">Aún no hay certificados subidos.</p> : <ul className="mt-3 space-y-2">{rows.map(row => <li key={row.professionalId} className="rounded-lg border border-[#efe9e3] p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2"><strong>{row.fullName}</strong><span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${STATUS[row.status]}`}>{row.status}</span></div>
-      <p className="mt-1 text-[#44425a]">{row.profession}{row.specialties.length ? ` · ${row.specialties.join(", ")}` : ""} · REG-SIS {row.regSis} · RUN {row.run}</p>
-      <p className="text-xs text-[#6f6d80]">{row.email} · certificado del {row.issuedOn} · código {row.validationCode}</p>
+      <p className="mt-1 text-[#484458]">{row.profession}{row.specialties.length ? ` · ${row.specialties.join(", ")}` : ""} · REG-SIS {row.regSis} · RUN {row.run}</p>
+      <p className="text-xs text-[#726e7f]">{row.email} · certificado del {row.issuedOn} · código {row.validationCode}</p>
       {row.reviewNote && <p className="mt-1 text-xs text-rose-900">Motivo: {row.reviewNote}</p>}
-      {row.status !== "aprobado" && <div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={busy === row.professionalId} onClick={() => void review(row, "aprobar")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#473a6d] px-3 font-semibold text-white disabled:opacity-50">{busy === row.professionalId ? <LoaderCircle className="size-4 animate-spin"/> : <BadgeCheck className="size-4"/>}Aprobar</button><button type="button" disabled={busy === row.professionalId} onClick={() => void review(row, "rechazar")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-300 px-3 font-semibold text-rose-800 disabled:opacity-50"><XCircle className="size-4"/>Rechazar</button></div>}
+      {row.status !== "aprobado" && <div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={busy === row.professionalId} onClick={() => void review(row, "aprobar")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#594775] px-3 font-semibold text-white disabled:opacity-50">{busy === row.professionalId ? <LoaderCircle className="size-4 animate-spin"/> : <BadgeCheck className="size-4"/>}Aprobar</button><button type="button" disabled={busy === row.professionalId} onClick={() => void review(row, "rechazar")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-300 px-3 font-semibold text-rose-800 disabled:opacity-50"><XCircle className="size-4"/>Rechazar</button></div>}
       {row.status === "aprobado" && <button type="button" disabled={busy === row.professionalId} onClick={() => void review(row, "rechazar")} className="mt-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-300 px-3 font-semibold text-rose-800 disabled:opacity-50"><XCircle className="size-4"/>Revocar</button>}
     </li>)}</ul>}
   </section>;

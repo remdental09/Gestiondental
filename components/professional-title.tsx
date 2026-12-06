@@ -37,9 +37,9 @@ export function ProfessionalTitleSetting() {
   };
   if (state === "cargando" || state === "sin-perfil") return null;
   return <div className="flex flex-wrap items-end gap-3" data-testid="professional-title-setting">
-    <label className="text-sm font-medium text-[#35343f]">Título en tus documentos
-      <TitleSelect className="mt-1 block min-h-11 rounded-lg border border-[#d2d4df] bg-white px-3 text-base text-[#35343f]" value={title} onChange={next => void change(next)}/>
+    <label className="text-sm font-medium text-[#37353e]">Título en tus documentos
+      <TitleSelect className="mt-1 block min-h-11 rounded-lg border border-[#dfd8d2] bg-white px-3 text-base text-[#37353e]" value={title} onChange={next => void change(next)}/>
     </label>
-    <p className="pb-2 text-sm text-[#615f73]" role="status">{state === "guardando" ? "Guardando…" : state === "error" ? "No se pudo guardar. Inténtalo de nuevo." : <>Se mostrará como <strong>{title} {name}</strong>{state === "guardado" ? " · guardado" : ""}</>}</p>
+    <p className="pb-2 text-sm text-[#646072]" role="status">{state === "guardando" ? "Guardando…" : state === "error" ? "No se pudo guardar. Inténtalo de nuevo." : <>Se mostrará como <strong>{title} {name}</strong>{state === "guardado" ? " · guardado" : ""}</>}</p>
   </div>;
 }

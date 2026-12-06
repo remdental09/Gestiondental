@@ -27,17 +27,17 @@ export function RadiographCanvas({ open, selected, onSelect, onClose }: {
   onClose: () => void;
 }) {
   return <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-    <DialogContent className="rx-canvas max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] overflow-y-auto border-[#6d4f8f] bg-gradient-to-br from-[#17132a] via-[#2a2540] to-[#473a6d] text-white sm:max-w-7xl [&>button]:text-white">
-      <DialogHeader><DialogTitle className="text-xl text-white">¿Qué radiografía vas a capturar?</DialogTitle><DialogDescription className="text-[#cec8dc]">Elige el tipo: quedará escrito en las próximas capturas y archivos que agregues.</DialogDescription></DialogHeader>
+    <DialogContent className="rx-canvas max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] overflow-y-auto border-[#755589] bg-gradient-to-br from-[#241c35] via-[#38304a] to-[#594775] text-white sm:max-w-7xl [&>button]:text-white">
+      <DialogHeader><DialogTitle className="text-xl text-white">¿Qué radiografía vas a capturar?</DialogTitle><DialogDescription className="text-[#dad1ca]">Elige el tipo: quedará escrito en las próximas capturas y archivos que agregues.</DialogDescription></DialogHeader>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" role="group" aria-label="Tipo de radiografía">
         {RADIOGRAPH_TYPES.map((type, index) => { const on = selected?.id === type.id; return <button key={type.id} type="button" aria-pressed={on} onClick={() => onSelect(type)} style={{ "--rx-i": index } as CSSProperties} className={`rx-tile group relative flex flex-col items-center gap-2 overflow-hidden rounded-2xl border p-3 text-center ${on ? "border-[#ef895f] bg-white/15 ring-2 ring-[#ef895f]" : "border-white/15 bg-white/5 hover:border-[#9fd8ff]/70 hover:bg-white/10"}`} data-testid={`radiograph-${type.id}`}>
           <span className="rx-film flex h-24 w-full items-center justify-center rounded-xl bg-[#05070d]" aria-hidden="true"><svg viewBox="0 0 100 66" className="h-20 w-full fill-[#cfe9ff]/35 stroke-[#cfe9ff]" strokeWidth="1.600" strokeLinecap="round" strokeLinejoin="round">{SKETCH[type.id]}</svg></span>
           <span className="text-sm font-semibold leading-tight">{type.label}</span>
-          <span className="text-[11px] leading-4 text-[#cec8dc]">{type.help}</span>
+          <span className="text-[11px] leading-4 text-[#dad1ca]">{type.help}</span>
           {on && <span className="absolute right-2 top-2 rounded-full bg-[#ef895f] p-1"><Check className="size-3.5" aria-hidden="true"/></span>}
         </button>; })}
       </div>
-      <button type="button" className="min-h-11 justify-self-center rounded-xl px-4 text-sm font-semibold text-[#cec8dc] underline hover:text-white" onClick={() => onSelect(null)} data-testid="radiograph-none">Sin especificar el tipo</button>
+      <button type="button" className="min-h-11 justify-self-center rounded-xl px-4 text-sm font-semibold text-[#dad1ca] underline hover:text-white" onClick={() => onSelect(null)} data-testid="radiograph-none">Sin especificar el tipo</button>
     </DialogContent>
   </Dialog>;
 }

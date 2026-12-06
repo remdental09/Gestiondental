@@ -51,7 +51,7 @@ export function PatientAnamnesisSummary({ patientId, legacyHistory, legacyAllerg
     : Boolean(oldAllergies && !/^(niega|no|sin|ninguna|sin alergias|no refiere)\b/i.test(oldAllergies));
   const legacyDiffers = (value: string, currentValue: string) => Boolean(value && currentValue && value.toLocaleLowerCase() !== currentValue.toLocaleLowerCase());
 
-  return <section className="mt-7 border-t border-[#ebeaf1] pt-5" aria-label="Antecedentes y anamnesis" data-testid="patient-anamnesis-summary">
+  return <section className="mt-7 border-t border-[#f5ede6] pt-5" aria-label="Antecedentes y anamnesis" data-testid="patient-anamnesis-summary">
     {current ? <>
       <div className="grid gap-4 sm:grid-cols-3">
         <SummaryField label={recorded ? "Antecedentes clínicos" : "Antecedentes"} value={history}/>
@@ -60,20 +60,20 @@ export function PatientAnamnesisSummary({ patientId, legacyHistory, legacyAllerg
       </div>
       {current.status === "error" && <p role="alert" className="mt-3 text-xs text-amber-900">No se pudo actualizar la anamnesis; se muestran los antecedentes previos de la ficha.</p>}
       {recorded && <>
-        {legacyDiffers(oldHistory, historyEntries.map(([, value]) => value).join(" · ")) && <p className="mt-3 text-xs text-[#6b6a7c]">Antecedentes previos de la ficha: {oldHistory}</p>}
-        {legacyDiffers(oldAllergies, anamnesis?.allergies ?? "") && <p className="mt-1 text-xs text-[#6b6a7c]">Alergias previas de la ficha: {oldAllergies}</p>}
-        {entries.length > 0 && <details className="mt-3 rounded-lg border border-[#e6e4ee] px-3 py-2 text-sm">
-          <summary className="cursor-pointer font-medium text-[#473a6d]">Ver todos los antecedentes registrados</summary>
-          <dl className="mt-3 grid gap-x-5 gap-y-2 sm:grid-cols-2">{entries.map(([label, value]) => <div key={label}><dt className="text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap">{value}</dd></div>)}</dl>
+        {legacyDiffers(oldHistory, historyEntries.map(([, value]) => value).join(" · ")) && <p className="mt-3 text-xs text-[#6e6b7b]">Antecedentes previos de la ficha: {oldHistory}</p>}
+        {legacyDiffers(oldAllergies, anamnesis?.allergies ?? "") && <p className="mt-1 text-xs text-[#6e6b7b]">Alergias previas de la ficha: {oldAllergies}</p>}
+        {entries.length > 0 && <details className="mt-3 rounded-lg border border-[#efe9e3] px-3 py-2 text-sm">
+          <summary className="cursor-pointer font-medium text-[#594775]">Ver todos los antecedentes registrados</summary>
+          <dl className="mt-3 grid gap-x-5 gap-y-2 sm:grid-cols-2">{entries.map(([label, value]) => <div key={label}><dt className="text-xs font-semibold uppercase tracking-wide text-[#6e6b7b]">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap">{value}</dd></div>)}</dl>
         </details>}
       </>}
-    </> : <p role="status" className="text-sm text-[#6b6a7c]">Cargando antecedentes clínicos…</p>}
+    </> : <p role="status" className="text-sm text-[#6e6b7b]">Cargando antecedentes clínicos…</p>}
   </section>;
 }
 
 function SummaryField({ label, value, alert = false }: { label: string; value: string; alert?: boolean }) {
   return <div className={alert ? "rounded-lg bg-rose-50 p-3 ring-1 ring-rose-200" : "min-w-0"}>
-    <p className="text-xs font-medium uppercase tracking-wide text-[#8b8ca3]">{label}</p>
-    <p className={`mt-1 whitespace-pre-wrap text-sm font-medium ${alert ? "text-rose-900" : "text-[#35343f]"}`}>{value}</p>
+    <p className="text-xs font-medium uppercase tracking-wide text-[#8f8da1]">{label}</p>
+    <p className={`mt-1 whitespace-pre-wrap text-sm font-medium ${alert ? "text-rose-900" : "text-[#37353e]"}`}>{value}</p>
   </div>;
 }

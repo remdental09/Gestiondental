@@ -28,7 +28,7 @@ const chileToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/S
 const chileNowMinutes = () => { const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number); return h * 60 + m; };
 const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const longDay = (day: string) => new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
-const fieldCls = "h-11 w-full rounded-md border border-[#d9d5e4] bg-white px-2 text-base sm:h-9 sm:text-sm";
+const fieldCls = "h-11 w-full rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm";
 const BLOCKED = "bloqueado";
 
 async function post(body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -48,7 +48,7 @@ function Sheet({ title, onClose, children, busy = false, dirty = false }: { titl
   useEscape(() => { if (!busy && (!dirty || window.confirm("¿Cerrar sin guardar lo escrito?"))) onClose(); });
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
     <div className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:max-w-lg sm:rounded-2xl" onClick={event => event.stopPropagation()}>
-      <div className="mb-3 flex items-center justify-between gap-2"><h4 className="text-lg font-semibold">{title}</h4><button type="button" aria-label="Cerrar" className="grid size-11 place-items-center rounded-full hover:bg-[#efeef4]" onClick={onClose}><X className="size-5" /></button></div>
+      <div className="mb-3 flex items-center justify-between gap-2"><h4 className="text-lg font-semibold">{title}</h4><button type="button" aria-label="Cerrar" className="grid size-11 place-items-center rounded-full hover:bg-[#f7f1eb]" onClick={onClose}><X className="size-5" /></button></div>
       {children}
     </div>
   </div>;
@@ -114,7 +114,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
   const ownerPro = data?.defaultProfessionalId ?? null;
   /** Citas sin profesional (antiguas, controles, de Google) son del profesional principal. */
   const proOf = useCallback((a: Appt) => a.professionalId ?? ownerPro, [ownerPro]);
-  const chipOf = (a: Appt) => { const pro = professionals.find(p => p.id === proOf(a)); return pro ? { name: pro.name, color: pro.color } : a.professional ? { name: a.professional, color: a.professionalColor ?? "#473a6d" } : null; };
+  const chipOf = (a: Appt) => { const pro = professionals.find(p => p.id === proOf(a)); return pro ? { name: pro.name, color: pro.color } : a.professional ? { name: a.professional, color: a.professionalColor ?? "#594775" } : null; };
   const visibleAppts = todays.filter(a => !hidden.has(a.status) && (proFilter === "" || proOf(a) === proFilter));
   const dayBlocks = useMemo(() => blocksOn(data?.blocks ?? [], day), [data, day]);
   const columns = columnsFor(boxes, todays);
@@ -170,26 +170,26 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
 
   return <div data-testid="agenda-box-day">
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" aria-label="Semana anterior" className="grid size-11 place-items-center rounded-lg border border-[#dddbe6] hover:bg-[#efeef4]" onClick={() => setDay(addDays(day, -7))}><ChevronLeft className="size-5" /></button>
+      <button type="button" aria-label="Semana anterior" className="grid size-11 place-items-center rounded-lg border border-[#e9e0d8] hover:bg-[#f7f1eb]" onClick={() => setDay(addDays(day, -7))}><ChevronLeft className="size-5" /></button>
       <div className="grid min-w-0 flex-1 grid-cols-7 gap-1" role="tablist" aria-label="Días de la semana">
-        {week.map(d => <button key={d} type="button" role="tab" aria-selected={d === day} onClick={() => setDay(d)} className={"min-h-11 min-w-0 rounded-lg border px-1 text-center text-xs font-medium " + (d === day ? "border-[#473a6d] bg-[#473a6d] text-white" : d === today ? "border-[#473a6d] text-[#473a6d]" : "border-[#dddbe6] bg-white text-[#3b3355]")}>
+        {week.map(d => <button key={d} type="button" role="tab" aria-selected={d === day} onClick={() => setDay(d)} className={"min-h-11 min-w-0 rounded-lg border px-1 text-center text-xs font-medium " + (d === day ? "border-[#594775] bg-[#594775] text-white" : d === today ? "border-[#594775] text-[#594775]" : "border-[#e9e0d8] bg-white text-[#4b3f5e]")}>
           <span className="block">{WEEKDAY_SHORT[weekdayOf(d)]}</span><span className="block text-sm font-semibold">{Number(d.slice(8))}</span>
         </button>)}
       </div>
-      <button type="button" aria-label="Semana siguiente" className="grid size-11 place-items-center rounded-lg border border-[#dddbe6] hover:bg-[#efeef4]" onClick={() => setDay(addDays(day, 7))}><ChevronRight className="size-5" /></button>
+      <button type="button" aria-label="Semana siguiente" className="grid size-11 place-items-center rounded-lg border border-[#e9e0d8] hover:bg-[#f7f1eb]" onClick={() => setDay(addDays(day, 7))}><ChevronRight className="size-5" /></button>
     </div>
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setDay(chileToday())}>Hoy</Button>
-      <label className="flex items-center gap-1 text-sm"><span className="sr-only">Fecha</span><input type="date" aria-label="Fecha" className="h-11 rounded-md border border-[#d9d5e4] px-2 text-base sm:h-9 sm:text-sm" value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} /></label>
-      <p className="text-sm font-medium capitalize text-[#3b3355]">{longDay(day)}</p>
-      <p className="text-sm text-[#615f73]" data-testid="box-day-count">{scheduled} {scheduled === 1 ? "cita agendada" : "citas agendadas"}</p>
+      <label className="flex items-center gap-1 text-sm"><span className="sr-only">Fecha</span><input type="date" aria-label="Fecha" className="h-11 rounded-md border border-[#e6dcd3] px-2 text-base sm:h-9 sm:text-sm" value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} /></label>
+      <p className="text-sm font-medium capitalize text-[#4b3f5e]">{longDay(day)}</p>
+      <p className="text-sm text-[#646072]" data-testid="box-day-count">{scheduled} {scheduled === 1 ? "cita agendada" : "citas agendadas"}</p>
       {confirmation.total > 0 && <p className="inline-flex flex-wrap items-center gap-x-2 rounded-full bg-[#eef6ee] px-3 py-1 text-sm font-medium text-[#1f5a2c]" data-testid="confirm-rate" title="Confirmadas sobre las citas del día (sin canceladas ni inasistidas)">
         ✓ {confirmation.confirmed} de {confirmation.total} confirmadas · {confirmation.percent} %
         {confirmation.waiting > 0 && <span className="font-normal text-[#7a5a12]">· {confirmation.waiting} esperando respuesta</span>}
-        {confirmation.unnotified > 0 && <span className="font-normal text-[#615f73]">· {confirmation.unnotified} sin avisar</span>}
+        {confirmation.unnotified > 0 && <span className="font-normal text-[#646072]">· {confirmation.unnotified} sin avisar</span>}
       </p>}
       <div className="ml-auto flex flex-wrap gap-2">
-        {professionals.filter(p => p.active).length > 1 && <select aria-label="Filtrar por profesional" className="h-11 rounded-md border border-[#d9d5e4] bg-white px-2 text-base sm:h-9 sm:text-sm" value={proFilter} onChange={event => setProFilter(event.target.value ? Number(event.target.value) : "")} data-testid="professional-filter">
+        {professionals.filter(p => p.active).length > 1 && <select aria-label="Filtrar por profesional" className="h-11 rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm" value={proFilter} onChange={event => setProFilter(event.target.value ? Number(event.target.value) : "")} data-testid="professional-filter">
           <option value="">Todos los profesionales</option>{professionals.filter(p => p.active || p.id === proFilter).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>}
         <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setWaitlistOpen(true)} data-testid="open-waitlist"><ListOrdered className="mr-1 size-4" />Lista de espera</Button>
@@ -197,43 +197,43 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
         <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" aria-pressed={compact} onClick={() => setCompact(value => !value)}><Rows3 className="mr-1 size-4" />{compact ? "Expandir" : "Compactar"}</Button>
       </div>
     </div>
-    {legendOpen && <div className="mt-2 rounded-xl border border-[#dddbe6] bg-white p-3" data-testid="box-legend">
-      <p className="text-xs text-[#615f73]">Toca un estado para mostrarlo u ocultarlo.</p>
+    {legendOpen && <div className="mt-2 rounded-xl border border-[#e9e0d8] bg-white p-3" data-testid="box-legend">
+      <p className="text-xs text-[#646072]">Toca un estado para mostrarlo u ocultarlo.</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        {[...LEGEND, { status: BLOCKED, label: "Bloqueado", color: BLOCK_COLOR }].map(item => { const off = hidden.has(item.status); return <button key={item.status} type="button" aria-pressed={!off} onClick={() => setHidden(current => { const next = new Set(current); if (off) next.delete(item.status); else next.add(item.status); return next; })} className={"inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm sm:min-h-8 " + (off ? "border-dashed border-[#c9c5d6] text-[#9b98ab] line-through" : "border-[#dddbe6]")}>
+        {[...LEGEND, { status: BLOCKED, label: "Bloqueado", color: BLOCK_COLOR }].map(item => { const off = hidden.has(item.status); return <button key={item.status} type="button" aria-pressed={!off} onClick={() => setHidden(current => { const next = new Set(current); if (off) next.delete(item.status); else next.add(item.status); return next; })} className={"inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm sm:min-h-8 " + (off ? "border-dashed border-[#d6cdc5] text-[#9d9ba8] line-through" : "border-[#e9e0d8]")}>
           <span className="size-3.5 rounded-full" style={{ background: item.color }} aria-hidden="true" />{item.label}
         </button>; })}
       </div>
-      {hidden.size > 0 && <button type="button" className="mt-2 text-sm font-medium text-[#473a6d] underline" onClick={() => setHidden(new Set())}>Mostrar todos</button>}
+      {hidden.size > 0 && <button type="button" className="mt-2 text-sm font-medium text-[#594775] underline" onClick={() => setHidden(new Set())}>Mostrar todos</button>}
     </div>}
     {mobile && columns.length > 1 && <div className="mt-3 flex flex-wrap gap-1" role="tablist" aria-label="Box">
-      {columns.map((c, index) => <button key={c.id ?? "sin"} type="button" role="tab" aria-selected={index === boxIndex} onClick={() => setBoxIndex(index)} className={"min-h-11 rounded-full border px-4 text-sm font-medium " + (index === boxIndex ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#dddbe6] bg-white")}>{boxName(c.id)}</button>)}
+      {columns.map((c, index) => <button key={c.id ?? "sin"} type="button" role="tab" aria-selected={index === boxIndex} onClick={() => setBoxIndex(index)} className={"min-h-11 rounded-full border px-4 text-sm font-medium " + (index === boxIndex ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white")}>{boxName(c.id)}</button>)}
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     {notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">{notice}</p>}
     {freed && <FreedSlotSuggestions slot={{ day: freed.day, start: freed.start, patientId: freed.patientId, boxLabel: boxName(columnOf(boxIds, freed.boxId)) }} canEdit={!assistant} onClose={() => setFreed(null)} />}
     {data && day === today && <WaitingRoom appts={todays} nowIso={nowIso} boxName={id => boxName(columnOf(boxIds, id))} canMove onToBox={appt => void setStatus(appt, "ingresada")} />}
-    {!data && !error && <p role="status" className="mt-4 text-sm text-[#6b6a7c]">Cargando agenda por box…</p>}
-    {data && <div className="mt-3 rounded-xl border border-[#e6e4ee] bg-[#fbfbfd]" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    {!data && !error && <p role="status" className="mt-4 text-sm text-[#6e6b7b]">Cargando agenda por box…</p>}
+    {data && <div className="mt-3 rounded-xl border border-[#efe9e3] bg-[#fdfcfb]" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div className="flex min-w-0">
-        <div className="w-12 shrink-0 border-r border-[#ebeaf1]">
-          <div className="h-10 border-b border-[#ebeaf1]" />
-          <div className="relative" style={{ height }}>{Array.from({ length: (range.to - range.from) / 60 }, (_, i) => <span key={i} className="absolute right-1 -translate-y-1/2 text-[11px] text-[#6b6a7c]" style={{ top: i * 4 * row || 6 }}>{toClock(range.from + i * 60)}</span>)}</div>
+        <div className="w-12 shrink-0 border-r border-[#f5ede6]">
+          <div className="h-10 border-b border-[#f5ede6]" />
+          <div className="relative" style={{ height }}>{Array.from({ length: (range.to - range.from) / 60 }, (_, i) => <span key={i} className="absolute right-1 -translate-y-1/2 text-[11px] text-[#6e6b7b]" style={{ top: i * 4 * row || 6 }}>{toClock(range.from + i * 60)}</span>)}</div>
         </div>
         {shownColumns.map(column => {
           const items = visibleAppts.filter(a => columnOf(boxIds, a.boxId) === column.id);
           const blocks = hidden.has(BLOCKED) ? [] : dayBlocks.filter(b => b.boxId === null ? column.id !== null : b.boxId === column.id);
           const slots: FreeSlot[] = column.id === null ? [] : freeSlots(data.schedules.filter(sc => proFilter === "" || sc.professionalId === proFilter), column.id, day, todays.filter(a => !freesSlot(a.status)).map(a => ({ boxId: columnOf(boxIds, a.boxId), start: a.start, minutes: a.minutes })), data.blocks);
           const box = boxes.find(b => b.id === column.id);
-          return <div key={column.id ?? "sin"} className="min-w-0 flex-1 border-r border-[#ebeaf1] last:border-r-0" data-testid="box-column">
-            <div className="sticky top-0 z-10 flex h-10 items-center justify-center gap-2 border-b border-[#ebeaf1] bg-white px-2 text-sm font-semibold">
-              <span className="size-2.5 rounded-full" style={{ background: box?.color || (column.id === null ? "#c9c5d6" : "#473a6d") }} aria-hidden="true" />{boxName(column.id)}
+          return <div key={column.id ?? "sin"} className="min-w-0 flex-1 border-r border-[#f5ede6] last:border-r-0" data-testid="box-column">
+            <div className="sticky top-0 z-10 flex h-10 items-center justify-center gap-2 border-b border-[#f5ede6] bg-white px-2 text-sm font-semibold">
+              <span className="size-2.5 rounded-full" style={{ background: box?.color || (column.id === null ? "#d6cdc5" : "#594775") }} aria-hidden="true" />{boxName(column.id)}
             </div>
-            <div className="relative cursor-pointer" style={{ height, backgroundImage: `repeating-linear-gradient(to bottom, #ebeaf1 0 1px, transparent 1px ${row}px)` }}
+            <div className="relative cursor-pointer" style={{ height, backgroundImage: `repeating-linear-gradient(to bottom, #f5ede6 0 1px, transparent 1px ${row}px)` }}
               onClick={event => { if (event.target !== event.currentTarget) return; const y = event.clientY - event.currentTarget.getBoundingClientRect().top; openSlot(column.id, clockAt(y, range.from, row)); }}
               aria-label={`Columna ${boxName(column.id)}: toca una hora libre para agendar`}>
               {day === today && nowMin >= range.from && nowMin <= range.to && <div className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-rose-500" style={{ top: ((nowMin - range.from) / 15) * row }} aria-hidden="true"><span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-rose-500" /></div>}
-              {slots.map(slot => { const pos = cardBox(slot.start, slot.minutes, range.from, row); return <button key={"s" + slot.start} type="button" className="absolute inset-x-1 overflow-hidden rounded-md border border-dashed border-[#c9c5d6] bg-white px-1.5 text-left text-[11px] text-[#615f73] hover:border-[#473a6d]" style={{ top: pos.top + 1, height: pos.height - 2 }} disabled={assistant} onClick={() => openSlot(column.id, slot.start, slot.minutes, slot.professionalId)} data-testid="free-slot">
+              {slots.map(slot => { const pos = cardBox(slot.start, slot.minutes, range.from, row); return <button key={"s" + slot.start} type="button" className="absolute inset-x-1 overflow-hidden rounded-md border border-dashed border-[#d6cdc5] bg-white px-1.5 text-left text-[11px] text-[#646072] hover:border-[#594775]" style={{ top: pos.top + 1, height: pos.height - 2 }} disabled={assistant} onClick={() => openSlot(column.id, slot.start, slot.minutes, slot.professionalId)} data-testid="free-slot">
                 <span className="font-medium">{slot.start}</span>{!compact && <span className="ml-1">Libre · {professionals.find(p => p.id === slot.professionalId)?.name ?? slot.professional}</span>}
               </button>; })}
               {blocks.map(block => { const minutes = toMinutes(block.end) - toMinutes(block.start); const pos = cardBox(block.start, minutes, range.from, row); return <button key={"b" + block.id} type="button" className="absolute inset-x-1 z-[5] overflow-hidden rounded-md px-1.5 text-left text-[11px] text-white" style={{ top: pos.top + 1, height: pos.height - 2, background: `repeating-linear-gradient(135deg, ${BLOCK_COLOR} 0 8px, #c62828 8px 16px)` }} onClick={() => setSelectedBlock(block)} data-testid="agenda-block">
@@ -251,15 +251,15 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
         })}
       </div>
     </div>}
-    {data && !(data.schedules.length) && !isStaffRole(spaceRole) && <p className="mt-2 text-xs text-[#6b6a7c]">Tip: en Configuración → Box puedes definir horarios por box para ver los cupos libres. Mientras tanto, toca cualquier hora de una columna para agendar o bloquear.</p>}
-    {mobile && columns.length > 1 && <p className="mt-2 text-center text-xs text-[#6b6a7c]">Desliza a los lados para cambiar de box.</p>}
+    {data && !(data.schedules.length) && !isStaffRole(spaceRole) && <p className="mt-2 text-xs text-[#6e6b7b]">Tip: en Configuración → Box puedes definir horarios por box para ver los cupos libres. Mientras tanto, toca cualquier hora de una columna para agendar o bloquear.</p>}
+    {mobile && columns.length > 1 && <p className="mt-2 text-center text-xs text-[#6e6b7b]">Desliza a los lados para cambiar de box.</p>}
 
     {waitlistOpen && <WaitlistSheet patients={data?.patients ?? []} canEdit={!assistant} onClose={() => setWaitlistOpen(false)} />}
     {selected && <AppointmentSheet spaceRole={spaceRole} clinicName={clinicName} appt={selected} boxes={boxes.filter(b => b.enabled)} professionals={professionals} professionalId={proOf(selected)} boxName={boxName} onClose={() => setSelected(null)} onStatus={status => void setStatus(selected, status)} onOpenPatient={onOpenPatient}
       onMove={async change => { try { await post({ action: "mover", id: selected.id, ...change }); setSelected(null); await changed("Cita actualizada."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo mover la cita."); } }} />}
     {selectedBlock && <Sheet title="Bloqueo" onClose={() => setSelectedBlock(null)}>
       <p className="font-medium">{selectedBlock.reason} · {selectedBlock.start}–{selectedBlock.end}</p>
-      <p className="mt-1 text-sm text-[#615f73]">{boxName(selectedBlock.boxId === null ? null : selectedBlock.boxId)}{selectedBlock.boxId === null ? " (todos los box)" : ""} · {selectedBlock.repeat === "none" ? "Solo " + selectedBlock.day.split("-").reverse().join("-") : (selectedBlock.repeat === "daily" ? "Todos los días" : "Cada " + WEEKDAY_SHORT[weekdayOf(selectedBlock.day)]) + (selectedBlock.until ? " hasta " + selectedBlock.until.split("-").reverse().join("-") : "")}</p>
+      <p className="mt-1 text-sm text-[#646072]">{boxName(selectedBlock.boxId === null ? null : selectedBlock.boxId)}{selectedBlock.boxId === null ? " (todos los box)" : ""} · {selectedBlock.repeat === "none" ? "Solo " + selectedBlock.day.split("-").reverse().join("-") : (selectedBlock.repeat === "daily" ? "Todos los días" : "Cada " + WEEKDAY_SHORT[weekdayOf(selectedBlock.day)]) + (selectedBlock.until ? " hasta " + selectedBlock.until.split("-").reverse().join("-") : "")}</p>
       {selectedBlock.note && <p className="mt-2 text-sm">{selectedBlock.note}</p>}
       {!assistant && <Button type="button" className="mt-4 w-full bg-[#a43542] hover:bg-[#8c2c38]" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id }); setSelectedBlock(null); await changed("Bloqueo quitado."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo quitar."); } }}>{selectedBlock.repeat === "none" ? "Quitar bloqueo" : "Quitar bloqueo (toda la repetición)"}</Button>}
     </Sheet>}
@@ -281,16 +281,16 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
   const move = async (change: Record<string, unknown>) => { setBusy(true); try { await onMove(change); } finally { setBusy(false); } };
   return <Sheet title={appt.patientName} onClose={onClose} busy={busy}>
     <div className="flex items-center gap-2 text-sm"><span className="size-3 rounded-full" style={{ background: STATUS_COLOR[appt.status] }} aria-hidden="true" /><span className="font-medium">{ATTENDANCE_LABEL[appt.status]}</span></div>
-    {(appt.arrivedAt || appt.inBoxAt || appt.doneAt) && <p className="mt-1 text-xs text-[#615f73]" data-testid="cycle-times">{[appt.arrivedAt && `Llegó ${chileClock(appt.arrivedAt)}`, appt.inBoxAt && `En box ${chileClock(appt.inBoxAt)}`, appt.doneAt && `Atendida ${chileClock(appt.doneAt)}`, appt.arrivedAt && appt.inBoxAt && `esperó ${waitLabel(minutesBetween(appt.arrivedAt, appt.inBoxAt))}`].filter(Boolean).join(" · ")}</p>}
-    <p className="mt-1 text-sm">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)} · {boxName(appt.boxId)}{(() => { const pro = professionals.find(p => p.id === professionalId); const name = pro?.name ?? appt.professional; return name ? <span> · <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: pro?.color ?? "#473a6d" }} aria-hidden="true" />{name}</span></span> : null; })()}</p>
-    {appt.reason && <p className="mt-1 text-sm"><span className="text-[#615f73]">Tratamiento: </span>{appt.reason}</p>}
+    {(appt.arrivedAt || appt.inBoxAt || appt.doneAt) && <p className="mt-1 text-xs text-[#646072]" data-testid="cycle-times">{[appt.arrivedAt && `Llegó ${chileClock(appt.arrivedAt)}`, appt.inBoxAt && `En box ${chileClock(appt.inBoxAt)}`, appt.doneAt && `Atendida ${chileClock(appt.doneAt)}`, appt.arrivedAt && appt.inBoxAt && `esperó ${waitLabel(minutesBetween(appt.arrivedAt, appt.inBoxAt))}`].filter(Boolean).join(" · ")}</p>}
+    <p className="mt-1 text-sm">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)} · {boxName(appt.boxId)}{(() => { const pro = professionals.find(p => p.id === professionalId); const name = pro?.name ?? appt.professional; return name ? <span> · <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: pro?.color ?? "#594775" }} aria-hidden="true" />{name}</span></span> : null; })()}</p>
+    {appt.reason && <p className="mt-1 text-sm"><span className="text-[#646072]">Tratamiento: </span>{appt.reason}</p>}
     {appt.phone && <p className="mt-1 flex items-center gap-2 text-sm">{appt.phone}{wa && !pending && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#25d366] px-3 text-xs font-semibold text-white"><MessageCircle className="size-4" />WhatsApp</a>}</p>}
     {appt.declined && canMarkConfirmed(appt.status) && <p role="status" className="mt-2 rounded-lg bg-rose-50 p-2 text-sm font-semibold text-[#a43542]" data-testid="sheet-declined">✗ Avisó que no asistirá. La hora sigue en la agenda: cambia el estado o muévela según decidas.</p>}
     {linkFailed && <p role="alert" className="mt-2 text-xs font-medium text-[#a43542]">{LINK_FAILED}</p>}
     {pending && <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="confirm-actions">
       {askUrl
         ? <a href={askUrl} target="_blank" rel="noreferrer" onClick={() => { void registerAnswerLink(answerTarget(appt)).then(ok => setLinkFailed(!ok)); const next = statusAfterAsking(appt.status); if (next) onStatus(next); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[#25d366] px-3 text-sm font-semibold text-white" data-testid="ask-confirm"><MessageCircle className="size-5" />{appt.status === "agendada" ? "Pedir confirmación por WhatsApp" : "Volver a escribir por WhatsApp"}</a>
-        : <p className="rounded-lg bg-[#f4f3f8] p-2 text-xs text-[#615f73] sm:col-span-1">Sin celular chileno válido: no se puede abrir WhatsApp.</p>}
+        : <p className="rounded-lg bg-[#faf5f1] p-2 text-xs text-[#646072] sm:col-span-1">Sin celular chileno válido: no se puede abrir WhatsApp.</p>}
       <button type="button" onClick={() => onStatus("confirmada_whatsapp")} className="min-h-12 rounded-lg border-2 border-[#9ccc65] bg-white px-3 text-sm font-semibold text-[#2f5d12]" data-testid="mark-confirmed">✓ Ya confirmó</button>
     </div>}
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="quick-status">
@@ -359,24 +359,24 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
   </label>;
 
   return <Sheet title="Detalle cita" onClose={onClose} busy={busy} dirty={Boolean(query.trim() || newName.trim() || newPhone.trim() || reason.trim() || blockReason.trim() || note.trim())}>
-    <p className="text-sm capitalize text-[#615f73]">{longDay(draft.day)}</p>
-    <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-[#efeef4] p-1" role="tablist">
-      {(["cita", "bloqueo"] as const).map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"min-h-11 rounded-md text-sm font-semibold " + (tab === t ? "bg-white shadow" : "text-[#615f73]")}>{t === "cita" ? "Cita" : "Bloqueos"}</button>)}
+    <p className="text-sm capitalize text-[#646072]">{longDay(draft.day)}</p>
+    <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-[#f7f1eb] p-1" role="tablist">
+      {(["cita", "bloqueo"] as const).map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"min-h-11 rounded-md text-sm font-semibold " + (tab === t ? "bg-white shadow" : "text-[#646072]")}>{t === "cita" ? "Cita" : "Bloqueos"}</button>)}
     </div>
     {tab === "cita" ? <div className="mt-3 space-y-3">
       {!isNew ? <div>
         <label className="block space-y-1 text-sm font-medium">Paciente (nombre, RUT o N° de ficha)
           <input className={fieldCls} value={patient ? patient.name : query} onChange={event => { setPatient(null); setQuery(event.target.value); }} placeholder="Buscar paciente" autoComplete="off" />
         </label>
-        {!patient && matches.length > 0 && <ul className="mt-1 max-h-56 divide-y overflow-auto rounded-lg border border-[#e6e4ee]" role="listbox" aria-label="Pacientes">
-          {matches.map(p => <li key={p.id}><button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm hover:bg-[#f7f6fa]" onClick={() => { setPatient(p); setQuery(""); }}><span className="font-medium">{p.name}</span><span className="text-xs text-[#6b6a7c]">{p.rut || `Ficha ${p.id}`}</span></button></li>)}
+        {!patient && matches.length > 0 && <ul className="mt-1 max-h-56 divide-y overflow-auto rounded-lg border border-[#efe9e3]" role="listbox" aria-label="Pacientes">
+          {matches.map(p => <li key={p.id}><button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm hover:bg-[#fbf8f5]" onClick={() => { setPatient(p); setQuery(""); }}><span className="font-medium">{p.name}</span><span className="text-xs text-[#6e6b7b]">{p.rut || `Ficha ${p.id}`}</span></button></li>)}
         </ul>}
-        <button type="button" className="mt-2 min-h-11 text-sm font-medium text-[#473a6d] underline" onClick={() => { setIsNew(true); setNewName(query); }}>+ Paciente nuevo</button>
-      </div> : <div className="grid gap-2 rounded-lg bg-[#f7f6fa] p-3">
+        <button type="button" className="mt-2 min-h-11 text-sm font-medium text-[#594775] underline" onClick={() => { setIsNew(true); setNewName(query); }}>+ Paciente nuevo</button>
+      </div> : <div className="grid gap-2 rounded-lg bg-[#fbf8f5] p-3">
         <p className="text-sm font-semibold">Paciente nuevo</p>
         <label className="space-y-1 text-sm font-medium">Nombre completo<input className={fieldCls} value={newName} maxLength={120} onChange={event => setNewName(event.target.value)} /></label>
         <label className="space-y-1 text-sm font-medium">Teléfono<input className={fieldCls} type="tel" inputMode="tel" value={newPhone} maxLength={30} placeholder="+56 9 …" onChange={event => setNewPhone(event.target.value)} /></label>
-        <button type="button" className="min-h-11 text-left text-sm font-medium text-[#473a6d] underline" onClick={() => setIsNew(false)}>Buscar paciente existente</button>
+        <button type="button" className="min-h-11 text-left text-sm font-medium text-[#594775] underline" onClick={() => setIsNew(false)}>Buscar paciente existente</button>
       </div>}
       <div className="grid grid-cols-2 gap-2">
         {boxSelect(false)}
@@ -394,11 +394,11 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       </label>
       {repeat !== "none" && <label className="col-span-2 space-y-1 text-sm font-medium">Hasta la fecha<input type="date" className={fieldCls} value={until} min={draft.day} onChange={event => setUntil(event.target.value)} /></label>}
       <label className="col-span-2 space-y-1 text-sm font-medium">Motivo<input className={fieldCls} value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
-      <label className="col-span-2 space-y-1 text-sm font-medium">Observación<textarea className="min-h-20 w-full rounded-md border border-[#d9d5e4] p-2 text-base sm:text-sm" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
+      <label className="col-span-2 space-y-1 text-sm font-medium">Observación<textarea className="min-h-20 w-full rounded-md border border-[#e6dcd3] p-2 text-base sm:text-sm" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     <div className="mt-4 flex gap-2">
-      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#473a6d] hover:bg-[#3a2f5a]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "cita" && !(isNew ? newName.trim().length >= 3 : patient))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
+      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "cita" && !(isNew ? newName.trim().length >= 3 : patient))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
       <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Cancelar</Button>
     </div>
   </Sheet>;

@@ -11,9 +11,9 @@ type ViewState = CaptureState | { kind: "idle" } | { kind: "connecting" };
 const remembered = () => { try { return window.localStorage.getItem(CAPTURE_REMEMBER_KEY) === "1"; } catch { return false; } };
 const remember = () => { try { window.localStorage.setItem(CAPTURE_REMEMBER_KEY, "1"); } catch { /* se volverá a preguntar */ } };
 
-const primary = "inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
-const secondary = "inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
-const frameChip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? "border-[#473a6d] bg-[#473a6d] font-semibold text-white" : "border-[#c9c4da] bg-white text-[#473a6d]"}`;
+const primary = "inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50";
+const secondary = "inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#d8cec6] bg-white px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50";
+const frameChip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm ${on ? "border-[#594775] bg-[#594775] font-semibold text-white" : "border-[#d8cec6] bg-white text-[#594775]"}`;
 
 /** Captura que no se guardó (otro nombre en el visor, o no es una radiografía): queda solo en memoria hasta que se decida. */
 type Held = { id: string; file: File; url: string; view: CaptureView; why: string; tooth: ImageTooth | null; detail: string | null; confirmed: boolean };
@@ -164,12 +164,12 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
   const shown = state.kind === "receiving" ? viewerPatient(state.status.title) : null;
   const blueSky = /^blue ?sky ?plan/i.test(viewer ?? "");
   const noRadiograph = state.kind === "receiving" && radiographMissing(view, viewer);
-  return <div className="space-y-2 rounded-xl border border-[#e6e4ee] bg-white p-3" data-testid="implant-capture-link" data-state={state.kind}>
+  return <div className="space-y-2 rounded-xl border border-[#efe9e3] bg-white p-3" data-testid="implant-capture-link" data-state={state.kind}>
     {state.kind === "idle" && <>
       <button type="button" className={secondary} onClick={connect} data-testid="capture-connect"><MonitorUp className="size-4" aria-hidden="true"/>Conectar capturadora</button>
-      <p className="text-xs text-[#615f73]">Para capturar tu visor directo a este implante. Abre antes la capturadora en este computador.</p>
+      <p className="text-xs text-[#646072]">Para capturar tu visor directo a este implante. Abre antes la capturadora en este computador.</p>
     </>}
-    {state.kind === "connecting" && <p role="status" className="flex items-center gap-2 text-sm text-[#473a6d]"><LoaderCircle className="size-4 animate-spin" aria-hidden="true"/>Conectando… si el navegador pide permiso, acéptalo.</p>}
+    {state.kind === "connecting" && <p role="status" className="flex items-center gap-2 text-sm text-[#594775]"><LoaderCircle className="size-4 animate-spin" aria-hidden="true"/>Conectando… si el navegador pide permiso, acéptalo.</p>}
     {state.kind === "receiving" && <>
       <p role="status" className={`text-sm font-semibold ${viewer && !noRadiograph ? "text-emerald-800" : "text-[#7a5a12]"}`}>{noRadiograph ? "○ Capturadora conectada · no veo una radiografía" : viewer ? `● Capturadora conectada · ${viewer}` : "○ Capturadora conectada · no ve un visor abierto"}</p>
       {noRadiograph && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="capture-no-radiograph">
@@ -185,15 +185,15 @@ export function CaptureLink({ target, patientName, view, busy, tooth = null, det
         <button type="button" className={primary} disabled={!viewer || noRadiograph || asking || busy} onClick={() => void capture()} data-testid="capture-now">{asking || busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true"/> : <MonitorUp className="size-4" aria-hidden="true"/>}Capturar «{patientImageViewName(view, detail)}»</button>
         {!noRadiograph && (blueSky || !!marked?.length) && <button type="button" className={secondary} disabled={!viewer || asking || busy} onClick={() => void capture(true)} data-testid="capture-all">Capturar todo</button>}
       </div>
-      {blueSky && !wholeWindow && view !== "Radiografía" && !marked?.includes(view) && <p className="text-xs text-[#615f73]">SpeakDent busca «{view}» en Blue Sky y recorta solo ese corte{marked === null ? "" : ", con el nombre que muestra el visor"}.</p>}
+      {blueSky && !wholeWindow && view !== "Radiografía" && !marked?.includes(view) && <p className="text-xs text-[#646072]">SpeakDent busca «{view}» en Blue Sky y recorta solo ese corte{marked === null ? "" : ", con el nombre que muestra el visor"}.</p>}
       {marked === null && <p className="text-xs text-[#7a5a12]">Para que cada corte lleve el nombre del paciente, descarga abajo la versión 0.3 de la capturadora.</p>}
-      {!noRadiograph && <p className="text-xs text-[#615f73]">También con {state.status.hotkey ?? "F8"} dentro del visor. Entra como «{patientImageViewName(view, detail)}» al {target}: {check === "coincide" ? "el nombre del visor coincide con la ficha." : `comprueba que el visor muestre a ${patientName}.`}</p>}
+      {!noRadiograph && <p className="text-xs text-[#646072]">También con {state.status.hotkey ?? "F8"} dentro del visor. Entra como «{patientImageViewName(view, detail)}» al {target}: {check === "coincide" ? "el nombre del visor coincide con la ficha." : `comprueba que el visor muestre a ${patientName}.`}</p>}
     </>}
     {warning && <p role="status" className="text-sm text-[#7a5a12]">{warning}</p>}
     {held.length > 0 && <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900" data-testid="capture-held">
       <p className="break-words text-sm font-semibold">{held.length === 1 ? "Captura sin guardar" : `${held.length} capturas sin guardar`}: confirma antes de agregar a la ficha de «{patientName}».</p>
       <ul className="space-y-2">{held.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-white p-2">
-        <img src={item.url} alt={`Captura ${item.view} sin guardar`} className="h-20 w-28 rounded bg-[#1f1b30] object-contain"/>
+        <img src={item.url} alt={`Captura ${item.view} sin guardar`} className="h-20 w-28 rounded bg-[#2c253a] object-contain"/>
         <p className="min-w-32 flex-1 break-words text-sm">{patientImageViewName(item.view, item.detail)}: {item.why}.</p>
         <button type="button" className={secondary} disabled={busy} onClick={() => void keep(item)}>Guardar igual</button>
         <button type="button" className={secondary} onClick={() => forget(item)}>Descartar</button>

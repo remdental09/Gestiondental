@@ -84,13 +84,13 @@ function InvitationCards({ state, busy, act }: { state: TeamState; busy: boolean
   const [identify, setIdentify] = useState(false);
   const [profileComplete, setProfileComplete] = useState(state.profileComplete);
   return <>{state.invitations.map(inv => (
-    <section key={inv.clinicId} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#c9c2e3] bg-[#efedf7] p-4" aria-label="Invitación a una clínica" data-testid="clinic-invitation">
-      <Building2 className="size-5 shrink-0 text-[#473a6d]" aria-hidden="true"/>
-      <p className="min-w-0 flex-1 text-sm text-[#2b2540]"><strong>{inv.invitedBy}</strong> te invitó a {support(inv.role) ? "trabajar en" : "atender pacientes de"} <strong>{inv.clinicName}</strong> como {inv.roleLabel.toLowerCase()}. Vence el {day(inv.expiresAt)}.</p>
+    <section key={inv.clinicId} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#dbd2ca] bg-[#f8f2ec] p-4" aria-label="Invitación a una clínica" data-testid="clinic-invitation">
+      <Building2 className="size-5 shrink-0 text-[#594775]" aria-hidden="true"/>
+      <p className="min-w-0 flex-1 text-sm text-[#39304a]"><strong>{inv.invitedBy}</strong> te invitó a {support(inv.role) ? "trabajar en" : "atender pacientes de"} <strong>{inv.clinicName}</strong> como {inv.roleLabel.toLowerCase()}. Vence el {day(inv.expiresAt)}.</p>
       <div className="flex gap-2">
         {!profileComplete && !support(inv.role)
-          ? <Button type="button" size="sm" disabled={busy} className="bg-[#473a6d] text-white hover:bg-[#3a2f5a]" onClick={() => setIdentify(true)}>Identificarme</Button>
-          : <Button type="button" size="sm" disabled={busy} className="bg-[#473a6d] text-white hover:bg-[#3a2f5a]" onClick={() => act({ action: "aceptar", clinicId: inv.clinicId })} data-testid="accept-invitation"><Check className="mr-1.5 size-4"/>Aceptar</Button>}
+          ? <Button type="button" size="sm" disabled={busy} className="bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={() => setIdentify(true)}>Identificarme</Button>
+          : <Button type="button" size="sm" disabled={busy} className="bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={() => act({ action: "aceptar", clinicId: inv.clinicId })} data-testid="accept-invitation"><Check className="mr-1.5 size-4"/>Aceptar</Button>}
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => act({ action: "rechazar", clinicId: inv.clinicId })}>Rechazar</Button>
       </div>
     </section>
@@ -107,14 +107,14 @@ export function ClinicSpaceBar() {
       <div role="dialog" aria-modal="true" aria-labelledby="puerta-clinica" data-back="ignorar" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2b1d14]/75 p-4 sm:items-center" data-testid="clinic-entry-gate">
         <div className="my-6 w-full max-w-lg space-y-4 rounded-xl border-t-4 border-[#e07a50] bg-white p-6 shadow-xl">
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#c95f35]"><Building2 className="size-4"/>Entrada de clínica</p>
-          <h2 id="puerta-clinica" className="text-2xl font-semibold text-[#35343f]">{state.invitations.length ? "Acepta la invitación para entrar" : "Aún no perteneces a ninguna clínica"}</h2>
+          <h2 id="puerta-clinica" className="text-2xl font-semibold text-[#37353e]">{state.invitations.length ? "Acepta la invitación para entrar" : "Aún no perteneces a ninguna clínica"}</h2>
           {state.invitations.length
             ? <InvitationCards state={state} busy={busy} act={act}/>
-            : <p className="text-sm text-[#615f73]">Pide al administrador de la clínica que te invite con este mismo Gmail. Cuando llegue la invitación, vuelve a entrar por «Entrar a una clínica».</p>}
+            : <p className="text-sm text-[#646072]">Pide al administrador de la clínica que te invite con este mismo Gmail. Cuando llegue la invitación, vuelve a entrar por «Entrar a una clínica».</p>}
           {errorLine}
           <div className="flex flex-wrap gap-2 pt-1">
-            <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#dddbe6] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#efedf7]"><Stethoscope className="size-4"/>Ir a mi consulta</a>
-            <a href="/auth/salir" className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-[#57566a] hover:text-[#473a6d]"><LogOut className="size-4"/>Salir</a>
+            <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#e9e0d8] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f8f2ec]"><Stethoscope className="size-4"/>Ir a mi consulta</a>
+            <a href="/auth/salir" className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-[#5b5769] hover:text-[#594775]"><LogOut className="size-4"/>Salir</a>
           </div>
         </div>
       </div>
@@ -133,7 +133,7 @@ export function ClinicSpaceBar() {
               {state.spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           )}
-          {!support(state.space.role) && <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#f0b49a] bg-white px-3 text-sm font-semibold text-[#473a6d] hover:bg-[#efedf7]" data-testid="go-personal"><Stethoscope className="size-4"/>Ir a mi consulta</a>}
+          {!support(state.space.role) && <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#f0b49a] bg-white px-3 text-sm font-semibold text-[#594775] hover:bg-[#f8f2ec]" data-testid="go-personal"><Stethoscope className="size-4"/>Ir a mi consulta</a>}
         </div>
         <InvitationCards state={state} busy={busy} act={act}/>
         {errorLine}
@@ -146,8 +146,8 @@ export function ClinicSpaceBar() {
     <div className="mb-5 space-y-3" data-testid="clinic-space-bar">
       <InvitationCards state={state} busy={busy} act={act}/>
       {state.hasClinics && (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-[#57566a]">
-          <Stethoscope className="size-4 text-[#473a6d]"/>Estás en <strong className="text-[#473a6d]">tu consulta</strong>.
+        <p className="flex flex-wrap items-center gap-2 text-sm text-[#5b5769]">
+          <Stethoscope className="size-4 text-[#594775]"/>Estás en <strong className="text-[#594775]">tu consulta</strong>.
           <a href="/auth/entrada?tipo=clinica" className="inline-flex items-center gap-1 font-semibold text-[#c95f35] underline-offset-2 hover:underline" data-testid="go-clinic"><Building2 className="size-4"/>Entrar a una clínica</a>
         </p>
       )}
@@ -171,11 +171,11 @@ function TeamActivity() {
   const [events, setEvents] = useState<Event[] | null>(null);
   const load = () => { if (events) return; fetch("/api/actividad", { cache: "no-store" }).then(async r => (r.ok ? await r.json() as { events?: Event[] } : { events: [] })).then(d => setEvents(d.events ?? [])).catch(() => setEvents([])); };
   return (
-    <details className="text-sm text-[#615f73]" onToggle={e => { if ((e.target as HTMLDetailsElement).open) load(); }} data-testid="team-activity">
-      <summary className="cursor-pointer font-medium text-[#473a6d]">Actividad del equipo (quién hizo cada cambio)</summary>
+    <details className="text-sm text-[#646072]" onToggle={e => { if ((e.target as HTMLDetailsElement).open) load(); }} data-testid="team-activity">
+      <summary className="cursor-pointer font-medium text-[#594775]">Actividad del equipo (quién hizo cada cambio)</summary>
       {!events ? <p className="mt-2">Cargando…</p> : !events.length ? <p className="mt-2">Aún no hay cambios registrados.</p> : (
         <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">{events.map(ev => (
-          <li key={ev.id} className="flex flex-wrap gap-x-2"><span className="text-[#6b6a7c]">{new Date(ev.at).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" })}</span><span className="text-[#35343f]">{KIND_LABEL[ev.kind] ?? ev.kind}</span><span className="text-[#6b6a7c]">· {ev.actor_email} ({ROLE_SHORT[ev.actor_role] ?? ev.actor_role})</span></li>
+          <li key={ev.id} className="flex flex-wrap gap-x-2"><span className="text-[#6e6b7b]">{new Date(ev.at).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" })}</span><span className="text-[#37353e]">{KIND_LABEL[ev.kind] ?? ev.kind}</span><span className="text-[#6e6b7b]">· {ev.actor_email} ({ROLE_SHORT[ev.actor_role] ?? ev.actor_role})</span></li>
         ))}</ul>
       )}
     </details>
@@ -192,7 +192,7 @@ export function EquipoPanel() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  if (!state) return <section className="surface text-sm text-[#6b6a7c]" role="status">{error || "Cargando equipo…"}</section>;
+  if (!state) return <section className="surface text-sm text-[#6e6b7b]" role="status">{error || "Cargando equipo…"}</section>;
   const { space, team } = state;
   const sentMail = state.mail && state.mail.to === invited ? state.mail : null;
 
@@ -211,22 +211,22 @@ export function EquipoPanel() {
   return (
     <section className="surface space-y-5" aria-labelledby="equipo-titulo" data-testid="team-panel">
       <div>
-        <h3 id="equipo-titulo" className="flex items-center gap-2 text-base font-semibold text-[#2b2540]"><Users className="size-5 text-[#473a6d]"/>Equipo de la clínica</h3>
-        <p className="mt-1 text-sm text-[#615f73]">
+        <h3 id="equipo-titulo" className="flex items-center gap-2 text-base font-semibold text-[#39304a]"><Users className="size-5 text-[#594775]"/>Equipo de la clínica</h3>
+        <p className="mt-1 text-sm text-[#646072]">
           {space.manage
             ? "Invita a tu recepcionista, asistente u otros dentistas. Cada uno entra con su propio Gmail y ve solo lo que su rol permite; cada evolución queda firmada por quien la escribe."
             : space.role === "recepcion" || space.role === "asistente" ? `Trabajas en ${space.name} como ${space.roleLabel.toLowerCase()}. ${ROLE_HELP[space.role]}` : `Trabajas en ${space.name} como ${space.roleLabel.toLowerCase()}. Ves a sus pacientes y tus evoluciones quedan a tu nombre.`}
         </p>
       </div>
 
-      <ul className="divide-y divide-[#ebeaf1] rounded-xl border border-[#e6e4ee]" aria-label="Personas del equipo">
-        <li className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span><strong className="text-[#35343f]">{team.titular}</strong> <span className="text-[#6b6a7c]">· Titular</span></span></li>
+      <ul className="divide-y divide-[#f5ede6] rounded-xl border border-[#efe9e3]" aria-label="Personas del equipo">
+        <li className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span><strong className="text-[#37353e]">{team.titular}</strong> <span className="text-[#6e6b7b]">· Titular</span></span></li>
         {visible.map(m => (
           <li key={m.email} className="flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="team-member">
-            <span className="min-w-0 flex-1"><strong className="block truncate text-[#35343f]">{m.name || m.email}{m.isMe ? " (tú)" : ""}</strong><span className="block truncate text-xs text-[#6b6a7c]">{m.email}{m.specialty ? ` · ${m.specialty}` : ""} · {STATUS_LABEL[m.status]}{m.status === "invitada" ? ` hasta el ${day(m.expiresAt)}` : ""}</span></span>
+            <span className="min-w-0 flex-1"><strong className="block truncate text-[#37353e]">{m.name || m.email}{m.isMe ? " (tú)" : ""}</strong><span className="block truncate text-xs text-[#6e6b7b]">{m.email}{m.specialty ? ` · ${m.specialty}` : ""} · {STATUS_LABEL[m.status]}{m.status === "invitada" ? ` hasta el ${day(m.expiresAt)}` : ""}</span></span>
             {space.manage && !m.isMe ? (
               <span className="flex flex-wrap items-center gap-2">
-                <select aria-label={`Rol de ${m.email}`} className="min-h-9 rounded-lg border border-[#dddbe6] bg-white px-2 text-sm" disabled={busy || m.status === "vencida"} value={m.role} onChange={e => act({ action: "rol", email: m.email, role: e.target.value })}>
+                <select aria-label={`Rol de ${m.email}`} className="min-h-9 rounded-lg border border-[#e9e0d8] bg-white px-2 text-sm" disabled={busy || m.status === "vencida"} value={m.role} onChange={e => act({ action: "rol", email: m.email, role: e.target.value })}>
                   {ROLE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
                 {(m.status === "invitada" || m.status === "vencida") && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await (m.status === "vencida" ? act({ action: "invitar", email: m.email, role: m.role }) : act({ action: "reenviar", email: m.email }))) { setInvited(m.email); setCopied(false); } }}><RefreshCw className="mr-1 size-4"/>{m.status === "vencida" ? "Renovar plazo" : "Renovar y reenviar"}</Button>}
@@ -234,34 +234,34 @@ export function EquipoPanel() {
                   ? <span className="flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-rose-900">¿Desea quitar el acceso a {m.name || m.email}?<Button type="button" size="sm" variant="ghost" className="text-rose-800" disabled={busy} onClick={async () => { await act({ action: "revocar", email: m.email }); setConfirmRemove(null); }}>Sí, quitar</Button><Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemove(null)}>No</Button></span>
                   : <Button type="button" size="sm" variant="ghost" className="text-[#a43542] hover:bg-rose-50" disabled={busy} onClick={() => setConfirmRemove(m.email)} data-testid="team-remove"><X className="mr-1 size-4"/>{m.status === "activa" ? "Quitar acceso" : "Anular invitación"}</Button>}
               </span>
-            ) : <span className="text-xs text-[#6b6a7c]">{m.roleLabel}</span>}
+            ) : <span className="text-xs text-[#6e6b7b]">{m.roleLabel}</span>}
           </li>
         ))}
       </ul>
 
       {space.manage && (
-        <form onSubmit={invite} className="space-y-3 rounded-xl border border-[#e6e4ee] bg-[#f7f6fa] p-4" data-testid="team-invite">
-          <h4 className="flex items-center gap-2 text-sm font-semibold text-[#2b2540]"><UserPlus className="size-4"/>Invitar a alguien del equipo</h4>
+        <form onSubmit={invite} className="space-y-3 rounded-xl border border-[#efe9e3] bg-[#fbf8f5] p-4" data-testid="team-invite">
+          <h4 className="flex items-center gap-2 text-sm font-semibold text-[#39304a]"><UserPlus className="size-4"/>Invitar a alguien del equipo</h4>
           <div className="flex flex-wrap gap-2">
-            <input type="email" required inputMode="email" autoComplete="off" placeholder="correo@gmail.com" value={email} onChange={e => setEmail(e.target.value)} aria-label="Gmail de la persona" className="min-h-11 min-w-[14rem] flex-1 rounded-lg border border-[#d2d4df] bg-white px-3 text-base sm:text-sm"/>
-            <select value={role} onChange={e => setRole(e.target.value as Role)} aria-label="Rol" className="min-h-11 rounded-lg border border-[#d2d4df] bg-white px-3 text-base sm:text-sm">
+            <input type="email" required inputMode="email" autoComplete="off" placeholder="correo@gmail.com" value={email} onChange={e => setEmail(e.target.value)} aria-label="Gmail de la persona" className="min-h-11 min-w-[14rem] flex-1 rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm"/>
+            <select value={role} onChange={e => setRole(e.target.value as Role)} aria-label="Rol" className="min-h-11 rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm">
               {ROLE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-            <Button type="submit" disabled={busy || !email.trim()} className="min-h-11 bg-[#473a6d] text-white hover:bg-[#3a2f5a]">Invitar</Button>
+            <Button type="submit" disabled={busy || !email.trim()} className="min-h-11 bg-[#594775] text-white hover:bg-[#4b3b62]">Invitar</Button>
           </div>
-          <p className="text-xs text-[#4b4a5c]" data-testid="role-help"><strong>{ROLE_OPTIONS.find(([value]) => value === role)?.[1]}:</strong> {ROLE_HELP[role]}</p>
-          <p className="text-xs text-[#6b6a7c]">La persona entra a la app con «Entrar con Google» usando ese mismo correo, elige «Entrar a una clínica» y acepta. No necesita configurar nada.</p>
+          <p className="text-xs text-[#4e4b5b]" data-testid="role-help"><strong>{ROLE_OPTIONS.find(([value]) => value === role)?.[1]}:</strong> {ROLE_HELP[role]}</p>
+          <p className="text-xs text-[#6e6b7b]">La persona entra a la app con «Entrar con Google» usando ese mismo correo, elige «Entrar a una clínica» y acepta. No necesita configurar nada.</p>
           {invited && team.message && (
-            <div className="space-y-2 rounded-lg border border-[#c9c2e3] bg-white p-3 text-sm" role="status">
+            <div className="space-y-2 rounded-lg border border-[#dbd2ca] bg-white p-3 text-sm" role="status">
               {sentMail?.sent
-                ? <p className="text-[#2b2540]" data-testid="invite-mail-sent"><Check className="mr-1 inline size-4 text-emerald-700"/>Correo de invitación enviado a <strong>{invited}</strong> desde {sentMail.from}. Si quieres, avísale también por:</p>
+                ? <p className="text-[#39304a]" data-testid="invite-mail-sent"><Check className="mr-1 inline size-4 text-emerald-700"/>Correo de invitación enviado a <strong>{invited}</strong> desde {sentMail.from}. Si quieres, avísale también por:</p>
                 : sentMail && sentMail.reason === "error"
                   ? <p className="text-amber-900" data-testid="invite-mail-error">La invitación quedó lista, pero Gmail no envió el correo ({sentMail.detail}). Avísale por:</p>
-                  : <p className="text-[#2b2540]" data-testid="invite-mail-none">Invitación lista para <strong>{invited}</strong>. Para que el correo salga solo, conecta un Gmail en Agenda → «Correo de confirmación de citas». Por ahora avísale por:</p>}
+                  : <p className="text-[#39304a]" data-testid="invite-mail-none">Invitación lista para <strong>{invited}</strong>. Para que el correo salga solo, conecta un Gmail en Agenda → «Correo de confirmación de citas». Por ahora avísale por:</p>}
               <div className="flex flex-wrap gap-2">
-                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#dddbe6] px-3 font-medium text-[#473a6d] hover:bg-[#efedf7]" href={`https://wa.me/?text=${encodeURIComponent(team.message)}`} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4"/>WhatsApp</a>
-                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#dddbe6] px-3 font-medium text-[#473a6d] hover:bg-[#efedf7]" href={`mailto:${encodeURIComponent(invited)}?subject=${encodeURIComponent("Invitación a SpeakDent")}&body=${encodeURIComponent(team.message)}`}><Mail className="size-4"/>Correo</a>
-                <button type="button" onClick={copy} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#dddbe6] px-3 font-medium text-[#473a6d] hover:bg-[#efedf7]"><Copy className="size-4"/>{copied ? "Copiado" : "Copiar mensaje"}</button>
+                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]" href={`https://wa.me/?text=${encodeURIComponent(team.message)}`} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4"/>WhatsApp</a>
+                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]" href={`mailto:${encodeURIComponent(invited)}?subject=${encodeURIComponent("Invitación a SpeakDent")}&body=${encodeURIComponent(team.message)}`}><Mail className="size-4"/>Correo</a>
+                <button type="button" onClick={copy} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]"><Copy className="size-4"/>{copied ? "Copiado" : "Copiar mensaje"}</button>
               </div>
             </div>
           )}
@@ -276,7 +276,7 @@ export function EquipoPanel() {
 
       {space.manage && <TeamActivity/>}
       {space.manage && past.length > 0 && (
-        <details className="text-sm text-[#615f73]"><summary className="cursor-pointer">Historial ({past.length})</summary>
+        <details className="text-sm text-[#646072]"><summary className="cursor-pointer">Historial ({past.length})</summary>
           <ul className="mt-2 space-y-1">{past.map(m => <li key={m.email}>{m.name || m.email} · {STATUS_LABEL[m.status]}</li>)}</ul>
         </details>
       )}
