@@ -35,6 +35,8 @@ const paymentMethodLabel: Record<string, string> = {
   debito: "Débito",
   credito: "Crédito",
   transferencia: "Transferencia",
+  mercadopago: "Mercado Pago",
+  transbank: "Transbank · Webpay",
   otro: "Otro",
 };
 
