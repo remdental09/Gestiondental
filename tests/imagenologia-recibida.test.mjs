@@ -16,8 +16,8 @@ test("el menú tiene «Imagenología recibida» solo para quien escribe en la fi
 test("la tabla trae las columnas pedidas y asigna con confirmación", () => {
   const view = read("components/received-imaging.tsx");
   for (const column of ["Paciente", "Centro radiológico", "Radiólogo que firma", "Examen", "Tipo"]) assert.match(view, new RegExp(column));
-  assert.match(view, /bestStoredNameMatches/);
-  assert.match(view, /found\.length === 1/);
+  assert.match(view, /suggestPatients/);
+  assert.match(view, /preselected\(suggestion\)/);
   assert.match(view, /disabled=\{busy \|\| chosen === ""\}/);
   assert.match(view, /fetch\(`\/api\/inbox\/\$\{item\.id\}`, \{ method: "DELETE" \}\)/);
 });

@@ -66,7 +66,7 @@ test("imágenes: la fase queda guardada; las anteriores siguen sin fase; la foto
   assert.deepEqual(parseImplantImages('[{"imageId":1,"view":"Axial"},{"imageId":2,"view":"Radiografía","stage":"conexion"}]'), [{ imageId: 1, view: "Axial" }, { imageId: 2, view: "Radiografía", stage: "conexion" }]);
   assert.equal(imageKindForView("Foto clínica"), "Foto clínica");
   assert.deepEqual(["Axial", "Radiografía", "Foto clínica"].map(isCutView), [true, false, false]);
-  assert.match(read("app/api/images/route.ts"), /"Foto clínica"\]\.includes/);
+  assert.match(read("app/api/images/route.ts"), /"Foto clínica"[^\]]*\]\.includes/);
 });
 
 test("pieza: lo escrito a mano y el tipo abierto se guardan; sin tipo no se inventa", () => {

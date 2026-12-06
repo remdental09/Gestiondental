@@ -4,7 +4,7 @@ import { isReportNote } from "./report-reading.ts";
 
 /** Árbol ordenado de las imágenes de un paciente: rama → hoja → imágenes. */
 export type ImageLeaf = { id: string; label: string; images: ClinicalImage[] };
-export type ImageBranch = { id: "radiografias" | "tomografia" | "documentos" | "otras"; label: string; count: number; leaves: ImageLeaf[] };
+export type ImageBranch = { id: "radiografias" | "tomografia" | "medicos" | "documentos" | "otras"; label: string; count: number; leaves: ImageLeaf[] };
 
 const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 export const isPdfImage = (image: Pick<ClinicalImage, "contentType" | "name">) => image.contentType === "application/pdf" || image.name.toLowerCase().endsWith(".pdf");
@@ -30,6 +30,8 @@ export function cutLeaf(text: string): string {
 }
 
 const branchOf = (image: ClinicalImage): { branch: ImageBranch["id"]; leaf: string } => {
+  if (image.kind === "Examen médico") return { branch: "medicos", leaf: "Exámenes médicos" };
+  if (image.kind === "Pase médico") return { branch: "medicos", leaf: "Pases médicos" };
   if (isReportNote(image.note)) return { branch: "documentos", leaf: "Informes" };
   if (isPdfImage(image)) return { branch: "documentos", leaf: "PDF" };
   if (image.kind === "Radiografía") return { branch: "radiografias", leaf: radiographLeaf(`${image.note} ${image.name}`) };
@@ -40,6 +42,7 @@ const branchOf = (image: ClinicalImage): { branch: ImageBranch["id"]; leaf: stri
 const BRANCHES: ReadonlyArray<{ id: ImageBranch["id"]; label: string; leaves: readonly string[] }> = [
   { id: "radiografias", label: "Radiografías", leaves: [...RADIOGRAPH_TYPES.map(type => type.label), "Sin tipo"] },
   { id: "tomografia", label: "Tomografía", leaves: [...CUT_LEAVES, "Sin vista"] },
+  { id: "medicos", label: "Exámenes y pases", leaves: ["Exámenes médicos", "Pases médicos"] },
   { id: "documentos", label: "Documentos", leaves: ["Informes", "PDF"] },
   { id: "otras", label: "Otras imágenes", leaves: [] },
 ];

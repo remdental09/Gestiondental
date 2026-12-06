@@ -138,6 +138,11 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: { section: "Imagenología recibida" },
   },
   {
+    id: "examenes-recibidos", title: "Recibir exámenes médicos y pases por correo", notFor: ["recepcion", "asistente"], keywords: "examen medico laboratorio pase interconsulta certificado medico enfermera inr hemograma correo reenviar pdf",
+    steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl, igual que un informe radiológico.", "Abre «Exámenes y pases»: la IA completa centro, profesional, fecha, examen o motivo y copia la conclusión o las indicaciones. Revisa contra el archivo, elige el paciente y toca «Asignar».", "Queda en la ficha, en «Imagenología», rama «Exámenes y pases». Si algo cayó en «Imagenología recibida», cámbiale el tipo a «Examen médico» o «Pase médico»."],
+    go: { section: "Exámenes y pases" },
+  },
+  {
     id: "productos", title: "Registrar productos e implantes usados (trazabilidad)", keywords: "producto etiqueta qr lote serie implante injerto trazabilidad implantologia", clinical: true,
     steps: ["En la ficha, pestaña «Productos», usa «Escanear etiqueta» o «Tomar foto del producto»; revisa lo leído, sobre todo lote y serie, y guarda.", "En «Implantología» toca un diente para abrir su implante, sus etapas e imágenes."],
     go: tab("productos", "Productos"),
