@@ -683,3 +683,17 @@ La IA a veces pone el dictado completo en «plan». `movePerformedOutOfPlan` (`l
 - Mueve las indicaciones al paciente («Se indica analgésico / amoxicilina / mantenerlos dos semanas») a «Indicaciones».
 
 Lo planificado, la derivación y «Se indica control» se quedan en el plan. Pruebas: `tests/dictado-plan-vs-realizado.test.mjs`.
+
+### Frases repetidas en la nota (2026-12-06)
+
+`withoutRepeatedSentences` (`lib/dictation/clinical-writing.ts`) se aplica a la redacción final de la evolución. Quita una frase solo si otra ya dice todo lo suyo: las mismas palabras clínicas (por raíz: «entrega/entregar», «control/controla»), las mismas piezas y números, la misma negación y la misma temporalidad (hecho o plan). Se conserva la frase más completa o, si son equivalentes, la primera.
+
+Alcance:
+- Dentro de cada sección de redacción libre.
+- Lo planificado dentro de «Procedimientos realizados» que ya está en el plan.
+- Los restos de «Pendiente de aclarar» y «Otros dichos» que ya están en la nota.
+- No toca las secciones estructuradas (odontograma, CIE-11, arancel, presupuesto), ni la misma frase repetida en dos secciones distintas.
+
+Revisado sin cambios contra una muestra de notas guardadas: solo quitó la línea repetida en las 3 que la tenían.
+
+Pruebas: `tests/nota-sin-repeticiones.test.mjs`.

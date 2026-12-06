@@ -12,7 +12,7 @@ import { buildMinsalClinicalContext } from "./minsal-knowledge.ts";
 import { isPriorEndoSentence, priorEndoYear } from "./prior-endo.ts";
 import { buildEndoPerioContext } from "./endoperio-knowledge.ts";
 import { identityNormalizationPrompt, normalizeIdentityNumbers } from "./identity-numbers.ts";
-import { CLINICAL_WRITING_PROMPT, TOOTH_NUMBERING_PROMPT, procedureCovered, deduplicateProcedureSentences } from "./clinical-writing.ts";
+import { CLINICAL_WRITING_PROMPT, TOOTH_NUMBERING_PROMPT, procedureCovered, deduplicateProcedureSentences, withoutRepeatedSentences } from "./clinical-writing.ts";
 /**
  * Propuesta estructurada de un dictado clínico.
  * La validación es pura: sirve para la salida de Workers AI y para el
@@ -4818,7 +4818,7 @@ export async function proposeFromTranscript(
     }
     const normalizedText = normalizeIdentityNumbers(text);
     // Registro chileno: la nota no lleva términos que no se usan aquí (salvo que el profesional los haya dictado).
-    const normalizedEvolution = typed.evolution ? (() => { const numbered = normalizeIdentityNumbers(typed.evolution.body); return { ...numbered, text: applyClinicalRegister(numbered.text, `${text} ${transcript}`).text }; })() : null;
+    const normalizedEvolution = typed.evolution ? (() => { const numbered = normalizeIdentityNumbers(typed.evolution.body); return { ...numbered, text: withoutRepeatedSentences(applyClinicalRegister(numbered.text, `${text} ${transcript}`).text) }; })() : null;
     const finished = withCatalogCodes(withoutMoney({
       ...typed,
       prestaciones: suggestPrestaciones([...typed.odontogram, ...(typed.incomplete ?? []).filter((item) => item.kind === "surface" && !item.surface)], procedureLinesOf(normalizedEvolution?.text ?? typed.evolution?.body ?? ""), (typed.procedures ?? []).map((proc) => ({ text: proc.text, evidence: proc.evidence, code: proc.code })), `${text} ${(typed.diagnoses ?? []).map((dx) => dx.title).join(" ")}`, typed.acts ?? []),
