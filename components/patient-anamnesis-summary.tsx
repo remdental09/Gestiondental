@@ -46,7 +46,7 @@ export function PatientAnamnesisSummary({ patientId, legacyHistory, legacyAllerg
   const history = historyEntries.map(([label, value]) => `${label}: ${value}`).join(" · ") || oldHistory || "Sin registrar";
   const allergies = anamnesis?.allergies || oldAllergies || "Sin registrar";
   const medications = anamnesis?.medications || "Sin registrar";
-  const allergyAlert = anamnesis
+  const allergyAlert = recorded && anamnesis
     ? anamnesisAlerts(anamnesis).some(alert => alert.startsWith("Alergias:"))
     : Boolean(oldAllergies && !/^(niega|no|sin|ninguna|sin alergias|no refiere)\b/i.test(oldAllergies));
   const legacyDiffers = (value: string, currentValue: string) => Boolean(value && currentValue && value.toLocaleLowerCase() !== currentValue.toLocaleLowerCase());

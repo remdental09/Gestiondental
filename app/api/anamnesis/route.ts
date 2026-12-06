@@ -8,6 +8,8 @@ import { loadAnamnesis, saveAnamnesis } from "@/app/anamnesis-db";
 import { anamnesisFromNotes, structureAnamnesis, structureInterview } from "@/lib/dictation/openai-anamnesis";
 import { localAnamnesisFromText } from "@/lib/anamnesis-interview";
 import { addMissingMedications } from "@/lib/anamnesis-drugs";
+import { emptyAnamnesis, withFollowUp } from "@/lib/anamnesis";
+import { chileTodayIso } from "@/lib/dictation/voice-command";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -39,6 +41,24 @@ export async function PUT(request: Request) {
   if (!patientId) return json({ error: "Paciente no encontrado." }, 404);
   try { return json({ anamnesis: await saveAnamnesis(user.userId, patientId, body.anamnesis) }); }
   catch { return json({ error: "No se pudo guardar la anamnesis." }, 500); }
+}
+
+/** Guarda una sola respuesta de las alertas clínicas sobre lo último registrado (no pisa el resto de la anamnesis). `v` vacío la borra. */
+export async function PATCH(request: Request) {
+  const user = await getChatGPTUser();
+  if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
+  if (request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Origen no permitido." }, 403);
+  const body = await request.json().catch(() => null) as { patientId?: unknown; followUp?: { id?: unknown; v?: unknown; basis?: unknown } } | null;
+  const answer = body?.followUp;
+  if (!answer || typeof answer.id !== "string" || typeof answer.v !== "string") return json({ error: "Solicitud inválida." }, 400);
+  const patientId = await ownedPatient(user.userId, body.patientId);
+  if (!patientId) return json({ error: "Paciente no encontrado." }, 404);
+  try {
+    // Lectura estricta: si lo guardado está dañado, no se reemplaza por una ficha vacía.
+    const current = await loadAnamnesis(user.userId, patientId, true) ?? emptyAnamnesis();
+    return json({ anamnesis: await saveAnamnesis(user.userId, patientId, withFollowUp(current, answer.id, answer.v, typeof answer.basis === "string" ? answer.basis : "", chileTodayIso())) });
+  }
+  catch { return json({ error: "No se pudo guardar la respuesta." }, 500); }
 }
 
 /** Ordena un dictado en los campos de la anamnesis. No guarda: el clínico revisa y guarda. */

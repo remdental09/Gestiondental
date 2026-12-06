@@ -28,8 +28,41 @@ export type Anamnesis = {
   lastDentalVisit: string;
   dentalHistory: string;        // trauma, ortodoncia, cirugías orales, sensibilidad, molestias
   observations: string;
+  /** Respuestas de un toque a las preguntas de las alertas clínicas. */
+  followUps?: Record<string, FollowUp>;
   updatedAt?: string;
 };
+
+/** `on`: día de la respuesta (AAAA-MM-DD). `basis`: lo registrado que motivó la pregunta; si cambia, se vuelve a preguntar. */
+export type FollowUp = { v: string; on: string; basis: string };
+const FOLLOW_UP_ID = /^[a-z0-9-]{3,40}$/;
+
+/** Texto de cada opción: es el de los botones y el que se copia al respaldo. */
+export const FOLLOW_UP_OPTIONS: Record<string, string> = {
+  manana: "En la mañana", noche: "En la noche", tolera: "Sí, sin problemas", "no-tolera": "No o le dio crisis",
+  "menos-6-semanas": "Menos de 6 semanas", "6-semanas-6-meses": "6 semanas a 6 meses", "mas-6-meses": "Más de 6 meses",
+  metalico: "Metálico", farmacoactivo: "Con fármaco", "no-sabe": "No sabe", protesis: "Válvula protésica o reparada", endocarditis: "Endocarditis previa",
+  congenita: "Cardiopatía congénita de riesgo", trasplante: "Trasplante con valvulopatía", ninguna: "Ninguna de estas",
+  cancer: "Cáncer", osteoporosis: "Osteoporosis", si: "Sí", no: "No",
+};
+/** Nombre de cada pregunta, para el respaldo. */
+const FOLLOW_UP_TEXT: Record<string, string> = {
+  "hora-rivaroxaban": "Hora de la dosis de rivaroxabán", "hora-edoxaban": "Hora de la dosis de edoxabán", "asma-aine": "Tolera antiinflamatorios",
+  "coronario-fecha": "Antigüedad del infarto o stent", "stent-tipo": "Tipo de stent", "cardiopatia-cual": "Cardiopatía de riesgo de endocarditis",
+  "antirresortivo-motivo": "Motivo del antirresortivo", "antirresortivo-uso": "Ha recibido antirresortivos", "radioterapia-zona": "Radioterapia en cabeza o cuello",
+};
+export const followUpText = (id: string, v: string) => `${FOLLOW_UP_TEXT[id] ?? id}: ${FOLLOW_UP_OPTIONS[v] ?? v}`;
+
+export function normalizeFollowUps(input: unknown): Record<string, FollowUp> {
+  const out: Record<string, FollowUp> = {};
+  if (!input || typeof input !== "object") return out;
+  for (const [id, raw] of Object.entries(input as Record<string, unknown>).slice(0, 30)) {
+    const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const v = typeof r.v === "string" ? r.v.slice(0, 40) : "", on = typeof r.on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.on) ? r.on : "";
+    if (FOLLOW_UP_ID.test(id) && v && on) out[id] = { v, on, basis: typeof r.basis === "string" ? r.basis.slice(0, 200) : "" };
+  }
+  return out;
+}
 
 export const ANAMNESIS_LIMITS = { short: 300, long: 2000 } as const;
 const text = (v: unknown, max: number) => typeof v === "string" ? v.replace(/[ \t]+/g, " ").trim().slice(0, max) : "";
@@ -46,13 +79,22 @@ export function normalizeAnamnesis(input: unknown): Anamnesis {
   const conditions = Array.isArray(r.conditions)
     ? [...new Set(r.conditions.filter((c): c is ConditionId => typeof c === "string" && CONDITION_IDS.has(c)))] : [];
   const pregnancy = ["no", "embarazada", "lactancia", "no-aplica"].includes(r.pregnancy as string) ? r.pregnancy as Anamnesis["pregnancy"] : "";
+  const followUps = normalizeFollowUps(r.followUps);
   return {
+    ...(Object.keys(followUps).length ? { followUps } : {}),
     allergies: text(r.allergies, long), medications: text(r.medications, long), anticoagulants: yn(r.anticoagulants), conditions,
     otherConditions: text(r.otherConditions, long), surgeries: text(r.surgeries, long), hospitalizations: text(r.hospitalizations, long),
     anesthesiaReactions: text(r.anesthesiaReactions, short), pregnancy, smoking: text(r.smoking, short), alcohol: text(r.alcohol, short),
     bruxism: yn(r.bruxism), gumBleeding: yn(r.gumBleeding), lastDentalVisit: text(r.lastDentalVisit, short),
     dentalHistory: text(r.dentalHistory, long), observations: text(r.observations, long),
   };
+}
+
+/** Anota (o borra, con `v` vacío) una respuesta sin tocar el resto de la anamnesis. */
+export function withFollowUp(current: Anamnesis, id: string, v: string, basis: string, on: string): Anamnesis {
+  const followUps = { ...current.followUps };
+  if (v) followUps[id] = { v, on, basis }; else delete followUps[id];
+  return { ...current, followUps: normalizeFollowUps(followUps) };
 }
 
 /** Une una propuesta dictada con lo ya registrado: lo dictado completa y no borra lo anterior. */
@@ -72,7 +114,8 @@ export function mergeAnamnesis(current: Anamnesis, patch: Anamnesis): Anamnesis 
   };
 }
 
-export const hasAnamnesis = (a: Anamnesis | null | undefined) => !!a && JSON.stringify({ ...a, updatedAt: "" }) !== JSON.stringify({ ...emptyAnamnesis(), updatedAt: "" });
+/** Las respuestas de un toque no cuentan como anamnesis registrada: no deben ocultar los antecedentes antiguos de la ficha. */
+export const hasAnamnesis = (a: Anamnesis | null | undefined) => !!a && JSON.stringify({ ...a, followUps: undefined, updatedAt: "" }) !== JSON.stringify({ ...emptyAnamnesis(), updatedAt: "" });
 
 /** Datos que cambian la conducta clínica: se destacan en rojo arriba de la ficha. */
 export function anamnesisAlerts(a: Anamnesis): string[] {
