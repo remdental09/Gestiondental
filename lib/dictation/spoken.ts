@@ -133,9 +133,9 @@ export function depthFrom(text: string): number | null {
   return null;
 }
 
-export type PaymentMethod = "efectivo" | "debito" | "credito" | "transferencia" | "otro";
-export const PAYMENT_METHODS: PaymentMethod[] = ["efectivo", "debito", "credito", "transferencia", "otro"];
-export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { efectivo: "Efectivo", debito: "Débito", credito: "Crédito", transferencia: "Transferencia", otro: "Otro" };
+export type PaymentMethod = "efectivo" | "debito" | "credito" | "transferencia" | "mercadopago" | "transbank" | "otro";
+export const PAYMENT_METHODS: PaymentMethod[] = ["efectivo", "debito", "credito", "transferencia", "mercadopago", "transbank", "otro"];
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { efectivo: "Efectivo", debito: "Débito", credito: "Crédito", transferencia: "Transferencia", mercadopago: "Mercado Pago", transbank: "Transbank · Webpay", otro: "Otro" };
 export function paymentMethodFrom(text: string): PaymentMethod | null {
   const n = fold(text);
   if (/\befectivo\b/.test(n)) return "efectivo";
