@@ -23,7 +23,7 @@ import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { cementedCrownFromEvolution } from "@/app/crown-evidence";
 import { hasMinimumPatientName, minimumNameRequiredMessage } from "@/app/patient-identity";
 import { getDb } from "@/db";
-import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, periodontalExams, toothStatuses } from "@/db/schema";
+import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { isToothBlank, removableEvents, toothNotes } from "@/lib/tooth-clear";
 import { budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, validIsoDate, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
@@ -32,6 +32,7 @@ import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
 import { EVOLUTION_PIECES_DDL, sanitizeChips, type PieceChip } from "@/lib/evolution-lines";
 import { PAYMENT_ALLOCATIONS_DDL, PAYMENT_ALLOCATIONS_INDEX, sanitizeAllocations, type Allocation } from "@/lib/payment-allocation";
+import { buildPaymentInstallments, distributePaymentAcrossPlan, PAYMENT_SCHEDULE_FREQUENCIES, type PaymentSchedule, type PaymentScheduleAllocation, type PaymentScheduleFrequency, type PaymentScheduleInstallment } from "@/lib/payment-schedule";
 import type { OdontogramData, OdontogramSurface, SurfaceFinding } from "@/app/clinical-data";
 import { appendToothHistory, mergeRecentSurfaceEvent, toothHistorySnapshot } from "@/app/odontogram-history";
 import { revertEvolution } from "@/lib/odontogram-timeline";
@@ -184,10 +185,14 @@ const normalizePerio = (raw: unknown) => {
     : { teeth:source };
 };
 
-const PAYMENT_METHODS = new Set(["efectivo", "debito", "credito", "transferencia", "otro"]);
+const PAYMENT_METHODS = new Set(["efectivo", "debito", "credito", "transferencia", "mercadopago", "transbank", "otro"]);
 
 function paymentView(p: typeof payments.$inferSelect) {
   return { id: p.id, patientId: p.patientId, budgetId: p.budgetId, amount: p.amount, method: p.method, concept: p.concept, paidOn: p.paidOn, date: displayDate(p.paidOn) };
+}
+
+function paymentScheduleAllocationView(row: typeof paymentScheduleAllocations.$inferSelect): PaymentScheduleAllocation {
+  return { id: row.id, scheduleId: row.scheduleId, installmentId: row.installmentId, paymentId: row.paymentId, amount: row.amount };
 }
 
 function budgetView(b: typeof budgets.$inferSelect) {
@@ -279,7 +284,7 @@ export async function GET() {
       const authorId = evolutionAuthor(row?.author_id, ownerId);
       return { authorName: row?.author_name || "", authorEmail: row?.author_email || "", mine: authorId === personalId };
     };
-    const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
+    const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
       db.select().from(patients).where(eq(patients.ownerId, ownerId)).orderBy(patients.name),
       db.select().from(evolutions).where(eq(evolutions.ownerId, ownerId)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),
       db.select().from(budgets).where(eq(budgets.ownerId, ownerId)).orderBy(desc(budgets.id)),
@@ -292,6 +297,9 @@ export async function GET() {
       db.select().from(payments).where(eq(payments.ownerId, ownerId)).orderBy(desc(payments.paidOn), desc(payments.id)).catch(() => [] as (typeof payments.$inferSelect)[]),
       // Igual con las etiquetas de diagnóstico (migración 0005).
       db.select().from(evolutionDiagnoses).where(eq(evolutionDiagnoses.ownerId, ownerId)).orderBy(evolutionDiagnoses.id).catch(() => [] as (typeof evolutionDiagnoses.$inferSelect)[]),
+      db.select().from(paymentSchedules).where(eq(paymentSchedules.ownerId, ownerId)).orderBy(desc(paymentSchedules.createdAt)).catch(() => [] as (typeof paymentSchedules.$inferSelect)[]),
+      db.select().from(paymentScheduleInstallments).where(eq(paymentScheduleInstallments.ownerId, ownerId)).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number).catch(() => [] as (typeof paymentScheduleInstallments.$inferSelect)[]),
+      db.select().from(paymentScheduleAllocations).where(eq(paymentScheduleAllocations.ownerId, ownerId)).orderBy(paymentScheduleAllocations.createdAt).catch(() => [] as (typeof paymentScheduleAllocations.$inferSelect)[]),
       profileP, touchP, authorsP, addressesP, profilesP, budgetAuthorsP, allocationRowsP, pieceRowsP, agendaSyncP,
       db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(() => [] as { patientId: number | null }[]),
       db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, receivedAt: patientIntakeLinks.usedAt })
@@ -301,6 +309,21 @@ export async function GET() {
         .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; receivedAt: string | null }[]),
     ]);
     const intakePatientIds = new Set(intakeRows.flatMap(row => row.patientId === null ? [] : [row.patientId]));
+    const installmentsBySchedule = new Map<string, typeof scheduleInstallmentRows>();
+    for (const installment of scheduleInstallmentRows) installmentsBySchedule.set(installment.scheduleId, [...(installmentsBySchedule.get(installment.scheduleId) ?? []), installment]);
+    const schedulesByBudget = new Map<number, PaymentSchedule[]>();
+    for (const row of scheduleRows) {
+      const schedule: PaymentSchedule = {
+        id: row.id, patientId: row.patientId, budgetId: row.budgetId, totalAmount: row.totalAmount,
+        installmentCount: row.installmentCount, frequency: row.frequency as PaymentScheduleFrequency,
+        firstDueOn: row.firstDueOn, status: row.status === "replaced" ? "replaced" : "active",
+        createdAt: row.createdAt,
+        installments: (installmentsBySchedule.get(row.id) ?? []).map(item => ({ id: item.id, scheduleId: item.scheduleId, number: item.number, amount: item.amount, dueOn: item.dueOn })),
+      };
+      schedulesByBudget.set(row.budgetId, [...(schedulesByBudget.get(row.budgetId) ?? []), schedule]);
+    }
+    const scheduleAllocationsByPayment = new Map<number, PaymentScheduleAllocation[]>();
+    for (const row of scheduleAllocationRows) scheduleAllocationsByPayment.set(row.paymentId, [...(scheduleAllocationsByPayment.get(row.paymentId) ?? []), paymentScheduleAllocationView(row)]);
     // Resumen por pieza de cada evolución (tabla aditiva; si no existe aún, la ficha carga igual).
     const piecesByNote = new Map<number, PieceChip[]>();
     for (const row of pieceRows.results) { try { piecesByNote.set(row.evolution_id, sanitizeChips(JSON.parse(row.pieces))); } catch { /* fila dañada: se omite */ } }
@@ -342,7 +365,7 @@ export async function GET() {
         return bs.map(b => {
           const row = budgetAuthorMap.get(b.id);
           const author = row?.author_id || ownerId;
-          return { ...budgetView(b), authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
+          return { ...budgetView(b), paymentSchedules: schedulesByBudget.get(b.id) ?? [], authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
         });
       })(),
       appointments: as.map(a => ({ id: a.id, patientId: a.patientId, day: a.day.split("-").reverse().join("-"), time: a.time, reason: a.reason, ...(agendaSync.minutes[a.id] ? { minutes: agendaSync.minutes[a.id] } : {}) })),
@@ -351,7 +374,7 @@ export async function GET() {
         // Abonos aplicados a ítems (tabla aditiva); los abonos sin asignación son «libres».
         const byPayment = new Map<number, Allocation[]>();
         for (const row of allocationRows.results) byPayment.set(row.payment_id, [...(byPayment.get(row.payment_id) ?? []), { index: row.item_index, label: row.item_label, amount: row.amount }]);
-        return pays.map(p => ({ ...paymentView(p), ...(byPayment.has(p.id) ? { allocations: byPayment.get(p.id) } : {}) }));
+        return pays.map(p => ({ ...paymentView(p), ...(byPayment.has(p.id) ? { allocations: byPayment.get(p.id) } : {}), ...(scheduleAllocationsByPayment.has(p.id) ? { scheduleAllocations: scheduleAllocationsByPayment.get(p.id) } : {}) }));
       })(),
       calendarEvents: [...ces.filter(e => e.status !== "cancelled").map(e => ({ id: e.id, title: e.title, startAt: e.startAt, endAt: e.endAt, sourceTimeZone: e.sourceTimeZone, htmlLink: e.htmlLink, status: e.status, allDay: e.allDay, patientId: e.patientId })), ...snapshot.events],
       calendarSnapshotAt: snapshot.events.length ? snapshot.capturedAt : null,
