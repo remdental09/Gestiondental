@@ -200,3 +200,9 @@ test("dentición temporal: las 10 piezas tienen capas por cara e imágenes de le
   const anterior = toothPhotoFor({ fdi: 53, status: "Sin hallazgos", sealedSurfaces: ["O"] });
   assert.deepEqual(anterior.layers, []);
 });
+
+test("fractura de dentina temporal no muestra una imagen de fractura de esmalte", () => {
+  for (const fdi of [51, 52, 53, 54, 55, 61, 62, 63, 64, 65, 71, 72, 73, 74, 75, 81, 82, 83, 84, 85]) {
+    assert.equal(toothPhotoFor({ fdi, status: "Fractura coronaria con dentina" }), null);
+  }
+});
