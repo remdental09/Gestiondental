@@ -15,8 +15,8 @@ export function normalizePaymentProviderUrl(value: unknown, provider: PaymentPro
     const url = new URL(input);
     const host = url.hostname.toLowerCase();
     const officialHost = provider === "transbank"
-      ? /(^|\\.)transbank\\.cl$/.test(host) || /(^|\\.)webpay\\.cl$/.test(host)
-      : /(^|\\.)mercadopago\\.(cl|com)$/.test(host) || host === "mpago.la";
+      ? /(^|\.)transbank\.cl$/.test(host) || /(^|\.)webpay\.cl$/.test(host)
+      : /(^|\.)mercadopago\.(cl|com)$/.test(host) || host === "mpago.la";
     if (url.protocol !== "https:" || !officialHost || url.username || url.password) return null;
     return url.toString();
   } catch {
@@ -45,10 +45,10 @@ export function paymentLinkMessage(
   budget: { id: number; title: string } | null = null,
   provider: PaymentProvider = "mercadopago",
 ): string {
-  const firstName = patientName.trim().split(/\\s+/)[0] || "";
+  const firstName = patientName.trim().split(/\s+/)[0] || "";
   const greeting = firstName ? `Hola ${firstName}.` : "Hola.";
   const amountText = amount ? ` por ${formatPaymentAmount(amount)}` : "";
-  const budgetText = budget ? `\\nPresupuesto asociado: N° ${budget.id} · ${budget.title}.` : "";
+  const budgetText = budget ? `\nPresupuesto asociado: N° ${budget.id} · ${budget.title}.` : "";
   const providerName = paymentProviderLabel(provider);
-  return `${greeting} Te compartimos el enlace de pago${amountText} de ${clinicName || "la clínica"} mediante ${providerName}.${budgetText}\\n\\n${url}\\n\\nEl pago se completa en ${providerName}. Si ya pagaste, puedes enviarnos el comprobante o avisarnos por este medio.`;
+  return `${greeting} Te compartimos el enlace de pago${amountText} de ${clinicName || "la clínica"} mediante ${providerName}.${budgetText}\n\n${url}\n\nEl pago se completa en ${providerName}. Si ya pagaste, puedes enviarnos el comprobante o avisarnos por este medio.`;
 }
