@@ -5,11 +5,11 @@ import { VENTAJAS_CSS, VENTAJAS_HTML } from "../lib/portada-ventajas.ts";
 
 const page = portadaPage();
 
-test("las ventajas aparecen después de la escena de la cirujana dentista y antes del acceso", () => {
+test("el acceso aparece tras la escena inicial y antes de las ventajas", () => {
   const free = page.indexOf('data-libre');
-  const ventajas = page.indexOf('id="ventajas"');
   const acceso = page.indexOf('id="acceso"');
-  assert.ok(free > 0 && ventajas > free && acceso > ventajas);
+  const ventajas = page.indexOf('id="ventajas"');
+  assert.ok(free > 0 && acceso > 0 && acceso < free && free < ventajas);
 });
 
 test("seis tarjetas con los títulos acordados y el periodontograma «sencillo de alimentar»", () => {
