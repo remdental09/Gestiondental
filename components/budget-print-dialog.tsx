@@ -192,57 +192,57 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
       </DialogHeader>
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section aria-label="Vista previa del PDF" className="min-w-0">
-          <div className="relative h-[70vh] min-h-[420px] overflow-hidden rounded-xl border border-[#dddbe6] bg-[#f1f0f5]" data-testid="budget-pdf-preview">
+          <div className="relative h-[70vh] min-h-[420px] overflow-hidden rounded-xl border border-[#e9e0d8] bg-[#f8f2ed]" data-testid="budget-pdf-preview">
             {pdfUrl && (embedded ? <iframe ref={frameRef} onLoad={() => setLoadedUrl(pdfUrl)} title="Vista previa del presupuesto en PDF" src={pdfUrl} className="size-full bg-white"/>
               : <PdfPages url={pdfUrl} title="Vista previa del presupuesto en PDF" onReady={(url, drawn) => { setLoadedUrl(url); setUndrawnUrl(drawn ? null : url); }} className="size-full"/>)}
-            {(rendering || (drawing && !problem) || (!pdfUrl && !problem && !formatError)) && <p role="status" className="absolute left-3 top-3 rounded-lg bg-white/90 px-3 py-1.5 text-xs text-[#4f4e62] shadow">Armando el PDF…</p>}
+            {(rendering || (drawing && !problem) || (!pdfUrl && !problem && !formatError)) && <p role="status" className="absolute left-3 top-3 rounded-lg bg-white/90 px-3 py-1.5 text-xs text-[#534f61] shadow">Armando el PDF…</p>}
             {formatError && !problem && <p role="status" className="absolute inset-x-3 top-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">La vista no se actualiza hasta que corrijas el diseño: {formatError}</p>}
             {problem && <p role="alert" className="absolute inset-x-3 top-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{problem}</p>}
           </div>
-          {pdfUrl && <a href={pdfUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-[#473a6d] underline"><ExternalLink className="size-3"/>Abrir el PDF en una pestaña nueva</a>}
+          {pdfUrl && <a href={pdfUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-[#594775] underline"><ExternalLink className="size-3"/>Abrir el PDF en una pestaña nueva</a>}
         </section>
 
         <aside className="min-w-0 space-y-4" aria-label="Opciones del presupuesto">
           <div role="radiogroup" aria-label="Formato del presupuesto" className="grid gap-2">
             {modes.map(option => <button key={option.value} type="button" role="radio" aria-checked={mode === option.value} disabled={allUndefined && option.value !== "no-prices"} onClick={() => chooseMode(option.value)}
-              className={"rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 " + (mode === option.value ? "border-[#473a6d] bg-[#efeef4]" : "border-[#dddbe6] bg-white hover:border-[#b8b1d6]")}>
+              className={"rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 " + (mode === option.value ? "border-[#594775] bg-[#f7f1eb]" : "border-[#e9e0d8] bg-white hover:border-[#bcb7d0]")}>
               <span className="block font-semibold">{option.title}</span>
-              <span className="mt-1 block text-xs text-[#615f73]">{option.description}</span>
+              <span className="mt-1 block text-xs text-[#646072]">{option.description}</span>
             </button>)}
           </div>
-          {canEdit && draft ? <details className="rounded-xl border border-[#dddbe6] bg-white p-3" open data-testid="budget-design-editor">
-            <summary className="cursor-pointer text-sm font-semibold text-[#35343f]">Diseño del PDF (colores, firma, condiciones)</summary>
+          {canEdit && draft ? <details className="rounded-xl border border-[#e9e0d8] bg-white p-3" open data-testid="budget-design-editor">
+            <summary className="cursor-pointer text-sm font-semibold text-[#37353e]">Diseño del PDF (colores, firma, condiciones)</summary>
             <div className="mt-4">
               <fieldset disabled={busy === "save"} className="min-w-0 border-0 p-0"><BudgetFormatEditor format={draft} onChange={changeDraft} logo={logo} profileClinic={profileClinic}/></fieldset>
               {formatError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{formatError}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                <Button type="button" size="sm" disabled={busy !== "" || !dirty || Boolean(formatError)} onClick={() => void saveFormat()} className="bg-[#473a6d] text-white hover:bg-[#3a2f5a]"><Save className="mr-2 size-4"/>{busy === "save" ? "Guardando…" : "Guardar como mi diseño"}</Button>
-                <span className="text-xs text-[#6b6a7c]">{dirty ? "Cambios sin guardar: se ven aquí y en la descarga, pero el correo usa el diseño guardado." : "Es tu diseño guardado."}</span>
+                <Button type="button" size="sm" disabled={busy !== "" || !dirty || Boolean(formatError)} onClick={() => void saveFormat()} className="bg-[#594775] text-white hover:bg-[#4b3b62]"><Save className="mr-2 size-4"/>{busy === "save" ? "Guardando…" : "Guardar como mi diseño"}</Button>
+                <span className="text-xs text-[#6e6b7b]">{dirty ? "Cambios sin guardar: se ven aquí y en la descarga, pero el correo usa el diseño guardado." : "Es tu diseño guardado."}</span>
               </div>
             </div>
-          </details> : <p className="rounded-xl border border-[#dddbe6] bg-[#f7f6fa] p-3 text-xs text-[#615f73]">
+          </details> : <p className="rounded-xl border border-[#e9e0d8] bg-[#fbf8f5] p-3 text-xs text-[#646072]">
             {loadFailed ? "No se pudo cargar tu diseño guardado; el PDF sale con el diseño guardado. Recarga la página para editarlo." : editable === null ? "Cargando tu diseño…" : "Este presupuesto lo armó otro profesional del equipo, así que sale con su diseño. Cada uno ajusta el suyo desde sus propios presupuestos."}
           </p>}
         </aside>
       </div>
 
       <div className="space-y-3">
-        {target && <div role="region" aria-label="Confirmar envío" className="rounded-xl border border-[#b8b1d6] bg-[#f7f6fa] p-3 text-sm">
+        {target && <div role="region" aria-label="Confirmar envío" className="rounded-xl border border-[#bcb7d0] bg-[#fbf8f5] p-3 text-sm">
           <p>Se enviará el PDF a <strong>{target.to}</strong> desde <strong>{target.from}</strong>.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" size="sm" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={busy !== "" || !actions.canSend} onClick={() => void sendNow()}>{busy === "send" ? "Enviando…" : "Enviar ahora"}</Button>
+            <Button type="button" size="sm" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={busy !== "" || !actions.canSend} onClick={() => void sendNow()}>{busy === "send" ? "Enviando…" : "Enviar ahora"}</Button>
             <Button type="button" size="sm" variant="outline" disabled={busy === "send"} onClick={() => setTarget(null)}>Cancelar</Button>
           </div>
         </div>}
         {undrawn && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Como no se pudo mostrar la vista previa, el envío queda desactivado. Descarga el PDF para revisarlo.</p>}
-        {(blockSend || formatError) && <p role="status" className="rounded-lg bg-[#f7f6fa] p-3 text-sm text-[#4f4e62]">Para enviar el PDF con estos cambios, primero guarda el diseño: así el paciente recibe exactamente lo que ves.</p>}
+        {(blockSend || formatError) && <p role="status" className="rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#534f61]">Para enviar el PDF con estos cambios, primero guarda el diseño: así el paciente recibe exactamente lo que ves.</p>}
         {notice && <p role={notice.kind === "error" ? "alert" : "status"} className={"rounded-lg p-3 text-sm " + (notice.kind === "error" ? "bg-amber-50 text-amber-950" : "bg-emerald-50 text-emerald-900")}>{notice.text}</p>}
         <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
           <Button type="button" variant="outline" onClick={onClose}>Cerrar</Button>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button type="button" variant="outline" disabled={busy !== "" || !actions.canSend} onClick={() => void prepareSend()}><Mail className="mr-2 size-4"/>{busy === "preview" ? "Preparando…" : "Enviar al correo del paciente"}</Button>
             <Button type="button" variant="outline" disabled={busy !== "" || !canPrint} onClick={printPdf} data-testid="budget-print"><Printer className="mr-2 size-4"/>Imprimir</Button>
-            <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={busy !== "" || !actions.canDownload} onClick={downloadPdf}><Download className="mr-2 size-4"/>Descargar PDF</Button>
+            <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={busy !== "" || !actions.canDownload} onClick={downloadPdf}><Download className="mr-2 size-4"/>Descargar PDF</Button>
           </div>
         </DialogFooter>
       </div>

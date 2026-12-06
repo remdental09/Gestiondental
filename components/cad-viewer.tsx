@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
 
 type Props = { url: string; format: string; name: string; onClose: () => void };
-const BUTTON = "inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-[#c9c4da] bg-white px-3 text-sm font-semibold text-[#473a6d]";
+const BUTTON = "inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-[#d8cec6] bg-white px-3 text-sm font-semibold text-[#594775]";
 
 /** Visor 3D de mallas (STL, PLY y OBJ): gira con un dedo o el mouse, acerca con pellizco o rueda, desplaza con dos dedos o clic derecho. */
 export function CadViewer({ url, format, name, onClose }: Props) {
@@ -82,20 +82,20 @@ export function CadViewer({ url, format, name, onClose }: Props) {
     return () => { disposed = true; cleanup(); };
   }, [url, format]);
 
-  return <div className="rounded-xl border border-[#dddbe6] bg-white p-3" data-testid="cad-viewer">
+  return <div className="rounded-xl border border-[#e9e0d8] bg-white p-3" data-testid="cad-viewer">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <p className="min-w-0 truncate text-sm font-semibold text-[#473a6d]">{name}</p>
+      <p className="min-w-0 truncate text-sm font-semibold text-[#594775]">{name}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={BUTTON} onClick={() => reset.current()} disabled={state !== "listo"}><RotateCcw className="size-4" aria-hidden="true"/>Restablecer</button>
         <button type="button" className={BUTTON} aria-pressed={wireframe} disabled={state !== "listo"} onClick={() => { const next = !wireframe; setWireframe(next); wire.current(next); }}>Malla</button>
         <button type="button" className={BUTTON} onClick={onClose}><X className="size-4" aria-hidden="true"/>Cerrar</button>
       </div>
     </div>
-    <div className="relative h-[55vh] min-h-[280px] w-full overflow-hidden rounded-lg bg-gradient-to-b from-[#eceaf3] to-[#cfcbe0]">
+    <div className="relative h-[55vh] min-h-[280px] w-full overflow-hidden rounded-lg bg-gradient-to-b from-[#f6eee7] to-[#ddd5ce]">
       <div ref={host} className="absolute inset-0"/>
-      {state === "cargando" && <p className="absolute inset-0 flex items-center justify-center text-sm text-[#615f73]" role="status">Cargando el modelo 3D…</p>}
+      {state === "cargando" && <p className="absolute inset-0 flex items-center justify-center text-sm text-[#646072]" role="status">Cargando el modelo 3D…</p>}
       {state === "error" && <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-[#a43542]" role="alert">No se pudo abrir este archivo en 3D. Puedes descargarlo y abrirlo en tu programa.</p>}
     </div>
-    <p className="mt-2 text-xs text-[#6b6a7c]">Un dedo gira · pellizco acerca · dos dedos desplazan (mouse: arrastrar, rueda, clic derecho).</p>
+    <p className="mt-2 text-xs text-[#6e6b7b]">Un dedo gira · pellizco acerca · dos dedos desplazan (mouse: arrastrar, rueda, clic derecho).</p>
   </div>;
 }

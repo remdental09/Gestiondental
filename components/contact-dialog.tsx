@@ -36,30 +36,30 @@ export function ContactDialog({ onClose }: { onClose: () => void }) {
     try { await navigator.clipboard.writeText(PUBLIC_CONTACT_EMAIL); setCopied(true); } catch { setCopied(false); }
   }
 
-  return <div role="dialog" aria-modal="true" aria-labelledby="contacto-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2a2540]/70 p-4 sm:items-center" data-testid="contact-dialog">
-    <form onSubmit={submit} noValidate className="my-6 w-full max-w-md rounded-xl bg-white p-5 text-[#35343f] shadow-xl sm:p-6">
+  return <div role="dialog" aria-modal="true" aria-labelledby="contacto-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#38304a]/70 p-4 sm:items-center" data-testid="contact-dialog">
+    <form onSubmit={submit} noValidate className="my-6 w-full max-w-md rounded-xl bg-white p-5 text-[#37353e] shadow-xl sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <h2 id="contacto-titulo" className="text-2xl font-semibold">Contáctanos</h2>
-        <button type="button" onClick={attemptClose} aria-label="Cerrar" className="rounded-lg p-2 text-[#57566a] hover:bg-[#f1f0f5]"><X className="size-5" /></button>
+        <button type="button" onClick={attemptClose} aria-label="Cerrar" className="rounded-lg p-2 text-[#5b5769] hover:bg-[#f8f2ed]"><X className="size-5" /></button>
       </div>
       {sent ? <>
         <p role="status" className="mt-4 flex gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><Check className="size-5 shrink-0" /><span className="min-w-0">Mensaje enviado. Lo recibimos y lo revisaremos.</span></p>
-        <button type="button" onClick={onClose} className="mt-4 min-h-11 w-full rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a]">Listo</button>
+        <button type="button" onClick={onClose} className="mt-4 min-h-11 w-full rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62]">Listo</button>
       </> : <>
-        <p className="mt-1 text-sm text-[#615f73]">Cuéntanos qué necesitas.</p>
+        <p className="mt-1 text-sm text-[#646072]">Cuéntanos qué necesitas.</p>
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Motivo">
-          {(Object.keys(CONTACT_TOPICS) as ContactTopic[]).map(key => <button key={key} type="button" aria-pressed={topic === key} onClick={() => setTopic(key)} className={`min-h-9 rounded-full border px-3 text-sm font-medium ${topic === key ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d2d4df] bg-white text-[#473a6d] hover:bg-[#f1f0f5]"}`}>{CONTACT_TOPICS[key]}</button>)}
+          {(Object.keys(CONTACT_TOPICS) as ContactTopic[]).map(key => <button key={key} type="button" aria-pressed={topic === key} onClick={() => setTopic(key)} className={`min-h-9 rounded-full border px-3 text-sm font-medium ${topic === key ? "border-[#594775] bg-[#594775] text-white" : "border-[#dfd8d2] bg-white text-[#594775] hover:bg-[#f8f2ed]"}`}>{CONTACT_TOPICS[key]}</button>)}
         </div>
         <label className="mt-4 block text-sm font-medium">Tu mensaje
-          <textarea ref={box} value={message} onChange={e => { setMessage(e.target.value); setError(""); }} rows={5} maxLength={CONTACT_MESSAGE_MAX} className="mt-1 block w-full rounded-lg border border-[#d2d4df] bg-white p-3 text-base font-normal focus-visible:outline-2 focus-visible:outline-[#473a6d]" />
+          <textarea ref={box} value={message} onChange={e => { setMessage(e.target.value); setError(""); }} rows={5} maxLength={CONTACT_MESSAGE_MAX} className="mt-1 block w-full rounded-lg border border-[#dfd8d2] bg-white p-3 text-base font-normal focus-visible:outline-2 focus-visible:outline-[#594775]" />
         </label>
-        <p className="mt-1 text-xs text-[#615f73]">No incluyas datos de pacientes.</p>
+        <p className="mt-1 text-xs text-[#646072]">No incluyas datos de pacientes.</p>
         {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        <button type="submit" disabled={sending} className="mt-4 min-h-11 w-full rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-60">{sending ? "Enviando…" : "Enviar mensaje"}</button>
+        <button type="submit" disabled={sending} className="mt-4 min-h-11 w-full rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-60">{sending ? "Enviando…" : "Enviar mensaje"}</button>
       </>}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#eceaf2] pt-3 text-xs text-[#615f73]">
-        <p>Para otros asuntos: <span className="select-all break-all font-medium text-[#35343f]">{PUBLIC_CONTACT_EMAIL}</span></p>
-        <button type="button" onClick={() => void copy()} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#d2d4df] px-2 font-medium text-[#473a6d] hover:bg-[#f1f0f5]"><Copy className="size-3.5" />{copied ? "Copiado" : "Copiar correo"}</button>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#f6ede6] pt-3 text-xs text-[#646072]">
+        <p>Para otros asuntos: <span className="select-all break-all font-medium text-[#37353e]">{PUBLIC_CONTACT_EMAIL}</span></p>
+        <button type="button" onClick={() => void copy()} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#dfd8d2] px-2 font-medium text-[#594775] hover:bg-[#f8f2ed]"><Copy className="size-3.5" />{copied ? "Copiado" : "Copiar correo"}</button>
       </div>
     </form>
   </div>;

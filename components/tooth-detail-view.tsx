@@ -5,7 +5,7 @@ import { PhotoStack } from "@/components/photo-stack";
 import { CariesOverlay, cariesSpotText } from "@/components/caries-overlay";
 
 const STATUS_TEXT = { planificado: "planificado", "en curso": "en curso", realizado: "realizado" } as const;
-const COLOR: Record<ToothMarkKind, string> = { endodoncia: "#d9743f", perno: "#6b7280", carilla: "#2563eb", onlay: "#b8860b", protesis: "#0e7490", ortodoncia: "#7c3aed" };
+const COLOR: Record<ToothMarkKind, string> = { endodoncia: "#d9743f", perno: "#6b7280", carilla: "#2563eb", onlay: "#b8860b", protesis: "#0e7490", ortodoncia: "#964cdb" };
 
 /**
  * Vista ampliada y esquemática de una pieza (corte lateral: corona arriba, raíz abajo; vestibular a la izquierda).
@@ -20,8 +20,8 @@ export function ToothDetailView({ toothLabel, marks, crown = false, absent = fal
   const endoShown = Boolean(endo && endo.status !== "planificado") || endoDone;
   const photo = fdi ? toothPhotoFor({ fdi, status, implant, implantPhase, crown, endo: endoShown, caries, restored, cariesSurfaces, restoredSurfaces, restorations, sealedSurfaces, placed: placedLayers(marks) }) : null;
   const plannedEndo = Boolean(endo && endo.status === "planificado" && !endoDone && !crown && !implant);
-  return <div className="mt-4 rounded-xl border border-[#dddbe6] bg-white p-4" data-testid="tooth-detail-view">
-    <p className="text-sm font-semibold text-[#3b3355]">Vista ampliada · FDI {toothLabel}</p>
+  return <div className="mt-4 rounded-xl border border-[#e9e0d8] bg-white p-4" data-testid="tooth-detail-view">
+    <p className="text-sm font-semibold text-[#4b3f5e]">Vista ampliada · FDI {toothLabel}</p>
     <div className="mt-2 flex flex-wrap items-start gap-5">
       {photo ? <figure className="relative m-0 w-[210px] shrink-0 overflow-hidden max-sm:mx-auto rounded-xl bg-[#14161b]" data-testid="tooth-photo" data-kind={photo.kind}>
         <span className="block" style={{ opacity: absent ? 0.18 : 1, filter: absent ? "grayscale(1)" : undefined }}><PhotoStack photo={photo} intrinsic eager alt={`Imagen referencial de la pieza ${toothLabel}: ${absent ? absentLabel.toLowerCase() : photo.kind === "lesion" ? (status ?? "estado general") : photo.kind === "sano" ? "sin tratamientos registrados" : photo.kind.replace("-", " ")}`} /></span>
@@ -30,8 +30,8 @@ export function ToothDetailView({ toothLabel, marks, crown = false, absent = fal
         {plannedEndo && <span className={`absolute left-2 ${photo.upper ? "bottom-2" : "top-2"} rounded-full bg-[#f5b946] px-2 py-0.5 text-[11px] font-semibold text-[#3b2a05]`}>Planificado</span>}
         <p className={`absolute inset-x-0 ${photo.upper ? "top-0" : "bottom-0"} bg-black/55 px-2 py-1 text-center text-[10px] text-white/80`}>Imagen referencial, no es el paciente</p>
       </figure> : <svg viewBox="0 0 240 320" role="img" aria-label={`Esquema ampliado de la pieza ${toothLabel}: ${marks.length ? marks.map((item) => `${item.label} ${STATUS_TEXT[item.status]}`).join(", ") : "sin tratamientos dibujados"}`} className="h-[300px] w-[225px] shrink-0">
-        <text x="14" y="18" fontSize="11" fill="#6b6a7c">vestibular</text>
-        <text x="226" y="18" fontSize="11" fill="#6b6a7c" textAnchor="end">palatino / lingual</text>
+        <text x="14" y="18" fontSize="11" fill="#6e6b7b">vestibular</text>
+        <text x="226" y="18" fontSize="11" fill="#6e6b7b" textAnchor="end">palatino / lingual</text>
         {/* Raíz */}
         <path d="M78 150 C82 215 100 285 120 300 C140 285 158 215 162 150 Z" fill="#f4ecd8" stroke="#b9a98a" strokeWidth="2" opacity={absent ? 0.25 : 1} />
         {/* Corona */}
@@ -50,16 +50,16 @@ export function ToothDetailView({ toothLabel, marks, crown = false, absent = fal
         {protesis && <g opacity={soft("protesis")}><path d="M64 152 C44 120 50 54 90 37 C108 28 132 28 150 37 C190 54 196 120 176 152 Z" fill="none" stroke={COLOR.protesis} strokeWidth="4" strokeDasharray={dash("protesis") ?? "10 4"} /><line x1="8" y1="96" x2="52" y2="96" stroke={COLOR.protesis} strokeWidth="6" strokeLinecap="round" /><line x1="188" y1="96" x2="232" y2="96" stroke={COLOR.protesis} strokeWidth="6" strokeLinecap="round" /></g>}
         {/* Bracket y arco */}
         {orto && <g opacity={soft("ortodoncia")}><line x1="10" y1="98" x2="56" y2="98" stroke={COLOR.ortodoncia} strokeWidth="2.5" strokeDasharray={dash("ortodoncia")} /><rect x="42" y="86" width="20" height="24" rx="3" fill={orto.status === "planificado" ? "none" : COLOR.ortodoncia} stroke={COLOR.ortodoncia} strokeWidth="2" strokeDasharray={dash("ortodoncia")} /></g>}
-        {absent && <text x="120" y="170" fontSize="14" textAnchor="middle" fill="#6b6a7c" fontWeight="600">{absentLabel}</text>}
-        <text x="120" y="314" fontSize="10" textAnchor="middle" fill="#6b6a7c">Esquema, no a escala</text>
+        {absent && <text x="120" y="170" fontSize="14" textAnchor="middle" fill="#6e6b7b" fontWeight="600">{absentLabel}</text>}
+        <text x="120" y="314" fontSize="10" textAnchor="middle" fill="#6e6b7b">Esquema, no a escala</text>
       </svg>}
       <div className="min-w-0 flex-1 text-sm">
         {photo && photo.lesions.length > 0 && <p className="mb-2 font-medium text-rose-800" data-testid="tooth-photo-caries">Caries registrada: {photo.lesions.map(cariesSpotText).map(t => t.replace(/^caries /, "")).join(", ")}. Marcada en rojo sobre la imagen.</p>}
-        {marks.length === 0 && !crown ? <p className="text-[#6b6a7c]">Sin endodoncia, perno, carilla, incrustación, prótesis ni ortodoncia registradas en esta pieza.</p> : <ul className="space-y-2">
-          {crown && <li className="flex items-center gap-2"><span className="size-3 rounded-full" style={{ background: "#0284c7" }} />Corona <span className="text-xs text-[#6b6a7c]">registrada</span></li>}
+        {marks.length === 0 && !crown ? <p className="text-[#6e6b7b]">Sin endodoncia, perno, carilla, incrustación, prótesis ni ortodoncia registradas en esta pieza.</p> : <ul className="space-y-2">
+          {crown && <li className="flex items-center gap-2"><span className="size-3 rounded-full" style={{ background: "#0284c7" }} />Corona <span className="text-xs text-[#6e6b7b]">registrada</span></li>}
           {marks.map((item) => <li key={item.kind} className="flex items-center gap-2"><span className="size-3 rounded-full" style={{ background: COLOR[item.kind] }} />{MARK_LABEL[item.kind]} <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${item.status === "realizado" ? "bg-emerald-100 text-emerald-900" : item.status === "en curso" ? "bg-amber-100 text-amber-900" : "bg-[#fde9df] text-[#9a4a26]"}`}>{STATUS_TEXT[item.status]}</span></li>)}
         </ul>}
-        {photo ? <p className="mt-3 text-xs text-[#6b6a7c]" data-testid="tooth-photo-note">La imagen muestra la situación principal de la pieza{photo.kind === "corona" && !endoShown ? " (la corona aparece sobre una pieza con conductos tratados)" : ""}. Perno, carilla, incrustación, prótesis y ortodoncia constan en la lista. Se arma con tu plan y tus evoluciones.</p> : <p className="mt-3 text-xs text-[#6b6a7c]">Lleno: realizado. Punteado: planificado. Se arma con tu plan y tus evoluciones.</p>}
+        {photo ? <p className="mt-3 text-xs text-[#6e6b7b]" data-testid="tooth-photo-note">La imagen muestra la situación principal de la pieza{photo.kind === "corona" && !endoShown ? " (la corona aparece sobre una pieza con conductos tratados)" : ""}. Perno, carilla, incrustación, prótesis y ortodoncia constan en la lista. Se arma con tu plan y tus evoluciones.</p> : <p className="mt-3 text-xs text-[#6e6b7b]">Lleno: realizado. Punteado: planificado. Se arma con tu plan y tus evoluciones.</p>}
       </div>
     </div>
   </div>;

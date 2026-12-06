@@ -6,7 +6,7 @@ import Image from "next/image";
 import { SIGNER_ROLE_LABEL, SIGN_ACCEPTANCE, SIGN_LINK_HOURS, SIGN_METHOD_LABEL, isSignMethod, isSignerRole, type SignatureView, type SignerRole } from "@/lib/consent-signature";
 
 const PAD_W = 600, PAD_H = 240, MIN_STROKE = 120;
-const inputClass = "mt-1 min-h-11 w-full rounded-lg border border-[#d2d4df] bg-white px-3 py-2 text-sm text-[#35343f] outline-none focus:border-[#75669d] focus:ring-2 focus:ring-[#473a6d]/15";
+const inputClass = "mt-1 min-h-11 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 py-2 text-sm text-[#37353e] outline-none focus:border-[#7e6b98] focus:ring-2 focus:ring-[#594775]/15";
 const fmt = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("es-CL", { dateStyle: "long", timeStyle: "short", timeZone: "America/Santiago" }).format(date); };
 
 /** Recuadro para firmar con el dedo, el lápiz o el mouse. Devuelve la firma como PNG transparente, o "" si aún no hay trazo suficiente. */
@@ -16,7 +16,7 @@ export function SignaturePad({ onChange, disabled }: { onChange: (png: string) =
   const [empty, setEmpty] = useState(true);
   useEffect(() => {
     const ctx = ref.current?.getContext("2d");
-    if (ctx) { ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#1f1d2b"; ctx.fillStyle = "#1f1d2b"; }
+    if (ctx) { ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#2b2735"; ctx.fillStyle = "#2b2735"; }
   }, []);
   const point = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -51,10 +51,10 @@ export function SignaturePad({ onChange, disabled }: { onChange: (png: string) =
   };
   return <div>
     <canvas ref={ref} width={PAD_W} height={PAD_H} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} aria-label="Recuadro de firma" data-testid="signature-pad"
-      className="block aspect-[600/240] w-full touch-none rounded-lg border-2 border-dashed border-[#b9b1ce] bg-white"/>
-    <div className="mt-2 flex items-center justify-between gap-3 text-xs text-[#615f73]">
+      className="block aspect-[600/240] w-full touch-none rounded-lg border-2 border-dashed border-[#bbb6c9] bg-white"/>
+    <div className="mt-2 flex items-center justify-between gap-3 text-xs text-[#646072]">
       <span>{empty ? "Firma con el dedo o el lápiz dentro del recuadro." : "Firma lista."}</span>
-      <button type="button" onClick={clear} className="min-h-9 rounded-lg border border-[#b9b1ce] px-3 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]">Borrar y volver a firmar</button>
+      <button type="button" onClick={clear} className="min-h-9 rounded-lg border border-[#bbb6c9] px-3 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]">Borrar y volver a firmar</button>
     </div>
   </div>;
 }
@@ -132,18 +132,18 @@ export function ConsentSigningCard({ documentId, issued, signature, patient, onC
       <p className="mt-1 text-xs">La firma ya aparece en el documento impreso o en PDF.</p>
     </div>;
   }
-  if (!issued) return <p className="rounded-lg bg-[#f3f1f7] p-3 text-sm text-[#473a6d] print:hidden" data-testid="consent-sign-needs-issue">Para que el paciente firme, primero emite el consentimiento con QR: así el texto queda bloqueado y la firma se liga a esa versión.</p>;
+  if (!issued) return <p className="rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775] print:hidden" data-testid="consent-sign-needs-issue">Para que el paciente firme, primero emite el consentimiento con QR: así el texto queda bloqueado y la firma se liga a esa versión.</p>;
 
-  return <div className="space-y-3 rounded-lg border border-[#e6e4ee] bg-white p-4 print:hidden" data-testid="consent-signing">
-    <div><h3 className="flex items-center gap-2 font-semibold text-[#35343f]"><PenLine className="size-4"/>Firma del paciente</h3><p className="mt-1 text-sm text-[#615f73]">Gratis y asociada a la ficha. Elige cómo firma el paciente.</p></div>
+  return <div className="space-y-3 rounded-lg border border-[#efe9e3] bg-white p-4 print:hidden" data-testid="consent-signing">
+    <div><h3 className="flex items-center gap-2 font-semibold text-[#37353e]"><PenLine className="size-4"/>Firma del paciente</h3><p className="mt-1 text-sm text-[#646072]">Gratis y asociada a la ficha. Elige cómo firma el paciente.</p></div>
     {mode === "idle" && <div className="flex flex-wrap gap-2">
-      <button type="button" onClick={() => { setMode("sign"); setError(""); }} disabled={busy} data-testid="consent-sign-now" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50"><Smartphone className="size-4"/>Firmar ahora en pantalla</button>
-      <button type="button" onClick={() => void sendByMail()} disabled={busy || !patient.email} data-testid="consent-sign-mail" title={patient.email ? "" : "La ficha no tiene correo"} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50"><Mail className="size-4"/>Enviar por correo para firmar</button>
-      <button type="button" onClick={() => void makeLink()} disabled={busy} data-testid="consent-sign-link" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#473a6d] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <Send className="size-4"/>}{pending ? "Enviar un enlace nuevo" : "Enviar enlace al paciente"}</button>
+      <button type="button" onClick={() => { setMode("sign"); setError(""); }} disabled={busy} data-testid="consent-sign-now" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><Smartphone className="size-4"/>Firmar ahora en pantalla</button>
+      <button type="button" onClick={() => void sendByMail()} disabled={busy || !patient.email} data-testid="consent-sign-mail" title={patient.email ? "" : "La ficha no tiene correo"} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><Mail className="size-4"/>Enviar por correo para firmar</button>
+      <button type="button" onClick={() => void makeLink()} disabled={busy} data-testid="consent-sign-link" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <Send className="size-4"/>}{pending ? "Enviar un enlace nuevo" : "Enviar enlace al paciente"}</button>
     </div>}
     {mode === "sign" && <div className="space-y-3" data-testid="consent-sign-form">
       <fieldset className="space-y-1 text-sm">
-        <legend className="font-semibold text-[#35343f]">¿Quién firma?</legend>
+        <legend className="font-semibold text-[#37353e]">¿Quién firma?</legend>
         <label className="flex items-center gap-2"><input type="radio" checked={role === "paciente"} onChange={() => setRole("paciente")}/>El paciente ({patient.name})</label>
         <label className="flex items-center gap-2"><input type="radio" checked={role === "representante"} onChange={() => setRole("representante")}/>Su representante legal (padre, madre o tutor)</label>
       </fieldset>
@@ -154,23 +154,23 @@ export function ConsentSigningCard({ documentId, issued, signature, patient, onC
       <label className="flex items-start gap-2 text-sm leading-relaxed"><input type="checkbox" checked={accept} onChange={event => setAccept(event.target.checked)} className="mt-1 size-5 shrink-0"/><span>{SIGN_ACCEPTANCE}</span></label>
       <SignaturePad onChange={setPng} disabled={busy}/>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => void saveSignature()} disabled={busy} data-testid="consent-sign-save" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <CheckCircle2 className="size-4"/>}Guardar firma</button>
-        <button type="button" onClick={() => { setMode("idle"); setError(""); }} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#b9b1ce] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]"><X className="size-4"/>Cancelar</button>
+        <button type="button" onClick={() => void saveSignature()} disabled={busy} data-testid="consent-sign-save" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <CheckCircle2 className="size-4"/>}Guardar firma</button>
+        <button type="button" onClick={() => { setMode("idle"); setError(""); }} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]"><X className="size-4"/>Cancelar</button>
       </div>
     </div>}
-    {link && <div className="space-y-2 rounded-lg bg-[#f3f1f7] p-3 text-sm" data-testid="consent-link">
-      <p className="font-semibold text-[#473a6d]">Enlace listo. Dura {SIGN_LINK_HOURS} horas y sirve una sola vez.</p>
+    {link && <div className="space-y-2 rounded-lg bg-[#f9f4ef] p-3 text-sm" data-testid="consent-link">
+      <p className="font-semibold text-[#594775]">Enlace listo. Dura {SIGN_LINK_HOURS} horas y sirve una sola vez.</p>
       <p className="break-all rounded bg-white p-2 font-mono text-xs">{link.url}</p>
       <div className="flex flex-wrap gap-2">
         {link.whatsapp && <a href={link.whatsapp} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#25d366] px-4 text-sm font-semibold text-white"><MessageCircle className="size-4"/>Enviar por WhatsApp</a>}
-        {patient.email && <a href={`mailto:${patient.email}?subject=${encodeURIComponent("Consentimiento informado para firmar")}&body=${encodeURIComponent(link.message)}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#473a6d] px-4 text-sm font-semibold text-[#473a6d]"><Mail className="size-4"/>Enviar por correo</a>}
-        <button type="button" onClick={() => void copy()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#b9b1ce] bg-white px-4 text-sm font-semibold text-[#473a6d]"><Copy className="size-4"/>{copied ? "Copiado" : "Copiar mensaje"}</button>
+        {patient.email && <a href={`mailto:${patient.email}?subject=${encodeURIComponent("Consentimiento informado para firmar")}&body=${encodeURIComponent(link.message)}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775]"><Mail className="size-4"/>Enviar por correo</a>}
+        <button type="button" onClick={() => void copy()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] bg-white px-4 text-sm font-semibold text-[#594775]"><Copy className="size-4"/>{copied ? "Copiado" : "Copiar mensaje"}</button>
       </div>
-      {!link.whatsapp && <p className="text-xs text-[#615f73]">La ficha no tiene un celular válido para abrir WhatsApp: copia el mensaje y envíalo por el medio que prefieras.</p>}
+      {!link.whatsapp && <p className="text-xs text-[#646072]">La ficha no tiene un celular válido para abrir WhatsApp: copia el mensaje y envíalo por el medio que prefieras.</p>}
     </div>}
-    {mailedTo && pending && !link && <p className="rounded-lg bg-[#f3f1f7] p-3 text-sm text-[#473a6d]" data-testid="consent-mailed">Enviado a {mailedTo}. Cuando el paciente firme, la firma aparece aquí y él recibe una copia en PDF.</p>}
-    {pending && !link && <p className="flex flex-wrap items-center gap-2 text-sm text-[#473a6d]" data-testid="consent-link-pending">Enlace enviado: esperando la firma (vence {fmt(signature!.tokenExpiresAt)}). Esta pantalla se actualiza sola.
-      <button type="button" onClick={() => void cancelLink()} disabled={busy} className="min-h-9 rounded-lg border border-[#b9b1ce] px-3 text-sm font-semibold hover:bg-[#f3f1f7]">Cancelar enlace</button></p>}
+    {mailedTo && pending && !link && <p className="rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775]" data-testid="consent-mailed">Enviado a {mailedTo}. Cuando el paciente firme, la firma aparece aquí y él recibe una copia en PDF.</p>}
+    {pending && !link && <p className="flex flex-wrap items-center gap-2 text-sm text-[#594775]" data-testid="consent-link-pending">Enlace enviado: esperando la firma (vence {fmt(signature!.tokenExpiresAt)}). Esta pantalla se actualiza sola.
+      <button type="button" onClick={() => void cancelLink()} disabled={busy} className="min-h-9 rounded-lg border border-[#bbb6c9] px-3 text-sm font-semibold hover:bg-[#f9f4ef]">Cancelar enlace</button></p>}
     {signature?.status === "pendiente" && !signature.linkActive && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">El último enlace venció sin firmarse. Envía uno nuevo o firma en pantalla.</p>}
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
   </div>;

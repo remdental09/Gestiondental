@@ -58,7 +58,7 @@ const surfacePresets = (tooth: number): Array<{ id: string; label: string; faces
     { id: "limpiar", label: "Limpiar", faces: [] },
   ];
 };
-const fieldClass = "mt-1 block h-10 w-full rounded-lg border border-[#d8d3e3] bg-white px-3 text-sm";
+const fieldClass = "mt-1 block h-10 w-full rounded-lg border border-[#e5dad1] bg-white px-3 text-sm";
 
 function SurfacePicker({
   tooth,
@@ -72,7 +72,7 @@ function SurfacePicker({
   onChange: (next: OdontogramSurface[]) => void;
 }) {
   return (
-    <fieldset className="text-xs font-medium text-[#57566a]">
+    <fieldset className="text-xs font-medium text-[#5b5769]">
       <legend>{legend}</legend>
       <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Combinaciones rápidas de caras">
         {surfacePresets(tooth).map(preset => {
@@ -83,7 +83,7 @@ function SurfacePicker({
               type="button"
               data-testid={`evolve-preset-${preset.id}`}
               onClick={() => onChange([...preset.faces])}
-              className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${active ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d3e3] bg-[#f8f7fb] text-[#473a6d] hover:bg-[#efeaf8]"}`}
+              className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${active ? "border-[#594775] bg-[#594775] text-white" : "border-[#e5dad1] bg-[#fcf9f6] text-[#594775] hover:bg-[#f7f1eb]"}`}
             >
               {preset.label}
             </button>
@@ -92,7 +92,7 @@ function SurfacePicker({
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         {FACES.map(face => (
-          <label key={face} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 ${chosenFaces.includes(face) ? "border-[#473a6d] bg-[#efeaf8]" : "border-[#dddbe6]"}`}>
+          <label key={face} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 ${chosenFaces.includes(face) ? "border-[#594775] bg-[#f7f1eb]" : "border-[#e9e0d8]"}`}>
             <input
               type="checkbox"
               checked={chosenFaces.includes(face)}
@@ -239,10 +239,10 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
   return <>
     <div className="group relative min-w-0 max-w-full">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <button type="button" data-testid="evolve-open" disabled={disabled} onClick={() => { setMessage(""); setOpen(true); }} title="Elige una prestación frecuente, indica la fecha y confirma antes de guardar la evolución de esta pieza." className="min-h-12 max-w-full rounded-xl border-2 border-[#473a6d] bg-white px-4 py-2.5 text-left text-sm font-semibold leading-5 text-[#473a6d] hover:bg-[#f3f1f8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] disabled:opacity-50 sm:text-base">Evolucionar por prestaciones preconfiguradas</button>
-        <button type="button" aria-label="Cómo funciona evolucionar por prestaciones preconfiguradas" aria-describedby="evolve-help" className="flex size-10 shrink-0 items-center justify-center rounded-full border border-[#9d93c4] bg-[#f7f6fa] text-sm font-bold text-[#473a6d] focus-visible:outline-2 focus-visible:outline-[#473a6d]" onClick={event => event.currentTarget.focus()}>?</button>
+        <button type="button" data-testid="evolve-open" disabled={disabled} onClick={() => { setMessage(""); setOpen(true); }} title="Elige una prestación frecuente, indica la fecha y confirma antes de guardar la evolución de esta pieza." className="min-h-12 max-w-full rounded-xl border-2 border-[#594775] bg-white px-4 py-2.5 text-left text-sm font-semibold leading-5 text-[#594775] hover:bg-[#f9f4f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] disabled:opacity-50 sm:text-base">Evolucionar por prestaciones preconfiguradas</button>
+        <button type="button" aria-label="Cómo funciona evolucionar por prestaciones preconfiguradas" aria-describedby="evolve-help" className="flex size-10 shrink-0 items-center justify-center rounded-full border border-[#a29cbb] bg-[#fbf8f5] text-sm font-bold text-[#594775] focus-visible:outline-2 focus-visible:outline-[#594775]" onClick={event => event.currentTarget.focus()}>?</button>
       </div>
-      <p id="evolve-help" role="tooltip" className="mt-2 hidden max-w-md rounded-lg border border-[#d8d3e3] bg-[#f7f6fa] p-3 text-sm leading-5 text-[#3b3355] group-hover:block group-focus-within:block">Elige una prestación frecuente para esta pieza, revisa el hallazgo y la fecha, y confirma. La app registra la evolución y actualiza el odontograma según lo que confirmes.</p>
+      <p id="evolve-help" role="tooltip" className="mt-2 hidden max-w-md rounded-lg border border-[#e5dad1] bg-[#fbf8f5] p-3 text-sm leading-5 text-[#4b3f5e] group-hover:block group-focus-within:block">Elige una prestación frecuente para esta pieza, revisa el hallazgo y la fecha, y confirma. La app registra la evolución y actualiza el odontograma según lo que confirmes.</p>
     </div>
     <Dialog open={open} onOpenChange={next => { if (!next) { engine.current?.abort(); setAudioStatus("idle"); } setOpen(next); }}>
       <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto bg-white" data-testid="evolve-dialog">
@@ -252,23 +252,23 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
         </DialogHeader>
         <div className="space-y-3 text-sm">
           <div>
-            <p className="text-xs font-medium text-[#57566a]">Prestaciones frecuentes por especialidad</p>
+            <p className="text-xs font-medium text-[#5b5769]">Prestaciones frecuentes por especialidad</p>
             <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label="Filtrar prestaciones por especialidad">
               {SPECIALTIES.map(item => (
                 <button
                   key={item}
                   type="button"
                   onClick={() => setSpecialty(item)}
-                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${specialty === item ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d3e3] bg-[#f8f7fb] text-[#473a6d] hover:bg-[#efeaf8]"}`}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${specialty === item ? "border-[#594775] bg-[#594775] text-white" : "border-[#e5dad1] bg-[#fcf9f6] text-[#594775] hover:bg-[#f7f1eb]"}`}
                 >
                   {item === "Todas" ? `Todas (${EVOLVE_PRESETS.length})` : `${item} (${EVOLVE_PRESETS.filter(preset => preset.specialty === item).length})`}
                 </button>
               ))}
             </div>
-            <label className="mt-3 block text-xs font-semibold text-[#57566a]">Buscar prestación
+            <label className="mt-3 block text-xs font-semibold text-[#5b5769]">Buscar prestación
               <input type="search" value={presetSearch} onChange={event => setPresetSearch(event.target.value)} placeholder="Ej.: pulpectomía, control, prótesis" className={fieldClass} data-testid="evolve-search" />
             </label>
-            <label className="mt-3 block text-xs font-semibold text-[#57566a]">Alcance de la atención
+            <label className="mt-3 block text-xs font-semibold text-[#5b5769]">Alcance de la atención
               <select value={scopeValue} onChange={event => setScopeValue(event.target.value)} className={fieldClass} data-testid="evolve-scope">
                 <option value="tooth">Pieza FDI {formatFdi(tooth)}</option>
                 {canEvolveZone(build()) && <>
@@ -277,9 +277,9 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
                   <optgroup label="Sextantes">{availableZones.filter(option => option.group === "sextante").map(option => <option key={option.key} value={zoneValue(dentition, option.key)}>{option.label}</option>)}</optgroup>
                 </>}
               </select>
-              <span className="mt-1 block font-normal text-[#6b6a7c]">La app propone el alcance; puedes cambiarlo antes de guardar.</span>
+              <span className="mt-1 block font-normal text-[#6e6b7b]">La app propone el alcance; puedes cambiarlo antes de guardar.</span>
             </label>
-            <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-[#ebe9f2] bg-[#faf9fc] p-2 sm:grid-cols-2" data-testid="evolve-presets-grid">
+            <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-[#f5ede6] bg-[#fdfaf8] p-2 sm:grid-cols-2" data-testid="evolve-presets-grid">
               {visiblePresets.map(preset => {
                 const selected = presetId === preset.id && kind === preset.kind;
                 return (
@@ -288,18 +288,18 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
                     type="button"
                     data-testid={`evolve-quick-${preset.id}`}
                     onClick={() => applyPreset(preset)}
-                    className={`rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition ${selected ? "border-[#473a6d] bg-[#efeaf8] font-semibold text-[#3b3355]" : "border-[#e2dfeb] bg-white text-[#42565c] hover:border-[#b9b1ce]"}`}
+                    className={`rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition ${selected ? "border-[#594775] bg-[#f7f1eb] font-semibold text-[#4b3f5e]" : "border-[#ece5de] bg-white text-[#42565c] hover:border-[#bbb6c9]"}`}
                   >
                     <span className="block truncate">{preset.label}</span>
-                    <span className="block text-[10px] text-[#6b6a7c]">{preset.specialty}</span>
+                    <span className="block text-[10px] text-[#6e6b7b]">{preset.specialty}</span>
                   </button>
                 );
               })}
-              {visiblePresets.length === 0 && <p className="p-2 text-xs text-[#6b6a7c]">No hay prestaciones con ese nombre en esta especialidad.</p>}
+              {visiblePresets.length === 0 && <p className="p-2 text-xs text-[#6e6b7b]">No hay prestaciones con ese nombre en esta especialidad.</p>}
             </div>
           </div>
 
-          <label className="block text-xs font-medium text-[#57566a]">¿Qué se hizo?
+          <label className="block text-xs font-medium text-[#5b5769]">¿Qué se hizo?
             <select
               data-testid="evolve-kind"
               value={kind}
@@ -319,7 +319,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
               chosenFaces={chosenFaces}
               onChange={setFaces}
             />
-            <label className="block text-xs font-medium text-[#57566a]">Material
+            <label className="block text-xs font-medium text-[#5b5769]">Material
               <select value={material} onChange={e => setMaterial(e.target.value)} className={fieldClass}>
                 {EVOLVE_MATERIALS.map(item => <option key={item}>{item}</option>)}
               </select>
@@ -331,7 +331,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           )}
 
           {kind === "destartraje" && (
-            <label className="block text-xs font-medium text-[#57566a]">Alcance
+            <label className="block text-xs font-medium text-[#5b5769]">Alcance
               <select value={destartrajeScope} onChange={e => setDestartrajeScope(e.target.value as typeof destartrajeScope)} className={fieldClass}>
                 {DESTARTRAJE_SCOPES.map(item => <option key={item} value={item}>{item}</option>)}
               </select>
@@ -339,7 +339,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           )}
 
           {kind === "corona" && (
-            <label className="block text-xs font-medium text-[#57566a]">Material de la corona
+            <label className="block text-xs font-medium text-[#5b5769]">Material de la corona
               <select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>
                 {CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}
               </select>
@@ -348,12 +348,12 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
 
           {kind === "incrustacion" && <>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="block text-xs font-medium text-[#57566a]">Tipo
+              <label className="block text-xs font-medium text-[#5b5769]">Tipo
                 <select value={inlaySubtype} onChange={e => setInlaySubtype(e.target.value as typeof inlaySubtype)} className={fieldClass}>
                   {INLAY_SUBTYPES.map(item => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
-              <label className="block text-xs font-medium text-[#57566a]">Material
+              <label className="block text-xs font-medium text-[#5b5769]">Material
                 <select value={inlayMaterial} onChange={e => setInlayMaterial(e.target.value)} className={fieldClass}>
                   {INLAY_MATERIALS.map(item => <option key={item} value={item}>{item}</option>)}
                 </select>
@@ -363,7 +363,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           </>}
 
           {kind === "carilla" && (
-            <label className="block text-xs font-medium text-[#57566a]">Tipo de carilla (vestibular)
+            <label className="block text-xs font-medium text-[#5b5769]">Tipo de carilla (vestibular)
               <select value={veneerSubtype} onChange={e => setVeneerSubtype(e.target.value as typeof veneerSubtype)} className={fieldClass}>
                 {VENEER_SUBTYPES.map(item => <option key={item} value={item}>{item}</option>)}
               </select>
@@ -371,7 +371,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           )}
 
           {kind === "perno" && (
-            <label className="block text-xs font-medium text-[#57566a]">Tipo de perno / muñón
+            <label className="block text-xs font-medium text-[#5b5769]">Tipo de perno / muñón
               <select value={postSubtype} onChange={e => setPostSubtype(e.target.value as typeof postSubtype)} className={fieldClass}>
                 {POST_SUBTYPES.map(item => <option key={item} value={item}>{item}</option>)}
               </select>
@@ -380,12 +380,12 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
 
           {kind === "puente" && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="block text-xs font-medium text-[#57566a]">Rol en el puente
+              <label className="block text-xs font-medium text-[#5b5769]">Rol en el puente
                 <select value={bridgeRole} onChange={e => setBridgeRole(e.target.value as typeof bridgeRole)} className={fieldClass}>
                   {BRIDGE_ROLES.map(item => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
-              <label className="block text-xs font-medium text-[#57566a]">Material
+              <label className="block text-xs font-medium text-[#5b5769]">Material
                 <select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>
                   {CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}
                 </select>
@@ -395,12 +395,12 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
 
           {kind === "protesis_removible" && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="block text-xs font-medium text-[#57566a]">Tipo de prótesis
+              <label className="block text-xs font-medium text-[#5b5769]">Tipo de prótesis
                 <select value={removableKind} onChange={e => setRemovableKind(e.target.value as typeof removableKind)} className={fieldClass}>
                   {REMOVABLE_KINDS.map(item => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
-              <label className="block text-xs font-medium text-[#57566a]">Etapa
+              <label className="block text-xs font-medium text-[#5b5769]">Etapa
                 <select value={removableStage} onChange={e => setRemovableStage(e.target.value as typeof removableStage)} className={fieldClass}>
                   {REMOVABLE_STAGES.map(item => <option key={item} value={item}>{item}</option>)}
                 </select>
@@ -409,18 +409,18 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           )}
 
           {kind === "implante" && <>
-            <label className="block text-xs font-medium text-[#57566a]">Etapa del implante
+            <label className="block text-xs font-medium text-[#5b5769]">Etapa del implante
               <select value={implantStatus} onChange={e => setImplantStatus(e.target.value as "Implante" | "Implante con pilar")} className={fieldClass}>
                 <option value="Implante">Implante (sumergido o con corona)</option>
                 <option value="Implante con pilar">Implante con pilar, sin corona</option>
               </select>
             </label>
-            <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]">
+            <label className="flex items-center gap-2 text-xs font-medium text-[#5b5769]">
               <input type="checkbox" checked={withCrown} onChange={e => setWithCrown(e.target.checked)} />
               Ya tiene corona sobre el implante
             </label>
             {withCrown && (
-              <label className="block text-xs font-medium text-[#57566a]">Material de la corona
+              <label className="block text-xs font-medium text-[#5b5769]">Material de la corona
                 <select value={crownMaterial} onChange={e => setCrownMaterial(e.target.value)} className={fieldClass}>
                   {CROWN_MATERIALS.map(item => <option key={item}>{item}</option>)}
                 </select>
@@ -429,14 +429,14 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           </>}
 
           {supportsProvisional && (
-            <label className="flex items-center gap-2 text-xs font-medium text-[#57566a]">
+            <label className="flex items-center gap-2 text-xs font-medium text-[#5b5769]">
               <input type="checkbox" data-testid="evolve-provisional" checked={isProvisional} onChange={e => setProvisional(e.target.checked)} />
               Es provisoria / temporal (falta la definitiva)
             </label>
           )}
 
           {kind === "extraccion" && (
-            <label className="block text-xs font-medium text-[#57566a]">Causa de la pérdida
+            <label className="block text-xs font-medium text-[#5b5769]">Causa de la pérdida
               <select value={reason} onChange={e => setReason(e.target.value as typeof reason)} className={fieldClass}>
                 <option value="unknown">Sin registrar</option>
                 <option value="caries">Caries</option>
@@ -446,7 +446,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           )}
 
           {kind === "endodoncia" && (
-            <label className="block text-xs font-medium text-[#57566a]">¿En qué quedó?
+            <label className="block text-xs font-medium text-[#5b5769]">¿En qué quedó?
               <select data-testid="evolve-endo" value={endo} onChange={e => setEndo(e.target.value)} className={fieldClass}>
                 {ENDO_STATUSES.map(item => <option key={item}>{item}</option>)}
               </select>
@@ -454,7 +454,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           )}
 
           {kind === "ortodoncia" && (
-            <label className="block text-xs font-medium text-[#57566a]">Actividad de ortodoncia / plano
+            <label className="block text-xs font-medium text-[#5b5769]">Actividad de ortodoncia / plano
               <select value={orthoAction} onChange={e => setOrthoAction(e.target.value as typeof orthoAction)} className={fieldClass}>
                 {ORTHO_ACTIONS.map(item => <option key={item} value={item}>{item}</option>)}
               </select>
@@ -462,7 +462,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           )}
 
           {kind === "lesion" && (
-            <label className="block text-xs font-medium text-[#57566a]">Lesión
+            <label className="block text-xs font-medium text-[#5b5769]">Lesión
               <select value={lesion} onChange={e => setLesion(e.target.value)} className={fieldClass}>
                 <optgroup label="Lesiones apicales">{APICAL_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup>
                 <optgroup label="Fracturas">{FRACTURE_STATUSES.map(item => <option key={item}>{item}</option>)}</optgroup>
@@ -470,26 +470,26 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
             </label>
           )}
 
-          <label className="block text-xs font-medium text-[#57566a]">Fecha en que se hizo
+          <label className="block text-xs font-medium text-[#5b5769]">Fecha en que se hizo
             <input type="date" data-testid="evolve-date" value={date} max={today} onChange={e => setDate(e.target.value)} className={fieldClass} />
           </label>
-          <label className="block text-xs font-medium text-[#57566a]">{kind === "nota" ? "Evolución" : "Nota (opcional)"}
-            <textarea data-testid="evolve-note" value={note} maxLength={kind === "nota" ? 400 : 300} onChange={e => setNote(e.target.value)} rows={3} className="mt-1 block w-full rounded-lg border border-[#d8d3e3] bg-white px-3 py-2 text-sm" />
+          <label className="block text-xs font-medium text-[#5b5769]">{kind === "nota" ? "Evolución" : "Nota (opcional)"}
+            <textarea data-testid="evolve-note" value={note} maxLength={kind === "nota" ? 400 : 300} onChange={e => setNote(e.target.value)} rows={3} className="mt-1 block w-full rounded-lg border border-[#e5dad1] bg-white px-3 py-2 text-sm" />
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={saving || audioStatus === "starting" || audioStatus === "transcribing"} onClick={() => audioStatus === "recording" ? engine.current?.stop() : startDictation()} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#473a6d] px-3 text-sm font-semibold text-[#473a6d] disabled:opacity-50" data-testid="evolve-dictate-detail">{audioStatus === "recording" ? <MicOff className="size-4" /> : <Mic className="size-4" />}{audioStatus === "recording" ? "Terminar dictado" : audioStatus === "transcribing" ? "Transcribiendo…" : "Dictar detalle"}</button>
-            <span className="text-xs text-[#6b6a7c]">Se añade al mismo borrador; revisa el texto antes de guardar.</span>
+            <button type="button" disabled={saving || audioStatus === "starting" || audioStatus === "transcribing"} onClick={() => audioStatus === "recording" ? engine.current?.stop() : startDictation()} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#594775] px-3 text-sm font-semibold text-[#594775] disabled:opacity-50" data-testid="evolve-dictate-detail">{audioStatus === "recording" ? <MicOff className="size-4" /> : <Mic className="size-4" />}{audioStatus === "recording" ? "Terminar dictado" : audioStatus === "transcribing" ? "Transcribiendo…" : "Dictar detalle"}</button>
+            <span className="text-xs text-[#6e6b7b]">Se añade al mismo borrador; revisa el texto antes de guardar.</span>
           </div>
           {voiceError && <p role="alert" className="text-xs text-rose-700">{voiceError}</p>}
-          <div data-testid="evolve-destination" className="rounded-lg border border-[#d8d3e3] bg-[#f7f6fa] p-3 text-sm text-[#3b3355]">
+          <div data-testid="evolve-destination" className="rounded-lg border border-[#e5dad1] bg-[#fbf8f5] p-3 text-sm text-[#4b3f5e]">
             <strong className="block">Antes de guardar</strong>
             <span className="mt-1 block">{selectedPreset?.label ?? KIND_LABEL[kind]} · {scopeValue === "tooth" ? `FDI ${formatFdi(tooth)}` : availableZones.find(option => zoneValue(dentition, option.key) === scopeValue)?.label ?? "Alcance por revisar"} · {date ? date.split("-").reverse().join("-") : "fecha pendiente"}</span>
             <span className="mt-1 block font-semibold">{scopeValue !== "tooth" || evolveDestination(tooth, build(), date) === "historial" ? "Solo evolución: no se dibuja una marca dental." : "Evolución + odontograma: se actualizará esta pieza."}</span>
           </div>
           {message && <p role="alert" className="text-xs font-medium text-rose-700">{message}</p>}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => { engine.current?.abort(); setAudioStatus("idle"); setOpen(false); }} className="h-10 rounded-lg border border-[#d8d3e3] px-4 text-sm font-medium text-[#473a6d]">Cancelar</button>
-            <button type="button" data-testid="evolve-save" disabled={saving || audioStatus !== "idle"} onClick={() => void save()} className="h-10 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : "Revisar y guardar"}</button>
+            <button type="button" onClick={() => { engine.current?.abort(); setAudioStatus("idle"); setOpen(false); }} className="h-10 rounded-lg border border-[#e5dad1] px-4 text-sm font-medium text-[#594775]">Cancelar</button>
+            <button type="button" data-testid="evolve-save" disabled={saving || audioStatus !== "idle"} onClick={() => void save()} className="h-10 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : "Revisar y guardar"}</button>
           </div>
         </div>
       </DialogContent>

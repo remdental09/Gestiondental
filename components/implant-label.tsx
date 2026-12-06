@@ -37,15 +37,15 @@ export function ImplantLabelCards({ patientId, implant, implants, version }: {
         product.manufactured && `Fabricación: ${expiryLabel(product.manufactured)}`, product.gtin && `GTIN: ${product.gtin}`,
         ...product.details.map(item => item.label ? `${item.label}: ${item.value}` : item.value),
       ].filter(Boolean);
-      return <article key={product.id} className="flex items-start gap-3 rounded-xl border border-[#e6e4ee] bg-white p-3 text-sm" data-testid="implant-label-card">
-        {product.thumbUrl && <a href={product.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir la foto de la etiqueta" className="shrink-0"><img src={product.thumbUrl} alt={`Etiqueta: ${categoryLabel(product.category)} ${product.brand}`.trim()} className="size-20 rounded-lg border border-[#e6e4ee] object-cover" loading="lazy"/></a>}
+      return <article key={product.id} className="flex items-start gap-3 rounded-xl border border-[#efe9e3] bg-white p-3 text-sm" data-testid="implant-label-card">
+        {product.thumbUrl && <a href={product.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir la foto de la etiqueta" className="shrink-0"><img src={product.thumbUrl} alt={`Etiqueta: ${categoryLabel(product.category)} ${product.brand}`.trim()} className="size-20 rounded-lg border border-[#efe9e3] object-cover" loading="lazy"/></a>}
         <div className="min-w-0 flex-1 break-words">
           <p className="font-semibold">{[product.kind || categoryLabel(product.category), product.brand].filter(Boolean).join(" · ")}</p>
-          <p className="text-[#615f73]">{[day(product.placedOn), product.createdByName, product.implantId === implant.id && product.stage && phaseLabel(product.stage)].filter(Boolean).join(" · ")}</p>
+          <p className="text-[#646072]">{[day(product.placedOn), product.createdByName, product.implantId === implant.id && product.stage && phaseLabel(product.stage)].filter(Boolean).join(" · ")}</p>
           {(product.model || measureText(product)) && <p className="mt-1 font-medium">{[product.model, measureText(product)].filter(Boolean).join(" · ")}</p>}
           <p className="mt-1">{trace || <span className="text-[#7a5a12]">Sin lote ni serie registrados</span>}</p>
-          {extra.length > 0 && <ul className="mt-1 text-[#615f73]">{extra.map((line, index) => <li key={index}>{line}</li>)}</ul>}
-          {product.note && <p className="mt-1 text-[#615f73]">{product.note}</p>}
+          {extra.length > 0 && <ul className="mt-1 text-[#646072]">{extra.map((line, index) => <li key={index}>{line}</li>)}</ul>}
+          {product.note && <p className="mt-1 text-[#646072]">{product.note}</p>}
         </div>
       </article>;
     })}

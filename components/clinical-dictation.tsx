@@ -163,7 +163,7 @@ function OriginBadge({ origin, conflict }: { origin?: ItemOrigin; conflict?: boo
 
 function Evidence({ text }: { text?: string }) {
   if (!text) return null;
-  return <p className="mt-1 text-xs text-[#6b6a7c]"><span className="font-medium">Dicho: </span>«{text}»</p>;
+  return <p className="mt-1 text-xs text-[#6e6b7b]"><span className="font-medium">Dicho: </span>«{text}»</p>;
 }
 type ReviewBudget = BudgetChange & { decision: "accepted" | "rejected"; amountText: string };
 
@@ -1150,7 +1150,7 @@ export function ClinicalDictation({
 
   return <>
     {prominent
-      ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#5a4b7c] via-[#473a6d] to-[#3a2f5a] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(71,58,109,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#6a5a8e] hover:via-[#4f4175] hover:to-[#41355f] hover:shadow-[0_18px_38px_-18px_rgba(71,58,109,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6" />Dictar nueva evolución</Button>
+      ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#6c5883] via-[#594775] to-[#4b3b62] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(89,71,117,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#725f89] hover:via-[#614e7c] hover:to-[#524167] hover:shadow-[0_18px_38px_-18px_rgba(89,71,117,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6" />Dictar nueva evolución</Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
       <DialogContent data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
@@ -1159,28 +1159,28 @@ export function ClinicalDictation({
           <DialogDescription>Paciente: {patientName}. Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>
         </DialogHeader>
         {amend
-          ? <div className="rounded-xl border-2 border-[#473a6d] bg-[#ece8f6] p-3 text-sm text-[#3b3355]" role="status" data-testid="dictation-amend-banner">
+          ? <div className="rounded-xl border-2 border-[#594775] bg-[#f6efe8] p-3 text-sm text-[#4b3f5e]" role="status" data-testid="dictation-amend-banner">
               <p className="font-semibold">Estás sumando a la atención{amend.label ? ` del ${amend.label}` : ""}.</p>
               <p className="mt-1 text-xs leading-5">Lo que dictes se agrega a esa misma sesión; lo ya guardado no se reemplaza y la IA evita repetirlo. Para registrar otra sesión, usa «Dictar nueva sesión».</p>
               <button type="button" className="mt-1 text-xs font-semibold underline" onClick={() => { if (!evolutionBody.trim() || window.confirm("¿Pasar a una sesión nueva? Se conserva lo dictado en pantalla.")) setAmend(null); }} data-testid="dictation-amend-switch">Mejor registrar una sesión nueva</button>
             </div>
-          : <p className="rounded-xl bg-[#f7f4f4] px-3 py-2 text-xs text-[#615f73]" data-testid="dictation-new-banner">Se registrará como una sesión nueva. Para sumar a una atención ya guardada, usa «Esta sesión» en su barra de herramientas.</p>}
+          : <p className="rounded-xl bg-[#f7f4f4] px-3 py-2 text-xs text-[#646072]" data-testid="dictation-new-banner">Se registrará como una sesión nueva. Para sumar a una atención ya guardada, usa «Esta sesión» en su barra de herramientas.</p>}
         <div className="space-y-4 text-sm">
-          {!supported && <p className="rounded-lg bg-[#f1f0f5] p-3 leading-6 text-[#3b3355]" role="status">{unsupportedMessage}</p>}
+          {!supported && <p className="rounded-lg bg-[#f8f2ed] p-3 leading-6 text-[#4b3f5e]" role="status">{unsupportedMessage}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="lg" className={`h-16 w-full flex-1 whitespace-normal text-lg font-semibold shadow-md sm:min-w-64 ${listening ? "bg-[#473a6d] ring-4 ring-[#b8b1d6] hover:bg-[#3b3355]" : "bg-[#473a6d] hover:bg-[#3a2f5a]"}`} disabled={transcribing || !!answering} onClick={listening ? stop : () => void start()} aria-pressed={listening} data-testid="dictation-mic">
+            <Button type="button" size="lg" className={`h-16 w-full flex-1 whitespace-normal text-lg font-semibold shadow-md sm:min-w-64 ${listening ? "bg-[#594775] ring-4 ring-[#bcb7d0] hover:bg-[#4b3f5e]" : "bg-[#594775] hover:bg-[#4b3b62]"}`} disabled={transcribing || !!answering} onClick={listening ? stop : () => void start()} aria-pressed={listening} data-testid="dictation-mic">
               {listening ? <><span className="mr-3 size-3 shrink-0 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" /><MicOff className="mr-2 size-6" />Detener · {clock(elapsed)} / {clock(MAX_DICTATION_MS)}</> : <><Mic className="mr-2 size-6" />{transcript.trim() ? "Añadir al dictado" : "Dictar"}</>}
             </Button>
             <Button type="button" variant="outline" onClick={() => { stopWithoutCorrecting(); setTranscript(EXAMPLE); setInterim(""); resetReview(); }} data-testid="dictation-example">Cargar ejemplo</Button>
-            <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={transcribing || structuring || listening || transcript.trim().length < 3} onClick={() => void structure(transcript)} data-testid="dictation-structure"><Sparkles className="mr-2 size-4" aria-hidden="true" />{structuring ? "Corrigiendo texto…" : outcome ? "Volver a corregir texto" : "Corregir texto"}</Button>
+            <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={transcribing || structuring || listening || transcript.trim().length < 3} onClick={() => void structure(transcript)} data-testid="dictation-structure"><Sparkles className="mr-2 size-4" aria-hidden="true" />{structuring ? "Corrigiendo texto…" : outcome ? "Volver a corregir texto" : "Corregir texto"}</Button>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Corrección del dictado" data-testid="dictation-correction-options">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[#473a6d]">Corrección</span>
+              <span className="text-xs font-semibold uppercase tracking-wide text-[#594775]">Corrección</span>
               <Button type="button" size="sm" variant="outline" className="bg-white" aria-pressed={speakAlerts} onClick={toggleSpeak} data-testid="dictation-voice-toggle">{speakAlerts ? "🔊 Con voz" : "🔇 Sin voz"}</Button>
               <Button type="button" size="sm" variant="outline" className="bg-white" aria-pressed={reviewLevel === "full"} onClick={toggleReviewLevel} data-testid="dictation-review-toggle" title={reviewLevel === "basic" ? "Solo detecta diagnóstico, procedimientos y plan" : "Segunda opinión de la IA y todos los avisos"}>{reviewLevel === "basic" ? "Revisión básica" : "Revisión completa"}</Button>
             </div>
-            <details className="text-xs text-[#473a6d]">
+            <details className="text-xs text-[#594775]">
               <summary className="cursor-pointer font-medium hover:underline">¿Cómo funciona el dictado? (máx. 4 min por toma)</summary>
               <p className="mt-2 max-w-xl rounded-lg bg-sky-50 p-3 leading-5 text-sky-950" role="note">{AUDIO_DICTATION_NOTICE} Dicta libre: «punto» o «punto aparte» separa frases.</p>
             </details>
@@ -1191,10 +1191,10 @@ export function ClinicalDictation({
           {speechError && <p role="alert" className="text-[#a43542]">{speechError}</p>}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="dictation-transcript-box" className="text-base font-semibold text-[#2a2540]">Transcripción del dictado <span className="text-xs font-normal text-[#615f73]">(editable; se usa como referencia y no se incorpora tal cual a la evolución)</span></label>
-              {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#efeef7] px-3 py-1 text-xs font-semibold text-[#473a6d]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {hasLivePreview() ? "vista en vivo mientras hablas" : "el texto aparece al detener"}</span>}
+              <label htmlFor="dictation-transcript-box" className="text-base font-semibold text-[#38304a]">Transcripción del dictado <span className="text-xs font-normal text-[#646072]">(editable; se usa como referencia y no se incorpora tal cual a la evolución)</span></label>
+              {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#f8f2ed] px-3 py-1 text-xs font-semibold text-[#594775]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {hasLivePreview() ? "vista en vivo mientras hablas" : "el texto aparece al detener"}</span>}
             </div>
-            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#1f1a33] shadow-xs md:text-xl ${listening ? "border-[#473a6d] bg-[#f8f7fc]" : "border-[#cbc5e2] bg-[#fcfbfe] focus-visible:border-[#473a6d] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
+            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
           </div>
           {command && onAnnul && !structuring && <VoiceCommandCard key={command.evidence} command={command} notes={notes} patientName={patientName} onConfirm={onAnnul} onDismiss={() => { setCommandIgnored(true); void structure(transcript); }} />}
           {formError && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-950" data-testid="dictation-error">
@@ -1206,10 +1206,10 @@ export function ClinicalDictation({
             <p className="mt-1 text-xs leading-5">La nota de abajo salió solo de las reglas locales (diccionario y secciones por palabras clave). Revísala con más cuidado o reintenta.</p>
             <Button type="button" size="sm" variant="outline" className="mt-2 bg-white" disabled={transcribing || structuring} onClick={() => void structure(lastStructured || transcript)} data-testid="dictation-retry-ai">{structuring ? "Corrigiendo con IA…" : "Reintentar con IA"}</Button>
           </div>}
-          {outcome && !outcome.aiError && outcome.aiNote && <p className="text-xs text-[#6b6a7c]" data-testid="dictation-ai-provider">{outcome.aiNote}</p>}
-          {outcome && !outcome.aiError && <p className="rounded-lg bg-[#f1f0f5] p-3 leading-6 text-[#3b3355]" role="status">{outcome.notice ?? "Revisa la evolución clínica redactada. Los campos estructurados son opcionales y no detienen su guardado."}</p>}
+          {outcome && !outcome.aiError && outcome.aiNote && <p className="text-xs text-[#6e6b7b]" data-testid="dictation-ai-provider">{outcome.aiNote}</p>}
+          {outcome && !outcome.aiError && <p className="rounded-lg bg-[#f8f2ed] p-3 leading-6 text-[#4b3f5e]" role="status">{outcome.notice ?? "Revisa la evolución clínica redactada. Los campos estructurados son opcionales y no detienen su guardado."}</p>}
           {proposal && <div className="space-y-4" data-testid="dictation-review">
-            {patientVariants.length > 0 && patientWarnings.length === 0 && <p className="rounded-lg bg-[#f1f0f5] p-3 text-xs text-[#3b3355]" role="status" data-testid="dictation-patient-variant">{patientVariants.join(" ")}</p>}
+            {patientVariants.length > 0 && patientWarnings.length === 0 && <p className="rounded-lg bg-[#f8f2ed] p-3 text-xs text-[#4b3f5e]" role="status" data-testid="dictation-patient-variant">{patientVariants.join(" ")}</p>}
             {patientWarnings.length > 0 && <section role="alert" className="rounded-xl border-2 border-rose-400 bg-rose-50 p-4 text-rose-950" data-testid="dictation-patient-warning">
               <h3 className="text-base font-semibold">¿Es el paciente correcto?</h3>
               <p className="mt-1 text-sm">La ficha abierta es de <strong>{patientName}</strong>{patient?.rut ? ` (RUT ${patient.rut})` : ""}.</p>
@@ -1219,22 +1219,22 @@ export function ClinicalDictation({
                 <span>Confirmo que este dictado corresponde a {patientName}. Si no, cierra y abre la ficha correcta.</span>
               </label>
             </section>}
-            <section className="rounded-xl border border-[#dddbe6] p-4" data-testid="dictation-evolution">
+            <section className="rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-evolution">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-semibold">Evolución clínica de hoy{proposal.evolutionKind ? <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">{proposal.evolutionKind.label}</span> : null}</h3>
               </div>
-              <p className="mt-1 text-xs leading-5 text-[#615f73]">Revisa la redacción del diagnóstico, los procedimientos y el plan indicado. Las preguntas y los datos de pago o presupuesto quedan abajo y no bloquean el guardado.</p>
+              <p className="mt-1 text-xs leading-5 text-[#646072]">Revisa la redacción del diagnóstico, los procedimientos y el plan indicado. Las preguntas y los datos de pago o presupuesto quedan abajo y no bloquean el guardado.</p>
               <details className="mt-2">
-                <summary className="cursor-pointer text-xs font-medium text-[#473a6d]">{amend ? "Ver lo ya guardado en esta sesión (no se reemplaza)" : "Ver última evolución guardada (no se reemplaza)"}</summary>
-                <p className="mt-2 whitespace-pre-wrap rounded-lg bg-[#f7f4f4] p-3 text-sm text-[#6b6a7c]">{amend ? `${amend.title}\n${amend.body}` : latestNote ? `${latestNote.title}\n${latestNote.body}` : "Sin evoluciones registradas"}</p>
+                <summary className="cursor-pointer text-xs font-medium text-[#594775]">{amend ? "Ver lo ya guardado en esta sesión (no se reemplaza)" : "Ver última evolución guardada (no se reemplaza)"}</summary>
+                <p className="mt-2 whitespace-pre-wrap rounded-lg bg-[#f7f4f4] p-3 text-sm text-[#6e6b7b]">{amend ? `${amend.title}\n${amend.body}` : latestNote ? `${latestNote.title}\n${latestNote.body}` : "Sin evoluciones registradas"}</p>
               </details>
               {proposal.evolution ? <>
-                <p className="mt-3 text-sm font-medium text-[#3b3355]">Nota clínica redactada · <span className="font-normal text-[#615f73]">toca el texto y corrígelo libremente antes de guardar</span></p>
+                <p className="mt-3 text-sm font-medium text-[#4b3f5e]">Nota clínica redactada · <span className="font-normal text-[#646072]">toca el texto y corrígelo libremente antes de guardar</span></p>
                 <Input className="mt-1" aria-label="Título de la evolución" value={evolutionTitle} onChange={(event) => setEvolutionTitle(event.target.value)} />
-                {!amend && <label className="mt-2 block text-xs text-[#6b6a7c]">Fecha de atención (opcional; vacío = hoy)
+                {!amend && <label className="mt-2 block text-xs text-[#6e6b7b]">Fecha de atención (opcional; vacío = hoy)
                   <Input className="mt-1 w-full min-w-0 max-w-full" type="date" aria-label="Fecha de atención" max={chileDay(new Date().toISOString())} value={attentionDate} onChange={(event) => setAttentionDate(event.target.value)} />
                 </label>}
-                <Textarea className="mt-2 min-h-56 w-full min-w-0 max-w-full cursor-text border-2 border-emerald-300 bg-emerald-50 p-4 text-base leading-relaxed focus-visible:border-[#473a6d] focus-visible:bg-white sm:min-h-64 md:text-lg" aria-label="Cuerpo de la evolución (editable)" spellCheck lang="es" rows={10} value={evolutionBody} onChange={(event) => setEvolutionBody(event.target.value)} data-testid="dictation-evolution-body" />
+                <Textarea className="mt-2 min-h-56 w-full min-w-0 max-w-full cursor-text border-2 border-emerald-300 bg-emerald-50 p-4 text-base leading-relaxed focus-visible:border-[#594775] focus-visible:bg-white sm:min-h-64 md:text-lg" aria-label="Cuerpo de la evolución (editable)" spellCheck lang="es" rows={10} value={evolutionBody} onChange={(event) => setEvolutionBody(event.target.value)} data-testid="dictation-evolution-body" />
                 {(() => { const mismatch = toothMismatch(evolutionTitle, evolutionBody); return mismatch && <p role="alert" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950" data-testid="dictation-tooth-mismatch">El título menciona la pieza {mismatch.title.join(", ")} pero el texto habla de la pieza {mismatch.body.join(", ")}. Corrige el que esté mal antes de guardar.</p>; })()}
                 {fidelity.length > 0 && <section role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="dictation-fidelity">
                   <p className="font-semibold">Revisa: {fidelity.length === 1 ? "1 dato de la nota no aparece" : `${fidelity.length} datos de la nota no aparecen`} en tu dictado</p>
@@ -1248,10 +1248,10 @@ export function ClinicalDictation({
                       </li>;
                     })}
                   </ul>
-                  {proposal.transcript && <details className="mt-2"><summary className="cursor-pointer text-xs font-medium text-[#473a6d]">Ver lo que dictaste</summary><p className="mt-1 whitespace-pre-wrap rounded bg-white p-2 text-xs text-[#3b3355]">{proposal.transcript}</p></details>}
+                  {proposal.transcript && <details className="mt-2"><summary className="cursor-pointer text-xs font-medium text-[#594775]">Ver lo que dictaste</summary><p className="mt-1 whitespace-pre-wrap rounded bg-white p-2 text-xs text-[#4b3f5e]">{proposal.transcript}</p></details>}
                 </section>}
-                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#615f73]"><span>Una vez guardada, la evolución queda cerrada: solo puede anularse y registrarse otra.</span>{proposal.evolution && (evolutionBody !== proposal.evolution.body || evolutionTitle !== proposal.evolution.title) && <button type="button" className="font-semibold text-[#473a6d] underline" onClick={() => { if (window.confirm("¿Descartar tus cambios y volver al texto propuesto?")) { setEvolutionTitle(proposal.evolution?.title ?? ""); setEvolutionBody(proposal.evolution?.body ?? ""); } }}>Volver al texto propuesto</button>}</div>
-              </> : <p className="mt-3 text-[#6b6a7c]">El dictado no produjo una evolución.</p>}
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#646072]"><span>Una vez guardada, la evolución queda cerrada: solo puede anularse y registrarse otra.</span>{proposal.evolution && (evolutionBody !== proposal.evolution.body || evolutionTitle !== proposal.evolution.title) && <button type="button" className="font-semibold text-[#594775] underline" onClick={() => { if (window.confirm("¿Descartar tus cambios y volver al texto propuesto?")) { setEvolutionTitle(proposal.evolution?.title ?? ""); setEvolutionBody(proposal.evolution?.body ?? ""); } }}>Volver al texto propuesto</button>}</div>
+              </> : <p className="mt-3 text-[#6e6b7b]">El dictado no produjo una evolución.</p>}
               {contradictions.length > 0 && <section role="alert" className="mt-3 rounded-xl border-2 border-rose-400 bg-rose-50 p-4 text-sm text-rose-950" data-testid="dictation-clinical-contradictions">
                 <h4 className="font-semibold text-rose-900">Contradicción clínica con el odontograma</h4>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
@@ -1266,22 +1266,22 @@ export function ClinicalDictation({
             </section>
             {detail && <>
             {lines.length > 0 && <EvolutionLinesBlock lines={lines} onChange={setLines} budgets={openBudgets} selected={lineSelected} onToggle={(id) => setLineSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; })} target={lineTarget} onTarget={setLineTarget} disabled={saving || !!result?.ok} onRetooth={(from, to) => setTeeth((current) => current.map((entry) => entry.tooth === from ? { ...entry, tooth: to, toothText: formatFdi(to) } : entry))} />}
-            {advances.length > 0 && <section className="rounded-xl border border-[#dddbe6] p-4" data-testid="dictation-advances">
+            {advances.length > 0 && <section className="rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-advances">
               <h3 className="font-semibold">Tratamientos que avanza esta evolución</h3>
-              <p className="mt-1 text-xs text-[#615f73]">Según los procedimientos realizados y lo ya registrado en cada pieza.</p>
-              <ul className="mt-2 space-y-2 text-sm">{advances.map((item) => <li key={item.key} className="rounded-lg border border-[#ebe9f2] px-3 py-2">
+              <p className="mt-1 text-xs text-[#646072]">Según los procedimientos realizados y lo ya registrado en cada pieza.</p>
+              <ul className="mt-2 space-y-2 text-sm">{advances.map((item) => <li key={item.key} className="rounded-lg border border-[#f5ede6] px-3 py-2">
                 <span className="font-medium">{item.name} · FDI {formatFdi(item.tooth)}</span>{" "}
-                <span className="text-xs text-[#57566a]">{item.from === "nuevo" ? "nuevo" : item.from} → <strong>{item.to}</strong></span>
+                <span className="text-xs text-[#5b5769]">{item.from === "nuevo" ? "nuevo" : item.from} → <strong>{item.to}</strong></span>
                 {item.next && <p className="mt-1 text-xs font-medium text-amber-900">{item.next}</p>}
-                {item.closable && <label className="mt-2 flex items-start gap-2 text-xs text-[#3b3355]"><input type="checkbox" className="mt-0.5" checked={!keepPending.has(linkKey(item.closable))} onChange={(event) => { const key = linkKey(item.closable!); setKeepPending((previous) => { const next = new Set(previous); if (event.target.checked) next.delete(key); else next.add(key); return next; }); }} /><span>Marcar realizada en el presupuesto: «{item.closable.label}»</span></label>}
+                {item.closable && <label className="mt-2 flex items-start gap-2 text-xs text-[#4b3f5e]"><input type="checkbox" className="mt-0.5" checked={!keepPending.has(linkKey(item.closable))} onChange={(event) => { const key = linkKey(item.closable!); setKeepPending((previous) => { const next = new Set(previous); if (event.target.checked) next.delete(key); else next.add(key); return next; }); }} /><span>Marcar realizada en el presupuesto: «{item.closable.label}»</span></label>}
               </li>)}</ul>
             </section>}
-            <section className="rounded-xl border border-[#dddbe6] p-4" data-testid="dictation-prestaciones">
+            <section className="rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-prestaciones">
               <h3 className="font-semibold">Prestaciones realizadas (arancel)</h3>
-              <p className="mt-1 text-xs text-[#615f73]">Prestaciones del arancel que la app identificó en lo que dictaste hoy (sin montos). Se guardan en la nota. Quita las que no correspondan o agrega otra.</p>
+              <p className="mt-1 text-xs text-[#646072]">Prestaciones del arancel que la app identificó en lo que dictaste hoy (sin montos). Se guardan en la nota. Quita las que no correspondan o agrega otra.</p>
               <ul className="mt-2 space-y-2">
-                {prestItems.length === 0 && <li className="rounded-lg border border-dashed border-[#dddbe6] p-3 text-xs text-[#6b6a7c]">No se detectó ninguna prestación; puedes agregarla abajo.</li>}
-                {prestItems.map((item) => <li key={item.id} className={`rounded-lg border p-3 ${item.decision === "accepted" ? "border-emerald-200 bg-white" : "border-[#e6e4ee] bg-[#f9f9fb] opacity-80"}`} data-testid="dictation-prestacion">
+                {prestItems.length === 0 && <li className="rounded-lg border border-dashed border-[#e9e0d8] p-3 text-xs text-[#6e6b7b]">No se detectó ninguna prestación; puedes agregarla abajo.</li>}
+                {prestItems.map((item) => <li key={item.id} className={`rounded-lg border p-3 ${item.decision === "accepted" ? "border-emerald-200 bg-white" : "border-[#efe9e3] bg-[#fcfaf8] opacity-80"}`} data-testid="dictation-prestacion">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div><p className="font-semibold">{prestacionName(item)}</p>{item.evidence && <Evidence text={item.evidence} />}{item.advisory && <p className="mt-1 rounded bg-rose-50 px-2 py-1 text-xs font-medium text-rose-800" data-testid="dictation-prestacion-advisory">Revisión clínica: {item.advisory} Márcala solo si de verdad corresponde.</p>}</div>
                     <div className="flex gap-2"><Decision value={item.decision} onChange={(decision) => setPrestItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, decision } : entry))} /><Button type="button" size="sm" variant="outline" onClick={() => setPrestItems((current) => current.filter((entry) => entry.id !== item.id))}>Quitar</Button></div>
@@ -1293,18 +1293,18 @@ export function ClinicalDictation({
               </label>
               {prestSearch.trim().length >= 2 && <ul className="mt-2 space-y-1">{searchPrestaciones(prestSearch, 6).map((result) => <li key={result.code}><button type="button" className="w-full rounded-md border px-2 py-1 text-left text-xs hover:bg-emerald-50" onClick={() => { setPrestItems((current) => current.some((entry) => entry.code === result.code) ? current : [...current, { id: `pr-manual-${Date.now()}`, code: result.code, name: result.name, tooth: null, evidence: "", decision: "accepted" as const }]); setPrestSearch(""); }}>{result.code} · {result.name}</button></li>)}</ul>}
             </section>
-            {((proposal.items ?? []).some((item) => item.tooth || item.kind === "realizado") || (proposal.itemWarnings ?? []).length > 0) && <section className="rounded-xl border border-[#dddbe6] p-4" data-testid="dictation-items">
+            {((proposal.items ?? []).some((item) => item.tooth || item.kind === "realizado") || (proposal.itemWarnings ?? []).length > 0) && <section className="rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-items">
               <h3 className="font-semibold">Lista clínica: diagnóstico · plan · realizado</h3>
-              <p className="mt-1 text-xs text-[#615f73]">De aquí salen el odontograma, el arancel y los diagnósticos. Lo planificado no se marca como hecho.</p>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">{(["diagnostico", "realizado", "plan"] as const).map((kind) => { const list = (proposal.items ?? []).filter((item) => item.kind === kind && (item.tooth || item.category !== "otro")); return <div key={kind} className={`rounded-lg border p-2 text-xs ${kind === "plan" ? "border-dashed border-[#b9b4cc]" : "border-[#ebe9f2]"}`} data-testid={`dictation-items-${kind}`}>
+              <p className="mt-1 text-xs text-[#646072]">De aquí salen el odontograma, el arancel y los diagnósticos. Lo planificado no se marca como hecho.</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-3">{(["diagnostico", "realizado", "plan"] as const).map((kind) => { const list = (proposal.items ?? []).filter((item) => item.kind === kind && (item.tooth || item.category !== "otro")); return <div key={kind} className={`rounded-lg border p-2 text-xs ${kind === "plan" ? "border-dashed border-[#bbb8c8]" : "border-[#f5ede6]"}`} data-testid={`dictation-items-${kind}`}>
                 <p className="font-semibold">{kind === "diagnostico" ? "Diagnóstico / hallazgo" : kind === "plan" ? "Plan" : "Realizado hoy"}</p>
-                {list.length === 0 ? <p className="mt-1 text-[#6b6a7c]">—</p> : <ul className="mt-1 space-y-1">{list.map((item) => <li key={item.id}>{item.tooth ? `FDI ${formatFdi(item.tooth)}${item.chile ? ` (${item.chile})` : ""} · ` : ""}{item.category === "otro" ? item.what.slice(0, 60) : item.category.replace("_", " ")}{item.grade ? ` grado ${item.grade}` : ""}{item.origin === "ia" ? <span className="text-amber-800"> · por confirmar</span> : null}</li>)}</ul>}
+                {list.length === 0 ? <p className="mt-1 text-[#6e6b7b]">—</p> : <ul className="mt-1 space-y-1">{list.map((item) => <li key={item.id}>{item.tooth ? `FDI ${formatFdi(item.tooth)}${item.chile ? ` (${item.chile})` : ""} · ` : ""}{item.category === "otro" ? item.what.slice(0, 60) : item.category.replace("_", " ")}{item.grade ? ` grado ${item.grade}` : ""}{item.origin === "ia" ? <span className="text-amber-800"> · por confirmar</span> : null}</li>)}</ul>}
               </div>; })}</div>
               {(proposal.itemWarnings ?? []).length > 0 && <ul className="mt-2 space-y-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-950" data-testid="dictation-item-warnings">{(proposal.itemWarnings ?? []).map((warning) => <li key={warning}>{warning}</li>)}</ul>}
             </section>}
-            {missing.length > 0 && <section className="rounded-xl border border-[#dddbe6] bg-white p-3 text-sm text-[#3b3355]" data-testid="dictation-missing">
+            {missing.length > 0 && <section className="rounded-xl border border-[#e9e0d8] bg-white p-3 text-sm text-[#4b3f5e]" data-testid="dictation-missing">
               <p><strong>Falta (opcional):</strong> {missing.join(" · ")}</p>
-              <p className="mt-1 text-xs text-[#615f73]">No es obligatorio y no impide guardar la evolución. Puedes aclararlo después.</p>
+              <p className="mt-1 text-xs text-[#646072]">No es obligatorio y no impide guardar la evolución. Puedes aclararlo después.</p>
             </section>}
             {noticeList.length > 0 && <section className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-sm text-amber-950" data-testid="dictation-notices">
               <h3 className="font-semibold">Avisos (no impiden guardar)</h3>
@@ -1345,38 +1345,38 @@ export function ClinicalDictation({
                 <p className="text-sm">{question}</p>
                 <div className="mt-1 flex gap-2">
                   <Input className="bg-white text-base sm:text-sm" disabled={transcribing || answering === question} aria-label={`Respuesta: ${question}`} value={answers[question] ?? ""} onChange={(event) => setAnswers((current) => ({ ...current, [question]: event.target.value }))} placeholder={answering === question ? "Escuchando… se detiene solo" : "Respuesta"} />
-                  <Button type="button" variant={answering === question ? "default" : "outline"} size="icon" className={`shrink-0 ${answering === question ? "bg-[#473a6d] hover:bg-[#3a2f5a]" : ""}`} disabled={transcribing || listening} aria-label={answering === question ? "Detener respuesta dictada" : "Dictar respuesta"} aria-pressed={answering === question} onClick={() => void dictateAnswer(question)}>{answering === question ? <MicOff className="size-4" /> : <Mic className="size-4" />}</Button>
+                  <Button type="button" variant={answering === question ? "default" : "outline"} size="icon" className={`shrink-0 ${answering === question ? "bg-[#594775] hover:bg-[#4b3b62]" : ""}`} disabled={transcribing || listening} aria-label={answering === question ? "Detener respuesta dictada" : "Dictar respuesta"} aria-pressed={answering === question} onClick={() => void dictateAnswer(question)}>{answering === question ? <MicOff className="size-4" /> : <Mic className="size-4" />}</Button>
                 </div>
               </li>)}</ul>
-              <Button type="button" className="mt-3 bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={transcribing || structuring || !Object.values(answers).some((value) => value.trim())} onClick={applyAnswers} data-testid="dictation-apply-answers">{structuring ? "Aplicando…" : "Aplicar respuestas"}</Button>
+              <Button type="button" className="mt-3 bg-[#594775] hover:bg-[#4b3b62]" disabled={transcribing || structuring || !Object.values(answers).some((value) => value.trim())} onClick={applyAnswers} data-testid="dictation-apply-answers">{structuring ? "Aplicando…" : "Aplicar respuestas"}</Button>
             </section>}
-            <details className="rounded-xl border border-[#dddbe6] bg-white p-3" data-testid="dictation-transcript-review">
-              <summary className="cursor-pointer font-medium text-[#3b3355]">Ver transcripción y correcciones (opcional)</summary>
+            <details className="rounded-xl border border-[#e9e0d8] bg-white p-3" data-testid="dictation-transcript-review">
+              <summary className="cursor-pointer font-medium text-[#4b3f5e]">Ver transcripción y correcciones (opcional)</summary>
               <div className="mt-3">
             <section className="rounded-xl border border-sky-200 bg-sky-50/40 p-4" data-testid="dictation-corrected">
               <h3 className="font-semibold">Texto corregido</h3>
-              <p className="mt-1 text-xs leading-5 text-[#615f73]">Diccionario clínico e IA corrigen lo mal oído sin agregar datos. Cada cambio queda marcado; lo que la IA quiso cambiar sin respaldo se descarta. Puedes editarlo y volver a proponer.</p>
+              <p className="mt-1 text-xs leading-5 text-[#646072]">Diccionario clínico e IA corrigen lo mal oído sin agregar datos. Cada cambio queda marcado; lo que la IA quiso cambiar sin respaldo se descarta. Puedes editarlo y volver a proponer.</p>
               {corrections.length > 0 ? <ul className="mt-2 flex flex-wrap gap-2 text-xs" aria-label="Correcciones">
                 {corrections.map((item, index) => <li key={`${item.original}-${index}`} className={`rounded-lg px-2 py-1 ${item.applied ? "bg-white" : "bg-amber-50 text-amber-950"}`} title={item.reason}>
-                  <span className="text-rose-800 line-through">{item.original}</span> → {item.corrected ? <span className={item.applied ? "font-medium text-emerald-900" : "text-amber-900"}>{item.corrected}</span> : <span className="italic text-[#615f73]">omitido</span>}
-                  <span className="ml-1 text-[10px] uppercase text-[#6b6a7c]">{item.origin === "ia" ? "IA" : "diccionario"}{item.applied ? "" : " · no aplicado"}</span>
+                  <span className="text-rose-800 line-through">{item.original}</span> → {item.corrected ? <span className={item.applied ? "font-medium text-emerald-900" : "text-amber-900"}>{item.corrected}</span> : <span className="italic text-[#646072]">omitido</span>}
+                  <span className="ml-1 text-[10px] uppercase text-[#6e6b7b]">{item.origin === "ia" ? "IA" : "diccionario"}{item.applied ? "" : " · no aplicado"}</span>
                   {!item.applied && item.reason && <span className="block text-[11px]">{item.reason}</span>}
                 </li>)}
               </ul> : null}
               <div className="mt-2"><WordDiffView before={lastStructured || transcript} after={proposal.corrected?.text ?? workingText} testId="dictation-diff" /></div>
               <Textarea className="mt-2 bg-white text-base sm:text-sm" aria-label="Texto corregido (editable)" rows={4} value={workingText} onChange={(event) => setWorkingText(event.target.value)} data-testid="dictation-corrected-text" />
               <Button type="button" variant="outline" size="sm" className="mt-2" disabled={transcribing || structuring || workingText.trim().length < 3} onClick={() => void structure(workingText)}>Volver a proponer con este texto</Button>
-              <p className="mt-1 text-[11px] text-[#6b6a7c]">Si editas la transcripción, vuelve a proponer antes de guardar.</p>
+              <p className="mt-1 text-[11px] text-[#6e6b7b]">Si editas la transcripción, vuelve a proponer antes de guardar.</p>
             </section>
               </div>
             </details>
             </>}
-            <p className="rounded-xl bg-[#f5f2fb] p-3 text-sm text-[#3b3355]" data-testid="dictation-odontogram-simple">{contradictions.length > 0 && teeth.filter((item) => !item.incompleteCaries).length === 0 ? "No se aplicarán cambios en el odontograma por la contradicción clínica detectada arriba." : "Al guardar verás, en una ventana, qué cambiará en el odontograma para aprobarlo."}</p>
+            <p className="rounded-xl bg-[#faf6f3] p-3 text-sm text-[#4b3f5e]" data-testid="dictation-odontogram-simple">{contradictions.length > 0 && teeth.filter((item) => !item.incompleteCaries).length === 0 ? "No se aplicarán cambios en el odontograma por la contradicción clínica detectada arriba." : "Al guardar verás, en una ventana, qué cambiará en el odontograma para aprobarlo."}</p>
             <section className="space-y-3">
               <h3 className="font-semibold">Periodontograma</h3>
-              <p className="text-xs leading-5 text-[#615f73]">Lo aceptado se guarda como un examen nuevo con solo los sitios dictados; no reemplaza el examen completo ni infiere margen, furcación, EPB ni clasificación.</p>
-              {perioItems.length === 0 && mobilityItems.length === 0 && recessionItems.length === 0 && !classItem && <p className="rounded-lg border border-dashed border-[#dddbe6] p-3 text-[#6b6a7c]">Sin sondaje en el dictado.</p>}
-              {perioItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`} data-testid="dictation-perio">
+              <p className="text-xs leading-5 text-[#646072]">Lo aceptado se guarda como un examen nuevo con solo los sitios dictados; no reemplaza el examen completo ni infiere margen, furcación, EPB ni clasificación.</p>
+              {perioItems.length === 0 && mobilityItems.length === 0 && recessionItems.length === 0 && !classItem && <p className="rounded-lg border border-dashed border-[#e9e0d8] p-3 text-[#6e6b7b]">Sin sondaje en el dictado.</p>}
+              {perioItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`} data-testid="dictation-perio">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="font-medium">FDI {item.toothText} · {item.site ? SITE_LABEL[item.site] : "sitio pendiente"} · {item.depthText ? `${item.depthText} mm` : "mm pendientes"}{item.bleeding ? " · sangrado" : ""}{item.suppuration ? " · supuración" : ""}<OriginBadge origin={item.origin} /></p>
@@ -1393,7 +1393,7 @@ export function ClinicalDictation({
                   <label className="flex items-center gap-2 pt-6"><input type="checkbox" className="size-5" checked={item.suppuration} onChange={(event) => setPerioItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, suppuration: event.target.checked } : entry))} />Supuración</label>
                 </div>}
               </article>)}
-              {recessionItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`}>
+              {recessionItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div><p className="font-medium">Recesión FDI {item.toothText} {item.site}: {item.mmText} mm desde la LAC<OriginBadge origin={item.origin} /></p><Evidence text={item.evidence} /></div>
                   <Decision value={item.decision} onChange={(decision) => setRecessionItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, decision } : entry))} />
@@ -1403,13 +1403,13 @@ export function ClinicalDictation({
                   <label className="space-y-1">Milímetros<input inputMode="numeric" className="flex h-10 w-full rounded-md border px-3 text-base sm:h-9 sm:text-sm" value={item.mmText} onChange={(event) => setRecessionItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, mmText: event.target.value } : entry))} /></label>
                 </div>}
               </article>)}
-              {classItem && <article className={`rounded-xl border p-4 ${classItem.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`}>
+              {classItem && <article className={`rounded-xl border p-4 ${classItem.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div><p className="font-medium">Clasificación periodontal AAP-EFP 2017{classItem.stage ? `: estadio ${classItem.stage}` : ""}{classItem.grade ? `, grado ${classItem.grade}` : ""}<OriginBadge origin={classItem.origin} /></p><Evidence text={classItem.evidence} /></div>
                   <Decision value={classItem.decision} onChange={(decision) => setClassItem((current) => current ? { ...current, decision } : current)} />
                 </div>
               </article>}
-              {mobilityItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`}>
+              {mobilityItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div><p className="font-medium">{item.kind === "furcacion" ? "Furcación" : "Movilidad"} FDI {item.toothText}: grado {item.grade}<OriginBadge origin={item.origin} /></p><Evidence text={item.evidence} /></div>
                   <Decision value={item.decision} onChange={(decision) => setMobilityItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, decision } : entry))} />
@@ -1420,18 +1420,18 @@ export function ClinicalDictation({
                 </div>}
               </article>)}
             </section>
-            <button type="button" className="text-sm font-semibold text-[#473a6d] underline" onClick={() => toggleDetail(!detail)} data-testid="dictation-detail-toggle">{detail ? "Ocultar el detalle" : "Ver todo el detalle (presupuesto, pagos, citas, periodontograma…)"}</button>
-            {detail && <details className="rounded-xl border border-[#dddbe6] bg-white p-3" data-testid="dictation-structured-review">
-              <summary className="cursor-pointer font-medium text-[#3b3355]">Revisar campos estructurados (opcional)</summary>
+            <button type="button" className="text-sm font-semibold text-[#594775] underline" onClick={() => toggleDetail(!detail)} data-testid="dictation-detail-toggle">{detail ? "Ocultar el detalle" : "Ver todo el detalle (presupuesto, pagos, citas, periodontograma…)"}</button>
+            {detail && <details className="rounded-xl border border-[#e9e0d8] bg-white p-3" data-testid="dictation-structured-review">
+              <summary className="cursor-pointer font-medium text-[#4b3f5e]">Revisar campos estructurados (opcional)</summary>
               <div className="mt-4 space-y-4">
             <section className="space-y-3">
               <h3 className="font-semibold">Odontograma</h3>
-              {teeth.length === 0 && <p className="rounded-lg border border-dashed border-[#dddbe6] p-3 text-[#6b6a7c]">Sin cambios de odontograma.</p>}
+              {teeth.length === 0 && <p className="rounded-lg border border-dashed border-[#e9e0d8] p-3 text-[#6e6b7b]">Sin cambios de odontograma.</p>}
               {(proposal.policyNotes ?? []).map((note) => <p key={note} className="rounded-lg bg-sky-50 p-3 text-xs text-sky-950">{note}</p>)}
               {teeth.map((item, index) => {
                 const currentStatus = odontogram.teeth[item.tooth] || "Sin hallazgos";
                 const nextStatus = item.kind === "crown" ? "Corona" : item.status || currentStatus;
-                return <article key={item.id} className={`rounded-xl border p-4 ${item.coherence === "incoherente" ? "border-rose-300 bg-rose-50/40" : item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`} data-testid="dictation-tooth">
+                return <article key={item.id} className={`rounded-xl border p-4 ${item.coherence === "incoherente" ? "border-rose-300 bg-rose-50/40" : item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`} data-testid="dictation-tooth">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="font-semibold">{item.numberingLabel}<OriginBadge origin={item.origin} conflict={item.conflict} /></p>
@@ -1441,10 +1441,10 @@ export function ClinicalDictation({
                     </div>
                     <Decision value={item.decision} onChange={(decision) => setTeeth((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, decision } : entry))} />
                   </div>
-                  {item.kind === "surface" ? <p className="mt-3"><span className="text-[#6b6a7c]">Cara {item.surface ? surfaceLabel[item.surface] : "sin registrar"}: </span><ChangeHighlight current={findingText(item.surface ? odontogram.surfaces[item.tooth]?.[item.surface] : undefined)} next={findingText(item.finding)} /></p>
-                    : item.effect ? <p className="mt-3" data-testid="lesion-effect"><span className="text-[#6b6a7c]">Estado general: </span><span className="font-semibold">{nextStatus}</span><span className="mt-1 block rounded-md bg-sky-50 px-2 py-1 text-xs text-sky-950">{item.effect}</span></p>
-                    : <p className="mt-3"><span className="text-[#6b6a7c]">Estado general: </span><ChangeHighlight current={currentStatus} next={nextStatus} /></p>}
-                  {item.material && <p className="mt-2"><span className="text-[#6b6a7c]">Material: </span><ChangeHighlight current={odontogram.crowns?.[item.tooth]?.material || "Sin registrar"} next={`${item.material}${item.shade ? ` · color ${item.shade}` : ""}`} /></p>}
+                  {item.kind === "surface" ? <p className="mt-3"><span className="text-[#6e6b7b]">Cara {item.surface ? surfaceLabel[item.surface] : "sin registrar"}: </span><ChangeHighlight current={findingText(item.surface ? odontogram.surfaces[item.tooth]?.[item.surface] : undefined)} next={findingText(item.finding)} /></p>
+                    : item.effect ? <p className="mt-3" data-testid="lesion-effect"><span className="text-[#6e6b7b]">Estado general: </span><span className="font-semibold">{nextStatus}</span><span className="mt-1 block rounded-md bg-sky-50 px-2 py-1 text-xs text-sky-950">{item.effect}</span></p>
+                    : <p className="mt-3"><span className="text-[#6e6b7b]">Estado general: </span><ChangeHighlight current={currentStatus} next={nextStatus} /></p>}
+                  {item.material && <p className="mt-2"><span className="text-[#6e6b7b]">Material: </span><ChangeHighlight current={odontogram.crowns?.[item.tooth]?.material || "Sin registrar"} next={`${item.material}${item.shade ? ` · color ${item.shade}` : ""}`} /></p>}
                   {item.decision === "accepted" && <div className="mt-3 grid gap-2 sm:grid-cols-2">
                     <label className="space-y-1">Pieza FDI<input className="flex h-9 w-full rounded-md border px-3" aria-label={`Pieza ${item.numberingLabel}`} value={item.toothText} onChange={(event) => setTeeth((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, toothText: event.target.value } : entry))} /></label>
                     {item.kind === "surface" ? <>
@@ -1458,7 +1458,7 @@ export function ClinicalDictation({
                       }}>{Object.entries(conditionLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                       {item.finding?.condition === "caries" && <>
                         <label className="space-y-1">Profundidad (opcional)<select className="h-9 w-full rounded-md border px-2" value={item.finding.depth ?? ""} onChange={(event) => setTeeth((current) => current.map((entry, entryIndex) => entryIndex === index && entry.finding?.condition === "caries" ? { ...entry, finding: { ...entry.finding, depth: (event.target.value || null) as SurfaceFinding["depth"] } } : entry))}><option value="">Sin dictar</option>{CARIES_DEPTHS.map((depth) => <option key={depth} value={depth}>{CARIES_DEPTH_SHORT[depth]}</option>)}</select></label>
-                        <p className="self-end pb-2 text-xs text-[#615f73]" data-testid="dictation-caries-icd11">{icd11Label(cariesIcd11(item.finding.depth, isRootCaries(item.sourceText)))}</p>
+                        <p className="self-end pb-2 text-xs text-[#646072]" data-testid="dictation-caries-icd11">{icd11Label(cariesIcd11(item.finding.depth, isRootCaries(item.sourceText)))}</p>
                       </>}
                     </> : <>
                       <label className="space-y-1">Estado<select className="h-9 w-full rounded-md border px-2" value={item.kind === "crown" ? "Corona" : item.status} onChange={(event) => {
@@ -1474,14 +1474,14 @@ export function ClinicalDictation({
                 </article>;
               })}
             </section>
-            <section className="rounded-xl border border-[#dddbe6] p-4" data-testid="dictation-diagnoses">
+            <section className="rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-diagnoses">
               <h3 className="font-semibold">Diagnósticos de la evolución (CIE-11 OMS)</h3>
-              <p className="mt-1 text-xs text-[#615f73]">Etiquetas del catálogo CIE-11 verificado (MMS 2026-01). La pieza y los hallazgos se guardan aparte del código. Las equivalencias sugeridas (AAE, caries con compromiso pulpar) parten sin aceptar: confírmalas solo si corresponden. Las caries siguen lo aceptado en el odontograma.</p>
+              <p className="mt-1 text-xs text-[#646072]">Etiquetas del catálogo CIE-11 verificado (MMS 2026-01). La pieza y los hallazgos se guardan aparte del código. Las equivalencias sugeridas (AAE, caries con compromiso pulpar) parten sin aceptar: confírmalas solo si corresponden. Las caries siguen lo aceptado en el odontograma.</p>
               <ul className="mt-2 space-y-2">
-                {cariesDiagnoses(teeth.filter((item) => item.decision === "accepted")).filter((item) => item.code.startsWith("DA08.0")).map((item) => <li key={item.id} className="rounded-lg bg-[#f1f0f5] p-3" data-testid="dictation-diagnosis-caries">{item.label}<span className="ml-2 text-xs text-[#6b6a7c]">(desde el odontograma)</span><Evidence text={item.evidence} /></li>)}
+                {cariesDiagnoses(teeth.filter((item) => item.decision === "accepted")).filter((item) => item.code.startsWith("DA08.0")).map((item) => <li key={item.id} className="rounded-lg bg-[#f8f2ed] p-3" data-testid="dictation-diagnosis-caries">{item.label}<span className="ml-2 text-xs text-[#6e6b7b]">(desde el odontograma)</span><Evidence text={item.evidence} /></li>)}
                 {dxItems.map((item) => {
                   const results = item.codeSearch.trim().length >= 2 ? searchDiagnoses(item.codeSearch, 6) : [];
-                  return <li key={item.id} className={`rounded-lg border p-3 ${item.decision === "accepted" ? "border-emerald-200 bg-white" : "border-[#e6e4ee] bg-[#f9f9fb] opacity-80"}`} data-testid="dictation-diagnosis">
+                  return <li key={item.id} className={`rounded-lg border p-3 ${item.decision === "accepted" ? "border-emerald-200 bg-white" : "border-[#efe9e3] bg-[#fcfaf8] opacity-80"}`} data-testid="dictation-diagnosis">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <p className="font-semibold">{item.code ? <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">{item.code}</span> : <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs">Sin código</span>}{item.title}
@@ -1510,17 +1510,17 @@ export function ClinicalDictation({
               </label>
               {dxSearch.trim().length >= 2 && <ul className="mt-2 space-y-1" data-testid="dictation-diagnosis-search">{searchDiagnoses(dxSearch, 8).map((result) => <li key={`${result.code}|${result.title}`}><button type="button" className="w-full rounded-md border px-2 py-1 text-left text-xs hover:bg-emerald-50" onClick={() => addManualDiagnosis(result.code, result.title)}>{result.code || "Sin código"} · {result.title}{result.matched && result.matched !== result.title ? ` («${result.matched}»)` : ""}</button></li>)}</ul>}
             </section>
-            {(proposal.procedures ?? []).length > 0 && <section className="rounded-xl border border-[#dddbe6] p-4">
+            {(proposal.procedures ?? []).length > 0 && <section className="rounded-xl border border-[#e9e0d8] p-4">
               <h3 className="font-semibold">Procedimientos realizados (según la IA)</h3>
-              <p className="mt-1 text-xs text-[#615f73]">Van en la nota; revísalos ahí.</p>
-              <ul className="mt-2 space-y-2">{(proposal.procedures ?? []).map((item) => <li key={item.id} className="rounded-lg bg-[#f1f0f5] p-3">{item.text}{!item.verified && <span className="ml-2 text-xs font-medium text-amber-800">Sin cita literal en el dictado</span>}<Evidence text={item.verified ? item.evidence : undefined} /></li>)}</ul>
+              <p className="mt-1 text-xs text-[#646072]">Van en la nota; revísalos ahí.</p>
+              <ul className="mt-2 space-y-2">{(proposal.procedures ?? []).map((item) => <li key={item.id} className="rounded-lg bg-[#f8f2ed] p-3">{item.text}{!item.verified && <span className="ml-2 text-xs font-medium text-amber-800">Sin cita literal en el dictado</span>}<Evidence text={item.verified ? item.evidence : undefined} /></li>)}</ul>
             </section>}
             {priorEndoItems.length > 0 && <section className="space-y-3" data-testid="dictation-prior-endo">
               <h3 className="font-semibold">Endodoncias previas</h3>
-              <p className="text-xs text-[#6b6a7c]">La pieza ya venía con tratamiento de conductos. Se registra en el endograma como «Previamente tratado»; no es un procedimiento de hoy ni se cobra.</p>
-              {priorEndoItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`}>
+              <p className="text-xs text-[#6e6b7b]">La pieza ya venía con tratamiento de conductos. Se registra en el endograma como «Previamente tratado»; no es un procedimiento de hoy ni se cobra.</p>
+              {priorEndoItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm"><span className="text-[#6b6a7c]">Pieza </span><span className="font-medium">FDI {formatFdi(item.tooth)}</span></p>
+                  <p className="text-sm"><span className="text-[#6e6b7b]">Pieza </span><span className="font-medium">FDI {formatFdi(item.tooth)}</span></p>
                   <div className="flex gap-2">
                     <Button type="button" size="sm" variant={item.decision === "accepted" ? "default" : "outline"} onClick={() => setPriorEndoItems((current) => current.map((entry, i) => i === index ? { ...entry, decision: "accepted" } : entry))}>Registrar</Button>
                     <Button type="button" size="sm" variant={item.decision === "rejected" ? "default" : "outline"} onClick={() => setPriorEndoItems((current) => current.map((entry, i) => i === index ? { ...entry, decision: "rejected" } : entry))}>No registrar</Button>
@@ -1532,11 +1532,11 @@ export function ClinicalDictation({
             </section>}
             {fichaItems.length > 0 && <section className="space-y-3">
               <h3 className="font-semibold">Ficha del paciente</h3>
-              {!patient && <p className="text-xs text-[#6b6a7c]">No hay ficha cargada para actualizar; quedan solo en la nota.</p>}
-              {fichaItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`} data-testid="dictation-ficha">
+              {!patient && <p className="text-xs text-[#6e6b7b]">No hay ficha cargada para actualizar; quedan solo en la nota.</p>}
+              {fichaItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`} data-testid="dictation-ficha">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p><span className="text-[#6b6a7c]">{fichaLabel[item.field]}{item.field === "medications" ? " (se agrega a antecedentes)" : ""}: </span><span className="font-medium">{item.text}</span><OriginBadge origin={item.origin} /></p>
+                    <p><span className="text-[#6e6b7b]">{fichaLabel[item.field]}{item.field === "medications" ? " (se agrega a antecedentes)" : ""}: </span><span className="font-medium">{item.text}</span><OriginBadge origin={item.origin} /></p>
                     <Evidence text={item.evidence} />
                   </div>
                   <Decision value={item.decision} disabled={!patient} onChange={(decision) => setFichaItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, decision } : entry))} />
@@ -1546,24 +1546,24 @@ export function ClinicalDictation({
             </section>}
             <section className="space-y-3">
               <h3 className="font-semibold">Presupuesto</h3>
-              {budgets.length === 0 && <p className="rounded-lg border border-dashed border-[#dddbe6] p-3 text-[#6b6a7c]">Sin prestaciones.</p>}
-              {budgets.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`}>
+              {budgets.length === 0 && <p className="rounded-lg border border-dashed border-[#e9e0d8] p-3 text-[#6e6b7b]">Sin prestaciones.</p>}
+              {budgets.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div><p><span className="text-[#6b6a7c]">Nueva prestación: </span><ChangeHighlight current="Sin esta prestación" next={`${item.label} · ${Number(item.amountText) > 0 ? `${Number(item.amountText).toLocaleString("es-CL")} pesos` : "monto pendiente"}`} /><OriginBadge origin={item.origin} /></p><Evidence text={item.evidence ?? item.sourceText} /></div>
+                  <div><p><span className="text-[#6e6b7b]">Nueva prestación: </span><ChangeHighlight current="Sin esta prestación" next={`${item.label} · ${Number(item.amountText) > 0 ? `${Number(item.amountText).toLocaleString("es-CL")} pesos` : "monto pendiente"}`} /><OriginBadge origin={item.origin} /></p><Evidence text={item.evidence ?? item.sourceText} /></div>
                   <Decision value={item.decision} onChange={(decision) => setBudgets((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, decision } : entry))} />
                 </div>
                 {item.decision === "accepted" && <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  <label className="space-y-1">Prestación{item.phase && <span className="ml-2 rounded bg-[#eef1f8] px-1.5 py-0.5 text-xs font-medium text-[#33466f]">{item.phase}</span>}{item.option && <span className="ml-2 rounded bg-[#f8efe4] px-1.5 py-0.5 text-xs font-medium text-[#7a4a12]" title="La opción B y siguientes se guardan como alternativas del plan principal">Opción {item.option}</span>}{item.catalogCode && <span className="ml-2 rounded bg-[#efeef4] px-1.5 py-0.5 text-xs font-medium text-[#473a6d]" title="Coincide con una prestación del catálogo">Catálogo {item.catalogCode}</span>}<input className="flex h-9 w-full rounded-md border px-3" value={item.label} onChange={(event) => setBudgets((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, label: event.target.value, catalogCode: undefined } : entry))} /></label>
+                  <label className="space-y-1">Prestación{item.phase && <span className="ml-2 rounded bg-[#eef1f8] px-1.5 py-0.5 text-xs font-medium text-[#33466f]">{item.phase}</span>}{item.option && <span className="ml-2 rounded bg-[#f8efe4] px-1.5 py-0.5 text-xs font-medium text-[#7a4a12]" title="La opción B y siguientes se guardan como alternativas del plan principal">Opción {item.option}</span>}{item.catalogCode && <span className="ml-2 rounded bg-[#f7f1eb] px-1.5 py-0.5 text-xs font-medium text-[#594775]" title="Coincide con una prestación del catálogo">Catálogo {item.catalogCode}</span>}<input className="flex h-9 w-full rounded-md border px-3" value={item.label} onChange={(event) => setBudgets((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, label: event.target.value, catalogCode: undefined } : entry))} /></label>
                   <label className="space-y-1">Monto CLP<input className="flex h-9 w-full rounded-md border px-3" inputMode="numeric" value={item.amountText} onChange={(event) => setBudgets((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, amountText: event.target.value } : entry))} /></label>
                 </div>}
               </article>)}
             </section>
             <section className="space-y-3">
               <h3 className="font-semibold">Pagos y abonos</h3>
-              {paymentItems.length === 0 && <p className="rounded-lg border border-dashed border-[#dddbe6] p-3 text-[#6b6a7c]">Sin pagos en el dictado.</p>}
-              {paymentItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`} data-testid="dictation-payment">
+              {paymentItems.length === 0 && <p className="rounded-lg border border-dashed border-[#e9e0d8] p-3 text-[#6e6b7b]">Sin pagos en el dictado.</p>}
+              {paymentItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`} data-testid="dictation-payment">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div><p><span className="text-[#6b6a7c]">Pago de hoy: </span><span className="font-medium">${Number(item.amountText || 0).toLocaleString("es-CL")}</span> · {item.methodValue ? PAYMENT_METHOD_LABEL[item.methodValue] : <span className="text-amber-800">medio sin indicar</span>}<OriginBadge origin={item.origin} /></p><Evidence text={item.evidence} />{item.baseAmount && item.percentage === 50 && <p className="mt-1 text-sm font-medium text-[#0a7779]">Cálculo detectado: 50 % de {item.baseAmount.toLocaleString("es-CL")} = {Number(item.amountText || 0).toLocaleString("es-CL")}</p>}</div>
+                  <div><p><span className="text-[#6e6b7b]">Pago de hoy: </span><span className="font-medium">${Number(item.amountText || 0).toLocaleString("es-CL")}</span> · {item.methodValue ? PAYMENT_METHOD_LABEL[item.methodValue] : <span className="text-amber-800">medio sin indicar</span>}<OriginBadge origin={item.origin} /></p><Evidence text={item.evidence} />{item.baseAmount && item.percentage === 50 && <p className="mt-1 text-sm font-medium text-[#0a7779]">Cálculo detectado: 50 % de {item.baseAmount.toLocaleString("es-CL")} = {Number(item.amountText || 0).toLocaleString("es-CL")}</p>}</div>
                   <Decision value={item.decision} onChange={(decision) => setPaymentItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, decision } : entry))} />
                 </div>
                 {item.decision === "accepted" && <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -1576,12 +1576,12 @@ export function ClinicalDictation({
             </section>
             <section className="space-y-3">
               <h3 className="font-semibold">Próxima cita</h3>
-              {appointmentItems.length === 0 && <p className="rounded-lg border border-dashed border-[#dddbe6] p-3 text-[#6b6a7c]">Sin cita en el dictado.</p>}
-              {appointmentItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee] opacity-70"}`} data-testid="dictation-appointment">
+              {appointmentItems.length === 0 && <p className="rounded-lg border border-dashed border-[#e9e0d8] p-3 text-[#6e6b7b]">Sin cita en el dictado.</p>}
+              {appointmentItems.map((item, index) => <article key={item.id} className={`rounded-xl border p-4 ${item.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3] opacity-70"}`} data-testid="dictation-appointment">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p><span className="text-[#6b6a7c]">Agendar: </span><span className="font-medium">{item.dayValue ? new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${item.dayValue}T12:00:00Z`)) : "fecha pendiente"}</span>{item.timeValue ? ` · ${item.timeValue}` : " · hora pendiente"}<OriginBadge origin={item.origin} /></p>
-                    {item.said && <p className="mt-1 text-xs text-[#6b6a7c]">Dicho como «{item.said}» (calculado en hora de Chile).</p>}
+                    <p><span className="text-[#6e6b7b]">Agendar: </span><span className="font-medium">{item.dayValue ? new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${item.dayValue}T12:00:00Z`)) : "fecha pendiente"}</span>{item.timeValue ? ` · ${item.timeValue}` : " · hora pendiente"}<OriginBadge origin={item.origin} /></p>
+                    {item.said && <p className="mt-1 text-xs text-[#6e6b7b]">Dicho como «{item.said}» (calculado en hora de Chile).</p>}
                     <Evidence text={item.evidence} />
                     {(item.note || item.timeDoubt) && <p className="mt-1 text-xs font-medium text-amber-800">{item.timeDoubt ?? item.note}</p>}
                   </div>
@@ -1596,11 +1596,11 @@ export function ClinicalDictation({
             </section>
             {controlItem && <section className="space-y-3">
               <h3 className="font-semibold">Próximo control</h3>
-              <article className={`rounded-xl border p-4 ${controlItem.decision === "accepted" ? "border-emerald-200" : "border-[#e6e4ee]"}`} data-testid="dictation-control">
+              <article className={`rounded-xl border p-4 ${controlItem.decision === "accepted" ? "border-emerald-200" : "border-[#efe9e3]"}`} data-testid="dictation-control">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p><span className="text-[#6b6a7c]">Control: </span><span className="font-medium">{/^\d{4}-\d{2}-\d{2}$/.test(controlItem.dueOn) ? new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${controlItem.dueOn}T12:00:00Z`)) : "fecha pendiente"}</span> <WeekendHint day={controlItem.dueOn}/></p>
-                    <p className="mt-1 text-xs text-[#6b6a7c]">Dicho como «{controlItem.said}». Al aceptarlo queda en «Próximos controles» y se agenda solo a las 09:00 (puedes cambiar la hora en la agenda).</p>
+                    <p><span className="text-[#6e6b7b]">Control: </span><span className="font-medium">{/^\d{4}-\d{2}-\d{2}$/.test(controlItem.dueOn) ? new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${controlItem.dueOn}T12:00:00Z`)) : "fecha pendiente"}</span> <WeekendHint day={controlItem.dueOn}/></p>
+                    <p className="mt-1 text-xs text-[#6e6b7b]">Dicho como «{controlItem.said}». Al aceptarlo queda en «Próximos controles» y se agenda solo a las 09:00 (puedes cambiar la hora en la agenda).</p>
                   </div>
                   <Decision value={controlItem.decision} onChange={(decision) => setControlItem((current) => current ? { ...current, decision } : current)} />
                 </div>
@@ -1624,10 +1624,10 @@ export function ClinicalDictation({
             <ul className="mt-2 list-disc space-y-1 pl-5">{notRecorded.map((message) => <li key={message}>{message}</li>)}</ul>
           </div>}
         </div>
-        <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 border-t border-[#e6e4ee] bg-white px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 border-t border-[#efe9e3] bg-white px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button type="button" variant="outline" onClick={close}>Cerrar</Button>
           {budgetableSelected > 0 && <Button type="button" variant="outline" disabled={!outcome || saving || patientBlocked || !!result?.ok} onClick={() => void confirm(false)} data-testid="dictation-confirm-only">Solo guardar</Button>}
-          <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={!outcome || saving || patientBlocked || !!result?.ok} title={patientBlocked ? "Confirma el paciente antes de guardar" : undefined} onClick={() => void confirm(true)} data-testid="dictation-confirm">{saving ? "Guardando y verificando…" : budgetableSelected > 0 ? `Guardar y presupuestar (${budgetableSelected})` : "Guardar"}</Button>
+          <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={!outcome || saving || patientBlocked || !!result?.ok} title={patientBlocked ? "Confirma el paciente antes de guardar" : undefined} onClick={() => void confirm(true)} data-testid="dictation-confirm">{saving ? "Guardando y verificando…" : budgetableSelected > 0 ? `Guardar y presupuestar (${budgetableSelected})` : "Guardar"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1643,7 +1643,7 @@ export function ClinicalDictation({
 
 function Decision({ value, onChange, disabled = false }: { value: "accepted" | "rejected"; onChange: (value: "accepted" | "rejected") => void; disabled?: boolean }) {
   return <div className="flex gap-2">
-    <Button type="button" size="sm" variant={value === "accepted" ? "default" : "outline"} className={value === "accepted" ? "bg-[#473a6d] hover:bg-[#3a2f5a]" : ""} disabled={disabled} onClick={() => onChange("accepted")}>Aceptar</Button>
+    <Button type="button" size="sm" variant={value === "accepted" ? "default" : "outline"} className={value === "accepted" ? "bg-[#594775] hover:bg-[#4b3b62]" : ""} disabled={disabled} onClick={() => onChange("accepted")}>Aceptar</Button>
     <Button type="button" size="sm" variant={value === "rejected" ? "default" : "outline"} disabled={disabled} onClick={() => onChange("rejected")}>Rechazar</Button>
   </div>;
 }

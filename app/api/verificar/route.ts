@@ -16,8 +16,8 @@ export const dynamic = "force-dynamic";
 const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const page = (title: string, body: string, status = 200) => new Response(
   `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title></head>` +
-  `<body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:480px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e4ee">${body}</div>` +
-  `<p style="font-size:12px;line-height:1.5;color:#6b6a7c;margin:16px 4px 0">Esta verificación confirma que el documento fue emitido desde Gestión Dental y que su registro no fue modificado. No es una firma electrónica avanzada ni reemplaza una receta electrónica retenida.</p></div></body></html>`,
+  `<body style="margin:0;background:#f9f4ef;font-family:Arial,Helvetica,sans-serif;color:#37353e"><div style="max-width:480px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #efe9e3">${body}</div>` +
+  `<p style="font-size:12px;line-height:1.5;color:#6e6b7b;margin:16px 4px 0">Esta verificación confirma que el documento fue emitido desde Gestión Dental y que su registro no fue modificado. No es una firma electrónica avanzada ni reemplaza una receta electrónica retenida.</p></div></body></html>`,
   { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" } });
 
 const notFound = () => page("Documento no encontrado", `<h1 style="font-size:20px;margin:0 0 8px">No encontramos este documento</h1><p style="margin:0">El código no corresponde a un documento emitido. Si lo recibiste impreso, desconfía y consulta directamente con el profesional.</p>`, 404);
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     const badge = BADGE[state];
     const label = isClinicalDocumentKind(doc.kind) ? CLINICAL_DOCUMENT_LABEL[doc.kind] : "Documento";
     const issued = new Intl.DateTimeFormat("es-CL", { dateStyle: "long", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(doc.issuedAt));
-    const row = (name: string, value: string) => value ? `<p style="margin:12px 0 0;font-size:14px"><span style="display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#6b5d8e;font-weight:bold">${name}</span>${esc(value)}</p>` : "";
+    const row = (name: string, value: string) => value ? `<p style="margin:12px 0 0;font-size:14px"><span style="display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#736289;font-weight:bold">${name}</span>${esc(value)}</p>` : "";
     return page(`Verificación · ${label}`,
       `<div style="background:${badge.bg};color:${badge.color};border-radius:10px;padding:14px 16px"><p style="margin:0;font-size:18px;font-weight:bold">${esc(badge.title)}</p><p style="margin:6px 0 0;font-size:14px">${esc(badge.text)}</p></div>` +
       row("Documento", label) + row("Profesional", doc.createdByName) + row("Clínica", profile?.clinicName ?? "") + row("Emitido", issued) +

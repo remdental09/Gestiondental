@@ -125,7 +125,7 @@ export function PatientPaymentsTab({
     setStatementError("");
     printWindow.opener = null;
     printWindow.document.open();
-    printWindow.document.write("<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + escapeHtml(title) + "</title><style>@page{size:auto;margin:16mm}*{box-sizing:border-box}body{font:14px/1.5 Arial,sans-serif;color:#292735;margin:0}h1{font-size:22px;margin:0 0 4px;color:#473a6d}h2{font-size:16px;margin:22px 0 8px}p{margin:4px 0}.muted{color:#686678}.top{border-bottom:2px solid #473a6d;padding-bottom:12px;margin-bottom:16px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}.cell{border:1px solid #dddbe6;border-radius:8px;padding:10px}.cell span{display:block;color:#686678;font-size:12px}.cell strong{font-size:16px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #dddbe6;vertical-align:top}th{font-size:12px;color:#686678}.right{text-align:right}.notice{margin-top:20px;padding-top:10px;border-top:1px solid #dddbe6;color:#686678;font-size:11px}@media print{button{display:none}}</style></head><body>" + body + "</body></html>");
+    printWindow.document.write("<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + escapeHtml(title) + "</title><style>@page{size:auto;margin:16mm}*{box-sizing:border-box}body{font:14px/1.5 Arial,sans-serif;color:#2b2834;margin:0}h1{font-size:22px;margin:0 0 4px;color:#594775}h2{font-size:16px;margin:22px 0 8px}p{margin:4px 0}.muted{color:#6b6777}.top{border-bottom:2px solid #594775;padding-bottom:12px;margin-bottom:16px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}.cell{border:1px solid #e9e0d8;border-radius:8px;padding:10px}.cell span{display:block;color:#6b6777;font-size:12px}.cell strong{font-size:16px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #e9e0d8;vertical-align:top}th{font-size:12px;color:#6b6777}.right{text-align:right}.notice{margin-top:20px;padding-top:10px;border-top:1px solid #e9e0d8;color:#6b6777;font-size:11px}@media print{button{display:none}}</style></head><body>" + body + "</body></html>");
     printWindow.document.close();
     window.setTimeout(() => { printWindow.focus(); printWindow.print(); }, 400);
   };
@@ -153,7 +153,7 @@ export function PatientPaymentsTab({
     <section className="surface space-y-4">
       <div>
         <h3 className="font-semibold">Cobros por presupuesto</h3>
-        <p className="mt-1 text-sm leading-6 text-[#615f73]">Revisa el presupuesto emitido, los pagos recibidos, el saldo y las cuotas de esta ficha. El dentista confirma cada pago; un enlace enviado no lo registra automáticamente.</p>
+        <p className="mt-1 text-sm leading-6 text-[#646072]">Revisa el presupuesto emitido, los pagos recibidos, el saldo y las cuotas de esta ficha. El dentista confirma cada pago; un enlace enviado no lo registra automáticamente.</p>
       </div>
       {chargeableBudgets.length ? <div className="space-y-4">
         {chargeableBudgets.map(budget => {
@@ -171,34 +171,34 @@ export function PatientPaymentsTab({
           const plannedRemaining = activeSchedule?.installments.reduce((sum, installment) => sum + Math.max(0, installment.amount - (paidByInstallment.get(installment.id) ?? 0)), 0) ?? 0;
           const scheduleMismatch = Boolean(activeSchedule && plannedRemaining !== balance);
           const totals = budgetTotals(budget.items);
-          return <article key={budget.id} className="rounded-xl border border-[#dddbe6] bg-[#f8f7fa] p-4" data-testid="patient-payment-budget">
+          return <article key={budget.id} className="rounded-xl border border-[#e9e0d8] bg-[#fbf8f6] p-4" data-testid="patient-payment-budget">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#615f73]">Folio N° {budget.id} · {budget.date}</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#646072]">Folio N° {budget.id} · {budget.date}</p>
                 <h4 className="mt-1 break-words font-semibold">{budget.title}</h4>
-                <p className="mt-1 text-sm text-[#615f73]">{budget.status}</p>
+                <p className="mt-1 text-sm text-[#646072]">{budget.status}</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" className="min-h-10 border-[#473a6d] text-[#473a6d]" onClick={() => onPrintBudget(budget.id)} data-testid="patient-payment-print-budget">Ver presupuesto emitido</Button>
-                <Button type="button" variant="outline" className="min-h-10 border-[#473a6d] text-[#473a6d]" onClick={() => openPlanner(budget.id)} data-testid="patient-payment-plan">{activeSchedule ? "Reorganizar cuotas" : "Planificar cuotas"}</Button>
-                <Button type="button" variant="outline" className="min-h-10 border-[#473a6d] text-[#473a6d]" onClick={() => printStatement(budget, linkedPayments, total, paid, balance)} data-testid="patient-payment-statement">Imprimir cartola</Button>
-                <Button type="button" className="min-h-10 bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => onSendCharge(budget.id)} data-testid="patient-payment-send-charge">Enviar link de pago</Button>
-                <Button type="button" variant="outline" className="min-h-10 border-[#473a6d] text-[#473a6d]" onClick={() => onRegisterPayment(budget.id)} data-testid="patient-payment-register">Registrar pago o abono</Button>
+                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => onPrintBudget(budget.id)} data-testid="patient-payment-print-budget">Ver presupuesto emitido</Button>
+                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => openPlanner(budget.id)} data-testid="patient-payment-plan">{activeSchedule ? "Reorganizar cuotas" : "Planificar cuotas"}</Button>
+                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => printStatement(budget, linkedPayments, total, paid, balance)} data-testid="patient-payment-statement">Imprimir cartola</Button>
+                <Button type="button" className="min-h-10 bg-[#594775] hover:bg-[#4b3b62]" onClick={() => onSendCharge(budget.id)} data-testid="patient-payment-send-charge">Enviar link de pago</Button>
+                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => onRegisterPayment(budget.id)} data-testid="patient-payment-register">Registrar pago o abono</Button>
               </div>
             </div>
 
-            <details className="mt-4 rounded-lg border border-[#e6e4ee] bg-white p-3" data-testid="patient-payment-budget-detail">
-              <summary className="cursor-pointer font-medium text-[#473a6d]">Ver prestaciones, fases y valores del presupuesto</summary>
-              <ul className="mt-3 divide-y divide-[#ebeaf1]">
+            <details className="mt-4 rounded-lg border border-[#efe9e3] bg-white p-3" data-testid="patient-payment-budget-detail">
+              <summary className="cursor-pointer font-medium text-[#594775]">Ver prestaciones, fases y valores del presupuesto</summary>
+              <ul className="mt-3 divide-y divide-[#f5ede6]">
                 {budget.items.map((item, index) => <li key={index} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
-                  <div className="min-w-0"><p className="break-words font-medium">{item.label}</p><p className="text-sm text-[#615f73]">{item.phase || "Sin fase"} · {ITEM_STATUS_LABEL[itemStatus(item)]}</p></div>
+                  <div className="min-w-0"><p className="break-words font-medium">{item.label}</p><p className="text-sm text-[#646072]">{item.phase || "Sin fase"} · {ITEM_STATUS_LABEL[itemStatus(item)]}</p></div>
                   <strong className="shrink-0">{money(budgetItemTotal(item))}</strong>
                 </li>)}
               </ul>
-              <dl className="mt-3 grid gap-2 border-t border-[#e6e4ee] pt-3 sm:grid-cols-3">
-                <div><dt className="text-xs text-[#615f73]">Subtotal</dt><dd className="font-semibold">{money(totals.subtotal)}</dd></div>
-                <div><dt className="text-xs text-[#615f73]">Descuento incluido</dt><dd className="font-semibold">{money(totals.discount)}</dd></div>
-                <div><dt className="text-xs text-[#615f73]">Total del presupuesto</dt><dd className="font-semibold">{money(total)}</dd></div>
+              <dl className="mt-3 grid gap-2 border-t border-[#efe9e3] pt-3 sm:grid-cols-3">
+                <div><dt className="text-xs text-[#646072]">Subtotal</dt><dd className="font-semibold">{money(totals.subtotal)}</dd></div>
+                <div><dt className="text-xs text-[#646072]">Descuento incluido</dt><dd className="font-semibold">{money(totals.discount)}</dd></div>
+                <div><dt className="text-xs text-[#646072]">Total del presupuesto</dt><dd className="font-semibold">{money(total)}</dd></div>
               </dl>
             </details>
 
@@ -206,10 +206,10 @@ export function PatientPaymentsTab({
               <FinanceTriad summary={summary} testId={"patient-payment-finance-" + budget.id}/>
             </div>
 
-            {activeSchedule && <section className="mt-4 rounded-lg border border-[#dddbe6] bg-white p-3" data-testid="patient-payment-schedule">
+            {activeSchedule && <section className="mt-4 rounded-lg border border-[#e9e0d8] bg-white p-3" data-testid="patient-payment-schedule">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div><h5 className="font-semibold">Plan de cuotas vigente</h5><p className="mt-1 text-sm text-[#615f73]">{activeSchedule.installmentCount} cuotas · {PAYMENT_SCHEDULE_FREQUENCY_LABEL[activeSchedule.frequency]} · saldo planificado {money(activeSchedule.totalAmount)}</p></div>
-                <p className="text-sm text-[#615f73]">Pendiente de cuotas: <strong>{money(plannedRemaining)}</strong></p>
+                <div><h5 className="font-semibold">Plan de cuotas vigente</h5><p className="mt-1 text-sm text-[#646072]">{activeSchedule.installmentCount} cuotas · {PAYMENT_SCHEDULE_FREQUENCY_LABEL[activeSchedule.frequency]} · saldo planificado {money(activeSchedule.totalAmount)}</p></div>
+                <p className="text-sm text-[#646072]">Pendiente de cuotas: <strong>{money(plannedRemaining)}</strong></p>
               </div>
               {scheduleMismatch && <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-950">El saldo del presupuesto cambió respecto del plan. Reorganiza las cuotas para que coincidan.</p>}
               <ol className="mt-3 space-y-2">
@@ -218,29 +218,29 @@ export function PatientPaymentsTab({
                   const remaining = Math.max(0, installment.amount - installmentPaid);
                   const overdue = remaining > 0 && installment.dueOn < santiagoDateISO(new Date());
                   const label = remaining <= 0 ? "Pagada" : installmentPaid > 0 ? "Parcial" : overdue ? "Vencida" : "Pendiente";
-                  return <li key={installment.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-[#e6e4ee] px-3 py-2 text-sm">
+                  return <li key={installment.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-[#efe9e3] px-3 py-2 text-sm">
                     <span><strong>Cuota {installment.number}</strong> · vence {installment.dueOn} · {label}</span>
                     <span className="text-right">{money(installment.amount)}{installmentPaid > 0 ? " · abonado " + money(installmentPaid) : ""}{remaining > 0 ? " · falta " + money(remaining) : ""}</span>
                   </li>;
                 })}
               </ol>
-              <p className="mt-2 text-xs leading-5 text-[#615f73]">Los pagos registrados se aplican automáticamente a la cuota pendiente más antigua. Si registras un abono, se distribuye entre cuotas cuando hace falta.</p>
+              <p className="mt-2 text-xs leading-5 text-[#646072]">Los pagos registrados se aplican automáticamente a la cuota pendiente más antigua. Si registras un abono, se distribuye entre cuotas cuando hace falta.</p>
             </section>}
 
-            {previousSchedules.length > 0 && <details className="mt-3 rounded-lg border border-[#e6e4ee] bg-white p-3">
-              <summary className="cursor-pointer text-sm font-medium text-[#615f73]">Ver planes anteriores ({previousSchedules.length})</summary>
-              <ul className="mt-2 space-y-2">{previousSchedules.map(schedule => <li key={schedule.id} className="rounded-lg bg-[#f8f7fa] p-2 text-sm"><strong>{schedule.installmentCount} cuotas · {PAYMENT_SCHEDULE_FREQUENCY_LABEL[schedule.frequency]}</strong> · total {money(schedule.totalAmount)} · creado {schedule.createdAt.slice(0, 10)}</li>)}</ul>
+            {previousSchedules.length > 0 && <details className="mt-3 rounded-lg border border-[#efe9e3] bg-white p-3">
+              <summary className="cursor-pointer text-sm font-medium text-[#646072]">Ver planes anteriores ({previousSchedules.length})</summary>
+              <ul className="mt-2 space-y-2">{previousSchedules.map(schedule => <li key={schedule.id} className="rounded-lg bg-[#fbf8f6] p-2 text-sm"><strong>{schedule.installmentCount} cuotas · {PAYMENT_SCHEDULE_FREQUENCY_LABEL[schedule.frequency]}</strong> · total {money(schedule.totalAmount)} · creado {schedule.createdAt.slice(0, 10)}</li>)}</ul>
             </details>}
 
-            <dl className="mt-4 grid gap-2 border-t border-[#dddbe6] pt-3 sm:grid-cols-3">
-              <div><dt className="text-xs text-[#615f73]">Total presupuestado</dt><dd className="font-semibold">{money(total)}</dd></div>
-              <div><dt className="text-xs text-[#615f73]">Abonado</dt><dd className="font-semibold">{money(paid)}</dd></div>
-              <div><dt className="text-xs text-[#615f73]">Saldo</dt><dd className="font-semibold">{money(balance)}</dd></div>
+            <dl className="mt-4 grid gap-2 border-t border-[#e9e0d8] pt-3 sm:grid-cols-3">
+              <div><dt className="text-xs text-[#646072]">Total presupuestado</dt><dd className="font-semibold">{money(total)}</dd></div>
+              <div><dt className="text-xs text-[#646072]">Abonado</dt><dd className="font-semibold">{money(paid)}</dd></div>
+              <div><dt className="text-xs text-[#646072]">Saldo</dt><dd className="font-semibold">{money(balance)}</dd></div>
             </dl>
             {linkedPayments.length > 0 && <div className="mt-3 space-y-2">
               <h5 className="text-sm font-semibold">Abonos registrados</h5>
               <ul className="space-y-2">
-                {linkedPayments.map(payment => <li key={payment.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-[#e6e4ee] bg-white px-3 py-2 text-sm">
+                {linkedPayments.map(payment => <li key={payment.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-[#efe9e3] bg-white px-3 py-2 text-sm">
                   <span className="min-w-0"><strong>{money(payment.amount)}</strong> · {paymentMethodLabel[payment.method] ?? payment.method}{payment.concept ? " · " + payment.concept : ""} · {payment.date}</span>
                   <Button type="button" size="sm" variant="outline" onClick={() => printReceipt(budget, payment)} data-testid="patient-payment-receipt">Comprobante interno</Button>
                 </li>)}
@@ -248,21 +248,21 @@ export function PatientPaymentsTab({
             </div>}
           </article>;
         })}
-      </div> : <p className="rounded-lg border border-dashed border-[#cfcbdc] p-4 text-sm text-[#615f73]">Esta ficha aún no tiene presupuestos disponibles para cobro.</p>}
+      </div> : <p className="rounded-lg border border-dashed border-[#dbd3cc] p-4 text-sm text-[#646072]">Esta ficha aún no tiene presupuestos disponibles para cobro.</p>}
       {statementError && <p role="alert" className="text-sm text-rose-800">{statementError}</p>}
-      <p className="text-xs leading-5 text-[#615f73]">La cartola y el comprobante son documentos internos, no tributarios. Compartir un enlace no registra el pago; los abonos aparecen aquí cuando el profesional los registra en SpeakDent.</p>
+      <p className="text-xs leading-5 text-[#646072]">La cartola y el comprobante son documentos internos, no tributarios. Compartir un enlace no registra el pago; los abonos aparecen aquí cuando el profesional los registra en SpeakDent.</p>
     </section>
     <PatientPaymentSummary payments={payments}/>
     <Dialog open={planningBudgetId !== null} onOpenChange={open => { if (!open && !planSaving) setPlanningBudgetId(null); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-[#dddbe6] bg-white sm:max-w-xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Planificar cuotas</DialogTitle>
           <DialogDescription>El plan se calcula sobre el saldo actual del presupuesto. Los pagos posteriores se imputan a las cuotas más antiguas y siempre se registran por separado como pagos recibidos.</DialogDescription>
         </DialogHeader>
         {planningBudget && <form onSubmit={savePlan} className="space-y-4">
-          <div className="rounded-lg border border-[#dddbe6] bg-[#f8f7fa] p-3">
+          <div className="rounded-lg border border-[#e9e0d8] bg-[#fbf8f6] p-3">
             <p className="font-semibold">Folio N° {planningBudget.id} · {planningBudget.title}</p>
-            <p className="mt-1 text-sm text-[#615f73]">Saldo actual: <strong>{money(planningBalance)}</strong></p>
+            <p className="mt-1 text-sm text-[#646072]">Saldo actual: <strong>{money(planningBalance)}</strong></p>
           </div>
           <label className="block space-y-1.5 text-sm font-medium">Cantidad de cuotas
             <select className="h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={installmentCountText} onChange={event => setInstallmentCountText(event.target.value)}>
@@ -277,17 +277,17 @@ export function PatientPaymentsTab({
           <label className="block space-y-1.5 text-sm font-medium">Primera fecha de pago
             <Input type="date" min={santiagoDateISO(new Date())} value={firstDueOn} onChange={event => setFirstDueOn(event.target.value)} required/>
           </label>
-          <div className="rounded-lg border border-[#e6e4ee] bg-[#f8f7fa] p-3">
+          <div className="rounded-lg border border-[#efe9e3] bg-[#fbf8f6] p-3">
             <p className="font-semibold">Vista previa del plan</p>
             {planPreview.length ? <ol className="mt-2 space-y-2">
-              {planPreview.map(item => <li key={item.number} className="flex flex-wrap justify-between gap-2 border-b border-[#e6e4ee] py-2 text-sm last:border-0"><span>Cuota {item.number} · {item.dueOn}</span><strong>{money(item.amount)}</strong></li>)}
-            </ol> : <p className="mt-2 text-sm text-[#615f73]">Ajusta la cantidad de cuotas para que cada una sea de al menos $1.</p>}
+              {planPreview.map(item => <li key={item.number} className="flex flex-wrap justify-between gap-2 border-b border-[#efe9e3] py-2 text-sm last:border-0"><span>Cuota {item.number} · {item.dueOn}</span><strong>{money(item.amount)}</strong></li>)}
+            </ol> : <p className="mt-2 text-sm text-[#646072]">Ajusta la cantidad de cuotas para que cada una sea de al menos $1.</p>}
           </div>
           {planningActiveSchedule && <p className="text-sm text-amber-900">Al guardar, el plan vigente quedará como anterior. Sus abonos y pagos se conservarán en el historial.</p>}
           {planError && <p role="alert" className="text-sm font-medium text-rose-800">{planError}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setPlanningBudgetId(null)} disabled={planSaving}>Cancelar</Button>
-            <Button type="submit" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={planSaving || !planPreview.length}>{planSaving ? "Guardando…" : planningActiveSchedule ? "Guardar nuevo plan" : "Guardar plan de cuotas"}</Button>
+            <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={planSaving || !planPreview.length}>{planSaving ? "Guardando…" : planningActiveSchedule ? "Guardar nuevo plan" : "Guardar plan de cuotas"}</Button>
           </DialogFooter>
         </form>}
       </DialogContent>

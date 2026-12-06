@@ -52,11 +52,11 @@ const blank = (tooth = ""): Draft => ({ kind: "", moveTo: "", id: null, imageId:
 const dayLabel = (iso: string) => { const d = new Date(`${iso}T12:00:00-03:00`); return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "America/Santiago" }).format(d); };
 
 const inputBase = "mt-1 block min-h-11 w-full rounded-lg border px-3 text-base";
-const input = `${inputBase} border-[#d8d5e4] bg-white`;
+const input = `${inputBase} border-[#e6dcd3] bg-white`;
 /** En iPhone los campos de fecha se salen de la tarjeta si no se les quita el estilo nativo. */
 const dateBox = "min-w-0 max-w-full appearance-none";
-const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-4 text-base font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
-const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#473a6d] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
+const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#594775] px-4 text-base font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50";
+const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#594775] bg-white px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50";
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -301,7 +301,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
   const dateType = (value: string) => value.length === 7 ? "month" : "date";
 
   const working = busy === "photo" || busy === "reading";
-  const flagged = (key: string) => draft?.fromCode.has(key) ? "border-emerald-500 bg-emerald-50" : draft?.suggested.has(key) ? "border-amber-400 bg-amber-50" : "border-[#d8d5e4] bg-white";
+  const flagged = (key: string) => draft?.fromCode.has(key) ? "border-emerald-500 bg-emerald-50" : draft?.suggested.has(key) ? "border-amber-400 bg-amber-50" : "border-[#e6dcd3] bg-white";
 
   const pdf = !!products?.length && <a href={`/api/productos/pdf?patientId=${patient.id}`} target="_blank" rel="noopener noreferrer" className={secondary} data-testid="products-pdf"><FileText className="size-4" aria-hidden="true"/>Imprimir registro (PDF)</a>;
 
@@ -309,18 +309,18 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
   const loose = slot && products ? loosePieces(products, slot.implant, slot.implants) : [];
   /** Tarjeta de una pieza: qué es, su descripción y lo que permite rastrearla. */
   const pieceBody = (product: ProductView) => <>
-    {product.thumbUrl ? <a href={product.imageUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir la foto de ${pieceKind(product)}`} className="shrink-0"><img src={product.thumbUrl} alt={`Foto de ${pieceKind(product)}`} className="size-16 rounded-lg border border-[#e6e4ee] object-cover" loading="lazy"/></a>
-      : <span className="flex size-16 shrink-0 items-center justify-center rounded-lg bg-[#f3f1f7] text-[#473a6d]" title="Anotado a mano"><Pencil className="size-5" aria-hidden="true"/></span>}
+    {product.thumbUrl ? <a href={product.imageUrl} target="_blank" rel="noopener noreferrer" aria-label={`Abrir la foto de ${pieceKind(product)}`} className="shrink-0"><img src={product.thumbUrl} alt={`Foto de ${pieceKind(product)}`} className="size-16 rounded-lg border border-[#efe9e3] object-cover" loading="lazy"/></a>
+      : <span className="flex size-16 shrink-0 items-center justify-center rounded-lg bg-[#f9f4ef] text-[#594775]" title="Anotado a mano"><Pencil className="size-5" aria-hidden="true"/></span>}
     <div className="min-w-0 flex-1 text-sm">
-      <span className="inline-block rounded-full bg-[#ece8f6] px-2 py-0.5 text-xs font-semibold text-[#473a6d]" data-testid="stage-piece-kind">{pieceKind(product)}</span>
+      <span className="inline-block rounded-full bg-[#f6efe8] px-2 py-0.5 text-xs font-semibold text-[#594775]" data-testid="stage-piece-kind">{pieceKind(product)}</span>
       <p className="mt-1 break-words font-medium">{[product.brand, product.model, measureText(product)].filter(Boolean).join(" · ") || "Sin descripción"}</p>
-      <p className="break-words text-[#615f73]">{[product.reference && `Ref. ${product.reference}`, product.lot && `Lote ${product.lot}`, product.serial && `Serie ${product.serial}`, product.expiry && `Vence ${expiryLabel(product.expiry)}`].filter(Boolean).join(" · ")}</p>
-      {(product.manufacturer || product.registration || product.manufactured || product.gtin || product.details.length > 0) && <details><summary className="cursor-pointer py-1 text-[#473a6d]">Todos los datos de la etiqueta</summary><ul className="break-words text-[#615f73]">{[
+      <p className="break-words text-[#646072]">{[product.reference && `Ref. ${product.reference}`, product.lot && `Lote ${product.lot}`, product.serial && `Serie ${product.serial}`, product.expiry && `Vence ${expiryLabel(product.expiry)}`].filter(Boolean).join(" · ")}</p>
+      {(product.manufacturer || product.registration || product.manufactured || product.gtin || product.details.length > 0) && <details><summary className="cursor-pointer py-1 text-[#594775]">Todos los datos de la etiqueta</summary><ul className="break-words text-[#646072]">{[
         product.manufacturer && `Fabricante: ${product.manufacturer}`, product.registration && `Registro sanitario: ${product.registration}`,
         product.manufactured && `Fabricación: ${expiryLabel(product.manufactured)}`, product.gtin && `GTIN: ${product.gtin}`,
         ...product.details.map(item => item.label ? `${item.label}: ${item.value}` : item.value),
       ].filter(Boolean).map((line, index) => <li key={index}>{line}</li>)}</ul></details>}
-      {product.note && <p className="break-words text-[#615f73]">{product.note}</p>}
+      {product.note && <p className="break-words text-[#646072]">{product.note}</p>}
     </div>
   </>;
 
@@ -343,10 +343,10 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
     {!slot && <label className="text-sm font-semibold">Pieza (FDI)<input value={draft.tooth} onChange={event => set("tooth", event.target.value)} inputMode="decimal" placeholder="Ej.: 3.6" maxLength={4} className={input} data-testid="product-tooth"/></label>}
     <label className="min-w-0 text-sm font-semibold">{slot ? "Fecha en que se usó" : "Fecha de colocación"}<input type="date" value={draft.placedOn || (slot && draft.id === null ? slot.date : "")} max={today()} onChange={event => set("placedOn", event.target.value)} className={`${input} ${dateBox}`}/></label>
   </>;
-  const detailFields = draft && <fieldset className={`space-y-2 rounded-lg border p-3 ${draft.suggested.has("details") ? "border-amber-400 bg-amber-50" : "border-[#e6e4ee]"}`} data-testid="product-details"><legend className="px-1 text-sm font-semibold">Otros datos de la etiqueta</legend>
+  const detailFields = draft && <fieldset className={`space-y-2 rounded-lg border p-3 ${draft.suggested.has("details") ? "border-amber-400 bg-amber-50" : "border-[#efe9e3]"}`} data-testid="product-details"><legend className="px-1 text-sm font-semibold">Otros datos de la etiqueta</legend>
     {draft.details.map((item, index) => <div key={index} className="flex items-end gap-1">
       <div className="min-w-0 flex-1">
-        <input value={item.label} aria-label={`Nombre del dato ${index + 1}`} placeholder="Nombre del dato" maxLength={60} onChange={event => setDetail(index, { ...item, label: event.target.value })} className="block w-full bg-transparent px-1 text-xs font-semibold text-[#615f73]"/>
+        <input value={item.label} aria-label={`Nombre del dato ${index + 1}`} placeholder="Nombre del dato" maxLength={60} onChange={event => setDetail(index, { ...item, label: event.target.value })} className="block w-full bg-transparent px-1 text-xs font-semibold text-[#646072]"/>
         <input value={item.value} aria-label={`Valor del dato ${index + 1}`} placeholder="Lo que dice" maxLength={240} onChange={event => setDetail(index, { ...item, value: event.target.value })} className={`${input} !mt-0.5`}/>
       </div>
       <button type="button" aria-label={`Quitar el dato ${index + 1}`} onClick={() => setDetail(index, null)} className="rounded-lg p-3 text-rose-800 hover:bg-rose-50"><X className="size-4"/></button>
@@ -362,8 +362,8 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
   const listed = !!draft && kinds.includes(draft.kind);
   const kindField = draft && slot && <fieldset className={`rounded-lg ${draft.suggested.has("kind") ? "border border-amber-400 bg-amber-50 p-2" : ""}`} data-testid="product-kind">
     <legend className="text-sm font-semibold">¿Qué es?{draft.suggested.has("kind") && <span className="ml-1 font-normal text-amber-900">Propuesto por la foto: confírmalo</span>}</legend>
-    <div className="mt-1 flex flex-wrap gap-2">{kinds.map(kind => <button key={kind} type="button" aria-pressed={draft.kind === kind} onClick={() => { setOtherKind(false); set("kind", draft.kind === kind && !draft.suggested.has("kind") ? "" : kind); }} className={`min-h-11 rounded-full border px-3 text-sm font-medium ${draft.kind === kind ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`}>{kind}</button>)}
-      <button type="button" aria-pressed={otherKind || (!!draft.kind && !listed)} onClick={() => { setOtherKind(true); if (listed) set("kind", ""); }} className={`min-h-11 rounded-full border border-dashed px-3 text-sm font-medium ${otherKind || (draft.kind && !listed) ? "border-[#473a6d] bg-[#f3f1f7] text-[#473a6d]" : "border-[#473a6d] bg-white text-[#473a6d]"}`} data-testid="product-kind-other">Otro…</button></div>
+    <div className="mt-1 flex flex-wrap gap-2">{kinds.map(kind => <button key={kind} type="button" aria-pressed={draft.kind === kind} onClick={() => { setOtherKind(false); set("kind", draft.kind === kind && !draft.suggested.has("kind") ? "" : kind); }} className={`min-h-11 rounded-full border px-3 text-sm font-medium ${draft.kind === kind ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dcd3] bg-white text-[#594775]"}`}>{kind}</button>)}
+      <button type="button" aria-pressed={otherKind || (!!draft.kind && !listed)} onClick={() => { setOtherKind(true); if (listed) set("kind", ""); }} className={`min-h-11 rounded-full border border-dashed px-3 text-sm font-medium ${otherKind || (draft.kind && !listed) ? "border-[#594775] bg-[#f9f4ef] text-[#594775]" : "border-[#594775] bg-white text-[#594775]"}`} data-testid="product-kind-other">Otro…</button></div>
     {(otherKind || (!!draft.kind && !listed)) && <input value={draft.kind} onChange={event => set("kind", event.target.value)} maxLength={60} placeholder="Escribe qué es" aria-label="Qué es" className={input} data-testid="product-kind-text"/>}
   </fieldset>;
   const ready = !!draft && !!(draft.imageId || draft.brand || draft.reference || draft.lot || draft.serial || draft.gtin || draft.code || ((slot || draft.id !== null) && (draft.kind.trim() || draft.model.trim())));
@@ -372,7 +372,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
     <div className={compact ? "" : "surface"}>
       {slot && <h4 className="mb-2 font-semibold">Lo que usé en esta etapa</h4>}
       {!compact && <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h3 className="font-semibold">{embedded ? `Producto${(draft ? draft.tooth : startTooth) ? ` · pieza ${draft ? draft.tooth : startTooth}` : ""}` : "Productos biomédicos y trazabilidad"}</h3><p className="mt-1 max-w-2xl text-sm text-[#615f73]">Escanea el código y fotografía la etiqueta de un implante, injerto, membrana o pilar: la app lee las medidas, el lote y los demás datos, tú confirmas, y queda en la ficha con la pieza y la fecha.</p></div>
+        <div><h3 className="font-semibold">{embedded ? `Producto${(draft ? draft.tooth : startTooth) ? ` · pieza ${draft ? draft.tooth : startTooth}` : ""}` : "Productos biomédicos y trazabilidad"}</h3><p className="mt-1 max-w-2xl text-sm text-[#646072]">Escanea el código y fotografía la etiqueta de un implante, injerto, membrana o pilar: la app lee las medidas, el lote y los demás datos, tú confirmas, y queda en la ficha con la pieza y la fecha.</p></div>
         {pdf}
       </div>}
       <div className={compact ? "grid grid-cols-2 gap-2" : "mt-3 flex flex-wrap gap-2"}>
@@ -385,24 +385,24 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
         {!draft && <button type="button" className={slot ? `${secondary} col-span-2` : secondary} disabled={busy !== ""} onClick={() => { setOtherKind(false); setMore(false); setDraft(fresh()); setNotice(""); setError(""); }} data-testid="products-manual">{slot ? <><Plus className="size-4" aria-hidden="true"/>Anotar pieza o material</> : compact ? "Sin foto" : "Registrar sin foto"}</button>}
       </div>
       {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-      {notice && !error && <p role="status" className="mt-3 rounded-lg bg-[#f3f1f7] p-3 text-sm text-[#473a6d]">{notice}</p>}
+      {notice && !error && <p role="status" className="mt-3 rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775]">{notice}</p>}
     </div>
 
-    {draft && <div ref={formRef} className={`space-y-3 ${compact ? "rounded-xl border border-[#c9c4da] p-3" : "surface"}`} data-testid="product-form">
+    {draft && <div ref={formRef} className={`space-y-3 ${compact ? "rounded-xl border border-[#d8cec6] p-3" : "surface"}`} data-testid="product-form">
       <h3 className="font-semibold">{slot ? draft.id === null ? "Nueva pieza o material" : "Editar" : draft.id === null ? "Nuevo producto" : "Editar producto"} · {patient.name}</h3>
       {/* Mientras se lee la etiqueta no se escribe: la lectura reemplazaría lo escrito. */}
       <fieldset disabled={working} className="m-0 min-w-0 border-0 p-0">
       <div className={`grid gap-3 ${compact ? "" : "md:grid-cols-[minmax(0,260px)_minmax(0,1fr)]"}`}>
-        <div>{draft.imageUrl ? <a href={draft.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir la foto de la etiqueta en grande"><img src={draft.imageUrl} alt="Foto de la etiqueta del producto" className="max-h-80 w-full rounded-xl border border-[#e6e4ee] bg-white object-contain"/></a> : !slot && <p className="rounded-xl border border-dashed border-[#c9c4da] p-4 text-sm text-[#615f73]">{draft.id === null ? "Sin foto: puedes agregarla con «Tomar foto del producto»." : "Sin foto."}</p>}</div>
+        <div>{draft.imageUrl ? <a href={draft.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir la foto de la etiqueta en grande"><img src={draft.imageUrl} alt="Foto de la etiqueta del producto" className="max-h-80 w-full rounded-xl border border-[#efe9e3] bg-white object-contain"/></a> : !slot && <p className="rounded-xl border border-dashed border-[#d8cec6] p-4 text-sm text-[#646072]">{draft.id === null ? "Sin foto: puedes agregarla con «Tomar foto del producto»." : "Sin foto."}</p>}</div>
         <div className="space-y-3">
           {draft.fromCode.size > 0 && <p className="flex items-start gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950" data-testid="product-qr-note"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden="true"/><span>Los campos en verde vienen del <strong>código de la etiqueta</strong> (lectura exacta).</span></p>}
           {draft.suggested.size > 0 && <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950" data-testid="product-ai-note"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden="true"/><span>La IA leyó los campos marcados en amarillo. <strong>Compáralos con la foto</strong>, sobre todo lote y serie, y corrige lo que haga falta antes de guardar.</span></p>}
           {slot ? kindField : <fieldset><legend className="text-sm font-semibold">Tipo de producto</legend>
-            <div className="mt-1 flex flex-wrap gap-2">{PRODUCT_CATEGORIES.map(item => <button key={item.id} type="button" onClick={() => set("category", item.id)} aria-pressed={draft.category === item.id} className={`min-h-11 rounded-full border px-3 text-sm font-medium ${draft.category === item.id ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`}>{item.label}</button>)}</div></fieldset>}
+            <div className="mt-1 flex flex-wrap gap-2">{PRODUCT_CATEGORIES.map(item => <button key={item.id} type="button" onClick={() => set("category", item.id)} aria-pressed={draft.category === item.id} className={`min-h-11 rounded-full border px-3 text-sm font-medium ${draft.category === item.id ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dcd3] bg-white text-[#594775]"}`}>{item.label}</button>)}</div></fieldset>}
           {slot ? <div className="space-y-3">
             {modelField}
             <div className="grid gap-3 sm:grid-cols-2">{brandField}{measured && measureFields}<div className="grid grid-cols-2 gap-3 sm:col-span-2">{traceFields}</div></div>
-            <details className="rounded-lg border border-[#e6e4ee] px-3" open={more || unreviewed} onToggle={event => setMore(event.currentTarget.open)} data-testid="product-more"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#473a6d]">Más datos (serie, fechas, fabricante…)</summary>
+            <details className="rounded-lg border border-[#efe9e3] px-3" open={more || unreviewed} onToggle={event => setMore(event.currentTarget.open)} data-testid="product-more"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#594775]">Más datos (serie, fechas, fabricante…)</summary>
               <div className="space-y-3 pb-3"><div className="grid gap-3 sm:grid-cols-2">{!measured && measureFields}{restFields}</div>{detailFields}</div></details>
             {draft.id !== null && <label className="block text-sm font-semibold">Fase<select value={draft.moveTo} onChange={event => set("moveTo", event.target.value)} className={input} data-testid="product-move">{stageOptions([slot.phase]).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}<option value="">Fuera de las fases</option></select></label>}
           </div> : <>
@@ -410,7 +410,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
           <div className="grid gap-3 sm:grid-cols-2">{measureFields}{brandField}{traceFields}{restFields}</div>
           {detailFields}
           </>}
-          {draft.code && <p className="break-all rounded-lg bg-[#f3f1f7] p-3 text-xs text-[#473a6d]" data-testid="product-code">Contenido del código: {draft.code}{/^https?:\/\/\S+$/.test(draft.code) && <> · <a href={draft.code} target="_blank" rel="noopener noreferrer" className="font-semibold underline">Abrir la página del fabricante</a></>}</p>}
+          {draft.code && <p className="break-all rounded-lg bg-[#f9f4ef] p-3 text-xs text-[#594775]" data-testid="product-code">Contenido del código: {draft.code}{/^https?:\/\/\S+$/.test(draft.code) && <> · <a href={draft.code} target="_blank" rel="noopener noreferrer" className="font-semibold underline">Abrir la página del fabricante</a></>}</p>}
           <label className="block text-sm font-semibold">Nota (opcional)<textarea value={draft.note} onChange={event => set("note", event.target.value)} maxLength={600} rows={2} className={`${input} py-2`}/></label>
           {!slot && missingTrace(draft) && <p className="flex items-start gap-2 text-sm text-[#7a5a12]"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true"/>Sin lote ni número de serie no se puede rastrear el producto. Puedes guardarlo igual y completarlo después.</p>}
           <div className="flex flex-wrap gap-2">
@@ -422,34 +422,34 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
       </fieldset>
     </div>}
 
-    {slot && (products === null ? <p className="text-sm text-[#615f73]" role="status">Cargando…</p> : <>
-      {here.length ? <ul className="space-y-2" data-testid="stage-pieces">{here.map(product => <li key={product.id} className="flex items-start gap-3 rounded-xl border border-[#e6e4ee] bg-white p-3" data-testid="stage-piece">
+    {slot && (products === null ? <p className="text-sm text-[#646072]" role="status">Cargando…</p> : <>
+      {here.length ? <ul className="space-y-2" data-testid="stage-pieces">{here.map(product => <li key={product.id} className="flex items-start gap-3 rounded-xl border border-[#efe9e3] bg-white p-3" data-testid="stage-piece">
         {pieceBody(product)}
         <div className="flex shrink-0 flex-col">
-          <button type="button" className="rounded-lg p-3 text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-40" disabled={busy !== "" || !!draft} onClick={() => edit(product)} aria-label={`Editar ${pieceKind(product)}`}><Pencil className="size-4" aria-hidden="true"/></button>
+          <button type="button" className="rounded-lg p-3 text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-40" disabled={busy !== "" || !!draft} onClick={() => edit(product)} aria-label={`Editar ${pieceKind(product)}`}><Pencil className="size-4" aria-hidden="true"/></button>
           <button type="button" className="rounded-lg p-3 text-rose-800 hover:bg-rose-50 disabled:opacity-40" disabled={busy !== "" || !!draft} onClick={() => void remove(product)} aria-label={`Eliminar ${pieceKind(product)}`}><Trash2 className="size-4" aria-hidden="true"/></button>
         </div>
-      </li>)}</ul> : !draft && <p className="text-sm text-[#6b6a7c]" data-testid="stage-empty">Aún no hay piezas ni materiales en esta fase.</p>}
-      {!draft && loose.length > 0 && <details className="rounded-xl border border-dashed border-[#c9c4da] px-3" data-testid="stage-loose"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#473a6d]">Registrados en la pieza {slot.implant.tooth}, fuera de las fases ({loose.length})</summary>
-        <ul className="space-y-2 pb-3">{loose.map(product => <li key={product.id} className="rounded-xl border border-[#e6e4ee] bg-white p-3"><div className="flex items-start gap-3">{pieceBody(product)}</div>
+      </li>)}</ul> : !draft && <p className="text-sm text-[#6e6b7b]" data-testid="stage-empty">Aún no hay piezas ni materiales en esta fase.</p>}
+      {!draft && loose.length > 0 && <details className="rounded-xl border border-dashed border-[#d8cec6] px-3" data-testid="stage-loose"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#594775]">Registrados en la pieza {slot.implant.tooth}, fuera de las fases ({loose.length})</summary>
+        <ul className="space-y-2 pb-3">{loose.map(product => <li key={product.id} className="rounded-xl border border-[#efe9e3] bg-white p-3"><div className="flex items-start gap-3">{pieceBody(product)}</div>
           <button type="button" className={`${secondary} mt-2 w-full`} disabled={busy !== ""} onClick={() => void putHere(product)} data-testid="stage-put">Poner en {phaseLabel(slot.phase)}</button></li>)}</ul></details>}
     </>)}
     {!slot && (!embedded || !!products?.length) && <ProductList embedded={embedded} compact={compact} count={products?.length ?? 0}>
       {compact && <div className="mt-2">{pdf}</div>}
-      {products === null ? <p className="mt-2 text-sm text-[#615f73]" role="status">Cargando…</p> : !products.length ? <p className="mt-2 text-sm text-[#615f73]">Este paciente aún no tiene productos registrados.</p> :
-        <ul className="mt-3 space-y-3">{products.map(product => <li key={product.id} className={`grid gap-3 rounded-xl border border-[#e6e4ee] bg-white p-3 ${compact ? "" : "sm:grid-cols-[96px_minmax(0,1fr)_auto]"}`} data-testid="product-item">
-          {product.thumbUrl ? <a href={product.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir la foto de la etiqueta"><img src={product.thumbUrl} alt={`Etiqueta: ${categoryLabel(product.category)} ${product.brand}`.trim()} className="h-24 w-24 rounded-lg border border-[#e6e4ee] object-cover" loading="lazy"/></a> : <span className="flex h-24 w-24 items-center justify-center rounded-lg bg-[#f3f1f7] text-xs text-[#615f73]">Sin foto</span>}
+      {products === null ? <p className="mt-2 text-sm text-[#646072]" role="status">Cargando…</p> : !products.length ? <p className="mt-2 text-sm text-[#646072]">Este paciente aún no tiene productos registrados.</p> :
+        <ul className="mt-3 space-y-3">{products.map(product => <li key={product.id} className={`grid gap-3 rounded-xl border border-[#efe9e3] bg-white p-3 ${compact ? "" : "sm:grid-cols-[96px_minmax(0,1fr)_auto]"}`} data-testid="product-item">
+          {product.thumbUrl ? <a href={product.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir la foto de la etiqueta"><img src={product.thumbUrl} alt={`Etiqueta: ${categoryLabel(product.category)} ${product.brand}`.trim()} className="h-24 w-24 rounded-lg border border-[#efe9e3] object-cover" loading="lazy"/></a> : <span className="flex h-24 w-24 items-center justify-center rounded-lg bg-[#f9f4ef] text-xs text-[#646072]">Sin foto</span>}
           <div className="min-w-0 text-sm">
             <p className="font-semibold">{product.kind || categoryLabel(product.category)}{product.brand ? ` · ${product.brand}` : ""}{product.tooth ? ` · pieza ${product.tooth}` : ""}{product.implantId && product.stage ? ` · ${phaseLabel(product.stage)}` : ""}</p>
-            <p className="mt-0.5 text-[#615f73]">{dayLabel(product.placedOn) || "sin fecha"}{product.createdByName ? ` · ${product.createdByName}` : ""}</p>
+            <p className="mt-0.5 text-[#646072]">{dayLabel(product.placedOn) || "sin fecha"}{product.createdByName ? ` · ${product.createdByName}` : ""}</p>
             {(product.model || measureText(product)) && <p className="mt-1 break-words font-medium">{[product.model, measureText(product)].filter(Boolean).join(" · ")}</p>}
             <p className="mt-1 break-words">{[product.reference && `Ref. ${product.reference}`, product.lot && `Lote ${product.lot}`, product.serial && `Serie ${product.serial}`, product.expiry && `Vence ${expiryLabel(product.expiry)}`].filter(Boolean).join(" · ") || <span className="text-[#7a5a12]">Sin lote ni serie registrados</span>}</p>
-            {(product.manufacturer || product.registration || product.manufactured || product.gtin || product.details.length > 0) && <details className="mt-1"><summary className="cursor-pointer py-1 text-[#473a6d]">Todos los datos de la etiqueta</summary><ul className="break-words text-[#615f73]">{[
+            {(product.manufacturer || product.registration || product.manufactured || product.gtin || product.details.length > 0) && <details className="mt-1"><summary className="cursor-pointer py-1 text-[#594775]">Todos los datos de la etiqueta</summary><ul className="break-words text-[#646072]">{[
               product.manufacturer && `Fabricante: ${product.manufacturer}`, product.registration && `Registro sanitario: ${product.registration}`,
               product.manufactured && `Fabricación: ${expiryLabel(product.manufactured)}`, product.gtin && `GTIN: ${product.gtin}`,
               ...product.details.map(item => item.label ? `${item.label}: ${item.value}` : item.value),
             ].filter(Boolean).map((line, index) => <li key={index}>{line}</li>)}</ul></details>}
-            {product.note && <p className="mt-1 text-[#615f73]">{product.note}</p>}
+            {product.note && <p className="mt-1 text-[#646072]">{product.note}</p>}
           </div>
           <div className={`flex gap-2 ${compact ? "" : "sm:flex-col"}`}>
             <button type="button" className={secondary} disabled={busy !== ""} onClick={() => edit(product)} aria-label="Editar producto"><Pencil className="size-4" aria-hidden="true"/>Editar</button>
@@ -462,6 +462,6 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
 }
 
 function ProductList({ embedded, compact, count, children }: { embedded: boolean; compact: boolean; count: number; children: ReactNode }) {
-  if (embedded) return <details className={compact ? "rounded-xl border border-[#e6e4ee] px-3" : "surface"} data-testid="product-list"><summary className="cursor-pointer py-2 font-semibold">Productos registrados ({count})</summary>{children}</details>;
+  if (embedded) return <details className={compact ? "rounded-xl border border-[#efe9e3] px-3" : "surface"} data-testid="product-list"><summary className="cursor-pointer py-2 font-semibold">Productos registrados ({count})</summary>{children}</details>;
   return <div className="surface" data-testid="product-list"><h3 className="font-semibold">Productos registrados</h3>{children}</div>;
 }

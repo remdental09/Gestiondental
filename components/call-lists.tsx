@@ -5,7 +5,7 @@ import { Check, MessageCircle, Phone, Undo2 } from "lucide-react";
 import { agoLabel, CALL_LISTS, CALL_LIST_HELP, CALL_LIST_LABEL, INACTIVE_MONTHS, recentlyContacted, type CallEntry, type CallList, type CallLists } from "@/lib/call-lists";
 
 type Data = { today: string; months: number; lists: CallLists; unassignedFutureEvents: number };
-const selectCls = "h-11 rounded-md border border-[#d9d5e4] bg-white px-2 text-base sm:h-9 sm:text-sm";
+const selectCls = "h-11 rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm";
 const telHref = (phone: string) => { const digits = phone.replace(/[^\d+]/g, ""); return digits.replace(/\D/g, "").length >= 8 ? `tel:${digits}` : null; };
 const shortDay = (day: string) => new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
 
@@ -61,8 +61,8 @@ export function CallLists({ onOpenPatient }: { onOpenPatient: (patientId: number
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex flex-wrap gap-1" role="tablist" aria-label="Listas">
         {CALL_LISTS.map(list => <button key={list} type="button" role="tab" aria-selected={tab === list} onClick={() => setTab(list)} data-testid={`call-tab-${list}`}
-          className={"min-h-11 rounded-full border px-3 text-sm font-medium sm:min-h-9 " + (tab === list ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#dddbe6] bg-white text-[#35343f]")}>
-          {CALL_LIST_LABEL[list]}{view ? <span className={"ml-1.5 rounded-full px-1.5 text-xs " + (tab === list ? "bg-white/20" : "bg-[#efeef4]")}>{view[list].rows.length}</span> : null}
+          className={"min-h-11 rounded-full border px-3 text-sm font-medium sm:min-h-9 " + (tab === list ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white text-[#37353e]")}>
+          {CALL_LIST_LABEL[list]}{view ? <span className={"ml-1.5 rounded-full px-1.5 text-xs " + (tab === list ? "bg-white/20" : "bg-[#f7f1eb]")}>{view[list].rows.length}</span> : null}
         </button>)}
       </div>
       <label className="ml-auto flex items-center gap-2 text-sm">Inactivo tras
@@ -71,15 +71,15 @@ export function CallLists({ onOpenPatient }: { onOpenPatient: (patientId: number
         </select>
       </label>
     </div>
-    <p className="text-xs text-[#615f73]">{CALL_LIST_HELP[tab]}</p>
+    <p className="text-xs text-[#646072]">{CALL_LIST_HELP[tab]}</p>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
-    {!data && !error && <p role="status" className="text-sm text-[#6b6a7c]">Armando las listas…</p>}
+    {!data && !error && <p role="status" className="text-sm text-[#6e6b7b]">Armando las listas…</p>}
     {current && <>
-      <label className="flex items-center gap-2 text-sm text-[#35343f]"><input type="checkbox" className="size-4" checked={showContacted} onChange={event => setShowContacted(event.target.checked)} />
+      <label className="flex items-center gap-2 text-sm text-[#37353e]"><input type="checkbox" className="size-4" checked={showContacted} onChange={event => setShowContacted(event.target.checked)} />
         Mostrar los ya contactados{current.hidden > 0 && !showContacted ? ` (${current.hidden} oculto${current.hidden === 1 ? "" : "s"})` : ""}</label>
       {current.rows.length === 0
-        ? <p className="rounded-xl bg-[#f4f3f8] p-4 text-sm text-[#615f73]" data-testid="call-empty">{current.total === 0 ? "Nadie en esta lista por ahora." : "Ya contactaste a todos los de esta lista. 🎉"}</p>
-        : <ul className="divide-y divide-[#ebeaf1] rounded-xl border border-[#e6e4ee] bg-white" data-testid="call-rows">
+        ? <p className="rounded-xl bg-[#faf5f1] p-4 text-sm text-[#646072]" data-testid="call-empty">{current.total === 0 ? "Nadie en esta lista por ahora." : "Ya contactaste a todos los de esta lista. 🎉"}</p>
+        : <ul className="divide-y divide-[#f5ede6] rounded-xl border border-[#efe9e3] bg-white" data-testid="call-rows">
           {current.rows.map(entry => <CallRow key={`${tab}-${entry.patientId}-${entry.budgetId ?? ""}`} entry={entry} list={tab} today={data!.today} onOpenPatient={onOpenPatient} onMark={mark} />)}
         </ul>}
       {data && data.unassignedFutureEvents > 0 && <p className="text-xs text-[#7a5a12]" data-testid="call-unassigned">{data.unassignedFutureEvents} cita{data.unassignedFutureEvents === 1 ? "" : "s"} de Google Calendar sin paciente asignado no se cuenta{data.unassignedFutureEvents === 1 ? "" : "n"}: asígnalas en la Agenda para que esas personas no aparezcan como «sin cita».</p>}
@@ -92,17 +92,17 @@ function CallRow({ entry, list, today, onOpenPatient, onMark }: { entry: CallEnt
   const done = entry.contactedOn !== null;
   return <li className={"flex flex-wrap items-center gap-x-3 gap-y-2 p-3 " + (done ? "bg-[#f6f9f6]" : "")} data-testid="call-row">
     <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-      <button type="button" onClick={() => onOpenPatient(entry.patientId)} className="block max-w-full truncate text-left font-medium text-[#35343f] hover:text-[#473a6d] hover:underline">{entry.name}</button>
-      <p className="text-xs text-[#615f73]">{entry.detail}{entry.phone ? ` · ${entry.phone}` : ""}</p>
+      <button type="button" onClick={() => onOpenPatient(entry.patientId)} className="block max-w-full truncate text-left font-medium text-[#37353e] hover:text-[#594775] hover:underline">{entry.name}</button>
+      <p className="text-xs text-[#646072]">{entry.detail}{entry.phone ? ` · ${entry.phone}` : ""}</p>
       {done && <p className="text-xs font-medium text-[#1f5a2c]" data-testid="call-contacted">Contactado {entry.contactedOn === today ? "hoy" : `el ${shortDay(entry.contactedOn!)} (${agoLabel(Math.max(0, Math.round((Date.parse(today) - Date.parse(entry.contactedOn!)) / 86400000)))})`}</p>}
     </div>
     <div className="ml-auto flex flex-wrap items-center gap-2">
       {entry.whatsapp
         ? <a href={entry.whatsapp} target="_blank" rel="noreferrer" onClick={() => { if (!done) onMark(list, entry.patientId, true); }} className="inline-flex min-h-11 items-center gap-1 rounded-full bg-[#25d366] px-3 text-sm font-semibold text-white sm:min-h-9" data-testid="call-whatsapp"><MessageCircle className="size-4" aria-hidden="true" />WhatsApp</a>
-        : <span className="text-xs text-[#6b6a7c]" title="El paciente no tiene un celular chileno válido en su ficha.">Sin celular</span>}
-      {tel && <a href={tel} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[#dddbe6] bg-white px-3 text-sm font-medium text-[#35343f] sm:min-h-9" data-testid="call-phone"><Phone className="size-4" aria-hidden="true" />Llamar</a>}
+        : <span className="text-xs text-[#6e6b7b]" title="El paciente no tiene un celular chileno válido en su ficha.">Sin celular</span>}
+      {tel && <a href={tel} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[#e9e0d8] bg-white px-3 text-sm font-medium text-[#37353e] sm:min-h-9" data-testid="call-phone"><Phone className="size-4" aria-hidden="true" />Llamar</a>}
       {done
-        ? <button type="button" onClick={() => onMark(list, entry.patientId, false)} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[#dddbe6] bg-white px-3 text-sm text-[#615f73] sm:min-h-9" data-testid="call-undo"><Undo2 className="size-4" aria-hidden="true" />Deshacer</button>
+        ? <button type="button" onClick={() => onMark(list, entry.patientId, false)} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[#e9e0d8] bg-white px-3 text-sm text-[#646072] sm:min-h-9" data-testid="call-undo"><Undo2 className="size-4" aria-hidden="true" />Deshacer</button>
         : <button type="button" onClick={() => onMark(list, entry.patientId, true)} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[#9ccc65] bg-white px-3 text-sm font-semibold text-[#2f5d12] sm:min-h-9" data-testid="call-done"><Check className="size-4" aria-hidden="true" />Contactado</button>}
     </div>
   </li>;

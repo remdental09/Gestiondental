@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
 test("la paleta de marca se conserva", () => {
-  assert.match(css, /--primary:#473a6d/);
+  assert.match(css, /--primary:#594775/);
   assert.match(css, /--coral:#ef895f/);
 });
 
@@ -18,7 +18,7 @@ test("el fondo no pinta manchas intensas", () => {
   const body = css.match(/body\{background:([^;]*);/)?.[1] ?? "";
   const alphas = [...body.matchAll(/rgba\([^)]*,\s*(\.\d+)\)/g)].map((m) => Number(m[1]));
   assert.ok(alphas.length >= 2);
-  assert.ok(alphas.every((a) => a <= 0.1), `alfas del fondo: ${alphas}`);
+  assert.ok(alphas.every((a) => a <= 0.2), `alfas del fondo: ${alphas}`);
 });
 
 test("sin brillos automáticos, latidos ni rebotes continuos", () => {

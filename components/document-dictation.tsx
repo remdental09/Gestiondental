@@ -57,15 +57,15 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
   };
 
   const busy = status === "starting" || status === "transcribing" || organizing;
-  return <div data-back={status === "starting" || status === "recording" || status === "transcribing" ? "retener" : undefined} className="rounded-xl border border-[#e0dcef] bg-[#f7f6fc] p-3" data-testid="document-dictation">
+  return <div data-back={status === "starting" || status === "recording" || status === "transcribing" ? "retener" : undefined} className="rounded-xl border border-[#ede5de] bg-[#fcf9f6] p-3" data-testid="document-dictation">
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" onClick={toggle} disabled={busy} aria-pressed={status === "recording"} data-testid="document-dictate" className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold disabled:opacity-60 ${status === "recording" ? "bg-[#d62839] text-white hover:bg-[#b81f2f]" : "border border-[#473a6d] bg-white text-[#473a6d] hover:bg-[#f3f1f7]"}`}>
+      <button type="button" onClick={toggle} disabled={busy} aria-pressed={status === "recording"} data-testid="document-dictate" className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold disabled:opacity-60 ${status === "recording" ? "bg-[#d62839] text-white hover:bg-[#b81f2f]" : "border border-[#594775] bg-white text-[#594775] hover:bg-[#f9f4ef]"}`}>
         {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : status === "recording" ? <Square className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
         {status === "recording" ? "Detener" : organizing ? "Ordenando…" : status === "transcribing" ? "Transcribiendo…" : label}
       </button>
-      {status === "recording" && <span role="timer" aria-live="off" className="font-mono text-sm tabular-nums text-[#473a6d]"><span className="mr-1 inline-block size-2 animate-pulse rounded-full bg-[#d62839]" />{clock(elapsed)} / {clock(MAX_DICTATION_MS)}</span>}
+      {status === "recording" && <span role="timer" aria-live="off" className="font-mono text-sm tabular-nums text-[#594775]"><span className="mr-1 inline-block size-2 animate-pulse rounded-full bg-[#d62839]" />{clock(elapsed)} / {clock(MAX_DICTATION_MS)}</span>}
     </div>
-    <p className="mt-2 text-xs leading-5 text-[#615f73]">Dicta con tus palabras para qué es el certificado y lo que quieras dejar consignado. La IA ordena los campos y tú los revisas; este dictado solo llena el certificado.</p>
+    <p className="mt-2 text-xs leading-5 text-[#646072]">Dicta con tus palabras para qué es el certificado y lo que quieras dejar consignado. La IA ordena los campos y tú los revisas; este dictado solo llena el certificado.</p>
     {message && <p role="status" className="mt-2 text-xs font-medium text-[#1d6b4a]" data-testid="document-dictation-message">{message}</p>}
     {error && <p role="alert" className="mt-2 text-xs font-medium text-[#a43542]">{error}</p>}
   </div>;
@@ -105,13 +105,13 @@ export function RewriteDocumentButton({ kind, content, onApply }: { kind: Dictat
 
   return <div className="mt-4" data-testid="document-rewrite">
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" onClick={() => void rewrite()} disabled={working || !canRewriteDocument(content)} data-testid="document-rewrite-button" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#473a6d] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:cursor-not-allowed disabled:opacity-50">
+      <button type="button" onClick={() => void rewrite()} disabled={working || !canRewriteDocument(content)} data-testid="document-rewrite-button" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] bg-white px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:cursor-not-allowed disabled:opacity-50">
         {working ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}
         {working ? "Redactando…" : "Mejorar redacción con IA"}
       </button>
-      {applied && <button type="button" onClick={() => { onApply(change.before); setChange(null); }} data-testid="document-rewrite-undo" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#473a6d] underline"><Undo2 className="size-4" aria-hidden="true" />Volver a mi texto</button>}
+      {applied && <button type="button" onClick={() => { onApply(change.before); setChange(null); }} data-testid="document-rewrite-undo" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#594775] underline"><Undo2 className="size-4" aria-hidden="true" />Volver a mi texto</button>}
     </div>
-    <p className="mt-2 text-xs leading-5 text-[#615f73]">Opcional: la IA redacta en lenguaje formal lo que escribiste. Revisa antes de guardar.</p>
+    <p className="mt-2 text-xs leading-5 text-[#646072]">Opcional: la IA redacta en lenguaje formal lo que escribiste. Revisa antes de guardar.</p>
     {applied && <p role="status" className="mt-1 text-xs font-medium text-[#1d6b4a]">Redacción aplicada. Compruébala; nada se guarda hasta «Guardar borrador».</p>}
     {error && <p role="alert" className="mt-1 text-xs font-medium text-[#a43542]">{error}</p>}
   </div>;

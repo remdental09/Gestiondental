@@ -16,10 +16,10 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
 
   return <main className="mx-auto max-w-md p-8 text-center" role="alert">
     <h1 className="text-xl font-semibold">Algo falló en esta pantalla</h1>
-    <p className="mt-2 text-sm text-[#615f73]">Tus fichas están a salvo. Pulsa «Reintentar»; si la sesión venció, «Volver a entrar».</p>
+    <p className="mt-2 text-sm text-[#646072]">Tus fichas están a salvo. Pulsa «Reintentar»; si la sesión venció, «Volver a entrar».</p>
     <div className="mt-5 flex justify-center gap-3">
-      <button type="button" onClick={() => reset()} className="h-10 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white">Reintentar</button>
-      <button type="button" onClick={() => location.reload()} className="h-10 rounded-lg border border-[#cfcde0] px-4 text-sm font-semibold">Volver a entrar</button>
+      <button type="button" onClick={() => reset()} className="h-10 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white">Reintentar</button>
+      <button type="button" onClick={() => location.reload()} className="h-10 rounded-lg border border-[#ded6cf] px-4 text-sm font-semibold">Volver a entrar</button>
     </div>
   </main>;
 }
