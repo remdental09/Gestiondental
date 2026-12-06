@@ -44,7 +44,7 @@ export async function PUT(request: Request) {
   if (input.length > 2048) return fail("El enlace es demasiado largo.");
   const normalizeUrl = provider === "transbank" ? normalizeTransbankUrl : normalizeMercadoPagoUrl;
   const providerName = paymentProviderLabel(provider);
-  const normalizedUrl = input ? normalizeUrl(input) : "";
+  const normalizedUrl = input ? (normalizeUrl(input) ?? "") : "";
   if (input && !normalizedUrl) return fail(`Usa un enlace HTTPS oficial de ${providerName}.`);
 
   try {
