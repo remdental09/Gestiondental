@@ -48,7 +48,7 @@ const NEG = /(?<![a-z])(?:no\s+(?:se\s+)?|sin\s+|niega\s+|descart\w*\s+)/;
 const LATER = /(?<![a-z])(?:planific\w*|se\s+indica|indicad\w*|a\s+futuro|proxim\w*|programad\w*|agendad\w*|presupuest\w*|cotiz\w*|diferid\w*|se\s+(?:instalara|colocara|extraera|realizara)|en\s+\w+\s+(?:semanas|meses))(?![a-z])/;
 
 const EVENT_PATTERNS: Record<keyof ToothEvents, RegExp> = {
-  extraction: /(?<![a-z])(?:se\s+(?:extrae|extrajo|realiza\s+(?:la\s+)?(?:extraccion|exodoncia))|extraccion|exodoncia|extraid[oa]|avulsion)(?![a-z])/,
+  extraction: /(?<![a-z])(?:se\s+(?:extrae|extrajo|extrajeron|realizan?\s+(?:la\s+|las\s+)?(?:extracci(?:on|ones)|exodoncias?))|extracci(?:on|ones)|exodoncias?|extraid[oa]s?|avulsion)(?![a-z])/,
   implantInstalled: /(?<![a-z])(?:se\s+(?:instala|instalo|coloca|coloco|inserta|inserto)\w*[^.;]{0,60}implante|(?:instalacion|colocacion|insercion)\s+(?:de(?:l)?\s+)?(?:un\s+)?implante|implante\s+inmediato|cirugia\s+de\s+implante)/,
   implantRemoved: /(?<![a-z])(?:explant\w*|(?:se\s+)?retir\w*\s+(?:el\s+)?implante|implante\s+(?:fracasad\w*|perdid\w*|retirad\w*))/,
   abutment: /(?<![a-z])pilar(?:es)?(?![a-z])/,
@@ -61,7 +61,8 @@ const EVENT_PATTERNS: Record<keyof ToothEvents, RegExp> = {
 export function eventsFrom(ownSentences: string[]): ToothEvents {
   const events: ToothEvents = { extraction: false, implantInstalled: false, implantRemoved: false, abutment: false, crownPlaced: false, pulpWork: false, surfaceWork: false };
   for (const raw of ownSentences) {
-    const sentence = fold(raw);
+    // «Cierre de chimenea con composite»: tapa el acceso al tornillo de la corona sobre implante; no es una obturación de caras.
+    const sentence = fold(raw).replace(/(?<![a-z])(?:cierre|sellado|tapado)\s+(?:de\s+(?:la\s+)?)?chimenea(?:\s+con\s+(?:resina|composite|teflon)[a-z0-9\s]{0,30})?/g, " chimenea ");
     if (LATER.test(sentence)) continue;
     for (const key of Object.keys(EVENT_PATTERNS) as (keyof ToothEvents)[]) {
       const match = EVENT_PATTERNS[key].exec(sentence);

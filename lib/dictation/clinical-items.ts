@@ -69,7 +69,7 @@ export function expandRange(from: number, to: number): number[] {
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 const CATEGORY_RULES: Array<[ItemCategory, RegExp]> = [
-  ["exodoncia", /(?<![a-z])(?:exodoncia|extraccion|se\s+extra(?:e|jo|jeron|en)|extraid[oa]s?|avulsion)(?![a-z])/],
+  ["exodoncia", /(?<![a-z])(?:exodoncias?|extraccion(?:es)?|se\s+extra(?:e|jo|jeron|en)|extraid[oa]s?|avulsion)(?![a-z])/],
   ["pilar", /(?<![a-z])(?:conexion\s+(?:de(?:l)?\s+)?implantes?|se\s+conecta|conecto|conectamos|minipilar|multi\s*unit|pilar(?:es)?(?!\s+de\s+cicatrizacion)|conectad[oa])(?![a-z])/],
   ["implante", /(?<![a-z])(?:implantes?|i,plantes?)(?![a-z])/],
   ["corona", /(?<![a-z])coronas?(?![a-z])/],
@@ -80,7 +80,7 @@ const CATEGORY_RULES: Array<[ItemCategory, RegExp]> = [
   ["destartraje", /(?<![a-z])(?:destartraje|detartraje|pulido\s+radicular|raspado|raspaje|alisado(?:\s+radicular)?|profilaxis)(?![a-z])/],
   ["escaneo", /(?<![a-z])(?:escane\w*|scan\s*body|scanbody|escaner\s+intraoral)(?![a-z])/],
   ["sellante", /(?<![a-z])sellantes?(?![a-z])/],
-  ["ausente", /(?<![a-z])(?:ausente|ausencia|perdida\s+(?:de\s+la\s+pieza|dentaria))(?![a-z])/],
+  ["ausente", /(?<![a-z])(?:ausentes?|ausencia|perdida\s+(?:de\s+la\s+pieza|dentaria))(?![a-z])/],
   ["caries", /(?<![a-z])(?:caries|lesion\s+cariosa)(?![a-z])/],
   ["movilidad", /(?<![a-z])movilidad(?![a-z])/],
   ["fractura", /(?<![a-z])(?:fractur\w*|fisura\w*)(?![a-z])/],
@@ -158,7 +158,9 @@ function crownOnPilar(plain: string): boolean {
   return /(?<![a-z])coronas?\b(?:[^.;]|\.(?=\d)){0,60}(?:sobre\s+(?:el\s+)?pilar|tibase)/.test(plain) && !/(?<![a-z])(?:conexion|se\s+conecta|conecto)(?![a-z])/.test(plain);
 }
 
-function categoriesOf(plain: string): ItemCategory[] {
+function categoriesOf(raw: string): ItemCategory[] {
+  // «Cierre de chimenea con composite» tapa el tornillo de una corona sobre implante: no es una obturación.
+  const plain = raw.replace(/(?<![a-z])(?:cierre|sellado|tapado)\s+(?:de\s+(?:la\s+)?)?chimenea(?:\s+con\s+(?:resina|composite|teflon)[a-z0-9\s]{0,30})?/g, " chimenea ");
   const found = CATEGORY_RULES.filter(([, re]) => re.test(plain)).map(([category]) => category);
   // «conexión de implante», «implante con minipilar»: es el pilar, no un implante nuevo.
   if (found.includes("pilar") && found.includes("implante") && !/(?:instala|coloca)\w*\s+(?:un\s+|el\s+|los\s+|dos\s+|tres\s+)?implantes?|implantes?\s+(?:instalad|colocad)/.test(plain)) found.splice(found.indexOf("implante"), 1);
@@ -407,11 +409,14 @@ export function applyClinicalItems(proposal: DictationProposal, ctx: ItemsContex
   const odontogram: OdontogramChange[] = [];
   const inNote = new Set(noteTeeth(proposal.evolution?.body ?? "", tools));
   const aiTeeth = new Set((ctx.aiItems ?? []).flatMap((item) => (item.tooth ? [item.tooth] : [])));
+  // Corona sobre implante (TiBase, chimenea): el implante bajo la corona queda respaldado por la corona dictada.
+  const implantCrownTeeth = new Set(proposal.odontogram.filter((change) => change.kind === "crown" && change.foundation === "implant" && !change.advisory).map((change) => change.tooth));
   for (const change of proposal.odontogram) {
     const cats = changeCategories(change);
     if (!cats) { odontogram.push(change); continue; }
     const support = nonPlan(change.tooth);
-    const backed = support.some((item) => cats.includes(item.category) || item.category === "otro" && support.every((other) => other.category === "otro"));
+    const backed = support.some((item) => cats.includes(item.category) || item.category === "otro" && support.every((other) => other.category === "otro"))
+      || (change.kind === "status" && (change.status ?? "").startsWith("Implante") && implantCrownTeeth.has(change.tooth) && support.some((item) => item.category === "corona"));
     // Implante inmediato en otra frase sin pieza («se instala en el alvéolo un implante»): no se quita.
     const implantPlaced = items.some((item) => (item.tooth === change.tooth || item.tooth === null) && item.kind !== "plan" && item.category === "implante");
     const extracted = change.kind === "status" && change.status !== "Ausente" && change.status !== "Indicación de exodoncia" && !isLesion(change.status) && doneOf(change.tooth, "exodoncia") && !implantPlaced;

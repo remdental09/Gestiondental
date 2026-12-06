@@ -641,3 +641,14 @@ Pedido del usuario: que la anamnesis avise lo que requiere atención por fármac
 Pendiente: aviso en la receta (fase 2) y al agendar procedimientos (fase 3). Sin regla todavía por falta de fuente verificada: ACV, insuficiencia cardíaca, arritmia y marcapasos, hemofilia, epilepsia, EPOC, apnea, hipertiroidismo, quimioterapia, trasplante, VIH, autoinmunes, anemia, Parkinson, demencia, látex y anestésicos, tabaco, alcohol. Corte de presión: 160/100 confirmada (ADA); la ADA además pide derivar cuanto antes con sistólica sobre 180 o diastólica sobre 100. Falta que el usuario lo apruebe.
 La lectura del texto libre está en `lib/clinical-text.ts`: una negación, un familiar, una alergia o una suspensión solo valen pegados a la mención; ante la duda la mención cuenta. Las respuestas que apagan o bajan una alerta llevan la huella de todo lo escrito: cualquier cambio vuelve a preguntar.
 Como toda lectura de texto libre, puede fallar: cada caso que falle se agrega a las pruebas. Límites conocidos: un paciente descrito por su rol familiar («abuela diabética», «madre de 2 hijos, diabética») o un encabezado de antecedentes familiares seguido de los propios no se avisa; dosis pegadas al nombre y faltas de ortografía no se reconocen; asma y enfermedad hepática solo se leen de las casillas.
+
+## 2026-12-06 — Dictado vs. odontograma: revisión de los pacientes «Simulación»
+- Se compararon las evoluciones de los pacientes «Simulación» (dictados extraídos de Dentalsoft y dictados de colegas) con lo que dejaron en el odontograma. Varios errores ya estaban corregidos en el código (plan ≠ hecho, láser ≠ corona, endodoncia terminada, pilares de prótesis fija plural). Los que seguían se corrigieron en las reglas, que también filtran lo que propone la IA:
+  - Exodoncias y ausentes en plural («se realizan exodoncias de 5.3 y 6.3», «piezas 1.8 y 2.8 ausentes»).
+  - Piezas enumeradas antes de «incluidas / semierupcionadas» no quedan ausentes.
+  - Encabezado con «:» y piezas separadas por «;»: cada pieza con sus propias caras.
+  - Caries que se restauran en la frase siguiente sin repetir la pieza quedan como obturación.
+  - Corona sobre TiBase / pilar / con cierre de chimenea = corona sobre implante; el composite de la chimenea no es obturación.
+  - «Conducto palatino», «raíz mesial» o un poste en el conducto no son caras de la corona.
+- Decisión: un sellante sin cara dictada en premolar o molar se propone en oclusal (fosas y fisuras) con un aviso en las dudas; en incisivos y caninos no se adivina la cara.
+- Casos ficticios en `tests/fixtures/casos-coherencia.json` (s01–s20) y `tests/dictado-ia-errores-odontograma.test.mjs` (IA simulada que comete el error).
