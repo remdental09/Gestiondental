@@ -2,10 +2,20 @@
 
 import { TitleSelect } from "@/components/professional-title";
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { CreditCard, PenLine, ShieldCheck, Stamp, UserRound, X } from "lucide-react";
 import { SignatureEditor } from "@/components/signature-editor";
 import { PrestadorPanel } from "@/components/prestador-card";
+import { PaymentLinksSettings, usePaymentLinks } from "@/components/payment-links-settings";
 import { COUNTRIES, DEFAULT_TITLE, SPECIALTIES, asProfessionalTitle, checkProfile, displayName, type ProfessionalTitle, formatDocument, professionalDocumentTypeOf, type ClinicianProfile, type ProfessionalDocumentType } from "@/lib/clinician-profile";
+
+/** Atajos de «Mi perfil»: cada botón lleva a su bloque, para saber qué hay que configurar sin recorrer todo el formulario. */
+const PROFILE_SHORTCUTS = [
+  { id: "perfil-datos", label: "Mis datos", icon: UserRound },
+  { id: "perfil-firma", label: "Firma", icon: PenLine },
+  { id: "perfil-timbre", label: "Timbre", icon: Stamp },
+  { id: "perfil-habilitacion", label: "Habilitación", icon: ShieldCheck },
+  { id: "perfil-pagos", label: "Pagos", icon: CreditCard },
+] as const;
 
 const field = "mt-1 block min-h-11 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 text-base text-[#37353e] focus-visible:outline-2 focus-visible:outline-[#594775]";
 
@@ -16,6 +26,8 @@ export function ProfileDialog({ email, onClose, onSaved }: { email: string; onCl
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(""), [saving, setSaving] = useState(false), [done, setDone] = useState("");
   const firstRef = useRef<HTMLInputElement | null>(null);
+  const paymentLinks = usePaymentLinks();
+  const goTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   const set = (key: keyof typeof form) => (value: string) => { setForm(current => ({ ...current, [key]: value })); setDone(""); };
 
   useEffect(() => {
@@ -62,7 +74,7 @@ export function ProfileDialog({ email, onClose, onSaved }: { email: string; onCl
   }
 
   return <div role="dialog" aria-modal="true" aria-labelledby="perfil-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#38304a]/70 p-4 sm:items-center" data-testid="profile-dialog">
-    <form onSubmit={submit} noValidate className="my-6 w-full max-w-md rounded-xl bg-white p-6 shadow-xl sm:max-w-xl">
+    <form onSubmit={submit} noValidate className="my-6 w-full max-w-md rounded-xl bg-white p-6 shadow-xl sm:max-w-xl md:max-w-3xl">
       <div className="flex items-start justify-between gap-3">
         <div><p className="text-xs font-bold uppercase tracking-wide text-[#594775]">Gestión Dental</p><h2 id="perfil-titulo" className="mt-1 text-2xl font-semibold text-[#37353e]">Mi perfil</h2></div>
         <button type="button" onClick={attemptClose} aria-label="Cerrar" className="rounded-lg p-2 text-[#5b5769] hover:bg-[#f8f2ed]"><X className="size-5" /></button>
@@ -72,7 +84,13 @@ export function ProfileDialog({ email, onClose, onSaved }: { email: string; onCl
         <p className="mt-1 text-xs text-[#646072]">Tu ficha y tus pacientes están ligados a este correo. Puedes cambiar tus datos cuando quieras, pero para ver tu ficha siempre hay que ingresar con este correo.</p>
       </div>
       {loading ? <p className="mt-5 text-sm text-[#646072]" role="status">Cargando tu perfil…</p> : <>
-        <div className="mt-5 grid gap-4">
+        <nav aria-label="Qué puedes configurar aquí" data-testid="profile-shortcuts" className="z-10 -mx-6 mt-4 md:sticky md:top-0 border-y border-[#efe9e3] bg-white/95 px-6 py-3 backdrop-blur">
+          <p className="text-xs font-semibold text-[#646072]">Aquí configuras tus datos, firma, timbre, habilitación y pagos. Toca para ir directo:</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {PROFILE_SHORTCUTS.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => goTo(id)} data-testid={`profile-go-${id.replace("perfil-", "")}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#dfd8d2] bg-[#fbf8f5] px-3 text-sm font-medium text-[#594775] hover:bg-[#f4ece5]"><Icon className="size-4" aria-hidden="true" />{label}</button>)}
+          </div>
+        </nav>
+        <div id="perfil-datos" className="mt-5 grid scroll-mt-4 md:scroll-mt-24 gap-4">
           <label className="text-sm font-medium text-[#37353e]">Título en tus documentos
             <TitleSelect className={field} value={form.title} onChange={title => { setForm(current => ({ ...current, title })); setDone(""); }}/>
           </label>
@@ -107,13 +125,14 @@ export function ProfileDialog({ email, onClose, onSaved }: { email: string; onCl
             <textarea className={field + " min-h-20 py-2"} rows={2} maxLength={300} value={form.extraTitles} onChange={e => set("extraTitles")(e.target.value)} placeholder="Ej. Diplomado en implantología; magíster en…" />
           </label>
         </div>
-        <div className="mt-5 border-t border-[#efe9e3] pt-4"><SignatureEditor compact/></div>
-        <div className="mt-5 border-t border-[#efe9e3] pt-4"><SignatureEditor kind="timbre" compact/></div>
-        <div className="mt-5 border-t border-[#efe9e3] pt-4"><PrestadorPanel/></div>
+        <div id="perfil-firma" className="mt-5 scroll-mt-4 md:scroll-mt-24 border-t border-[#efe9e3] pt-4"><SignatureEditor compact/></div>
+        <div id="perfil-timbre" className="mt-5 scroll-mt-4 md:scroll-mt-24 border-t border-[#efe9e3] pt-4"><SignatureEditor kind="timbre" compact/></div>
+        <div id="perfil-habilitacion" className="mt-5 scroll-mt-4 md:scroll-mt-24 border-t border-[#efe9e3] pt-4"><PrestadorPanel/></div>
+        <div id="perfil-pagos" className="mt-5 scroll-mt-4 md:scroll-mt-24 border-t border-[#efe9e3] pt-4" data-testid="profile-payments"><PaymentLinksSettings links={paymentLinks} className="space-y-4"/></div>
         <p className="mt-3 text-xs text-[#6e6b7b]">Se mostrará como {form.firstName.trim() && form.lastName.trim() ? displayName(form) : `${form.title} Nombre Apellido`}.</p>
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {done && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{done}</p>}
-        <p className="mt-4 text-xs text-[#6e6b7b]" data-testid="profile-save-hint">{changed ? "Tienes cambios sin guardar en tus datos." : "«Guardar cambios» guarda tu nombre, RUT, especialidad y clínica. La firma se guarda con su propio botón «Guardar» y el certificado de habilitación al subirlo."}</p>
+        <p className="mt-4 text-xs text-[#6e6b7b]" data-testid="profile-save-hint">{changed ? "Tienes cambios sin guardar en tus datos." : "«Guardar cambios» guarda tu nombre, RUT, especialidad y clínica. La firma y el timbre se guardan con su propio botón «Guardar», el certificado de habilitación al subirlo y cada link de pago con su botón «Guardar»."}</p>
         <div className="mt-3 flex gap-3">
           <button type="submit" disabled={saving} className="min-h-11 flex-1 rounded-lg bg-[#594775] px-4 text-base font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50" data-testid="profile-save">{saving ? "Guardando…" : "Guardar cambios"}</button>
           <button type="button" onClick={attemptClose} className="min-h-11 rounded-lg border border-[#dfd8d2] px-4 text-base font-medium text-[#5b5769] hover:bg-[#fbf8f5]">Cerrar</button>
