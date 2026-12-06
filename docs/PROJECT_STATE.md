@@ -603,12 +603,14 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Este cambio de presentación no modifica registros clínicos ni datos persistidos. La compilación y compatibilidad visual en dispositivos se verifican con el gate y la revisión del PR; todavía no se prueba directamente en cada teléfono.
 
 
-## 2026-12-05 — Link de pago en el menú principal
-- «Link de pago» es un módulo comercial en la barra lila izquierda; deja de aparecer entre las pestañas clínicas de la ficha.
-- Cada profesional conserva la configuración de su propio enlace de Mercado Pago. El módulo siempre permite configurarlo y copiarlo.
-- El envío por correo o WhatsApp se habilita solo al abrir el módulo desde una ficha activa. Sin ficha activa se muestra únicamente la cuenta y su enlace; no se ofrece selector de pacientes.
+## 2026-12-05 — Pagos en el menú principal
+- «Pagos» es un módulo comercial en la barra lila izquierda, junto a Caja. Dentro de cada ficha hay una pestaña Pagos separada de Presupuestos y de los procedimientos clínicos.
+- Cada profesional guarda los enlaces de sus proveedores en su propia cuenta. Sin una ficha activa se pueden configurar los enlaces, pero no enviar un cobro a un paciente.
+- La ficha muestra presupuestos, abonos y saldos; al preparar un cobro desde un presupuesto abre el PDF real que se entrega al paciente.
+- El envío por correo o WhatsApp no registra el pago; el dentista registra los abonos en SpeakDent cuando corresponda.
 
-
-## 2026-12-05 — Presupuesto asociado al enlace de pago
-- En la ficha activa, Link de pago permite elegir un presupuesto principal por folio; el folio seleccionado se agrega a la vista previa y al mensaje de WhatsApp o correo.
-- El correo valida en el servidor que el presupuesto pertenezca al paciente de la ficha y a la cuenta de la clínica. No se registra ni modifica un pago automáticamente; el dentista lo confirma en SpeakDent cuando corresponda.
+## 2026-12-06 — Transbank / Webpay.cl (PR #652)
+- Se propone guardar por profesional un link de Mercado Pago y otro de Transbank/Webpay.cl, y elegir cuál compartir para el paciente de la ficha activa.
+- Webpay.cl puede crear enlaces con monto fijo o variable/rango. El monto escrito en SpeakDent solo se incluye en el mensaje; no modifica el enlace ni verifica el pago. Si el link tiene monto fijo, hay que usar el link de ese cobro.
+- Para revisar la disponibilidad del producto, el profesional ingresa al Portal de Clientes de Transbank y busca «Webpay» → «Link y botón de pago». Si aún no está contratado, puede solicitar «Venta por internet» → «Cobra con link de pago» → «Link de pago Webpay.cl».
+- Los enlaces disponibles se pueden copiar desde «Webpay» → «Link y botón de pago» → elegir el link → «Compartir».
