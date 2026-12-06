@@ -1362,7 +1362,7 @@ const VISIT_REASON = /(?<!\p{L})(?:motivo\s+de\s+(?:la\s+)?consulta|viene\s+(?:a
 const EXAM_STATE = /(?<!\p{L})(?:se\s+encuentra|buen\s+estado|sin\s+(?:hemorragia|sangrado|inflamaci[oó]n|supuraci[oó]n|dolor|movilidad)|conectad[oa]|cicatriz\p{L}*|cerr[oó]\s+bien|t[eé]cnica\s+flapless|flapless)(?!\p{L})/iu;
 
 /** Lo hecho hoy dicho en presente («se realiza profilaxis», «se instala pilar», «se cambia arco»). */
-const PERFORMED_TODAY = /(?<!\p{L})(?<!no\s)se\s+(?:realiza|hace|efect[uú]a|instala|instalan|coloca|colocan|cementa|atornilla|cambia|activa(?:n)?|ajusta|pule|obtura|restaura|extrae|retira|entrega|toma)(?!\p{L})/iu;
+const PERFORMED_TODAY = /(?<!\p{L})(?<!no\s)se\s+(?:realizan?|hacen?|efect[uú]an?|instalan?|colocan?|cementan?|atornillan?|cambian?|activa(?:n)?|ajustan?|pulen?|obturan?|restauran?|extraen?|retiran?|entregan?|toman?|administra)(?!\p{L})/iu;
 
 /** Rehace la sección «Examen (odontograma)» con los cambios que quedaron propuestos. */
 export function replaceExamSection(body: string, items: OdontogramChange[]): string {
@@ -3075,7 +3075,9 @@ export function buildModelUserPrompt(input: StructureInput): string {
 
 /** Normaliza para comparar citas: sin tildes, minúsculas y solo letras o números. */
 const FIRST_PERSON_DONE = /(?<!\p{L})(?<!no\s)(?:hice|hicimos|realic[eé]|realizamos|efectu[eé]|apliqu[eé]|obtur[eé]|extraj[eo]|coloqu[eé]|instal[eé]|pul[ií]|cement[eé])(?!\p{L})/iu;
-const PLAN_SENTENCE_DONE = /^\s*Se\s+(?:realiza|efect[uú]a|hace|administra|aplica|obtura|extrae|instala|coloca|pule|cementa|ense[ñn]a)(?!\p{L})/iu;
+const PLAN_SENTENCE_DONE = /^\s*(?:(?:hoy|luego|despu[eé]s|a\s+continuaci[oó]n|posteriormente|en\s+esta\s+sesi[oó]n)\s*,?\s+)?Se\s+(?:le\s+|les\s+)?(?:realizan?|efect[uú]an?|hacen?|administran?|aplican?|obturan?|extraen?|instalan?|colocan?|pulen?|cementan?|ense[ñn]an?|suturan?|retiran?|toman?|ajustan?|restauran?|sellan?|irrigan?|instrumentan?)(?!\p{L})/iu;
+
+const INDICATION_SENTENCE = /^\s*Se\s+(?:le\s+)?(?:indican?|receta|prescribe)\s+(?:\p{L}+\s+){0,2}?(?:analg\p{L}*|antibi\p{L}*|antiinflam\p{L}*|amoxicilina|ibuprofeno|paracetamol|ketorolaco|clorhexidina|enjuague\p{L}*|dieta|reposo|fr[ií]o|hielo|compresas|mantener\p{L}*|usar\p{L}*|uso\s+de)(?!\p{L})/iu;
 
 /**
  * La IA a veces deja bajo «Plan de tratamiento» lo que el dictado dice que ya se hizo («hice destartraje» → «Se realiza
@@ -3087,11 +3089,26 @@ export function movePerformedOutOfPlan(nota: Record<string, unknown>, transcript
   if (!done.length) return;
   const keep: string[] = [];
   const moved: string[] = [];
+  const told: string[] = [];
+  const advised: string[] = [];
   for (const sentence of nota.plan.split(/(?<=[.!?])\s+/u).map((part) => part.trim()).filter(Boolean)) {
+    // Lo que cuenta el paciente es motivo o anamnesis, no plan.
+    if (isPatient(sentence) && /^\s*(?:el\s+|la\s+)?paciente\s+/iu.test(sentence)) { told.push(sentence); continue; }
+    // «Se indica analgésico / amoxicilina / mantenerlos dos semanas»: indicación al paciente, no plan de tratamiento.
+    if (INDICATION_SENTENCE.test(sentence)) { advised.push(sentence); continue; }
     const words = normalizeEvidence(sentence).split(/\s+/).filter((word) => word.length >= 6 && !/^(?:realiza|efectua|administra|aplica)$/.test(word));
     const backed = words.some((word) => done.some((line) => normalizeEvidence(line).includes(word)));
     if (PLAN_SENTENCE_DONE.test(sentence) && !/(?<!\p{L})(?:control|cita|pr[oó]xim\p{L}*|sesi[oó]n|futur\p{L}*)(?!\p{L})/iu.test(sentence) && backed) moved.push(sentence);
     else keep.push(sentence);
+  }
+  if (advised.length) {
+    const said = typeof nota.indicaciones === "string" ? nota.indicaciones.trim() : "";
+    nota.indicaciones = [said, ...advised.filter((sentence) => !normalizeEvidence(said).includes(normalizeEvidence(sentence)))].filter(Boolean).join(" ");
+  }
+  if (told.length || advised.length) {
+    const motivo = typeof nota.motivo === "string" ? nota.motivo.trim() : "";
+    nota.motivo = [motivo, ...told.filter((sentence) => !normalizeEvidence(motivo).includes(normalizeEvidence(sentence)))].filter(Boolean).join(" ");
+    if (!moved.length) nota.plan = keep.join(" ");
   }
   if (!moved.length) return;
   const proc = typeof nota.procedimientos === "string" ? nota.procedimientos.trim() : "";

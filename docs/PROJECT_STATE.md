@@ -673,3 +673,13 @@ Antes, «se realiza resina en la 2.2» no dejaba nada en el odontograma. Ahora:
 - En la revisión detallada, la tarjeta muestra «Elige la cara» en vez de mostrar Mesial como elegida.
 
 Pruebas: `tests/dictado-resina-sin-cara.test.mjs`.
+
+### Lo realizado ya no queda bajo «Plan de tratamiento» (2026-12-06)
+
+La IA a veces pone el dictado completo en «plan». `movePerformedOutOfPlan` (`lib/dictation/proposal.ts`) ya movía lo hecho a «Procedimientos realizados», pero solo con el verbo en singular («Se realiza»). Ahora también:
+- Reconoce el plural («Se realizan exodoncias», «Se instalan los alineadores») y «Se administra anestesia». `PERFORMED_TODAY` acepta los mismos plurales.
+- Reconoce «Hoy / luego / a continuación se realiza…», aunque venga después de un «Plan de tratamiento:».
+- Mueve «Paciente refiere…» al motivo.
+- Mueve las indicaciones al paciente («Se indica analgésico / amoxicilina / mantenerlos dos semanas») a «Indicaciones».
+
+Lo planificado, la derivación y «Se indica control» se quedan en el plan. Pruebas: `tests/dictado-plan-vs-realizado.test.mjs`.
