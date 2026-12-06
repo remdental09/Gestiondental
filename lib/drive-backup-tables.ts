@@ -57,6 +57,18 @@ export const EXTRA_SOURCES: ExtraSource[] = [
     key: "paymentAllocations", label: "abonos por prestación", table: "payment_allocations", needs: ["payments"],
     sql: () => "SELECT * FROM payment_allocations WHERE owner_id = ?1 AND payment_id IN (SELECT id FROM payments WHERE owner_id = ?1 AND patient_id = ?2) ORDER BY id",
   },
+  {
+    key: "paymentSchedules", label: "planes de cuotas", table: "payment_schedules",
+    sql: () => "SELECT * FROM payment_schedules WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY created_at, id",
+  },
+  {
+    key: "paymentScheduleInstallments", label: "cuotas planificadas", table: "payment_schedule_installments", needs: ["paymentSchedules"],
+    sql: () => "SELECT * FROM payment_schedule_installments WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY schedule_id, number",
+  },
+  {
+    key: "paymentScheduleAllocations", label: "abonos aplicados a cuotas", table: "payment_schedule_allocations", needs: ["payments", "paymentSchedules"],
+    sql: () => "SELECT * FROM payment_schedule_allocations WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY created_at, id",
+  },
   { key: "endodontics", label: "endodoncia", table: "endodontic_records", sql: own("endodontic_records", "patient_id"), omit: ["updated_at"], json: ["data"] },
   { key: "periimplantAssessments", label: "controles periimplantarios", table: "implant_periimplant_assessments", needs: ["implants"], sql: own("implant_periimplant_assessments", "exam_date, id"), omit: ["id", "owner_id", "patient_id", "created_at"], json: ["sites"] },
   {
