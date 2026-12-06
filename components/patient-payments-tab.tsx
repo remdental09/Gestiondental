@@ -9,7 +9,7 @@ import { PatientFinanceSummary } from "@/components/patient-finance-summary";
 import { PatientPaymentSummary } from "@/components/patient-payment-summary";
 import { budgetItemTotal, budgetTotals, ITEM_STATUS_LABEL, itemStatus, type BudgetItem } from "@/lib/budget-plans";
 import { financeSummary, isClosedPlan } from "@/lib/budget-finance";
-import { buildPaymentInstallments, PAYMENT_SCHEDULE_FREQUENCY_LABEL, PAYMENT_SCHEDULE_FREQUENCIES, type PaymentSchedule, type PaymentScheduleFrequency, type PlannedInstallment, type PaymentScheduleAllocation } from "@/lib/payment-schedule";
+import { buildPaymentInstallments, PAYMENT_SCHEDULE_FREQUENCY_LABEL, PAYMENT_SCHEDULE_FREQUENCIES, type PaymentSchedule, type PaymentScheduleFrequency, type PaymentScheduleAllocation } from "@/lib/payment-schedule";
 import { santiagoDateISO } from "@/app/agenda-week";
 
 type PatientPaymentsBudget = {
@@ -30,6 +30,7 @@ type PatientPaymentsEntry = {
   method: string;
   concept: string;
   date: string;
+  paidOn?: string;
   scheduleAllocations?: PaymentScheduleAllocation[];
 };
 
@@ -77,6 +78,7 @@ export function PatientPaymentsTab({
   const [planSaving, setPlanSaving] = useState(false);
   const [statementError, setStatementError] = useState("");
   const planningBudget = chargeableBudgets.find(budget => budget.id === planningBudgetId) ?? null;
+  const planningActiveSchedule = planningBudget?.paymentSchedules?.find(schedule => schedule.status === "active") ?? null;
   const installmentCount = Number(installmentCountText);
   const planningPayments = planningBudget ? payments.filter(payment => payment.budgetId === planningBudget.id) : [];
   const planningTotal = planningBudget ? budgetTotals(planningBudget.items).total : 0;
@@ -156,7 +158,7 @@ export function PatientPaymentsTab({
       {chargeableBudgets.length ? <div className="space-y-4">
         {chargeableBudgets.map(budget => {
           const total = budgetTotals(budget.items).total;
-          const linkedPayments = payments.filter(payment => payment.budgetId === budget.id).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+          const linkedPayments = payments.filter(payment => payment.budgetId === budget.id).sort((a, b) => (b.paidOn ?? "").localeCompare(a.paidOn ?? "") || b.id - a.id);
           const paid = linkedPayments.reduce((sum, payment) => sum + payment.amount, 0);
           const balance = Math.max(0, total - paid);
           const summary = financeSummary(budget.items, paid, { closed: isClosedPlan(budget.status) });
@@ -281,11 +283,11 @@ export function PatientPaymentsTab({
               {planPreview.map(item => <li key={item.number} className="flex flex-wrap justify-between gap-2 border-b border-[#e6e4ee] py-2 text-sm last:border-0"><span>Cuota {item.number} · {item.dueOn}</span><strong>{money(item.amount)}</strong></li>)}
             </ol> : <p className="mt-2 text-sm text-[#615f73]">Ajusta la cantidad de cuotas para que cada una sea de al menos $1.</p>}
           </div>
-          {activeSchedule && <p className="text-sm text-amber-900">Al guardar, el plan vigente quedará como anterior. Sus abonos y pagos se conservarán en el historial.</p>}
+          {planningActiveSchedule && <p className="text-sm text-amber-900">Al guardar, el plan vigente quedará como anterior. Sus abonos y pagos se conservarán en el historial.</p>}
           {planError && <p role="alert" className="text-sm font-medium text-rose-800">{planError}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setPlanningBudgetId(null)} disabled={planSaving}>Cancelar</Button>
-            <Button type="submit" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={planSaving || !planPreview.length}>{planSaving ? "Guardando…" : activeSchedule ? "Guardar nuevo plan" : "Guardar plan de cuotas"}</Button>
+            <Button type="submit" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={planSaving || !planPreview.length}>{planSaving ? "Guardando…" : planningActiveSchedule ? "Guardar nuevo plan" : "Guardar plan de cuotas"}</Button>
           </DialogFooter>
         </form>}
       </DialogContent>
