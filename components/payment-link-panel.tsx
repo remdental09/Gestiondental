@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, FileText, Link2, Mail, MessageCircle, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +12,7 @@ const BudgetPrintDialog = lazy(() => import("@/components/budget-print-dialog").
 
 type PaymentPatient = { id: number; name: string; phone: string; email: string };
 type PaymentBudget = Pick<BudgetPlan, "id" | "patientId" | "title" | "items" | "status" | "date" | "isAlternative" | "parentBudgetId"> & { paid: number };
-type Props = { patient: PaymentPatient | null; budgets?: PaymentBudget[]; clinicName: string };
+type Props = { patient: PaymentPatient | null; budgets?: PaymentBudget[]; initialBudgetId?: number | null; clinicName: string };
 
 function whatsappNumber(phone: string): string {
   let digits = phone.replace(/\D/g, "");
@@ -23,7 +23,7 @@ function whatsappNumber(phone: string): string {
   return digits.length >= 8 && digits.length <= 15 ? digits : "";
 }
 
-export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
+export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null, clinicName }: Props) {
   const [paymentUrl, setPaymentUrl] = useState("");
   const [savedUrl, setSavedUrl] = useState("");
   const [loadingLink, setLoadingLink] = useState(true);
@@ -32,7 +32,7 @@ export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
   const [linkStatus, setLinkStatus] = useState("");
   const [copied, setCopied] = useState(false);
   const [amount, setAmount] = useState("");
-  const [selectedBudgetId, setSelectedBudgetId] = useState("");
+  const [selectedBudgetId, setSelectedBudgetId] = useState(initialBudgetId !== null ? String(initialBudgetId) : "");
   const [budgetPreviewOpen, setBudgetPreviewOpen] = useState(false);
   const [mailOpen, setMailOpen] = useState(false);
   const [mailBusy, setMailBusy] = useState(false);
@@ -63,6 +63,14 @@ export function PaymentLinkPanel({ patient, budgets = [], clinicName }: Props) {
   const readyToShare = Boolean(patient && savedUrl) && !linkChanged && validAmount;
   const phoneNumber = whatsappNumber(patient?.phone ?? "");
   const selectedBudget = budgets.find(budget => String(budget.id) === selectedBudgetId) ?? null;
+  const autoOpenedBudgetId = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (initialBudgetId !== null && selectedBudget?.id === initialBudgetId && autoOpenedBudgetId.current !== initialBudgetId) {
+      autoOpenedBudgetId.current = initialBudgetId;
+      setBudgetPreviewOpen(true);
+    }
+  }, [initialBudgetId, selectedBudget?.id]);
   const message = savedUrl && patient ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber, selectedBudget) : "";
 
   const saveLink = async () => {
