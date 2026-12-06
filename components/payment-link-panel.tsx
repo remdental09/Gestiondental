@@ -151,24 +151,43 @@ export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null
     }
   };
 
+  const paymentProviders: { id: PaymentProvider; name: string; placeholder: string; description: string }[] = [
+    { id: "mercadopago", name: "Mercado Pago", placeholder: "https://link.mercadopago.cl/tu-negocio", description: "Pega el enlace que creaste en Mercado Pago. Cada profesional guarda el suyo en su cuenta." },
+    { id: "transbank", name: "Transbank · Webpay.cl", placeholder: "https://www.webpay.cl/tu-link", description: "Pega la URL que copiaste del Portal de Clientes de Transbank. El monto se configura allá como fijo o variable." },
+  ];
+
   return <div className="mx-auto max-w-3xl space-y-6" data-testid="payment-link-panel">
     <section className="surface space-y-4">
       <div className="flex items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#e6e4ee] text-[#473a6d]"><Link2 className="size-5"/></span>
-        <div><h3 className="text-lg font-semibold">Tu link de Mercado Pago</h3><p className="mt-1 text-sm leading-6 text-[#615f73]">Pega el enlace que creaste en Mercado Pago. Cada usuario guarda el suyo en su cuenta.</p></div>
+        <div><h3 className="text-lg font-semibold">Links de pago del profesional</h3><p className="mt-1 text-sm leading-6 text-[#615f73]">Guarda tus enlaces de Mercado Pago y Transbank. Al compartir un cobro eliges cuál usar; cada profesional conserva sus propios links.</p></div>
       </div>
-      <label className="block space-y-1.5 text-sm font-medium" htmlFor="professional-payment-link">Link de pago
-        <Input id="professional-payment-link" type="url" inputMode="url" autoComplete="url" maxLength={2048} value={paymentUrl} onChange={event => { setPaymentUrl(event.target.value); setLinkError(""); setLinkStatus(""); }} placeholder="https://link.mercadopago.cl/tu-negocio" data-testid="payment-link-input"/>
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => void saveLink()} disabled={loadingLink || savingLink || Boolean(paymentUrl.trim() && !normalizedUrl)} data-testid="payment-link-save"><Save className="mr-2 size-4"/>{savingLink ? "Guardando…" : savedUrl && !paymentUrl.trim() ? "Quitar link" : "Guardar link"}</Button>
-        {savedUrl && <>
-          <Button type="button" variant="outline" onClick={() => void copyLink()}><Copy className="mr-2 size-4"/>{copied ? "Copiado" : "Copiar link"}</Button>
-          <a href={savedUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-[#473a6d] underline underline-offset-4"><ExternalLink className="size-4"/>Abrir Mercado Pago</a>
-        </>}
+      <div className="space-y-3">
+        {paymentProviders.map(provider => {
+          const value = paymentUrls[provider.id];
+          const saved = savedUrls[provider.id];
+          const changed = value.trim() !== saved;
+          const normalized = normalizePaymentProviderUrl(value, provider.id);
+          const busy = savingProvider === provider.id;
+          return <div key={provider.id} className="rounded-xl border border-[#dddbe6] bg-[#f8f7fa] p-4">
+            <h4 className="font-semibold">{provider.name}</h4>
+            <p className="mt-1 text-sm leading-6 text-[#615f73]">{provider.description}</p>
+            {provider.id === "transbank" && <p className="mt-1 text-xs leading-5 text-[#615f73]">SpeakDent no cambia el monto configurado en Webpay.cl. Si el enlace tiene monto fijo, usa el enlace correspondiente al cobro.</p>}
+            <label className="mt-3 block space-y-1.5 text-sm font-medium" htmlFor={provider.id === "transbank" ? "professional-transbank-link" : "professional-payment-link"}>Link de pago
+              <Input id={provider.id === "transbank" ? "professional-transbank-link" : "professional-payment-link"} type="url" inputMode="url" autoComplete="url" maxLength={2048} value={value} onChange={event => { setPaymentUrls(previous => ({ ...previous, [provider.id]: event.target.value })); setLinkError(""); setLinkStatus(""); }} placeholder={provider.placeholder} data-testid={provider.id === "transbank" ? "transbank-payment-link-input" : "payment-link-input"}/>
+            </label>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => void saveLink(provider.id)} disabled={loadingLink || busy || Boolean(value.trim() && !normalized)} data-testid={provider.id === "transbank" ? "payment-link-save-transbank" : "payment-link-save"}><Save className="mr-2 size-4"/>{busy ? "Guardando…" : saved && !value.trim() ? "Quitar link" : "Guardar link"}</Button>
+              {saved && <>
+                <Button type="button" variant="outline" onClick={() => void copyLink(provider.id)}><Copy className="mr-2 size-4"/>{copiedProvider === provider.id ? "Copiado" : "Copiar link"}</Button>
+                <a href={saved} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-[#473a6d] underline underline-offset-4"><ExternalLink className="size-4"/>Abrir {provider.name}</a>
+              </>}
+            </div>
+            {changed && <p className="mt-2 text-sm text-amber-900">Guarda los cambios de {provider.name} antes de compartir.</p>}
+          </div>;
+        })}
       </div>
-      {loadingLink && <p role="status" className="text-sm text-[#615f73]">Cargando tu link…</p>}
-      {linkChanged && <p className="text-sm text-amber-900">Guarda los cambios antes de compartir.</p>}
+      {loadingLink && <p role="status" className="text-sm text-[#615f73]">Cargando tus links…</p>}
       {linkStatus && <p role="status" className="text-sm font-medium text-emerald-800">{linkStatus}</p>}
       {linkError && <p role="alert" className="text-sm font-medium text-rose-800">{linkError}</p>}
     </section>
