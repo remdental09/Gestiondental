@@ -1,5 +1,5 @@
 /**
- * «Evolucionar la pieza» a mano: el clínico registra qué se hizo en una pieza (las 20 prestaciones más
+ * «Evolucionar la pieza» a mano: el clínico registra qué se hizo en una pieza o zona (40 accesos por especialidad,
  * repetidas en odontología: preventivas, operatoria, prótesis fija e incrustaciones/overlays, prótesis
  * removible, endodoncia, periodoncia, cirugía, implantes y ortodoncia, más lesión o nota), con su fecha.
  * Traduce el gesto a pasos idempotentes para el odontograma y la evolución clínica. Lógica pura.
@@ -7,6 +7,8 @@
 import { faceName } from "./tooth-story.ts";
 import { NO_SURFACES_ERROR, hasNoSurfaces, isEruptionStatus, isNotInMouth, lesionBlockedError, lesionBlocker } from "./tooth-status.ts";
 import type { OdontogramSurface } from "../app/clinical-data.ts";
+import { parseZone, zoneOptions, zoneSummary, zoneValue } from "./treatment-zones.ts";
+import { EVOLVE_HISTORY_CATALOG } from "./tooth-evolve-catalog.ts";
 
 export const EVOLVE_MATERIALS = ["Resina compuesta", "Vidrio ionómero", "Amalgama", "Cavit", "IRM", "Eugenato", "Otro"] as const;
 export const CROWN_MATERIALS = ["Zirconio", "Disilicato", "Metal cerámica", "Resina", "Otro"] as const;
@@ -43,7 +45,16 @@ export type EvolveInput =
   | { kind: "pulido_radicular" }
   | { kind: "ortodoncia"; actionKind: typeof ORTHO_ACTIONS[number] }
   | { kind: "lesion"; status: string }
+  | { kind: "prestacion"; label: string }
   | { kind: "nota" };
+
+export type EvolveTarget = { kind: "tooth"; tooth: number } | { kind: "zone"; zone: string };
+export type EvolveDestination = "odontograma" | "historial";
+const TOOTH_ONLY = new Set<EvolveInput["kind"]>(["obturacion", "sellante", "corona", "incrustacion", "carilla", "perno", "puente", "implante", "extraccion", "endodoncia", "lesion"]);
+export const canEvolveZone = (input: EvolveInput) => !TOOTH_ONLY.has(input.kind);
+/** No se infiere una marca a partir del nombre de la prestación o del texto dictado. */
+export const evolveDestination = (tooth: number, input: EvolveInput, date: string, status?: string): EvolveDestination =>
+  evolveSteps(tooth, input, date, "", status).some(step => step.action === "setToothSurface" || step.action === "setToothStatus" || step.action === "setCrownDetails") ? "odontograma" : "historial";
 
 export type EvolveStep = { action: string; [key: string]: unknown };
 
@@ -64,6 +75,7 @@ export const KIND_LABEL: Record<EvolveInput["kind"], string> = {
   pulido_radicular: "Pulido radicular",
   ortodoncia: "Ortodoncia / contención / plano",
   lesion: "Lesión apical o fractura",
+  prestacion: "Otra prestación preconfigurada",
   nota: "Solo una nota",
 };
 
@@ -81,6 +93,8 @@ export type EvolvePreset = {
   label: string;
   specialty: EvolveSpecialty;
   kind: EvolveInput["kind"];
+  /** El lugar que la aplicación propone; siempre se puede corregir antes de confirmar. */
+  suggestedScope?: "tooth" | "boca" | "arcada" | "cuadrante" | "sextante";
   defaults?: {
     material?: string;
     crownMaterial?: string;
@@ -95,14 +109,15 @@ export type EvolvePreset = {
     destartrajeScope?: typeof DESTARTRAJE_SCOPES[number];
     endoStatus?: string;
     orthoAction?: typeof ORTHO_ACTIONS[number];
+    implantStatus?: "Implante" | "Implante con pilar";
   };
 };
 
-/** Las 20 prestaciones más frecuentes en clínica odontológica general y especialidades. */
-export const EVOLVE_PRESETS: readonly EvolvePreset[] = [
-  { id: "destartraje", label: "Destartraje y profilaxis", specialty: "Básicas", kind: "destartraje", defaults: { destartrajeScope: "supragingival y profilaxis" } },
+/** Accesos estructurados: solo estos tipos pueden modificar marcas del odontograma. */
+const CORE_EVOLVE_PRESETS: readonly EvolvePreset[] = [
+  { id: "destartraje", label: "Destartraje y profilaxis", specialty: "Básicas", kind: "destartraje", suggestedScope: "boca", defaults: { destartrajeScope: "supragingival y profilaxis" } },
   { id: "sellante", label: "Sellante por pieza", specialty: "Básicas", kind: "sellante" },
-  { id: "fluor", label: "Flúor barniz", specialty: "Básicas", kind: "fluor" },
+  { id: "fluor", label: "Flúor barniz", specialty: "Básicas", kind: "fluor", suggestedScope: "boca" },
   { id: "resina", label: "Resina compuesta", specialty: "Operatoria", kind: "obturacion", defaults: { material: "Resina compuesta" } },
   { id: "ionomero", label: "Vidrio ionómero", specialty: "Operatoria", kind: "obturacion", defaults: { material: "Vidrio ionómero" } },
   { id: "provisoria_op", label: "Obturación provisoria", specialty: "Operatoria", kind: "obturacion", defaults: { material: "Cavit" } },
@@ -112,15 +127,62 @@ export const EVOLVE_PRESETS: readonly EvolvePreset[] = [
   { id: "carilla", label: "Carilla estética", specialty: "Prótesis fija", kind: "carilla", defaults: { veneerSubtype: "Indirecta cerámica / disilicato", provisional: false } },
   { id: "perno", label: "Perno y muñón", specialty: "Prótesis fija", kind: "perno", defaults: { postSubtype: "Perno de fibra y muñón" } },
   { id: "puente", label: "Puente fijo (pilar/póntico)", specialty: "Prótesis fija", kind: "puente", defaults: { bridgeRole: "Pilar de puente", crownMaterial: "Zirconio", provisional: false } },
-  { id: "pr_parcial", label: "Prótesis parcial removible", specialty: "Prótesis removible", kind: "protesis_removible", defaults: { removableKind: "Parcial metálica", removableStage: "Instalación / entrega" } },
-  { id: "pr_total", label: "Prótesis total removible", specialty: "Prótesis removible", kind: "protesis_removible", defaults: { removableKind: "Total acrílica", removableStage: "Instalación / entrega" } },
+  { id: "pr_parcial", label: "Prótesis parcial removible", specialty: "Prótesis removible", kind: "protesis_removible", suggestedScope: "arcada", defaults: { removableKind: "Parcial metálica", removableStage: "Instalación / entrega" } },
+  { id: "pr_total", label: "Prótesis total removible", specialty: "Prótesis removible", kind: "protesis_removible", suggestedScope: "arcada", defaults: { removableKind: "Total acrílica", removableStage: "Instalación / entrega" } },
   { id: "endo_proceso", label: "Endodoncia en proceso", specialty: "Conductos", kind: "endodoncia", defaults: { endoStatus: "Endodoncia en proceso" } },
   { id: "endo_terminada", label: "Endodoncia terminada", specialty: "Conductos", kind: "endodoncia", defaults: { endoStatus: "Endodoncia terminada" } },
-  { id: "pulido_radicular", label: "Pulido radicular", specialty: "Perio / Orto", kind: "pulido_radicular" },
+  { id: "pulido_radicular", label: "Pulido radicular", specialty: "Perio / Orto", kind: "pulido_radicular", suggestedScope: "sextante" },
   { id: "extraccion", label: "Exodoncia", specialty: "Cirugía / Implantes", kind: "extraccion" },
   { id: "implante", label: "Implante dental", specialty: "Cirugía / Implantes", kind: "implante" },
   { id: "ortodoncia", label: "Ortodoncia / plano", specialty: "Perio / Orto", kind: "ortodoncia", defaults: { orthoAction: "Instalación / control de bracket o aditamento" } },
+  { id: "examen", label: "Examen clínico", specialty: "Básicas", kind: "prestacion", suggestedScope: "boca" },
+  { id: "higiene", label: "Educación de higiene oral", specialty: "Básicas", kind: "prestacion", suggestedScope: "boca" },
+  { id: "profilaxis", label: "Profilaxis", specialty: "Básicas", kind: "prestacion", suggestedScope: "boca" },
+  { id: "amalgama", label: "Obturación de amalgama", specialty: "Operatoria", kind: "obturacion", defaults: { material: "Amalgama" } },
+  { id: "reparacion_obturacion", label: "Reparación de obturación", specialty: "Operatoria", kind: "obturacion", defaults: { material: "Resina compuesta" } },
+  { id: "recubrimiento_pulpar", label: "Recubrimiento pulpar", specialty: "Operatoria", kind: "prestacion" },
+  { id: "acceso_cameral", label: "Acceso cameral", specialty: "Conductos", kind: "prestacion" },
+  { id: "pulpectomia", label: "Pulpectomía", specialty: "Conductos", kind: "prestacion" },
+  { id: "retratamiento", label: "Retratamiento de conductos", specialty: "Conductos", kind: "prestacion" },
+  { id: "puente_provisorio", label: "Puente fijo provisorio", specialty: "Prótesis fija", kind: "puente", defaults: { bridgeRole: "Pilar de puente", crownMaterial: "Resina", provisional: true } },
+  { id: "pontico", label: "Póntico de puente", specialty: "Prótesis fija", kind: "puente", defaults: { bridgeRole: "Póntico (intermediario)", crownMaterial: "Zirconio", provisional: false } },
+  { id: "impresion_removible", label: "Impresión para prótesis removible", specialty: "Prótesis removible", kind: "prestacion", suggestedScope: "arcada" },
+  { id: "reparacion_removible", label: "Reparación o rebasado de prótesis", specialty: "Prótesis removible", kind: "prestacion", suggestedScope: "arcada" },
+  { id: "injerto", label: "Injerto óseo", specialty: "Cirugía / Implantes", kind: "prestacion" },
+  { id: "sutura", label: "Retiro de suturas", specialty: "Cirugía / Implantes", kind: "prestacion" },
+  { id: "pilar_implante", label: "Instalación de pilar de implante", specialty: "Cirugía / Implantes", kind: "implante", defaults: { implantStatus: "Implante con pilar" } },
+  { id: "sondaje", label: "Sondaje periodontal", specialty: "Perio / Orto", kind: "prestacion", suggestedScope: "sextante" },
+  { id: "destartraje_sub", label: "Destartraje subgingival", specialty: "Perio / Orto", kind: "destartraje", suggestedScope: "sextante", defaults: { destartrajeScope: "subgingival" } },
+  { id: "mantencion_perio", label: "Mantención periodontal", specialty: "Perio / Orto", kind: "prestacion", suggestedScope: "boca" },
+  { id: "control_orto", label: "Control o activación de ortodoncia", specialty: "Perio / Orto", kind: "prestacion", suggestedScope: "arcada" },
 ];
+
+/** 40 prestaciones por especialidad. Las adicionales crean evolución sin inferir dibujos. */
+export const EVOLVE_PRESETS: readonly EvolvePreset[] = [
+  ...CORE_EVOLVE_PRESETS,
+  ...Object.entries(EVOLVE_HISTORY_CATALOG).flatMap(([specialty, labels]) =>
+    labels.slice(0, Math.max(0, 40 - CORE_EVOLVE_PRESETS.filter(preset => preset.specialty === specialty).length))
+      .map((label, index): EvolvePreset => ({
+        id: `catalogo-${Object.keys(EVOLVE_HISTORY_CATALOG).indexOf(specialty)}-${index}`,
+        label,
+        specialty: specialty as EvolveSpecialty,
+        kind: "prestacion",
+        suggestedScope: specialty === "Prótesis removible" ? "arcada"
+          : specialty === "Perio / Orto" && /periodontal|periodontograma|placa|sangrado|bolsas|radicular|destartraje|gingivectomía/i.test(label) ? "sextante"
+          : specialty === "Básicas" && /higiene|placa|profilaxis|fluor|integral|inicial|preventiv|dieta|tabaco|alta/i.test(label) ? "boca"
+          : "tooth",
+      }))),
+];
+
+export function suggestEvolveTarget(preset: EvolvePreset, tooth: number): EvolveTarget {
+  if (!preset.suggestedScope || preset.suggestedScope === "tooth") return { kind: "tooth", tooth };
+  const dentition = Math.floor(tooth / 10) >= 5 ? "temp" : "perm";
+  const key = preset.suggestedScope === "arcada"
+    ? ([1, 2, 5, 6].includes(Math.floor(tooth / 10)) ? "arc-sup" : "arc-inf")
+    : preset.suggestedScope;
+  const option = zoneOptions(dentition).find(item => item.key === key || item.group === key && item.teeth.includes(tooth));
+  return option ? { kind: "zone", zone: zoneValue(dentition, option.key) } : { kind: "tooth", tooth };
+}
 
 /** Valida el formulario; devuelve el mensaje para el clínico o null si está listo para guardar. */
 export function evolveProblem(input: EvolveInput, note: string, date: string, today: string): string | null {
@@ -134,6 +196,7 @@ export function evolveProblem(input: EvolveInput, note: string, date: string, to
   if (input.kind === "puente" && !input.material) return "Elige el material del puente.";
   if (input.kind === "lesion" && !input.status) return "Elige la lesión.";
   if (input.kind === "endodoncia" && !input.status) return "Elige en qué quedó la endodoncia.";
+  if (input.kind === "prestacion" && !input.label?.trim()) return "Elige una prestación.";
   if (input.kind === "nota" && !note.trim()) return "Escribe la evolución de la pieza.";
   return null;
 }
@@ -236,6 +299,8 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
     }
     case "lesion":
       return [{ action: "setToothStatus", tooth, status: input.status, ...meta(`Diagnóstico: ${input.status}`) }];
+    case "prestacion":
+      return [{ action: "addToothNote", tooth, text: detail ? `${input.label ?? "Prestación"}. ${detail}` : input.label ?? "Prestación", clinicalDate: date }];
     case "nota":
       return [{ action: "addToothNote", tooth, text: note.trim().slice(0, 400), clinicalDate: date }];
   }
@@ -322,6 +387,7 @@ export function evolveNote(tooth: number, input: EvolveInput, note: string, stat
           : `${actionKind.toLowerCase()} (ortodoncia)`;
       }
       case "lesion": return input.status;
+      case "prestacion": return (input.label ?? "Prestación").toLowerCase();
       case "nota": return "";
     }
   })();
@@ -329,6 +395,24 @@ export function evolveNote(tooth: number, input: EvolveInput, note: string, stat
   if (input.kind === "nota") return { title, body: detail };
   const heading = input.kind === "lesion" ? "Diagnóstico" : "Procedimientos realizados";
   return { title, body: [`${heading}\n- ${fdi}: ${done}.`, detail && `Observaciones\n${detail}`].filter(Boolean).join("\n\n") };
+}
+
+/** Una prestación de zona produce una sola evolución; nunca asigna marcas a todas las piezas de la zona. */
+export function evolveZoneNote(zone: string, input: EvolveInput, note: string): { title: string; body: string } {
+  const parsed = parseZone(zone);
+  if (!parsed || parsed.option.usesTeeth || !canEvolveZone(input)) throw new Error("Elige un alcance válido para esta prestación.");
+  const location = zoneSummary(zone);
+  const detail = note.trim().slice(0, 300);
+  const procedure = input.kind === "destartraje" ? `destartraje ${input.scope}`
+    : input.kind === "fluor" ? "aplicación de flúor barniz"
+    : input.kind === "pulido_radicular" ? "pulido radicular / curetaje periodontal"
+    : input.kind === "protesis_removible" ? `prótesis removible (${input.prosthesisKind}): ${input.stage.toLowerCase()}`
+    : input.kind === "ortodoncia" ? `ortodoncia: ${input.actionKind.toLowerCase()}`
+    : input.kind === "prestacion" ? input.label ?? "Prestación" : "nota clínica";
+  return {
+    title: `${input.kind === "prestacion" ? input.label ?? "Prestación" : KIND_LABEL[input.kind]} · ${location}`,
+    body: [`Procedimientos realizados\n- ${location}: ${procedure}.`, detail && `Observaciones\n${detail}`].filter(Boolean).join("\n\n"),
+  };
 }
 
 /** «Otro» solo no se entiende dentro de una frase. */
@@ -356,6 +440,7 @@ export function evolveSummary(tooth: number, input: EvolveInput, date: string): 
     case "pulido_radicular": return `pulido radicular, fechado ${day}`;
     case "ortodoncia": return `${(input.actionKind ?? "Control / activación").toLowerCase()}, fechado ${day}`;
     case "lesion": return `${input.status}, fechado ${day}`;
+    case "prestacion": return `${input.label ?? "Prestación"}, fechado ${day}`;
     case "nota": return `nota de evolución, fechada ${day}`;
   }
 }

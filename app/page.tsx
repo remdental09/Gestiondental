@@ -2,7 +2,8 @@
 import { FichasMenu, PreingresoMenu } from "@/components/patient-toolbar";
 import type { HelpGo } from "@/lib/help-guide";
 import { chartLosses, implantMarkDate } from "@/lib/implants";
-import { evolveBlocker, evolveNote, evolveSteps, evolveSummary, type EvolveInput } from "@/lib/tooth-evolve";
+import { canEvolveZone, evolveBlocker, evolveDestination, evolveNote, evolveSteps, evolveSummary, evolveZoneNote, type EvolveInput, type EvolveTarget } from "@/lib/tooth-evolve";
+import { zoneSummary } from "@/lib/treatment-zones";
 import { appointmentsAsEvents, chileLocalToIso } from "@/lib/appointment-events";
 import { TodayPanel } from "@/components/today-panel";
 import { ControlsHomeCard, PatientNextControl, ScheduleControlForm, type ControlStart } from "@/components/next-controls";
@@ -855,19 +856,24 @@ export default function Home(){
   };
   // Un reintento del mismo gesto reutiliza su solicitud: no duplica la evolución ni los hitos ya guardados.
   const evolveRequests=useRef(new Map<string,string>());
-  const evolveTooth=async(tooth:number,input:EvolveInput,date:string,note:string)=>{
+  const evolveTooth=async(tooth:number,input:EvolveInput,date:string,note:string,target:EvolveTarget)=>{
     const patientId=selectedId;
-    const status=toothStatuses[patientId]?.teeth[tooth],blocked=evolveBlocker(status,input);
+    if(target.kind==="tooth"&&target.tooth!==tooth)throw new Error("La pieza seleccionada cambió. Revisa la evolución antes de guardar.");
+    if(target.kind==="zone"&&!canEvolveZone(input))throw new Error("Esta prestación requiere una pieza específica.");
+    const location=target.kind==="zone"?zoneSummary(target.zone):`Pieza FDI ${formatFdi(tooth)}`;
+    if(!location)throw new Error("Elige un alcance válido.");
+    const status=toothStatuses[patientId]?.teeth[tooth],blocked=target.kind==="tooth"?evolveBlocker(status,input):null;
     if(blocked)throw new Error(blocked);
-    if(!await reviewChange({patientId,heading:"Evolución de la pieza",details:[`Pieza FDI ${formatFdi(tooth)}: ${evolveSummary(tooth,input,date)}.`,...replacedByEvolve(patientId,tooth,input),"Queda en la evolución de la ficha y en el odontograma."]}))throw new Error("Cambio cancelado; no se guardó.");
-    const key=JSON.stringify([patientId,tooth,input,date,note]);
+    const drawing=target.kind==="tooth"&&evolveDestination(tooth,input,date,status)==="odontograma";
+    if(!await reviewChange({patientId,heading:"Evolución rápida",details:[`${location}: ${evolveSummary(tooth,input,date)}.`,...(drawing?replacedByEvolve(patientId,tooth,input):[]),drawing?"Queda en la evolución y actualiza el odontograma de la pieza.":"Queda en la evolución, sin dibujar una marca dental."]}))throw new Error("Cambio cancelado; no se guardó.");
+    const key=JSON.stringify([patientId,target,input,date,note]);
     const requestId=evolveRequests.current.get(key)??crypto.randomUUID();
     evolveRequests.current.set(key,requestId);
     // Primero la evolución de la ficha; cada cambio de la pieza queda ligado a ella (anularla lo deshace).
-    const saved=await persist({action:"addNote",patientId,...evolveNote(tooth,input,note,status),clinicalDate:date,requestId,chartHandled:true}).catch((reason:unknown)=>{if(reason instanceof Error&&reason.message.includes("fue anulada"))evolveRequests.current.delete(key);throw reason});
+    const saved=await persist({action:"addNote",patientId,...(target.kind==="zone"?evolveZoneNote(target.zone,input,note):evolveNote(tooth,input,note,status)),clinicalDate:date,requestId,chartHandled:true}).catch((reason:unknown)=>{if(reason instanceof Error&&reason.message.includes("fue anulada"))evolveRequests.current.delete(key);throw reason});
     setNotes(previous=>[saved.note,...previous.filter(item=>item.id!==saved.note.id)]);
     try{
-      for(const [index,step] of evolveSteps(tooth,input,date,note,status).entries()){
+      for(const [index,step] of (target.kind==="zone"?[]:evolveSteps(tooth,input,date,note,status)).entries()){
         const data=await persist({...step,patientId,sourceEvolutionId:saved.note.id,sourceActionId:`evolve:${index}`});
         setToothStatuses(previous=>({...previous,[patientId]:data.odontogram}));
       }
