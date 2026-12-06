@@ -4,7 +4,7 @@ import { getSender } from "@/app/appointment-mail-db";
 import { sendMailWithSender } from "@/app/drive-oauth";
 import { loadProfile } from "@/app/clinician-profile-db";
 import { buildRawMessage, isValidEmail } from "@/lib/appointment-mail";
-import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
+import { formatPaymentAmount, normalizeMercadoPagoUrl, normalizeTransbankUrl, paymentLinkMessage, paymentProviderLabel, type PaymentProvider } from "@/lib/payment-link";
 import { getDb } from "@/db";
 import { budgets, patients, professionalPaymentLinks } from "@/db/schema";
 
@@ -21,11 +21,11 @@ export async function GET() {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
   try {
-    const [row] = await getDb().select({ paymentUrl: professionalPaymentLinks.paymentUrl })
+    const [row] = await getDb().select({ paymentUrl: professionalPaymentLinks.paymentUrl, transbankPaymentUrl: professionalPaymentLinks.transbankPaymentUrl })
       .from(professionalPaymentLinks)
       .where(eq(professionalPaymentLinks.professionalId, personalIdOf(user)))
       .limit(1);
-    return json({ paymentUrl: row?.paymentUrl ?? "" });
+    return json({ paymentUrl: row?.paymentUrl ?? "", mercadoPagoUrl: row?.paymentUrl ?? "", transbankUrl: row?.transbankPaymentUrl ?? "" });
   } catch {
     return fail("No se pudo leer el link de pago.", 500);
   }
@@ -35,24 +35,30 @@ export async function PUT(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
   if (!sameOrigin(request)) return fail("Origen no permitido.", 403);
-  const body = await request.json().catch(() => null) as { paymentUrl?: unknown } | null;
-  if (!body || typeof body.paymentUrl !== "string") return fail("Escribe tu link de Mercado Pago.");
+  const body = await request.json().catch(() => null) as { paymentUrl?: unknown; provider?: unknown } | null;
+  if (!body || typeof body.paymentUrl !== "string") return fail("Pega el enlace de pago que quieres guardar.");
 
+  const provider: PaymentProvider = body.provider === "transbank" ? "transbank" : "mercadopago";
+  if (body.provider !== undefined && body.provider !== provider) return fail("El medio de pago seleccionado no es válido.");
   const input = body.paymentUrl.trim();
   if (input.length > 2048) return fail("El enlace es demasiado largo.");
-  if (input && !normalizeMercadoPagoUrl(input)) return fail("Usa un enlace HTTPS oficial de Mercado Pago, como link.mercadopago.cl.");
+  const normalizeUrl = provider === "transbank" ? normalizeTransbankUrl : normalizeMercadoPagoUrl;
+  const providerName = paymentProviderLabel(provider);
+  const normalizedUrl = input ? normalizeUrl(input) : "";
+  if (input && !normalizedUrl) return fail(`Usa un enlace HTTPS oficial de ${providerName}.`);
 
   try {
     const db = getDb();
     const professionalId = personalIdOf(user);
-    if (!input) {
-      await db.delete(professionalPaymentLinks).where(eq(professionalPaymentLinks.professionalId, professionalId));
-      return json({ paymentUrl: "" });
+    const updatedAt = new Date().toISOString();
+    if (provider === "transbank") {
+      await db.insert(professionalPaymentLinks).values({ professionalId, paymentUrl: "", transbankPaymentUrl: normalizedUrl, updatedAt })
+        .onConflictDoUpdate({ target: professionalPaymentLinks.professionalId, set: { transbankPaymentUrl: normalizedUrl, updatedAt } });
+      return json({ paymentUrl: normalizedUrl, transbankUrl: normalizedUrl });
     }
-    const paymentUrl = normalizeMercadoPagoUrl(input)!;
-    await db.insert(professionalPaymentLinks).values({ professionalId, paymentUrl, updatedAt: new Date().toISOString() })
-      .onConflictDoUpdate({ target: professionalPaymentLinks.professionalId, set: { paymentUrl, updatedAt: new Date().toISOString() } });
-    return json({ paymentUrl });
+    await db.insert(professionalPaymentLinks).values({ professionalId, paymentUrl: normalizedUrl, transbankPaymentUrl: "", updatedAt })
+      .onConflictDoUpdate({ target: professionalPaymentLinks.professionalId, set: { paymentUrl: normalizedUrl, updatedAt } });
+    return json({ paymentUrl: normalizedUrl, mercadoPagoUrl: normalizedUrl });
   } catch {
     return fail("No se pudo guardar el link de pago.", 500);
   }
@@ -63,7 +69,10 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
   if (!sameOrigin(request)) return fail("Origen no permitido.", 403);
-  const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown; budgetId?: unknown } | null;
+  const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown; budgetId?: unknown; provider?: unknown } | null;
+  const provider: PaymentProvider = body?.provider === "transbank" ? "transbank" : "mercadopago";
+  if (body?.provider !== undefined && body.provider !== provider) return fail("El medio de pago seleccionado no es válido.");
+  const providerName = paymentProviderLabel(provider);
   const patientId = Number(body?.patientId);
   if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("La ficha activa no es válida.");
 
@@ -83,7 +92,7 @@ export async function POST(request: Request) {
     const [patient, savedLink] = await Promise.all([
       db.select({ id: patients.id, name: patients.name, email: patients.email }).from(patients)
         .where(and(eq(patients.id, patientId), eq(patients.ownerId, user.userId))).limit(1).then(rows => rows[0]),
-      db.select({ paymentUrl: professionalPaymentLinks.paymentUrl }).from(professionalPaymentLinks)
+      db.select({ paymentUrl: professionalPaymentLinks.paymentUrl, transbankPaymentUrl: professionalPaymentLinks.transbankPaymentUrl }).from(professionalPaymentLinks)
         .where(eq(professionalPaymentLinks.professionalId, personalIdOf(user))).limit(1).then(rows => rows[0]),
     ]);
     if (!patient) return fail("No encontré esa ficha en esta clínica.", 404);
@@ -95,26 +104,28 @@ export async function POST(request: Request) {
       linkedBudget = row;
     }
     if (!isValidEmail(patient.email)) return fail(`La ficha de ${patient.name} no tiene un correo válido. Agrégalo en «Editar datos».`, 409);
-    const paymentUrl = normalizeMercadoPagoUrl(savedLink?.paymentUrl);
-    if (!paymentUrl) return fail("Guarda primero tu link de Mercado Pago.", 409);
+    const paymentUrl = provider === "transbank"
+      ? normalizeTransbankUrl(savedLink?.transbankPaymentUrl)
+      : normalizeMercadoPagoUrl(savedLink?.paymentUrl);
+    if (!paymentUrl) return fail(`Guarda primero tu link de ${providerName}.`, 409);
     const sender = await getSender(user.userId).catch(() => null);
     if (!sender) return fail("Conecta el correo de envío en Agenda → Calendarios, correos y envío de la agenda.", 409);
 
     const profile = await loadProfile(personalIdOf(user)).catch(() => null);
     const spaceProfile = personalIdOf(user) === user.userId ? profile : await loadProfile(user.userId).catch(() => null);
     const clinicName = profile?.clinicName?.trim() || spaceProfile?.clinicName?.trim() || "SpeakDent";
-    const text = paymentLinkMessage(patient.name, clinicName, paymentUrl, amount, linkedBudget);
+    const text = paymentLinkMessage(patient.name, clinicName, paymentUrl, amount, linkedBudget, provider);
     const firstName = patient.name.trim().split(/\s+/)[0] || "";
     const amountNote = amount ? ` por ${formatPaymentAmount(amount)}` : "";
     const safeUrl = escapeHtml(paymentUrl);
     const budgetNote = linkedBudget ? `<p>Presupuesto asociado: <strong>N° ${linkedBudget.id} · ${escapeHtml(linkedBudget.title)}</strong></p>` : "";
-    const html = `<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:520px;margin:24px auto;padding:24px;border:1px solid #e6e4ee;border-radius:12px"><p>Hola ${escapeHtml(firstName)}.</p><p>${escapeHtml(clinicName)} te comparte su enlace de pago${escapeHtml(amountNote)}.</p>${budgetNote}<p><a href="${safeUrl}" style="display:inline-block;background:#473a6d;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Ir a Mercado Pago</a></p><p style="font-size:13px;color:#6b6a7c">El pago se completa en Mercado Pago. Si ya pagaste, puedes enviar el comprobante o avisarnos respondiendo este correo.</p></div></body></html>`;
+    const html = `<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#35343f"><div style="max-width:520px;margin:24px auto;padding:24px;border:1px solid #e6e4ee;border-radius:12px"><p>Hola ${escapeHtml(firstName)}.</p><p>${escapeHtml(clinicName)} te comparte su enlace de pago${escapeHtml(amountNote)} mediante ${escapeHtml(providerName)}.</p>${budgetNote}<p><a href="${safeUrl}" style="display:inline-block;background:#473a6d;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Ir a ${escapeHtml(providerName)}</a></p><p style="font-size:13px;color:#6b6a7c">El pago se completa en ${escapeHtml(providerName)}. Si ya pagaste, puedes enviar el comprobante o avisarnos respondiendo este correo.</p></div></body></html>`;
     await sendMailWithSender(sender, buildRawMessage({
       from: sender.google_email,
       fromName: clinicName,
       to: patient.email.trim(),
       replyTo: sender.google_email,
-      subject: `Enlace de pago de ${clinicName}${linkedBudget ? ` · presupuesto N° ${linkedBudget.id}` : ""}`,
+      subject: `Enlace de pago de ${clinicName} · ${providerName}${linkedBudget ? ` · presupuesto N° ${linkedBudget.id}` : ""}`,
       text,
       html,
     }));
