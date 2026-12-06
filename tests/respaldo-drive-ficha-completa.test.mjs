@@ -63,7 +63,7 @@ test('cada columna de cada parte de la ficha llega a la copia, y nada de otra fi
   app.sqlite.exec('DELETE FROM patients');
   const fill = (patientId, owner, mark) => {
     const base = patientId * 100;
-    const ids = { patients: patientId, evolutions: base + 1, budgets: base + 2, appointments: base + 3, payments: base + 4, patient_documents: base + 5, calendar_events: base + 6 };
+    const ids = { patients: patientId, evolutions: base + 1, budgets: base + 2, appointments: base + 3, payments: base + 4, patient_documents: base + 5, calendar_events: base + 6, payment_schedules: `schedule-${base}`, payment_schedule_installments: `installment-${base}`, payment_schedule_allocations: `schedule-allocation-${base}` };
     const marked = (table, fixed = {}) => {
       const values = {};
       for (const column of app.columns(table)) values[column] = `${mark}-${table}-${column}`;
@@ -90,7 +90,10 @@ test('cada columna de cada parte de la ficha llega a la copia, y nada de otra fi
     marked('patient_anamnesis', { data: JSON.stringify({ observations: `${mark}-patient_anamnesis-data` }) });
     for (const source of EXTRA_SOURCES) {
       if (source.table === 'appointments') continue;
-      const fixed = { evolution_id: ids.evolutions, budget_id: ids.budgets, payment_id: ids.payments, ref_id: ids.appointments, source: 'app' };
+      const fixed = { evolution_id: ids.evolutions, budget_id: ids.budgets, payment_id: ids.payments, ref_id: ids.appointments, schedule_id: ids.payment_schedules, installment_id: ids.payment_schedule_installments, source: 'app' };
+      if (source.table === 'payment_schedules') Object.assign(fixed, { total_amount: 1000, installment_count: 2, frequency: 'monthly' });
+      if (source.table === 'payment_schedule_installments') Object.assign(fixed, { number: 1, amount: 1000 });
+      if (source.table === 'payment_schedule_allocations') Object.assign(fixed, { amount: 1000 });
       for (const column of source.json ?? []) fixed[column] = json(source.table).replace('-data', '-' + column);
       marked(source.table, fixed);
     }
