@@ -82,39 +82,45 @@ export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null
   }, [initialBudgetId, selectedBudget?.id]);
   const message = savedUrl && patient ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber, selectedBudget, selectedProvider) : "";
 
-  const saveLink = async () => {
+  const saveLink = async (provider: PaymentProvider) => {
     setLinkError("");
     setLinkStatus("");
-    const trimmed = paymentUrl.trim();
-    if (trimmed && !normalizedUrl) {
-      setLinkError("Pega un enlace HTTPS oficial de Mercado Pago, por ejemplo link.mercadopago.cl.");
+    const name = paymentProviderLabel(provider);
+    const input = paymentUrls[provider].trim();
+    const normalized = input ? normalizePaymentProviderUrl(input, provider) : "";
+    if (input && !normalized) {
+      setLinkError("Pega un enlace HTTPS oficial de " + name + ".");
       return;
     }
-    setSavingLink(true);
+    setSavingProvider(provider);
     try {
       const response = await fetch("/api/payment-link", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paymentUrl: trimmed ? normalizedUrl : "" }),
+        body: JSON.stringify({ provider, paymentUrl: normalized || "" }),
       });
-      const data = await response.json().catch(() => ({})) as { paymentUrl?: string; error?: string };
-      if (!response.ok) throw new Error(data.error || "No se pudo guardar el link.");
-      setPaymentUrl(data.paymentUrl || "");
-      setSavedUrl(data.paymentUrl || "");
-      setLinkStatus(data.paymentUrl ? "Link guardado en tu cuenta." : "Link quitado de tu cuenta.");
+      const data = await response.json().catch(() => ({})) as { paymentUrl?: string; mercadoPagoUrl?: string; transbankUrl?: string; error?: string };
+      if (!response.ok) throw new Error(data.error || "No se pudo guardar el link de " + name + ".");
+      const savedUrlForProvider = provider === "transbank"
+        ? data.transbankUrl ?? data.paymentUrl ?? ""
+        : data.mercadoPagoUrl ?? data.paymentUrl ?? "";
+      setPaymentUrls(previous => ({ ...previous, [provider]: savedUrlForProvider }));
+      setSavedUrls(previous => ({ ...previous, [provider]: savedUrlForProvider }));
+      setLinkStatus(savedUrlForProvider ? "Link de " + name + " guardado en tu cuenta." : "Link de " + name + " quitado de tu cuenta.");
     } catch (error) {
-      setLinkError(error instanceof Error ? error.message : "No se pudo guardar el link.");
+      setLinkError(error instanceof Error ? error.message : "No se pudo guardar el link de " + name + ".");
     } finally {
-      setSavingLink(false);
+      setSavingProvider(null);
     }
   };
 
-  const copyLink = async () => {
-    if (!savedUrl) return;
+  const copyLink = async (provider: PaymentProvider) => {
+    const url = savedUrls[provider];
+    if (!url) return;
     try {
-      await navigator.clipboard.writeText(savedUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(url);
+      setCopiedProvider(provider);
+      window.setTimeout(() => setCopiedProvider(current => current === provider ? null : current), 1800);
     } catch {
       setLinkError("No pude copiar el link. Selecciónalo y cópialo manualmente.");
     }
@@ -133,7 +139,7 @@ export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null
       const response = await fetch("/api/payment-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patientId: patient.id, amount: amountNumber, ...(selectedBudget ? { budgetId: selectedBudget.id } : {}) }),
+        body: JSON.stringify({ patientId: patient.id, amount: amountNumber, provider: selectedProvider, ...(selectedBudget ? { budgetId: selectedBudget.id } : {}) }),
       });
       const data = await response.json().catch(() => ({})) as { ok?: boolean; to?: string; error?: string };
       if (!response.ok || !data.ok) throw new Error(data.error || "No se pudo enviar el correo.");
