@@ -614,3 +614,10 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Webpay.cl puede crear enlaces con monto fijo o variable/rango. El monto escrito en SpeakDent solo se incluye en el mensaje; no modifica el enlace ni verifica el pago. Si el link tiene monto fijo, hay que usar el link de ese cobro.
 - Para revisar la disponibilidad del producto, el profesional ingresa al Portal de Clientes de Transbank y busca «Webpay» → «Link y botón de pago». Si aún no está contratado, puede solicitar «Venta por internet» → «Cobra con link de pago» → «Link de pago Webpay.cl».
 - Los enlaces disponibles se pueden copiar desde «Webpay» → «Link y botón de pago» → elegir el link → «Compartir».
+
+
+## 2026-12-06 — Pestaña Pagos completa
+- En la ficha activa, «Pagos» reúne por presupuesto el PDF real tal como se emite, prestaciones, fases, valores, descuentos, estado financiero, saldo, plan de cuotas, abonos y cartola. Los presupuestos se asocian al paciente de la ficha; no hay selector de pacientes dentro del cobro.
+- Se pueden planificar 2–36 cuotas semanales, quincenales o mensuales. El sistema reparte los pesos enteros y conserva cada plan reorganizado como historial. Los abonos registrados se imputan a las cuotas pendientes más antiguas y siguen siendo registros manuales; enviar el link de Mercado Pago o Transbank/Webpay no confirma ni registra el pago.
+- La cartola y el comprobante de cada abono se imprimen como documentos internos no tributarios. Los planes y sus imputaciones se guardan en D1 (migración aditiva 0053) y se incluyen en el respaldo de Google Drive; sin un presupuesto principal disponible no se puede crear un plan para esa ficha.
+- PR de beta: «Pagos completos: cuotas, abonos y cartola». No desplegar hasta la revisión y fusión aprobada.
