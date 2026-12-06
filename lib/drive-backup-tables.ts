@@ -62,11 +62,11 @@ export const EXTRA_SOURCES: ExtraSource[] = [
     sql: () => "SELECT * FROM payment_schedules WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY created_at, id",
   },
   {
-    key: "paymentScheduleInstallments", label: "cuotas planificadas", table: "payment_schedule_installments", needs: ["paymentSchedules"],
+    key: "paymentScheduleInstallments", label: "cuotas planificadas", table: "payment_schedule_installments", needs: ["payment_schedules"],
     sql: () => "SELECT * FROM payment_schedule_installments WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY schedule_id, number",
   },
   {
-    key: "paymentScheduleAllocations", label: "abonos aplicados a cuotas", table: "payment_schedule_allocations", needs: ["payments", "paymentSchedules"],
+    key: "paymentScheduleAllocations", label: "abonos aplicados a cuotas", table: "payment_schedule_allocations", needs: ["payments", "payment_schedules"],
     sql: () => "SELECT * FROM payment_schedule_allocations WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY created_at, id",
   },
   { key: "endodontics", label: "endodoncia", table: "endodontic_records", sql: own("endodontic_records", "patient_id"), omit: ["updated_at"], json: ["data"] },
