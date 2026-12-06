@@ -758,6 +758,8 @@ function isPatient(sentence: string): boolean {
 /** Verbo de una obturación hecha en esta sesión («se realiza resina», «se restauran», «obturé»). */
 const RESTORED_TODAY = /(?:^|\P{L})(?:se\s+(?:le\s+|les\s+)?(?:realiz\p{L}*|hac(?:e|en)|hizo|hicieron|efect[uú]\p{L}*|obtur\p{L}*|restaur\p{L}*|coloc\p{L}*)|realizad[oa]s?|hoy|en\s+esta\s+sesi[oó]n|obtur[eé]|restaur[eé]|realic[eé]|hice)(?!\p{L})/iu;
 
+const SEALANT_FACE_ADVISORY = "Cara no dictada: se propone el sellante en oclusal. Márcalo si fue en oclusal o cambia la cara.";
+
 /** Pregunta por la cara de una obturación hecha hoy y dictada sin cara. */
 export function missingRestorationFace(tooth: number, sentence: string): string {
   return `Cara no dictada: la obturación de FDI ${formatFdi(tooth)} quedó sin registrar en el odontograma. Dicta «Aclaración: ${formatFdi(tooth)} y la cara» o elígela al revisar: «${clip(sentence, 120)}».`;
@@ -989,7 +991,9 @@ function crownOnImplantSentence(sentence: string): boolean {
   return /\b(?:coronas?|pr[oó]tesis\s+fija)\b/i.test(sentence)
     && (/\b(?:sobre|encima\s+de|en)\s+(?:el\s+|la\s+|un\s+|los\s+)?implantes?\b/i.test(sentence)
       // «corona sobre TiBase / pilar … torque … chimenea»: un pilar atornillado solo existe sobre un implante.
-      || /(?<!\p{L})(?:ti[\s-]?base|(?:sobre|en)\s+(?:el\s+|un\s+)?pilar(?!\s+de\s+cicatrizaci)|cierre\s+(?:de\s+(?:la\s+)?)?chimenea|chimenea)(?!\p{L})/iu.test(sentence))
+      || /(?<!\p{L})(?:ti[\s-]?base|cierre\s+(?:de\s+(?:la\s+)?)?chimenea|chimenea)(?!\p{L})/iu.test(sentence)
+      // «sobre el pilar»: en una prótesis fija el pilar es un diente natural; solo es implante con tornillo, torque o la palabra implante.
+      || (/(?<!\p{L})(?:sobre|en)\s+(?:el\s+|un\s+)?pilar(?!\s+de\s+cicatrizaci)(?!\p{L})/iu.test(sentence) && /(?<!\p{L})(?:implantes?|atornill\p{L}*|torque|tornillo|ncm|newton)(?!\p{L})/iu.test(sentence) && !/(?<!\p{L})(?:puente|pr[oó]tesis\s+fija\s+plural|pfp|pieza\s+pilar)(?!\p{L})/iu.test(sentence)))
     && !(/\bprovisori[ao]\b/i.test(sentence) && !/\bdefinitiv[ao]\b/i.test(sentence));
 }
 
@@ -1799,6 +1803,7 @@ export function structureTranscript(transcript: string, options: { today?: strin
   const payments: PaymentChange[] = [];
   const appointments: AppointmentChange[] = [];
   const incomplete: OdontogramChange[] = [];
+  const assumedSealant = new Set<number>();
   const ficha: FichaChange[] = [];
   const priorEndo: PriorEndoChange[] = [];
   const seen = new Set<string>();
@@ -2147,6 +2152,7 @@ export function structureTranscript(transcript: string, options: { today?: strin
       // Sellante sin cara en un premolar o molar: el de fosas y fisuras va en oclusal. Se propone sin marcar, para confirmar.
       if (!resolved.surfaces.length && !resolved.notes.length && ownResult.finding.condition === "sealant" && mention.tooth % 10 >= 4) {
         resolved = { ...resolved, surfaces: ["O"] };
+        assumedSealant.add(mention.tooth);
         const assumed = `Cara no dictada: el sellante de fosas y fisuras de FDI ${formatFdi(mention.tooth)} se propone en oclusal; corrígelo si fue otra cara.`;
         if (!clarifications.includes(assumed)) clarifications.push(assumed);
       }
@@ -2222,7 +2228,9 @@ export function structureTranscript(transcript: string, options: { today?: strin
   });
   const implanted = implantedToday(odontogram);
   if (implanted.size) odontogram.splice(0, odontogram.length, ...withoutExtractionBeforeImplant(odontogram, implanted));
-  const validated = validateProposal({ evolution: null, odontogram, budget, perio, clarifications: tidyClarifications([...openClarifications, ...numberingDoubts(transcript)], odontogram) });
+  const checked = validateProposal({ evolution: null, odontogram, budget, perio, clarifications: tidyClarifications([...openClarifications, ...numberingDoubts(transcript)], odontogram) });
+  // El sellante con la cara supuesta (oclusal) se propone sin marcar: el profesional confirma la cara.
+  const validated = assumedSealant.size ? { ...checked, odontogram: checked.odontogram.map((item) => item.kind === "surface" && item.surface === "O" && item.finding?.condition === "sealant" && assumedSealant.has(item.tooth) && !item.advisory ? { ...item, advisory: SEALANT_FACE_ADVISORY } : item) } : checked;
   const routed = finishRouting({
     ...validated,
     incomplete: openIncomplete,
@@ -3086,18 +3094,17 @@ const INDICATION_SENTENCE = /^\s*Se\s+(?:le\s+)?(?:indican?|receta|prescribe)\s+
 export function movePerformedOutOfPlan(nota: Record<string, unknown>, transcript: string): void {
   if (typeof nota.plan !== "string" || !nota.plan.trim()) return;
   const done = sentences(transcript).filter((line) => (FIRST_PERSON_DONE.test(line) || PERFORMED_TODAY.test(line)) && !isPlan(line) && !planContextOfSegment(line, transcript));
-  if (!done.length) return;
   const keep: string[] = [];
   const moved: string[] = [];
   const told: string[] = [];
   const advised: string[] = [];
   for (const sentence of nota.plan.split(/(?<=[.!?])\s+/u).map((part) => part.trim()).filter(Boolean)) {
     // Lo que cuenta el paciente es motivo o anamnesis, no plan.
-    if (isPatient(sentence) && /^\s*(?:el\s+|la\s+)?paciente\s+/iu.test(sentence)) { told.push(sentence); continue; }
+    if (isPatient(sentence) && /^\s*(?:el\s+|la\s+)?paciente\s+/iu.test(sentence) && !isPlan(sentence) && !/(?<!\p{L})(?:desea|quiere|evaluar|futur\p{L}*|pr[oó]xim\p{L}*|planific\p{L}*|realizar[aá]?|se\s+har[aá])(?!\p{L})/iu.test(sentence)) { told.push(sentence); continue; }
     // «Se indica analgésico / amoxicilina / mantenerlos dos semanas»: indicación al paciente, no plan de tratamiento.
     if (INDICATION_SENTENCE.test(sentence)) { advised.push(sentence); continue; }
     const words = normalizeEvidence(sentence).split(/\s+/).filter((word) => word.length >= 6 && !/^(?:realiza|efectua|administra|aplica)$/.test(word));
-    const backed = words.some((word) => done.some((line) => normalizeEvidence(line).includes(word)));
+    const backed = done.length > 0 && words.some((word) => done.some((line) => normalizeEvidence(line).includes(word)));
     if (PLAN_SENTENCE_DONE.test(sentence) && !/(?<!\p{L})(?:control|cita|pr[oó]xim\p{L}*|sesi[oó]n|futur\p{L}*)(?!\p{L})/iu.test(sentence) && backed) moved.push(sentence);
     else keep.push(sentence);
   }
@@ -4006,6 +4013,8 @@ export function mergeProposals(ai: AiExtraction, local: DictationProposal, trans
   const incomplete: OdontogramChange[] = [];
   for (const item of [...ai.incomplete, ...(local.incomplete ?? [])]) {
     if (odontogram.some((done) => done.tooth === item.tooth && done.surface === item.surface && done.kind === "surface")) continue;
+    // Obturación sin cara de las reglas cuando la propuesta ya trae una cara obturada de esa pieza: ya está completa.
+    if (!item.surface && item.finding?.condition === "restored" && odontogram.some((done) => done.kind === "surface" && done.tooth === item.tooth && done.finding?.condition === "restored")) continue;
     if (incomplete.some((done) => done.tooth === item.tooth && done.surface === item.surface)) continue;
     incomplete.push(item);
   }
@@ -4055,6 +4064,8 @@ export function mergeProposals(ai: AiExtraction, local: DictationProposal, trans
     // Lo que las reglas no resolvieron pero la IA sí (con cita validada) no se repite como duda.
     const quoted = note.match(/«([^»]+)»/)?.[1];
     if (skipNotes.has(note)) continue;
+    const faceless = note.match(/^Cara no dictada: la obturación de FDI (\d\.\d)/)?.[1];
+    if (faceless && odontogram.some((item) => item.kind === "surface" && formatFdi(item.tooth) === faceless && item.finding?.condition === "restored")) continue;
     if (quoted && /caries/i.test(note) && aiQuotes.includes(normalizeEvidence(quoted.replace(/…$/, "")))) continue;
     if (quoted && /ICDAS|profundidad de la caries|superficie|mezcla/i.test(note) && odontogram.some((item) => item.origin !== "reglas" && normalizeEvidence(item.evidence ?? "").includes(normalizeEvidence(quoted.replace(/…$/, ""))))) continue;
     clarifications.push(note);
@@ -4357,21 +4368,35 @@ const STATUS_WORDS: Record<string, RegExp> = {
 };
 const INCLUDED = /(?<!\p{L})(?:incluid[oa]s?|semi\s*-?\s*erupcionad[oa]s?|semierupcion\p{L}*|retenid[oa]s?|impactad[oa]s?|desinclusi[oó]n|fenestraci[oó]n)(?!\p{L})/iu;
 
+const LIST_FINDING = /(?<!\p{L})(?:caries|fractur\p{L}*|obtur\p{L}*|restaur\p{L}*|resinas?|ausentes?|coronas?|implantes?|lesi[oó]n|absceso|movilidad|sellantes?|endodon\p{L}*|exodoncia|extracci[oó]n|amalgamas?)(?!\p{L})/iu;
+
 /** Piezas que el texto describe como incluidas, semierupcionadas o a desincluir: no están «ausentes». */
 export function includedTeeth(text: string): Set<number> {
   const out = new Set<number>();
   for (const sentence of sentences(text)) {
     // «las piezas 1.7, 3.8 y 4.8 incluidas»: las piezas enumeradas antes de la coma comparten el «incluidas» final.
     let listed: number[] = [];
+    // La enumeración solo se arrastra si la abrió una frase sin hallazgo propio («Se observa caries en 1.6, 1.7…» no).
+    let listing = true;
     for (const clause of sentence.split(/\s*(?:[,;]|\s-\s)\s*/)) {
       const teeth = toothMentions(clause).flatMap((mention) => (mention.ok ? [mention.tooth] : []));
       const onlyTeeth = teeth.length > 0 && !clause.replace(/\d+(?:[.,]\d)?/g, " ").replace(/(?<!\p{L})(?:y|e|las?|los?|el|piezas?|dientes?|fdi|n[uú]mero)(?!\p{L})/giu, " ").trim();
       // «Extracción de la 3.8 incluida»: se sacó hoy; sí queda ausente.
       if (!INCLUDED.test(clause) || /(?<!\p{L})(?:extracci[oó]n|exodoncia|extra[ií]d[oa]s?|se\s+extra(?:e|jo|en))(?!\p{L})/iu.test(sentence) && !/(?<!\p{L})(?:para|derivad[oa]|indica)\s+(?:\p{L}+\s+){0,2}(?:la\s+)?(?:extracci|exodoncia|desinclusi)/iu.test(sentence)) {
-        listed = onlyTeeth ? [...listed, ...teeth] : [];
+        if (!onlyTeeth) {
+          listing = !LIST_FINDING.test(clause);
+          // «Se observan las piezas 1.7, …»: la frase sin hallazgo que termina nombrando piezas abre la lista con ellas.
+          listed = listing && teeth.length && /(?:piezas?|dientes?)\s+[\d.\s,ye]+$/iu.test(clause) ? teeth : [];
+          continue;
+        }
+        // «…, y las piezas 1.7»: una enumeración nueva que abre con «las piezas» empieza su propia lista.
+        if (/^\s*(?:y\s+|e\s+)?(?:las?\s+|los?\s+)?(?:piezas?|dientes?)(?!\p{L})/iu.test(clause)) { listing = true; listed = []; }
+        listed = listing ? [...listed, ...teeth] : [];
         continue;
       }
-      for (const tooth of [...listed, ...teeth]) out.add(tooth);
+      // Solo un «incluidas» en plural alcanza a las piezas enumeradas antes («1.7, 3.8 incluida»: solo la 3.8).
+      const plural = /(?<!\p{L})(?:incluid|erupcionad|retenid|impactad)[oa]s(?!\p{L})/iu.test(clause);
+      for (const tooth of [...(plural ? listed : []), ...teeth]) out.add(tooth);
       listed = [];
     }
   }

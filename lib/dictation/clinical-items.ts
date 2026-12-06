@@ -160,7 +160,7 @@ function crownOnPilar(plain: string): boolean {
 
 function categoriesOf(raw: string): ItemCategory[] {
   // «Cierre de chimenea con composite» tapa el tornillo de una corona sobre implante: no es una obturación.
-  const plain = raw.replace(/(?<![a-z])(?:cierre|sellado|tapado)\s+(?:de\s+(?:la\s+)?)?chimenea(?:\s+con\s+(?:resina|composite|teflon)[a-z0-9\s]{0,30})?/g, " chimenea ");
+  const plain = raw.replace(/(?<![a-z])(?:cierre|sellado|tapado)\s+(?:de\s+(?:la\s+)?)?chimenea(?:\s+con\s+(?:resina|composite|teflon)(?:\s+(?:fluida|flow|compuesta|bulk(?:\s+fill)?|[a-z]?\d{2,3}|z250|p60|a\d(?:[.,]\d)?))*)?/g, " chimenea ");
   const found = CATEGORY_RULES.filter(([, re]) => re.test(plain)).map(([category]) => category);
   // «conexión de implante», «implante con minipilar»: es el pilar, no un implante nuevo.
   if (found.includes("pilar") && found.includes("implante") && !/(?:instala|coloca)\w*\s+(?:un\s+|el\s+|los\s+|dos\s+|tres\s+)?implantes?|implantes?\s+(?:instalad|colocad)/.test(plain)) found.splice(found.indexOf("implante"), 1);

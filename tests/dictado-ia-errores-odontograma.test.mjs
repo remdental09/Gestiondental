@@ -47,10 +47,10 @@ for (const caso of CASOS) {
   });
 }
 
-test("sellante sin cara en molar: se propone oclusal y se avisa", async () => {
+test("sellante sin cara en molar: se propone oclusal sin marcar y se avisa", async () => {
   const { proposal } = await proposeFromTranscript({ transcript: "Se aplica sellante en las piezas 3.6 y 4.6.", chart: [] }, null, () => {}, { today: "2026-12-06" });
-  const marcado = proposal.odontogram.filter((item) => !item.advisory).map(itemKey);
-  assert.deepEqual(marcado.sort(), ["36 O sealant", "46 O sealant"]);
+  assert.deepEqual(proposal.odontogram.filter((item) => !item.advisory).map(itemKey), []);
+  assert.deepEqual(proposal.odontogram.filter((item) => item.advisory).map(itemKey).sort(), ["36 O sealant", "46 O sealant"]);
   assert.ok(proposal.clarifications.some((note) => /sellante.*FDI 3\.6.*oclusal/.test(note)));
 });
 

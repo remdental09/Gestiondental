@@ -62,7 +62,7 @@ export function eventsFrom(ownSentences: string[]): ToothEvents {
   const events: ToothEvents = { extraction: false, implantInstalled: false, implantRemoved: false, abutment: false, crownPlaced: false, pulpWork: false, surfaceWork: false };
   for (const raw of ownSentences) {
     // «Cierre de chimenea con composite»: tapa el acceso al tornillo de la corona sobre implante; no es una obturación de caras.
-    const sentence = fold(raw).replace(/(?<![a-z])(?:cierre|sellado|tapado)\s+(?:de\s+(?:la\s+)?)?chimenea(?:\s+con\s+(?:resina|composite|teflon)[a-z0-9\s]{0,30})?/g, " chimenea ");
+    const sentence = fold(raw).replace(/(?<![a-z])(?:cierre|sellado|tapado)\s+(?:de\s+(?:la\s+)?)?chimenea(?:\s+con\s+(?:resina|composite|teflon)(?:\s+(?:fluida|flow|compuesta|bulk(?:\s+fill)?|[a-z]?\d{2,3}|z250|p60|a\d(?:[.,]\d)?))*)?/g, " chimenea ");
     if (LATER.test(sentence)) continue;
     for (const key of Object.keys(EVENT_PATTERNS) as (keyof ToothEvents)[]) {
       const match = EVENT_PATTERNS[key].exec(sentence);

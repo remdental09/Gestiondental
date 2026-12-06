@@ -450,10 +450,10 @@
   },
   {
    "id": "s14-sellantes",
-   "nota": "Sellantes en molares sin cara dictada: se proponen en oclusal (con aviso).",
+   "nota": "Sellantes en molares sin cara dictada: se proponen en oclusal sin marcar (con aviso), para confirmar la cara.",
    "chart": [],
    "dictado": "Se realiza higiene y se aplica sellante en las piezas 1.7, 2.7, 3.7 y 4.7.",
-   "aplica": [
+   "noAplica": [
     "17 O sealant",
     "27 O sealant",
     "37 O sealant",

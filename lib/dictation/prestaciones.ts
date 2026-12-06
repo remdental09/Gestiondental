@@ -301,10 +301,14 @@ export function suggestPrestaciones(odontogram: OdontogramChange[], procedureLin
     const evidence = fold(item.evidence);
     // «Instalación de implante» por una corona (definitiva o provisoria) o un pilar sobre un implante ya instalado.
     if (item.code === "5011001") {
-      const about = said.filter((sentence) => /\bimplantes?\b/.test(sentence) && (!item.tooth || sentence.includes(fdiOf(item.tooth))));
-      const installs = about.some((sentence) => !IMPLANT_PROSTHESIS.test(sentence) && /\b(?:instal|coloc)\w*\s+(?:de\s+)?(?:un\s+|el\s+|los\s+|dos\s+)?implantes?\b|\bimplantes?\s+(?:inmediato|unitario)\b/.test(sentence));
+      // Frases sobre el implante de esa pieza (con o sin punto: «3.6», «36»); si ninguna la nombra, todas las del implante.
+      const implantSentences = said.filter((sentence) => /\bimplantes?\b/.test(sentence));
+      const forTooth = item.tooth ? implantSentences.filter((sentence) => sentence.includes(fdiOf(item.tooth)) || new RegExp(`(?<![\\d.])${item.tooth}(?![\\d.])`).test(sentence)) : [];
+      const about = forTooth.length ? forTooth : implantSentences;
+      const installs = about.some((sentence) => !IMPLANT_PROSTHESIS.test(sentence) && /\b(?:instal|coloc)\w*\s+(?:en\s+(?:la\s+)?(?:pieza\s+)?\d(?:\.\d)?\s+)?(?:de\s+)?(?:un\s+|el\s+|los\s+|dos\s+)?implantes?\b|\bimplantes?\s+(?:inmediato|unitario)\b/.test(sentence));
       const crownSameTooth = out.some((other) => other !== item && other.tooth === item.tooth && /^(?:5011045|5011046|5007005|5007029)$/.test(other.code));
-      if (installs || !(IMPLANT_PROSTHESIS.test(evidence) || crownSameTooth || about.every((sentence) => IMPLANT_PROSTHESIS.test(sentence)))) continue;
+      // Sin ninguna frase del implante no hay con qué contradecir al modelo: el código se conserva.
+      if (installs || !about.length || !(IMPLANT_PROSTHESIS.test(evidence) || crownSameTooth || about.every((sentence) => IMPLANT_PROSTHESIS.test(sentence)))) continue;
       // Corona provisoria sobre el implante: se cobra como corona provisoria, si no está ya.
       const provisional = /\bcorona\s+provisoria\s+adhesiva\b/.test(evidence) ? "5007029" : /\bcorona\s+provisori/.test(evidence) ? "5007005" : null;
       const replacement = provisional && !crownSameTooth ? make(provisional, item.tooth, item.evidence, i + 1) : null;
@@ -351,7 +355,7 @@ const ENDO_SESSION = /\b(?:conductometria|preparacion\s+quimico|conductos?\s+(?:
 const ENDO_CODES = new Set(["5006001", "5006002", "5006003", "5006007", "5006008", "5006009", "5006015", "5006016", "5006005"]);
 
 /** Corona, provisorio o pilar sobre un implante: prótesis, no la instalación del implante. */
-const IMPLANT_PROSTHESIS = /\b(?:coronas?|provisori\w*|provisional\w*|pilar|tibase|ti\s?base|chimenea|atornillad\w*|segunda\s+fase)\b/;
+const IMPLANT_PROSTHESIS = /\b(?:coronas?|provisori\w*|provisional\w*|pilar(?!\s+de\s+cicatrizacion)|tibase|ti\s?base|chimenea|atornillad\w*|segunda\s+fase)\b/;
 /** Marcas de que el acto es un plan o queda para otra sesión. */
 const PLANNED = /\b(?:plan|se\s+planifica\w*|planificad[oa]s?|se\s+debe(?:ra|n)?|debe\s+realizarse|proxim[oa]\s+(?:sesion|cita|control)|siguiente\s+sesion|se\s+indica|indicad[oa]s?|se\s+sugiere|sugerid[oa]s?|pendiente|por\s+realizar|a\s+realizar|se\s+programa|se\s+deriva|derivad[oa]s?|presupuest\w*)\b/;
 const PLANNED_ALL = new RegExp(PLANNED.source, "g");

@@ -697,3 +697,14 @@ Alcance:
 Revisado sin cambios contra una muestra de notas guardadas: solo quitó la línea repetida en las 3 que la tenían.
 
 Pruebas: `tests/nota-sin-repeticiones.test.mjs`.
+
+### Segunda revisión independiente (2026-12-06)
+
+Se revisó la rama completa contra main. Los 8 hallazgos se corrigieron, cada uno con su prueba en `tests/revision-independiente-dictado.test.mjs`:
+- «Corona sobre el pilar … del puente» ya no marca implante. El pilar solo indica implante con tornillo, torque o la palabra implante.
+- «Instalación de implante» elegida por la IA no se pierde cuando la pieza se dicta sin punto («36») ni cuando se coloca un pilar de cicatrización.
+- «Cierre de chimenea con composite» no se traga la obturación dictada a continuación.
+- El sellante con la cara supuesta (oclusal) se propone sin marcar, con aviso.
+- «Incluida» solo alcanza a su enumeración («caries en 1.6, 1.7, 3.8 incluida» ya no marca la 1.7). «Se observan las piezas 1.7, 3.8 y 4.8 incluidas» ahora incluye la 1.7.
+- La obturación sin cara de las reglas no queda incompleta ni se pregunta si la propuesta ya trae la cara.
+- Un deseo o plan del paciente («desea evaluar implantes a futuro») se queda en el plan.
