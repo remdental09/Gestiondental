@@ -5,7 +5,7 @@ import { Check, Copy, ExternalLink, FileText, Link2, Mail, MessageCircle, Save }
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { formatPaymentAmount, normalizeMercadoPagoUrl, paymentLinkMessage } from "@/lib/payment-link";
+import { formatPaymentAmount, normalizePaymentProviderUrl, paymentLinkMessage, paymentProviderLabel, type PaymentProvider } from "@/lib/payment-link";
 import type { BudgetPlan } from "@/components/budget-plan";
 
 const BudgetPrintDialog = lazy(() => import("@/components/budget-print-dialog").then(module => ({ default: module.BudgetPrintDialog })));
@@ -24,13 +24,14 @@ function whatsappNumber(phone: string): string {
 }
 
 export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null, clinicName }: Props) {
-  const [paymentUrl, setPaymentUrl] = useState("");
-  const [savedUrl, setSavedUrl] = useState("");
+  const [paymentUrls, setPaymentUrls] = useState<Record<PaymentProvider, string>>({ mercadopago: "", transbank: "" });
+  const [savedUrls, setSavedUrls] = useState<Record<PaymentProvider, string>>({ mercadopago: "", transbank: "" });
+  const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>("mercadopago");
   const [loadingLink, setLoadingLink] = useState(true);
-  const [savingLink, setSavingLink] = useState(false);
+  const [savingProvider, setSavingProvider] = useState<PaymentProvider | null>(null);
   const [linkError, setLinkError] = useState("");
   const [linkStatus, setLinkStatus] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copiedProvider, setCopiedProvider] = useState<PaymentProvider | null>(null);
   const [amount, setAmount] = useState("");
   const [selectedBudgetId, setSelectedBudgetId] = useState(initialBudgetId !== null ? String(initialBudgetId) : "");
   const [budgetPreviewOpen, setBudgetPreviewOpen] = useState(false);
@@ -43,11 +44,16 @@ export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null
     let cancelled = false;
     fetch("/api/payment-link", { cache: "no-store" })
       .then(async response => {
-        const data = await response.json().catch(() => ({})) as { paymentUrl?: string; error?: string };
-        if (!response.ok) throw new Error(data.error || "No se pudo leer tu link de pago.");
+        const data = await response.json().catch(() => ({})) as { paymentUrl?: string; mercadoPagoUrl?: string; transbankUrl?: string; error?: string };
+        if (!response.ok) throw new Error(data.error || "No se pudieron leer tus links de pago.");
         if (!cancelled) {
-          setPaymentUrl(data.paymentUrl || "");
-          setSavedUrl(data.paymentUrl || "");
+          const urls = {
+            mercadopago: data.mercadoPagoUrl ?? data.paymentUrl ?? "",
+            transbank: data.transbankUrl ?? "",
+          };
+          setPaymentUrls(urls);
+          setSavedUrls(urls);
+          if (!urls.mercadopago && urls.transbank) setSelectedProvider("transbank");
         }
       })
       .catch(error => { if (!cancelled) setLinkError(error instanceof Error ? error.message : "No se pudo leer tu link de pago."); })
@@ -55,7 +61,10 @@ export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null
     return () => { cancelled = true; };
   }, []);
 
-  const normalizedUrl = normalizeMercadoPagoUrl(paymentUrl);
+  const paymentUrl = paymentUrls[selectedProvider];
+  const savedUrl = savedUrls[selectedProvider];
+  const providerName = paymentProviderLabel(selectedProvider);
+  const normalizedUrl = normalizePaymentProviderUrl(paymentUrl, selectedProvider);
   const linkChanged = paymentUrl.trim() !== savedUrl;
   const amountNumber = amount.trim() ? Number(amount) : null;
   const validAmount = amountNumber === null || (Number.isSafeInteger(amountNumber) && amountNumber > 0 && amountNumber <= 1_000_000_000);
@@ -71,7 +80,7 @@ export function PaymentLinkPanel({ patient, budgets = [], initialBudgetId = null
       setBudgetPreviewOpen(true);
     }
   }, [initialBudgetId, selectedBudget?.id]);
-  const message = savedUrl && patient ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber, selectedBudget) : "";
+  const message = savedUrl && patient ? paymentLinkMessage(patient.name, clinicName || "la clínica", savedUrl, amountNumber, selectedBudget, selectedProvider) : "";
 
   const saveLink = async () => {
     setLinkError("");
