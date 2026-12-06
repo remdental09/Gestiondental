@@ -1,5 +1,6 @@
 import { chileDay } from "./chile-day.ts";
 import { PHOTO_SLOTS } from "./orthodontics.ts";
+import { PAYMENT_SCHEDULE_FREQUENCY_LABEL, type PaymentScheduleFrequency } from "./payment-schedule.ts";
 
 /**
  * Texto legible de las demás partes de la ficha. Recorre lo guardado tal cual: un campo nuevo aparece aunque
@@ -126,6 +127,21 @@ export function extrasMarkdown(extras: MarkdownExtras, evolutions: EvolutionRef[
     ...payments.map(row => `| ${shown("paid_on", row.paid_on)} | ${money(row.amount)} | ${oneLine(row.method ?? "")} | ${oneLine(row.concept ?? "").replace(/\|/g, "/")} | ${budgetName(row.budget_id).replace(/\|/g, "/")} |`), "",
     `**Total recibido:** ${money(payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0))}`, "",
     ...rows("paymentAllocations").map(row => `- Abono del ${shown("paid_on", payments.find(item => item.id === row.payment_id)?.paid_on)}: ${money(row.amount)} a «${oneLine(row.item_label)}»`), "");
+  const paymentSchedules = rows("paymentSchedules");
+  const paymentScheduleInstallments = rows("paymentScheduleInstallments");
+  const paymentScheduleAllocations = rows("paymentScheduleAllocations");
+  if (paymentSchedules.length) {
+    out.push("## Planes de cuotas", "");
+    for (const schedule of paymentSchedules) {
+      const state = schedule.status === "active" ? "Activo" : "Reemplazado";
+      out.push(`- ${budgetName(schedule.budget_id)} · ${state} · ${PAYMENT_SCHEDULE_FREQUENCY_LABEL[schedule.frequency as PaymentScheduleFrequency] ?? shown("frequency", schedule.frequency)} · ${Number(schedule.installment_count) || 0} cuotas · total planificado ${money(schedule.total_amount)}`);
+      for (const installment of paymentScheduleInstallments.filter(row => row.schedule_id === schedule.id)) {
+        const paid = paymentScheduleAllocations.filter(row => row.installment_id === installment.id).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+        out.push(`  - Cuota ${installment.number}: vence ${shown("due_on", installment.due_on)} · ${money(installment.amount)} · abonado ${money(paid)} · saldo ${money(Math.max(0, Number(installment.amount) - paid))}`);
+      }
+    }
+    out.push("");
+  }
   // «cancelled» no prueba que la cita se haya cancelado: también queda así al desconectar un calendario o dejar de sincronizarlo.
   out.push(...section("Citas de la agenda", rows("calendarEvents").map(row => `- ${eventDay(row)} · ${oneLine(row.title)}${row.status === "cancelled" ? " · no vigente en la agenda sincronizada" : ""}`)));
   out.push(...section("Asistencia", rows("attendance").map(row => {

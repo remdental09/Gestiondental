@@ -133,15 +133,17 @@ export function depthFrom(text: string): number | null {
   return null;
 }
 
-export type PaymentMethod = "efectivo" | "debito" | "credito" | "transferencia" | "otro";
-export const PAYMENT_METHODS: PaymentMethod[] = ["efectivo", "debito", "credito", "transferencia", "otro"];
-export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { efectivo: "Efectivo", debito: "Débito", credito: "Crédito", transferencia: "Transferencia", otro: "Otro" };
+export type PaymentMethod = "efectivo" | "debito" | "credito" | "transferencia" | "mercadopago" | "transbank" | "otro";
+export const PAYMENT_METHODS: PaymentMethod[] = ["efectivo", "debito", "credito", "transferencia", "mercadopago", "transbank", "otro"];
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { efectivo: "Efectivo", debito: "Débito", credito: "Crédito", transferencia: "Transferencia", mercadopago: "Mercado Pago", transbank: "Transbank · Webpay", otro: "Otro" };
 export function paymentMethodFrom(text: string): PaymentMethod | null {
   const n = fold(text);
   if (/\befectivo\b/.test(n)) return "efectivo";
   if (/\b(?:debito|redcompra)\b/.test(n)) return "debito";
   if (/\bcredito\b/.test(n)) return "credito";
   if (/\btransfer(?:encia|io|ido)\b/.test(n)) return "transferencia";
+  if (/\bmercado\s*pago\b/.test(n)) return "mercadopago";
+  if (/\b(?:transbank|webpay)\b/.test(n)) return "transbank";
   if (/\b(?:cheque|vale vista)\b/.test(n)) return "otro";
   return null;
 }

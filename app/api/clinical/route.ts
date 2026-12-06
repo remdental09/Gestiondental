@@ -23,7 +23,7 @@ import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { cementedCrownFromEvolution } from "@/app/crown-evidence";
 import { hasMinimumPatientName, minimumNameRequiredMessage } from "@/app/patient-identity";
 import { getDb } from "@/db";
-import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, periodontalExams, toothStatuses } from "@/db/schema";
+import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { isToothBlank, removableEvents, toothNotes } from "@/lib/tooth-clear";
 import { budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, validIsoDate, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
@@ -32,6 +32,7 @@ import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
 import { EVOLUTION_PIECES_DDL, sanitizeChips, type PieceChip } from "@/lib/evolution-lines";
 import { PAYMENT_ALLOCATIONS_DDL, PAYMENT_ALLOCATIONS_INDEX, sanitizeAllocations, type Allocation } from "@/lib/payment-allocation";
+import { buildPaymentInstallments, distributePaymentAcrossPlan, PAYMENT_SCHEDULE_FREQUENCIES, type PaymentSchedule, type PaymentScheduleAllocation, type PaymentScheduleFrequency, type PaymentScheduleInstallment } from "@/lib/payment-schedule";
 import type { OdontogramData, OdontogramSurface, SurfaceFinding } from "@/app/clinical-data";
 import { appendToothHistory, mergeRecentSurfaceEvent, toothHistorySnapshot } from "@/app/odontogram-history";
 import { revertEvolution } from "@/lib/odontogram-timeline";
@@ -184,10 +185,14 @@ const normalizePerio = (raw: unknown) => {
     : { teeth:source };
 };
 
-const PAYMENT_METHODS = new Set(["efectivo", "debito", "credito", "transferencia", "otro"]);
+const PAYMENT_METHODS = new Set(["efectivo", "debito", "credito", "transferencia", "mercadopago", "transbank", "otro"]);
 
 function paymentView(p: typeof payments.$inferSelect) {
   return { id: p.id, patientId: p.patientId, budgetId: p.budgetId, amount: p.amount, method: p.method, concept: p.concept, paidOn: p.paidOn, date: displayDate(p.paidOn) };
+}
+
+function paymentScheduleAllocationView(row: typeof paymentScheduleAllocations.$inferSelect): PaymentScheduleAllocation {
+  return { id: row.id, scheduleId: row.scheduleId, installmentId: row.installmentId, paymentId: row.paymentId, amount: row.amount };
 }
 
 function budgetView(b: typeof budgets.$inferSelect) {
@@ -279,7 +284,7 @@ export async function GET() {
       const authorId = evolutionAuthor(row?.author_id, ownerId);
       return { authorName: row?.author_name || "", authorEmail: row?.author_email || "", mine: authorId === personalId };
     };
-    const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
+    const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
       db.select().from(patients).where(eq(patients.ownerId, ownerId)).orderBy(patients.name),
       db.select().from(evolutions).where(eq(evolutions.ownerId, ownerId)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),
       db.select().from(budgets).where(eq(budgets.ownerId, ownerId)).orderBy(desc(budgets.id)),
@@ -292,6 +297,9 @@ export async function GET() {
       db.select().from(payments).where(eq(payments.ownerId, ownerId)).orderBy(desc(payments.paidOn), desc(payments.id)).catch(() => [] as (typeof payments.$inferSelect)[]),
       // Igual con las etiquetas de diagnóstico (migración 0005).
       db.select().from(evolutionDiagnoses).where(eq(evolutionDiagnoses.ownerId, ownerId)).orderBy(evolutionDiagnoses.id).catch(() => [] as (typeof evolutionDiagnoses.$inferSelect)[]),
+      db.select().from(paymentSchedules).where(eq(paymentSchedules.ownerId, ownerId)).orderBy(desc(paymentSchedules.createdAt)).catch(() => [] as (typeof paymentSchedules.$inferSelect)[]),
+      db.select().from(paymentScheduleInstallments).where(eq(paymentScheduleInstallments.ownerId, ownerId)).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number).catch(() => [] as (typeof paymentScheduleInstallments.$inferSelect)[]),
+      db.select().from(paymentScheduleAllocations).where(eq(paymentScheduleAllocations.ownerId, ownerId)).orderBy(paymentScheduleAllocations.createdAt).catch(() => [] as (typeof paymentScheduleAllocations.$inferSelect)[]),
       profileP, touchP, authorsP, addressesP, profilesP, budgetAuthorsP, allocationRowsP, pieceRowsP, agendaSyncP,
       db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(() => [] as { patientId: number | null }[]),
       db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, receivedAt: patientIntakeLinks.usedAt })
@@ -301,6 +309,21 @@ export async function GET() {
         .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; receivedAt: string | null }[]),
     ]);
     const intakePatientIds = new Set(intakeRows.flatMap(row => row.patientId === null ? [] : [row.patientId]));
+    const installmentsBySchedule = new Map<string, typeof scheduleInstallmentRows>();
+    for (const installment of scheduleInstallmentRows) installmentsBySchedule.set(installment.scheduleId, [...(installmentsBySchedule.get(installment.scheduleId) ?? []), installment]);
+    const schedulesByBudget = new Map<number, PaymentSchedule[]>();
+    for (const row of scheduleRows) {
+      const schedule: PaymentSchedule = {
+        id: row.id, patientId: row.patientId, budgetId: row.budgetId, totalAmount: row.totalAmount,
+        installmentCount: row.installmentCount, frequency: row.frequency as PaymentScheduleFrequency,
+        firstDueOn: row.firstDueOn, status: row.status === "replaced" ? "replaced" : "active",
+        createdAt: row.createdAt,
+        installments: (installmentsBySchedule.get(row.id) ?? []).map(item => ({ id: item.id, scheduleId: item.scheduleId, number: item.number, amount: item.amount, dueOn: item.dueOn })),
+      };
+      schedulesByBudget.set(row.budgetId, [...(schedulesByBudget.get(row.budgetId) ?? []), schedule]);
+    }
+    const scheduleAllocationsByPayment = new Map<number, PaymentScheduleAllocation[]>();
+    for (const row of scheduleAllocationRows) scheduleAllocationsByPayment.set(row.paymentId, [...(scheduleAllocationsByPayment.get(row.paymentId) ?? []), paymentScheduleAllocationView(row)]);
     // Resumen por pieza de cada evolución (tabla aditiva; si no existe aún, la ficha carga igual).
     const piecesByNote = new Map<number, PieceChip[]>();
     for (const row of pieceRows.results) { try { piecesByNote.set(row.evolution_id, sanitizeChips(JSON.parse(row.pieces))); } catch { /* fila dañada: se omite */ } }
@@ -342,7 +365,7 @@ export async function GET() {
         return bs.map(b => {
           const row = budgetAuthorMap.get(b.id);
           const author = row?.author_id || ownerId;
-          return { ...budgetView(b), authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
+          return { ...budgetView(b), paymentSchedules: schedulesByBudget.get(b.id) ?? [], authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
         });
       })(),
       appointments: as.map(a => ({ id: a.id, patientId: a.patientId, day: a.day.split("-").reverse().join("-"), time: a.time, reason: a.reason, ...(agendaSync.minutes[a.id] ? { minutes: agendaSync.minutes[a.id] } : {}) })),
@@ -351,7 +374,7 @@ export async function GET() {
         // Abonos aplicados a ítems (tabla aditiva); los abonos sin asignación son «libres».
         const byPayment = new Map<number, Allocation[]>();
         for (const row of allocationRows.results) byPayment.set(row.payment_id, [...(byPayment.get(row.payment_id) ?? []), { index: row.item_index, label: row.item_label, amount: row.amount }]);
-        return pays.map(p => ({ ...paymentView(p), ...(byPayment.has(p.id) ? { allocations: byPayment.get(p.id) } : {}) }));
+        return pays.map(p => ({ ...paymentView(p), ...(byPayment.has(p.id) ? { allocations: byPayment.get(p.id) } : {}), ...(scheduleAllocationsByPayment.has(p.id) ? { scheduleAllocations: scheduleAllocationsByPayment.get(p.id) } : {}) }));
       })(),
       calendarEvents: [...ces.filter(e => e.status !== "cancelled").map(e => ({ id: e.id, title: e.title, startAt: e.startAt, endAt: e.endAt, sourceTimeZone: e.sourceTimeZone, htmlLink: e.htmlLink, status: e.status, allDay: e.allDay, patientId: e.patientId })), ...snapshot.events],
       calendarSnapshotAt: snapshot.events.length ? snapshot.capturedAt : null,
@@ -1211,6 +1234,50 @@ async function handlePost(request: Request) {
       const calendar = await pushAppointmentToGoogle(ownerId, { id: a.id, day, time, reason, ...(minutes ? { minutes } : {}), ...(box ? { box } : {}) }, who?.name || "", patientId).catch(() => "error" as const);
       return Response.json({ appointment: { id: a.id, patientId, day: day.split("-").reverse().join("-"), time, reason, ...(minutes ? { minutes } : {}) }, calendar }, { status: 201 });
     }
+    if (action === "savePaymentSchedule") {
+      const budgetId = Number(input.budgetId);
+      const installmentCount = Number(input.installmentCount);
+      const frequency = string(input.frequency, 16) as PaymentScheduleFrequency;
+      const firstDueOn = string(input.firstDueOn, 10);
+      if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
+      if (!Number.isInteger(installmentCount) || installmentCount < 2 || installmentCount > 36) return error("Elige entre 2 y 36 cuotas.");
+      if (!PAYMENT_SCHEDULE_FREQUENCIES.includes(frequency)) return error("Selecciona una frecuencia válida.");
+      if (!validDate(firstDueOn) || firstDueOn < dateInChile()) return error("La primera fecha debe ser hoy o una fecha futura.");
+      const [budget] = await db.select({ id: budgets.id, items: budgets.items }).from(budgets)
+        .where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
+      if (!budget) return error("Presupuesto no encontrado en esta ficha.", 404);
+      const budgetData = decodeBudgetData(budget.items);
+      if (budgetData.isAlternative) return error("No se puede planificar cuotas para una alternativa. Establécela primero como plan principal.", 409);
+      const [existingPayments] = await Promise.all([
+        db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId))),
+      ]);
+      const paid = existingPayments.reduce((sum, payment) => sum + payment.amount, 0);
+      const balance = Math.max(0, budgetTotals(budgetData.items).total - paid);
+      if (balance <= 0) return error("Este presupuesto ya no tiene saldo pendiente.", 409);
+      const planned = buildPaymentInstallments(balance, installmentCount, firstDueOn, frequency);
+      if (planned.length !== installmentCount) return error("El saldo no permite crear esa cantidad de cuotas iguales.");
+      const raw = (env as unknown as { DB?: { prepare(sql: string): { bind(...values: unknown[]): unknown }; batch(statements: unknown[]): Promise<unknown[]> } }).DB;
+      if (!raw) return error("No se pudo guardar el plan de cuotas.", 503);
+      const scheduleId = crypto.randomUUID();
+      const createdAt = now();
+      const installmentRows = planned.map(installment => ({
+        id: crypto.randomUUID(), scheduleId, patientId, budgetId, number: installment.number,
+        amount: installment.amount, dueOn: installment.dueOn,
+      }));
+      const statements = [
+        raw.prepare("UPDATE payment_schedules SET status = 'replaced' WHERE owner_id = ? AND patient_id = ? AND budget_id = ? AND status = 'active'").bind(ownerId, patientId, budgetId),
+        raw.prepare("INSERT INTO payment_schedules (id, owner_id, patient_id, budget_id, total_amount, installment_count, frequency, first_due_on, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)").bind(scheduleId, ownerId, patientId, budgetId, balance, installmentCount, frequency, firstDueOn, createdAt),
+        ...installmentRows.map(row => raw.prepare("INSERT INTO payment_schedule_installments (id, owner_id, schedule_id, patient_id, budget_id, number, amount, due_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(row.id, ownerId, scheduleId, patientId, budgetId, row.number, row.amount, row.dueOn, createdAt)),
+      ];
+      try { await raw.batch(statements); }
+      catch { return error("No se pudo guardar el plan de cuotas. Intenta de nuevo.", 503); }
+      const paymentSchedule: PaymentSchedule = {
+        id: scheduleId, patientId, budgetId, totalAmount: balance, installmentCount, frequency,
+        firstDueOn, status: "active", createdAt,
+        installments: installmentRows.map(row => ({ id: row.id, scheduleId, number: row.number, amount: row.amount, dueOn: row.dueOn })),
+      };
+      return Response.json({ paymentSchedule }, { status: 201 });
+    }
     if (action === "addPayment") {
       const amount = Number(input.amount), method = string(input.method, 20), concept = string(input.concept, 240);
       const paidOn = string(input.paidOn, 10) || dateInChile();
@@ -1218,6 +1285,8 @@ async function handlePost(request: Request) {
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000000 || !PAYMENT_METHODS.has(method) || !validDate(paidOn) || paidOn > dateInChile()) return error("Revisa el monto, el medio de pago y la fecha.");
       let budgetTotal: number | null = null;
       let allocations: Allocation[] = [];
+      let activePaymentSchedule: typeof paymentSchedules.$inferSelect | null = null;
+      let plannedPaymentAllocations: Array<{ installmentId: string; amount: number }> = [];
       if (budgetId !== null) {
         if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
         const [budget] = await db.select({ id: budgets.id, items: budgets.items }).from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
@@ -1233,7 +1302,10 @@ async function handlePost(request: Request) {
       if (requestId) {
         const [existing] = await db.select().from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.requestId, requestId)));
         if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
-        if (existing) return Response.json({ payment: paymentView(existing) });
+        if (existing) {
+          const linkedScheduleRows = await db.select().from(paymentScheduleAllocations).where(and(eq(paymentScheduleAllocations.ownerId, ownerId), eq(paymentScheduleAllocations.paymentId, existing.id)));
+          return Response.json({ payment: { ...paymentView(existing), ...(linkedScheduleRows.length ? { scheduleAllocations: linkedScheduleRows.map(paymentScheduleAllocationView) } : {}) } });
+        }
       }
       if (budgetId !== null && budgetTotal !== null) {
         const existingPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
@@ -1241,7 +1313,27 @@ async function handlePost(request: Request) {
         const balance = Math.max(0, budgetTotal - paid);
         if (amount > balance) return error("El monto supera el saldo pendiente del tratamiento. Revisa el total y los abonos ya registrados.", 409);
       }
+      if (budgetId !== null) {
+        const [schedule] = await db.select().from(paymentSchedules).where(and(eq(paymentSchedules.ownerId, ownerId), eq(paymentSchedules.patientId, patientId), eq(paymentSchedules.budgetId, budgetId), eq(paymentSchedules.status, "active"))).limit(1);
+        if (schedule) {
+          activePaymentSchedule = schedule;
+          const [plannedRows, priorAllocations] = await Promise.all([
+            db.select().from(paymentScheduleInstallments).where(and(eq(paymentScheduleInstallments.ownerId, ownerId), eq(paymentScheduleInstallments.scheduleId, schedule.id))).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number),
+            db.select().from(paymentScheduleAllocations).where(and(eq(paymentScheduleAllocations.ownerId, ownerId), eq(paymentScheduleAllocations.scheduleId, schedule.id))),
+          ]);
+          const planned: PaymentScheduleInstallment[] = plannedRows.map(row => ({ id: row.id, scheduleId: row.scheduleId, number: row.number, amount: row.amount, dueOn: row.dueOn }));
+          plannedPaymentAllocations = distributePaymentAcrossPlan(amount, planned, priorAllocations.map(paymentScheduleAllocationView));
+        }
+      }
       const [p] = await db.insert(payments).values({ ownerId, patientId, budgetId, amount, method, concept, paidOn, requestId, createdAt: now() }).returning();
+      const savedScheduleAllocations: PaymentScheduleAllocation[] = activePaymentSchedule && budgetId !== null
+        ? plannedPaymentAllocations.map(allocation => ({ id: crypto.randomUUID(), scheduleId: activePaymentSchedule!.id, installmentId: allocation.installmentId, paymentId: p.id, amount: allocation.amount }))
+        : [];
+      if (savedScheduleAllocations.length) await db.insert(paymentScheduleAllocations).values(savedScheduleAllocations.map(allocation => ({
+        id: allocation.id!, ownerId, patientId, budgetId: budgetId!, scheduleId: allocation.scheduleId,
+        installmentId: allocation.installmentId, paymentId: p.id, amount: allocation.amount, createdAt: now(),
+      })));
+
       if (allocations.length && budgetId !== null) {
         const raw = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> }; run(): Promise<unknown> } } }).DB;
         if (raw) {
@@ -1251,7 +1343,7 @@ async function handlePost(request: Request) {
           for (const allocation of allocations) await raw.prepare("INSERT INTO payment_allocations (owner_id, payment_id, budget_id, item_index, item_label, amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(ownerId, p.id, budgetId, allocation.index, allocation.label, allocation.amount, t).run();
         }
       }
-      return Response.json({ payment: { ...paymentView(p), ...(allocations.length ? { allocations } : {}) } }, { status: 201 });
+      return Response.json({ payment: { ...paymentView(p), ...(allocations.length ? { allocations } : {}), ...(savedScheduleAllocations.length ? { scheduleAllocations: savedScheduleAllocations } : {}) } }, { status: 201 });
     }
     if (action === "updateAppointment") {
       const appointmentId = Number(input.appointmentId), day = string(input.day, 10), time = string(input.time, 5), reason = string(input.reason, 500);
