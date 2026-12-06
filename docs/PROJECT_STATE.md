@@ -652,3 +652,13 @@ Como toda lectura de texto libre, puede fallar: cada caso que falle se agrega a 
   - «Conducto palatino», «raíz mesial» o un poste en el conducto no son caras de la corona.
 - Decisión: un sellante sin cara dictada en premolar o molar se propone en oclusal (fosas y fisuras) con un aviso en las dudas; en incisivos y caninos no se adivina la cara.
 - Casos ficticios en `tests/fixtures/casos-coherencia.json` (s01–s20) y `tests/dictado-ia-errores-odontograma.test.mjs` (IA simulada que comete el error).
+
+### Arancel: código elegido por la IA contrastado con lo dictado (2026-12-06)
+
+El código que elige el modelo ya no se acepta solo por existir en el catálogo (`suggestPrestaciones`, `lib/dictation/prestaciones.ts`):
+- «Instalación de implante» (5011001) se quita si lo dictado es una corona, un provisorio o un pilar sobre el implante (TiBase, chimenea, atornillada). Un provisorio pasa a «corona provisoria».
+- «Pulido de restauraciones antiguas» (5005034) solo se cobra si se dictó. El pulido de una resina nueva es parte de ella.
+- «Desobturación» (5006005) no se cobra si en el dictado solo aparece como plan o para otra sesión.
+- La trepanación o apertura cameral «de urgencia» ahora tiene regla (5001019). Con conductometría u obturación de conductos se sigue quitando.
+
+Pruebas: `tests/dictado-ia-errores-arancel.test.mjs` (dictados ficticios, reglas e IA simulada).
