@@ -628,3 +628,12 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Lee además el RUT (para sugerir la ficha; si contradice al nombre no se preselecciona) y, solo en exámenes y pases, copia la conclusión o indicaciones, que el cirujano dentista revisa. Migración `0054_report_inbox_medical.sql`.
 - Al asignar queda en `clinical_images` como «Examen médico» o «Pase médico», rama «Exámenes y pases» de la pestaña Imagenología.
 - Límite: se necesita un adjunto PDF, JPG o PNG; un pase escrito solo en el cuerpo del correo se rechaza, igual que antes. El pase recibido no genera alertas ni cambia la anamnesis.
+
+
+
+## 2026-12-05 — Alertas clínicas en la anamnesis (fase 1)
+Pedido del usuario: que la anamnesis avise lo que requiere atención por fármacos, patologías o procedimientos, con recomendaciones de guías.
+`lib/clinical-alerts.ts` (reglas fijas, sin IA; cada una con fuente y caso en `tests/alertas-clinicas.test.mjs`), `components/clinical-guidance.tsx` dentro de «Anamnesis» (vista al pasar el mouse, vista táctil y formulario). Rojo cambia lo de hoy; ámbar pide un dato. Las respuestas de un toque se guardan en `followUps` del JSON de la anamnesis (sin migración; `PATCH /api/anamnesis` guarda solo la respuesta) y se invalidan si cambia lo que motivó la pregunta. No bloquea ni cambia la ficha o la receta.
+Pendiente: aviso en la receta (fase 2) y al agendar procedimientos (fase 3). Sin regla todavía por falta de fuente verificada: ACV, insuficiencia cardíaca, arritmia y marcapasos, hemofilia, epilepsia, EPOC, apnea, hipertiroidismo, quimioterapia, trasplante, VIH, autoinmunes, anemia, Parkinson, demencia, látex y anestésicos, tabaco, alcohol. Corte de presión: 160/100 confirmada (ADA); la ADA además pide derivar cuanto antes con sistólica sobre 180 o diastólica sobre 100. Falta que el usuario lo apruebe.
+La lectura del texto libre está en `lib/clinical-text.ts`: una negación, un familiar, una alergia o una suspensión solo valen pegados a la mención; ante la duda la mención cuenta. Las respuestas que apagan o bajan una alerta llevan la huella de todo lo escrito: cualquier cambio vuelve a preguntar.
+Como toda lectura de texto libre, puede fallar: cada caso que falle se agrega a las pruebas. Límites conocidos: un paciente descrito por su rol familiar («abuela diabética», «madre de 2 hijos, diabética») o un encabezado de antecedentes familiares seguido de los propios no se avisa; dosis pegadas al nombre y faltas de ortografía no se reconocen; asma y enfermedad hepática solo se leen de las casillas.

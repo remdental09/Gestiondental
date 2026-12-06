@@ -11,7 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import type { InterviewResult, InterviewTurn } from "@/lib/anamnesis-interview";
-import { anamnesisAlerts, anamnesisSummary, CONDITIONS, emptyAnamnesis, mergeAnamnesis, type Anamnesis, type ConditionId, type YesNo } from "@/lib/anamnesis";
+import { anamnesisSummary, CONDITIONS, emptyAnamnesis, hasAnamnesis, mergeAnamnesis, withFollowUp, type Anamnesis, type ConditionId, type YesNo } from "@/lib/anamnesis";
+import { clinicalAlerts } from "@/lib/clinical-alerts";
+import { ClinicalGuidance, type AnswerFollowUp } from "@/components/clinical-guidance";
+import { chileTodayIso } from "@/lib/dictation/voice-command";
 
 const req = async (url: string, init?: RequestInit) => {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json" } });
@@ -20,31 +23,44 @@ const req = async (url: string, init?: RequestInit) => {
   return data.anamnesis ?? null;
 };
 
+/** Alertas de la anamnesis y, para fichas antiguas, de los campos «antecedentes» y «alergias» de la ficha. */
+type Legacy = { history?: string; allergies?: string };
+const guidanceFor = (anamnesis: Anamnesis | null, legacy: Legacy) => clinicalAlerts(anamnesis ?? emptyAnamnesis(), { history: legacy.history, allergies: legacy.allergies, today: chileTodayIso() });
+
 /** Botón rojo destacado «Anamnesis» + resumen de alertas; abre el formulario dictable. */
-export function AnamnesisButton({ patientId, patientName }: { patientId: number; patientName: string }) {
+export function AnamnesisButton({ patientId, patientName, legacyHistory, legacyAllergies }: { patientId: number; patientName: string; legacyHistory?: string; legacyAllergies?: string }) {
   const [open, setOpen] = useState(false);
   const [peek, setPeek] = useState(false);
   const [origin, setOrigin] = useState({ x: 0, y: 0 });
   const [touch, setTouch] = useState(false);
   const [saved, setSaved] = useState<Anamnesis | null>(null);
-  useEffect(() => { let live = true; setSaved(null); req(`/api/anamnesis?patientId=${patientId}`).then(a => { if (live) setSaved(a); }).catch(() => undefined); return () => { live = false; }; }, [patientId]);
+  const [loadedFor, setLoadedFor] = useState(0);
+  useEffect(() => { let live = true; setSaved(null); setLoadedFor(0); req(`/api/anamnesis?patientId=${patientId}`).then(a => { if (live) { setSaved(a); setLoadedFor(patientId); } }).catch(() => undefined); return () => { live = false; }; }, [patientId]);
   const saveToSummary = (anamnesis: Anamnesis) => {
     setSaved(anamnesis);
     window.dispatchEvent(new CustomEvent("patient-anamnesis-saved", { detail: { patientId, anamnesis } }));
   };
   // Celular o tableta: no hay «pasar el mouse», así que un toque despliega el resumen y desde ahí se edita.
   useEffect(() => { const q = window.matchMedia("(hover: none)"); const sync = () => setTouch(q.matches); sync(); q.addEventListener("change", sync); return () => q.removeEventListener("change", sync); }, []);
-  const alerts = saved ? anamnesisAlerts(saved) : [];
+  const legacy = { history: legacyHistory, allergies: legacyAllergies };
+  // Hasta leer lo guardado no se muestran alertas: evita preguntar lo que ya está respondido.
+  const guidance = loadedFor === patientId ? guidanceFor(saved, legacy) : { alerts: [], answered: [], others: [] };
+  const count = guidance.alerts.length + guidance.others.length;
   const summary = saved ? anamnesisSummary(saved) : [];
+  const answer: AnswerFollowUp = async (id, v, basis) => {
+    const anamnesis = await req("/api/anamnesis", { method: "PATCH", body: JSON.stringify({ patientId, followUp: { id, v, basis } }) });
+    if (anamnesis) saveToSummary(anamnesis);
+  };
   const trigger = (onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void) => <Button type="button" onClick={onClick} data-testid="anamnesis-button" className="h-11 shrink-0 gap-2 rounded-xl bg-[#d62839] px-5 font-semibold text-white shadow-md hover:bg-[#b81f2f]">
-    <HeartPulse className="size-5" />Anamnesis{alerts.length > 0 && <span className="rounded-full bg-white px-2 text-xs font-bold text-[#d62839]">{alerts.length}</span>}
+    <HeartPulse className="size-5" />Anamnesis{count > 0 && <span className="rounded-full bg-white px-2 text-xs font-bold text-[#d62839]">{count}</span>}
   </Button>;
   const panelClass = "max-h-[70vh] w-96 max-w-[92vw] overflow-y-auto border-[#f0b7bd] bg-white";
   const panel = <>
     <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#b81f2f]"><HeartPulse className="size-4" />Anamnesis · {patientName}</p>
-    {alerts.length > 0 && <ul className="mb-2 list-disc rounded-lg border border-[#d62839] bg-[#fff0f1] py-2 pl-6 pr-2 text-xs font-medium text-[#8f1a27]">{alerts.map(a => <li key={a}>{a}</li>)}</ul>}
+    {guidance.others.length > 0 && <ul className="mb-2 list-disc rounded-lg border border-[#d62839] bg-[#fff0f1] py-2 pl-6 pr-2 text-xs font-medium text-[#8f1a27]">{guidance.others.map(a => <li key={a}>{a}</li>)}</ul>}
+    <div className="mb-2"><ClinicalGuidance result={guidance} onAnswer={answer}/></div>
     {summary.length ? <dl className="space-y-1.5 text-sm">{summary.map(([k, v]) => <div key={k}><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#6b6a7c]">{k}</dt><dd className="text-[#35343f]">{v}</dd></div>)}</dl>
-      : <p className="text-sm text-[#615f73]">{saved ? "Sin datos registrados." : "Aún no hay anamnesis registrada."}</p>}
+      : <p className="text-sm text-[#615f73]">{hasAnamnesis(saved) ? "Sin datos registrados." : "Aún no hay anamnesis registrada."}</p>}
   </>;
   return <>
     {touch
@@ -56,8 +72,8 @@ export function AnamnesisButton({ patientId, patientName }: { patientId: number;
             <p className="mt-2 text-xs text-[#6b6a7c]">Haz clic para {summary.length ? "editar o dictar" : "registrarla o dictarla"}.</p>
           </HoverCardContent>
         </HoverCard>}
-    {peek && <AnamnesisReveal patientName={patientName} saved={saved} origin={origin} onClose={() => setPeek(false)} onAdd={() => { setPeek(false); setOpen(true); }} />}
-    {open && <AnamnesisDialog patientId={patientId} patientName={patientName} initial={saved} onClose={() => setOpen(false)} onSaved={saveToSummary} />}
+    {peek && <AnamnesisReveal patientName={patientName} saved={saved} guidance={guidance} onAnswer={answer} origin={origin} onClose={() => setPeek(false)} onAdd={() => { setPeek(false); setOpen(true); }} />}
+    {open && <AnamnesisDialog patientId={patientId} patientName={patientName} initial={saved} legacy={legacy} onClose={() => setOpen(false)} onSaved={saveToSummary} />}
   </>;
 }
 
@@ -72,7 +88,7 @@ const REVEAL_CSS = `
 @media (prefers-reduced-motion:reduce){.anam-back,.anam-panel,.anam-item{animation:none}}`;
 
 /** Al tocar en celular: el resumen «sale» del botón como en una presentación y destaca lo que más importa. */
-function AnamnesisReveal({ patientName, saved, origin, onClose, onAdd }: { patientName: string; saved: Anamnesis | null; origin: { x: number; y: number }; onClose: () => void; onAdd: () => void }) {
+function AnamnesisReveal({ patientName, saved, guidance, onAnswer, origin, onClose, onAdd }: { patientName: string; saved: Anamnesis | null; guidance: ReturnType<typeof guidanceFor>; onAnswer: AnswerFollowUp; origin: { x: number; y: number }; onClose: () => void; onAdd: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [vars, setVars] = useState<React.CSSProperties>({ opacity: 0 });
   useLayoutEffect(() => {
@@ -86,7 +102,8 @@ function AnamnesisReveal({ patientName, saved, origin, onClose, onAdd }: { patie
     window.addEventListener("keydown", key);
     return () => { window.removeEventListener("keydown", key); document.body.style.overflow = prev; };
   }, [onClose]);
-  const alerts = saved ? anamnesisAlerts(saved) : [];
+  const alerts = guidance.others;
+  const critical = alerts.length + guidance.alerts.length;
   const rest = (saved ? anamnesisSummary(saved) : []).filter(([k]) => k !== "Alergias" && k !== "Medicamentos");
   const meds = saved?.medications ?? "";
   const first = patientName.split(/\s+/)[0];
@@ -99,12 +116,13 @@ function AnamnesisReveal({ patientName, saved, origin, onClose, onAdd }: { patie
     <div ref={ref} style={vars} className="anam-panel absolute inset-x-3 top-[7vh] mx-auto flex max-h-[86vh] max-w-lg flex-col overflow-hidden bg-white shadow-2xl ring-1 ring-black/5">
       <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-[#d62839] to-[#8f1a27] px-5 pb-4 pt-5 text-white">
         <div style={idx()} className="anam-item"><p className="text-xs font-semibold uppercase tracking-widest text-white/75">Anamnesis</p>
-          <h2 className="text-2xl font-semibold leading-tight">{alerts.length ? `Lo que debes saber de ${first}` : `${first}: sin alertas críticas`}</h2></div>
+          <h2 className="text-2xl font-semibold leading-tight">{critical ? `Lo que debes saber de ${first}` : `${first}: sin alertas críticas`}</h2></div>
         <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-full bg-white/20 p-2"><X className="size-5" /></button>
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
         {alerts.map(a => <div key={a} style={idx()} className="anam-item flex items-start gap-3 rounded-xl border border-[#f0b7bd] bg-[#fff0f1] p-4"><AlertTriangle className="mt-0.5 size-6 shrink-0 text-[#d62839]" /><p className="text-lg font-semibold leading-snug text-[#8f1a27]">{a}</p></div>)}
-        {!alerts.length && <div style={idx()} className="anam-item rounded-xl border border-[#d9efe0] bg-[#f1fbf4] p-4 text-base font-medium text-[#1d6b3a]">{saved ? "No hay alergias ni condiciones de riesgo registradas." : "Aún no hay anamnesis registrada."}</div>}
+        {(guidance.alerts.length > 0 || guidance.answered.length > 0) && <div style={idx()} className="anam-item"><ClinicalGuidance result={guidance} onAnswer={onAnswer}/></div>}
+        {!critical && <div style={idx()} className="anam-item rounded-xl border border-[#d9efe0] bg-[#f1fbf4] p-4 text-base font-medium text-[#1d6b3a]">{hasAnamnesis(saved) ? "No hay alergias ni condiciones de riesgo registradas." : "Aún no hay anamnesis registrada."}</div>}
         {meds && <div style={idx()} className="anam-item flex items-start gap-3 rounded-xl border border-[#dddbe6] bg-[#f9f8fa] p-4"><Pill className="mt-0.5 size-5 shrink-0 text-[#473a6d]" /><div><p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b6a7c]">Medicamentos</p><p className="text-base text-[#35343f]">{meds}</p></div></div>}
         {rest.map(([k, v]) => <div key={k} style={idx()} className="anam-item rounded-xl border border-[#ebeaf1] px-4 py-3"><p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b6a7c]">{k}</p><p className="text-base text-[#35343f]">{v}</p></div>)}
       </div>
@@ -124,7 +142,7 @@ function Yn({ label, value, onChange, doubt }: { label: string; value: YesNo; on
 const L = ({ label, children, doubt }: { label: string; children: React.ReactNode; doubt?: boolean }) => <label data-doubtful={doubt || undefined} className={`block space-y-1 ${doubt ? "rounded-lg bg-[#fff8e1] p-1.5 ring-2 ring-[#e0a100]" : ""}`}><span className="text-sm font-medium text-[#3b3355]">{label}{doubt && DOUBT}</span>{children}</label>;
 const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 
-function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
+function AnamnesisDialog({ patientId, patientName, initial, legacy, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; legacy: Legacy; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
   const [form, setForm] = useState<Anamnesis>(initial ?? emptyAnamnesis());
   const [transcript, setTranscript] = useState("");
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
@@ -206,7 +224,9 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
     catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar."); }
     finally { setSaving(false); }
   };
-  const alerts = anamnesisAlerts(form);
+  // En el formulario las alertas se calculan sobre lo que se está escribiendo; las respuestas se guardan con «Guardar».
+  const guidance = guidanceFor(form, legacy);
+  const alerts = guidance.others;
   const busy = status === "starting" || status === "transcribing";
 
   return <Dialog open onOpenChange={v => { if (!v) { engine.current.abort(); onClose(); } }}>
@@ -255,6 +275,7 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
       </div>
 
       {alerts.length > 0 && <div role="status" className="rounded-xl border border-[#d62839] bg-[#fff0f1] p-3 text-sm text-[#8f1a27]"><p className="font-semibold">Ten presente <span className="font-normal">· al guardar se muestra en «Alertas médicas», arriba en la ficha</span></p><ul className="list-disc pl-5">{alerts.map(a => <li key={a}>{a}</li>)}</ul></div>}
+      <ClinicalGuidance result={guidance} onAnswer={(id, v, basis) => setForm(f => withFollowUp(f, id, v, basis, chileTodayIso()))}/>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <L label="Alergias (fármacos, látex, anestesia, alimentos)" doubt={doubt("allergies")}><Textarea rows={2} value={form.allergies} onChange={e => set("allergies", e.target.value)} placeholder="Ej. Penicilina; niega otras" /></L>
