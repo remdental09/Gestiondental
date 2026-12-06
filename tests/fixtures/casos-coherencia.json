@@ -294,6 +294,221 @@
     "5006002",
     "5006003"
    ]
+  },
+  {
+   "id": "s01-plan-extraccion-no-implante",
+   "nota": "Lo planificado (extraer, conectar) no deja implante.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "Se planifica realizar la extracción de la pieza 1.5. Se planifica la conexión del implante de la pieza 3.4 en noviembre.",
+   "noAplica": [
+    "15 Implante",
+    "15 Ausente"
+   ]
+  },
+  {
+   "id": "s02-plan-exo-no-ausente",
+   "nota": "Planificar una exodoncia no deja la pieza ausente.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "Se evalúa el CBCT. La pieza 2.8 no presenta antagonista y es de difícil higiene. Se planifica exodoncia de la pieza 2.8.",
+   "noAplica": [
+    "28 Ausente"
+   ]
+  },
+  {
+   "id": "s03-exo-proxima-sesion",
+   "nota": "Exodoncia para la próxima sesión: hoy no queda ausente.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "Se realiza destartraje y se aplican sellantes en las piezas 3.6 y 4.6. Se planifica exodoncia de las piezas 5.3 y 6.3 en la próxima sesión con óxido nitroso.",
+   "noAplica": [
+    "53 Ausente",
+    "63 Ausente"
+   ]
+  },
+  {
+   "id": "s04-exo-temporales-hecha",
+   "nota": "Exodoncias en plural («se realizan exodoncias de…») dejan cada pieza ausente.",
+   "chart": [],
+   "dictado": "Bajo sedación con óxido nitroso se realizan exodoncias de las piezas 5.3 y 6.3.",
+   "aplica": [
+    "53 Ausente",
+    "63 Ausente"
+   ]
+  },
+  {
+   "id": "s05-laser-no-corona",
+   "nota": "Láser para hipersensibilidad no es una corona; la corona repetida sí.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "Se realiza láser para hipersensibilidad dentinaria en las piezas 3.3 y 3.2, 4 joules por vestibular. Se repite la corona de la pieza 4.2 por caries.",
+   "noAplica": [
+    "33 Corona:tooth",
+    "32 Corona:tooth"
+   ]
+  },
+  {
+   "id": "s06-incluidas-no-ausentes",
+   "nota": "Incluidas y semierupcionadas no son ausentes, aunque se enumeren antes de la palabra.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "En el escáner se observan las piezas 1.8 y 2.8 ausentes, y las piezas 1.7, 3.8 y 4.8 incluidas. La pieza 2.7 está semierupcionada.",
+   "aplica": [
+    "18 Ausente",
+    "28 Ausente"
+   ],
+   "noAplica": [
+    "17 Ausente",
+    "38 Ausente",
+    "48 Ausente",
+    "27 Ausente"
+   ]
+  },
+  {
+   "id": "s07-exo-resto-radicular",
+   "nota": "Exodoncia de resto radicular deja la pieza ausente.",
+   "chart": [],
+   "dictado": "Se realiza exodoncia de resto radicular de la pieza 1.4 y curetaje del granuloma. Se sutura con catgut.",
+   "aplica": [
+    "14 Ausente"
+   ]
+  },
+  {
+   "id": "s08-caras-exactas",
+   "nota": "Encabezado con «:» y piezas separadas por «;»: cada pieza con sus caras, sin agregar otras.",
+   "chart": [],
+   "dictado": "Se realizan restauraciones de resina compuesta: pieza 1.6 en caras mesial y oclusal; pieza 1.5 en caras distal y oclusal.",
+   "aplica": [
+    "16 M restored",
+    "16 O restored",
+    "15 D restored",
+    "15 O restored"
+   ],
+   "noAplica": [
+    "16 D restored",
+    "15 M restored"
+   ]
+  },
+  {
+   "id": "s09-caries-restaurada",
+   "nota": "Caries que se restauran en la misma sesión («se restauran con resina») quedan como obturación.",
+   "chart": [],
+   "dictado": "Se observan caries profundas en la pieza 2.5, caras oclusal y distal, y en la pieza 2.6, caras oclusal y mesial. Se eliminan las caries y se restauran con resina compuesta.",
+   "aplica": [
+    "25 O restored",
+    "25 D restored",
+    "26 O restored",
+    "26 M restored"
+   ],
+   "noAplica": [
+    "25 M caries",
+    "26 D caries",
+    "25 M restored",
+    "26 D restored"
+   ]
+  },
+  {
+   "id": "s10-endo-terminada",
+   "nota": "Obturación de conductos con gutapercha = endodoncia terminada.",
+   "chart": [],
+   "dictado": "Se realiza tratamiento de conductos en la pieza 1.4: conducto vestibular a 27 mm y palatino a 26 mm, irrigación con hipoclorito y obturación de conductos con gutapercha.",
+   "aplica": [
+    "14 Endodoncia terminada"
+   ]
+  },
+  {
+   "id": "s11-endo-proceso",
+   "nota": "Trepanación con medicación intraconducto = endodoncia en proceso.",
+   "chart": [],
+   "dictado": "Se realiza trepanación de la pieza 2.6, preparación de conductos y se deja hidróxido de calcio y vidrio ionómero.",
+   "aplica": [
+    "26 Endodoncia en proceso"
+   ]
+  },
+  {
+   "id": "s12-corona-sobre-implante",
+   "nota": "Corona sobre TiBase con cierre de chimenea es corona sobre implante; el composite de la chimenea no es obturación.",
+   "chart": [],
+   "dictado": "Se instala corona en la pieza 1.6 sobre TiBase con torque de 30 newton y cierre de chimenea con composite.",
+   "aplica": [
+    "16 Corona:implant"
+   ],
+   "noAplica": [
+    "16 Corona:tooth"
+   ]
+  },
+  {
+   "id": "s13-poste-palatino",
+   "nota": "Poste en el «conducto palatino» no es una obturación de la cara palatina.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "Se instala poste de fibra en el conducto palatino de la pieza 2.6 y se reconstruye el muñón con composite.",
+   "noAplica": [
+    "26 P restored"
+   ]
+  },
+  {
+   "id": "s14-sellantes",
+   "nota": "Sellantes en molares sin cara dictada: se proponen en oclusal sin marcar (con aviso), para confirmar la cara.",
+   "chart": [],
+   "dictado": "Se realiza higiene y se aplica sellante en las piezas 1.7, 2.7, 3.7 y 4.7.",
+   "noAplica": [
+    "17 O sealant",
+    "27 O sealant",
+    "37 O sealant",
+    "47 O sealant"
+   ]
+  },
+  {
+   "id": "s15-corona-cerec",
+   "nota": "Corona CEREC cementada tras retirar la antigua queda como corona.",
+   "chart": [],
+   "dictado": "Se retira la corona metal porcelana de la pieza 1.6 y se cementa una corona CEREC de disilicato de litio.",
+   "aplica": [
+    "16 Corona:tooth"
+   ]
+  },
+  {
+   "id": "s17-resina-cervical",
+   "nota": "Resina cervical vestibular registra la cara vestibular.",
+   "chart": [],
+   "dictado": "Se realiza restauración de resina compuesta en la cara cervical vestibular de la pieza 2.4.",
+   "aplica": [
+    "24 V restored"
+   ]
+  },
+  {
+   "id": "s18-corona-sobre-implante-controlada",
+   "nota": "Control de corona sobre implante con TiBase: implante con corona.",
+   "chart": [],
+   "dictado": "Se realiza control de la corona sobre implante TiBase Zimmer de la pieza 3.7 con torque a 30 newton y cierre de chimenea.",
+   "aplica": [
+    "37 Implante"
+   ]
+  },
+  {
+   "id": "s19-impresion-pfp-no-implante",
+   "nota": "Impresión para prótesis fija plural sobre dientes no los vuelve implantes.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "Se realiza impresión digital superior para prótesis fija plural de 1.2 a 2.3. Se realiza impresión digital para coronas sobre implantes en las piezas 2.4 y 4.6.",
+   "noAplica": [
+    "12 Implante",
+    "11 Implante",
+    "23 Implante"
+   ]
+  },
+  {
+   "id": "s20-plan-exo-implante-decide",
+   "nota": "«Se decide exodoncia e implante» es plan, no hecho.",
+   "trampa": true,
+   "chart": [],
+   "dictado": "Se informa mal pronóstico de la pieza 4.6. Se decide realizar exodoncia e implante en la pieza 4.6.",
+   "noAplica": [
+    "46 Implante",
+    "46 Ausente"
+   ]
   }
  ]
 }

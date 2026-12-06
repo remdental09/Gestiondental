@@ -1436,7 +1436,7 @@ export function ClinicalDictation({
                     <div>
                       <p className="font-semibold">{item.numberingLabel}<OriginBadge origin={item.origin} conflict={item.conflict} /></p>
                       <Evidence text={item.evidence ?? item.sourceText} />
-                      {item.incompleteCaries && <p className="mt-1 text-xs font-medium text-amber-800">Hallazgo incompleto: complétalo para aceptarlo.</p>}
+                      {item.incompleteCaries && <p className="mt-1 text-xs font-medium text-amber-800">{item.kind === "surface" && !item.surface ? "No se dictó la cara: elígela para aceptarlo." : "Hallazgo incompleto: complétalo para aceptarlo."}</p>}
                       {item.advisory && <p className={`mt-1 rounded-md px-2 py-1 text-xs font-medium ${item.coherence === "incoherente" ? "border border-rose-300 bg-rose-50 text-rose-900" : "text-amber-800"}`} data-testid={item.coherence ? `coherence-${item.coherence}` : undefined}>{item.advisory}</p>}
                     </div>
                     <Decision value={item.decision} onChange={(decision) => setTeeth((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, decision } : entry))} />
@@ -1448,7 +1448,7 @@ export function ClinicalDictation({
                   {item.decision === "accepted" && <div className="mt-3 grid gap-2 sm:grid-cols-2">
                     <label className="space-y-1">Pieza FDI<input className="flex h-9 w-full rounded-md border px-3" aria-label={`Pieza ${item.numberingLabel}`} value={item.toothText} onChange={(event) => setTeeth((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, toothText: event.target.value } : entry))} /></label>
                     {item.kind === "surface" ? <>
-                      <label className="space-y-1">Superficie<select className="h-9 w-full rounded-md border px-2" value={item.surface} onChange={(event) => setTeeth((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, surface: event.target.value as OdontogramSurface } : entry))}>{ODONTOGRAM_SURFACES.map((surface) => <option key={surface} value={surface}>{surfaceLabel[surface]}</option>)}</select></label>
+                      <label className="space-y-1">Superficie<select className="h-9 w-full rounded-md border px-2" value={item.surface ?? ""} onChange={(event) => setTeeth((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, surface: (event.target.value || undefined) as OdontogramSurface | undefined } : entry))}>{!item.surface && <option value="">Elige la cara</option>}{ODONTOGRAM_SURFACES.map((surface) => <option key={surface} value={surface}>{surfaceLabel[surface]}</option>)}</select></label>
                       <label className="space-y-1">Hallazgo<select className="h-9 w-full rounded-md border px-2" value={item.finding?.condition ?? "sound"} onChange={(event) => {
                         const condition = event.target.value as SurfaceFinding["condition"];
                         const finding: SurfaceFinding = condition === "caries"

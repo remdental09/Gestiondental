@@ -641,3 +641,70 @@ Pedido del usuario: que la anamnesis avise lo que requiere atención por fármac
 Pendiente: aviso en la receta (fase 2) y al agendar procedimientos (fase 3). Sin regla todavía por falta de fuente verificada: ACV, insuficiencia cardíaca, arritmia y marcapasos, hemofilia, epilepsia, EPOC, apnea, hipertiroidismo, quimioterapia, trasplante, VIH, autoinmunes, anemia, Parkinson, demencia, látex y anestésicos, tabaco, alcohol. Corte de presión: 160/100 confirmada (ADA); la ADA además pide derivar cuanto antes con sistólica sobre 180 o diastólica sobre 100. Falta que el usuario lo apruebe.
 La lectura del texto libre está en `lib/clinical-text.ts`: una negación, un familiar, una alergia o una suspensión solo valen pegados a la mención; ante la duda la mención cuenta. Las respuestas que apagan o bajan una alerta llevan la huella de todo lo escrito: cualquier cambio vuelve a preguntar.
 Como toda lectura de texto libre, puede fallar: cada caso que falle se agrega a las pruebas. Límites conocidos: un paciente descrito por su rol familiar («abuela diabética», «madre de 2 hijos, diabética») o un encabezado de antecedentes familiares seguido de los propios no se avisa; dosis pegadas al nombre y faltas de ortografía no se reconocen; asma y enfermedad hepática solo se leen de las casillas.
+
+## 2026-12-06 — Dictado vs. odontograma: revisión de los pacientes «Simulación»
+- Se compararon las evoluciones de los pacientes «Simulación» (dictados extraídos de Dentalsoft y dictados de colegas) con lo que dejaron en el odontograma. Varios errores ya estaban corregidos en el código (plan ≠ hecho, láser ≠ corona, endodoncia terminada, pilares de prótesis fija plural). Los que seguían se corrigieron en las reglas, que también filtran lo que propone la IA:
+  - Exodoncias y ausentes en plural («se realizan exodoncias de 5.3 y 6.3», «piezas 1.8 y 2.8 ausentes»).
+  - Piezas enumeradas antes de «incluidas / semierupcionadas» no quedan ausentes.
+  - Encabezado con «:» y piezas separadas por «;»: cada pieza con sus propias caras.
+  - Caries que se restauran en la frase siguiente sin repetir la pieza quedan como obturación.
+  - Corona sobre TiBase / pilar / con cierre de chimenea = corona sobre implante; el composite de la chimenea no es obturación.
+  - «Conducto palatino», «raíz mesial» o un poste en el conducto no son caras de la corona.
+- Decisión: un sellante sin cara dictada en premolar o molar se propone en oclusal (fosas y fisuras) con un aviso en las dudas; en incisivos y caninos no se adivina la cara.
+- Casos ficticios en `tests/fixtures/casos-coherencia.json` (s01–s20) y `tests/dictado-ia-errores-odontograma.test.mjs` (IA simulada que comete el error).
+
+### Arancel: código elegido por la IA contrastado con lo dictado (2026-12-06)
+
+El código que elige el modelo ya no se acepta solo por existir en el catálogo (`suggestPrestaciones`, `lib/dictation/prestaciones.ts`):
+- «Instalación de implante» (5011001) se quita si lo dictado es una corona, un provisorio o un pilar sobre el implante (TiBase, chimenea, atornillada). Un provisorio pasa a «corona provisoria».
+- «Pulido de restauraciones antiguas» (5005034) solo se cobra si se dictó. El pulido de una resina nueva es parte de ella.
+- «Desobturación» (5006005) no se cobra si en el dictado solo aparece como plan o para otra sesión.
+- La trepanación o apertura cameral «de urgencia» ahora tiene regla (5001019). Con conductometría u obturación de conductos se sigue quitando.
+
+Pruebas: `tests/dictado-ia-errores-arancel.test.mjs` (dictados ficticios, reglas e IA simulada).
+
+### Resina dictada sin cara (2026-12-06)
+
+Antes, «se realiza resina en la 2.2» no dejaba nada en el odontograma. Ahora:
+- La obturación hecha hoy con pieza y sin cara queda como hallazgo incompleto (pieza + material, sin cara), y se pregunta la cara. No se adivina una cara, ni siquiera la que proponga la IA.
+- «Aclaración: 2.2 vestibular» (u otra frase con la pieza y la cara) la completa.
+- La prestación de una cara se propone desmarcada, con el aviso de ajustarla a las caras restauradas.
+- Una resina del examen («resina antigua en buen estado») o planificada no entra en esta regla.
+- En la revisión detallada, la tarjeta muestra «Elige la cara» en vez de mostrar Mesial como elegida.
+
+Pruebas: `tests/dictado-resina-sin-cara.test.mjs`.
+
+### Lo realizado ya no queda bajo «Plan de tratamiento» (2026-12-06)
+
+La IA a veces pone el dictado completo en «plan». `movePerformedOutOfPlan` (`lib/dictation/proposal.ts`) ya movía lo hecho a «Procedimientos realizados», pero solo con el verbo en singular («Se realiza»). Ahora también:
+- Reconoce el plural («Se realizan exodoncias», «Se instalan los alineadores») y «Se administra anestesia». `PERFORMED_TODAY` acepta los mismos plurales.
+- Reconoce «Hoy / luego / a continuación se realiza…», aunque venga después de un «Plan de tratamiento:».
+- Mueve «Paciente refiere…» al motivo.
+- Mueve las indicaciones al paciente («Se indica analgésico / amoxicilina / mantenerlos dos semanas») a «Indicaciones».
+
+Lo planificado, la derivación y «Se indica control» se quedan en el plan. Pruebas: `tests/dictado-plan-vs-realizado.test.mjs`.
+
+### Frases repetidas en la nota (2026-12-06)
+
+`withoutRepeatedSentences` (`lib/dictation/clinical-writing.ts`) se aplica a la redacción final de la evolución. Quita una frase solo si otra ya dice todo lo suyo: las mismas palabras clínicas (por raíz: «entrega/entregar», «control/controla»), las mismas piezas y números, la misma negación y la misma temporalidad (hecho o plan). Se conserva la frase más completa o, si son equivalentes, la primera.
+
+Alcance:
+- Dentro de cada sección de redacción libre.
+- Lo planificado dentro de «Procedimientos realizados» que ya está en el plan.
+- Los restos de «Pendiente de aclarar» y «Otros dichos» que ya están en la nota.
+- No toca las secciones estructuradas (odontograma, CIE-11, arancel, presupuesto), ni la misma frase repetida en dos secciones distintas.
+
+Revisado sin cambios contra una muestra de notas guardadas: solo quitó la línea repetida en las 3 que la tenían.
+
+Pruebas: `tests/nota-sin-repeticiones.test.mjs`.
+
+### Segunda revisión independiente (2026-12-06)
+
+Se revisó la rama completa contra main. Los 8 hallazgos se corrigieron, cada uno con su prueba en `tests/revision-independiente-dictado.test.mjs`:
+- «Corona sobre el pilar … del puente» ya no marca implante. El pilar solo indica implante con tornillo, torque o la palabra implante.
+- «Instalación de implante» elegida por la IA no se pierde cuando la pieza se dicta sin punto («36») ni cuando se coloca un pilar de cicatrización.
+- «Cierre de chimenea con composite» no se traga la obturación dictada a continuación.
+- El sellante con la cara supuesta (oclusal) se propone sin marcar, con aviso.
+- «Incluida» solo alcanza a su enumeración («caries en 1.6, 1.7, 3.8 incluida» ya no marca la 1.7). «Se observan las piezas 1.7, 3.8 y 4.8 incluidas» ahora incluye la 1.7.
+- La obturación sin cara de las reglas no queda incompleta ni se pregunta si la propuesta ya trae la cara.
+- Un deseo o plan del paciente («desea evaluar implantes a futuro») se queda en el plan.
