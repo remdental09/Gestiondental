@@ -1,7 +1,8 @@
 "use client";
 import { chileDay } from "@/lib/chile-day";
 import { useState } from "react";
-import { PERIO_SITES, formatFdi, type PerioExam, type PerioReading, type PerioSiteKey, type PerioTooth, type ToothHistoryEvent } from "@/app/clinical-data";
+import { PERIO_SITES, formatFdi, type ClinicalImage, type PerioExam, type PerioReading, type PerioSiteKey, type PerioTooth, type ToothHistoryEvent } from "@/app/clinical-data";
+import { toothHistoryFeed } from "@/lib/tooth-history-feed";
 
 const dayOf = (iso?: string, fallback = "") => iso ? chileDay(iso) : chileDay(fallback);
 /** Hitos antiguos guardaron la causa de ausencia en inglés («other»): se muestra en español. */
@@ -14,8 +15,8 @@ const inputClass = "rounded-md border border-[#ced0dc] bg-white px-2 py-1 text-s
 type EventFields = { title: string; detail: string; clinicalDate: string };
 
 /** Evolución de una pieza en el tiempo: hitos del odontograma y sondaje por sitio, con variación entre exámenes y edición por fecha. */
-export function ToothTimeline({ tooth, history, exams, mode, editableIds = [], onDeleteEvent, onEditEvent, onDeleteReading, onEditReading }: {
-  tooth: number; history: ToothHistoryEvent[]; exams: PerioExam[]; mode: "odontograma" | "periodontograma"; editableIds?: string[];
+export function ToothTimeline({ tooth, history, images = [], through, exams, mode, editableIds = [], onDeleteEvent, onEditEvent, onDeleteReading, onEditReading }: {
+  tooth: number; history: ToothHistoryEvent[]; images?: ClinicalImage[]; through?: string; exams: PerioExam[]; mode: "odontograma" | "periodontograma"; editableIds?: string[];
   onDeleteEvent?: (tooth: number, eventId: string, title: string) => Promise<void>;
   onEditEvent?: (tooth: number, eventId: string, fields: EventFields) => Promise<void>;
   onDeleteReading?: (tooth: number, examId: number, day: string) => Promise<void>;
@@ -34,19 +35,7 @@ export function ToothTimeline({ tooth, history, exams, mode, editableIds = [], o
     return true;
   };
 
-  const events = history
-    .filter((event) => event.tooth === tooth)
-    .map((event) => ({ id: event.id, day: dayOf(event.clinicalDate, event.recordedAt), title: spanishTitle(event.title || event.eventType), detail: event.detail || "", manual: event.source === "manual" }))
-    .sort((a, b) => b.day.localeCompare(a.day));
-  const sessions = events.reduce<Array<{ key: string; day: string; events: typeof events }>>((groups, event) => {
-    // Agrupa los hitos de una misma pieza y día en una atención; los hitos sin fecha
-    // quedan separados porque no hay una fecha fiable para afirmar que son la misma sesión.
-    const key = event.day ? `day:${event.day}` : `event:${event.id}`;
-    const session = groups.find((item) => item.key === key);
-    if (session) session.events.push(event);
-    else groups.push({ key, day: event.day, events: [event] });
-    return groups;
-  }, []);
+  const sessions = toothHistoryFeed(tooth, history, images, through);
   const measured = exams
     .filter((exam) => exam.teeth[tooth])
     .map((exam) => ({ exam, data: exam.teeth[tooth], day: dayOf(exam.recordedAt) }))
@@ -66,13 +55,24 @@ export function ToothTimeline({ tooth, history, exams, mode, editableIds = [], o
       {message ? <p role="alert" className="mt-2 text-sm text-rose-700">{message}</p> : null}
       {mode === "odontograma" && (
         <div className="mt-3 space-y-2 text-sm text-[#3b3355]">
-          {events.length === 0 && <p className="text-[#6b6a7c]">Sin cambios registrados para esta pieza.</p>}
+          {sessions.length === 0 && <p className="text-[#6b6a7c]">Sin hitos ni imágenes asignadas a esta pieza.</p>}
           {sessions.map((session, sessionIndex) => <details key={session.key} className="rounded-lg border border-[#e6e4ee] bg-white p-2.5" open={sessionIndex === 0} data-testid="tooth-evolution-session">
             <summary className="cursor-pointer font-semibold text-[#473a6d]">
-              {shown(session.day)}{session.events.length > 1 ? <span className="ml-2 text-xs font-normal text-[#6b6a7c]">{session.events.length} registros de la misma atención</span> : null}
+              {shown(session.day)}{session.items.length > 1 ? <span className="ml-2 text-xs font-normal text-[#6b6a7c]">{session.items.length} registros de la misma fecha</span> : null}
             </summary>
             <ul className="mt-2 space-y-2">
-          {session.events.map((event) => {
+          {session.items.map((item) => {
+            if (item.kind === "image") {
+              const image = item.image;
+              return <li key={item.key} className="min-w-0 rounded-lg border border-[#e6e4ee] p-2.5" data-testid="tooth-history-image">
+                <a href={image.url} target="_blank" rel="noopener noreferrer" className="flex min-w-0 items-center gap-3 text-[#473a6d] underline">
+                  {image.contentType.startsWith("image/") ? <img src={image.url} alt="" loading="lazy" className="size-12 shrink-0 rounded-md bg-[#f2f0f5] object-cover" /> : <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-[#f2f0f5] text-xs no-underline">{image.contentType === "application/pdf" ? "PDF" : "Archivo"}</span>}
+                  <span className="min-w-0 break-words"><strong className="block text-sm">{image.kind}</strong><span className="block text-xs">{image.name}</span></span>
+                </a>
+                {image.note && <p className="mt-1 break-words text-xs text-[#615f73]">{image.note}</p>}
+              </li>;
+            }
+            const event = { id: item.event.id, day: item.day, title: spanishTitle(item.event.title || item.event.eventType), detail: item.event.detail || "", manual: item.event.source === "manual" };
             const editable = editableIds.includes(event.id);
             if (editingEvent === event.id) {
               return (

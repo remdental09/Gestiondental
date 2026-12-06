@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { CariesOverlay } from "@/components/caries-overlay";
 import { ToothTimeline } from "@/components/tooth-timeline";
 import { ToothStory } from "@/components/tooth-story";
-import { formatFdi, type CrownDetails, type OdontogramSurface, type PerioExam, type PerioSiteKey, type PerioTooth, type SurfaceFinding, type ToothHistoryEvent } from "@/app/clinical-data";
+import { formatFdi, type ClinicalImage, type CrownDetails, type OdontogramSurface, type PerioExam, type PerioSiteKey, type PerioTooth, type SurfaceFinding, type ToothHistoryEvent } from "@/app/clinical-data";
 import { cariesDetail } from "@/lib/caries";
 import { PhotoStack } from "@/components/photo-stack";
 import { FaceLetters } from "@/components/face-letters";
@@ -41,6 +41,8 @@ export function Tooth3DModal({
   returnFocusTo,
   periodontalSites,
   toothHistory = [],
+  images = [],
+  through,
   periodontalHistory,
   crown,
   onSetCrownDetails,
@@ -62,6 +64,8 @@ export function Tooth3DModal({
   returnFocusTo: HTMLElement | null;
   periodontalSites?: PerioTooth["sites"];
   toothHistory?: ToothHistoryEvent[];
+  images?: ClinicalImage[];
+  through?: string;
   periodontalHistory?: PerioExam[];
   crown?: CrownDetails;
   onSetCrownDetails?: (tooth: number, material: string, shade: string, foundation: "tooth" | "implant") => Promise<void>;
@@ -245,7 +249,7 @@ export function Tooth3DModal({
             {periodontalHistory === undefined && <ToothStory tooth={tooth} history={toothHistory} endoNow={endoDone} size="large" />}
             <h3 className="text-sm font-semibold text-[#2a2540]">Evolución de la pieza</h3>
             <p className="mt-1 text-xs leading-5 text-[#6b6a7c]">Estado actual e hitos clínicos fechados registrados para esta pieza.</p>
-            {periodontalHistory === undefined && onEditEvent ? <ToothTimeline tooth={tooth} history={toothHistory} exams={[]} mode="odontograma" editableIds={editableEventIds} onDeleteEvent={onDeleteEvent} onEditEvent={onEditEvent} /> : sortedToothHistory.length ? <ol className="relative mt-3 space-y-0 border-l border-[#b8d2cf] pl-4">
+            {periodontalHistory === undefined && (onEditEvent || images.length > 0 || through) ? <ToothTimeline tooth={tooth} history={toothHistory} images={images} through={through} exams={[]} mode="odontograma" editableIds={editableEventIds} onDeleteEvent={onDeleteEvent} onEditEvent={onEditEvent} /> : sortedToothHistory.length ? <ol className="relative mt-3 space-y-0 border-l border-[#b8d2cf] pl-4">
               {sortedToothHistory.map(event => <li key={event.id} className="relative pb-4 last:pb-0">
                 <span className="absolute -left-[1.31rem] top-1.5 size-2 rounded-full bg-[#473a6d]" aria-hidden="true" />
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[#473a6d]">{formatHistoryDate(event.clinicalDate, event.recordedAt)}{event.source === "evolution" ? " · Evolución" : ""}</p>
