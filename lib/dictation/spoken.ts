@@ -142,6 +142,8 @@ export function paymentMethodFrom(text: string): PaymentMethod | null {
   if (/\b(?:debito|redcompra)\b/.test(n)) return "debito";
   if (/\bcredito\b/.test(n)) return "credito";
   if (/\btransfer(?:encia|io|ido)\b/.test(n)) return "transferencia";
+  if (/\bmercado\s*pago\b/.test(n)) return "mercadopago";
+  if (/\b(?:transbank|webpay)\b/.test(n)) return "transbank";
   if (/\b(?:cheque|vale vista)\b/.test(n)) return "otro";
   return null;
 }
