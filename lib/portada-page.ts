@@ -1,6 +1,7 @@
 /** Portada pública de speakdent.cl: presentación editorial, propuesta gratuita y acceso seguro por correo o Google. No muestra ni pide datos clínicos. */
 import { LOGIN_PATH, EMAIL_LOGIN_PATH, GOOGLE_SIGN_OUT_URL } from "./google-login.ts";
 import { PAPEL, PAPEL_CSS } from "./portada-papel.ts";
+import { VENTAJAS_CSS, VENTAJAS_HTML } from "./portada-ventajas.ts";
 import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL, PUBLIC_WHATSAPP_URL } from "./company.ts";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -177,7 +178,8 @@ h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp
 .wa:hover{background:#1fbd5a}.wa:focus-visible{outline:3px solid #ef895f;outline-offset:3px}
 @media(max-width:600px){.void-copy{padding-bottom:calc(72px + env(safe-area-inset-bottom))}.pie{padding-bottom:calc(76px + env(safe-area-inset-bottom))}}
 @media print{.wa{display:none}}
-${PAPEL_CSS}</style></head>
+${PAPEL_CSS}
+${VENTAJAS_CSS}</style></head>
 <body><main>
 <section class="void" id="inicio" aria-labelledby="titulo" data-diente="${mask.join(",")}">
 <canvas aria-hidden="true"></canvas>
@@ -203,6 +205,7 @@ ${PAPEL_CSS}</style></head>
 </div>
 </section>
 <div class="canvas">
+${VENTAJAS_HTML}
 <div class="trust-strip" aria-label="Condiciones de acceso"><span><b>01</b> &nbsp; 100 % gratis, sin tarjeta</span><i class="line" aria-hidden="true"></i><span><b>02</b> &nbsp; 500 MB incluidos</span><i class="line" aria-hidden="true"></i><span><b>03</b> &nbsp; Espacio privado por profesional</span></div>
 <section class="access-section" id="acceso" aria-labelledby="acceso-titulo"><div class="access-intro"><p class="section-kicker">Acceso a SpeakDent</p><h2 id="acceso-titulo">Tu espacio clínico empieza aquí.</h2><p>Entra con tu correo y un código de 6 dígitos. Si es tu primera vez, se crea tu espacio personal gratuito.</p><ul class="access-benefits"><li>Ficha clínica en tu consulta</li><li>Fotos y radiografías con 500 MB incluidos</li><li>Acceso a clínicas donde participas</li></ul></div>
 <div class="access-panel"><h3>Ingresa a tu consulta</h3><p class="help">Escribe el correo que usarás en SpeakDent.</p>
