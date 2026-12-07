@@ -708,3 +708,14 @@ Se revisó la rama completa contra main. Los 8 hallazgos se corrigieron, cada un
 - «Incluida» solo alcanza a su enumeración («caries en 1.6, 1.7, 3.8 incluida» ya no marca la 1.7). «Se observan las piezas 1.7, 3.8 y 4.8 incluidas» ahora incluye la 1.7.
 - La obturación sin cara de las reglas no queda incompleta ni se pregunta si la propuesta ya trae la cara.
 - Un deseo o plan del paciente («desea evaluar implantes a futuro») se queda en el plan.
+
+## Dictado: odontograma más fiel (medición sobre evoluciones de prueba)
+
+Se repasaron por reglas las evoluciones de los pacientes de prueba y se corrigieron los fallos repetidos (aciertos de 87 % a 95 %, sin falsos positivos nuevos):
+- Pieza incluida, retenida, impactada o a desincluir → se propone «Sin erupcionar» (estado ya existente; ahora también es estado del dictado). Semierupcionada queda sin marcar. Si hoy se dicta exodoncia o indicación, manda esa.
+- Endodoncia: «se realiza tratamiento endodóntico» y «desobturación de conductos» dejan «en proceso»; si en la misma atención se obtura, queda solo «terminada».
+- Los nombres de conductos (mesiovestibular, distovestibular, palatino) ya no se heredan como caras de una restauración.
+- En una nota de una sola pieza, lo dicho sin pieza tras más de seis frases sigue siendo de esa pieza.
+- «Restauraciones … en la pieza 4.7, cara oclusal; en la pieza 4.5, caras …»: el acto vale para cada tramo tras el punto y coma.
+- «Ausencia de las piezas X e Y» marca ambas ausentes.
+Test: `tests/dictado-odontograma-medicion.test.mjs`.
