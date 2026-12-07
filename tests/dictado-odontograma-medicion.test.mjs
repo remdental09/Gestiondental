@@ -61,3 +61,49 @@ test("restauraciones en varias piezas separadas por punto y coma: cada pieza con
 test("«ausencia de las piezas X e Y»: ambas ausentes", async () => {
   assert.deepEqual(marked(await propose("Se observa dentición permanente con ausencia de las piezas 2.4 y 4.6.")), ["24 Ausente", "46 Ausente"]);
 });
+
+// Revisión independiente: falsos positivos que no deben volver.
+test("«Sin erupcionar» no se marca si es otro sentido de «retenido», negado, dudoso, relatado o ya resuelto", async () => {
+  for (const text of [
+    "Placa retenida en 3.6 por mala higiene.",
+    "Alimento retenido en la pieza 4.6, se indica higiene.",
+    "Restauración de resina en 3.6 retenida por pins.",
+    "No se observa la pieza 3.8 incluida.",
+    "Se descarta 3.8 incluida, se observa erupcionada.",
+    "Sospecha de 3.8 incluida, se solicita radiografía.",
+    "Paciente refiere que le dijeron que tiene la 3.8 incluida.",
+    "Se realizó desinclusión de la 3.8 hace un mes, control post operatorio, sin complicaciones.",
+  ]) assert.deepEqual((await propose(text)).odontogram.map(itemKey), [], text);
+});
+
+test("«Sin erupcionar» queda sin marcar si es solo derivación, choca con la ficha o con una cara dictada", async () => {
+  assert.deepEqual(marked(await propose("Se deriva a cirujano para desinclusión de 3.8 y 4.8.")), []);
+  for (const status of ["Ausente", "Implante"]) {
+    const p = await propose("Se observa la pieza 3.8 incluida.", [{ tooth: 38, status }]);
+    assert.deepEqual([marked(p), unmarked(p)], [[], ["38 Sin erupcionar"]], status);
+  }
+  const caries = await propose("Pieza 3.8 incluida, presenta caries distal.");
+  assert.deepEqual(unmarked(caries), ["38 Sin erupcionar"]);
+});
+
+test("endodoncia no realizada o desobturación para perno: no queda «en proceso»", async () => {
+  assert.deepEqual(marked(await propose("No se realiza tratamiento endodóntico en la 4.6 por falta de tiempo.")), []);
+  assert.deepEqual(marked(await propose("Pieza 1.6 se realiza desobturación de los conductos para poste.")), []);
+  assert.deepEqual((await propose("Pieza 1.1 con endodoncia. Se realiza desobturación de conducto para perno muñón.", [{ tooth: 11, status: "Endodoncia terminada" }])).odontogram.map(itemKey), []);
+});
+
+test("el acto tras el punto y coma solo se reparte a tramos que son pieza y caras", async () => {
+  assert.deepEqual(marked(await propose("Se realiza exodoncia en la pieza 1.8; en la pieza 2.8, sin hallazgos.")), ["18 Ausente"]);
+  assert.deepEqual(marked(await propose("Se realiza restauración de resina en la pieza 1.6, cara oclusal; en la pieza 2.6, caries distal.")), ["16 O restored", "26 D caries"]);
+  assert.deepEqual(marked(await propose("Se realizan restauraciones de resina en la pieza 4.7, cara oclusal; y en la 3.5, caras distal y oclusal.")), ["35 D restored", "35 O restored", "47 O restored"]);
+});
+
+test("lo dicho de una pieza vecina no se cuelga de la única pieza de la nota", async () => {
+  const p = await propose("Pieza 2.6 con caries oclusal profunda. Se anestesia. Se aísla. Se realiza apertura. Se localizan conductos. Se irriga. Se seca. Se mide. Se toma radiografía. Se observa caries distal en premolar vecino.");
+  assert.deepEqual(marked(p), ["26 O caries"]);
+});
+
+test("el último tramo puede cerrar con los materiales usados", async () => {
+  const p = await propose("Se realizan restauraciones de resina en la pieza 4.7, cara oclusal; y en la pieza 3.5, caras distal y oclusal, utilizando Denticlean, capa híbrida y adhesivo.");
+  assert.deepEqual(marked(p), ["35 D restored", "35 O restored", "47 O restored"]);
+});

@@ -719,3 +719,4 @@ Se repasaron por reglas las evoluciones de los pacientes de prueba y se corrigie
 - «Restauraciones … en la pieza 4.7, cara oclusal; en la pieza 4.5, caras …»: el acto vale para cada tramo tras el punto y coma.
 - «Ausencia de las piezas X e Y» marca ambas ausentes.
 Test: `tests/dictado-odontograma-medicion.test.mjs`.
+- Tras la revisión independiente: «Sin erupcionar» no se propone si es negado, dudoso, descartado, relatado por el paciente, ya resuelto u otro sentido de «retenido» (placa, alimento, pins…); queda sin marcar si es solo derivación, si la ficha dice otra cosa o si se dictó una cara o lesión en esa pieza. «No se realiza tratamiento endodóntico» y la desobturación para perno o poste no dejan endodoncia en proceso. El reparto del acto tras «;» exige que cada tramo sea solo pieza y caras, y corre frase por frase. Lo dicho de una pieza vecina no se cuelga de la única pieza de la nota.
