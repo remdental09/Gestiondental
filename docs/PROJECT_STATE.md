@@ -720,3 +720,14 @@ Se repasaron por reglas las evoluciones de los pacientes de prueba y se corrigie
 - «Ausencia de las piezas X e Y» marca ambas ausentes.
 Test: `tests/dictado-odontograma-medicion.test.mjs`.
 - Tras la revisión independiente: «Sin erupcionar» no se propone si es negado, dudoso, descartado, relatado por el paciente, ya resuelto u otro sentido de «retenido» (placa, alimento, pins…); queda sin marcar si es solo derivación, si la ficha dice otra cosa o si se dictó una cara o lesión en esa pieza. «No se realiza tratamiento endodóntico» y la desobturación para perno o poste no dejan endodoncia en proceso. El reparto del acto tras «;» exige que cada tramo sea solo pieza y caras, y corre frase por frase. Lo dicho de una pieza vecina no se cuelga de la única pieza de la nota.
+
+## Dictado: casos sueltos del odontograma
+
+- «Se conectan pilares en los implantes de 2.4 y 2.5» (plural) propone «Implante con pilar» en ambas (sin marcar si la ficha no muestra el implante, como antes).
+- Caries con caras por pieza («piezas 2.5, caras O y D, y 2.6, caras O y M») y restauración «en las caras comprometidas»/«mismas caras» → obturación en esas caras.
+- «Exodoncia de 2.2 y tallado de muñones en 1.2, 1.1 y 2.3»: solo la 2.2 queda ausente.
+- «Fístula cerrada/resuelta» no se registra como absceso crónico.
+- Una lesión de la pieza que hoy se extrae no se propone (queda solo «Ausente»).
+- Corona retirada y reemplazada en la misma atención (CEREC confeccionada y cementada): queda la corona nueva.
+- Fractura dictada sin tipo: no se adivina el estado, se pregunta.
+Medición sobre las evoluciones de prueba: 332/335 notas sin error. Test: `tests/dictado-casos-sueltos.test.mjs`.
