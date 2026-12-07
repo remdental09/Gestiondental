@@ -731,3 +731,4 @@ Test: `tests/dictado-odontograma-medicion.test.mjs`.
 - Corona retirada y reemplazada en la misma atención (CEREC confeccionada y cementada): queda la corona nueva.
 - Fractura dictada sin tipo: no se adivina el estado, se pregunta.
 Medición sobre las evoluciones de prueba: 332/335 notas sin error. Test: `tests/dictado-casos-sueltos.test.mjs`.
+- Tras la revisión independiente: la corona nueva solo queda si se coloca hoy (no «se cementará», pendiente, provisional/temporal, prueba o escaneo; CEREC solo con su cemento). «Caras comprometidas» solo en piezas trabajadas, no en las de plan o control. «Fístula no cerrada/no resuelta» sigue siendo absceso. La fractura de lima, provisorio o restauración no pregunta el tipo. «Tallado de la corona» no es corona colocada.
