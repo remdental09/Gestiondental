@@ -535,10 +535,10 @@ export function toothClause(sentence: string, tooth: number): string | null {
   // «... pieza 20 y ocluso distal en la pieza 21»: la cara anterior al segundo número pertenece a la segunda pieza.
   const separated = sentence.replace(/\s+(?:y|,)\s+(?=(?:ocluso|oclusal|mesio|disto|vestibulo|linguo|palato)\s*-?\s*(?:oclusal|oclus[o]?|mesial|distal|vestibular|palatin[oa]|lingual)\s+(?:en|de)\s+(?:(?:la|el)\s+)?(?:pieza|diente)\s+\d{1,2}(?:\.\d)?)/giu, " ; ");
   // Consumir la mención completa evita partir «en la pieza 20» en «en», «la» y «pieza 20».
-  const marker = new RegExp(String.raw`((?:(?:en|de)\s+)?(?:la|el|las|los)\s+(?:(?:pieza|piezas|diente|dientes)\s+)?(?:fdi\s+)?\d{1,2}(?:\.\d)?(?![\d.]?\d)|(?:(?:en|de)\s+)?(?:pieza|piezas|diente|dientes)\s+(?:fdi\s+)?\d{1,2}(?:\.\d)?(?![\d.]?\d)|(?:(?:en|de)\s+)?(?:la|el)\s+(?:(?:pieza|diente)\s+)?(?:${SPOKEN_TOOTH_WORDS})(?!\p{L}))`, "iu");
+  const marker = new RegExp(String.raw`((?:(?:en|de)\s+)?(?:la|el|las|los)\s+(?:(?:pieza|piezas|diente|dientes)\s+)?(?:fdi\s+)?\d{1,2}(?:\.\d)?(?![\d.]?\d)|(?:(?:en|de)\s+)?(?:pieza|piezas|diente|dientes)\s+(?:fdi\s+)?\d{1,2}(?:\.\d)?(?![\d.]?\d))`, "iu");
   // «caries en las piezas 2.5, caras O y D, y 2.6, caras O y M»: un número FDI suelto también abre tramo, pero solo si
   // cada tramo trae sus propias caras (si no, «resina en 1.6 y 1.7 oclusal» comparte la cara).
-  const bare = new RegExp(marker.source.slice(0, -1) + String.raw`|(?:(?:en|de)\s+)?(?<![\p{L}\d.,])[1-8]\.[1-8](?![\d.]?\d)(?!\s*(?:mm|cm|ml|%)))`, "iu");
+  const bare = new RegExp(marker.source.slice(0, -1) + String.raw`|(?:(?:en|de)\s+)?(?<![\p{L}\d.,])[1-8]\.[1-8](?![\d.]?\d)(?!\s*(?:mm|cm|ml|%))|(?:(?:en|de)\s+)?(?:la|el)\s+(?:(?:pieza|diente)\s+)?(?:${SPOKEN_TOOTH_WORDS})(?!\p{L}))`, "iu");
   const splitBy = (chunk: string) => {
     const byBare = chunk.split(bare);
     if (byBare.length >= 5) {
@@ -815,7 +815,7 @@ function isPlanStrict(sentence: string): boolean {
   return /\b(?:se\s+planifican?|planific(?:o|amos|ar[eé]|ar)|planteo|propongo|no\s+(?:hice|hicimos|hago)\s+nada|planificad[oa]|se\s+indica|a\s+futuro|presupuesto|cotizaci[oó]n|por\s+cotizar|implantes?\s+diferid[oa]s?)\b/i.test(sentence);
 }
 
-const PLAN_CUE = /(?:^|\P{L})(?:(?:para|en)\s+la\s+(?:pr[oó]xima|siguiente)\s+sesi[oó]n|plan\s+(?:de\s+tratamiento|opci[oó]n|alternativ\p{L}*)|(?:fase|etapa)\s+(?:\d+|uno|dos|tres|cuatro|cinco)|opci[oó]n\s+(?:[abc]|be|ce|\d|uno|dos|tres)|alternativa|a\s+decidir|se\s+eval[uú]a(?:r[aá])?|se\s+(?:propone|sugiere|recomienda|planea)|(?:estudi|evalu|analiz)(?:amos|ando|a)\s+(?:la\s+|el\s+)?(?:factibilidad|posibilidad|opci[oó]n)|factibilidad\s+de|podr[ií]amos|se\s+est[aá]\s+planificando|(?:viene|llega|queda)\s+(?:para\s+)?en\s+(?:\d+|\p{L}+)\s+(?:semanas?|d[ií]as?|meses)|por\s+definir|(?:se\s+)?(?:toma|tom[oó])\s+(?:la\s+)?impresi[oó]n\s+(?:para|de)|(?:se\s+)?(?:env[ií]a|envi[oó])\s+(?:a\s+)?laboratorio)(?!\p{L})/iu;
+const PLAN_CUE = /(?:^|\P{L})(?:(?:para|en)\s+la\s+(?:pr[oó]xima|siguiente)\s+sesi[oó]n|plan\s+(?:de\s+tratamiento|opci[oó]n|alternativ\p{L}*)|(?:fase|etapa)\s+(?:\d+|uno|dos|tres|cuatro|cinco)|opci[oó]n\s+(?:[abc]|be|ce|\d|uno|dos|tres)|alternativa|a\s+decidir|se\s+eval[uú]a(?:r[aá])?|se\s+(?:propone|sugiere|recomienda|planea)|(?:estudi|evalu)(?:amos|ando)\s+(?:la\s+|el\s+)?(?:factibilidad|posibilidad)|factibilidad\s+de|se\s+est[aá]\s+planificando|(?:viene|llega|queda)\s+(?:para\s+)?en\s+(?:\d+|\p{L}+)\s+(?:semanas?|d[ií]as?|meses)|por\s+definir|(?:se\s+)?(?:toma|tom[oó])\s+(?:la\s+)?impresi[oó]n\s+(?:para|de)|(?:se\s+)?(?:env[ií]a|envi[oó])\s+(?:a\s+)?laboratorio)(?!\p{L})/iu;
 const PLAN_HEADER = /(?:^|\P{L})plan\s+(?:de\s+tratamiento|opci[oó]n)(?!\p{L})/iu;
 
 /** Lo que se planifica o se presupuesta no es lo que se hizo: «Plan de tratamiento», «Fase dos», «Opción B», «a decidir». */
@@ -1095,7 +1095,7 @@ const LESION_SPOKEN: Array<[ToothStatus, RegExp]> = [
   ["Periodontitis apical", /(?<!\p{L})periodontitis\s+(?:apical|periapical)(?!\p{L})/iu],
 ];
 /** Lo negado, descartado, sospechado o solo relatado no es un hallazgo confirmado por el profesional. */
-const LESION_NOT_CONFIRMED = /(?<!\p{L})(?:sin|ningun[oa]?|ni(?=\s*$)|no\s+(?:se\s+)?(?:presenta|observa|aprecia|hay|evidencia|detecta|detectan|encuentra|constata|registra)|descart\p{L}*|ausencia\s+de|riesgo\s+de|evitar|prevenir|prevenci[oó]n\s+de|posible|sospecha\s+de|probable|antecedentes?\s+de|historia\s+de|r\/o|descartar)(?!\p{L})/iu;
+const LESION_NOT_CONFIRMED = /(?<!\p{L})(?:sin|ning[uú]n[oa]?(?=[^,;:.]*$)|ni(?=\s*$)|no\s+(?:se\s+)?(?:presenta|observa|aprecia|hay|evidencia)|no\s+se\s+(?:detectan?|encuentran?|constatan?|registran?)(?=[^,;:.]*$)|descart\p{L}*|ausencia\s+de|riesgo\s+de|evitar|prevenir|prevenci[oó]n\s+de|posible|sospecha\s+de|probable|antecedentes?\s+de|historia\s+de|r\/o|descartar)(?!\p{L})/iu;
 
 /** «fístula cerrada / resuelta»: el absceso crónico ya no drena; no se registra como hallazgo vigente. */
 function healedFistula(status: ToothStatus, sentence: string, match: RegExpExecArray): boolean {
@@ -1180,7 +1180,7 @@ export function depthQuestion(heading: string, ambiguous: string | undefined, qu
 }
 
 /** Restauración hecha en la sesión (no una obturación existente). */
-const TREATED_RESTORATION = /(?<!\p{L})(?:(?:cambio|recambio|reemplazo|reposici[oó]n)\s+de\s+(?:la\s+|una\s+)?(?:amalgama|resina|obturaci\p{L}*|restauraci\p{L}*)|se\s+trat[aó]\s+(?:la\s+|una\s+)?caries|se\s+(?:re)?(?:realiz[aó]|hace|hizo|efect[uú]a|efectu[oó]|obtur[aó]|restaur[aó])|se\s+(?:reemplaz|recambi|repon)\w+|(?:obturad[oa]|restaurad[oa])\s+hoy|se\s+elimina\s+(?:la\s+)?caries|eliminaci[oó]n\s+de\s+(?:la\s+)?caries|(?:colocamos|pusimos|se\s+coloca|se\s+pone)\s+(?:\p{L}+\s+){0,4}(?:obturaci[oó]n|resina|composite|restauraci[oó]n))(?!\p{L})/iu;
+const TREATED_RESTORATION = /(?<!\p{L})(?:(?:cambio|recambio|reemplazo|reposici[oó]n)\s+de\s+(?:la\s+|una\s+)?(?:amalgama|resina|obturaci\p{L}*|restauraci\p{L}*)|se\s+trat[aó]\s+(?:la\s+|una\s+)?caries|se\s+(?:re)?(?:realiz[aó]|hace|hizo|efect[uú]a|efectu[oó]|obtur[aó]|restaur[aó])|se\s+(?:reemplaz|recambi|repon)\w+|(?:obturad[oa]|restaurad[oa])\s+hoy|se\s+elimina\s+(?:la\s+)?caries|eliminaci[oó]n\s+de\s+(?:la\s+)?caries)(?!\p{L})/iu;
 
 function restorationDetailsFrom(sentence: string): Pick<SurfaceFinding, "restorationStage" | "restorationMaterial"> {
   const restorationStage = /\bprovisori[oa]\b/iu.test(sentence)
@@ -4744,7 +4744,9 @@ export function applyEvolutionPolicy(proposal: DictationProposal, chart: Structu
       continue;
     }
     // Control de un implante ya rehabilitado («tiene una corona de circonio arriba»): la corona ya estaba; no es un acto de hoy.
-    if (kind.type === "implante-control" && item.status === "Corona") {
+    if (kind.type === "implante-control" && item.status === "Corona" && (isImplant(current.get(item.tooth))
+      || proposal.odontogram.some((other) => other.tooth === item.tooth && other.kind === "status" && isImplant(other.status))
+      || sentences(text).some((line) => /\bimplantes?\b/i.test(line) && toothMentions(line).some((m) => m.ok && m.tooth === item.tooth)))) {
       odontogram.push({ ...item, foundation: "implant", advisory: `Es un control: la corona de FDI ${formatFdi(item.tooth)} ya estaba. Márcala solo si faltaba registrarla.` });
       continue;
     }
@@ -4956,10 +4958,13 @@ export function focusedToothReview(transcript: string, tooth: number) {
 
 /** «piezas 1-8, 2-8, 3-6»: el reconocimiento de voz escribe con guion el número FDI dicto «uno ocho»; en una lista de dos o más, es FDI. */
 export function hyphenFdiLists(text: string): string {
-  return text.replace(/[^.\n]+/g, (sentence) => {
-    const tokens = sentence.match(/(?<![\d-])[1-8]-[1-8](?![\d-])/g) ?? [];
-    if (tokens.length < 2 || !/(?<!\p{L})(?:piezas?|dientes?|fdi)(?!\p{L})/iu.test(sentence)) return sentence;
-    return sentence.replace(/(?<![\d-])([1-8])-([1-8])(?![\d-])/g, "$1.$2");
+  // Solo la cadena que sigue a «piezas/dientes/fdi»; dosis («1-2 comprimidos») y fechas («1-8 de diciembre») no se tocan.
+  const TOKEN = String.raw`[1-8]-[1-8](?![\d-])(?!\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre))`;
+  const chain = new RegExp(String.raw`(?<!\p{L})(piezas?|dientes?|fdi)(\s+)((?<![\d-])${TOKEN}(?:\s*(?:,|y|e)\s*(?<![\d-])${TOKEN})*)`, "giu");
+  return text.replace(chain, (whole, label: string, gap: string, list: string) => {
+    const count = (list.match(/[1-8]-[1-8]/g) ?? []).length;
+    if (count < 2 && !/^fdi$/i.test(label)) return whole;
+    return `${label}${gap}${list.replace(/([1-8])-([1-8])/g, "$1.$2")}`;
   });
 }
 
@@ -4992,7 +4997,12 @@ export async function proposeFromTranscript(
     const itemsApplied = applyClinicalItems(proposal, { text, aiItems, chart: input.chart ?? [] }, ITEM_TOOLS);
     // Lo que la lista clínica reescribió pasa por el mismo filtro de plan/examen que la política.
     const guard = guardPlannedStatuses(itemsApplied.odontogram, text);
-    const applied = guard.removed.length ? { ...itemsApplied, odontogram: guard.odontogram, itemWarnings: [...(itemsApplied.itemWarnings ?? []), ...guard.removed] } : itemsApplied;
+    const guarded = guard.removed.length ? { ...itemsApplied, odontogram: guard.odontogram, itemWarnings: [...(itemsApplied.itemWarnings ?? []), ...guard.removed] } : itemsApplied;
+    // Corona dictada junto al implante de la misma pieza (el implante puede llegar en cualquier paso): es corona sobre implante.
+    const implantTeeth = new Set(guarded.odontogram.filter((item) => item.kind === "status" && (item.status === "Implante" || item.status === "Implante con pilar")).map((item) => item.tooth));
+    const applied = guarded.odontogram.some((item) => item.status === "Corona" && item.foundation !== "implant" && implantTeeth.has(item.tooth))
+      ? { ...guarded, odontogram: guarded.odontogram.map((item) => item.status === "Corona" && item.foundation !== "implant" && implantTeeth.has(item.tooth) ? { ...item, foundation: "implant" as const } : item) }
+      : guarded;
     if (!applied.evolution) return applied;
     const chileanTeeth = new Map<number, number>();
     for (const mention of toothMentions(spokenPunctuation(text))) {

@@ -746,3 +746,4 @@ Se volvieron a pasar por reglas los dictados guardados en `dictation_feedback` (
 - «Se elimina caries y colocamos … obturación»: queda obturada, no caries.
 - Varias lesiones apicales en una pieza en un mismo dictado: sin marcar, para elegir una.
 Test: `tests/dictado-feedback-real.test.mjs`.
+- Tras la revisión independiente: el guion solo se convierte en la lista que sigue a «piezas/dientes/fdi» (no dosis ni fechas); se quitó «podríamos» del plan y «se coloca … resina» de lo tratado; las piezas en palabras solo parten la frase si cada tramo trae sus caras; en un control de implante solo la corona del implante queda sin marcar; la corona sobre implante se corrige al final del proceso; «ningún» con tilde y «no se detecta» solo niegan hasta la coma.

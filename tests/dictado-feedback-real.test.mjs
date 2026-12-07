@@ -63,3 +63,32 @@ test("varias lesiones apicales en una pieza: sin marcar, para elegir una (las fr
   // Una sola lesión por pieza sigue marcada.
   assert.deepEqual(marked(await propose("Pieza 4.6: granuloma apical. Pieza 3.6: fractura radicular vertical.")), ["36 Fractura radicular vertical", "46 Granuloma apical"]);
 });
+
+// Revisión independiente: falsos positivos y negativos que no deben volver.
+test("el guion solo vale en la lista de piezas: dosis y fechas no son piezas", async () => {
+  assert.deepEqual(marked(await propose("Anestesia 1-2 carpules, se realiza resina oclusal en piezas 3-6 y 3-7.")), ["36 O restored", "37 O restored"]);
+  assert.deepEqual(marked(await propose("Control del 1-8 de diciembre, piezas 1-6 y 2-6 con caries oclusal.")), ["16 O caries", "26 O caries"]);
+});
+
+test("«podríamos decir» no vuelve plan lo hecho", async () => {
+  assert.deepEqual(marked(await propose("Se realiza resina oclusal en 1.6, podríamos decir que quedó bien.")), ["16 O restored"]);
+});
+
+test("números de pieza en palabras con una cara compartida: todas las piezas", async () => {
+  assert.equal((await propose("Se realiza resina oclusal en la dieciséis, la diecisiete y la dieciocho.")).odontogram.length, 3);
+  assert.equal((await propose("Resina oclusal en la treinta y seis y en la treinta y siete.")).odontogram.length, 2);
+});
+
+test("en un control de implante, solo la corona del implante queda sin marcar", async () => {
+  const p = await propose("Control de implante en 4.6, buena osteointegración. Corona en 2.6.");
+  assert.ok(!p.odontogram.some((i) => i.tooth === 26 && i.foundation === "implant"), p.odontogram.map(itemKey).join("; "));
+});
+
+test("corona cementada sobre el implante dictado o deducido: sobre implante", async () => {
+  assert.ok(marked(await propose("Control de implante 3.6, se cementa corona definitiva.")).includes("36 Corona:implant"));
+});
+
+test("negación: «ningún» con tilde, y «no se detecta» no alcanza más allá de la coma", async () => {
+  assert.deepEqual(marked(await propose("Ningún granuloma apical en 4.6.")), []);
+  assert.deepEqual(marked(await propose("No se detecta caries, absceso apical agudo en 3.6.")), ["36 Absceso apical agudo"]);
+});
