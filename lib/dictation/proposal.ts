@@ -78,6 +78,7 @@ export const TOOTH_STATUSES = [
   "Implante con pilar",
   "Corona",
   "Ausente",
+  "Sin erupcionar",
   "Indicación de exodoncia",
   "Resto radicular con endodoncia",
   // Lesiones apicales y fracturas: se registran cuando el profesional dicta el diagnóstico o hallazgo con su nombre.
@@ -487,8 +488,33 @@ function distributeLeadIn(text: string): string {
   });
 }
 
+/**
+ * «Se realizan restauraciones de resina en la pieza 4.7, cara oclusal; en la pieza 4.5, caras M, O y V; y en la 3.5, caras D y O»:
+ * el acto dicho al comienzo vale para cada tramo «en la pieza …» que sigue tras el punto y coma.
+ */
+function distributeActOverPieces(text: string): string {
+  if (!text.includes(";")) return text;
+  // Frase por frase (corte en «.» que no esté entre dígitos): lineal también en un dictado largo sin puntuación.
+  return text.split(/(?<=(?<!\d)\.|\.(?!\d)|\n)/u).map((chunk) => {
+    if (!chunk.includes(";")) return chunk;
+    const parts = chunk.split(/\s*;\s*/);
+    const first = parts[0]!;
+    const at = /(?<!\p{L})en\s+(?:la|el|las|los)\s+(?:(?:piezas?|dientes?)\s+)?\d/iu.exec(first);
+    if (!at || !LEAD_ACT.test(first.slice(0, at.index)) || isPlan(first)) return chunk;
+    const tail = parts.slice(1);
+    // Cada tramo debe ser solo la pieza y sus caras («y en la 3.5, caras distal y oclusal»); otro hallazgo no hereda el acto.
+    const onlyFaces = (part: string) => PIECE_FACES_ONLY.test(part.replace(/,?\s+(?:utilizando|usando|con|mediante|seguid[oa])\s.*$/iu, "").replace(/[.\s]+$/u, ""));
+    if (!tail.length || !tail.every(onlyFaces)) return chunk;
+    const head = first.slice(0, at.index).trim();
+    return [first, ...tail.map((part) => `${head} ${part.replace(/^(?:y|e)\s+/iu, "")}`)].join("; ");
+  }).join("");
+}
+
+const FACE_WORD = String.raw`(?:oclusal|incisal|mesial|distal|vestibular|bucal|palatin[oa]|lingual|cervical|[MODVPLI]{1,5})`;
+const PIECE_FACES_ONLY = new RegExp(String.raw`^(?:y\s+|e\s+)?en\s+(?:la|el|las|los)\s+(?:(?:piezas?|dientes?)\s+)?\d(?:\.\d)?,?\s+(?:(?:en\s+)?(?:la\s+|las\s+)?caras?\s+)?${FACE_WORD}(?:\s*(?:,|y|e)\s*${FACE_WORD})*$`, "iu");
+
 function sentences(text: string): string[] {
-  return distributeLeadIn(spokenPunctuation(text))
+  return distributeLeadIn(distributeActOverPieces(spokenPunctuation(text)))
     .split(/\n+|(?<=[.!?;])\s+/)
     .flatMap((part) => part.split(PROCEDURE_JOIN))
     .map((part) => part.trim())
@@ -1080,7 +1106,7 @@ export function lesionStatusesFrom(sentence: string): ToothStatus[] {
 /** Endodoncia terminada: conductos obturados o tratamiento concluido (o ya hecho antes de la atención). */
 const ENDO_FINISHED = /(?<!\p{L})(?:endodoncia\s+(?:terminada|finalizada|completa|completada|concluida)|(?:termin|finaliz|concluy|complet)\p{L}*\s+(?:la\s+|el\s+)?(?:endodoncia|tratamiento\s+de\s+(?:conductos?|canales))|obturaci[oó]n\s+(?:definitiva\s+)?(?:de\s+)?(?:los\s+)?(?:conductos?|canales)|obtur\p{L}*\s+(?:los\s+)?(?:conductos?|canales))(?!\p{L})/iu;
 /** Endodoncia en proceso: la pieza quedó abierta o con medicación entre sesiones. */
-const ENDO_OPEN = /(?<!\p{L})(?:endodoncia\s+(?:en\s+(?:proceso|curso)|iniciada|inicia\p{L}*)|trepanaci\p{L}*|apertura\s+cameral|acceso\s+endod[oó]ntico|(?:bio|necro)?pulpectom\p{L}*|conductometr\p{L}*|(?:instrumentaci[oó]n|preparaci[oó]n\s+qu[ií]mico[-\s]?mec[aá]nica)\s+(?:de\s+)?(?:los\s+)?(?:conductos?|canales)|(?:medicaci[oó]n|curaci[oó]n)\s+intraconducto|hidr[oó]xido\s+de\s+calcio\s+en\s+(?:los\s+)?(?:conductos?|canales)|pieza\s+abierta|dej\p{L}*\s+(?:la\s+pieza\s+)?abiert\p{L}*)(?!\p{L})/iu;
+const ENDO_OPEN = /(?<!\p{L})(?:endodoncia\s+(?:en\s+(?:proceso|curso)|iniciada|inicia\p{L}*)|trepanaci\p{L}*|apertura\s+cameral|(?<!(?<!\p{L})no\s)se\s+(?:realiza|efect[uú]a|inicia|contin[uú]a)\s+(?:el\s+|un\s+)?(?:tratamiento|terapia)\s+endod[oó]ntic[oa]|desobturaci[oó]n\s+(?:de\s+)?(?:los\s+)?(?:conductos?|canales)|acceso\s+endod[oó]ntico|(?:bio|necro)?pulpectom\p{L}*|conductometr\p{L}*|(?:instrumentaci[oó]n|preparaci[oó]n\s+qu[ií]mico[-\s]?mec[aá]nica)\s+(?:de\s+)?(?:los\s+)?(?:conductos?|canales)|(?:medicaci[oó]n|curaci[oó]n)\s+intraconducto|hidr[oó]xido\s+de\s+calcio\s+en\s+(?:los\s+)?(?:conductos?|canales)|pieza\s+abierta|dej\p{L}*\s+(?:la\s+pieza\s+)?abiert\p{L}*)(?!\p{L})/iu;
 
 /** Estado endodóntico dictado en la frase. Terminada gana si se dicta todo el recorrido en una misma frase. */
 export function endoStatusFrom(sentence: string): ToothStatus | null {
@@ -1090,6 +1116,8 @@ export function endoStatusFrom(sentence: string): ToothStatus | null {
     if (!match) continue;
     const before = sentence.slice(Math.max(0, match.index - 70), match.index);
     if (LESION_NOT_CONFIRMED.test(before) || isNegatedFinding(before + match[0])) continue;
+    // Desobturar para un perno o poste es un paso protésico sobre una endodoncia ya hecha, no la reabre.
+    if (status === "Endodoncia en proceso" && /desobtur/iu.test(match[0]) && /(?<!\p{L})(?:pernos?|postes?|espigos?|mu[ñn][oó]n\p{L}*|fibra\s+de\s+vidrio)(?!\p{L})/iu.test(sentence)) continue;
     return status;
   }
   return isPriorEndoSentence(sentence) ? "Endodoncia terminada" : null;
@@ -1112,7 +1140,7 @@ function statusFrom(sentence: string): ToothStatus | null {
   }
   if (/\b(?:coronas?|pr[oó]tesis\s+fija\s+definitiva)\b/i.test(sentence) && !/\bprovisori[ao]s?\b/i.test(sentence) && !/\b(?:alargamiento|aumento|elongaci[oó]n)\s+(?:de\s+)?(?:la\s+)?corona|corona\s+cl[ií]nica|preparaci[oó]n\s+(?:para|de)\s+(?:la\s+)?corona|\bpara\s+(?:una\s+|la\s+|su\s+)?corona\b/i.test(sentence)) return "Corona";
   if (/\b(?:ausentes?|extra[ií]d[oa]s?|exodonciad[oa]s?)\b/i.test(sentence)) return "Ausente";
-  if (/(?<!\p{L})ausencia\s+(?:de(?:l|\s+la)?\s+)?(?:pieza\s+|diente\s+)?\d/iu.test(sentence)) return "Ausente";
+  if (/(?<!\p{L})ausencia\s+(?:de(?:l|\s+las?|\s+los)?\s+)?(?:piezas?\s+|dientes?\s+)?\d/iu.test(sentence)) return "Ausente";
   return endoStatusFrom(sentence) ?? lesionStatusFrom(sentence);
 }
 
@@ -2035,7 +2063,11 @@ export function structureTranscript(transcript: string, options: { today?: strin
       // hasta que se nombre otra pieza (se mira hasta seis frases atrás).
       const previous = allSentences.slice(Math.max(0, sentenceIndex - 6), sentenceIndex).reverse().map((other) => toothMentions(other)).find((found) => found.length > 0);
       const following = allSentences.slice(sentenceIndex + 1, sentenceIndex + 3).flatMap((other) => toothMentions(other));
-      const near = previous ?? following;
+      // Una endodoncia larga (conducto por conducto) aleja la pieza más de seis frases: si todo lo anterior habla de una
+      // sola pieza, sigue siendo esa.
+      const elsewhere = /(?<!\p{L})(?:vecin\p{L}*|antagonist\p{L}*|contralateral|adyacente|otr[oa]s?\s+(?:piezas?|dientes?|molar\p{L}*|premolar\p{L}*)|herman[oa]s?|madre|padre|hij[oa]s?|familiar\p{L}*)(?!\p{L})/iu.test(sentence);
+      const earlier = previous || elsewhere ? null : allSentences.slice(0, sentenceIndex).flatMap((other) => toothMentions(other));
+      const near = previous ?? (earlier?.length && new Set(earlier.map((m) => (m.ok ? m.tooth : -1))).size === 1 ? earlier : following);
       const distinct = new Map(near.filter((m) => m.ok).map((m) => [m.tooth, m]));
       if (distinct.size === 1 && near.every((m) => m.ok)) mentions = [...distinct.values()];
     }
@@ -2138,6 +2170,8 @@ export function structureTranscript(transcript: string, options: { today?: strin
       if (!resolved.surfaces.length && !resolved.notes.length && ownResult.finding.condition === "restored") {
         for (const other of allSentences.slice(Math.max(0, sentenceIndex - 2), sentenceIndex).reverse()) {
           if (!toothMentions(other).some((found) => found.ok && found.tooth === mention.tooth)) continue;
+          // «conductos mesiovestibular, distovestibular y palatino»: son conductos, no caras de la pieza.
+          if (/(?<!\p{L})(?:conductos?|canales?|conductometr\p{L}*)(?!\p{L})/iu.test(other)) break;
           const inherited = resolveDictatedSurfaces(surfaceScope(other), mention.tooth).surfaces;
           if (inherited.length) { resolved = { ...resolved, surfaces: inherited }; break; }
         }
@@ -4140,7 +4174,7 @@ export function sanitizeChart(value: unknown): StructureInput["chart"] {
     const record = item as Record<string, unknown>;
     const tooth = Number(record.tooth);
     const status = typeof record.status === "string" ? record.status : "";
-    // La ficha puede tener estados que la dictación no propone («Sin erupcionar», «Exfoliado»): se leen igual para avisar.
+    // La ficha puede tener estados que la dictación no propone («Exfoliado»): se leen igual para avisar.
     if (!isValidFdi(tooth) || !ALL_TOOTH_STATUSES.includes(status)) continue;
     const foundation = record.foundation === "implant" || record.foundation === "tooth" ? record.foundation : undefined;
     const extras = Array.isArray(record.extras) ? record.extras.filter((x): x is string => typeof x === "string" && ALL_TOOTH_STATUSES.includes(x)).slice(0, 8) : [];
@@ -4568,6 +4602,54 @@ export function guardPlannedStatuses(odontogram: OdontogramChange[], text: strin
  * (control de un implante que ya figura como implante = sin cambio). Si el odontograma no lo muestra,
  * queda propuesto pero sin marcar, con el aviso. Nada se borra de la ficha: solo se deja de proponer.
  */
+const SEMI_ERUPTED = /(?<!\p{L})(?:semi\s*-?\s*erupcionad[oa]s?|semierupcion\p{L}*)(?!\p{L})/iu;
+const UNERUPTED_NOT_CONFIRMED = /(?<!\p{L})(?:descart\p{L}*|sospech\p{L}*|posible|probable|eventual|se\s+(?:realiz[oó]|hizo|efectu[oó])|realizad[oa]|post\s*-?\s*operatori\p{L}*|postoperatori\p{L}*|control\s+(?:de\s+)?(?:la\s+)?(?:desinclusi|exodoncia|cirug)\p{L}*|hace\s+(?:\d+|un|una|dos|tres)\s+(?:d[ií]as?|semanas?|mes(?:es)?|a[ñn]os?))(?!\p{L})/iu;
+const UNERUPTED_OTHER_MEANING = /(?<!\p{L})(?:resto\s+radicular|ra[ií]z|ra[ií]ces|coronas?|pr[oó]tesis|implantes?|puentes?|tornillos?|cemento|temporal(?:es)?|placa|biofilm|sarro|t[aá]rtaro|alimentos?|comida|restos?\s+aliment\p{L}*|pins?|pernos?|postes?|adhesiv\p{L}*|restauraci\p{L}*|resinas?|obturaci\p{L}*|amalgamas?|sellantes?|brackets?|retenedor\p{L}*)(?!\p{L})/iu;
+const UNERUPTED_ADVISORY = "Semierupcionada: se propone «Sin erupcionar». Márcalo si aún no sale del todo; si ya erupcionó, déjalo sin marcar.";
+
+/** Piezas permanentes descritas como incluidas, retenidas o impactadas (o a desincluir): se proponen «Sin erupcionar». */
+function unerupted(odontogram: OdontogramChange[], chart: StructureInput["chart"], text: string): OdontogramChange[] {
+  const current = new Map(chart.map((item) => [item.tooth, item.status] as const));
+  const all = sentences(text);
+  const out: OdontogramChange[] = [];
+  for (const tooth of includedTeeth(text)) {
+    if (tooth >= 50 || current.get(tooth) === "Sin erupcionar") continue;
+    // Otro estado de la pieza dictado hoy (exodoncia hecha o indicada, implante): ese manda.
+    if (odontogram.some((item) => item.tooth === tooth && (item.kind === "status" || item.kind === "crown") && !isLesionStatus(item.status ?? ""))) continue;
+    const lines = all.filter((line) => INCLUDED.test(line) && toothMentions(line).some((m) => m.ok && m.tooth === tooth));
+    if (!lines.length) continue;
+    // Lo negado, descartado, sospechado, relatado por el paciente o ya resuelto («se realizó desinclusión…») no se marca.
+    if (lines.some((line) => isPatient(line) || isNegatedFinding(line) || UNERUPTED_NOT_CONFIRMED.test(line))) continue;
+    // «placa retenida», «resina retenida por pins», «resto radicular retenido»: «retenido» no habla de la erupción.
+    if (lines.some((line) => UNERUPTED_OTHER_MEANING.test(line) && !/(?<!\p{L})(?:incluid|impactad)/iu.test(line))) continue;
+    const sentence = lines[0]!;
+    const mention = toothMentions(sentence).find((m): m is Extract<Mention, { ok: true }> => m.ok && m.tooth === tooth);
+    // «2.7 semierupcionada»: ya asoma en boca; se deja para que el clínico decida.
+    const semi = lines.every((line) => SEMI_ERUPTED.test(line) && !/(?<!\p{L})(?:incluid|retenid|impactad)[oa]s?(?!\p{L})|desinclusi/iu.test(line));
+    const inChart = current.get(tooth);
+    const faces = odontogram.some((item) => item.tooth === tooth && (item.kind === "surface" || isLesionStatus(item.status ?? "")));
+    const planOnly = lines.every((line) => isPlan(line) || /(?<!\p{L})deriv\p{L}*(?!\p{L})/iu.test(line));
+    const advisory = semi ? UNERUPTED_ADVISORY
+      : inChart && inChart !== "Sin hallazgos" ? `El odontograma muestra FDI ${formatFdi(tooth)} como «${inChart}» y se dictó incluida: márcalo «Sin erupcionar» solo si el registro anterior estaba errado.`
+      : faces ? `Se dictó FDI ${formatFdi(tooth)} incluida y también una cara o lesión: «Sin erupcionar» borraría eso. Márcalo solo si corresponde.`
+      : planOnly ? `FDI ${formatFdi(tooth)} se nombró incluida en el plan o la derivación: márcala «Sin erupcionar» si se confirmó.`
+      : null;
+    out.push({
+      id: `odo-sin-erupcionar-${tooth}`,
+      tooth,
+      numbering: mention?.numbering ?? "FDI",
+      numberingLabel: mention?.numberingLabel ?? `FDI ${formatFdi(tooth)}`,
+      sourceText: clip(sentence, 400),
+      evidence: clip(sentence, 400),
+      origin: "reglas",
+      kind: "status",
+      status: "Sin erupcionar",
+      ...(advisory ? { advisory } : {}),
+    });
+  }
+  return out;
+}
+
 export function applyEvolutionPolicy(proposal: DictationProposal, chart: StructureInput["chart"], text: string): DictationProposal {
   const current = new Map(chart.map((item) => [item.tooth, item.status] as const));
   const extrasOf = new Map(chart.map((item) => [item.tooth, item.extras ?? []] as const));
@@ -4667,6 +4749,12 @@ export function applyEvolutionPolicy(proposal: DictationProposal, chart: Structu
     odontogram.splice(0, odontogram.length, ...guarded.odontogram);
     notes.push(...guarded.removed);
   }
+  // Endodoncia iniciada y obturada en la misma atención: queda solo «terminada» (son etapas de un mismo proceso).
+  const endoDone = new Set(odontogram.filter((item) => item.status === "Endodoncia terminada").map((item) => item.tooth));
+  for (let i = odontogram.length - 1; i >= 0; i--) {
+    if (odontogram[i]!.status === "Endodoncia en proceso" && endoDone.has(odontogram[i]!.tooth)) odontogram.splice(i, 1);
+  }
+  odontogram.push(...unerupted(odontogram, chart, text));
   const changed = odontogram.length !== proposal.odontogram.length || odontogram.some((item) => item.advisory) || pilarItems.length > 0;
   const evolution = proposal.evolution ? { ...proposal.evolution, title: finalKind.title, ...(changed ? { body: replaceExamSection(proposal.evolution.body, odontogram.filter((item) => !item.advisory)) } : {}) } : null;
   return { ...proposal, odontogram: reconcileTreatedCaries(odontogram, text), evolution, evolutionKind: finalKind, policyNotes: notes };
