@@ -732,3 +732,18 @@ Test: `tests/dictado-odontograma-medicion.test.mjs`.
 - Fractura dictada sin tipo: no se adivina el estado, se pregunta.
 Medición sobre las evoluciones de prueba: 332/335 notas sin error. Test: `tests/dictado-casos-sueltos.test.mjs`.
 - Tras la revisión independiente: la corona nueva solo queda si se coloca hoy (no «se cementará», pendiente, provisional/temporal, prueba o escaneo; CEREC solo con su cemento). «Caras comprometidas» solo en piezas trabajadas, no en las de plan o control. «Fístula no cerrada/no resuelta» sigue siendo absceso. La fractura de lima, provisorio o restauración no pregunta el tipo. «Tallado de la corona» no es corona colocada.
+
+## Dictado: fallos encontrados con dictados reales (registro de correcciones)
+
+Se volvieron a pasar por reglas los dictados guardados en `dictation_feedback` (solo lectura, fuera del repositorio) y se compararon con lo que el profesional aceptó. Arreglos:
+- FDI con guion en listas («piezas 1-8, 2-8, 3-6») → `hyphenFdiLists`.
+- Caras compuestas con «inciso» y prefijos pegados («inciso palatodistal»), conservando el orden dictado.
+- «de altura», «de manga», «de torque» tras un número no lo vuelven pieza («muñón de 4.2 de altura»).
+- Corona en estudio («estudiamos la factibilidad de…», «podríamos») es plan.
+- Corona dictada con implante en la misma pieza → corona sobre implante; en un control de implante, la corona queda sin marcar.
+- Caras por pieza con números en palabras («la catorce… la quince»).
+- «No se detecta ninguna fístula», «ni fístula»: no es absceso.
+- «Se elimina caries y colocamos … obturación»: queda obturada, no caries.
+- Varias lesiones apicales en una pieza en un mismo dictado: sin marcar, para elegir una.
+Test: `tests/dictado-feedback-real.test.mjs`.
+- Tras la revisión independiente: el guion solo se convierte en la lista que sigue a «piezas/dientes/fdi» (no dosis ni fechas); se quitó «podríamos» del plan y «se coloca … resina» de lo tratado; las piezas en palabras solo parten la frase si cada tramo trae sus caras; en un control de implante solo la corona del implante queda sin marcar; la corona sobre implante se corrige al final del proceso; «ningún» con tilde y «no se detecta» solo niegan hasta la coma.
