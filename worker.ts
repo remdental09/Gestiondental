@@ -272,7 +272,7 @@ async function startEmailLogin(request: Request, env: OAuthEnv): Promise<Respons
   if (!token) return redirect("/?error=configuracion");
   // Teléfono propio que ya activó Face ID: se entra con la llave y el código del correo solo se envía si la pide («Mejor enviarme el código»).
   // La llave se verifica siempre en el servidor; la sesión sigue pendiente hasta entonces.
-  const usePasskey = !resume && await wantsPasskey(request, db, email, shared);
+  const usePasskey = await wantsPasskey(request, db, email, shared);
   let next = usePasskey ? PASSKEY_PATH : CODE_PATH;
   if (resolved.ok && !usePasskey) {
     const delivery = await deliverLoginCode(env, db, token, email, resolved.owner.ownerId);
@@ -334,7 +334,7 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
     const token = await createSession(db, { email: profile.email, name: profile.name }, Date.now(), shared, true).catch(() => null);
     if (!token) return redirect("/?error=configuracion", [clearState]);
     const resume = mcpOAuthReturnFromCookie(request);
-    const usePasskey = !resume && await wantsPasskey(request, db, profile.email, shared);
+    const usePasskey = await wantsPasskey(request, db, profile.email, shared);
     const delivery = usePasskey ? "passkey" as const : await deliverLoginCode(env, db, token, profile.email, resolved.owner.ownerId, true);
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
@@ -359,6 +359,10 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
  * iCloud entre Safari y el acceso de la pantalla de inicio, pero las cookies no, y la marca por sí sola volvía a pedir el código.
  */
 async function wantsPasskey(request: Request, db: SessionDb, email: string, shared: boolean): Promise<boolean> {
+  const url = new URL(request.url);
+  const mcpResume = safeMcpOAuthReturn(request, url.searchParams.get("return_to"))
+    ?? (url.pathname === CALLBACK_PATH ? mcpOAuthReturnFromCookie(request) : null);
+  if (mcpResume) return false;
   const userAgent = request.headers.get("User-Agent");
   if (!passkeyAllowed(userAgent, shared)) return false;
   if (readCookie(request.headers.get("Cookie"), PASSKEY_HINT_COOKIE) === "1") return true;
@@ -713,6 +717,11 @@ button{margin-top:12px;border:1px solid #d2ced8;background:#fff;color:#242235}
 </main></body></html>`, { status: 200, headers });
 }
 
+async function legacyAuthorizeIdentity(request: Request, env: OAuthEnv, context: ExecutionContext): Promise<Identity | Response> {
+  const identity = await identify(request, env, context, false);
+  return identity;
+}
+
 async function authorize(request: Request, env: OAuthEnv, context: ExecutionContext, multiUser = false): Promise<Response> {
   if (request.method !== "GET" && request.method !== "POST") {
     return new Response("Método no permitido.", { status: 405, headers: { Allow: "GET, POST", "Cache-Control": "no-store" } });
@@ -720,7 +729,7 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
 
   const identity = multiUser
     ? await sessionOwner(request, env, true)
-    : await identify(request, env, context, false);
+    : await legacyAuthorizeIdentity(request, env, context);
   if (identity === "pending") {
     return multiUser && request.method === "GET"
       ? redirect(CODE_PATH, [mcpOAuthReturnCookie(request)])
