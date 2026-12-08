@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     }
     if (body?.action === "createEvent" && typeof body.title === "string" && typeof body.day === "string" && typeof body.time === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
       const result = await createAgendaEvent(user.userId, { title: body.title, day: body.day, time: body.time, minutes: Number(body.minutes) });
-      return result.ok ? json({ ok: true }) : json({ error: result.error }, 409);
+      return result.ok ? json({ ok: true, eventId: result.eventId }) : json({ error: result.error }, 409);
     }
     return json({ error: "Acción no reconocida." }, 400);
   } catch {

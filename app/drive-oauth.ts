@@ -1491,7 +1491,7 @@ export async function updateAppointmentInGoogle(ownerId: string, appointmentId: 
   }
 }
 
-export type AgendaEventResult = { ok: true } | { ok: false; error: string };
+export type AgendaEventResult = { ok: true; eventId?: number } | { ok: false; error: string };
 type StoredEvent = { id: number; calendar_id: string; google_event_id: string; title: string; start_at: string; end_at: string };
 
 async function writableGoogleEvent(ownerId: string, eventId: number): Promise<{ ev: StoredEvent; row: CalendarConnection; calendar: string } | { error: string }> {
@@ -1610,7 +1610,8 @@ export async function createAgendaEvent(ownerId: string, input: { title: string;
     const calendarId = "g:" + row.google_sub + ":" + (created.organizer?.email || row.google_email);
     const { UPSERT_EVENT } = await import("@/app/calendar-sync");
     await database().prepare(UPSERT_EVENT).bind(ownerId, calendarId, created.id, title, startIso, endIso, "America/Santiago", "confirmed", 0, now(), null).run();
-    return { ok: true };
+    const saved = await database().prepare("SELECT id FROM calendar_events WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(ownerId, calendarId, created.id).first<{ id: number }>().catch(() => null);
+    return { ok: true, ...(saved ? { eventId: saved.id } : {}) };
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "No se pudo crear la cita en Google." }; }
 }
 
