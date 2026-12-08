@@ -6,9 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { useAgendaRefresh } from "@/components/use-agenda-refresh";
 import { santiagoDateISO } from "@/app/agenda-week";
-import { countdownLabel, dayLabel, daysUntil, DEFAULT_REMIND_DAYS, MAX_REMIND_DAYS, priorityState, priorityText, REMIND_CHOICES, type PriorityDraft, type PriorityItem } from "@/lib/priority";
+import { countdownLabel, dayLabel, daysUntil, DEFAULT_REMIND_DAYS, MAX_REMIND_DAYS, noticeText, priorityState, priorityText, REMIND_CHOICES, REPEAT_CHOICES, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 
-export async function sendPriority(method: "PUT" | "PATCH" | "DELETE", body: { eventId: number; note?: string; remindDays?: number; ready?: boolean }) {
+export async function sendPriority(method: "PUT" | "PATCH" | "DELETE", body: { eventId: number; note?: string; remindDays?: number; repeatEvery?: number; ready?: boolean }) {
   const response = await fetch("/api/prioridades", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error || "No se pudo guardar la cita prioritaria.");
   const { calendar } = await response.json().catch(() => ({})) as { calendar?: string };
@@ -45,20 +45,34 @@ export function usePriorities(enabled: boolean, stamp: string) {
   return { items, error, loaded };
 }
 
-function RemindDays({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+const REPEAT_LABELS = ["Una vez", "Cada día", "Cada 2 días"];
+
+/** Primer día en que todavía puede salir el correo: pasado el mediodía, el de mañana. */
+function firstMailDay(now = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "America/Santiago" }).format(now)) % 24;
+  return santiagoDateISO(new Date(now.getTime() + (hour >= 12 ? 86_400_000 : 0)));
+}
+
+function RemindDays({ value, repeatEvery, day, onChange }: { value: number; repeatEvery: number; day?: string; onChange: (value: { remindDays: number; repeatEvery: number }) => void }) {
+  const setDays = (remindDays: number) => onChange({ remindDays, repeatEvery });
   return <div className="space-y-2">
-    <p className="text-sm font-medium">Avisarme antes de la cita</p>
+    <p className="text-sm font-medium">Empezar a avisarme, antes de la cita</p>
     <div className="grid grid-cols-4 gap-1 rounded-2xl border border-[#efe7df] bg-white p-1">
-      {REMIND_CHOICES.map(days => <button key={days} type="button" aria-pressed={value === days} onClick={() => onChange(days)} className={"min-h-11 rounded-xl text-sm font-semibold " + (value === days ? "bg-[#594775] text-white" : "text-[#594775] hover:bg-[#f6f1ec]")}>{days === 1 ? "1 día" : `${days} días`}</button>)}
+      {REMIND_CHOICES.map(days => <button key={days} type="button" aria-pressed={value === days} onClick={() => setDays(days)} className={"min-h-11 rounded-xl text-sm font-semibold " + (value === days ? "bg-[#594775] text-white" : "text-[#594775] hover:bg-[#f6f1ec]")}>{days === 1 ? "1 día" : `${days} días`}</button>)}
     </div>
     <label className="flex items-center justify-end gap-2 text-xs text-[#6e6b7b]">Otro plazo
-      <Input type="number" inputMode="numeric" min={0} max={MAX_REMIND_DAYS} value={value} aria-label="Días antes" className="h-9 w-16 bg-white text-center" onChange={event => onChange(Math.max(0, Math.min(MAX_REMIND_DAYS, Math.trunc(Number(event.target.value) || 0))))} />
+      <Input type="number" inputMode="numeric" min={0} max={MAX_REMIND_DAYS} value={value} aria-label="Días antes" className="h-9 w-16 bg-white text-center" onChange={event => setDays(Math.max(0, Math.min(MAX_REMIND_DAYS, Math.trunc(Number(event.target.value) || 0))))} />
       días
     </label>
+    <p className="text-sm font-medium">Repetir el aviso</p>
+    <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#efe7df] bg-white p-1" data-testid="priority-repeat">
+      {REPEAT_CHOICES.map(every => <button key={every} type="button" aria-pressed={repeatEvery === every} onClick={() => onChange({ remindDays: value, repeatEvery: every })} className={"min-h-11 rounded-xl text-sm font-semibold " + (repeatEvery === every ? "bg-[#594775] text-white" : "text-[#594775] hover:bg-[#f6f1ec]")}>{REPEAT_LABELS[every]}</button>)}
+    </div>
+    {day && /^\d{4}-\d{2}-\d{2}$/.test(day) && <p role="status" className="text-sm text-[#594775]" data-testid="priority-when">{noticeText(day, value, repeatEvery, firstMailDay())}</p>}
   </div>;
 }
 
-const HowItWarns = () => <p className="text-xs leading-5 text-[#6e6b7b]">Te avisamos con una notificación de Google Calendar (hasta 28 días antes) y un correo en la mañana, si los tienes conectados.</p>;
+const HowItWarns = () => <p className="text-xs leading-5 text-[#6e6b7b]">Te avisamos con una notificación de Google Calendar (hasta 28 días antes) y un correo en la mañana, si los tienes conectados. En Google caben 4 notificaciones de días antes; el correo las sigue todas.</p>;
 
 /** Fila con interruptor para «prioritaria»; al encenderlo se abren sus opciones. */
 function PrioritySwitch({ on, onToggle, testId, children }: { on: boolean; onToggle: () => void; testId: string; children: React.ReactNode }) {
@@ -76,33 +90,33 @@ function PrioritySwitch({ on, onToggle, testId, children }: { on: boolean; onTog
   </div>;
 }
 
-export type PriorityChoice = { on: boolean; remindDays: number };
-export const NO_PRIORITY: PriorityChoice = { on: false, remindDays: DEFAULT_REMIND_DAYS };
+export type PriorityChoice = { on: boolean; remindDays: number; repeatEvery: number };
+export const NO_PRIORITY: PriorityChoice = { on: false, remindDays: DEFAULT_REMIND_DAYS, repeatEvery: 0 };
 
 /** Opción «Prioritaria» al agendar. Lo que se recordará es el motivo ya escrito. */
-export function PriorityField({ value, onChange }: { value: PriorityChoice; onChange: (value: PriorityChoice) => void }) {
+export function PriorityField({ value, day, onChange }: { value: PriorityChoice; day?: string; onChange: (value: PriorityChoice) => void }) {
   return <PrioritySwitch testId="appt-priority" on={value.on} onToggle={() => onChange({ ...value, on: !value.on })}>
     <p className="text-xs text-[#6e6b7b]">Te recordará el motivo de la cita (p. ej. «Corona pieza 1.6»).</p>
-    <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
+    <RemindDays value={value.remindDays} repeatEvery={value.repeatEvery} day={day} onChange={next => onChange({ ...value, ...next })} />
   </PrioritySwitch>;
 }
 
 /** «Prioritaria» dentro de «Editar cita»: se puede poner, cambiar o quitar la estrella. */
-export function PriorityEditField({ value, onChange }: { value: PriorityDraft; onChange: (value: PriorityDraft) => void }) {
+export function PriorityEditField({ value, day, onChange }: { value: PriorityDraft; day?: string; onChange: (value: PriorityDraft) => void }) {
   return <PrioritySwitch testId="edit-priority" on={value.on} onToggle={() => onChange({ ...value, on: !value.on })}>
     <label className="block space-y-1.5 text-sm font-medium">Qué hay que asegurar (opcional)
       <Input value={value.note} maxLength={150} placeholder="Corona pieza 1.6" className="h-11 bg-white" onChange={event => onChange({ ...value, note: event.target.value })} />
     </label>
-    <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
+    <RemindDays value={value.remindDays} repeatEvery={value.repeatEvery} day={day} onChange={next => onChange({ ...value, ...next })} />
   </PrioritySwitch>;
 }
 
-export type PriorityTarget = { eventId: number; title: string; current?: PriorityItem };
+export type PriorityTarget = { eventId: number; title: string; day?: string; current?: PriorityItem };
 
 /** Estrella de una cita ya agendada: qué asegurar y cuántos días antes. */
 export function PriorityDialog({ target, onClose }: { target: PriorityTarget; onClose: () => void }) {
   const [note, setNote] = useState(target.current ? priorityText(target.current) : "");
-  const [remindDays, setRemindDays] = useState(target.current?.remindDays ?? DEFAULT_REMIND_DAYS);
+  const [when, setWhen] = useState({ remindDays: target.current?.remindDays ?? DEFAULT_REMIND_DAYS, repeatEvery: target.current?.repeatEvery ?? 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async (action: () => Promise<void>) => {
@@ -116,12 +130,12 @@ export function PriorityDialog({ target, onClose }: { target: PriorityTarget; on
       <label className="block space-y-1.5 text-sm font-medium">Qué hay que asegurar
         <Input value={note} maxLength={150} placeholder="Corona pieza 1.6" onChange={event => setNote(event.target.value)} />
       </label>
-      <RemindDays value={remindDays} onChange={setRemindDays} />
+      <RemindDays value={when.remindDays} repeatEvery={when.repeatEvery} day={target.current?.day ?? target.day} onChange={setWhen} />
       <HowItWarns />
       {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
       <DialogFooter>
         {target.current && <Button variant="outline" className="text-[#a43542]" disabled={busy} onClick={() => void run(() => sendPriority("DELETE", { eventId: target.eventId }))}>Quitar estrella</Button>}
-        <Button className="bg-[#594775] hover:bg-[#4b3b62]" disabled={busy} onClick={() => void run(() => sendPriority("PUT", { eventId: target.eventId, note: note.trim(), remindDays }))}>{busy ? "Guardando…" : "Guardar"}</Button>
+        <Button className="bg-[#594775] hover:bg-[#4b3b62]" disabled={busy} onClick={() => void run(() => sendPriority("PUT", { eventId: target.eventId, note: note.trim(), ...when }))}>{busy ? "Guardando…" : "Guardar"}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

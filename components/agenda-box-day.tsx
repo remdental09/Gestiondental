@@ -362,7 +362,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         const calendar = result.calendar;
         let starred = true;
         // La cita ya quedó guardada: si falla la estrella se avisa, sin repetir la cita.
-        if (priority.on) starred = await sendPriority("PUT", { eventId: -(result.appointment as { id: number }).id, note: reason.trim(), remindDays: priority.remindDays }).then(() => true, () => false);
+        if (priority.on) starred = await sendPriority("PUT", { eventId: -(result.appointment as { id: number }).id, note: reason.trim(), remindDays: priority.remindDays, repeatEvery: priority.repeatEvery }).then(() => true, () => false);
         await onSaved("Cita agendada" + (calendar === "ok" ? " y escrita en Google Calendar." : calendar === "solo-lectura" ? ". Google Calendar está en solo lectura: reconéctalo para escribir citas." : ".") + (starred ? "" : " No se pudo marcar como prioritaria: tócala y márcala con la estrella."));
       } else {
         await post({ action: "bloquear", boxId, day: draft.day, start: time, end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
@@ -402,7 +402,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         <label className="space-y-1 text-sm font-medium">Profesional<select className={fieldCls} value={professionalId ?? ""} onChange={event => setProfessionalId(event.target.value ? Number(event.target.value) : null)} data-testid="slot-professional">{professionals.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       </div>
       <label className="block space-y-1 text-sm font-medium">Tratamiento / motivo<input className={fieldCls} value={reason} maxLength={500} placeholder="Ej: Control, Destartraje, Evaluación" onChange={event => setReason(event.target.value)} /></label>
-      <PriorityField value={priority} onChange={setPriority} />
+      <PriorityField value={priority} day={draft.day} onChange={setPriority} />
     </div> : <div className="mt-3 grid grid-cols-2 gap-2">
       <div className="col-span-2">{boxSelect(true)}</div>
       <label className="space-y-1 text-sm font-medium">Desde<input type="time" step={900} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>

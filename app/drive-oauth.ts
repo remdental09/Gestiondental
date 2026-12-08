@@ -1494,7 +1494,7 @@ export async function updateAppointmentInGoogle(ownerId: string, appointmentId: 
 export type PriorityReminderStatus = "ok" | "sin-google" | "solo-lectura" | "error";
 
 /** Pone (o quita) en el evento de Google la notificación de una cita prioritaria. No cambia título, día ni hora. */
-export async function setPriorityReminderInGoogle(ownerId: string, eventId: number, remindDays: number | null): Promise<PriorityReminderStatus> {
+export async function setPriorityReminderInGoogle(ownerId: string, eventId: number, remindDays: number | null, repeatEvery = 0): Promise<PriorityReminderStatus> {
   const config = configuration();
   if (!config.configured) return "sin-google";
   await ensureCalendarTable();
@@ -1524,7 +1524,7 @@ export async function setPriorityReminderInGoogle(ownerId: string, eventId: numb
     const user: ChatGPTUser = { userId: row.owner_id, displayName: "", email: row.google_email, fullName: null };
     const token = await getAccessToken(user, row as unknown as DriveConnection, config.clientSecret);
     const { googleReminders } = await import("@/lib/priority");
-    await googleApi(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(match[2]) + "/events/" + encodeURIComponent(target.event_id) + "?fields=id", { method: "PATCH", body: JSON.stringify({ reminders: googleReminders(remindDays) }) });
+    await googleApi(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(match[2]) + "/events/" + encodeURIComponent(target.event_id) + "?fields=id", { method: "PATCH", body: JSON.stringify({ reminders: googleReminders(remindDays, repeatEvery) }) });
     return "ok";
   } catch { return "error"; }
 }

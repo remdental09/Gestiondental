@@ -20,30 +20,61 @@ export type PriorityItem = {
   /** Lo que hay que asegurar, si se escribió aparte del motivo. */
   note: string;
   remindDays: number;
+  /** 0 = avisar una vez; 1 = cada día; 2 = cada 2 días, desde que empieza el aviso hasta la cita. */
+  repeatEvery: number;
   readyAt: string | null;
 };
 export type PriorityState = "avisar" | "programada" | "listo";
 
 /** Lo que se ve y se elige en «Editar cita». */
-export type PriorityDraft = { on: boolean; remindDays: number; note: string };
+export type PriorityDraft = { on: boolean; remindDays: number; repeatEvery: number; note: string };
 
-export function priorityDraft(current?: Pick<PriorityItem, "note" | "remindDays">): PriorityDraft {
-  return { on: Boolean(current), remindDays: current?.remindDays ?? DEFAULT_REMIND_DAYS, note: current?.note ?? "" };
+export function priorityDraft(current?: Pick<PriorityItem, "note" | "remindDays" | "repeatEvery">): PriorityDraft {
+  return { on: Boolean(current), remindDays: current?.remindDays ?? DEFAULT_REMIND_DAYS, repeatEvery: current?.repeatEvery ?? 0, note: current?.note ?? "" };
 }
 
 /** Qué guardar al editar una cita. `null` = la prioridad no se toca (no se abrió o quedó igual). */
-export function priorityChange(draft: PriorityDraft | null, current?: Pick<PriorityItem, "note" | "remindDays">):
-  { method: "PUT"; note: string; remindDays: number } | { method: "DELETE" } | null {
+export function priorityChange(draft: PriorityDraft | null, current?: Pick<PriorityItem, "note" | "remindDays" | "repeatEvery">):
+  { method: "PUT"; note: string; remindDays: number; repeatEvery: number } | { method: "DELETE" } | null {
   if (!draft) return null;
   if (!draft.on) return current ? { method: "DELETE" } : null;
   const note = draft.note.trim();
-  if (current && current.note === note && current.remindDays === draft.remindDays) return null;
-  return { method: "PUT", note, remindDays: draft.remindDays };
+  if (current && current.note === note && current.remindDays === draft.remindDays && current.repeatEvery === draft.repeatEvery) return null;
+  return { method: "PUT", note, remindDays: draft.remindDays, repeatEvery: draft.repeatEvery };
 }
 
 export function cleanRemindDays(value: unknown): number {
   const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
   return Number.isInteger(n) && n >= 0 ? Math.min(n, MAX_REMIND_DAYS) : DEFAULT_REMIND_DAYS;
+}
+
+export const REPEAT_CHOICES = [0, 1, 2] as const;
+export const cleanRepeatEvery = (value: unknown): number => value === 1 || value === 2 ? value : 0;
+
+const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Días en que llega el aviso. `from` es el primer día en que todavía puede salir (el plazo pudo haber empezado). */
+export function noticeDays(day: string, remindDays: number, repeatEvery: number, from?: string): string[] {
+  let first = addDays(day, -remindDays);
+  if (from && first < from) first = from;
+  if (first > day) return [];
+  if (!repeatEvery) return [first];
+  const out: string[] = [];
+  for (let next = first; next <= day; next = addDays(next, repeatEvery)) out.push(next);
+  return out;
+}
+
+/** La frase que explica, bajo las opciones, cuándo se va a avisar. */
+export function noticeText(day: string, remindDays: number, repeatEvery: number, from?: string): string {
+  const days = noticeDays(day, remindDays, repeatEvery, from);
+  if (!days.length) return "Ya no alcanza a salir el correo antes de la cita.";
+  const labels = days.map(dayLabel);
+  if (!repeatEvery) return `Te avisaremos una sola vez: el ${labels[0]}.`;
+  const every = repeatEvery === 1 ? "cada día" : "cada 2 días";
+  const list = labels.length === 1 ? `el ${labels[0]}`
+    : labels.length <= 5 ? `el ${labels.slice(0, -1).join(", ")} y ${labels.at(-1)}`
+    : `desde el ${labels[0]} hasta el ${labels.at(-1)} (${labels.length} avisos)`;
+  return `Te avisaremos ${every}: ${list}. Si la marcas como lista, dejan de llegar.`;
 }
 
 export function daysUntil(today: string, day: string): number {
@@ -72,14 +103,21 @@ export const priorityText = (item: Pick<PriorityItem, "note" | "reason">) => ite
 /** Google admite avisos de hasta 4 semanas antes. */
 export const GOOGLE_MAX_REMINDER_MINUTES = 40_320;
 
+/** Google admite 5 avisos por evento: 4 de días antes y el de 30 minutos. */
+const GOOGLE_MAX_DAY_REMINDERS = 4;
+
 /**
- * Avisos del evento en Google Calendar: N días antes (a la hora de la cita) y 30 minutos antes.
+ * Avisos del evento en Google Calendar: N días antes (a la hora de la cita), sus repeticiones y 30 minutos antes.
  * `null` = sin estrella o ya preparada: vuelven los avisos habituales del calendario.
  */
-export function googleReminders(remindDays: number | null): { useDefault: boolean; overrides: Array<{ method: "popup"; minutes: number }> } {
+export function googleReminders(remindDays: number | null, repeatEvery = 0): { useDefault: boolean; overrides: Array<{ method: "popup"; minutes: number }> } {
   if (remindDays === null) return { useDefault: true, overrides: [] };
-  const early = Math.min(Math.max(remindDays * 1440, 60), GOOGLE_MAX_REMINDER_MINUTES);
-  return { useDefault: false, overrides: [{ method: "popup", minutes: early }, { method: "popup", minutes: 30 }] };
+  const days = [remindDays];
+  if (repeatEvery) for (let next = remindDays - repeatEvery; next >= 1; next -= repeatEvery) days.push(next);
+  // Si no caben todos, quedan el primero y los más cercanos a la cita.
+  const kept = days.length > GOOGLE_MAX_DAY_REMINDERS ? [days[0], ...days.slice(1 - GOOGLE_MAX_DAY_REMINDERS)] : days;
+  const minutes = [...new Set(kept.map(day => Math.min(Math.max(day * 1440, 60), GOOGLE_MAX_REMINDER_MINUTES)))];
+  return { useDefault: false, overrides: [...minutes, 30].map(value => ({ method: "popup" as const, minutes: value })) };
 }
 
 /** El correo sale en la mañana: desde las 8:00 y, si algo falló, se reintenta hasta antes de las 12:00 (Chile). */
@@ -88,11 +126,16 @@ export function isPriorityMailWindow(now: Date): boolean {
   return hour >= 8 && hour < 12;
 }
 
-/** Una cita se avisa una vez; si cambia de día o de plazo, se vuelve a avisar. */
+/** Lo enviado se anota por cita, día y plazo: si cambia de día o de plazo, se vuelve a avisar. */
 export const priorityMailKey = (item: Pick<PriorityItem, "eventId" | "day" | "remindDays">) => `${item.eventId}|${item.day}|${item.remindDays}`;
 
-export const duePriorityMails = (items: PriorityItem[], today: string, sent: ReadonlySet<string>) =>
-  items.filter(item => item.day >= today && priorityState(item, today) === "avisar" && !sent.has(priorityMailKey(item)));
+/** `sent` = día (Chile) del último correo de cada cita; con repetición se vuelve a enviar pasados esos días. */
+export const duePriorityMails = (items: PriorityItem[], today: string, sent: ReadonlyMap<string, string>) =>
+  items.filter(item => {
+    if (item.day < today || priorityState(item, today) !== "avisar") return false;
+    const last = sent.get(priorityMailKey(item));
+    return !last || (item.repeatEvery > 0 && daysUntil(last, today) >= item.repeatEvery);
+  });
 
 const html = (value: string) => value.replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
 

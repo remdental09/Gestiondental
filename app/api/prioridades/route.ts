@@ -14,7 +14,7 @@ export async function GET() {
   catch { return json({ error: "No se pudieron leer las citas prioritarias." }, 500); }
 }
 
-type Body = { eventId?: unknown; note?: unknown; remindDays?: unknown; ready?: unknown };
+type Body = { eventId?: unknown; note?: unknown; remindDays?: unknown; repeatEvery?: unknown; ready?: unknown };
 
 async function write(request: Request, action: (ownerId: string, eventId: number, body: Body) => Promise<boolean>) {
   const user = await getChatGPTUser();
@@ -33,9 +33,9 @@ async function write(request: Request, action: (ownerId: string, eventId: number
 async function googleReminder(ownerId: string, eventId: number, removed: boolean) {
   const item = removed ? undefined : (await listPriorities(ownerId, chileDay(new Date().toISOString()))).find(entry => entry.eventIds.includes(eventId));
   const { setPriorityReminderInGoogle } = await import("@/app/drive-oauth");
-  return setPriorityReminderInGoogle(ownerId, eventId, item && !item.readyAt ? item.remindDays : null);
+  return setPriorityReminderInGoogle(ownerId, eventId, item && !item.readyAt ? item.remindDays : null, item?.repeatEvery);
 }
 
-export const PUT = (request: Request) => write(request, (owner, id, body) => savePriority(owner, id, { note: shortText(body.note, 150), remindDays: body.remindDays }));
+export const PUT = (request: Request) => write(request, (owner, id, body) => savePriority(owner, id, { note: shortText(body.note, 150), remindDays: body.remindDays, repeatEvery: body.repeatEvery }));
 export const PATCH = (request: Request) => write(request, (owner, id, body) => setPriorityReady(owner, id, body.ready === true));
 export const DELETE = (request: Request) => write(request, (owner, id) => removePriority(owner, id));
