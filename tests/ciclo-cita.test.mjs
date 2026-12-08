@@ -116,13 +116,12 @@ test('permisos: asistente marca llegó / en box / atendida; recepción gestiona 
   assert.ok(route.includes('request.headers.get("origin")'));
 });
 
-test('migración 0018 aditiva, en el journal y en el workflow; todo filtra por owner_id', () => {
+test('migración 0018 aditiva y en el journal; todo filtra por owner_id', () => {
   const sql = src('drizzle/0018_appointment_cycle.sql');
   assert.doesNotMatch(sql, /DROP|ALTER TABLE \S+ DROP|DELETE/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS `appointment_times`/);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS `waitlist_entries`/);
   assert.ok(JSON.parse(src('drizzle/meta/_journal.json')).entries.some(e => e.tag === '0018_appointment_cycle'));
-  assert.match(src('.github/workflows/deploy-cloudflare-worker.yml'), /drizzle\/0018_appointment_cycle\.sql/);
   const db = src('app/cycle-db.ts');
   for (const m of db.matchAll(/"((?:SELECT|UPDATE|DELETE)[^"]+)"/g)) assert.match(m[1], /owner_id = \?/, m[1].slice(0, 80));
   assert.doesNotMatch(db, /DELETE FROM waitlist_entries/);

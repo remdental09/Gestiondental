@@ -29,20 +29,6 @@ export function gutaperchaDone(sentence: string): boolean {
 /** La nota deja la pieza abierta o con algo pendiente en los conductos: no se da por terminada sin preguntar. */
 export const CANALS_LEFT_OPEN = /(?<!\p{L})(?:(?:medicaci[oó]n|curaci[oó]n)\s+intraconducto|pieza\s+abierta|dej\p{L}*\s+(?:la\s+pieza\s+)?abiert\p{L}*|(?:no\s+(?:se\s+)?(?:ha\s+)?(?:logra\p{L}*\s+)?(?:encontr\p{L}*|encuentr\p{L}*|localiz\p{L}*|ubic\p{L}*|permeabiliz\p{L}*|hall\p{L}*)|(?:falta|pendiente|sin\s+(?:encontrar|localizar|ubicar))\p{L}*)[^.;]{0,60}?(?:conductos?|canal(?:es)?|MV\s?2)|(?:conductos?|canal(?:es)?|MV\s?2)[^.;]{0,80}?(?:no\s+(?:se\s+)?(?:ha\s+)?(?:logra\p{L}*\s+)?(?:encontr|encuentr|localiz|ubic|permeabiliz|hall)\p{L}*|pendiente\p{L}*))(?!\p{L})/iu;
 
-const ENDO_PLAIN = new RegExp(
-  `${LEAD}se\\s+(?:realiza|realizan|realiz[oó]|efect[uú]a|efectu[oó]|inicia|inici[oó]|contin[uú]a|continu[oó])\\s+(?:(?:el|un|la)\\s+)?`
-  + `(?:(?:re-?)?tratamientos?\\s+(?:endod[oó]nticos?|de\\s+(?:conductos?|canales|endodoncia))|(?:re-?)?endodoncias?)`
-  + `(?:\\s+(?:en|de)\\s+${TOOTH_LIST})?(?<tail>\\s*(?:[,:]|(?<!\\p{L})(?:con|mediante)(?!\\p{L})).*)?$`, "iu");
-
-/** «Se realiza tratamiento endodóntico en la pieza 1.2»: hecho hoy, sin decir la etapa y sin otra pieza en la frase. */
-export function endoDoneWithoutStage(sentence: string, mentionsTooth: (text: string) => boolean): boolean {
-  const match = ENDO_PLAIN.exec(bare(sentence));
-  if (!match) return false;
-  const tail = match.groups?.tail ?? "";
-  const whole = bare(sentence).slice(0, bare(sentence).length - tail.length);
-  return !NOT_DONE.test(whole) && !NOT_DONE.test(tail) && !mentionsTooth(tail);
-}
-
 /** Secciones de una nota que no son lo hecho hoy, y las que vuelven a serlo. */
 const NOT_TODAY_SECTION = /^(?:examen(?: \(odontograma\))?|otros hallazgos del examen|prestaciones \(arancel\)|diagn[oó]sticos?(?: \(cie-11\))?|plan(?: de tratamiento)?|transcripci[oó]n completa|anamnesis(?: y antecedentes)?|antecedentes(?: [^:]{0,40})?|alergias|medicamentos|motivo(?: y relato| de consulta)|indicaciones|presupuesto|sondaje|pagos|pr[oó]xima cita)\s*:?$/iu;
 const TODAY_SECTION = /^(?:procedimientos?(?: realizados?)?(?: hoy)?|tratamiento realizado|otros dichos|aclaraciones del profesional|pendiente de aclarar|evoluci[oó]n)\s*:?$/iu;

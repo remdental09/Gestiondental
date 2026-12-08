@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { CariesOverlay } from "@/components/caries-overlay";
 import { ToothTimeline } from "@/components/tooth-timeline";
 import { ToothStory } from "@/components/tooth-story";
-import { formatFdi, type CrownDetails, type OdontogramSurface, type PerioExam, type PerioSiteKey, type PerioTooth, type SurfaceFinding, type ToothHistoryEvent } from "@/app/clinical-data";
+import { formatFdi, type ClinicalImage, type CrownDetails, type OdontogramSurface, type PerioExam, type PerioSiteKey, type PerioTooth, type SurfaceFinding, type ToothHistoryEvent } from "@/app/clinical-data";
 import { cariesDetail } from "@/lib/caries";
 import { PhotoStack } from "@/components/photo-stack";
 import { FaceLetters } from "@/components/face-letters";
@@ -41,6 +41,8 @@ export function Tooth3DModal({
   returnFocusTo,
   periodontalSites,
   toothHistory = [],
+  images = [],
+  through,
   periodontalHistory,
   crown,
   onSetCrownDetails,
@@ -62,6 +64,8 @@ export function Tooth3DModal({
   returnFocusTo: HTMLElement | null;
   periodontalSites?: PerioTooth["sites"];
   toothHistory?: ToothHistoryEvent[];
+  images?: ClinicalImage[];
+  through?: string;
   periodontalHistory?: PerioExam[];
   crown?: CrownDetails;
   onSetCrownDetails?: (tooth: number, material: string, shade: string, foundation: "tooth" | "implant") => Promise<void>;
@@ -216,48 +220,48 @@ export function Tooth3DModal({
     >
       <div className="flex items-start justify-between gap-3 border-b border-[#e4eeed] px-4 py-3 sm:px-5">
         <div>
-          <p id="tooth-3d-title" className="text-lg font-semibold text-[#2a2540]">FDI {formatFdi(tooth)} · {chileLabel(tooth)}</p>
+          <p id="tooth-3d-title" className="text-lg font-semibold text-[#38304a]">FDI {formatFdi(tooth)} · {chileLabel(tooth)}</p>
           <p className="mt-0.5 text-sm text-[#5d7579]">{toothKindLabel(toothKind(tooth))} · {periodontalSites ? "seis sitios periodontales · solo lectura" : onSetCrownDetails ? "odontograma editable" : "solo lectura"}</p>
         </div>
-        <button ref={closeRef} type="button" className="rounded-lg p-2 text-[#3b3355] hover:bg-[#e7f3f1]" onClick={onClose} aria-label="Cerrar"><X className="size-5" /></button>
+        <button ref={closeRef} type="button" className="rounded-lg p-2 text-[#4b3f5e] hover:bg-[#e7f3f1]" onClick={onClose} aria-label="Cerrar"><X className="size-5" /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
         {editor}
         <div className={`grid grid-cols-1 gap-4 ${periodontalHistory !== undefined ? "lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]" : "lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.9fr)]"}`}>
         <div className="min-w-0">
         {periodontalSites ? <div className="mb-3 grid grid-cols-3 gap-1.5 text-center text-xs sm:gap-2" aria-label="Seis sitios periodontales">
-          {(["MV", "V", "DV", "ML", "L", "DL"] as PerioSiteKey[]).map(key => { const reading = periodontalSites[key]; const depth = reading?.depth; const measured = depth !== null && depth !== undefined; const color = !measured ? "#94a3b8" : depth >= 6 ? "#be123c" : depth >= 4 ? "#b45309" : "#047857"; return <div key={key} className="rounded-lg border border-[#e5e2ec] bg-white px-1 py-1.5"><span className="font-semibold">{key}</span><span className="ml-1 font-medium" style={{color}}>{measured ? `${depth} mm` : "sin medir"}</span>{reading?.bleeding && <span className="block text-red-700">Sangrado</span>}{reading?.suppuration && <span className="block text-violet-700">Supuración</span>}</div>; })}
-        </div> : findings.length > 0 ? <ul className="mb-3 flex flex-wrap gap-2">{findings.map((line) => <li key={line} className="rounded-full bg-[#f3f7f7] px-3 py-1 text-xs font-medium text-[#3b3355]">{line}</li>)}</ul> : <p className="mb-3 text-sm text-[#6b6a7c]">Sin hallazgos registrados en esta pieza.</p>}
+          {(["MV", "V", "DV", "ML", "L", "DL"] as PerioSiteKey[]).map(key => { const reading = periodontalSites[key]; const depth = reading?.depth; const measured = depth !== null && depth !== undefined; const color = !measured ? "#94a3b8" : depth >= 6 ? "#be123c" : depth >= 4 ? "#b45309" : "#047857"; return <div key={key} className="rounded-lg border border-[#eee7e0] bg-white px-1 py-1.5"><span className="font-semibold">{key}</span><span className="ml-1 font-medium" style={{color}}>{measured ? `${depth} mm` : "sin medir"}</span>{reading?.bleeding && <span className="block text-red-700">Sangrado</span>}{reading?.suppuration && <span className="block text-violet-700">Supuración</span>}</div>; })}
+        </div> : findings.length > 0 ? <ul className="mb-3 flex flex-wrap gap-2">{findings.map((line) => <li key={line} className="rounded-full bg-[#f3f7f7] px-3 py-1 text-xs font-medium text-[#4b3f5e]">{line}</li>)}</ul> : <p className="mb-3 text-sm text-[#6e6b7b]">Sin hallazgos registrados en esta pieza.</p>}
         {views.length > 1 && !periodontalSites && <div className="mb-2 flex flex-wrap justify-center gap-1.5" role="group" aria-label="Qué situación ver en la imagen" data-testid="tooth-modal-views">
-          {views.map(item => <button key={item.key} type="button" aria-pressed={current === item.key} onClick={() => setView({ tooth, key: item.key })} className={`rounded-full border px-3 py-1 text-xs font-semibold ${current === item.key ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d4e4] bg-white text-[#3b3355] hover:bg-[#f3f1f8]"}`}>{item.label}</button>)}
+          {views.map(item => <button key={item.key} type="button" aria-pressed={current === item.key} onClick={() => setView({ tooth, key: item.key })} className={`rounded-full border px-3 py-1 text-xs font-semibold ${current === item.key ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dbd2] bg-white text-[#4b3f5e] hover:bg-[#f9f4f0]"}`}>{item.label}</button>)}
         </div>}
         {photo ? <figure className="relative m-0 mx-auto w-[min(70vw,280px)] overflow-hidden rounded-xl bg-[#14161b]" data-testid="tooth-modal-photo" data-upper={!healthyVideo && photo.upper ? "true" : "false"}>
           {healthyVideo ? <video src={healthyVideo.src} poster={healthyVideo.poster} autoPlay={!reducedMotion} loop muted playsInline preload="auto" controls={reducedMotion} onError={() => setVideoFailed(true)} aria-label={`Video referencial de la pieza ${formatFdi(tooth)} girando 360 grados, sin hallazgos registrados`} data-testid="tooth-modal-video" className="block h-auto w-full" style={{ transform: healthyVideo.transform }} />
             : <><PhotoStack photo={photo} intrinsic eager alt={`Imagen referencial de la pieza ${formatFdi(tooth)}${photo.face === "palatina" ? ", cara palatina o lingual" : ""}`} /><CariesOverlay spots={photo.lesions} labels={false} cover /><FaceLetters tooth={tooth} face={photo.face} /></>}
-          {photo.hasPalatal && !healthyVideo && <button type="button" data-testid="tooth-modal-face" onClick={() => setFace(current => current === "palatina" ? "vestibular" : "palatina")} aria-pressed={face === "palatina"} className="absolute right-2 top-2 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-[#3b3355] shadow hover:bg-white">{face === "palatina" ? "Ver cara vestibular" : `Ver cara ${Math.floor(tooth / 10) <= 2 ? "palatina" : "lingual"}`}</button>}
+          {photo.hasPalatal && !healthyVideo && <button type="button" data-testid="tooth-modal-face" onClick={() => setFace(current => current === "palatina" ? "vestibular" : "palatina")} aria-pressed={face === "palatina"} className="absolute right-2 top-2 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-[#4b3f5e] shadow hover:bg-white">{face === "palatina" ? "Ver cara vestibular" : `Ver cara ${Math.floor(tooth / 10) <= 2 ? "palatina" : "lingual"}`}</button>}
           <figcaption className="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 text-center text-xs text-white/90">Imagen referencial, no es el paciente</figcaption>
         </figure> : isNotInMouth(status) ? (absentGhost
           ? <figure className="relative m-0 mx-auto w-[min(70vw,280px)] overflow-hidden rounded-xl bg-[#14161b]" data-testid="tooth-modal-absent"><span className="block opacity-25 grayscale"><PhotoStack photo={absentGhost} intrinsic eager alt={`Pieza ${formatFdi(tooth)}: ${absentLabel.toLowerCase()} (silueta referencial)`} /></span><FaceLetters tooth={tooth} /><span className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm font-semibold uppercase tracking-wide text-white">{absentLabel}</span><figcaption className="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 text-center text-xs text-white/90">Silueta referencial, no es el paciente</figcaption></figure>
-          : <p className="rounded-lg bg-[#f2f5f5] px-3 py-6 text-center text-sm text-[#6b6a7c]">{absentLabel}.</p>) : null}
+          : <p className="rounded-lg bg-[#f2f5f5] px-3 py-6 text-center text-sm text-[#6e6b7b]">{absentLabel}.</p>) : null}
         </div>
         <aside className="min-w-0 space-y-4" aria-label={`Historia clínica de la pieza FDI ${formatFdi(tooth)}`}>
-          <section className="rounded-xl border border-[#dbe8e7] bg-[#f7f6fa] p-3 sm:p-4">
+          <section className="rounded-xl border border-[#dbe8e7] bg-[#fbf8f5] p-3 sm:p-4">
             {periodontalHistory === undefined && <ToothStory tooth={tooth} history={toothHistory} endoNow={endoDone} size="large" />}
-            <h3 className="text-sm font-semibold text-[#2a2540]">Evolución de la pieza</h3>
-            <p className="mt-1 text-xs leading-5 text-[#6b6a7c]">Estado actual e hitos clínicos fechados registrados para esta pieza.</p>
-            {periodontalHistory === undefined && onEditEvent ? <ToothTimeline tooth={tooth} history={toothHistory} exams={[]} mode="odontograma" editableIds={editableEventIds} onDeleteEvent={onDeleteEvent} onEditEvent={onEditEvent} /> : sortedToothHistory.length ? <ol className="relative mt-3 space-y-0 border-l border-[#b8d2cf] pl-4">
+            <h3 className="text-sm font-semibold text-[#38304a]">Evolución de la pieza</h3>
+            <p className="mt-1 text-xs leading-5 text-[#6e6b7b]">Estado actual e hitos clínicos fechados registrados para esta pieza.</p>
+            {periodontalHistory === undefined && (onEditEvent || images.length > 0 || through) ? <ToothTimeline tooth={tooth} history={toothHistory} images={images} through={through} exams={[]} mode="odontograma" editableIds={editableEventIds} onDeleteEvent={onDeleteEvent} onEditEvent={onEditEvent} /> : sortedToothHistory.length ? <ol className="relative mt-3 space-y-0 border-l border-[#b8d2cf] pl-4">
               {sortedToothHistory.map(event => <li key={event.id} className="relative pb-4 last:pb-0">
-                <span className="absolute -left-[1.31rem] top-1.5 size-2 rounded-full bg-[#473a6d]" aria-hidden="true" />
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#473a6d]">{formatHistoryDate(event.clinicalDate, event.recordedAt)}{event.source === "evolution" ? " · Evolución" : ""}</p>
-                <p className="mt-0.5 text-sm font-medium text-[#3b3355]">{eventDescription(event)}</p>
+                <span className="absolute -left-[1.31rem] top-1.5 size-2 rounded-full bg-[#594775]" aria-hidden="true" />
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#594775]">{formatHistoryDate(event.clinicalDate, event.recordedAt)}{event.source === "evolution" ? " · Evolución" : ""}</p>
+                <p className="mt-0.5 text-sm font-medium text-[#4b3f5e]">{eventDescription(event)}</p>
               </li>)}
-            </ol> : <p className="mt-3 rounded-lg bg-white px-3 py-2 text-sm text-[#6b6a7c]">Aún no hay cambios históricos registrados para esta pieza.</p>}
+            </ol> : <p className="mt-3 rounded-lg bg-white px-3 py-2 text-sm text-[#6e6b7b]">Aún no hay cambios históricos registrados para esta pieza.</p>}
           </section>
           {onSetCrownDetails && hasCrown && crown && <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 sm:p-4" aria-label="Corregir soporte de la corona">
             <h3 className="text-sm font-semibold text-amber-950">¿La corona está clasificada incorrectamente?</h3>
             <p className="mt-1 text-xs leading-5 text-amber-900">Puedes corregir si va sobre un diente natural o sobre un implante. La aplicación conserva el material y registra la corrección en el historial.</p>
             <label className="mt-3 block text-xs font-medium text-amber-950">Soporte de la corona
-              <select value={crownFoundation} disabled={savingCrown} onChange={event => setCrownFoundationDraft({ key: crownFoundationKey, value: event.target.value === "implant" ? "implant" : "tooth" })} className="mt-1 block h-10 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-[#3b3355]">
+              <select value={crownFoundation} disabled={savingCrown} onChange={event => setCrownFoundationDraft({ key: crownFoundationKey, value: event.target.value === "implant" ? "implant" : "tooth" })} className="mt-1 block h-10 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-[#4b3f5e]">
                 <option value="tooth">Diente natural</option>
                 <option value="implant">Implante</option>
               </select>

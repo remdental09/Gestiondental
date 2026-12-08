@@ -57,6 +57,18 @@ export const EXTRA_SOURCES: ExtraSource[] = [
     key: "paymentAllocations", label: "abonos por prestación", table: "payment_allocations", needs: ["payments"],
     sql: () => "SELECT * FROM payment_allocations WHERE owner_id = ?1 AND payment_id IN (SELECT id FROM payments WHERE owner_id = ?1 AND patient_id = ?2) ORDER BY id",
   },
+  {
+    key: "paymentSchedules", label: "planes de cuotas", table: "payment_schedules",
+    sql: () => "SELECT * FROM payment_schedules WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY created_at, id",
+  },
+  {
+    key: "paymentScheduleInstallments", label: "cuotas planificadas", table: "payment_schedule_installments", needs: ["payment_schedules"],
+    sql: () => "SELECT * FROM payment_schedule_installments WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY schedule_id, number",
+  },
+  {
+    key: "paymentScheduleAllocations", label: "abonos aplicados a cuotas", table: "payment_schedule_allocations", needs: ["payments", "payment_schedules"],
+    sql: () => "SELECT * FROM payment_schedule_allocations WHERE owner_id = ?1 AND patient_id = ?2 ORDER BY created_at, id",
+  },
   { key: "endodontics", label: "endodoncia", table: "endodontic_records", sql: own("endodontic_records", "patient_id"), omit: ["updated_at"], json: ["data"] },
   { key: "periimplantAssessments", label: "controles periimplantarios", table: "implant_periimplant_assessments", needs: ["implants"], sql: own("implant_periimplant_assessments", "exam_date, id"), omit: ["id", "owner_id", "patient_id", "created_at"], json: ["sites"] },
   {
@@ -74,6 +86,7 @@ export const EXTRA_SOURCES: ExtraSource[] = [
   },
   { key: "attendance", label: "asistencia", table: "appointment_attendance", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_attendance", has) },
   { key: "attendanceTimes", label: "horas de llegada y atención", table: "appointment_times", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_times", has) },
+  { key: "priorities", label: "citas prioritarias", table: "appointment_priorities", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_priorities", has) },
 ];
 
 /** Tablas que la copia arma con su propio formato (ver `getDriveSnapshot`). */
@@ -107,7 +120,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   dictation_feedback: "registro para mejorar el dictado; la nota confirmada va en la evolución",
   audit_note_claims: "cálculo derivado de las evoluciones",
   audit_decisions: SETTINGS, agenda_blocks: SETTINGS, box_schedules: SETTINGS, treatment_boxes: SETTINGS, treatment_boxes_seeded: SETTINGS,
-  professionals: SETTINGS, professionals_seeded: SETTINGS, professional_document_settings: SETTINGS, professional_registrations: SETTINGS,
+  professionals: SETTINGS, professionals_seeded: SETTINGS, professional_document_settings: SETTINGS, professional_payment_links: SETTINGS, professional_registrations: SETTINGS,
   clinician_profiles: SETTINGS, clinic_members: SETTINGS, clinic_settings: SETTINGS, owner_prefs: SETTINGS, budget_formats: SETTINGS,
   custom_prestaciones: SETTINGS, hidden_prestaciones: SETTINGS, prestacion_names: SETTINGS, prestacion_prices: SETTINGS, import_header_mappings: SETTINGS,
   signature_history: "firma del profesional, no del paciente", signature_unlock: CREDENTIALS,

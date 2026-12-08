@@ -99,35 +99,35 @@ export function BudgetPaymentDialog({
   };
 
   return <Dialog open={open && Boolean(budget)} onOpenChange={next => { if (!next && !saving) onOpenChange(false); }}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto border-[#dddbe6] bg-white sm:max-w-5xl">
+    <DialogContent className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-5xl">
       <DialogHeader>
         <DialogTitle>Registrar pago o abono</DialogTitle>
         <DialogDescription>Se asociará a este tratamiento y actualizará su saldo pendiente. La evolución conserva lo dictado, pero no registra un pago automáticamente.</DialogDescription>
       </DialogHeader>
       {budget && <form onSubmit={submit} className="space-y-4">
-        <div className="rounded-xl border border-[#e7e4ed] bg-[#f7f6fa] p-4">
-          <p className="font-semibold text-[#473a6d]">{budget.title}</p>
+        <div className="rounded-xl border border-[#efe8e2] bg-[#fbf8f5] p-4">
+          <p className="font-semibold text-[#594775]">{budget.title}</p>
           <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
-            <p><span className="block text-xs text-[#6b6a7c]">Total</span><strong>${total.toLocaleString("es-CL")}</strong></p>
-            <p><span className="block text-xs text-[#6b6a7c]">Abonado</span><strong>${paid.toLocaleString("es-CL")}</strong></p>
-            <p><span className="block text-xs text-[#6b6a7c]">Saldo</span><strong>${balance.toLocaleString("es-CL")}</strong></p>
+            <p><span className="block text-xs text-[#6e6b7b]">Total</span><strong>${total.toLocaleString("es-CL")}</strong></p>
+            <p><span className="block text-xs text-[#6e6b7b]">Abonado</span><strong>${paid.toLocaleString("es-CL")}</strong></p>
+            <p><span className="block text-xs text-[#6e6b7b]">Saldo</span><strong>${balance.toLocaleString("es-CL")}</strong></p>
           </div>
         </div>
         <label className="block space-y-1 text-sm font-medium">Monto del pago (CLP)
           <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
         </label>
-        {current && budget.items.length > 1 && <fieldset className="space-y-2 rounded-xl border border-[#e7e4ed] p-3 text-sm" data-testid="payment-apply">
+        {current && budget.items.length > 1 && <fieldset className="space-y-2 rounded-xl border border-[#efe8e2] p-3 text-sm" data-testid="payment-apply">
           <legend className="px-1 text-sm font-medium">Aplicar a</legend>
           <div className="flex gap-2">
-            <button type="button" aria-pressed={mode === "libre"} className={`h-10 flex-1 rounded-md border text-sm font-medium ${mode === "libre" ? "border-[#473a6d] bg-[#473a6d] text-white" : "bg-white text-[#473a6d]"}`} onClick={() => setMode("libre")}>Abono libre</button>
-            <button type="button" aria-pressed={mode === "items"} className={`h-10 flex-1 rounded-md border text-sm font-medium ${mode === "items" ? "border-[#473a6d] bg-[#473a6d] text-white" : "bg-white text-[#473a6d]"}`} onClick={() => setMode("items")}>Ítems marcados</button>
+            <button type="button" aria-pressed={mode === "libre"} className={`h-10 flex-1 rounded-md border text-sm font-medium ${mode === "libre" ? "border-[#594775] bg-[#594775] text-white" : "bg-white text-[#594775]"}`} onClick={() => setMode("libre")}>Abono libre</button>
+            <button type="button" aria-pressed={mode === "items"} className={`h-10 flex-1 rounded-md border text-sm font-medium ${mode === "items" ? "border-[#594775] bg-[#594775] text-white" : "bg-white text-[#594775]"}`} onClick={() => setMode("items")}>Ítems marcados</button>
           </div>
-          {mode === "libre" ? <p className="text-xs text-[#6b6a7c]">Se aplica solo: primero a lo realizado más antiguo, luego a lo iniciado y al final a lo pendiente.</p>
+          {mode === "libre" ? <p className="text-xs text-[#6e6b7b]">Se aplica solo: primero a lo realizado más antiguo, luego a lo iniciado y al final a lo pendiente.</p>
             : <ul className="max-h-56 space-y-1 overflow-y-auto">{budget.items.map((item, index) => {
               const money = current.items[index];
               if (!money || money.saldo <= 0) return null;
               const on = selected.includes(index);
-              return <li key={index}><label className="flex min-h-10 items-center gap-2 rounded-md px-1 hover:bg-[#f7f6fa]">
+              return <li key={index}><label className="flex min-h-10 items-center gap-2 rounded-md px-1 hover:bg-[#fbf8f5]">
                 <input type="checkbox" className="size-5" checked={on} onChange={() => {
                   const next = on ? selected.filter(i => i !== index) : [...selected, index];
                   setSelected(next);
@@ -135,7 +135,7 @@ export function BudgetPaymentDialog({
                   setAmountText(due > 0 ? String(Math.min(due, balance)) : "");
                 }} />
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                <span className="shrink-0 text-xs text-[#6b6a7c]">{ITEM_STATUS_LABEL[itemStatus(item)]} · saldo ${money.saldo.toLocaleString("es-CL")}</span>
+                <span className="shrink-0 text-xs text-[#6e6b7b]">{ITEM_STATUS_LABEL[itemStatus(item)]} · saldo ${money.saldo.toLocaleString("es-CL")}</span>
               </label></li>;
             })}</ul>}
         </fieldset>}
@@ -151,11 +151,11 @@ export function BudgetPaymentDialog({
         <label className="block space-y-1 text-sm font-medium">Concepto (opcional)
           <Input maxLength={240} value={concept} onChange={event => setConcept(event.target.value)} placeholder="Abono de tratamiento"/>
         </label>
-        {amount > 0 && validAmount && !exceedsBalance && <p className="rounded-lg bg-[#efeef4] p-3 text-sm">Saldo después de registrar: <strong>${(balance - amount).toLocaleString("es-CL")}</strong></p>}
+        {amount > 0 && validAmount && !exceedsBalance && <p className="rounded-lg bg-[#f7f1eb] p-3 text-sm">Saldo después de registrar: <strong>${(balance - amount).toLocaleString("es-CL")}</strong></p>}
         {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button type="submit" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={saving || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
+          <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
         </DialogFooter>
       </form>}
     </DialogContent>

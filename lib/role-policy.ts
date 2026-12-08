@@ -23,14 +23,14 @@ const READ = new Set(["GET", "HEAD"]);
 const READS: Record<StaffRole, string[]> = {
   recepcion: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/appointment-confirmations", "/api/controles", "/api/dashboard",
-    "/api/calendar", "/api/presupuesto", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
+    "/api/calendar", "/api/presupuesto", "/api/payment-link", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
     "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar", "/api/caja",
-    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios",
+    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios", "/api/prioridades",
   ],
   asistente: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/images", "/api/anamnesis", "/api/endodontics", "/api/orthodontics",
     "/api/documentos", "/api/alertas", "/api/controles", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica",
-    "/api/profile", "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/calendar", "/api/presupuesto/pdf",
+    "/api/profile", "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/calendar", "/api/presupuesto/pdf", "/api/prioridades",
   ],
 };
 
@@ -40,7 +40,8 @@ const WRITES: Record<StaffRole, string[]> = {
     "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations", "POST /api/appointment-confirmations",
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
-    "POST /api/caja",
+    "POST /api/caja", "POST /api/payment-link", "PUT /api/payment-link",
+    "PUT /api/prioridades", "PATCH /api/prioridades", "DELETE /api/prioridades",
     "POST /api/ingreso-paciente/enlace",
     "POST /api/contacto", "POST /api/ayuda",
     // Agenda semanal (editar/borrar/asignar paciente). Conectar o quitar calendarios sigue siendo solo del dueño (managesSpace en la ruta).
@@ -70,7 +71,7 @@ export function apiDenied(role: string | null | undefined, method: string, path:
 /** Acciones de POST /api/clinical que Recepción puede hacer (administrativas, presupuestos, pagos y agenda). */
 const RECEPTION_ACTIONS = new Set([
   "createPatient", "updatePatient", "addBudget", "updateBudget", "setBudgetStatus", "addBudgetItems", "selectBudgetAlternative",
-  "addPayment", "addAppointment", "updateAppointment", "deleteAppointment", "updateAppointmentReason", "importCalendarEvents",
+  "addPayment", "savePaymentSchedule", "addAppointment", "updateAppointment", "deleteAppointment", "updateAppointmentReason", "importCalendarEvents",
 ]);
 
 export function clinicalActionDenied(role: string | null | undefined, action: unknown): string | null {
@@ -99,14 +100,14 @@ export function selectableStatuses<T extends string>(role: string | null | undef
 
 /** Secciones del menú visibles por rol. */
 const NAV: Record<StaffRole, Set<string>> = {
-  recepcion: new Set(["Inicio", "Dashboard", "Pacientes", "Ficha clínica", "Agenda", "Controles", "Presupuestos", "Caja", "Configuración"]),
+  recepcion: new Set(["Inicio", "Dashboard", "Pacientes", "Ficha clínica", "Agenda", "Controles", "Presupuestos", "Caja", "Pagos", "Configuración"]),
   asistente: new Set(["Inicio", "Pacientes", "Ficha clínica", "Agenda", "Controles", "Configuración"]),
 };
 export const navAllowed = (role: string | null | undefined, section: string) => !isStaffRole(role) || NAV[role].has(section);
 
 /** Pestañas de la ficha por rol. Recepción: presupuestos y el historial sin lo clínico (datos administrativos van en el encabezado). */
 const TABS: Record<StaffRole, Set<string>> = {
-  recepcion: new Set(["presupuestos", "historial"]),
+  recepcion: new Set(["presupuestos", "pagos", "historial"]),
   asistente: new Set(["evoluciones", "historial", "odontograma", "periodontograma", "imagenes", "endodoncia", "ortodoncia", "presupuestos"]),
 };
 export const tabAllowed = (role: string | null | undefined, tab: string) => !isStaffRole(role) || TABS[role].has(tab);

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveDictatedSurfaces, structureTranscript } from "../lib/dictation/proposal.ts";
+import { proposeFromTranscript, resolveDictatedSurfaces, structureTranscript } from "../lib/dictation/proposal.ts";
+import { restoredSurfacesFrom } from "../lib/tooth-performed.ts";
 
 // Casos sintéticos basados en frases dictadas reales de la revisión de pacientes de simulación (sin datos de pacientes):
 // «restauraciones clase V», «restauración clase I» y «caries cervicopalatina» no llegaban al odontograma.
@@ -32,7 +33,9 @@ test("clase II, III, IV y VI no se adivinan (dependen de la cara proximal): no c
   }
   const propuesta = structureTranscript("Se realiza restauración clase II con resina en la pieza 2.6.", { today: "2026-11-24" });
   assert.equal(propuesta.odontogram.length, 0);
-  assert.match(JSON.stringify(propuesta.clarifications), /superficie/);
+  assert.match(JSON.stringify(propuesta.clarifications), /superficie|Cara no dictada/);
+  // Hecha hoy sin cara: la pieza queda como obturación incompleta, para completar la cara al revisar.
+  assert.deepEqual((propuesta.incomplete ?? []).filter((item) => !item.surface).map((item) => item.tooth), [26]);
 });
 
 test("una cara nombrada manda sobre la clase: «clase V lingual» queda lingual, no vestibular", () => {
@@ -52,4 +55,36 @@ test("lo que ya funcionaba no cambia: caras con letras, nombres completos y exod
   assert.deepEqual(resolveDictatedSurfaces("Obturación MOD con resina.", 16).surfaces, ["M", "O", "D"]);
   assert.deepEqual(resolveDictatedSurfaces("Obturación mesio-oclusal.", 16).surfaces, ["M", "O"]);
   assert.deepEqual(cambios("Se realiza exodoncia de las piezas 3.4 y 3.5.").map((c) => [c.tooth, c.status]), [[34, "Ausente"], [35, "Ausente"]]);
+});
+
+test("ocluso y oclusal nombran O, incluso en caras compuestas", () => {
+  for (const [phrase, expected] of [
+    ["ocluso", ["O"]], ["oclusal", ["O"]],
+    ["ocluso vestibular", ["O", "V"]], ["oclusovestibular", ["O", "V"]],
+    ["ocluso mesial", ["O", "M"]], ["oclusomesial", ["O", "M"]],
+    ["ocluso distal", ["O", "D"]], ["oclusodistal", ["O", "D"]],
+    ["ocluso lingual", ["O", "P"]], ["oclusolingual", ["O", "P"]],
+  ]) {
+    assert.deepEqual(resolveDictatedSurfaces(`Se realiza obturación ${phrase} con resina.`, 45).surfaces, expected, phrase);
+    assert.deepEqual(restoredSurfacesFrom(`Se realiza obturación ${phrase} con resina.`).map(item => item.surface), expected, `respaldo por pieza: ${phrase}`);
+  }
+});
+
+test("cada pieza recibe sus propias caras compuestas, sin tomar las de la vecina", () => {
+  for (const text of [
+    "Se realiza obturación ocluso mesial en la pieza 20 y ocluso distal en la pieza 21 con resina.",
+    "Pieza 20 ocluso mesial y pieza 21 ocluso distal: se obturan con resina.",
+    "Se realiza restauración oclusomesial en la pieza 20 y oclusodistal en la pieza 21.",
+  ]) {
+    const rows = cambios(text).filter(item => item.kind === "surface");
+    assert.deepEqual(rows.map(item => [item.tooth, item.surface]), [[45, "O"], [45, "M"], [44, "O"], [44, "D"]], text);
+  }
+  assert.deepEqual(cambios("Obturé las piezas 20 y 21 en ocluso vestibular con resina.").map(item => [item.tooth, item.surface]), [[45, "O"], [45, "V"], [44, "O"], [44, "V"]]);
+});
+
+test("si la IA propone solo una cara, la revisión conserva las dos caras dictadas", async () => {
+  const text = "Se realiza obturación ocluso vestibular con resina en la pieza 20.";
+  const output = { nota: { procedimientos: text }, hallazgos: [{ pieza: "20", sistema: "chilena", tipo: "superficie", condicion: "obturacion", caras: ["O"], evidencia: text }], procedimientos: [], diagnosticos: [], lista_clinica: [], dudas: [] };
+  const { proposal } = await proposeFromTranscript({ transcript: text, chart: [] }, { id: "test", model: "test", complete: async () => output }, () => {}, { today: "2026-12-05" });
+  assert.deepEqual(proposal.odontogram.filter(item => item.kind === "surface").map(item => [item.tooth, item.surface]), [[45, "O"], [45, "V"]]);
 });

@@ -66,7 +66,7 @@ export function mergeOperations<T extends Op>(diagnosis: T[], performed: T[]): T
   return [...diagnosis.filter(op => op.kind === "diagnosis" || !performedKeys.has(keyOf(op))), ...performed];
 }
 
-const FACE_WORDS: [RegExp, OdontogramSurface][] = [[/oclusal|incisal/, "O"], [/mesial/, "M"], [/distal/, "D"], [/vestibular/, "V"], [/palatin|lingual/, "P"]];
+const FACE_WORDS: [RegExp, OdontogramSurface][] = [[/oclus(?:al|o)|incisal/, "O"], [/mesial|mesio(?=ocluso|oclusal|distal|vestibular|lingual|palatin)/, "M"], [/distal|disto(?=ocluso|oclusal|mesial|vestibular|lingual|palatin)/, "D"], [/vestibular|vestibulo(?=ocluso|oclusal|mesial|distal)/, "V"], [/palatin|palato(?=ocluso|oclusal|mesial|distal)|lingual|linguo(?=ocluso|oclusal|mesial|distal)/, "P"]];
 const MATERIALS: [RegExp, SurfaceFinding["restorationMaterial"]][] = [[/ionomero/, "Vidrio ionómero"], [/amalgama/, "Amalgama"], [/cavit/, "Cavit"], [/\birm\b/, "IRM"], [/eugenato/, "Eugenato"], [/composite|resina/, "Resina compuesta"]];
 /**
  * Respaldo determinista: «obturación oclusal de composite» → cara O obturada con resina compuesta.

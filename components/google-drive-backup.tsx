@@ -180,11 +180,11 @@ export function GoogleDriveBackup() {
     return (
       <section className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#b9dcda] bg-white px-4 py-4" aria-label="Conexión de Google Drive">
         <div>
-          <p className="font-semibold text-[#3b3355]">Activa el respaldo automático en Google Drive</p>
-          <p className="mt-1 text-sm text-[#615f73]">La aplicación te pedirá permiso para guardar las fichas en el Drive de esta cuenta. Puedes seguir trabajando aunque no lo conectes ahora.</p>
-          {message && <p className="mt-2 text-sm text-[#615f73]" role="status">{message}</p>}
+          <p className="font-semibold text-[#4b3f5e]">Activa el respaldo automático en Google Drive</p>
+          <p className="mt-1 text-sm text-[#646072]">La aplicación te pedirá permiso para guardar las fichas en el Drive de esta cuenta. Puedes seguir trabajando aunque no lo conectes ahora.</p>
+          {message && <p className="mt-2 text-sm text-[#646072]" role="status">{message}</p>}
         </div>
-        <a href="/api/drive/connect" className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3a2f5a]">
+        <a href="/api/drive/connect" className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#594775] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4b3b62]">
           Conectar Google Drive
         </a>
       </section>
@@ -195,10 +195,10 @@ export function GoogleDriveBackup() {
     <section className="group relative mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" aria-label="Respaldo de Google Drive" role="status" tabIndex={0} data-testid="drive-backup-status">
       <div>
         <p className="font-semibold text-emerald-950">Respaldo automático activo en {status.email || "Google Drive"}.</p>
-        {syncError && <p className="mt-1 text-xs text-rose-800" data-testid="drive-sync-error">Algunas fichas no se pudieron respaldar; pasa el ratón por aquí para ver el motivo.</p>}
+        {syncError && <p className="mt-1 text-xs text-rose-800" data-testid="drive-sync-error">Algunas fichas no se pudieron respaldar; toca aquí (o pasa el ratón) para ver el motivo.</p>}
         {status.lastRun && !status.lastRun.ok && status.lastRun.detail.includes("insufficientPermissions") && <p className="mt-1"><a href="/api/drive/connect" className="font-semibold text-emerald-950 underline">Volver a conectar Google Drive</a> y dejar marcada la casilla de Drive.</p>}
-        {needsReconnect(status.lastRun, message) && <p className="mt-2"><a href="/api/drive/connect" className="inline-flex min-h-10 items-center rounded-lg bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3a2f5a]" data-testid="drive-reconnect">Volver a conectar Google Drive</a></p>}
-        {status.lastRun && !status.lastRun.ok && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; pasa el ratón por aquí para ver el detalle.</p>}
+        {needsReconnect(status.lastRun, message) && <p className="mt-2"><a href="/api/drive/connect" className="inline-flex min-h-10 items-center rounded-lg bg-[#594775] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4b3b62]" data-testid="drive-reconnect">Volver a conectar Google Drive</a></p>}
+        {status.lastRun && !status.lastRun.ok && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; toca aquí (o pasa el ratón) para ver el detalle.</p>}
         {/* Detalle: solo al pasar el ratón (o al tocar / enfocar), para que el aviso ocupe una línea. */}
         <div className="absolute left-0 top-full z-30 hidden w-[min(34rem,92vw)] pt-1 group-hover:block group-focus-within:block group-focus:block" data-testid="drive-backup-details"><div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-lg">
         {message && <p className="text-xs text-emerald-900" data-testid="drive-backup-message">{message}</p>}

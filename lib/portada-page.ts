@@ -1,6 +1,7 @@
 /** Portada pública de speakdent.cl: presentación editorial, propuesta gratuita y acceso seguro por correo o Google. No muestra ni pide datos clínicos. */
 import { LOGIN_PATH, EMAIL_LOGIN_PATH, GOOGLE_SIGN_OUT_URL } from "./google-login.ts";
 import { PAPEL, PAPEL_CSS } from "./portada-papel.ts";
+import { VENTAJAS_CSS, VENTAJAS_HTML } from "./portada-ventajas.ts";
 import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL, PUBLIC_WHATSAPP_URL } from "./company.ts";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -105,7 +106,7 @@ h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp
 @media(max-width:400px){.specialty-card,.practice-card{grid-template-columns:39% 61%}.specialty-copy h3,.practice-copy h3{font-size:21px}}
 @media(prefers-reduced-motion:reduce){.specialty-card,.practice-card,.specialty-card figure img,.practice-card figure img{transition:none!important;animation:none!important;translate:none!important}}
 @media(max-width:850px){.topbar{grid-template-columns:1fr auto}.nav{display:none}.access-section{gap:35px;padding-block:70px}.btn-row{grid-template-columns:1fr}}
-@media(max-width:600px){body{background:#fbfafc}.canvas{width:100%;margin:0;box-shadow:none}.topbar{min-height:69px;padding-inline:20px}.brand{font-size:20px}.nav-action{padding:9px 11px;font-size:12px}h1{text-align:left;font-size:clamp(44px,11.5vw,66px);margin:0 0 25px}.trust-strip{padding:16px 20px;gap:7px 14px}.trust-strip .line{display:none}.trust-strip span{font-size:12px}.access-section{grid-template-columns:1fr;gap:26px;padding:56px 20px 70px}.access-intro{padding:0}.access-intro h2{font-size:43px;margin-bottom:12px}.access-intro>p:not(.section-kicker){font-size:14px}.access-benefits{display:none}.access-panel{padding:22px;box-shadow:7px 7px 0 #edebf2}.access-panel h3{font-size:25px}.features-section{padding:48px 20px 56px}.features-head{display:block}.features-head h2{font-size:39px}.features-head p{margin-top:12px}.features{grid-template-columns:1fr}.feature{min-height:145px}.feature h3{margin-top:19px}.modules{margin-top:23px}}
+@media(max-width:600px){body{background:#fbfafc}.canvas{width:100%;margin:0;box-shadow:none}.topbar{min-height:69px;padding-inline:20px}.brand{font-size:20px}.nav-action{padding:9px 11px;font-size:12px}h1{text-align:left;font-size:clamp(44px,11.5vw,66px);margin:0 0 25px}.trust-strip{padding:16px 20px;gap:7px 14px}.trust-strip .line{display:none}.trust-strip span{font-size:12px}.access-section{grid-template-columns:1fr;gap:20px;padding:24px 20px 44px}.access-panel{order:-1}.access-intro{order:1;padding:0}.access-intro h2{font-size:43px;margin-bottom:12px}.access-intro>p:not(.section-kicker){font-size:14px}.access-benefits{display:none}.access-panel{padding:22px;box-shadow:7px 7px 0 #edebf2}.access-panel h3{font-size:25px}.features-section{padding:48px 20px 56px}.features-head{display:block}.features-head h2{font-size:39px}.features-head p{margin-top:12px}.features{grid-template-columns:1fr}.feature{min-height:145px}.feature h3{margin-top:19px}.modules{margin-top:23px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 /* Apertura: un vacío a pantalla completa, sin marcos, de donde salen los cubos. */
 .void{position:relative;isolation:isolate;display:flex;flex-direction:column;min-height:100vh;min-height:100svh;overflow:hidden;color:#f5f4f8;background:radial-gradient(ellipse 85% 48% at 50% 40%,rgba(109,79,143,.46),transparent 70%),radial-gradient(ellipse 70% 40% at 88% 78%,rgba(239,137,95,.20),transparent 70%),#0d0a16;touch-action:pan-y}
@@ -177,7 +178,8 @@ h1{position:relative;z-index:1;margin:0 0 24px;text-align:center;font-size:clamp
 .wa:hover{background:#1fbd5a}.wa:focus-visible{outline:3px solid #ef895f;outline-offset:3px}
 @media(max-width:600px){.void-copy{padding-bottom:calc(72px + env(safe-area-inset-bottom))}.pie{padding-bottom:calc(76px + env(safe-area-inset-bottom))}}
 @media print{.wa{display:none}}
-${PAPEL_CSS}</style></head>
+${PAPEL_CSS}
+${VENTAJAS_CSS}</style></head>
 <body><main>
 <section class="void" id="inicio" aria-labelledby="titulo" data-diente="${mask.join(",")}">
 <canvas aria-hidden="true"></canvas>
@@ -190,6 +192,14 @@ ${PAPEL_CSS}</style></head>
 <span class="void-name" aria-hidden="true">Para cirujanos dentistas</span><span class="void-sr">Para cirujanos dentistas</span>
 <div class="void-copy"><h1 id="titulo">Más tiempo.<br><em>Menos papeleo.</em></h1><p>Tu voz prepara la ficha. Tú decides qué se guarda.</p><a class="void-cta" href="#acceso">Entrar a SpeakDent</a></div>
 </section>
+<div class="canvas">
+<div class="trust-strip" aria-label="Condiciones de acceso"><span><b>01</b> &nbsp; 100 % gratis, sin tarjeta</span><i class="line" aria-hidden="true"></i><span><b>02</b> &nbsp; 500 MB incluidos</span><i class="line" aria-hidden="true"></i><span><b>03</b> &nbsp; Espacio privado por profesional</span></div>
+<section class="access-section" id="acceso" aria-labelledby="acceso-titulo"><div class="access-intro"><p class="section-kicker">Acceso a SpeakDent</p><h2 id="acceso-titulo">Tu espacio clínico empieza aquí.</h2><p>Entra con tu correo y un código de 6 dígitos. Si es tu primera vez, se crea tu espacio personal gratuito.</p><ul class="access-benefits"><li>Ficha clínica en tu consulta</li><li>Fotos y radiografías con 500 MB incluidos</li><li>Acceso a clínicas donde participas</li></ul></div>
+<div class="access-panel"><h3>Ingresa a tu consulta</h3><p class="help">Escribe el correo que usarás en SpeakDent.</p>
+${error ? `<p class="error" role="alert">${escape(error)}</p>` : ""}
+<form class="mail" method="post" action="${EMAIL_LOGIN_PATH}" data-entrada-correo><label class="f" for="correo">Correo electrónico</label><input id="correo" name="correo" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="nombre@consulta.cl" required><div class="btn-row"><button class="primary" type="submit" name="entrada" value="personal" data-entrada="personal">Entrar a mi consulta</button><button class="clinic" type="submit" name="entrada" value="clinica" data-entrada="clinica">${BUILDING}Entrar a una clínica</button></div><label class="own"><input type="checkbox" name="equipo" value="compartido"><span>Es un computador que no es mío. La sesión se cierra a los 15 minutos sin uso y a las 2 horas.</span></label></form>
+<p class="signup-note"><strong>¿Primera vez?</strong> Tu espacio personal incluye 500 MB para fotos y radiografías.</p><p class="sep" aria-hidden="true">o continúa con</p><a class="alt" href="${LOGIN_PATH}?entrada=personal" data-entrada="personal">${GOOGLE_G}Continuar con Google</a><p class="google-note">Si perteneces a una clínica, también puedes <a class="clinic-link" href="${LOGIN_PATH}?entrada=clinica" data-entrada="clinica">entrar con Google a ella</a>.</p></div></section>
+</div>
 <section class="free" data-libre aria-label="SpeakDent en la consulta diaria">
 <div class="free-stick">
 <canvas aria-hidden="true"></canvas>
@@ -203,12 +213,7 @@ ${PAPEL_CSS}</style></head>
 </div>
 </section>
 <div class="canvas">
-<div class="trust-strip" aria-label="Condiciones de acceso"><span><b>01</b> &nbsp; 100 % gratis, sin tarjeta</span><i class="line" aria-hidden="true"></i><span><b>02</b> &nbsp; 500 MB incluidos</span><i class="line" aria-hidden="true"></i><span><b>03</b> &nbsp; Espacio privado por profesional</span></div>
-<section class="access-section" id="acceso" aria-labelledby="acceso-titulo"><div class="access-intro"><p class="section-kicker">Acceso a SpeakDent</p><h2 id="acceso-titulo">Tu espacio clínico empieza aquí.</h2><p>Entra con tu correo y un código de 6 dígitos. Si es tu primera vez, se crea tu espacio personal gratuito.</p><ul class="access-benefits"><li>Ficha clínica en tu consulta</li><li>Fotos y radiografías con 500 MB incluidos</li><li>Acceso a clínicas donde participas</li></ul></div>
-<div class="access-panel"><h3>Ingresa a tu consulta</h3><p class="help">Escribe el correo que usarás en SpeakDent.</p>
-${error ? `<p class="error" role="alert">${escape(error)}</p>` : ""}
-<form class="mail" method="post" action="${EMAIL_LOGIN_PATH}" data-entrada-correo><label class="f" for="correo">Correo electrónico</label><input id="correo" name="correo" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="nombre@consulta.cl" required><div class="btn-row"><button class="primary" type="submit" name="entrada" value="personal" data-entrada="personal">Entrar a mi consulta</button><button class="clinic" type="submit" name="entrada" value="clinica" data-entrada="clinica">${BUILDING}Entrar a una clínica</button></div><label class="own"><input type="checkbox" name="equipo" value="compartido"><span>Es un computador que no es mío. La sesión se cierra a los 15 minutos sin uso y a las 2 horas.</span></label></form>
-<p class="signup-note"><strong>¿Primera vez?</strong> Tu espacio personal incluye 500 MB para fotos y radiografías.</p><p class="sep" aria-hidden="true">o continúa con</p><a class="alt" href="${LOGIN_PATH}?entrada=personal" data-entrada="personal">${GOOGLE_G}Continuar con Google</a><p class="google-note">Si perteneces a una clínica, también puedes <a class="clinic-link" href="${LOGIN_PATH}?entrada=clinica" data-entrada="clinica">entrar con Google a ella</a>.</p></div></section>
+${VENTAJAS_HTML}
 <section class="specialty-section" id="especialidades" aria-labelledby="especialidades-titulo">
 <div class="showcase-heading"><div><p class="section-kicker">Clínica / Especialidades</p><h2 id="especialidades-titulo">Cada disciplina,<br>su propio espacio.</h2></div><p>La información de cada tratamiento, organizada para seguir el caso sin perder el contexto.</p></div>
 <div class="spotlight-panel" aria-label="Flujo de trabajo"><div class="spotlight-content"><div class="spotlight-top"><span>SpeakDent / Flujo de trabajo</span><span>01 — 03</span></div><h3>Tu voz prepara la ficha.<br>Tú decides qué se guarda.</h3><p>SpeakDent redacta una propuesta de evolución y prepara los hallazgos del odontograma a partir de lo dictado. Solo lo que apruebas se guarda y actualiza la ficha.</p><ol class="spotlight-steps"><li><span>01</span> Dicta la atención en tu ficha</li><li><span>02</span> Revisa evolución y odontograma</li><li><span>03</span> Aprueba y guarda los cambios</li></ol><a href="#acceso">Entrar a mi consulta</a></div></div>

@@ -56,8 +56,8 @@ export function AddressExtras({ profile, onChange }: { profile: PatientProfile; 
 
 function ContactsEditor({ title, items, onChange, testId }: { title: string; items: PatientContact[]; onChange: (items: PatientContact[]) => void; testId: string }) {
   const update = (index: number, patch: Partial<PatientContact>) => onChange(items.map((item, i) => i === index ? { ...item, ...patch } : item));
-  return <div className="space-y-2 rounded-lg border border-[#dddbe6] bg-[#faf9fd] p-3" data-testid={testId}>
-    <p className="text-xs font-semibold uppercase tracking-wide text-[#473a6d]">{title}</p>
+  return <div className="space-y-2 rounded-lg border border-[#e9e0d8] bg-[#fdfbf9] p-3" data-testid={testId}>
+    <p className="text-xs font-semibold uppercase tracking-wide text-[#594775]">{title}</p>
     {items.map((item, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
       <Input value={item.name} maxLength={160} onChange={event => update(index, { name: event.target.value })} placeholder="Nombre" aria-label={`${title}: nombre`} />
       <Input value={item.relationship} maxLength={80} onChange={event => update(index, { relationship: event.target.value })} placeholder="Parentesco" aria-label={`${title}: parentesco`} />
@@ -72,9 +72,9 @@ function ContactsEditor({ title, items, onChange, testId }: { title: string; ite
 export function CarePanel({ profile, onChange }: { profile: PatientProfile; onChange: Change }) {
   const [open, setOpen] = useState<"companions" | "responsibles" | null>(null);
   const toggle = (key: "companions" | "responsibles") => setOpen(current => current === key ? null : key);
-  const pill = "rounded-full bg-[#473a6d] px-4 py-2 text-sm font-medium text-white hover:bg-[#3a2f5a]";
+  const pill = "rounded-full bg-[#594775] px-4 py-2 text-sm font-medium text-white hover:bg-[#4b3b62]";
   return <div className="space-y-3">
-    <fieldset className="flex items-center justify-center gap-4 text-sm font-semibold text-[#473a6d]">
+    <fieldset className="flex items-center justify-center gap-4 text-sm font-semibold text-[#594775]">
       <legend className="sr-only">Titular o carga</legend>
       <label className="flex items-center gap-1.5"><input type="radio" name="holder-type" checked={profile.holderType === "titular"} onChange={() => onChange({ holderType: "titular" })} data-testid="patient-holder" />Titular</label>
       <span aria-hidden="true">/</span>
@@ -88,9 +88,9 @@ export function CarePanel({ profile, onChange }: { profile: PatientProfile; onCh
     <Field label="Sucursal"><Input value={profile.branch} maxLength={160} onChange={event => onChange({ branch: event.target.value })} placeholder="Sucursal" data-testid="patient-branch" /></Field>
     <Field label="Tratante"><Input value={profile.attendingDentist} maxLength={160} onChange={event => onChange({ attendingDentist: event.target.value })} placeholder="Profesional tratante" data-testid="patient-attending" /></Field>
     <fieldset className="space-y-1.5">
-      <legend className="text-[13px] font-semibold text-[#35343f]">Referencia</legend>
+      <legend className="text-[13px] font-semibold text-[#37353e]">Referencia</legend>
       {REFERRALS.map(option => <label key={option} className="flex items-center gap-2 text-[13px]"><input type="radio" name="patient-referral" checked={profile.referral === option} onChange={() => onChange({ referral: option })} data-testid={`patient-referral-${option}`} />{option}</label>)}
-      {profile.referral && <button type="button" className="text-xs text-[#473a6d] underline" onClick={() => onChange({ referral: "" })}>Quitar referencia</button>}
+      {profile.referral && <button type="button" className="text-xs text-[#594775] underline" onClick={() => onChange({ referral: "" })}>Quitar referencia</button>}
     </fieldset>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={pill} onClick={() => toggle("companions")} aria-expanded={open === "companions"} data-testid="patient-companions-toggle">Acompañantes Paciente{profile.companions.length ? ` (${profile.companions.length})` : ""}</button>

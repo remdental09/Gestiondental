@@ -35,8 +35,8 @@ type FamilyRule = { family: TreatmentFamily; name: string; is: RegExp; closes?: 
 const RULES: FamilyRule[] = [
   { family: "implante", name: "Implante", is: /implante|pilar de cicatrizacion|segunda (?:cirugia|fase)|oseointegra/, closes: /corona sobre implante|corona (?:atornillada|cementada) sobre|rehabilitacion sobre implante|se (?:instala|atornilla|cementa)\w* (?:la )?corona/, next: "Falta la rehabilitación sobre el implante." },
   { family: "endodoncia", name: "Endodoncia", is: /endodon|tratamiento de conductos?|pulpectom|trepanacion|apertura cameral|instrumentacion|conometr|conductometr|gutapercha|medicacion intraconducto|obturacion de (?:los )?conductos?/, closes: /gutapercha|obturacion de (?:los )?conductos?|(?:endodoncia|tratamiento de conductos?) (?:terminad|finalizad|completad)\w*|se obturan? (?:los )?conductos?/, next: "Falta obturar los conductos." },
-  { family: "corona", name: "Corona", is: /corona|tallado|munon|perno|prueba de (?:metal|estructura|casquete|bizcocho)|incrustacion|onlay|inlay|carilla/, closes: /(?:se )?cementa\w* (?:la |una )?(?:corona|incrustacion|onlay|inlay|carilla)(?! provisori)|(?:corona|incrustacion|carilla) (?:definitiva )?cementada(?! provisori)|cementacion definitiva|instalacion de (?:la )?corona definitiva|corona de (?:zirconio|disilicato|metal ceramica) colocada|^fdi \d\.\d: corona de (?:resina|otro(?: material)?) colocada\.?$/, next: "Falta el cementado definitivo." },
-  { family: "protesis", name: "Prótesis", is: /protesis|puente|rebasado/, closes: /se (?:instala|entrega)\w* (?:la )?protesis|instalacion de (?:la )?protesis|se cementa\w* (?:el )?puente/, next: "Falta la instalación." },
+  { family: "corona", name: "Corona", is: /corona|tallado|munon|perno|espiga|prueba de (?:metal|estructura|casquete|bizcocho)|incrustacion|onlay|inlay|overlay|endocrown|carilla/, closes: /(?:se )?cementa\w* (?:la |una )?(?:corona|incrustacion|onlay|inlay|overlay|endocrown|carilla)(?! provisori)|(?:corona|incrustacion|onlay|inlay|overlay|endocrown|carilla) (?:definitiva |directa )?(?:cementada|colocada|realizada)(?! provisori)|(?:incrustacion tipo (?:onlay|inlay|overlay|endocrown)|carilla vestibular \([^)]{1,40}\)) (?:definitiva |directa )?(?:cementada|colocada|realizada)(?! provisori)|cementacion definitiva|instalacion de (?:la )?corona definitiva|corona de (?:zirconio|disilicato|metal ceramica) colocada|^fdi \d\.\d: corona de (?:resina|otro(?: material)?) colocada\.?$/, next: "Falta el cementado definitivo." },
+  { family: "protesis", name: "Prótesis", is: /protesis|puente|pontico|rebasado/, closes: /se (?:instala|entrega)\w* (?:la )?protesis|instalacion de (?:la )?protesis|reparacion de protesis|rebasado de protesis|se cementa\w* (?:el )?puente|(?:pilar de puente|pontico) (?:definitivo )?(?:cementado|instalado)(?! provisori)/, next: "Falta la instalación." },
   { family: "ortodoncia", name: "Ortodoncia", is: /bracket|ortodon|boton (?:para|de) traccion|tubo ortod|retenedor/, closes: /retiro de (?:brackets?|aparatologia|aparatos)|se retiran? (?:los )?brackets?|entrega de retenedor/, next: "Aparatología en boca." },
   { family: "exodoncia", name: "Exodoncia", is: /exodoncia|extraccion|se extrae/, single: true },
   { family: "provisorio", name: "Obturación provisoria", is: /provisori|cavit|\birm\b|eugenat|oxido de zinc|inactiva/, next: "Falta la restauración definitiva." },
@@ -169,9 +169,9 @@ export const MARK_LABEL: Record<ToothMarkKind, string> = { endodoncia: "Endodonc
 export const MARK_SHORT: Record<ToothMarkKind, string> = { endodoncia: "E", perno: "P", carilla: "Ca", onlay: "On", protesis: "Pr", ortodoncia: "Or" };
 const MARK_TEST: Array<[ToothMarkKind, RegExp, TreatmentFamily[]]> = [
   ["endodoncia", /./, ["endodoncia"]],
-  ["perno", /perno|poste|munon/, ["corona", "endodoncia", "otro"]],
+  ["perno", /perno|poste|munon|espiga/, ["corona", "endodoncia", "otro"]],
   ["carilla", /carilla/, ["corona", "obturacion", "otro"]],
-  ["onlay", /onlay|inlay|incrustacion/, ["corona", "otro"]],
+  ["onlay", /onlay|inlay|overlay|endocrown|incrustacion/, ["corona", "otro"]],
   ["protesis", /puente|pontico|protesis fija|pilar de puente/, ["protesis", "corona", "otro"]],
   ["ortodoncia", /./, ["ortodoncia"]],
 ];

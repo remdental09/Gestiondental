@@ -6,8 +6,8 @@ const src = readFileSync(new URL("../components/odontogram.tsx", import.meta.url
 
 test("en el celular el odontograma se ve por cuadrante, sin scroll lateral", () => {
   assert.match(src, /data-testid="odontogram-mobile"/);
-  assert.match(src, /sm:hidden" data-testid="odontogram-mobile"/);
-  assert.match(src, /hidden space-y-3 overflow-x-auto sm:block/);
+  assert.match(src, /space-y-3 2xl:hidden" data-testid="odontogram-mobile"/);
+  assert.match(src, /hidden space-y-3 2xl:block/);
   assert.match(src, /quadrantRows\(dentition,mobileQuad\)\.map/);
   assert.match(src, /grid-cols-8/);
 });
@@ -15,7 +15,7 @@ test("en el celular el odontograma se ve por cuadrante, sin scroll lateral", () 
 test("la cuadrícula del celular muestra el esquema de caras en solo lectura; se edita en la ficha de la pieza", () => {
   assert.match(src, /<OcclusalToothView compact=\{compact\}/);
   assert.match(src, /compact\?"pointer-events-none aspect-square/);
-  assert.match(src, /onClick=\{\(\)=>\{setMessage\(""\);setSelectedTooth\(tooth\)\}\} onDoubleClick=\{e=>\{setMessage\(""\);setSelectedTooth\(tooth\);if\(compact\)setSheetOpen\(true\);else openTooth3D/);
+  assert.match(src, /onClick=\{\(\)=>\{setMessage\(""\);setSelectedTooth\(tooth\);if\(compact\)setSheetOpen\(true\)\}\} onDoubleClick=\{e=>\{setMessage\(""\);setSelectedTooth\(tooth\);if\(compact\)setSheetOpen\(true\);else openTooth3D/);
 });
 
 test("la ficha de la pieza se abre como hoja inferior en el celular y se cierra", () => {
@@ -24,4 +24,15 @@ test("la ficha de la pieza se abre como hoja inferior en el celular y se cierra"
   assert.match(src, /"max-sm:hidden"/);
   assert.match(src, /Cerrar ficha de la pieza/);
   assert.match(src, /e\.key==="Escape"&&!escapeTaken\([^;]*\)setSheetOpen\(false\)/);
+});
+
+test("cada pieza identifica la equivalencia chilena", () => {
+  assert.match(src, /title=\{`Chile \$\{chileCode\(tooth\)\}`\}[^>]*>\{chileCode\(tooth\)\}/);
+  assert.match(src, /Número gris = código Chile/);
+});
+
+test("la tira de piezas va limpia: sin marco ni fondo cuando no hay hallazgos", () => {
+  assert.match(src, /"border-transparent bg-transparent text-\[#42565c\]"/);
+  assert.doesNotMatch(src, /hover:border-\[#72b9b5\]/);
+  assert.match(src, /Corona = borde azul/);
 });

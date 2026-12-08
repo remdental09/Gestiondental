@@ -225,7 +225,7 @@ function ArchRow({ jaw, face, geo, view, images, gumOpacity, selected, teeth, on
         const y = view.gumY[Math.max(0, Math.min(view.gumY.length - 1, Math.round(xs[k])))] - (solo ? 9 : 14);
         const tone = depthTone(site.depth);
         return <span key={`${slot.tooth}-${k}`} aria-hidden="true" title={!site.measured ? "Valor normal por defecto (sin medir)" : `${site.depth} mm${site.bleeding ? ", sangrado" : ""}${site.suppuration ? ", supuración" : ""}`}
-          className={`pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-[#130f1e]/90 font-bold leading-none ${solo ? "size-5 text-[10px]" : "size-[13px] text-[7px]"} ${TONE_STYLE[tone]} ${site.measured ? "" : "opacity-55"}`}
+          className={`pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-[#1f1829]/90 font-bold leading-none ${solo ? "size-5 text-[10px]" : "size-[13px] text-[7px]"} ${TONE_STYLE[tone]} ${site.measured ? "" : "opacity-55"}`}
           style={{ left: pctX(xs[k]), top: pctY(y) }}>{site.depth ?? ""}</span>;
       });
     })}
@@ -234,15 +234,15 @@ function ArchRow({ jaw, face, geo, view, images, gumOpacity, selected, teeth, on
 
 function FaceAndGum({ face, setFace, gumPct, setGumPct, label }: { face: ArchFace; setFace: (face: ArchFace) => void; gumPct: number; setGumPct: (value: number) => void; label: string }) {
   return <div className="flex flex-wrap items-center justify-between gap-3">
-    <div role="group" aria-label={label} className="inline-flex rounded-full border border-[#dddbe6] bg-white p-1 text-sm">
-      {(["vestibular", "lingual"] as const).map(option => <button key={option} type="button" aria-pressed={face === option} onClick={() => setFace(option)} className={`rounded-full px-4 py-1.5 font-medium transition-colors ${face === option ? "bg-[#473a6d] text-white" : "text-[#57566a] hover:bg-[#efeef4]"}`}>{option === "vestibular" ? "Vestibular" : "Lingual / palatino"}</button>)}
+    <div role="group" aria-label={label} className="inline-flex rounded-full border border-[#e9e0d8] bg-white p-1 text-sm">
+      {(["vestibular", "lingual"] as const).map(option => <button key={option} type="button" aria-pressed={face === option} onClick={() => setFace(option)} className={`rounded-full px-4 py-1.5 font-medium transition-colors ${face === option ? "bg-[#594775] text-white" : "text-[#5b5769] hover:bg-[#f7f1eb]"}`}>{option === "vestibular" ? "Vestibular" : "Lingual / palatino"}</button>)}
     </div>
-    <label className="flex items-center gap-2 text-xs text-[#57566a]">Encía translúcida
-      <input type="range" min={0} max={100} value={gumPct} onChange={event => setGumPct(Number(event.target.value))} aria-label="Opacidad de la encía" className="w-32 accent-[#473a6d]" />
+    <label className="flex items-center gap-2 text-xs text-[#5b5769]">Encía translúcida
+      <input type="range" min={0} max={100} value={gumPct} onChange={event => setGumPct(Number(event.target.value))} aria-label="Opacidad de la encía" className="w-32 accent-[#594775]" />
     </label>
   </div>;
 }
-const STAGE = "rounded-2xl border border-[#2a2142] bg-[radial-gradient(60%_45%_at_85%_0%,rgba(239,137,95,.18),transparent_70%),radial-gradient(70%_55%_at_10%_8%,rgba(120,96,196,.26),transparent_70%),linear-gradient(#171127,#0d0a16)]";
+const STAGE = "rounded-2xl border border-[#392c4c] bg-[radial-gradient(60%_45%_at_85%_0%,rgba(239,137,95,.18),transparent_70%),radial-gradient(70%_55%_at_10%_8%,rgba(120,96,196,.26),transparent_70%),linear-gradient(#241a32,#191222)]";
 
 /** Una sola pieza, igual que en la arcada (misma foto, encía y hueso según las medidas), ampliada para el análisis unitario. */
 export function PerioToothScene({ tooth, data, status, requestedFace }: { tooth: number; data: PerioTooth | undefined; status?: string; /** Cara pedida por el dictado guiado: la vista cambia sola al pasar a palatino/lingual. */ requestedFace?: ArchFace }) {
@@ -282,8 +282,8 @@ export function PerioArch({ teeth, toothStatuses, selected, onSelect, onOpen, re
   const faceLabel = face === "vestibular" ? "Vestibular" : "Lingual / palatino";
   return <div className="space-y-3">
     <FaceAndGum face={face} setFace={setFace} gumPct={gumPct} setGumPct={setGumPct} label="Cara de la arcada" />
-    <div className={`overflow-x-auto ${STAGE}`}>
-      <div className="min-w-[1100px] min-[1800px]:min-w-[780px] px-2 py-3 text-white">
+    <div className={`${STAGE}`}>
+      <div className="w-full min-w-0 px-2 py-3 text-white">
         <p className="px-4 text-[11px] font-semibold uppercase tracking-wider text-white/55">Maxilar · {faceLabel}</p>
         <ArchRow jaw="upper" face={face} geo={geos.upper} view={views.upper} images={images} gumOpacity={gumPct / 100} selected={selected} teeth={teeth} onSelect={onSelect} onOpen={onOpen} />
         <div className="mx-auto my-1 h-px w-[70%] bg-gradient-to-r from-transparent via-white/20 to-transparent" />
@@ -291,7 +291,7 @@ export function PerioArch({ teeth, toothStatuses, selected, onSelect, onOpen, re
         <p className="px-4 text-[11px] font-semibold uppercase tracking-wider text-white/55">Mandíbula · {faceLabel}</p>
       </div>
     </div>
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#615f73]">
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#646072]">
       <span className="text-emerald-800">0–3 mm</span><span className="text-amber-900">4–5 mm</span><span className="text-rose-800">≥6 mm</span><span>gota de sangre: sangrado · pus cremoso: supuración (el fluido sale del margen gingival del sitio; en la pieza ampliada se ve más grande) · números tenues: valor normal por defecto, sin medir</span>
       <span>La cresta ósea es una estimación (nivel de inserción; 2 mm bajo la UAC si está sano); la altura real se confirma con radiografía. Un clic selecciona la pieza; doble clic la abre en grande.</span>
     </div>

@@ -64,7 +64,7 @@ test('servidor y pantalla: fecha manual validada, nota de pieza y botón en la p
   assert.match(route, /action === "addToothNote"/);
   assert.match(route, /Revisa la fecha: no puede ser futura/);
   assert.match(route, /manualTitle \|\| fallbackTitle/);
-  assert.match(src('components/odontogram.tsx'), /<ToothEvolve key=\{selected\}/);
+  assert.match(src('components/odontogram.tsx'), /<ToothEvolve key=\{`evolve-\$\{selected\}`\}/);
   assert.match(src('components/odontogram.tsx'), /onEvolveTooth\?:/);
   assert.match(src('app/page.tsx'), /onEvolveTooth=\{chartDate\?undefined:evolveTooth\}/);
   const ui = src('components/tooth-evolve.tsx');
@@ -95,7 +95,7 @@ test('lo que la pieza no admite se rechaza antes de crear la evolución', () => 
 
 test('«Evolucionar pieza» crea la evolución y liga a ella los cambios del odontograma', () => {
   const page = src('app/page.tsx'), route = src('app/api/clinical/route.ts');
-  assert.match(page, /action:"addNote",patientId,\.\.\.evolveNote\(/);
+  assert.match(page, /action:"addNote",patientId,\.\.\.\(target\.kind==="zone"\?evolveZoneNote\(target\.zone,input,note\):evolveNote\(/);
   assert.match(page, /sourceEvolutionId:saved\.note\.id,sourceActionId:`evolve:\$\{index\}`/);
   assert.match(route, /input\.chartHandled !== true/);
 });

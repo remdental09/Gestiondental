@@ -56,6 +56,10 @@ const NOT_WRITTEN = {
   // Solo columnas simples: el formato de sus listas se prueba en las pruebas de implantes.
   // treatment_plan se transforma a objeto validado por backupImplant antes de llegar al documento.
   implants: ['created_by', 'history', 'images', 'stage_notes', 'connection', 'treatment_plan'],
+  // El plan se resume con sus cuotas legibles; la fecha de creación y la primera fecha duplicada no se imprimen.
+  payment_schedules: ['created_at', 'first_due_on'],
+  payment_schedule_installments: ['created_at'],
+  payment_schedule_allocations: ['created_at'],
 };
 
 test('cada columna de cada parte de la ficha llega a la copia, y nada de otra ficha ni de otro espacio', async () => {
@@ -63,7 +67,7 @@ test('cada columna de cada parte de la ficha llega a la copia, y nada de otra fi
   app.sqlite.exec('DELETE FROM patients');
   const fill = (patientId, owner, mark) => {
     const base = patientId * 100;
-    const ids = { patients: patientId, evolutions: base + 1, budgets: base + 2, appointments: base + 3, payments: base + 4, patient_documents: base + 5, calendar_events: base + 6 };
+    const ids = { patients: patientId, evolutions: base + 1, budgets: base + 2, appointments: base + 3, payments: base + 4, patient_documents: base + 5, calendar_events: base + 6, payment_schedules: `schedule-${base}`, payment_schedule_installments: `installment-${base}`, payment_schedule_allocations: `schedule-allocation-${base}` };
     const marked = (table, fixed = {}) => {
       const values = {};
       for (const column of app.columns(table)) values[column] = `${mark}-${table}-${column}`;
@@ -90,7 +94,10 @@ test('cada columna de cada parte de la ficha llega a la copia, y nada de otra fi
     marked('patient_anamnesis', { data: JSON.stringify({ observations: `${mark}-patient_anamnesis-data` }) });
     for (const source of EXTRA_SOURCES) {
       if (source.table === 'appointments') continue;
-      const fixed = { evolution_id: ids.evolutions, budget_id: ids.budgets, payment_id: ids.payments, ref_id: ids.appointments, source: 'app' };
+      const fixed = { evolution_id: ids.evolutions, budget_id: ids.budgets, payment_id: ids.payments, ref_id: ids.appointments, schedule_id: ids.payment_schedules, installment_id: ids.payment_schedule_installments, source: 'app' };
+      if (source.table === 'payment_schedules') Object.assign(fixed, { total_amount: 1000, installment_count: 2, frequency: 'monthly', status: 'active' });
+      if (source.table === 'payment_schedule_installments') Object.assign(fixed, { number: 1, amount: 1000, due_on: '2026-12-06' });
+      if (source.table === 'payment_schedule_allocations') Object.assign(fixed, { amount: 1000 });
       for (const column of source.json ?? []) fixed[column] = json(source.table).replace('-data', '-' + column);
       marked(source.table, fixed);
     }
@@ -106,11 +113,16 @@ test('cada columna de cada parte de la ficha llega a la copia, y nada de otra fi
   for (const table of checked) {
     const omit = new Set(['id', 'owner_id', 'patient_id', ...(NOT_WRITTEN[table] ?? []), ...EXTRA_SOURCES.filter(source => source.table === table && !CORE_TABLES.includes(table)).flatMap(source => source.omit ?? [])]);
     // Referencias entre tablas: llevan el número real, no la marca.
-    for (const reference of ['evolution_id', 'budget_id', 'payment_id', 'ref_id', 'source', 'document_id']) omit.add(reference);
+    for (const reference of ['evolution_id', 'budget_id', 'payment_id', 'ref_id', 'source', 'document_id', 'schedule_id', 'installment_id']) omit.add(reference);
     if (table === 'evolutions') omit.delete('status');
     for (const column of app.columns(table)) {
       if (omit.has(column)) continue;
-      const value = table === 'evolutions' && column === 'status' ? 'anulada' : `PROPIA-${table}-${column}`;
+      const readableValues = {
+        payment_schedules: { total_amount: "$1.000", installment_count: "2", frequency: "Mensual", status: "Activo" },
+        payment_schedule_installments: { number: "Cuota 1", amount: "$1.000", due_on: "06-12-2026" },
+        payment_schedule_allocations: { amount: "$1.000" },
+      };
+      const value = table === 'evolutions' && column === 'status' ? 'anulada' : readableValues[table]?.[column] ?? `PROPIA-${table}-${column}`;
       if (!text.includes(value)) missing.push(`${table}.${column}`);
     }
   }

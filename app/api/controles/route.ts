@@ -2,7 +2,7 @@ import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { addControl, deleteControl, getControl, listControls, updateControl } from "@/app/followup-db";
 import { backfillControlAppointments, cancelControlAppointment, completeControlAppointment, moveControlAppointment, rescheduleRemovedControl, restoreCancelledControl, scheduleControl } from "@/app/control-agenda";
 import { isIsoDay, json, ownedPatient, positiveId, sameOrigin, shortText } from "@/app/followup-http";
-import { DEFAULT_CONTROL_TIME, isClockTime, isControlStatus, weekendName } from "@/lib/next-control";
+import { controlAppointmentReason, DEFAULT_CONTROL_TIME, isClockTime, isControlStatus, weekendName } from "@/lib/next-control";
 
 const todayInChile = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
@@ -49,11 +49,19 @@ export async function POST(request: Request) {
   const evolutionId = s.body.evolutionId === undefined || s.body.evolutionId === null ? null : positiveId(s.body.evolutionId);
   if (s.body.time !== undefined && !isClockTime(s.body.time)) return json({ error: "Hora inválida." }, 400);
   const time = isClockTime(s.body.time) ? s.body.time : DEFAULT_CONTROL_TIME;
+  const { APPOINTMENT_FUTURE_ERROR, isFutureChileAppointment } = await import("@/lib/appointment-booking");
+  if (!isFutureChileAppointment(s.body.dueOn, time)) return json({ error: APPOINTMENT_FUTURE_ERROR }, 409);
+  const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(s.user.userId, { patientId, day: s.body.dueOn, time, reason: controlAppointmentReason(reason), minutes: 30 });
+  if (conflict) return json({ error: conflict }, 409);
   let control;
   try { control = await addControl(s.user.userId, { patientId, dueOn: s.body.dueOn, reason, note, evolutionId, createdBy: (s.user.fullName || s.user.displayName || "").slice(0, 120) }); }
   catch { return json({ error: "No se pudo guardar el control." }, 500); }
   // El control queda como cita en la agenda (y en Google Calendar si hay permiso de escritura).
   const agenda = await scheduleControl(s.user.userId, control.id, time).catch(() => null);
+  if (agenda?.error) {
+    await deleteControl(s.user.userId, control.id).catch(() => undefined);
+    return json({ error: agenda.error }, 409);
+  }
   return json({ control: agenda?.control ?? control, calendar: agenda?.calendar ?? "sin-cita", weekend: weekendName(control.dueOn) });
 }
 
@@ -73,6 +81,18 @@ export async function PATCH(request: Request) {
   try {
     const before = await getControl(ownerId, id);
     if (!before) return json({ error: "Control no encontrado." }, 404);
+    const nextStatus = patch.status ?? before.status;
+    const nextDay = patch.dueOn ?? before.dueOn;
+    const nextReason = patch.reason ?? before.reason;
+    const shouldSchedule = nextStatus !== "descartado" && nextStatus !== "realizado" &&
+      (Boolean(before.appointmentId) || patch.status === "agendado" || before.status === "descartado" || before.status === "realizado");
+    if (shouldSchedule && (patch.dueOn !== undefined || time !== undefined || patch.reason !== undefined || patch.status === "agendado" || before.status === "descartado" || before.status === "realizado")) {
+      const { APPOINTMENT_FUTURE_ERROR, isFutureChileAppointment } = await import("@/lib/appointment-booking");
+      const nextTime = time ?? before.appointmentTime ?? DEFAULT_CONTROL_TIME;
+      if (!isFutureChileAppointment(nextDay, nextTime)) return json({ error: APPOINTMENT_FUTURE_ERROR }, 409);
+      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: before.patientId, day: nextDay, time: nextTime, reason: controlAppointmentReason(nextReason), minutes: 30 }, before.appointmentId || undefined);
+      if (conflict) return json({ error: conflict }, 409);
+    }
     let control = await updateControl(ownerId, id, patch);
     if (!control) return json({ error: "Control no encontrado." }, 404);
     let calendar: string = "sin-cita";

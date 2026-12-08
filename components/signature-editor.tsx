@@ -309,52 +309,52 @@ export function SignatureEditor({ compact = false, kind = "firma" }: { compact?:
   };
 
   const big = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold disabled:opacity-50";
-  return <section className={compact ? "space-y-2" : "rounded-xl border border-[#e6e4ee] bg-white p-4"} data-testid={isStamp ? "stamp-editor" : "signature-editor"}>
-    <div className="flex items-start gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#eeebf3] text-[#473a6d]"><Pencil className="size-4" aria-hidden="true"/></span><div><h3 className="font-semibold">{words.title}</h3><p className="mt-0.5 text-sm text-[#615f73]">{isStamp ? "Sube una foto o imagen de tu timbre. Se recorta sola y se imprime bajo tu firma (≈ 5 × 2,5 cm) en todos tus documentos." : "Firma con el dedo sobre la línea o sube una foto/imagen. Se recorta sola y se imprime grande (≈ 6,5 × 2,7 cm) en todos tus documentos."}</p></div></div>
-    <div data-back={full ? "cerrar" : undefined} className={full ? "fixed inset-0 z-[70] flex flex-col gap-3 bg-[#f3f1f7] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" : "mt-3"} data-testid="signature-pad-area" role={full ? "dialog" : undefined} aria-modal={full ? true : undefined} aria-label={full ? "Firma en pantalla completa" : undefined}>
-      {full && <p className="text-center text-sm text-[#615f73]">Gira el teléfono para tener más espacio. Firma sobre la línea.</p>}
+  return <section className={compact ? "space-y-2" : "rounded-xl border border-[#efe9e3] bg-white p-4"} data-testid={isStamp ? "stamp-editor" : "signature-editor"}>
+    <div className="flex items-start gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#f6efe8] text-[#594775]"><Pencil className="size-4" aria-hidden="true"/></span><div><h3 className="font-semibold">{words.title}</h3><p className="mt-0.5 text-sm text-[#646072]">{isStamp ? "Sube una foto o imagen de tu timbre. Se recorta sola y se imprime bajo tu firma (≈ 5 × 2,5 cm) en todos tus documentos." : "Firma con el dedo sobre la línea o sube una foto/imagen. Se recorta sola y se imprime grande (≈ 6,5 × 2,7 cm) en todos tus documentos."}</p></div></div>
+    <div data-back={full ? "cerrar" : undefined} className={full ? "fixed inset-0 z-[70] flex flex-col gap-3 bg-[#f9f4ef] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" : "mt-3"} data-testid="signature-pad-area" role={full ? "dialog" : undefined} aria-modal={full ? true : undefined} aria-label={full ? "Firma en pantalla completa" : undefined}>
+      {full && <p className="text-center text-sm text-[#646072]">Gira el teléfono para tener más espacio. Firma sobre la línea.</p>}
       <div className={full ? "relative min-h-0 w-full flex-1" : "relative left-1/2 h-[clamp(220px,60vw,260px)] w-[min(94vw,720px)] -translate-x-1/2 sm:left-0 sm:w-full sm:max-w-[720px] sm:translate-x-0 lg:h-[300px]"} data-testid="signature-pad">
-        <canvas ref={canvasRef} aria-label={isStamp ? "Vista del timbre" : "Cuadro para firmar con el dedo"} onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} className={`absolute inset-0 block size-full touch-none select-none rounded-xl border-2 border-dashed border-[#bcb5cc] bg-white ${locked ? "pointer-events-none" : "cursor-crosshair"}`} style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}/>
-        {!locked && !isStamp && <div aria-hidden="true" className="pointer-events-none absolute inset-x-5 flex items-end gap-2 border-b-2 border-[#9a93ad] pb-1 text-[#9a93ad]" style={{ top: `calc(${BASELINE_RATIO * 100}% - 1.75rem)`, height: "1.75rem" }} data-testid="signature-baseline"><span className="text-xl font-semibold leading-none">✕</span><span className="text-sm font-medium uppercase tracking-wider">Firme aquí</span></div>}
+        <canvas ref={canvasRef} aria-label={isStamp ? "Vista del timbre" : "Cuadro para firmar con el dedo"} onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} className={`absolute inset-0 block size-full touch-none select-none rounded-xl border-2 border-dashed border-[#beb9c8] bg-white ${locked ? "pointer-events-none" : "cursor-crosshair"}`} style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}/>
+        {!locked && !isStamp && <div aria-hidden="true" className="pointer-events-none absolute inset-x-5 flex items-end gap-2 border-b-2 border-[#9c98a8] pb-1 text-[#9c98a8]" style={{ top: `calc(${BASELINE_RATIO * 100}% - 1.75rem)`, height: "1.75rem" }} data-testid="signature-baseline"><span className="text-xl font-semibold leading-none">✕</span><span className="text-sm font-medium uppercase tracking-wider">Firme aquí</span></div>}
       </div>
       {!locked && !isStamp && <div className="mt-3" role="group" aria-label="Color de la firma" data-testid="signature-inks">
-        <p className="mb-1.5 text-sm font-medium text-[#615f73]">Color de la firma</p>
+        <p className="mb-1.5 text-sm font-medium text-[#646072]">Color de la firma</p>
         <div className="flex flex-wrap items-center gap-2">
-          {SIGNATURE_INKS.map(option => <button key={option.id} type="button" onClick={() => pickInk(option.value)} aria-pressed={ink === option.value} aria-label={option.label} title={option.label} data-testid={`signature-ink-${option.id}`} className={`relative flex size-11 items-center justify-center rounded-full border-2 bg-white ${ink === option.value ? "border-[#473a6d] ring-2 ring-[#473a6d]/30" : "border-[#dddbe6]"}`}><span className="size-7 rounded-full" style={{ backgroundColor: option.value }}/>{ink === option.value && <Check className="absolute size-4 text-white" aria-hidden="true"/>}</button>)}
-          <label className={`relative flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 ${SIGNATURE_INKS.some(option => option.value === ink) ? "border-[#dddbe6]" : "border-[#473a6d] ring-2 ring-[#473a6d]/30"}`} title="Otro color" data-testid="signature-ink-otro" style={{ background: "conic-gradient(#b91c1c, #c2410c, #4d7c0f, #0f766e, #1d4ed8, #7e22ce, #b91c1c)" }}>
+          {SIGNATURE_INKS.map(option => <button key={option.id} type="button" onClick={() => pickInk(option.value)} aria-pressed={ink === option.value} aria-label={option.label} title={option.label} data-testid={`signature-ink-${option.id}`} className={`relative flex size-11 items-center justify-center rounded-full border-2 bg-white ${ink === option.value ? "border-[#594775] ring-2 ring-[#594775]/30" : "border-[#e9e0d8]"}`}><span className="size-7 rounded-full" style={{ backgroundColor: option.value }}/>{ink === option.value && <Check className="absolute size-4 text-white" aria-hidden="true"/>}</button>)}
+          <label className={`relative flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 ${SIGNATURE_INKS.some(option => option.value === ink) ? "border-[#e9e0d8]" : "border-[#594775] ring-2 ring-[#594775]/30"}`} title="Otro color" data-testid="signature-ink-otro" style={{ background: "conic-gradient(#b91c1c, #c2410c, #4d7c0f, #0f766e, #1d4ed8, #9133bd, #b91c1c)" }}>
             <span className="sr-only">Elegir otro color</span>
-            <input type="color" value={usableInk(ink) ? ink : "#1f1c33"} onChange={event => pickInk(event.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label="Elegir otro color"/>
+            <input type="color" value={usableInk(ink) ? ink : "#2d263d"} onChange={event => pickInk(event.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label="Elegir otro color"/>
           </label>
         </div>
       </div>}
-      {locked ? <div className="mt-3 space-y-2 rounded-xl border border-[#dddbe6] bg-[#f7f6fa] p-3" data-testid="signature-locked">
-        <p className="flex items-center gap-2 text-sm font-semibold text-[#473a6d]"><Lock className="size-4" aria-hidden="true"/>{words.protectedTitle}</p>
+      {locked ? <div className="mt-3 space-y-2 rounded-xl border border-[#e9e0d8] bg-[#fbf8f5] p-3" data-testid="signature-locked">
+        <p className="flex items-center gap-2 text-sm font-semibold text-[#594775]"><Lock className="size-4" aria-hidden="true"/>{words.protectedTitle}</p>
         {codeSentTo === null ? <>
-          <p className="text-sm text-[#615f73]">Para {words.changeIt} te enviamos un código al correo con que ingresaste.</p>
-          <button type="button" disabled={codeBusy} onClick={() => void requestCode()} className={`${big} w-full border-2 border-[#473a6d] bg-white text-[#473a6d] hover:bg-[#f3f1f7]`} data-testid={isStamp ? "stamp-change" : "signature-change"}><Pencil className="size-5" aria-hidden="true"/>{codeBusy ? "Enviando…" : words.change}</button>
+          <p className="text-sm text-[#646072]">Para {words.changeIt} te enviamos un código al correo con que ingresaste.</p>
+          <button type="button" disabled={codeBusy} onClick={() => void requestCode()} className={`${big} w-full border-2 border-[#594775] bg-white text-[#594775] hover:bg-[#f9f4ef]`} data-testid={isStamp ? "stamp-change" : "signature-change"}><Pencil className="size-5" aria-hidden="true"/>{codeBusy ? "Enviando…" : words.change}</button>
         </> : <>
-          <p className="text-sm text-[#615f73]">Te enviamos un código de 6 dígitos a <strong>{codeSentTo}</strong>. Vale 10 minutos.</p>
-          <input value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" aria-label="Código de 6 dígitos" className="h-12 w-full rounded-xl border-2 border-[#dddbe6] bg-white text-center text-2xl font-semibold tracking-[0.4em]" data-testid="signature-code"/>
+          <p className="text-sm text-[#646072]">Te enviamos un código de 6 dígitos a <strong>{codeSentTo}</strong>. Vale 10 minutos.</p>
+          <input value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" aria-label="Código de 6 dígitos" className="h-12 w-full rounded-xl border-2 border-[#e9e0d8] bg-white text-center text-2xl font-semibold tracking-[0.4em]" data-testid="signature-code"/>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" disabled={codeBusy} onClick={() => void requestCode()} className={`${big} border-2 border-[#dddbe6] bg-white text-[#57566a]`}>Reenviar</button>
-            <button type="button" disabled={codeBusy || code.length !== 6} onClick={() => void confirmCode()} className={`${big} bg-[#473a6d] text-white hover:bg-[#3a2f5a]`} data-testid="signature-code-confirm">{codeBusy ? "Verificando…" : "Confirmar"}</button>
+            <button type="button" disabled={codeBusy} onClick={() => void requestCode()} className={`${big} border-2 border-[#e9e0d8] bg-white text-[#5b5769]`}>Reenviar</button>
+            <button type="button" disabled={codeBusy || code.length !== 6} onClick={() => void confirmCode()} className={`${big} bg-[#594775] text-white hover:bg-[#4b3b62]`} data-testid="signature-code-confirm">{codeBusy ? "Verificando…" : "Confirmar"}</button>
           </div>
         </>}
       </div> : <>
       <div className={full ? "grid grid-cols-3 gap-2" : "mt-3 grid grid-cols-2 gap-2"}>
-        <button type="button" onClick={clear} className={`${big} border-2 border-[#dddbe6] bg-white text-[#57566a] hover:bg-[#f7f6fa]`} data-testid="signature-clear"><Trash2 className="size-5" aria-hidden="true"/>Borrar</button>
-        {full && <button type="button" onClick={() => setFull(false)} className={`${big} border-2 border-[#473a6d] bg-white text-[#473a6d] hover:bg-[#f3f1f7]`}><Check className="size-5" aria-hidden="true"/>Listo</button>}
-        <button type="button" disabled={!dirty || saving} onClick={() => void save()} className={`${big} bg-[#473a6d] text-white hover:bg-[#3a2f5a]`} data-testid="signature-save"><Save className="size-5" aria-hidden="true"/>{saving ? "Guardando…" : "Guardar"}</button>
+        <button type="button" onClick={clear} className={`${big} border-2 border-[#e9e0d8] bg-white text-[#5b5769] hover:bg-[#fbf8f5]`} data-testid="signature-clear"><Trash2 className="size-5" aria-hidden="true"/>Borrar</button>
+        {full && <button type="button" onClick={() => setFull(false)} className={`${big} border-2 border-[#594775] bg-white text-[#594775] hover:bg-[#f9f4ef]`}><Check className="size-5" aria-hidden="true"/>Listo</button>}
+        <button type="button" disabled={!dirty || saving} onClick={() => void save()} className={`${big} bg-[#594775] text-white hover:bg-[#4b3b62]`} data-testid="signature-save"><Save className="size-5" aria-hidden="true"/>{saving ? "Guardando…" : "Guardar"}</button>
       </div>
       {!full && <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {!isStamp && <button type="button" onClick={() => setFull(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#473a6d] px-3 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]" data-testid="signature-fullscreen"><Maximize2 className="size-4" aria-hidden="true"/>Pantalla completa</button>}
-        <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#dddbe6] px-3 text-sm font-semibold text-[#615f73] hover:bg-[#f7f6fa]"><ImagePlus className="size-4" aria-hidden="true"/>{isStamp ? "Subir imagen del timbre" : "Subir imagen"}</button>
+        {!isStamp && <button type="button" onClick={() => setFull(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#594775] px-3 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]" data-testid="signature-fullscreen"><Maximize2 className="size-4" aria-hidden="true"/>Pantalla completa</button>}
+        <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#e9e0d8] px-3 text-sm font-semibold text-[#646072] hover:bg-[#fbf8f5]"><ImagePlus className="size-4" aria-hidden="true"/>{isStamp ? "Subir imagen del timbre" : "Subir imagen"}</button>
       </div>}
       </>}
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={event => { void pickFile(event.target.files?.[0]); event.target.value = ""; }}/>
     </div>
     {isStamp && mark && !dirty && <StampPlacement image={mark}/>}
-    {mark === null && <p className="mt-2 text-xs text-[#615f73]" role="status">Cargando tu firma…</p>}
+    {mark === null && <p className="mt-2 text-xs text-[#646072]" role="status">Cargando tu firma…</p>}
     {error && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}{notice && !error && <p role="status" className="mt-2 text-sm text-emerald-900">{notice}</p>}
   </section>;
 }

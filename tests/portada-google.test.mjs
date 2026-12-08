@@ -94,8 +94,11 @@ test("la secuencia de cubos cierra con «Para cirujanos dentistas», también co
 
 test("la dentista queda libre: dos fotos con su texto bajo la escena inicial, legibles también sin animación", () => {
   const html = portadaPage();
+  const scene = html.indexOf('class="void"');
+  const access = html.indexOf('id="acceso"');
   const free = html.indexOf("data-libre");
-  assert.ok(html.indexOf('class="void"') < free && free < html.indexOf('class="canvas"'), "va entre el diente y el resto, fuera del contenedor que recorta");
+  const canvases = [...html.matchAll(/class="canvas"/g)].map(match => match.index);
+  assert.ok(scene < canvases[0] && canvases[0] < access && access < free && free < canvases[1], "el acceso va después de la escena inicial y la dentista sigue fuera del contenedor que recorta");
   assert.match(html, /<img class="free-work" src="\/portada\/consulta-editorial\.webp"/);
   assert.match(html, /<img class="free-rest" src="\/portada\/consulta-descanso\.webp"/);
   assert.match(html, /Tú revisas y apruebas; el odontograma se actualiza al guardar\./);

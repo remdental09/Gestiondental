@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
+      - name: Sin scroll lateral
+        run: pnpm responsive
       - name: Tipos
         run: pnpm exec tsc --noEmit
       - name: Pruebas

@@ -65,7 +65,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "pieza", title: "Dictar, escribir o ver el historial de una pieza", keywords: "pieza historial dictar esta pieza plan tratamiento realizado evolucionar diente", clinical: true,
-    steps: ["En «Odontograma» toca la pieza.", "«Dictar esta pieza» te guía por voz: diagnóstico y luego plan o tratamiento realizado. Elige antes si queda pendiente o se hizo hoy. «Escribir a mano» hace lo mismo escribiendo.", "«+ Evolucionar pieza» registra rápido lo que hiciste.", "«Ver historial de la pieza» muestra lo ocurrido en ella con sus fechas."],
+    steps: ["En «Odontograma» toca la pieza.", "«Evolucionar por voz» te guía por voz: diagnóstico y luego plan o tratamiento realizado. Elige antes si queda pendiente o se hizo hoy. «Escribir a mano» hace lo mismo escribiendo.", "«Evolucionar por prestaciones preconfiguradas» permite elegir una prestación frecuente, revisar la fecha y confirmar el registro; toca «?» para ver la explicación.", "«Ver historial de la pieza» muestra lo ocurrido en ella con sus fechas."],
     go: tab("odontograma", "Odontograma"),
   },
   {
@@ -89,8 +89,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: { section: "Aranceles" },
   },
   {
-    id: "agenda", title: "Agendar, mover y confirmar citas", keywords: "agenda cita hora agendar bloquear box confirmar whatsapp semana calendario",
-    steps: ["Abre «Agenda». Con «Día por box» toca una hora libre de una columna para agendar o bloquear; elige el paciente (o «+ Paciente nuevo») y «Agendar cita».", "«Semana» muestra la semana completa. La asistente solo marca los estados de llegada y atención; agendar es de recepción y dentistas.", "En la cita usa «Pedir confirmación por WhatsApp»: se abre el mensaje listo para que lo envíes. Lleva un enlace para que el paciente confirme o anule; la agenda se actualiza sola y, si anula, la hora no se borra: tú decides qué hacer."],
+    id: "agenda", title: "Agendar, mover y confirmar citas", keywords: "agenda cita hora agendar bloquear box confirmar whatsapp semana calendario prioritaria vip estrella recordar",
+    steps: ["Abre «Agenda». Con «Día por box» toca una hora libre de una columna para agendar o bloquear; elige el paciente (o «+ Paciente nuevo») y «Agendar cita».", "«Semana» muestra la semana completa: toca un día para agendar en esa fecha. La asistente solo marca los estados de llegada y atención; agendar es de recepción y dentistas.", "Para destacar una cita, al agendar toca «Marcar como prioritaria (VIP)» (o la estrella de una cita ya agendada) y elige cuántos días antes avisar. El aviso aparece en Inicio y Agenda; «★ Prioritarias» las reúne y «Ya está listo» apaga el aviso.", "En la cita usa «Pedir confirmación por WhatsApp»: se abre el mensaje listo para que lo envíes. Lleva un enlace para que el paciente confirme o anule; la agenda se actualiza sola y, si anula, la hora no se borra: tú decides qué hacer."],
     go: { section: "Agenda" },
   },
   {
@@ -100,7 +100,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "controles", title: "Programar controles", notFor: ["asistente"], keywords: "control controles seguimiento reevaluacion llamar proximo",
-    steps: ["En la ficha usa «Programar control», elige fecha y hora y toca «Guardar y agendar control».", "La sección «Controles» muestra los próximos y permite anotar el contacto."],
+    steps: ["En la ficha usa «Programar próxima cita», elige fecha y hora y toca «Guardar y agendar control».", "La sección «Controles» muestra los próximos y permite anotar el contacto."],
     go: { section: "Controles" },
   },
   {
@@ -136,6 +136,11 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: "imagenologia-recibida", title: "Recibir informes y radiografías por correo", notFor: ["recepcion", "asistente"], keywords: "informe radiologico radiografia correo reenviar iphone pdf tomografia centro radiologico imagenologia",
     steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl; puede ser el correo con que ingresas o otro que agregues y confirmes con un código en «Imagenología recibida».", "Abre «Imagenología recibida»: la IA completa centro, radiólogo, fecha y examen. Elige el paciente y toca «Asignar»."],
     go: { section: "Imagenología recibida" },
+  },
+  {
+    id: "examenes-recibidos", title: "Recibir exámenes médicos y pases por correo", notFor: ["recepcion", "asistente"], keywords: "examen medico laboratorio pase interconsulta certificado medico enfermera inr hemograma correo reenviar pdf",
+    steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl, igual que un informe radiológico.", "Abre «Exámenes y pases»: la IA completa centro, profesional, fecha, examen o motivo y copia la conclusión o las indicaciones. Revisa contra el archivo, elige el paciente y toca «Asignar».", "Queda en la ficha, en «Imagenología», rama «Exámenes y pases». Si algo cayó en «Imagenología recibida», cámbiale el tipo a «Examen médico» o «Pase médico»."],
+    go: { section: "Exámenes y pases" },
   },
   {
     id: "productos", title: "Registrar productos e implantes usados (trazabilidad)", keywords: "producto etiqueta qr lote serie implante injerto trazabilidad implantologia", clinical: true,

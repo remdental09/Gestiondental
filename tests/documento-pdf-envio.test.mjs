@@ -66,5 +66,6 @@ test("los saltos de línea del texto se respetan (no se colapsan en un párrafo)
   assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1);
   const source = readFileSync(new URL("../lib/document-pdf.ts", import.meta.url), "utf8");
   assert.match(source, /text\.split\(\/\\r\?\\n\/\)\.map\(pdfSafe\)/);
-  assert.match(source, /need\(26 \+ cmToPt\(SIGNATURE_BOX_CM\.height\) \+ 70/);
+  assert.match(source, /footHeight = 26 \+ cmToPt\(SIGNATURE_BOX_CM\.height\) \+ 70/);
+  assert.match(source, /need\(footHeight\)/);
 });

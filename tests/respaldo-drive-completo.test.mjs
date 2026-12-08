@@ -127,7 +127,7 @@ function drive(ficha) {
       '@/lib/drive-backup-rotation': rotation,
       '@/app/drive-backup': {
         BackupReason, getDriveSnapshot, confirmDriveSnapshot: async () => ({ saved: false }),
-        backupReason: () => 'No se pudo copiar.',
+        backupReason: () => 'No se pudo copiar.', technicalDetail: error => error.message,
         listDriveBackupQueue: async (_owner, after, limit) => {
           const ids = [1, 2, 3].filter(id => id > after), selected = ids.slice(0, limit);
           const pending = [], upToDate = [], failed = [];
@@ -187,4 +187,17 @@ test('en la cuenta adicional una ficha que falla no traba a las siguientes', asy
   app.sqlite.prepare('INSERT INTO drive_mirror_backups VALUES (?, ?, ?, ?, NULL, ?, ?)').run('owner', 'copia', 1, 'doc', 'igual', '2026-10-01');
   await app.syncDriveMirrors(app.user, 'cron', 6);
   assert.equal((await app.googleDriveStatus(app.user)).failures.length, 0);
+});
+
+test('cuenta adicional: un tropiezo pasajero se reintenta y un fallo repetido deja anotada la causa', async () => {
+  let calls = 0, always = false;
+  const app = drive(id => { if (id === 1 && (always || calls++ === 0)) throw new Error('D1 ocupada'); return ok(id); });
+  await app.connect();
+  await app.syncDriveMirrors(app.user, 'cron', 6);
+  app.sqlite.prepare('INSERT INTO google_drive_mirrors VALUES (?, ?, ?, ?, NULL, ?, ?)').run('owner', 'copia', 'copia@example.test', 'x', '2026-10-01', '2026-10-01');
+  for (const id of [1, 2, 3]) app.sqlite.prepare('INSERT INTO drive_mirror_backups VALUES (?, ?, ?, ?, NULL, ?, ?)').run('owner', 'copia', id, 'doc', 'igual', '2026-10-01');
+  assert.deepEqual(plain((await app.syncDriveMirrors(app.user, 'cron', 6)).results), []);
+  always = true;
+  await app.syncDriveMirrors(app.user, 'cron', 6);
+  assert.match(app.sqlite.prepare('SELECT detail FROM backup_runs ORDER BY id DESC LIMIT 1').get().detail, /Causa: D1 ocupada/);
 });

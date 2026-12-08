@@ -818,25 +818,25 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
   return <>
     {onApply && !choosing && <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => { setAnswerMethod("voice"); setChoosing(true); }} data-testid="dictate-selected-tooth">
-        <Mic className="mr-2 size-4"/>Dictar esta pieza
+        <Mic className="mr-2 size-4"/>Evolucionar por voz
       </Button>
       <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => { setAnswerMethod("manual"); setChoosing(true); }} data-testid="write-selected-tooth">
         <PenLine className="mr-2 size-4"/>Escribir a mano
       </Button>
     </div>}
-    {onApply && choosing && <div className="flex w-full flex-col gap-2 rounded-xl border border-[#d8d3e3] bg-[#f7f6fa] p-3" data-testid="tooth-mode-picker" role="group" aria-label={answerMethod === "voice" ? "¿Qué vas a dictar?" : "¿Qué quieres registrar por escrito?"}>
-      <p className="text-sm font-semibold text-[#3b3355]">{answerMethod === "voice" ? "¿Qué vas a dictar en esta pieza?" : "¿Qué quieres registrar por escrito?"}</p>
+    {onApply && choosing && <div className="flex w-full flex-col gap-2 rounded-xl border border-[#e5dad1] bg-[#fbf8f5] p-3" data-testid="tooth-mode-picker" role="group" aria-label={answerMethod === "voice" ? "¿Qué vas a dictar?" : "¿Qué quieres registrar por escrito?"}>
+      <p className="text-sm font-semibold text-[#4b3f5e]">{answerMethod === "voice" ? "¿Qué vas a dictar en esta pieza?" : "¿Qué quieres registrar por escrito?"}</p>
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" data-testid="mode-plan" disabled={disabled} onClick={() => startGuidedEvaluation("plan")} className="min-h-14 rounded-lg border border-[#d8d3e3] bg-white px-3 py-2 text-left disabled:opacity-50">
-          <span className="block text-sm font-semibold text-[#3b3355]">{answerMethod === "voice" ? "Planificar tratamiento" : "Escribir un plan"}</span>
-          <span className="block text-xs text-[#615f73]">Queda pendiente, en el presupuesto</span>
+        <button type="button" data-testid="mode-plan" disabled={disabled} onClick={() => startGuidedEvaluation("plan")} className="min-h-14 rounded-lg border border-[#e5dad1] bg-white px-3 py-2 text-left disabled:opacity-50">
+          <span className="block text-sm font-semibold text-[#4b3f5e]">{answerMethod === "voice" ? "Planificar tratamiento" : "Escribir un plan"}</span>
+          <span className="block text-xs text-[#646072]">Queda pendiente, en el presupuesto</span>
         </button>
-        <button type="button" data-testid="mode-done" disabled={disabled} onClick={() => startGuidedEvaluation("done")} className="min-h-14 rounded-lg bg-[#473a6d] px-3 py-2 text-left text-white disabled:opacity-50">
+        <button type="button" data-testid="mode-done" disabled={disabled} onClick={() => startGuidedEvaluation("done")} className="min-h-14 rounded-lg bg-[#594775] px-3 py-2 text-left text-white disabled:opacity-50">
           <span className="block text-sm font-semibold">{answerMethod === "voice" ? "Realizar tratamiento hoy" : "Escribir lo realizado hoy"}</span>
           <span className="block text-xs text-white/80">Cambia el odontograma y lo cierra</span>
         </button>
       </div>
-      <button type="button" className="self-start text-xs font-semibold text-[#473a6d] underline" onClick={() => setChoosing(false)}>Cancelar</button>
+      <button type="button" className="self-start text-xs font-semibold text-[#594775] underline" onClick={() => setChoosing(false)}>Cancelar</button>
     </div>}
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent data-back={listeningFor !== null || audioStatus !== "idle" ? "retener" : "confirma"}
@@ -846,9 +846,9 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
           const busy = listeningFor !== null || audioStatus !== "idle" || applying;
           const written = Boolean(diagnosisText.trim() || planText.trim() || rawAnswerText.trim() || reviewDraft);
           if (busy || (written && !window.confirm("¿Cerrar el dictado? Se perderá lo que no hayas aplicado."))) event.preventDefault();
-        }} className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden border-[#dddbe6] bg-white p-0 sm:max-w-[96vw] 2xl:max-w-[90rem]">
+        }} className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[96vw] flex-col gap-0 overflow-hidden border-[#e9e0d8] bg-white p-0 sm:max-w-[96vw] 2xl:max-w-[90rem]">
 
-        <div className="shrink-0 border-b border-[#ebe9f2] bg-white px-4 py-4 sm:px-7 sm:py-5">
+        <div className="shrink-0 border-b border-[#f5ede6] bg-white px-4 py-4 sm:px-7 sm:py-5">
         <DialogHeader className="pr-10">
           <DialogTitle className="text-xl sm:text-2xl">{answerMethod === "manual" ? "Registro escrito por pieza" : "Evaluación guiada por pieza"}</DialogTitle>
           <DialogDescription>FDI {formatFdi(tooth)} · Chile {fdiToChile(tooth)}. El profesional revisa y confirma cada dato antes de guardar.</DialogDescription>
@@ -856,7 +856,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
 
         {mode && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="tooth-mode-chip">
           <span className={`rounded-full px-3 py-1 font-semibold ${done ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"}`}>{done ? "Registrando lo realizado hoy" : "Planificando tratamiento"}</span>
-          {!proposalReady && !applying && <button type="button" data-testid="tooth-mode-toggle" disabled={redrafting || analyzing || audioStatus !== "idle"} className="text-xs font-semibold text-[#473a6d] underline disabled:opacity-50" onClick={() => {
+          {!proposalReady && !applying && <button type="button" data-testid="tooth-mode-toggle" disabled={redrafting || analyzing || audioStatus !== "idle"} className="text-xs font-semibold text-[#594775] underline disabled:opacity-50" onClick={() => {
             const next: DictationMode = done ? "plan" : "done";
             modeRef.current = next; setMode(next); setAnalysisError("");
             const text = rawAnswerText || currentText;
@@ -865,8 +865,8 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
           }}>{done ? "Cambiar a planificar" : "Cambiar a «ya lo realicé hoy»"}</button>}
         </div>}
         <div className="mt-4 grid grid-cols-2 gap-2" aria-label="Etapas de la evaluación">
-          <div className={`rounded-lg border px-3 py-1.5 text-sm font-semibold sm:py-2.5 sm:text-base ${step === "diagnosis" ? "border-[#473a6d] bg-violet-50 text-[#3b3355]" : aiReviewedRef.current.diagnosis ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-[#e6e4ee] text-[#615f73]"}`}>{step !== "diagnosis" && aiReviewedRef.current.diagnosis ? "✓ 1 · Diagnóstico revisado" : "1 · Diagnóstico"}</div>
-          <div className={`rounded-lg border px-3 py-1.5 text-sm font-semibold sm:py-2.5 sm:text-base ${step === "plan" ? "border-[#473a6d] bg-violet-50 text-[#3b3355]" : "border-[#e6e4ee] text-[#615f73]"}`}>{done ? "2 · Tratamiento realizado" : "2 · Plan de tratamiento"}</div>
+          <div className={`rounded-lg border px-3 py-1.5 text-sm font-semibold sm:py-2.5 sm:text-base ${step === "diagnosis" ? "border-[#594775] bg-violet-50 text-[#4b3f5e]" : aiReviewedRef.current.diagnosis ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-[#efe9e3] text-[#646072]"}`}>{step !== "diagnosis" && aiReviewedRef.current.diagnosis ? "✓ 1 · Diagnóstico revisado" : "1 · Diagnóstico"}</div>
+          <div className={`rounded-lg border px-3 py-1.5 text-sm font-semibold sm:py-2.5 sm:text-base ${step === "plan" ? "border-[#594775] bg-violet-50 text-[#4b3f5e]" : "border-[#efe9e3] text-[#646072]"}`}>{done ? "2 · Tratamiento realizado" : "2 · Plan de tratamiento"}</div>
         </div>
         {step === "plan" && diagnosisText.trim() && <section className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2" data-testid="tooth-diagnosis-recap" aria-label="Diagnóstico ya revisado">
           <p className="text-xs font-bold uppercase tracking-wide text-emerald-900">Diagnóstico que estableciste</p>
@@ -876,10 +876,10 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
         <section className={`mt-3 rounded-xl border p-4 sm:p-5 ${analysisError || speechError || (proposalReady && proposalReviewIssue) ? "border-rose-300 bg-rose-50" : audioStatus === "recording" ? "border-rose-200 bg-rose-50" : redrafting || analyzing ? "border-sky-200 bg-sky-50" : "border-violet-200 bg-violet-50"}`} role="region" aria-label="Seguimiento en vivo de la revisión" data-testid="tooth-dictation-live-status">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wide text-[#625a7c]">Lo que SpeakDent está haciendo</p>
-              <h2 role="status" aria-live="polite" className="mt-1 text-lg font-bold leading-tight text-[#302747] sm:text-xl">{liveActivityTitle}</h2>
+              <p className="text-xs font-bold uppercase tracking-wide text-[#675d79]">Lo que SpeakDent está haciendo</p>
+              <h2 role="status" aria-live="polite" className="mt-1 text-lg font-bold leading-tight text-[#3f3250] sm:text-xl">{liveActivityTitle}</h2>
             </div>
-            <span className="rounded-full border border-[#d8d3e3] bg-white px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#473a6d]">{analysisError || speechError || (proposalReady && proposalReviewIssue) ? "Revisar" : audioStatus === "recording" ? "Escuchando" : audioStatus === "transcribing" ? "Transcribiendo" : redrafting || analyzing ? "Procesando" : applying ? "Guardando" : proposalReady ? "Propuesta" : answerReady ? "Revisada por IA" : "En curso"}</span>
+            <span className="rounded-full border border-[#e5dad1] bg-white px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#594775]">{analysisError || speechError || (proposalReady && proposalReviewIssue) ? "Revisar" : audioStatus === "recording" ? "Escuchando" : audioStatus === "transcribing" ? "Transcribiendo" : redrafting || analyzing ? "Procesando" : applying ? "Guardando" : proposalReady ? "Propuesta" : answerReady ? "Revisada por IA" : "En curso"}</span>
           </div>
           {reviewDraft ? <div className="mt-3 max-h-52 space-y-2 overflow-y-auto border-t border-rose-200 pt-3" data-testid="tooth-answer-numeric-review">
             <p className="text-base font-semibold text-rose-950">{reviewDraft.faces?.length ? `Se cuestiona: la IA añadió ${reviewDraft.faces.length > 1 ? "las caras" : "la cara"} «${reviewDraft.faces.join("», «")}», que no dictaste` : "Se cuestiona: la IA cambió una cifra de tu dictado"}</p>
@@ -887,16 +887,16 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
             <div><p className="text-xs font-bold uppercase tracking-wide text-rose-900">Lo que propuso la IA</p><p className="mt-0.5 whitespace-pre-wrap text-base leading-snug text-rose-950">{reviewDraft.text}</p></div>
             <p className="text-sm text-rose-900">{reviewDraft.faces?.length ? "Si la cara sí corresponde, agrégala en el campo de abajo; si no, déjalo como lo dictaste." : "Corrige la cifra en el campo de abajo."} Luego pulsa «Ordenar con IA y escuchar»; no tienes que grabar todo de nuevo.</p>
           </div> : proposalReady && !analysisError && !speechError && !proposalReviewIssue ? <div className="mt-3 grid max-h-40 gap-3 overflow-y-auto border-t border-violet-200 pt-3 text-base leading-relaxed sm:grid-cols-2 sm:text-lg">
-            <p><strong className="block text-sm uppercase tracking-wide text-[#625a7c]">Diagnóstico / hipótesis</strong>{diagnosisText.trim() || "Pendiente"}</p>
-            <div><p className="text-sm font-bold uppercase tracking-wide text-[#625a7c]">Plan de tratamiento</p><p>{planText.trim() || "Pendiente"}</p>{diagnosisPreview?.question && !diagnosisPreview.answer ? <span className="mt-1 block font-semibold text-amber-900">Falta confirmar la cara de la caries.</span> : null}</div>
-          </div> : <p aria-live="off" className="mt-3 max-h-32 overflow-y-auto whitespace-pre-wrap border-t border-violet-200 pt-3 text-base leading-relaxed text-[#302747] sm:text-lg">{liveActivityText}</p>}
+            <p><strong className="block text-sm uppercase tracking-wide text-[#675d79]">Diagnóstico / hipótesis</strong>{diagnosisText.trim() || "Pendiente"}</p>
+            <div><p className="text-sm font-bold uppercase tracking-wide text-[#675d79]">Plan de tratamiento</p><p>{planText.trim() || "Pendiente"}</p>{diagnosisPreview?.question && !diagnosisPreview.answer ? <span className="mt-1 block font-semibold text-amber-900">Falta confirmar la cara de la caries.</span> : null}</div>
+          </div> : <p aria-live="off" className="mt-3 max-h-32 overflow-y-auto whitespace-pre-wrap border-t border-violet-200 pt-3 text-base leading-relaxed text-[#3f3250] sm:text-lg">{liveActivityText}</p>}
         </section>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-        <section className="rounded-xl bg-[#f7f6fa] p-4 sm:p-5" aria-live="polite">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#625a7c]">{answerMethod === "manual" ? step === "diagnosis" ? "Paso 1 · hallazgos y diagnóstico" : done ? "Paso 2 · realizado hoy" : "Paso 2 · plan de tratamiento" : step === "diagnosis" ? "Pregunta 1 · hipótesis diagnóstica" : done ? "Pregunta 2 · tratamiento realizado" : "Pregunta 2 · plan de tratamiento"}</p>
-          <h2 className="mt-2 text-3xl font-semibold leading-tight text-[#302747] sm:text-4xl">{toothPrompt(promptStep(step), tooth)}</h2>
+        <section className="rounded-xl bg-[#fbf8f5] p-4 sm:p-5" aria-live="polite">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#675d79]">{answerMethod === "manual" ? step === "diagnosis" ? "Paso 1 · hallazgos y diagnóstico" : done ? "Paso 2 · realizado hoy" : "Paso 2 · plan de tratamiento" : step === "diagnosis" ? "Pregunta 1 · hipótesis diagnóstica" : done ? "Pregunta 2 · tratamiento realizado" : "Pregunta 2 · plan de tratamiento"}</p>
+          <h2 className="mt-2 text-3xl font-semibold leading-tight text-[#3f3250] sm:text-4xl">{toothPrompt(promptStep(step), tooth)}</h2>
           <Button type="button" variant="ghost" size="sm" className="mt-2 px-2" disabled={redrafting || speaking || audioStatus !== "idle"} onClick={() => readQuestion(toothSpeechPrompt(promptStep(step), tooth))}>
             <Volume2 className="mr-2 size-4"/>Repetir pregunta
           </Button>
@@ -906,7 +906,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
           Pieza seleccionada: FDI {formatFdi(tooth)} · Chile {fdiToChile(tooth)}. Puedes omitir el número; otra pieza detiene la revisión.
         </div>
 
-        <label className="mt-3 block text-sm font-medium text-[#3b3355]" htmlFor={`tooth-dictation-${step}-${tooth}`}>
+        <label className="mt-3 block text-sm font-medium text-[#4b3f5e]" htmlFor={`tooth-dictation-${step}-${tooth}`}>
           {answerMethod === "manual" ? step === "diagnosis" ? "Escribe el diagnóstico o los hallazgos" : done ? "Escribe el tratamiento realizado" : "Escribe el plan de tratamiento" : step === "diagnosis" ? "Diagnóstico o hipótesis para revisar" : done ? "Tratamiento realizado para revisar" : "Plan preliminar para revisar"}
         </label>
         <Textarea
@@ -920,8 +920,8 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
           className="text-lg leading-relaxed sm:text-xl"
         />
         <p role="note" className="mt-2 rounded-lg bg-sky-50 p-3 text-sm leading-6 text-sky-950">{answerMethod === "manual" ? "Escribe con tus palabras. La IA ordenará el texto y mostrará una propuesta para que la revises, corrijas y confirmes antes de aplicar los hallazgos." : "Tras dictar, la IA ordena la respuesta y elimina instrucciones o rectificaciones habladas. SpeakDent leerá la redacción propuesta para que la apruebes o corrijas. La voz se reproduce a 1,3×. Mira el seguimiento en vivo arriba para ver qué está escuchando y redactando."}</p>
-        {redrafting && <p role="status" className="mt-2 text-lg font-semibold text-[#3b3355]">La IA está redactando {step === "diagnosis" ? "la hipótesis diagnóstica" : done ? "el tratamiento realizado" : "el plan preliminar"}…</p>}
-        {rawAnswerText && <details className="mt-2 rounded-lg border border-[#e6e4ee] bg-white p-3 text-sm"><summary className="cursor-pointer font-medium text-[#3b3355]">Ver texto enviado a la IA</summary><p className="mt-2 whitespace-pre-wrap text-[#615f73]">{rawAnswerText}</p></details>}
+        {redrafting && <p role="status" className="mt-2 text-lg font-semibold text-[#4b3f5e]">La IA está redactando {step === "diagnosis" ? "la hipótesis diagnóstica" : done ? "el tratamiento realizado" : "el plan preliminar"}…</p>}
+        {rawAnswerText && <details className="mt-2 rounded-lg border border-[#efe9e3] bg-white p-3 text-sm"><summary className="cursor-pointer font-medium text-[#4b3f5e]">Ver texto enviado a la IA</summary><p className="mt-2 whitespace-pre-wrap text-[#646072]">{rawAnswerText}</p></details>}
         <div className="mt-2 flex flex-wrap gap-2">
           {answerMethod === "voice" && audioStatus === "recording" && <Button type="button" variant="outline" onClick={() => engine.current?.stop()} disabled={analyzing || applying} aria-pressed="true"><MicOff className="mr-2 size-4"/>{listeningFor === "answer" ? "Terminar respuesta" : "Terminar orden"}</Button>}
           {answerMethod === "voice" && audioStatus === "starting" && <Button type="button" variant="outline" disabled><Mic className="mr-2 size-4"/>Preparando micrófono…</Button>}
@@ -932,17 +932,17 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
             ? <Button type="button" onClick={() => void confirmAnswer()} disabled={redrafting || speaking || analyzing || applying || currentText.trim().length < 3}><Sparkles className="mr-2 size-4"/>{analyzing ? "Preparando propuesta…" : answerMethod === "manual" ? "Confirmar y continuar" : voiceReviewApprovalPhrase(step)}</Button>
             : currentText.trim().length >= 3 && audioStatus === "idle" && <Button type="button" onClick={listenAndReviewTypedAnswer} disabled={redrafting || speaking || analyzing || applying}><Sparkles className="mr-2 size-4"/>{redrafting ? "Redactando…" : answerMethod === "manual" ? "Revisar texto con IA" : "Ordenar con IA y escuchar"}</Button>}
         </div>
-        {speaking && <p role="status" className="mt-2 text-xs text-[#615f73]">{speechPurpose === "readback" ? "La aplicación lee la respuesta. Confírmala o corrígela cuando termine." : "La aplicación formula la pregunta; al terminar activa el micrófono."}</p>}
-        {audioStatus === "starting" && <p role="status" className="mt-2 text-xs text-[#615f73]">Preparando el micrófono…</p>}
-        {audioStatus === "recording" && <p role="status" className="mt-2 text-xs text-[#615f73]">{listeningFor === "answer" ? "Te escucho. Di «terminar», guarda silencio 3 segundos o pulsa «Terminar respuesta»." : "Te escucho. Di la orden; si no detecto el silencio, la procesaré en un máximo de 10 segundos. También puedes pulsar «Terminar orden»."}</p>}
-        {audioStatus === "transcribing" && <p role="status" className="mt-2 text-xs text-[#615f73]">Transcribiendo tu respuesta…</p>}
+        {speaking && <p role="status" className="mt-2 text-xs text-[#646072]">{speechPurpose === "readback" ? "La aplicación lee la respuesta. Confírmala o corrígela cuando termine." : "La aplicación formula la pregunta; al terminar activa el micrófono."}</p>}
+        {audioStatus === "starting" && <p role="status" className="mt-2 text-xs text-[#646072]">Preparando el micrófono…</p>}
+        {audioStatus === "recording" && <p role="status" className="mt-2 text-xs text-[#646072]">{listeningFor === "answer" ? "Te escucho. Di «terminar», guarda silencio 3 segundos o pulsa «Terminar respuesta»." : "Te escucho. Di la orden; si no detecto el silencio, la procesaré en un máximo de 10 segundos. También puedes pulsar «Terminar orden»."}</p>}
+        {audioStatus === "transcribing" && <p role="status" className="mt-2 text-xs text-[#646072]">Transcribiendo tu respuesta…</p>}
         {answerReady && <section className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3" aria-live="polite">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#473a6d]">Revisado por IA · confirma o corrige</p>
-          <h3 className="text-xl font-semibold text-[#3b3355]">¿Es correcta la redacción propuesta?</h3>
-          <p className="mt-2 text-lg leading-relaxed text-[#3b3355]">{currentText}</p>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#594775]">Revisado por IA · confirma o corrige</p>
+          <h3 className="text-xl font-semibold text-[#4b3f5e]">¿Es correcta la redacción propuesta?</h3>
+          <p className="mt-2 text-lg leading-relaxed text-[#4b3f5e]">{currentText}</p>
           {answerMethod === "voice" && <Button type="button" variant="ghost" size="sm" className="mt-1 px-2" onClick={() => readAnswer(step, currentText)} disabled={speaking || audioStatus !== "idle"}><Volume2 className="mr-2 size-4"/>Repetir respuesta</Button>}
-          {answerMethod === "voice" && <p className="mt-1 text-xs text-[#615f73]">Di «{voiceReviewApprovalPhrase(step).toLowerCase()}», «rectificar» o «repetir».</p>}
-          <p className="mt-1 text-xs text-[#615f73]">Puedes corregir el texto antes de confirmar.</p>
+          {answerMethod === "voice" && <p className="mt-1 text-xs text-[#646072]">Di «{voiceReviewApprovalPhrase(step).toLowerCase()}», «rectificar» o «repetir».</p>}
+          <p className="mt-1 text-xs text-[#646072]">Puedes corregir el texto antes de confirmar.</p>
         </section>}
         {speechError && <p role="alert" className="mt-2 text-sm text-rose-800">{speechError}</p>}
         {analysisError && <p role="alert" className="mt-2 text-sm text-rose-800">{analysisError}</p>}
@@ -952,8 +952,8 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
           <Button type="button" size="sm" className="mt-2" data-testid="tooth-performed-switch" disabled={redrafting || analyzing || applying || audioStatus !== "idle"} onClick={() => { modeRef.current = "done"; setMode("done"); setAnalysisError(""); void redraftAnswer("plan", rawAnswerText || currentText, true); }}>Registrar como realizado</Button>
         </section>}
 
-        {proposalReady && diagnosisPreview && <section className="mt-4 space-y-3 border-t border-[#ebe9f2] pt-4" aria-live="polite">
-          <h3 className="text-xl font-semibold text-[#3b3355] sm:text-2xl">Revisa la propuesta para el odontograma</h3>
+        {proposalReady && diagnosisPreview && <section className="mt-4 space-y-3 border-t border-[#f5ede6] pt-4" aria-live="polite">
+          <h3 className="text-xl font-semibold text-[#4b3f5e] sm:text-2xl">Revisa la propuesta para el odontograma</h3>
           {diagnosisPreview.otherTeeth.length > 0
             ? <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">El dictado menciona también {diagnosisPreview.otherTeeth.map(other => `FDI ${formatFdi(other)} · Chile ${fdiToChile(other)}`).join(", ")}. Corrige esta respuesta para mantener una pieza por vez.</p>
             : <>
@@ -964,28 +964,28 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
                 </div>
               </fieldset>}
               {diagnosisPreview.changes.length > 0 && <ul className="space-y-2">
-                {diagnosisPreview.changes.map(change => <li key={change.id} className="rounded-lg border border-[#e6e4ee] bg-white p-3 text-lg">
+                {diagnosisPreview.changes.map(change => <li key={change.id} className="rounded-lg border border-[#efe9e3] bg-white p-3 text-lg">
                   <label className="flex items-start gap-3">
-                    <input type="checkbox" className="mt-1 size-4 accent-[#473a6d]" checked={selectedIds.has(change.id) && !(fitted.noSurfaces && change.kind === "surface")} disabled={applying || (fitted.noSurfaces && change.kind === "surface")} onChange={event => setSelectedIds(previous => { const next = new Set(previous); if (event.target.checked) next.add(change.id); else next.delete(change.id); return next; })}/>
-                    <span className="min-w-0 flex-1"><span className="block font-medium text-[#3b3355]">{changeLabel(change, chart)}{fitted.noSurfaces && change.kind === "surface" ? " · no se registrará" : ""}</span></span>
+                    <input type="checkbox" className="mt-1 size-4 accent-[#594775]" checked={selectedIds.has(change.id) && !(fitted.noSurfaces && change.kind === "surface")} disabled={applying || (fitted.noSurfaces && change.kind === "surface")} onChange={event => setSelectedIds(previous => { const next = new Set(previous); if (event.target.checked) next.add(change.id); else next.delete(change.id); return next; })}/>
+                    <span className="min-w-0 flex-1"><span className="block font-medium text-[#4b3f5e]">{changeLabel(change, chart)}{fitted.noSurfaces && change.kind === "surface" ? " · no se registrará" : ""}</span></span>
                   </label>
                 </li>)}
               </ul>}
               {chartNotices.length > 0 && <ul role="alert" data-testid="tooth-chart-notices" className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base text-amber-950">{chartNotices.map(notice => <li key={notice}>{notice}</li>)}</ul>}
-              {!diagnosisPreview.changes.length && <p className="rounded-lg bg-[#f7f6fa] p-3 text-sm text-[#615f73]">No hay un cambio directo que representar en el odontograma. El texto dictado quedará en el historial de esta pieza.</p>}
+              {!diagnosisPreview.changes.length && <p className="rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">No hay un cambio directo que representar en el odontograma. El texto dictado quedará en el historial de esta pieza.</p>}
             </>}
         </section>}
 
-        {proposalReady && step === "plan" && (planItems.length > 0 || !done) && <section className="mt-4 space-y-3 border-t border-[#ebe9f2] pt-4" aria-live="polite">
+        {proposalReady && step === "plan" && (planItems.length > 0 || !done) && <section className="mt-4 space-y-3 border-t border-[#f5ede6] pt-4" aria-live="polite">
           {done && <div>
-            <h3 className="text-xl font-semibold text-[#3b3355] sm:text-2xl">Prestaciones realizadas · editables</h3>
-            <p className="mt-1 text-base leading-relaxed text-[#615f73]">{done ? "Quedan como realizadas hoy. Si ya estaban pendientes en un presupuesto de esta pieza, se cierran ahí en vez de duplicarse. Los valores quedan por definir hasta que los completes." : "Los valores quedan por definir hasta que los completes. El plan se guardará como borrador para esta pieza."}</p>
+            <h3 className="text-xl font-semibold text-[#4b3f5e] sm:text-2xl">Prestaciones realizadas · editables</h3>
+            <p className="mt-1 text-base leading-relaxed text-[#646072]">{done ? "Quedan como realizadas hoy. Si ya estaban pendientes en un presupuesto de esta pieza, se cierran ahí en vez de duplicarse. Los valores quedan por definir hasta que los completes." : "Los valores quedan por definir hasta que los completes. El plan se guardará como borrador para esta pieza."}</p>
           </div>}
           {planOtherTeeth.length > 0 && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">La respuesta también nombra {planOtherTeeth.map(other => `FDI ${formatFdi(other)}`).join(", ")}. Corrígela para guardar un plan por pieza.</p>}
           {done && <ul className="space-y-3">
-            {planItems.map((item, index) => <li key={`${index}-${item.code ?? ""}`} className="grid gap-2 rounded-lg border border-[#e6e4ee] bg-white p-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
-              <label className="block text-sm font-medium text-[#3b3355]">Prestación<input type="text" value={item.label} maxLength={180} onChange={event => updatePlanItem(index, { label: event.target.value })} className="mt-1 h-10 w-full rounded-lg border border-[#d8d5e2] px-3 font-normal"/></label>
-              <label className="block text-sm font-medium text-[#3b3355]">Valor CLP<input type="number" min={0} max={1_000_000_000} step={1000} value={item.amount} onChange={event => updatePlanItem(index, { amount: event.target.value === "" ? 0 : Number(event.target.value) })} className="mt-1 h-10 w-full rounded-lg border border-[#d8d5e2] px-3 font-normal"/></label>
+            {planItems.map((item, index) => <li key={`${index}-${item.code ?? ""}`} className="grid gap-2 rounded-lg border border-[#efe9e3] bg-white p-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
+              <label className="block text-sm font-medium text-[#4b3f5e]">Prestación<input type="text" value={item.label} maxLength={180} onChange={event => updatePlanItem(index, { label: event.target.value })} className="mt-1 h-10 w-full rounded-lg border border-[#e5dbd2] px-3 font-normal"/></label>
+              <label className="block text-sm font-medium text-[#4b3f5e]">Valor CLP<input type="number" min={0} max={1_000_000_000} step={1000} value={item.amount} onChange={event => updatePlanItem(index, { amount: event.target.value === "" ? 0 : Number(event.target.value) })} className="mt-1 h-10 w-full rounded-lg border border-[#e5dbd2] px-3 font-normal"/></label>
               <Button type="button" variant="ghost" size="sm" aria-label={`Quitar prestación ${index + 1}`} disabled={planItems.length <= 1} onClick={() => setPlanItems(previous => previous.filter((_, at) => at !== index))}><Trash2 className="size-4"/></Button>
             </li>)}
           </ul>}
@@ -997,7 +997,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
             {done && <p className="mt-1"><strong>Prestaciones realizadas:</strong> {planItems.map(item => `${item.label || "prestación sin nombre"}${item.amount > 0 ? ` · ${item.amount.toLocaleString("es-CL")} CLP` : " · valor por definir"}`).join("; ")}</p>}
             <p className="mt-2">{answerMethod === "manual" ? "Revisa los hallazgos propuestos, ajusta lo necesario y guarda cuando estén correctos." : "Para confirmar por voz, di «correcto». También puedes decir «rectificar» o «repetir»."}</p>
           </div>
-          <div className="flex flex-wrap justify-end gap-2 border-t border-[#ebe9f2] pt-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-[#f5ede6] pt-3">
             <Button type="button" variant="outline" onClick={() => { setProposalReady(false); askStep("diagnosis"); }} disabled={applying}>Volver a responder el diagnóstico</Button>
             <Button type="button" variant="outline" onClick={() => changeOpen(false)} disabled={applying}>Cancelar</Button>
             <Button type="button" onClick={() => void applyProposal()} disabled={applying || analyzing || audioStatus !== "idle" || !canContinue || !validPlan || Boolean(planOtherTeeth.length)}>{applying ? "Guardando…" : "Guardar diagnóstico y plan"}</Button>

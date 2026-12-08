@@ -15,7 +15,7 @@ export type GuideLive = {
 
 const SPOT: Record<string, string> = { M: "Mesial", V: "Central", L: "Central", D: "Distal" };
 const FIELD: Record<GuideRecord["field"], string> = { depth: "Sondaje", margin: "Margen gingival", bleeding: "Sangrado", suppuration: "Supuración" };
-const TONE = { none: "text-[#2a2540]", ok: "text-emerald-700", warn: "text-amber-600", crit: "text-rose-700" } as const;
+const TONE = { none: "text-[#38304a]", ok: "text-emerald-700", warn: "text-amber-600", crit: "text-rose-700" } as const;
 const minus = (value: number) => (value < 0 ? `−${-value}` : String(value));
 /** «MV», «V»…: el lado interno se nombra P (palatino) en el maxilar y L (lingual) en la mandíbula. */
 export const siteCode = (tooth: number, key: PerioSiteKey) => (tooth < 30 ? key.replace("L", "P") : key);
@@ -55,21 +55,21 @@ export function PerioLiveReadout({ live, data }: { live: GuideLive; data: PerioT
   const status = live.transcribing ? "Revisando el audio…" : live.paused ? "En pausa" : live.listening ? "Escuchando" : "Hablando…";
   // Sin colores en conflicto: en Tailwind v4 gana el orden del CSS compilado, no el del atributo (antes «Terminar» salía blanco sobre blanco).
   const btnBase = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-base font-semibold";
-  const btn = `${btnBase} border-[#dddbe6] bg-white text-[#2a2540] hover:bg-[#efeef4]`;
+  const btn = `${btnBase} border-[#e9e0d8] bg-white text-[#38304a] hover:bg-[#f7f1eb]`;
   const btnStop = `${btnBase} border-rose-700 bg-rose-700 text-white hover:bg-rose-800`;
-  return <section aria-label="Dictado periodontal en vivo" data-testid="perio-live-readout" className="space-y-3 rounded-2xl border-2 border-[#473a6d] bg-[#fbfaff] p-3 sm:p-4">
+  return <section aria-label="Dictado periodontal en vivo" data-testid="perio-live-readout" className="space-y-3 rounded-2xl border-2 border-[#594775] bg-[#fefcfb] p-3 sm:p-4">
     <style>{CSS}</style>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className={`rounded-full px-3 py-1 text-sm font-semibold ${live.paused || live.noisy ? "bg-amber-100 text-amber-900" : live.listening ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{status} · pieza {live.index + 1} de {live.total}</span>
       <button type="button" onClick={controls.toggleMute} aria-pressed={live.muted} data-testid="perio-mute" className={btn}>{live.muted ? <><VolumeX className="size-5" />Voz apagada</> : <><Volume2 className="size-5" />Voz encendida</>}</button>
     </div>
-    <p aria-live="polite" className="text-4xl font-bold leading-tight tracking-tight text-[#2a2540] sm:text-5xl" data-testid="perio-live-heading">{liveHeading(live)}</p>
-    {live.step === "await" && <button type="button" autoFocus onClick={controls.authorize} className="w-full rounded-xl bg-[#ef895f] px-4 py-4 text-2xl font-bold text-[#2a2540] hover:bg-[#e67a4d]">Autorizar pieza {formatFdi(live.tooth)} <span className="block text-base font-medium">o di «sigue» · «pieza …» para otra</span></button>}
+    <p aria-live="polite" className="text-4xl font-bold leading-tight tracking-tight text-[#38304a] sm:text-5xl" data-testid="perio-live-heading">{liveHeading(live)}</p>
+    {live.step === "await" && <button type="button" autoFocus onClick={controls.authorize} className="w-full rounded-xl bg-[#ef895f] px-4 py-4 text-2xl font-bold text-[#38304a] hover:bg-[#e67a4d]">Autorizar pieza {formatFdi(live.tooth)} <span className="block text-base font-medium">o di «sigue» · «pieza …» para otra</span></button>}
     {live.alert && <p key={`a${live.recordId}`} role="alert" className="perio-shake rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-4xl font-bold text-amber-900 sm:text-5xl" data-testid="perio-live-alert">{live.alert}</p>}
     {last && !live.alert && <div key={live.recordId} className="perio-pop rounded-xl border border-[#ef895f] bg-white px-4 py-3" data-testid="perio-live-last">
-      <p className="text-2xl font-semibold text-[#615f73] sm:text-3xl">{recordLabel(last).label}</p>
-      <p className={`text-6xl font-black leading-none sm:text-7xl ${last.field === "depth" ? TONE[depthTone(last.value as number)] : "text-[#2a2540]"}`}>{recordLabel(last).value}</p>
-      {live.records.length > 1 && <p className="mt-1 text-xl font-semibold text-[#3b3355]">{live.records.slice(1).map(r => `${recordLabel(r).label}: ${recordLabel(r).value}`).join(" · ")}</p>}
+      <p className="text-2xl font-semibold text-[#646072] sm:text-3xl">{recordLabel(last).label}</p>
+      <p className={`text-6xl font-black leading-none sm:text-7xl ${last.field === "depth" ? TONE[depthTone(last.value as number)] : "text-[#38304a]"}`}>{recordLabel(last).value}</p>
+      {live.records.length > 1 && <p className="mt-1 text-xl font-semibold text-[#4b3f5e]">{live.records.slice(1).map(r => `${recordLabel(r).label}: ${recordLabel(r).value}`).join(" · ")}</p>}
     </div>}
     <table className="w-full table-fixed border-separate border-spacing-1 text-center" aria-label={`Medidas de la pieza ${formatFdi(live.tooth)}`}>
       <tbody>{ROWS.map(([face, keys]) => <tr key={face}>
@@ -77,10 +77,10 @@ export function PerioLiveReadout({ live, data }: { live: GuideLive; data: PerioT
           const reading = data?.sites[key], depth = reading?.depth ?? null, margin = reading?.margin ?? null;
           const asking = live.step === "site" && live.site === key;
           const fresh = live.records.some(r => r.site === key);
-          return <td key={`${key}-${fresh ? live.recordId : 0}`} className={`rounded-lg border px-1 py-1.5 ${asking ? "border-[#473a6d] ring-2 ring-[#473a6d]" : "border-[#e6e4ee]"} ${fresh ? "perio-cell" : ""}`}>
-            <span className="block text-sm font-bold text-[#615f73]">{siteCode(live.tooth, key)}</span>
+          return <td key={`${key}-${fresh ? live.recordId : 0}`} className={`rounded-lg border px-1 py-1.5 ${asking ? "border-[#594775] ring-2 ring-[#594775]" : "border-[#efe9e3]"} ${fresh ? "perio-cell" : ""}`}>
+            <span className="block text-sm font-bold text-[#646072]">{siteCode(live.tooth, key)}</span>
             <span className={`block text-3xl font-black leading-tight ${TONE[depthTone(depth)]}`} title="Sondaje">{depth ?? "–"}</span>
-            <span className="block text-base font-semibold text-[#3b3355]" title="Margen gingival">MG {margin === null ? "–" : minus(margin)}</span>
+            <span className="block text-base font-semibold text-[#4b3f5e]" title="Margen gingival">MG {margin === null ? "–" : minus(margin)}</span>
             <span className="block text-sm font-semibold">{reading?.bleeding && <span className="text-rose-700">sangra </span>}{reading?.suppuration && <span className="text-amber-700">supura</span>}</span>
           </td>;
         })}
@@ -94,6 +94,6 @@ export function PerioLiveReadout({ live, data }: { live: GuideLive; data: PerioT
       <button type="button" className={btn} onClick={() => controls.command(live.paused ? "sigue" : "pausa")}>{live.paused ? <><Play className="size-4" />Sigue</> : <><Pause className="size-4" />Pausa</>}</button>
       <button type="button" className={btnStop} onClick={controls.stop}><Square className="size-4" />Terminar</button>
     </div>
-    <p className="text-sm leading-5 text-[#615f73]">Di un número por vez (0 a 12; el margen puede ser «menos 1»). Órdenes: «corrige», «repite», «atrás», «salta», «pausa», «sigue», «sangra», «supura», «pieza …». Sondaje ≥ 4 mm en ámbar y ≥ 6 mm en rojo.</p>
+    <p className="text-sm leading-5 text-[#646072]">Di un número por vez (0 a 12; el margen puede ser «menos 1»). Órdenes: «corrige», «repite», «atrás», «salta», «pausa», «sigue», «sangra», «supura», «pieza …». Sondaje ≥ 4 mm en ámbar y ≥ 6 mm en rojo.</p>
   </section>;
 }

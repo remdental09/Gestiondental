@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Building2, X } from "lucide-react";
 import { EMPTY_CLINIC, LOGO_MAX_SIDE, checkClinic, formatPhone, type ClinicProfile } from "@/lib/clinic-profile";
 
-const field = "mt-1 block min-h-11 w-full rounded-lg border border-[#d2d4df] bg-white px-3 text-base text-[#35343f] focus-visible:outline-2 focus-visible:outline-[#473a6d]";
-const label = "text-sm font-medium text-[#35343f]";
+const field = "mt-1 block min-h-11 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 text-base text-[#37353e] focus-visible:outline-2 focus-visible:outline-[#594775]";
+const label = "text-sm font-medium text-[#37353e]";
 
 /** Reduce la imagen elegida a 200x200 px como máximo y la devuelve como data URL. */
 async function shrinkImage(file: File): Promise<string> {
@@ -70,23 +70,23 @@ export function ClinicDialog({ onClose, onSaved }: { onClose: () => void; onSave
     finally { setSaving(false); }
   }
 
-  return <div role="dialog" aria-modal="true" aria-labelledby="clinica-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2a2540]/70 p-4 sm:items-center" data-testid="clinic-dialog">
+  return <div role="dialog" aria-modal="true" aria-labelledby="clinica-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#38304a]/70 p-4 sm:items-center" data-testid="clinic-dialog">
     <form onSubmit={submit} noValidate className="my-6 w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
       <div className="flex items-start justify-between gap-3">
-        <div><p className="text-xs font-bold uppercase tracking-wide text-[#473a6d]">Gestión Dental</p><h2 id="clinica-titulo" className="mt-1 text-2xl font-semibold text-[#35343f]">Perfil de la clínica</h2></div>
-        <button type="button" onClick={attemptClose} aria-label="Cerrar" className="rounded-lg p-2 text-[#57566a] hover:bg-[#f1f0f5]"><X className="size-5" /></button>
+        <div><p className="text-xs font-bold uppercase tracking-wide text-[#594775]">Gestión Dental</p><h2 id="clinica-titulo" className="mt-1 text-2xl font-semibold text-[#37353e]">Perfil de la clínica</h2></div>
+        <button type="button" onClick={attemptClose} aria-label="Cerrar" className="rounded-lg p-2 text-[#5b5769] hover:bg-[#f8f2ed]"><X className="size-5" /></button>
       </div>
-      {loading ? <p className="mt-5 text-sm text-[#615f73]" role="status">Cargando…</p> : <>
-        <div className="mt-5 flex items-center gap-4 rounded-lg border border-[#d2d4df] bg-[#f7f6fa] p-4">
-          <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#d2d4df] bg-white text-[#473a6d]">
+      {loading ? <p className="mt-5 text-sm text-[#646072]" role="status">Cargando…</p> : <>
+        <div className="mt-5 flex items-center gap-4 rounded-lg border border-[#dfd8d2] bg-[#fbf8f5] p-4">
+          <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#dfd8d2] bg-white text-[#594775]">
             {form.logo ? <img src={form.logo} alt="Imagen de la clínica" className="size-full object-contain" /> : <Building2 className="size-8" aria-hidden="true" />}
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-[#35343f]">Imagen de la clínica</p>
-            <p className="text-xs text-[#615f73]">Tamaño máximo: {LOGO_MAX_SIDE}x{LOGO_MAX_SIDE} px. Si es más grande, se reduce sola.</p>
+            <p className="text-sm font-semibold text-[#37353e]">Imagen de la clínica</p>
+            <p className="text-xs text-[#646072]">Tamaño máximo: {LOGO_MAX_SIDE}x{LOGO_MAX_SIDE} px. Si es más grande, se reduce sola.</p>
             <div className="mt-2 flex gap-2">
-              <button type="button" onClick={() => fileRef.current?.click()} className="min-h-9 rounded-lg border border-[#473a6d] px-3 text-sm font-semibold text-[#473a6d] hover:bg-[#ece8f6]" data-testid="clinic-logo-pick">{form.logo ? "Cambiar imagen" : "Subir imagen"}</button>
-              {form.logo && <button type="button" onClick={() => set("logo")("")} className="min-h-9 rounded-lg px-3 text-sm font-medium text-[#57566a] hover:bg-[#f1f0f5]">Quitar</button>}
+              <button type="button" onClick={() => fileRef.current?.click()} className="min-h-9 rounded-lg border border-[#594775] px-3 text-sm font-semibold text-[#594775] hover:bg-[#f6efe8]" data-testid="clinic-logo-pick">{form.logo ? "Cambiar imagen" : "Subir imagen"}</button>
+              {form.logo && <button type="button" onClick={() => set("logo")("")} className="min-h-9 rounded-lg px-3 text-sm font-medium text-[#5b5769] hover:bg-[#f8f2ed]">Quitar</button>}
             </div>
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={e => { void pickImage(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
@@ -103,7 +103,7 @@ export function ClinicDialog({ onClose, onSaved }: { onClose: () => void; onSave
             <label className={label}>Teléfono secundario<input className={field} type="tel" inputMode="tel" value={form.phone2} onChange={e => set("phone2")(e.target.value)} onBlur={() => set("phone2")(formatPhone(form.phone2))} placeholder="+56 9 1234 5678" /></label>
           </div>
           <fieldset>
-            <legend className="text-sm font-semibold text-[#35343f]">Horarios de atención</legend>
+            <legend className="text-sm font-semibold text-[#37353e]">Horarios de atención</legend>
             <div className="mt-1 grid gap-3 sm:grid-cols-2">
               <label className={label}>Hora de apertura<input className={field} type="time" value={form.openTime} onChange={e => set("openTime")(e.target.value)} data-testid="clinic-open" /></label>
               <label className={label}>Hora de cierre<input className={field} type="time" value={form.closeTime} onChange={e => set("closeTime")(e.target.value)} data-testid="clinic-close" /></label>
@@ -113,8 +113,8 @@ export function ClinicDialog({ onClose, onSaved }: { onClose: () => void; onSave
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {done && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{done}</p>}
         <div className="mt-5 flex gap-3">
-          <button type="submit" disabled={saving || !changed} className="min-h-11 flex-1 rounded-lg bg-[#473a6d] px-4 text-base font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50" data-testid="clinic-save">{saving ? "Guardando…" : "Guardar cambios"}</button>
-          <button type="button" onClick={attemptClose} className="min-h-11 rounded-lg border border-[#d2d4df] px-4 text-base font-medium text-[#57566a] hover:bg-[#f7f6fa]">Cerrar</button>
+          <button type="submit" disabled={saving || !changed} className="min-h-11 flex-1 rounded-lg bg-[#594775] px-4 text-base font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50" data-testid="clinic-save">{saving ? "Guardando…" : "Guardar cambios"}</button>
+          <button type="button" onClick={attemptClose} className="min-h-11 rounded-lg border border-[#dfd8d2] px-4 text-base font-medium text-[#5b5769] hover:bg-[#fbf8f5]">Cerrar</button>
         </div>
       </>}
     </form>

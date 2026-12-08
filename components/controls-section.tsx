@@ -13,13 +13,13 @@ export function ControlsSection({ start, onOpenPatient, clinicName }: { start?: 
   const canCall = role !== "asistente";
   const shown = canCall && !start ? view : "controles";
   return <div>
-    {canCall && <div className="mb-3 inline-flex rounded-lg bg-[#efeef4] p-1" role="tablist" aria-label="Vista de controles">
+    {canCall && <div className="mb-3 inline-flex rounded-lg bg-[#f7f1eb] p-1" role="tablist" aria-label="Vista de controles">
       {([["controles", "Controles"], ["llamar", "A quién llamar"]] as const).map(([key, label]) =>
         <button key={key} type="button" role="tab" aria-selected={shown === key} onClick={() => setView(key)} data-testid={`controls-view-${key}`}
-          className={"min-h-11 rounded-md px-4 text-sm font-semibold sm:min-h-9 " + (shown === key ? "bg-white shadow" : "text-[#615f73]")}>{label}</button>)}
+          className={"min-h-11 rounded-md px-4 text-sm font-semibold sm:min-h-9 " + (shown === key ? "bg-white shadow" : "text-[#646072]")}>{label}</button>)}
     </div>}
     {shown === "llamar"
-      ? <div className="surface"><Suspense fallback={<p role="status" className="text-sm text-[#6b6a7c]">Cargando…</p>}><CallLists onOpenPatient={onOpenPatient} /></Suspense></div>
+      ? <div className="surface"><Suspense fallback={<p role="status" className="text-sm text-[#6e6b7b]">Cargando…</p>}><CallLists onOpenPatient={onOpenPatient} /></Suspense></div>
       : <NextControlsPanel start={start} onOpenPatient={onOpenPatient} clinicName={clinicName} />}
   </div>;
 }

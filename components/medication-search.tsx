@@ -39,16 +39,16 @@ export function MedicationNameInput({ value, onChange, onPick, className }: { va
         else if (event.key === "Enter") { event.preventDefault(); choose(suggestions[active] ?? suggestions[0]); }
         else if (event.key === "Escape") setOpen(false);
       }}/>
-    {open && value.trim().length >= 2 && !catalog && !failed && <p className="mt-1 text-xs font-normal text-[#615f73]" role="status">Cargando catálogo de medicamentos…</p>}
-    {failed && open && <p className="mt-1 text-xs font-normal text-[#615f73]">No se pudo cargar el catálogo; puedes escribir el medicamento a mano.</p>}
-    {suggestions.length > 0 && <ul id={listId} role="listbox" className="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-[#d2d4df] bg-white p-1 shadow-lg" data-testid="medication-suggestions">
+    {open && value.trim().length >= 2 && !catalog && !failed && <p className="mt-1 text-xs font-normal text-[#646072]" role="status">Cargando catálogo de medicamentos…</p>}
+    {failed && open && <p className="mt-1 text-xs font-normal text-[#646072]">No se pudo cargar el catálogo; puedes escribir el medicamento a mano.</p>}
+    {suggestions.length > 0 && <ul id={listId} role="listbox" className="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-[#dfd8d2] bg-white p-1 shadow-lg" data-testid="medication-suggestions">
       {suggestions.map((s, i) => <li key={`${s.kind}-${s.nombre}-${i}`} id={`${listId}-${i}`} role="option" aria-selected={i === active}
         onMouseDown={event => { event.preventDefault(); choose(s); }} onMouseEnter={() => setActive(i)}
-        className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-left ${i === active ? "bg-[#efecf6]" : ""}`}>
-        <p className="text-sm font-semibold text-[#35343f]">{s.label}{s.kind === "generico" && <span className="ml-2 rounded bg-[#e6e1f3] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#473a6d]">Genérico</span>}{s.control && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900">{s.control}</span>}</p>
-        <p className="text-xs font-normal text-[#615f73]">{s.detalle}</p>
+        className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-left ${i === active ? "bg-[#f7f1eb]" : ""}`}>
+        <p className="text-sm font-semibold text-[#37353e]">{s.label}{s.kind === "generico" && <span className="ml-2 rounded bg-[#f0eae4] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#594775]">Genérico</span>}{s.control && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900">{s.control}</span>}</p>
+        <p className="text-xs font-normal text-[#646072]">{s.detalle}</p>
       </li>)}
-      <li className="px-3 py-1.5 text-[11px] font-normal text-[#615f73]" role="presentation">Catálogo de productos registrados en el ISP · Si no aparece, escríbelo a mano.</li>
+      <li className="px-3 py-1.5 text-[11px] font-normal text-[#646072]" role="presentation">Catálogo de productos registrados en el ISP · Si no aparece, escríbelo a mano.</li>
     </ul>}
   </div>;
 }

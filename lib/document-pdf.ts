@@ -180,8 +180,10 @@ export async function buildDocumentPdf(input: DocumentPdfInput): Promise<Uint8Ar
   const doctorLines = [input.doctorName, ...input.doctorLines.slice(0, 2)];
   const withPatient = Boolean(input.patientLabel);
   const verificationHeight = input.verification ? 12 + 46 + 4 : 0;
-  need(26 + cmToPt(SIGNATURE_BOX_CM.height) + 70 + (withPatient ? 24 : 0) + stampSpace + verificationHeight);
-  y -= 26;
+  const footHeight = 26 + cmToPt(SIGNATURE_BOX_CM.height) + 70 + (withPatient ? 24 : 0) + stampSpace + verificationHeight;
+  need(footHeight);
+  // Firmas y verificación van siempre al pie de la hoja (la última, si hay varias), no a continuación del texto.
+  y = BOTTOM + footHeight - 26;
   const signTop = y;
   if (withPatient) {
     sigBlock(M + 105, doctorLines, mark, stampImage, true);

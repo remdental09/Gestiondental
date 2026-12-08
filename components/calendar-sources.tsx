@@ -38,23 +38,23 @@ export function CalendarSources({ onChanged }: { onChanged: () => void }) {
     finally { setBusy(""); }
   };
 
-  return <section className="mt-6 rounded-xl border border-[#e6e4ee] bg-white p-4" aria-label="Google Calendar conectado" data-testid="calendar-sources">
+  return <section className="mt-6 rounded-xl border border-[#efe9e3] bg-white p-4" aria-label="Google Calendar conectado" data-testid="calendar-sources">
     <p className="-mx-4 -mt-4 mb-4 bg-[#0f766e] px-4 py-2 text-sm font-bold uppercase tracking-wide text-white" data-testid="audience-agenda">Agenda de la clínica · calendario que lee la app</p>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h4 className="font-semibold">Google Calendar</h4>
-        <p className="text-xs text-[#6b6a7c]">Conecta el calendario donde agendas a tus pacientes; puede ser una cuenta de Gmail distinta a la que usas para entrar a la app. Esta cuenta es la única fuente de la agenda: el calendario de la técnico no se agrega aquí. La app lee tus citas (se actualiza cada hora) y escribe allí los controles que agendas en la ficha.</p></div>
+        <p className="text-xs text-[#6e6b7b]">Conecta el calendario donde agendas a tus pacientes; puede ser una cuenta de Gmail distinta a la que usas para entrar a la app. Esta cuenta es la única fuente de la agenda: el calendario de la técnico no se agrega aquí. La app lee tus citas (se actualiza cada hora) y escribe allí los controles que agendas en la ficha.</p></div>
       <div className="flex gap-2">
         {!!accounts?.length && <Button type="button" variant="outline" size="sm" disabled={!!busy} onClick={async () => { if (await call({ action: "sync" }, "sync")) setNotice("Agenda actualizada."); }}>
           {busy === "sync" ? <Loader2 className="mr-1 size-4 animate-spin" /> : <RefreshCw className="mr-1 size-4" />}Actualizar</Button>}
-        <a href="/api/drive/connect?calendar=1" className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#644e92]" data-testid="calendar-connect">
+        <a href="/api/drive/connect?calendar=1" className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#6f558b]" data-testid="calendar-connect">
           <CalendarCheck className="size-4" />{accounts?.length ? "Conectar otra cuenta" : "Conectar con Google"}</a>
       </div>
     </div>
-    {accounts && accounts.length > 0 && <ul className="mt-3 space-y-2">{accounts.map(account => <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#ebeaf1] px-3 py-2 text-sm">
+    {accounts && accounts.length > 0 && <ul className="mt-3 space-y-2">{accounts.map(account => <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f5ede6] px-3 py-2 text-sm">
       <div><p className="font-medium">{account.email}</p>
         <p className={`text-xs ${account.ok || !account.lastSyncAt ? "text-emerald-800" : "text-rose-800"}`}>Actualizado: {when(account.lastSyncAt)}{account.lastResult ? ` · ${account.lastResult}` : ""}</p>
         {account.canWrite === false && <p className="text-xs text-amber-800">Solo lectura: <a className="underline" href="/api/drive/connect?calendar=1">reconecta</a> para que las citas de la app se escriban en Google Calendar.</p>}</div>
-      {choices.some(choice => choice.account === account.id) && <div className="w-full border-t border-[#ebeaf1] pt-2" data-testid="calendar-choices"><p className="text-xs font-semibold text-[#3b3355]">Calendarios que entran a la agenda de la clínica</p><p className="mb-1 text-xs text-[#6b6a7c]">Marca solo los de la clínica. Los demás (familia, el calendario de la técnico u otros compartidos) no se muestran aquí.</p>{choices.filter(choice => choice.account === account.id).map(choice => <label key={choice.id} className="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" className="size-4" checked={choice.enabled} disabled={!!busy} onChange={event => void call({ action: "setCalendar", id: account.id, calendarId: choice.id, enabled: event.target.checked }, "choice")}/><span>{choice.summary || choice.id}{choice.isPrimary ? " (principal)" : ""}</span></label>)}</div>}
+      {choices.some(choice => choice.account === account.id) && <div className="w-full border-t border-[#f5ede6] pt-2" data-testid="calendar-choices"><p className="text-xs font-semibold text-[#4b3f5e]">Calendarios que entran a la agenda de la clínica</p><p className="mb-1 text-xs text-[#6e6b7b]">Marca solo los de la clínica. Los demás (familia, el calendario de la técnico u otros compartidos) no se muestran aquí.</p>{choices.filter(choice => choice.account === account.id).map(choice => <label key={choice.id} className="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" className="size-4" checked={choice.enabled} disabled={!!busy} onChange={event => void call({ action: "setCalendar", id: account.id, calendarId: choice.id, enabled: event.target.checked }, "choice")}/><span>{choice.summary || choice.id}{choice.isPrimary ? " (principal)" : ""}</span></label>)}</div>}
       <Button type="button" variant="ghost" size="sm" disabled={!!busy} aria-label={`Desconectar ${account.email}`} onClick={async () => { if (window.confirm(`¿Desconectar el calendario de ${account.email}? Sus citas dejarán de verse en la agenda.`) && await call({ action: "remove", id: account.id }, "remove")) setNotice("Calendario desconectado."); }}><Trash2 className="size-4 text-rose-700" /></Button>
     </li>)}</ul>}
     {error && <p role="alert" className="mt-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-900">{error}</p>}

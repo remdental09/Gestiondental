@@ -78,21 +78,21 @@ export function PatientIntakePublicDialog({ open, onOpenChange }: { open: boolea
       return;
     }
     const safeUrl = escapeHtml(link.url);
-    printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR de preingreso SpeakDent</title><style>html,body{margin:0;min-height:100%;font-family:Arial,Helvetica,sans-serif;color:#35343f}main{min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22mm}h1{font-size:28px;margin:0 0 12px;color:#473a6d}p{font-size:17px;line-height:1.5;max-width:560px;margin:0 0 18px}.qr{width:75mm;height:75mm;margin:8px auto 18px}.qr svg{width:100%;height:100%}.link{font-size:12px;overflow-wrap:anywhere;color:#6b6a7c}@media print{main{min-height:100vh;padding:18mm}.qr{width:78mm;height:78mm}}</style></head><body><main><h1>Completa tus datos antes de tu atención</h1><p>Escanea este código QR para ingresar tus datos básicos de preingreso en SpeakDent.</p><div class="qr">${qr}</div><p class="link">${safeUrl}</p></main><script>window.addEventListener('load',function(){setTimeout(function(){window.print()},300)});</script></body></html>`);
+    printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR de preingreso SpeakDent</title><style>html,body{margin:0;min-height:100%;font-family:Arial,Helvetica,sans-serif;color:#37353e}main{min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22mm}h1{font-size:28px;margin:0 0 12px;color:#594775}p{font-size:17px;line-height:1.5;max-width:560px;margin:0 0 18px}.qr{width:75mm;height:75mm;margin:8px auto 18px}.qr svg{width:100%;height:100%}.link{font-size:12px;overflow-wrap:anywhere;color:#6e6b7b}@media print{main{min-height:100vh;padding:18mm}.qr{width:78mm;height:78mm}}</style></head><body><main><h1>Completa tus datos antes de tu atención</h1><p>Escanea este código QR para ingresar tus datos básicos de preingreso en SpeakDent.</p><div class="qr">${qr}</div><p class="link">${safeUrl}</p></main><script>window.addEventListener('load',function(){setTimeout(function(){window.print()},300)});</script></body></html>`);
     printWindow.document.close();
   };
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-7xl">
       <DialogHeader>
-        <DialogTitle className="flex items-center gap-2"><QrCode className="size-5 text-[#473a6d]"/>QR genérico de preingreso</DialogTitle>
+        <DialogTitle className="flex items-center gap-2"><QrCode className="size-5 text-[#594775]"/>QR genérico de preingreso</DialogTitle>
         <DialogDescription>Este QR es permanente y se puede compartir con cualquier paciente, aunque todavía no tengas su correo. Cada persona que lo escanee completa su propio formulario; sus datos quedan como preingreso pendiente y aparecen en «Preingreso recibido» para que después los revises al crear su ficha. No se crea una ficha automáticamente ni reemplaza la anamnesis.</DialogDescription>
       </DialogHeader>
-      {busy ? <p role="status" className="py-8 text-center text-sm text-[#615f73]">Preparando el enlace y el QR…</p> : link ? <div className="grid gap-5 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-center">
-        <div className="mx-auto w-full max-w-[220px] rounded-xl border border-[#e6e4ee] bg-white p-3" role="img" aria-label="Código QR genérico para el formulario de preingreso" dangerouslySetInnerHTML={{ __html: qr }} />
+      {busy ? <p role="status" className="py-8 text-center text-sm text-[#646072]">Preparando el enlace y el QR…</p> : link ? <div className="grid gap-5 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-center">
+        <div className="mx-auto w-full max-w-[220px] rounded-xl border border-[#efe9e3] bg-white p-3" role="img" aria-label="Código QR genérico para el formulario de preingreso" dangerouslySetInnerHTML={{ __html: qr }} />
         <div className="space-y-3">
-          <p className="font-semibold text-[#35343f]">Para la sala de espera, puedes imprimirlo y dejarlo visible.</p>
-          <p className="text-sm leading-5 text-[#615f73]">También puedes copiar el enlace y enviarlo por WhatsApp. El paciente escribe su correo en el formulario; no hace falta que lo conozcas para compartir este QR.</p>
+          <p className="font-semibold text-[#37353e]">Para la sala de espera, puedes imprimirlo y dejarlo visible.</p>
+          <p className="text-sm leading-5 text-[#646072]">También puedes copiar el enlace y enviarlo por WhatsApp. El paciente escribe su correo en el formulario; no hace falta que lo conozcas para compartir este QR.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void copy()}><Copy className="mr-2 size-4"/>{copied ? "Enlace copiado" : "Copiar enlace"}</Button>
             {typeof navigator !== "undefined" && "share" in navigator && <Button type="button" variant="outline" size="sm" onClick={() => void share()}><Share2 className="mr-2 size-4"/>Compartir</Button>}
@@ -100,9 +100,9 @@ export function PatientIntakePublicDialog({ open, onOpenChange }: { open: boolea
             <Button type="button" variant="outline" size="sm" onClick={print}>Imprimir QR</Button>
           </div>
         </div>
-        <div className="rounded-lg border border-[#e6e4ee] bg-[#f7f6fa] p-3 sm:col-span-2">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]">Enlace genérico para compartir</p>
-          <p className="break-all text-sm text-[#35343f]">{link.url}</p>
+        <div className="rounded-lg border border-[#efe9e3] bg-[#fbf8f5] p-3 sm:col-span-2">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6e6b7b]">Enlace genérico para compartir</p>
+          <p className="break-all text-sm text-[#37353e]">{link.url}</p>
         </div>
       </div> : null}
       {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}

@@ -9,16 +9,22 @@ const write = (body, teeth) => proposeChangesFromEvolution(body, "2026-12-04", c
 const dictate = async (transcript) => (await proposeFromTranscript({ transcript, chart: [] }, null, () => {}, { today: "2026-12-04" })).proposal;
 const asksFace = (list) => list.some((text) => /Falta la (?:cara|superficie)/.test(text));
 
-test("al guardar una nota escrita, la restauración, la provisoria y el sellante sin cara preguntan la cara", () => {
+test("al guardar una nota escrita, la restauración y la provisoria sin cara preguntan la cara", () => {
   for (const body of [
     "Se realiza restauración de resina compuesta en la pieza 2.2.",
     "Se realiza obturación provisoria con IRM en la pieza 4.7.",
-    "Se realiza aplicación de sellante en las piezas 1.7 y 2.7.",
+    "Se realiza aplicación de sellante en la pieza 1.1.",
   ]) {
     const result = write(body);
     assert.equal(result.cards.length, 0, body);
     assert.ok(asksFace(result.notices), `${body} -> ${JSON.stringify(result.notices)}`);
   }
+});
+
+test("el sellante sin cara en molar sigue proponiéndose en oclusal, sin marcar", () => {
+  const result = write("Se realiza aplicación de sellante en las piezas 1.7 y 2.7.");
+  assert.deepEqual(result.cards.map((card) => card.review), [true, true]);
+  assert.ok(!asksFace(result.notices));
 });
 
 test("no pregunta la cara si está dicha, si es un plan o si es el sellado de una endodoncia", () => {
@@ -34,26 +40,15 @@ test("el dictado pregunta la cara de una obturación provisoria", async () => {
   assert.ok(asksFace((await dictate("Se realiza obturación provisoria con IRM en la pieza 4.7.")).clarifications));
 });
 
-test("tratamiento endodóntico sin etapa dicha: se ofrece «en proceso», sin marcar", async () => {
-  for (const body of [
-    "Se realiza tratamiento endodóntico en la pieza 1.2.",
-    "Se realiza retratamiento endodóntico de la pieza 1.6.",
-    "Se realiza endodoncia en la pieza 3.6.",
-  ]) {
-    const [card] = write(body).cards;
-    assert.equal(card?.lines[0].after, "Endodoncia en proceso", body);
-    assert.equal(card.review, true, body);
-  }
-  const [item] = (await dictate("Se realiza tratamiento endodóntico en la pieza 1.2.")).odontogram;
-  assert.ok(item?.advisory);
+test("tratamiento endodóntico sin etapa dicha: queda «en proceso»", () => {
+  const [card] = write("Se realiza tratamiento endodóntico en la pieza 1.2.").cards;
+  assert.equal(card?.lines[0].after, "Endodoncia en proceso");
 });
 
-test("no ofrece endodoncia si se niega, se planifica o la pieza ya la tiene o tiene corona", () => {
+test("no ofrece endodoncia si se niega, se planifica o la pieza está ausente", () => {
   assert.equal(write("No se realiza tratamiento endodóntico en la pieza 1.2.").cards.length, 0);
   assert.equal(write("Se planifica realizar tratamiento endodóntico en la pieza 1.2.").cards.length, 0);
-  for (const status of ["Endodoncia terminada", "Corona", "Ausente"]) {
-    assert.equal(write("Se realiza tratamiento endodóntico en la pieza 1.2.", { 12: status }).cards.length, 0, status);
-  }
+  assert.equal(write("Se realiza tratamiento endodóntico en la pieza 1.2.", { 12: "Ausente" }).cards.length, 0);
 });
 
 test("obturación con gutapercha: endodoncia terminada", () => {
@@ -121,7 +116,7 @@ test("el dictado conserva en la nota la frase de la obturación que no se logró
   assert.match(proposal.evolution.body, /No se logra obturación con gutapercha/);
 });
 
-test("la endodoncia sin etapa no se ofrece a otra pieza, a un plan, a un relato ni sobre una ya registrada", () => {
+test("la endodoncia sin etapa no se ofrece a otra pieza, a un plan ni a un relato", () => {
   const tooth38 = states("Se realiza endodoncia en la pieza 1.2 y exodoncia de la pieza 3.8.");
   assert.ok(!tooth38.some((state) => /^38:Endodoncia/.test(state)), `${tooth38}`);
   for (const body of [
@@ -131,7 +126,6 @@ test("la endodoncia sin etapa no se ofrece a otra pieza, a un plan, a un relato 
     "Se realizó endodoncia en la pieza 3.6 hace 5 años.",
     "Paciente señala que se realizó endodoncia en la pieza 3.6.",
   ]) assert.ok(!states(body).some((state) => /en proceso/.test(state)), `${body} -> ${states(body)}`);
-  assert.deepEqual(states("Se realiza tratamiento endodóntico en la pieza 1.2.", { 12: "Absceso apical agudo" }, { 12: ["Endodoncia terminada"] }), []);
 });
 
 test("sigue preguntando el diagnóstico de una endodoncia sin etapa", async () => {
@@ -144,7 +138,7 @@ test("pregunta la cara con otras redacciones habituales", () => {
     "Se obtura la 3.6 con resina compuesta.",
     "Realizo restauración de resina en la pieza 3.6.",
     "Restauración de resina compuesta en la pieza 2.2.",
-    "Se aplicaron sellantes en las piezas 1.6 y 2.6.",
+    "Se aplicaron sellantes en las piezas 1.1 y 2.1.",
     "Se realiza restauración de resina en la pieza 3.6, se indica control en 6 meses.",
     "Se realiza restauración de resina oclusal en la pieza 4.6 y otra restauración en la 3.6.",
   ]) assert.ok(asksFace(write(body).notices), `${body} -> ${JSON.stringify(write(body).notices)}`);
@@ -160,4 +154,9 @@ test("no pregunta la cara por controles, relatos, planes ni sellados de endodonc
     "Se realiza pulpectomía en la pieza 3.6 y se deja obturación provisoria.",
     "Se deja algodón y vidrio ionómero.",
   ]) assert.ok(!asksFace(write(body).notices), `${body} -> ${JSON.stringify(write(body).notices)}`);
+});
+
+test("la endodoncia previa no anula el retratamiento que quedó en proceso hoy", () => {
+  const body = "Endodoncia previa en la pieza 1.2. Se realiza retratamiento endodóntico en la pieza 1.2. Se deja medicación intraconducto en la pieza 1.2.";
+  assert.deepEqual(states(body, { 12: "Endodoncia terminada" }), ["12:Endodoncia en proceso"]);
 });

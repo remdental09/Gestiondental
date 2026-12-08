@@ -1,7 +1,7 @@
 import { CLINICAL_REGISTER_PROMPT } from "./clinical-register.ts";
 
 /** Reglas comunes a la captura, corrección y redacción; no contienen casos de pacientes. */
-export const TOOTH_NUMBERING_PROMPT = `Numeración dental de esta consulta: un cardinal sin etiqueta entre 1 y 32 es numeración nacional chilena. «Pieza doce» se transcribe «pieza 12», nunca «pieza 1.2». Chile 12 equivale a FDI 2.4; FDI 1.2 es otra pieza. Usa FDI solo cuando se dicte FDI/ISO, el punto o dos dígitos separados. Conserva la nomenclatura original en la narrativa. No insertes puntos entre los dígitos de un cardinal. No conviertas a numeración Universal estadounidense sin que se indique ese sistema. Las equivalencias deben llevar el nombre del sistema.`;
+export const TOOTH_NUMBERING_PROMPT = `Numeración dental de esta consulta: un cardinal sin etiqueta entre 1 y 32 es numeración nacional chilena. «Pieza doce» se transcribe «pieza 12», nunca «pieza 1.2». Chile 12 equivale a FDI 2.4; FDI 1.2 es otra pieza. Usa FDI solo cuando se dicte FDI/ISO, el punto o dos dígitos separados. Conserva la nomenclatura original en la narrativa sin calcular ni inventar equivalencias FDI por tu cuenta; si escribes una equivalencia FDI, copia EXCLUSIVAMENTE el valor FDI con punto de «Numeración resuelta por la aplicación» (por ejemplo, FDI 4.7) y nunca repitas el número chileno como FDI («pieza 18 en nomenclatura FDI» es incorrecto; FDI siempre lleva punto, como 4.7). No insertes puntos entre los dígitos de un cardinal. No conviertas a numeración Universal estadounidense sin que se indique ese sistema. Las equivalencias deben llevar el nombre del sistema.`;
 
 export const CLINICAL_WRITING_PROMPT = `Control editorial obligatorio de la evolución:
 - Redacta párrafos clínicos fluidos por sección, con oraciones completas y una secuencia temporal clara. No conviertas cada fragmento hablado en una oración repetitiva.
@@ -55,4 +55,78 @@ export function deduplicateProcedureSentences(text: string): string {
     otherIndex !== index && procedureCovered(line, other)
     && (!procedureCovered(other, line) || otherIndex < index),
   )).join(" ");
+}
+
+/** Secciones de la nota que son redacción libre (se revisan repeticiones); las estructuradas (odontograma, CIE-11, arancel) no. */
+const NARRATIVE_SECTIONS = new Set(["Motivo de consulta", "Motivo y relato", "Anamnesis y antecedentes", "Examen", "Diagnóstico", "Procedimientos realizados", "Plan de tratamiento", "Indicaciones", "Próxima cita", "Condición al egreso"]);
+/** Restos sin clasificar: se quitan si ya están dichos en otra sección. */
+const LEFTOVER_SECTIONS = new Set(["Pendiente de aclarar", "Otros dichos"]);
+const STRUCTURED_SECTIONS = new Set(["Examen (odontograma)", "Diagnósticos (CIE-11)", "Prestaciones (arancel)", "Presupuesto", "Alergias", "Medicamentos"]);
+const ALL_SECTIONS = new Set([...NARRATIVE_SECTIONS, ...LEFTOVER_SECTIONS, ...STRUCTURED_SECTIONS]);
+const REPEAT_STOP = new Set("se le les el la los las lo un una unos unas de del al a en con por para y e o u que su sus pieza piezas pza pzas realiza realizan realizo efectua efectuan efectuo hace hacen hizo posteriormente luego despues hoy tambien ademas plan planifica planifican planificado planificada tratamiento mediante utilizando".split(" "));
+const PLANNED_SENTENCE = /\b(?:planific\w*|plan|proxim\w*|futur\w*|pendiente|deriv\w*)\b/;
+
+type SentenceKey = { stems: Set<string>; numbers: Set<string>; negations: number; planned: boolean };
+
+function sentenceKey(sentence: string): SentenceKey {
+  const plain = fold(sentence).replace(/\b(?:eliminacion|retiro|remocion)\b/g, "remocion");
+  const tokens = plain.match(/\d+(?:[.,]\d+)?|[a-z]+/g) ?? [];
+  const numbers = new Set(tokens.filter((token) => /\d/.test(token)));
+  const stems = new Set(tokens.filter((token) => !/\d/.test(token) && !REPEAT_STOP.has(token) && token !== "no" && token !== "sin" && token.length > 1)
+    .map((word) => word.replace(/(?:iendo|ando|aron|iones|ion|ados?|adas?|ar|er|ir|an|en|a|e|o|s)$/, "").slice(0, 5)).filter(Boolean));
+  return { stems, numbers, negations: tokens.filter((token) => token === "no" || token === "sin").length, planned: PLANNED_SENTENCE.test(plain) };
+}
+
+/** `a` no agrega nada a `b`: todas sus palabras clínicas, piezas y números están en `b`, con la misma negación y temporalidad. */
+function repeats(a: SentenceKey, b: SentenceKey): boolean {
+  if (a.stems.size < 2 || a.negations !== b.negations || a.planned !== b.planned) return false;
+  for (const stem of a.stems) if (!b.stems.has(stem)) return false;
+  for (const number of a.numbers) if (!b.numbers.has(number)) return false;
+  return true;
+}
+
+const splitSentences = (line: string) => line.split(/(?<=[.!?])\s+(?=[¿¡«(]?[A-ZÁÉÍÓÚÑ])/u).map((part) => part.trim()).filter(Boolean);
+
+/**
+ * Quita de la nota las frases repetidas con otras palabras («Se entrega plano inferior y se controla la oclusión» /
+ * «Se realiza entrega de plano inferior y control de la oclusión»). Conservador: solo se quita una frase si otra de la
+ * misma sección ya dice todo lo suyo (palabras, piezas, números, negación y si es plan); se conserva la más completa.
+ * Además: lo planificado dentro de «Procedimientos realizados» que ya está en el plan, y los restos de «Pendiente de
+ * aclarar» / «Otros dichos» que ya están en la nota.
+ */
+export function withoutRepeatedSentences(body: string): string {
+  const lines = body.replace(/\r\n/g, "\n").split("\n");
+  type Entry = { section: string; line: number; text: string; key: SentenceKey; drop: boolean };
+  const entries: Entry[] = [];
+  let section = "";
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (ALL_SECTIONS.has(trimmed)) { section = trimmed; return; }
+    if (!trimmed || !(NARRATIVE_SECTIONS.has(section) || LEFTOVER_SECTIONS.has(section))) return;
+    for (const text of splitSentences(trimmed)) entries.push({ section, line: index, text, key: sentenceKey(text), drop: false });
+  });
+  if (entries.length < 2) return body;
+  const kept = (other: Entry) => !other.drop;
+  entries.forEach((entry, i) => {
+    const rivals = LEFTOVER_SECTIONS.has(entry.section)
+      ? entries.filter((other) => NARRATIVE_SECTIONS.has(other.section))
+      : entry.section === "Procedimientos realizados" && entry.key.planned
+        ? entries.filter((other) => other.section === entry.section || other.section === "Plan de tratamiento")
+        : entries.filter((other) => other.section === entry.section);
+    entry.drop = rivals.some((other) => other !== entry && kept(other) && repeats(entry.key, other.key)
+      && (!repeats(other.key, entry.key) || entries.indexOf(other) < i || other.section !== entry.section));
+  });
+  if (!entries.some((entry) => entry.drop)) return body;
+  const rebuilt = new Map<number, string>();
+  for (const entry of entries) if (!entry.drop) rebuilt.set(entry.line, [rebuilt.get(entry.line), entry.text].filter(Boolean).join(" "));
+  const touched = new Set(entries.map((entry) => entry.line));
+  const out: string[] = [];
+  lines.forEach((line, index) => {
+    if (!touched.has(index)) { out.push(line); return; }
+    const text = rebuilt.get(index);
+    if (text) out.push(text);
+  });
+  // Una sección que quedó sin contenido pierde su título.
+  const cleaned = out.filter((line, index) => !(ALL_SECTIONS.has(line.trim()) && !(out[index + 1] ?? "").trim()));
+  return cleaned.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

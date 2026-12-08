@@ -69,7 +69,7 @@ export function expandRange(from: number, to: number): number[] {
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 const CATEGORY_RULES: Array<[ItemCategory, RegExp]> = [
-  ["exodoncia", /(?<![a-z])(?:exodoncia|extraccion|se\s+extra(?:e|jo|jeron|en)|extraid[oa]s?|avulsion)(?![a-z])/],
+  ["exodoncia", /(?<![a-z])(?:exodoncias?|extraccion(?:es)?|se\s+extra(?:e|jo|jeron|en)|extraid[oa]s?|avulsion)(?![a-z])/],
   ["pilar", /(?<![a-z])(?:conexion\s+(?:de(?:l)?\s+)?implantes?|se\s+conecta|conecto|conectamos|minipilar|multi\s*unit|pilar(?:es)?(?!\s+de\s+cicatrizacion)|conectad[oa])(?![a-z])/],
   ["implante", /(?<![a-z])(?:implantes?|i,plantes?)(?![a-z])/],
   ["corona", /(?<![a-z])coronas?(?![a-z])/],
@@ -80,7 +80,7 @@ const CATEGORY_RULES: Array<[ItemCategory, RegExp]> = [
   ["destartraje", /(?<![a-z])(?:destartraje|detartraje|pulido\s+radicular|raspado|raspaje|alisado(?:\s+radicular)?|profilaxis)(?![a-z])/],
   ["escaneo", /(?<![a-z])(?:escane\w*|scan\s*body|scanbody|escaner\s+intraoral)(?![a-z])/],
   ["sellante", /(?<![a-z])sellantes?(?![a-z])/],
-  ["ausente", /(?<![a-z])(?:ausente|ausencia|perdida\s+(?:de\s+la\s+pieza|dentaria))(?![a-z])/],
+  ["ausente", /(?<![a-z])(?:ausentes?|ausencia|perdida\s+(?:de\s+la\s+pieza|dentaria))(?![a-z])/],
   ["caries", /(?<![a-z])(?:caries|lesion\s+cariosa)(?![a-z])/],
   ["movilidad", /(?<![a-z])movilidad(?![a-z])/],
   ["fractura", /(?<![a-z])(?:fractur\w*|fisura\w*)(?![a-z])/],
@@ -158,7 +158,9 @@ function crownOnPilar(plain: string): boolean {
   return /(?<![a-z])coronas?\b(?:[^.;]|\.(?=\d)){0,60}(?:sobre\s+(?:el\s+)?pilar|tibase)/.test(plain) && !/(?<![a-z])(?:conexion|se\s+conecta|conecto)(?![a-z])/.test(plain);
 }
 
-function categoriesOf(plain: string): ItemCategory[] {
+function categoriesOf(raw: string): ItemCategory[] {
+  // «Cierre de chimenea con composite» tapa el tornillo de una corona sobre implante: no es una obturación.
+  const plain = raw.replace(/(?<![a-z])(?:cierre|sellado|tapado)\s+(?:de\s+(?:la\s+)?)?chimenea(?:\s+con\s+(?:resina|composite|teflon)(?:\s+(?:fluida|flow|compuesta|bulk(?:\s+fill)?|[a-z]?\d{2,3}|z250|p60|a\d(?:[.,]\d)?))*)?/g, " chimenea ");
   const found = CATEGORY_RULES.filter(([, re]) => re.test(plain)).map(([category]) => category);
   // «conexión de implante», «implante con minipilar»: es el pilar, no un implante nuevo.
   if (found.includes("pilar") && found.includes("implante") && !/(?:instala|coloca)\w*\s+(?:un\s+|el\s+|los\s+|dos\s+|tres\s+)?implantes?|implantes?\s+(?:instalad|colocad)/.test(plain)) found.splice(found.indexOf("implante"), 1);
@@ -407,11 +409,14 @@ export function applyClinicalItems(proposal: DictationProposal, ctx: ItemsContex
   const odontogram: OdontogramChange[] = [];
   const inNote = new Set(noteTeeth(proposal.evolution?.body ?? "", tools));
   const aiTeeth = new Set((ctx.aiItems ?? []).flatMap((item) => (item.tooth ? [item.tooth] : [])));
+  // Corona sobre implante (TiBase, chimenea): el implante bajo la corona queda respaldado por la corona dictada.
+  const implantCrownTeeth = new Set(proposal.odontogram.filter((change) => change.kind === "crown" && change.foundation === "implant" && !change.advisory).map((change) => change.tooth));
   for (const change of proposal.odontogram) {
     const cats = changeCategories(change);
     if (!cats) { odontogram.push(change); continue; }
     const support = nonPlan(change.tooth);
-    const backed = support.some((item) => cats.includes(item.category) || item.category === "otro" && support.every((other) => other.category === "otro"));
+    const backed = support.some((item) => cats.includes(item.category) || item.category === "otro" && support.every((other) => other.category === "otro"))
+      || (change.kind === "status" && (change.status ?? "").startsWith("Implante") && implantCrownTeeth.has(change.tooth) && support.some((item) => item.category === "corona"));
     // Implante inmediato en otra frase sin pieza («se instala en el alvéolo un implante»): no se quita.
     const implantPlaced = items.some((item) => (item.tooth === change.tooth || item.tooth === null) && item.kind !== "plan" && item.category === "implante");
     const extracted = change.kind === "status" && change.status !== "Ausente" && change.status !== "Indicación de exodoncia" && !isLesion(change.status) && doneOf(change.tooth, "exodoncia") && !implantPlaced;
@@ -739,12 +744,65 @@ export function patientPrompt(patient: PatientContext | undefined): string {
 }
 
 /**
- * Ajustes deterministas de la nota: concordancia con el sexo registrado y quita «aproximadamente» pegado a números de
- * pieza (las piezas se registran exactas; se avisa para confirmar).
+ * Corrige equivalencias FDI erróneas redactadas por la IA junto a una pieza dictada en numeración chilena
+ * (p. ej. «pieza 18, correspondiente a la pieza 18 en nomenclatura FDI» → «… 4.7 en nomenclatura FDI»).
  */
-export function polishNote(body: string, patient: PatientContext | undefined): { body: string; notes: string[] } {
+export function fixWrongFdiEquivalences(body: string, chileanTeeth: ReadonlyMap<number, number>): { body: string; notes: string[] } {
+  if (!chileanTeeth.size || !body) return { body, notes: [] };
   let out = body;
   const notes: string[] = [];
+  const fixedNotes = new Set<number>();
+  const replaceWithExpected = (full: string, chileRaw: string, prefix: string, d1: string | undefined, d2: string | undefined, two: string | undefined, suffix: string, requireFdiTag: boolean): string => {
+    const chile = Number(chileRaw);
+    const expected = chileanTeeth.get(chile);
+    if (!expected) return full;
+    if (requireFdiTag && !/\b(?:fdi|iso)\b/iu.test(prefix) && !/\b(?:fdi|iso)\b/iu.test(suffix)) return full;
+    const stated = d1 && d2 ? `${d1}.${d2}` : two ? `${two[0]}.${two[1]}` : "";
+    const expectedFdi = `${Math.floor(expected / 10)}.${expected % 10}`;
+    if (!stated || stated === expectedFdi) return full;
+    if (!fixedNotes.has(chile)) {
+      fixedNotes.add(chile);
+      notes.push(`Numeración: equivalencia FDI corregida para pieza chilena ${chile} → FDI ${expectedFdi}.`);
+    }
+    return `${full.slice(0, full.indexOf(chileRaw) + chileRaw.length)}${prefix}${expectedFdi}${suffix}`;
+  };
+
+  // 1. «pieza 18, correspondiente/equivalente a [la pieza] [FDI] 18 [en nomenclatura/sistema FDI]»
+  out = out.replace(
+    /\b(?:pieza|diente|nacional\s+chilena)\s+(\d{1,2})\b([^.\n;]{0,60}?\b(?:correspondiente|equivalente)\s+a\s+(?:la\s+)?(?:pieza|diente)?\s*(?:(?:fdi|iso)\s+)?)(?:(\d)\.(\d)|(\d{2}))(\s+en\s+(?:nomenclatura|sistema)\s+(?:fdi|iso)\b)?/giu,
+    (full, chileRaw: string, prefix: string, d1?: string, d2?: string, two?: string, suffix = "") =>
+      replaceWithExpected(full, chileRaw, prefix, d1, d2, two, suffix, true),
+  );
+
+  // 2. «pieza 18 (FDI 18)» o «pieza 18, FDI 1.8»
+  out = out.replace(
+    /\b(?:pieza|diente|nacional\s+chilena)\s+(\d{1,2})\b(\s*(?:\(|,\s*)(?:fdi|iso)\s+)(?:(\d)\.(\d)|(\d{2}))/giu,
+    (full, chileRaw: string, prefix: string, d1?: string, d2?: string, two?: string) =>
+      replaceWithExpected(full, chileRaw, prefix, d1, d2, two, "", false),
+  );
+
+  // 3. «pieza 18 (18 en nomenclatura/sistema FDI)»
+  out = out.replace(
+    /\b(?:pieza|diente|nacional\s+chilena)\s+(\d{1,2})\b(\s*\()(?:(\d)\.(\d)|(\d{2}))(\s+en\s+(?:nomenclatura|sistema)\s+(?:fdi|iso)\))/giu,
+    (full, chileRaw: string, prefix: string, d1?: string, d2?: string, two?: string, suffix = "") =>
+      replaceWithExpected(full, chileRaw, prefix, d1, d2, two, suffix, false),
+  );
+
+  return { body: out, notes };
+}
+
+/**
+ * Ajustes deterministas de la nota: concordancia con el sexo registrado, equivalencias FDI erróneas y quita
+ * «aproximadamente» pegado a números de pieza (las piezas se registran exactas; se avisa para confirmar).
+ */
+export function polishNote(body: string, patient: PatientContext | undefined, chileanTeeth?: ReadonlyMap<number, number>): { body: string; notes: string[] } {
+  let out = body;
+  const notes: string[] = [];
+  if (chileanTeeth?.size) {
+    const fixedFdi = fixWrongFdiEquivalences(out, chileanTeeth);
+    out = fixedFdi.body;
+    notes.push(...fixedFdi.notes);
+  }
   if (patient?.sex === "F") {
     const before = out;
     out = out

@@ -20,7 +20,7 @@ test("botón Subir certificado: ninguna clase de color en conflicto (fondo, text
     for (const [group, matches] of Object.entries(groups)) assert.ok(classes.filter(matches).length <= 1, `${name}: más de una clase de ${group}: ${classes.filter(matches).join(" ")}`);
   }
   const primary = constant("primaryButton");
-  assert.ok(primary.includes("bg-[#473a6d]") && primary.includes("text-white"), "el principal es morado con texto blanco");
+  assert.ok(primary.includes("bg-[#594775]") && primary.includes("text-white"), "el principal es morado con texto blanco");
   assert.ok(!primary.includes("bg-white") && !primary.includes("border-transparent"));
 });
 

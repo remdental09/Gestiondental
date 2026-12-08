@@ -11,7 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import type { InterviewResult, InterviewTurn } from "@/lib/anamnesis-interview";
-import { anamnesisAlerts, anamnesisSummary, CONDITIONS, emptyAnamnesis, mergeAnamnesis, type Anamnesis, type ConditionId, type YesNo } from "@/lib/anamnesis";
+import { anamnesisSummary, CONDITIONS, emptyAnamnesis, hasAnamnesis, mergeAnamnesis, withFollowUp, type Anamnesis, type ConditionId, type YesNo } from "@/lib/anamnesis";
+import { clinicalAlerts } from "@/lib/clinical-alerts";
+import { ClinicalGuidance, type AnswerFollowUp } from "@/components/clinical-guidance";
+import { chileTodayIso } from "@/lib/dictation/voice-command";
 
 const req = async (url: string, init?: RequestInit) => {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json" } });
@@ -20,31 +23,44 @@ const req = async (url: string, init?: RequestInit) => {
   return data.anamnesis ?? null;
 };
 
+/** Alertas de la anamnesis y, para fichas antiguas, de los campos «antecedentes» y «alergias» de la ficha. */
+type Legacy = { history?: string; allergies?: string };
+const guidanceFor = (anamnesis: Anamnesis | null, legacy: Legacy) => clinicalAlerts(anamnesis ?? emptyAnamnesis(), { history: legacy.history, allergies: legacy.allergies, today: chileTodayIso() });
+
 /** Botón rojo destacado «Anamnesis» + resumen de alertas; abre el formulario dictable. */
-export function AnamnesisButton({ patientId, patientName }: { patientId: number; patientName: string }) {
+export function AnamnesisButton({ patientId, patientName, legacyHistory, legacyAllergies }: { patientId: number; patientName: string; legacyHistory?: string; legacyAllergies?: string }) {
   const [open, setOpen] = useState(false);
   const [peek, setPeek] = useState(false);
   const [origin, setOrigin] = useState({ x: 0, y: 0 });
   const [touch, setTouch] = useState(false);
   const [saved, setSaved] = useState<Anamnesis | null>(null);
-  useEffect(() => { let live = true; setSaved(null); req(`/api/anamnesis?patientId=${patientId}`).then(a => { if (live) setSaved(a); }).catch(() => undefined); return () => { live = false; }; }, [patientId]);
+  const [loadedFor, setLoadedFor] = useState(0);
+  useEffect(() => { let live = true; setSaved(null); setLoadedFor(0); req(`/api/anamnesis?patientId=${patientId}`).then(a => { if (live) { setSaved(a); setLoadedFor(patientId); } }).catch(() => undefined); return () => { live = false; }; }, [patientId]);
   const saveToSummary = (anamnesis: Anamnesis) => {
     setSaved(anamnesis);
     window.dispatchEvent(new CustomEvent("patient-anamnesis-saved", { detail: { patientId, anamnesis } }));
   };
   // Celular o tableta: no hay «pasar el mouse», así que un toque despliega el resumen y desde ahí se edita.
   useEffect(() => { const q = window.matchMedia("(hover: none)"); const sync = () => setTouch(q.matches); sync(); q.addEventListener("change", sync); return () => q.removeEventListener("change", sync); }, []);
-  const alerts = saved ? anamnesisAlerts(saved) : [];
+  const legacy = { history: legacyHistory, allergies: legacyAllergies };
+  // Hasta leer lo guardado no se muestran alertas: evita preguntar lo que ya está respondido.
+  const guidance = loadedFor === patientId ? guidanceFor(saved, legacy) : { alerts: [], answered: [], others: [] };
+  const count = guidance.alerts.length + guidance.others.length;
   const summary = saved ? anamnesisSummary(saved) : [];
+  const answer: AnswerFollowUp = async (id, v, basis) => {
+    const anamnesis = await req("/api/anamnesis", { method: "PATCH", body: JSON.stringify({ patientId, followUp: { id, v, basis } }) });
+    if (anamnesis) saveToSummary(anamnesis);
+  };
   const trigger = (onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void) => <Button type="button" onClick={onClick} data-testid="anamnesis-button" className="h-11 shrink-0 gap-2 rounded-xl bg-[#d62839] px-5 font-semibold text-white shadow-md hover:bg-[#b81f2f]">
-    <HeartPulse className="size-5" />Anamnesis{alerts.length > 0 && <span className="rounded-full bg-white px-2 text-xs font-bold text-[#d62839]">{alerts.length}</span>}
+    <HeartPulse className="size-5" />Anamnesis{count > 0 && <span className="rounded-full bg-white px-2 text-xs font-bold text-[#d62839]">{count}</span>}
   </Button>;
   const panelClass = "max-h-[70vh] w-96 max-w-[92vw] overflow-y-auto border-[#f0b7bd] bg-white";
   const panel = <>
     <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#b81f2f]"><HeartPulse className="size-4" />Anamnesis · {patientName}</p>
-    {alerts.length > 0 && <ul className="mb-2 list-disc rounded-lg border border-[#d62839] bg-[#fff0f1] py-2 pl-6 pr-2 text-xs font-medium text-[#8f1a27]">{alerts.map(a => <li key={a}>{a}</li>)}</ul>}
-    {summary.length ? <dl className="space-y-1.5 text-sm">{summary.map(([k, v]) => <div key={k}><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#6b6a7c]">{k}</dt><dd className="text-[#35343f]">{v}</dd></div>)}</dl>
-      : <p className="text-sm text-[#615f73]">{saved ? "Sin datos registrados." : "Aún no hay anamnesis registrada."}</p>}
+    {guidance.others.length > 0 && <ul className="mb-2 list-disc rounded-lg border border-[#d62839] bg-[#fff0f1] py-2 pl-6 pr-2 text-xs font-medium text-[#8f1a27]">{guidance.others.map(a => <li key={a}>{a}</li>)}</ul>}
+    <div className="mb-2"><ClinicalGuidance result={guidance} onAnswer={answer}/></div>
+    {summary.length ? <dl className="space-y-1.5 text-sm">{summary.map(([k, v]) => <div key={k}><dt className="text-[11px] font-semibold uppercase tracking-wide text-[#6e6b7b]">{k}</dt><dd className="text-[#37353e]">{v}</dd></div>)}</dl>
+      : <p className="text-sm text-[#646072]">{hasAnamnesis(saved) ? "Sin datos registrados." : "Aún no hay anamnesis registrada."}</p>}
   </>;
   return <>
     {touch
@@ -53,11 +69,11 @@ export function AnamnesisButton({ patientId, patientName }: { patientId: number;
           <HoverCardTrigger asChild>{trigger(() => setOpen(true))}</HoverCardTrigger>
           <HoverCardContent align="end" className={panelClass} data-testid="anamnesis-hover">
             {panel}
-            <p className="mt-2 text-xs text-[#6b6a7c]">Haz clic para {summary.length ? "editar o dictar" : "registrarla o dictarla"}.</p>
+            <p className="mt-2 text-xs text-[#6e6b7b]">Haz clic para {summary.length ? "editar o dictar" : "registrarla o dictarla"}.</p>
           </HoverCardContent>
         </HoverCard>}
-    {peek && <AnamnesisReveal patientName={patientName} saved={saved} origin={origin} onClose={() => setPeek(false)} onAdd={() => { setPeek(false); setOpen(true); }} />}
-    {open && <AnamnesisDialog patientId={patientId} patientName={patientName} initial={saved} onClose={() => setOpen(false)} onSaved={saveToSummary} />}
+    {peek && <AnamnesisReveal patientName={patientName} saved={saved} guidance={guidance} onAnswer={answer} origin={origin} onClose={() => setPeek(false)} onAdd={() => { setPeek(false); setOpen(true); }} />}
+    {open && <AnamnesisDialog patientId={patientId} patientName={patientName} initial={saved} legacy={legacy} onClose={() => setOpen(false)} onSaved={saveToSummary} />}
   </>;
 }
 
@@ -72,7 +88,7 @@ const REVEAL_CSS = `
 @media (prefers-reduced-motion:reduce){.anam-back,.anam-panel,.anam-item{animation:none}}`;
 
 /** Al tocar en celular: el resumen «sale» del botón como en una presentación y destaca lo que más importa. */
-function AnamnesisReveal({ patientName, saved, origin, onClose, onAdd }: { patientName: string; saved: Anamnesis | null; origin: { x: number; y: number }; onClose: () => void; onAdd: () => void }) {
+function AnamnesisReveal({ patientName, saved, guidance, onAnswer, origin, onClose, onAdd }: { patientName: string; saved: Anamnesis | null; guidance: ReturnType<typeof guidanceFor>; onAnswer: AnswerFollowUp; origin: { x: number; y: number }; onClose: () => void; onAdd: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [vars, setVars] = useState<React.CSSProperties>({ opacity: 0 });
   useLayoutEffect(() => {
@@ -86,7 +102,8 @@ function AnamnesisReveal({ patientName, saved, origin, onClose, onAdd }: { patie
     window.addEventListener("keydown", key);
     return () => { window.removeEventListener("keydown", key); document.body.style.overflow = prev; };
   }, [onClose]);
-  const alerts = saved ? anamnesisAlerts(saved) : [];
+  const alerts = guidance.others;
+  const critical = alerts.length + guidance.alerts.length;
   const rest = (saved ? anamnesisSummary(saved) : []).filter(([k]) => k !== "Alergias" && k !== "Medicamentos");
   const meds = saved?.medications ?? "";
   const first = patientName.split(/\s+/)[0];
@@ -95,20 +112,21 @@ function AnamnesisReveal({ patientName, saved, origin, onClose, onAdd }: { patie
   if (typeof document === "undefined") return null;
   return createPortal(<div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label="Resumen de anamnesis" data-testid="anamnesis-reveal">
     <style>{REVEAL_CSS}</style>
-    <div className="anam-back absolute inset-0 bg-[#1b1528]/60 backdrop-blur-md" onClick={onClose} />
+    <div className="anam-back absolute inset-0 bg-[#281f33]/60 backdrop-blur-md" onClick={onClose} />
     <div ref={ref} style={vars} className="anam-panel absolute inset-x-3 top-[7vh] mx-auto flex max-h-[86vh] max-w-lg flex-col overflow-hidden bg-white shadow-2xl ring-1 ring-black/5">
       <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-[#d62839] to-[#8f1a27] px-5 pb-4 pt-5 text-white">
         <div style={idx()} className="anam-item"><p className="text-xs font-semibold uppercase tracking-widest text-white/75">Anamnesis</p>
-          <h2 className="text-2xl font-semibold leading-tight">{alerts.length ? `Lo que debes saber de ${first}` : `${first}: sin alertas críticas`}</h2></div>
+          <h2 className="text-2xl font-semibold leading-tight">{critical ? `Lo que debes saber de ${first}` : `${first}: sin alertas críticas`}</h2></div>
         <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-full bg-white/20 p-2"><X className="size-5" /></button>
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
         {alerts.map(a => <div key={a} style={idx()} className="anam-item flex items-start gap-3 rounded-xl border border-[#f0b7bd] bg-[#fff0f1] p-4"><AlertTriangle className="mt-0.5 size-6 shrink-0 text-[#d62839]" /><p className="text-lg font-semibold leading-snug text-[#8f1a27]">{a}</p></div>)}
-        {!alerts.length && <div style={idx()} className="anam-item rounded-xl border border-[#d9efe0] bg-[#f1fbf4] p-4 text-base font-medium text-[#1d6b3a]">{saved ? "No hay alergias ni condiciones de riesgo registradas." : "Aún no hay anamnesis registrada."}</div>}
-        {meds && <div style={idx()} className="anam-item flex items-start gap-3 rounded-xl border border-[#dddbe6] bg-[#f9f8fa] p-4"><Pill className="mt-0.5 size-5 shrink-0 text-[#473a6d]" /><div><p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b6a7c]">Medicamentos</p><p className="text-base text-[#35343f]">{meds}</p></div></div>}
-        {rest.map(([k, v]) => <div key={k} style={idx()} className="anam-item rounded-xl border border-[#ebeaf1] px-4 py-3"><p className="text-[11px] font-semibold uppercase tracking-wide text-[#6b6a7c]">{k}</p><p className="text-base text-[#35343f]">{v}</p></div>)}
+        {(guidance.alerts.length > 0 || guidance.answered.length > 0) && <div style={idx()} className="anam-item"><ClinicalGuidance result={guidance} onAnswer={onAnswer}/></div>}
+        {!critical && <div style={idx()} className="anam-item rounded-xl border border-[#d9efe0] bg-[#f1fbf4] p-4 text-base font-medium text-[#1d6b3a]">{hasAnamnesis(saved) ? "No hay alergias ni condiciones de riesgo registradas." : "Aún no hay anamnesis registrada."}</div>}
+        {meds && <div style={idx()} className="anam-item flex items-start gap-3 rounded-xl border border-[#e9e0d8] bg-[#fcf9f6] p-4"><Pill className="mt-0.5 size-5 shrink-0 text-[#594775]" /><div><p className="text-[11px] font-semibold uppercase tracking-wide text-[#6e6b7b]">Medicamentos</p><p className="text-base text-[#37353e]">{meds}</p></div></div>}
+        {rest.map(([k, v]) => <div key={k} style={idx()} className="anam-item rounded-xl border border-[#f5ede6] px-4 py-3"><p className="text-[11px] font-semibold uppercase tracking-wide text-[#6e6b7b]">{k}</p><p className="text-base text-[#37353e]">{v}</p></div>)}
       </div>
-      <div style={idx()} className="anam-item flex gap-2 border-t border-[#ebeaf1] bg-white p-4">
+      <div style={idx()} className="anam-item flex gap-2 border-t border-[#f5ede6] bg-white p-4">
         <Button type="button" onClick={onAdd} data-testid="anamnesis-edit" className="h-12 flex-1 gap-2 rounded-xl bg-[#d62839] text-base font-semibold text-white hover:bg-[#b81f2f]"><Plus className="size-5" />Agregar antecedentes</Button>
       </div>
     </div>
@@ -117,14 +135,14 @@ function AnamnesisReveal({ patientName, saved, origin, onClose, onAdd }: { patie
 
 const DOUBT = <span className="ml-2 rounded bg-[#fde8b0] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#7a5200]">Revisar</span>;
 function Yn({ label, value, onChange, doubt }: { label: string; value: YesNo; onChange: (v: YesNo) => void; doubt?: boolean }) {
-  return <div data-doubtful={doubt || undefined} className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ${doubt ? "border-[#e0a100] bg-[#fff8e1]" : "border-[#dddbe6] bg-white"}`}><span className="text-sm">{label}{doubt && DOUBT}</span>
+  return <div data-doubtful={doubt || undefined} className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ${doubt ? "border-[#e0a100] bg-[#fff8e1]" : "border-[#e9e0d8] bg-white"}`}><span className="text-sm">{label}{doubt && DOUBT}</span>
     <div className="flex gap-1">{(["si", "no"] as const).map(v => <button key={v} type="button" onClick={() => onChange(value === v ? "" : v)} aria-pressed={value === v}
-      className={`rounded-md border px-3 py-1 text-xs font-semibold ${value === v ? (v === "si" ? "border-[#d62839] bg-[#d62839] text-white" : "border-[#473a6d] bg-[#473a6d] text-white") : "border-[#dddbe6] bg-white text-[#3b3355]"}`}>{v === "si" ? "Sí" : "No"}</button>)}</div></div>;
+      className={`rounded-md border px-3 py-1 text-xs font-semibold ${value === v ? (v === "si" ? "border-[#d62839] bg-[#d62839] text-white" : "border-[#594775] bg-[#594775] text-white") : "border-[#e9e0d8] bg-white text-[#4b3f5e]"}`}>{v === "si" ? "Sí" : "No"}</button>)}</div></div>;
 }
-const L = ({ label, children, doubt }: { label: string; children: React.ReactNode; doubt?: boolean }) => <label data-doubtful={doubt || undefined} className={`block space-y-1 ${doubt ? "rounded-lg bg-[#fff8e1] p-1.5 ring-2 ring-[#e0a100]" : ""}`}><span className="text-sm font-medium text-[#3b3355]">{label}{doubt && DOUBT}</span>{children}</label>;
+const L = ({ label, children, doubt }: { label: string; children: React.ReactNode; doubt?: boolean }) => <label data-doubtful={doubt || undefined} className={`block space-y-1 ${doubt ? "rounded-lg bg-[#fff8e1] p-1.5 ring-2 ring-[#e0a100]" : ""}`}><span className="text-sm font-medium text-[#4b3f5e]">{label}{doubt && DOUBT}</span>{children}</label>;
 const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 
-function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
+function AnamnesisDialog({ patientId, patientName, initial, legacy, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; legacy: Legacy; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
   const [form, setForm] = useState<Anamnesis>(initial ?? emptyAnamnesis());
   const [transcript, setTranscript] = useState("");
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
@@ -206,7 +224,9 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
     catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar."); }
     finally { setSaving(false); }
   };
-  const alerts = anamnesisAlerts(form);
+  // En el formulario las alertas se calculan sobre lo que se está escribiendo; las respuestas se guardan con «Guardar».
+  const guidance = guidanceFor(form, legacy);
+  const alerts = guidance.others;
   const busy = status === "starting" || status === "transcribing";
 
   return <Dialog open onOpenChange={v => { if (!v) { engine.current.abort(); onClose(); } }}>
@@ -215,7 +235,7 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
         <DialogDescription>Paciente: <strong>{patientName}</strong>{form.updatedAt ? ` · última actualización ${new Date(form.updatedAt).toLocaleDateString("es-CL")}` : " · aún sin registrar"}</DialogDescription></DialogHeader>
 
       <div className="flex flex-col gap-3 rounded-xl border border-[#f0b7bd] bg-[#fff5f6] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-3" data-testid="anamnesis-from-notes-card">
-        <p className="min-w-0 flex-1 text-sm leading-snug text-[#615f73] sm:text-xs"><span className="mb-1 block text-base font-semibold text-[#b81f2f] sm:mb-0 sm:text-sm">Armar desde las evoluciones</span>Lee las evoluciones de este paciente y propone solo los antecedentes que están escritos. No guarda: tú revisas.</p>
+        <p className="min-w-0 flex-1 text-sm leading-snug text-[#646072] sm:text-xs"><span className="mb-1 block text-base font-semibold text-[#b81f2f] sm:mb-0 sm:text-sm">Armar desde las evoluciones</span>Lee las evoluciones de este paciente y propone solo los antecedentes que están escritos. No guarda: tú revisas.</p>
         <Button type="button" variant="outline" className="h-11 w-full sm:h-9 sm:w-auto" onClick={() => void buildFromNotes()} disabled={fromNotes || organizing || saving} data-testid="anamnesis-from-notes">
           {fromNotes ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Sparkles className="mr-2 size-4" />}{fromNotes ? "Leyendo evoluciones…" : "Armar desde evoluciones"}
         </Button>
@@ -230,10 +250,10 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
               className={`min-h-10 rounded-md px-3 py-1.5 text-center ${mode === m ? "bg-[#d62839] text-white" : "text-[#8f1a27]"}`}>{label}</button>)}
           </div>
         </div>
-        <p className="text-sm leading-snug text-[#615f73] sm:text-xs">{mode === "interview"
+        <p className="text-sm leading-snug text-[#646072] sm:text-xs">{mode === "interview"
           ? "Deja el teléfono entre tú y el paciente y conversa normalmente (máximo 4 minutos). La IA distingue tu voz de la del paciente, toma solo lo que el paciente dice o confirma y llena el formulario. Nada se guarda hasta que revises y pulses Guardar."
           : "Pulsa el micrófono y cuenta alergias, enfermedades, medicamentos, cirugías, hábitos y antecedentes dentales (máximo 4 minutos). Luego «Ordenar en el formulario»."}</p>
-        {mode === "interview" && <label className="flex items-start gap-2 rounded-lg border border-[#dddbe6] bg-white px-3 py-2 text-sm">
+        {mode === "interview" && <label className="flex items-start gap-2 rounded-lg border border-[#e9e0d8] bg-white px-3 py-2 text-sm">
           <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={status === "recording"} className="mt-0.5 size-4 accent-[#d62839]" data-testid="anamnesis-consent" />
           <span>El paciente autorizó la grabación de la entrevista (el audio no se guarda)</span></label>}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -241,20 +261,21 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
             {status === "recording" ? <><Square className="mr-2 size-4" />Detener</> : busy ? <><Loader2 className="mr-2 size-4 animate-spin" />{status === "transcribing" ? "Transcribiendo…" : "Preparando…"}</>
               : mode === "interview" ? <><Users className="mr-2 size-4" />Comenzar entrevista</> : <><Mic className="mr-2 size-4" />Dictar</>}
           </Button>
-          {status === "recording" && <span role="timer" aria-live="off" data-testid="anamnesis-timer" className={`self-center rounded-md px-2 py-1 font-mono text-sm tabular-nums ${MAX_DICTATION_MS - elapsed <= 30_000 ? "bg-[#fde8b0] text-[#7a5200]" : "bg-white text-[#3b3355]"}`}>
+          {status === "recording" && <span role="timer" aria-live="off" data-testid="anamnesis-timer" className={`self-center rounded-md px-2 py-1 font-mono text-sm tabular-nums ${MAX_DICTATION_MS - elapsed <= 30_000 ? "bg-[#fde8b0] text-[#7a5200]" : "bg-white text-[#4b3f5e]"}`}>
             <span className="mr-1 inline-block size-2 animate-pulse rounded-full bg-[#d62839]" />{clock(elapsed)} / {clock(MAX_DICTATION_MS)}</span>}
           <Button type="button" variant="outline" className="h-12 w-full text-base sm:h-9 sm:w-auto sm:text-sm" onClick={() => void organize()} disabled={organizing || busy || status === "recording" || transcript.trim().length < 3} data-testid="anamnesis-organize">
             {organizing ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Sparkles className="mr-2 size-4" />}{organizing ? (mode === "interview" ? "Analizando entrevista…" : "Ordenando…") : "Ordenar en el formulario"}
           </Button>
         </div>
         <Textarea value={transcript} onChange={e => setTranscript(e.target.value)} rows={3} placeholder={mode === "interview" ? "Aquí aparece la transcripción de la entrevista." : "Aquí aparece lo dictado; también puedes escribirlo."} aria-label="Texto dictado de la anamnesis" />
-        {turns.length > 0 && <details className="rounded-lg border border-[#dddbe6] bg-white p-2 text-sm" data-testid="anamnesis-turns">
-          <summary className="cursor-pointer text-xs font-semibold text-[#615f73]">Conversación separada por la IA ({turns.length} turnos)</summary>
-          <ol className="mt-2 max-h-56 space-y-1 overflow-y-auto">{turns.map((t, i) => <li key={i}><span className={`mr-1 text-[11px] font-semibold uppercase ${t.speaker === "paciente" ? "text-[#b81f2f]" : "text-[#473a6d]"}`}>{t.speaker === "paciente" ? "Paciente" : "Dentista"}:</span>{t.text}</li>)}</ol>
+        {turns.length > 0 && <details className="rounded-lg border border-[#e9e0d8] bg-white p-2 text-sm" data-testid="anamnesis-turns">
+          <summary className="cursor-pointer text-xs font-semibold text-[#646072]">Conversación separada por la IA ({turns.length} turnos)</summary>
+          <ol className="mt-2 max-h-56 space-y-1 overflow-y-auto">{turns.map((t, i) => <li key={i}><span className={`mr-1 text-[11px] font-semibold uppercase ${t.speaker === "paciente" ? "text-[#b81f2f]" : "text-[#594775]"}`}>{t.speaker === "paciente" ? "Paciente" : "Dentista"}:</span>{t.text}</li>)}</ol>
         </details>}
       </div>
 
       {alerts.length > 0 && <div role="status" className="rounded-xl border border-[#d62839] bg-[#fff0f1] p-3 text-sm text-[#8f1a27]"><p className="font-semibold">Ten presente <span className="font-normal">· al guardar se muestra en «Alertas médicas», arriba en la ficha</span></p><ul className="list-disc pl-5">{alerts.map(a => <li key={a}>{a}</li>)}</ul></div>}
+      <ClinicalGuidance result={guidance} onAnswer={(id, v, basis) => setForm(f => withFollowUp(f, id, v, basis, chileTodayIso()))}/>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <L label="Alergias (fármacos, látex, anestesia, alimentos)" doubt={doubt("allergies")}><Textarea rows={2} value={form.allergies} onChange={e => set("allergies", e.target.value)} placeholder="Ej. Penicilina; niega otras" /></L>
@@ -262,8 +283,8 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
       </div>
       <Yn label="¿Usa anticoagulantes / antiagregantes?" doubt={doubt("anticoagulants")} value={form.anticoagulants} onChange={v => set("anticoagulants", v)} />
 
-      <fieldset data-doubtful={doubt("conditions") || undefined} className={`space-y-2 ${doubt("conditions") ? "rounded-lg bg-[#fff8e1] p-1.5 ring-2 ring-[#e0a100]" : ""}`}><legend className="text-sm font-medium text-[#3b3355]">Enfermedades y patologías{doubt("conditions") && DOUBT}</legend>
-        <div className="grid gap-2 sm:grid-cols-2">{CONDITIONS.map(([id, label]) => <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${form.conditions.includes(id) ? "border-[#d62839] bg-[#fff0f1] font-medium" : "border-[#dddbe6] bg-white"}`}>
+      <fieldset data-doubtful={doubt("conditions") || undefined} className={`space-y-2 ${doubt("conditions") ? "rounded-lg bg-[#fff8e1] p-1.5 ring-2 ring-[#e0a100]" : ""}`}><legend className="text-sm font-medium text-[#4b3f5e]">Enfermedades y patologías{doubt("conditions") && DOUBT}</legend>
+        <div className="grid gap-2 sm:grid-cols-2">{CONDITIONS.map(([id, label]) => <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${form.conditions.includes(id) ? "border-[#d62839] bg-[#fff0f1] font-medium" : "border-[#e9e0d8] bg-white"}`}>
           <input type="checkbox" checked={form.conditions.includes(id)} onChange={() => toggle(id)} className="size-4 accent-[#d62839]" />{label}</label>)}</div>
       </fieldset>
       <L label="Otras enfermedades" doubt={doubt("otherConditions")}><Textarea rows={2} value={form.otherConditions} onChange={e => set("otherConditions", e.target.value)} /></L>
@@ -275,7 +296,7 @@ function AnamnesisDialog({ patientId, patientName, initial, onClose, onSaved }: 
       <L label="Reacciones previas a anestesia" doubt={doubt("anesthesiaReactions")}><Input value={form.anesthesiaReactions} onChange={e => set("anesthesiaReactions", e.target.value)} maxLength={300} /></L>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <L label="Embarazo / lactancia" doubt={doubt("pregnancy")}><select value={form.pregnancy} onChange={e => set("pregnancy", e.target.value as Anamnesis["pregnancy"])} className="h-9 w-full rounded-md border border-[#dddbe6] bg-white px-2 text-sm">
+        <L label="Embarazo / lactancia" doubt={doubt("pregnancy")}><select value={form.pregnancy} onChange={e => set("pregnancy", e.target.value as Anamnesis["pregnancy"])} className="h-9 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-sm">
           <option value="">Sin registrar</option><option value="no">No</option><option value="embarazada">Embarazada</option><option value="lactancia">En lactancia</option><option value="no-aplica">No aplica</option></select></L>
         <L label="Tabaco" doubt={doubt("smoking")}><Input value={form.smoking} onChange={e => set("smoking", e.target.value)} placeholder="Ej. 5 cigarrillos/día" maxLength={300} /></L>
         <L label="Alcohol" doubt={doubt("alcohol")}><Input value={form.alcohol} onChange={e => set("alcohol", e.target.value)} placeholder="Ej. social" maxLength={300} /></L>

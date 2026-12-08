@@ -197,6 +197,14 @@ export const professionalDocumentSettings = sqliteTable("professional_document_s
 });
 
 /** Bloqueo de la firma del profesional: huella del código enviado al correo, intentos y hasta cuándo vale el permiso de cambio. */
+/** Enlaces de pago (Mercado Pago y Transbank) configurados por cada profesional. */
+export const professionalPaymentLinks = sqliteTable("professional_payment_links", {
+  professionalId: text("professional_id").primaryKey(),
+  paymentUrl: text("payment_url").notNull(),
+  transbankPaymentUrl: text("transbank_payment_url").notNull().default(""),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export const signatureUnlock = sqliteTable("signature_unlock", {
   professionalId: text("professional_id").primaryKey(),
   codeHash: text("code_hash").notNull().default(""),
@@ -243,6 +251,47 @@ export const payments = sqliteTable("payments", {
   uniqueIndex("payments_owner_request_unique").on(table.ownerId, table.requestId),
 ]);
 
+/** Planes de cuotas acordados para un presupuesto; los pagos recibidos siguen guardándose en payments. */
+export const paymentSchedules = sqliteTable("payment_schedules", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  budgetId: integer("budget_id").notNull().references(() => budgets.id),
+  totalAmount: integer("total_amount").notNull(),
+  installmentCount: integer("installment_count").notNull(),
+  frequency: text("frequency").notNull(),
+  firstDueOn: text("first_due_on").notNull(),
+  status: text("status").notNull().default("active"),
+  createdAt: text("created_at").notNull(),
+}, table => [index("payment_schedules_budget_idx").on(table.ownerId, table.budgetId, table.status)]);
+
+export const paymentScheduleInstallments = sqliteTable("payment_schedule_installments", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  scheduleId: text("schedule_id").notNull().references(() => paymentSchedules.id),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  budgetId: integer("budget_id").notNull().references(() => budgets.id),
+  number: integer("number").notNull(),
+  amount: integer("amount").notNull(),
+  dueOn: text("due_on").notNull(),
+  createdAt: text("created_at").notNull(),
+}, table => [index("payment_schedule_installments_idx").on(table.ownerId, table.scheduleId, table.dueOn, table.number)]);
+
+export const paymentScheduleAllocations = sqliteTable("payment_schedule_allocations", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull().references(() => patients.id),
+  budgetId: integer("budget_id").notNull().references(() => budgets.id),
+  scheduleId: text("schedule_id").notNull().references(() => paymentSchedules.id),
+  installmentId: text("installment_id").notNull().references(() => paymentScheduleInstallments.id),
+  paymentId: integer("payment_id").notNull().references(() => payments.id),
+  amount: integer("amount").notNull(),
+  createdAt: text("created_at").notNull(),
+}, table => [
+  index("payment_schedule_allocations_payment_idx").on(table.ownerId, table.paymentId),
+  index("payment_schedule_allocations_installment_idx").on(table.ownerId, table.installmentId),
+]);
+
 export const periodontalExams = sqliteTable("periodontal_exams", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerId: text("owner_id").notNull(),
@@ -284,9 +333,11 @@ export const reportInbox = sqliteTable("report_inbox", {
   contentType: text("content_type").notNull(),
   size: integer("size").notNull(),
   receivedAt: text("received_at").notNull(),
+  /** Identifica todos los adjuntos de un mismo correo; el contador del menú cuenta sets, no archivos. */
+  messageId: text("message_id").notNull().default(""),
   /** pendiente | leido | fallido: lectura con IA de los datos del documento. */
   readStatus: text("read_status").notNull().default("pendiente"),
-  /** informe | radiografia | tomografia | otro (según la IA; el profesional puede corregirlo). */
+  /** informe | radiografia | tomografia | examen | pase | otro (según la IA; el profesional puede corregirlo). */
   docKind: text("doc_kind").notNull().default(""),
   /** Nombre del paciente tal como figura en el documento: solo sirve para sugerir la ficha. */
   patientName: text("patient_name").notNull().default(""),
@@ -295,11 +346,15 @@ export const reportInbox = sqliteTable("report_inbox", {
   reportDate: text("report_date").notNull().default(""),
   examDate: text("exam_date").notNull().default(""),
   exam: text("exam").notNull().default(""),
+  /** RUT del paciente según el documento: solo sirve para sugerir la ficha. */
+  patientRut: text("patient_rut").notNull().default(""),
+  /** Solo exámenes y pases: copia breve de la conclusión o indicaciones, que el profesional revisa. */
+  summary: text("summary").notNull().default(""),
   /** Texto del correo (con el encabezado del reenvío y la firma del centro): contexto para la lectura con IA. */
   mailBody: text("mail_body").notNull().default(""),
   /** Fecha en que el centro envió el correo original (AAAA-MM-DD), si se pudo leer. */
   mailDate: text("mail_date").notNull().default(""),
-}, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id)]);
+}, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id), index("report_inbox_owner_message_idx").on(table.ownerId, table.messageId)]);
 
 /** Correos adicionales desde los que una cuenta puede reenviar informes a informes@speakdent.cl; cada uno se confirma con un código enviado a esa dirección. */
 export const reportInboxSenders = sqliteTable("report_inbox_senders", {

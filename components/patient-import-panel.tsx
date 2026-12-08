@@ -27,7 +27,7 @@ const STATUS: Record<PatientRow["status"], { label: string; className: string }>
   duplicado: { label: "Duplicada", className: "bg-amber-50 text-amber-900" },
   error: { label: "Error", className: "bg-rose-50 text-rose-900" },
 };
-const select = "min-h-11 w-full rounded-lg border border-[#d2d4df] bg-white px-2 text-base text-[#35343f]";
+const select = "min-h-11 w-full rounded-lg border border-[#dfd8d2] bg-white px-2 text-base text-[#37353e]";
 
 async function readFile(file: File): Promise<Array<Omit<Sheet, "mapping" | "id">>> {
   if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name}: el archivo pesa más de 15 MB.`);
@@ -180,12 +180,12 @@ export function PatientImportPanel() {
   const busy = reading || progress !== null;
   const anything = totals.nuevos + totals.existen + totals.notas + totals.citas > 0;
 
-  return <section className="space-y-4 rounded-xl border border-[#e2dfea] bg-white p-4 sm:p-5" aria-labelledby="importar-pacientes-titulo" data-testid="importar-pacientes">
+  return <section className="space-y-4 rounded-xl border border-[#ece4dd] bg-white p-4 sm:p-5" aria-labelledby="importar-pacientes-titulo" data-testid="importar-pacientes">
     <div>
-      <h3 id="importar-pacientes-titulo" className="text-base font-semibold text-[#2b2540]">Importar pacientes (Dentalsoft u otro sistema)</h3>
-      <p className="mt-1 text-sm text-[#6b6a7c]">Sube el Excel (.xlsx o .xls) o el CSV que te entrega Dentalsoft u otro sistema. Reconozco las columnas (RUT, nombres, apellidos, nacimiento, teléfono, correo, dirección, previsión…), puedes corregirlas, y nada se guarda hasta que confirmes.</p>
+      <h3 id="importar-pacientes-titulo" className="text-base font-semibold text-[#39304a]">Importar pacientes (Dentalsoft u otro sistema)</h3>
+      <p className="mt-1 text-sm text-[#6e6b7b]">Sube el Excel (.xlsx o .xls) o el CSV que te entrega Dentalsoft u otro sistema. Reconozco las columnas (RUT, nombres, apellidos, nacimiento, teléfono, correo, dirección, previsión…), puedes corregirlas, y nada se guarda hasta que confirmes.</p>
     </div>
-    <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#bdb4cf] bg-[#faf9fc] p-4 text-base font-medium text-[#473a6d] hover:bg-[#f2f0f7]">
+    <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#bfb9ca] bg-[#fdfaf8] p-4 text-base font-medium text-[#594775] hover:bg-[#f9f3ee]">
       <FileSpreadsheet className="size-5 shrink-0" aria-hidden />
       <span>{reading ? "Leyendo archivo…" : "Elegir archivo Excel o CSV (puedes elegir varios)"}</span>
       <input type="file" multiple accept=".xlsx,.xls,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" className="sr-only" disabled={busy} data-testid="importar-pacientes-archivo" onChange={event => { void onFiles(event.target.files); event.target.value = ""; }} />
@@ -197,14 +197,14 @@ export function PatientImportPanel() {
       const patientRows = analysis.patientRows.get(s.id) ?? [];
       const notes = analysis.noteRows.get(s.id) ?? [], appts = analysis.apptRows.get(s.id) ?? [];
       const sample = (column: number) => String(s.rows.find(r => String(r[column] ?? "").trim())?.[column] ?? "").slice(0, 40);
-      return <div key={s.id} className="space-y-3 rounded-lg border border-[#e6e4ee] p-3" data-testid="importar-hoja">
-        <p className="text-sm font-semibold text-[#2b2540]">{s.file}{s.sheet !== "CSV" ? ` · hoja «${s.sheet}»` : ""} — <span data-testid="importar-tipo">{KIND_LABEL[kind]}</span> · {s.rows.length.toLocaleString("es-CL")} filas</p>
+      return <div key={s.id} className="space-y-3 rounded-lg border border-[#efe9e3] p-3" data-testid="importar-hoja">
+        <p className="text-sm font-semibold text-[#39304a]">{s.file}{s.sheet !== "CSV" ? ` · hoja «${s.sheet}»` : ""} — <span data-testid="importar-tipo">{KIND_LABEL[kind]}</span> · {s.rows.length.toLocaleString("es-CL")} filas</p>
         {(kind === "presupuestos" || kind === "pagos" || kind === "desconocido") && <p className="rounded-lg bg-[#fff7e8] p-2 text-sm text-[#6b4e12]">{kind === "desconocido" ? "No reconozco esta hoja. Si son pacientes, indica abajo qué columna es el nombre." : `${KIND_LABEL[kind]}: aún no se importan; quedarán como «no importado» en el resumen.`}</p>}
-        <details open={index === 0} className="rounded-lg bg-[#f6f5fa] p-2">
-          <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-[#473a6d]">Columnas reconocidas ({s.mapping.filter(Boolean).length} de {s.header.length}) — tócalas para corregir</summary>
+        <details open={index === 0} className="rounded-lg bg-[#fbf7f4] p-2">
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-[#594775]">Columnas reconocidas ({s.mapping.filter(Boolean).length} de {s.header.length}) — tócalas para corregir</summary>
           <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {s.header.map((h, column) => <li key={column} className="rounded-lg bg-white p-2">
-              <label className="block text-sm text-[#35343f]"><span className="font-semibold">{String(h ?? "").trim() || `Columna ${column + 1}`}</span>{sample(column) && <span className="block truncate text-xs text-[#6b6a7c]">Ej.: {sample(column)}</span>}
+              <label className="block text-sm text-[#37353e]"><span className="font-semibold">{String(h ?? "").trim() || `Columna ${column + 1}`}</span>{sample(column) && <span className="block truncate text-xs text-[#6e6b7b]">Ej.: {sample(column)}</span>}
                 <select className={`${select} mt-1`} value={s.mapping[column]} onChange={event => setColumn(s.id, column, event.target.value as FieldKey | "")} data-testid="importar-columna">
                   <option value="">Ignorar</option>
                   {FIELD_GROUPS.map(group => <optgroup key={group.label} label={group.label}>{group.fields.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</optgroup>)}
@@ -213,27 +213,42 @@ export function PatientImportPanel() {
             </li>)}
           </ul>
         </details>
-        {kind === "pacientes" && <div className="overflow-x-auto rounded-lg border border-[#e6e4ee]">
-          <table className="w-full min-w-[640px] text-left text-sm" data-testid="importar-vista-previa">
-            <thead className="bg-[#f6f5fa] text-xs text-[#4f4e62]"><tr><th className="p-2">Fila</th><th className="p-2">Estado</th><th className="p-2">Nombre</th><th className="p-2">RUT</th><th className="p-2">Nacimiento</th><th className="p-2">Teléfono</th><th className="p-2">Correo</th><th className="p-2">Avisos</th></tr></thead>
-            <tbody>{patientRows.slice(0, 8).map(row => <tr key={row.line} className="border-t border-[#efedf4] align-top">
-              <td className="p-2 text-[#6b6a7c]">{row.line}</td>
-              <td className="p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></td>
-              <td className="p-2">{row.data.name || "—"}</td><td className="p-2 whitespace-nowrap">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</td>
-              <td className="p-2 whitespace-nowrap">{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</td><td className="p-2 whitespace-nowrap">{row.data.phone || "—"}</td><td className="p-2">{row.data.email || "—"}</td>
-              <td className="p-2 text-xs text-[#8a2f3c]">{[...row.errors, ...row.warnings, row.duplicateOf ? `Igual a la fila ${row.duplicateOf}` : ""].filter(Boolean).join(" · ")}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
-        {(kind === "evoluciones" || kind === "citas") && <ul className="space-y-1 text-sm text-[#4f4e62]">
-          {(kind === "evoluciones" ? notes : appts).slice(0, 5).map(row => <li key={row.line} className="rounded bg-[#faf9fc] p-2"><span className="text-[#6b6a7c]">Fila {row.line}:</span> {row.rut ? formatChileanRut(row.rut) : "sin RUT"} · {"date" in row ? `${row.date.split("-").reverse().join("-")} · ${row.text.slice(0, 80)}` : `${row.day.split("-").reverse().join("-")} ${row.time} · ${row.reason}`}{row.errors.length > 0 && <span className="block text-xs text-[#8a2f3c]">{row.errors.join(" · ")}</span>}</li>)}
+        {kind === "pacientes" && <>
+          <div className="hidden overflow-hidden rounded-lg border border-[#efe9e3] 2xl:block">
+            <table className="w-full table-fixed text-left text-sm" data-testid="importar-vista-previa">
+              <thead className="bg-[#fbf7f4] text-xs text-[#534f61]"><tr><th className="p-2">Fila</th><th className="p-2">Estado</th><th className="p-2">Nombre</th><th className="p-2">RUT</th><th className="p-2">Nacimiento</th><th className="p-2">Teléfono</th><th className="p-2">Correo</th><th className="p-2">Avisos</th></tr></thead>
+              <tbody>{patientRows.slice(0, 8).map(row => <tr key={row.line} className="border-t border-[#f7f0ea] align-top">
+                <td className="break-words p-2 text-[#6e6b7b]">{row.line}</td>
+                <td className="break-words p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></td>
+                <td className="break-words p-2">{row.data.name || "—"}</td><td className="break-words p-2">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</td>
+                <td className="break-words p-2">{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</td><td className="break-words p-2">{row.data.phone || "—"}</td><td className="break-words p-2">{row.data.email || "—"}</td>
+                <td className="break-words p-2 text-xs text-[#8a2f3c]">{[...row.errors, ...row.warnings, row.duplicateOf ? `Igual a la fila ${row.duplicateOf}` : ""].filter(Boolean).join(" · ")}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <div className="space-y-2 2xl:hidden" data-testid="importar-vista-previa-movil">
+            {patientRows.slice(0, 8).map(row => <article key={row.line} className="min-w-0 rounded-lg border border-[#efe9e3] bg-white p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-[#6e6b7b]">Fila {row.line}</span><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></div>
+              <h3 className="mt-1 break-words font-semibold">{row.data.name || "Sin nombre"}</h3>
+              <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1 text-xs sm:grid-cols-2">
+                <div><dt className="text-[#6e6b7b]">RUT</dt><dd className="break-words">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</dd></div>
+                <div><dt className="text-[#6e6b7b]">Nacimiento</dt><dd>{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</dd></div>
+                <div><dt className="text-[#6e6b7b]">Teléfono</dt><dd className="break-words">{row.data.phone || "—"}</dd></div>
+                <div><dt className="text-[#6e6b7b]">Correo</dt><dd className="break-words">{row.data.email || "—"}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-[#6e6b7b]">Avisos</dt><dd className="break-words text-[#8a2f3c]">{[...row.errors, ...row.warnings, row.duplicateOf ? `Igual a la fila ${row.duplicateOf}` : ""].filter(Boolean).join(" · ") || "—"}</dd></div>
+              </dl>
+            </article>)}
+          </div>
+        </>}
+        {(kind === "evoluciones" || kind === "citas") && <ul className="space-y-1 text-sm text-[#534f61]">
+          {(kind === "evoluciones" ? notes : appts).slice(0, 5).map(row => <li key={row.line} className="rounded bg-[#fdfaf8] p-2"><span className="text-[#6e6b7b]">Fila {row.line}:</span> {row.rut ? formatChileanRut(row.rut) : "sin RUT"} · {"date" in row ? `${row.date.split("-").reverse().join("-")} · ${row.text.slice(0, 80)}` : `${row.day.split("-").reverse().join("-")} ${row.time} · ${row.reason}`}{row.errors.length > 0 && <span className="block text-xs text-[#8a2f3c]">{row.errors.join(" · ")}</span>}</li>)}
         </ul>}
       </div>;
     })}
 
-    {sheets.length > 0 && !summary && <div className="space-y-3 rounded-lg bg-[#f6f5fa] p-3" data-testid="importar-resumen-previo">
-      <p className="text-sm font-semibold text-[#2b2540]">Antes de importar</p>
-      <ul className="grid gap-1 text-sm text-[#35343f] sm:grid-cols-2">
+    {sheets.length > 0 && !summary && <div className="space-y-3 rounded-lg bg-[#fbf7f4] p-3" data-testid="importar-resumen-previo">
+      <p className="text-sm font-semibold text-[#39304a]">Antes de importar</p>
+      <ul className="grid gap-1 text-sm text-[#37353e] sm:grid-cols-2">
         <li>Pacientes nuevos: <strong data-testid="importar-n-nuevos">{totals.nuevos}</strong></li>
         <li>Ya existen (mismo RUT): <strong>{totals.existen}</strong></li>
         <li>Duplicados en el archivo: <strong>{totals.duplicados}</strong></li>
@@ -242,15 +257,15 @@ export function PatientImportPanel() {
         {(totals.notas + totals.notasMal) > 0 && <li>Evoluciones: <strong>{totals.notas}</strong> listas{totals.notasMal ? `, ${totals.notasMal} con problemas` : ""}</li>}
         {(totals.citas + totals.citasMal) > 0 && <li>Citas: <strong>{totals.citas}</strong> listas{totals.citasMal ? `, ${totals.citasMal} con problemas` : ""}</li>}
       </ul>
-      {totals.existen > 0 && <fieldset className="space-y-1"><legend className="text-sm font-semibold text-[#2b2540]">Si el RUT ya existe en tu cuenta</legend>
+      {totals.existen > 0 && <fieldset className="space-y-1"><legend className="text-sm font-semibold text-[#39304a]">Si el RUT ya existe en tu cuenta</legend>
         {([["omitir", "Omitir (no tocar la ficha)"], ["completar", "Actualizar solo los campos vacíos"]] as const).map(([value, label]) => <label key={value} className="flex min-h-11 items-center gap-2 text-base"><input type="radio" name="importar-modo" className="size-5" checked={mode === value} onChange={() => setMode(value)} />{label}</label>)}
       </fieldset>}
-      {existing === null && <p className="text-xs text-[#6b6a7c]">Comprobando fichas existentes…</p>}
-      {progress ? <p role="status" className="text-sm text-[#473a6d]" data-testid="importar-progreso">Importando… {progress} No cierres esta página.</p>
-        : !confirming ? <Button type="button" className="min-h-11 bg-[#473a6d] text-base hover:bg-[#3a2f5a]" disabled={!anything || existing === null} onClick={() => setConfirming(true)} data-testid="importar-pacientes-iniciar">Importar</Button>
-        : <div className="space-y-2 rounded-lg border border-[#e2dfea] bg-white p-3" role="alertdialog" aria-label="Confirmar importación">
-          <p className="text-sm text-[#35343f]">Se crearán {totals.nuevos} fichas{totals.existen ? (mode === "completar" ? ` y se completarán hasta ${totals.existen} existentes` : `; ${totals.existen} existentes se omiten`) : ""}{totals.notas ? `, ${totals.notas} evoluciones` : ""}{totals.citas ? `, ${totals.citas} citas` : ""}. ¿Confirmas?</p>
-          <div className="flex flex-wrap gap-2"><Button type="button" className="min-h-11 bg-[#473a6d] text-base hover:bg-[#3a2f5a]" onClick={() => void runImport()} data-testid="importar-pacientes-confirmar">Confirmar e importar</Button><Button type="button" variant="outline" className="min-h-11 text-base" onClick={() => setConfirming(false)}>Cancelar</Button></div>
+      {existing === null && <p className="text-xs text-[#6e6b7b]">Comprobando fichas existentes…</p>}
+      {progress ? <p role="status" className="text-sm text-[#594775]" data-testid="importar-progreso">Importando… {progress} No cierres esta página.</p>
+        : !confirming ? <Button type="button" className="min-h-11 bg-[#594775] text-base hover:bg-[#4b3b62]" disabled={!anything || existing === null} onClick={() => setConfirming(true)} data-testid="importar-pacientes-iniciar">Importar</Button>
+        : <div className="space-y-2 rounded-lg border border-[#ece4dd] bg-white p-3" role="alertdialog" aria-label="Confirmar importación">
+          <p className="text-sm text-[#37353e]">Se crearán {totals.nuevos} fichas{totals.existen ? (mode === "completar" ? ` y se completarán hasta ${totals.existen} existentes` : `; ${totals.existen} existentes se omiten`) : ""}{totals.notas ? `, ${totals.notas} evoluciones` : ""}{totals.citas ? `, ${totals.citas} citas` : ""}. ¿Confirmas?</p>
+          <div className="flex flex-wrap gap-2"><Button type="button" className="min-h-11 bg-[#594775] text-base hover:bg-[#4b3b62]" onClick={() => void runImport()} data-testid="importar-pacientes-confirmar">Confirmar e importar</Button><Button type="button" variant="outline" className="min-h-11 text-base" onClick={() => setConfirming(false)}>Cancelar</Button></div>
         </div>}
     </div>}
 

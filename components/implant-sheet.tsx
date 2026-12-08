@@ -24,10 +24,10 @@ const dayLabel = (iso: string) => iso ? iso.split("-").reverse().join("-") : "si
 
 /** Recuadro pequeño que identifica el implante: marca, medidas y tipo de conexión. Lo que falta se dice, no se supone. */
 export function ImplantIdBox({ item, extra = "" }: { item: Implant; extra?: string }) {
-  return <span className="block min-w-0 rounded-xl border border-[#dcd7ea] bg-[#f7f5fb] px-3 py-2" data-testid="implant-id-box">
-    <span className="block break-words text-sm font-semibold text-[#2b2540]">{[item.brand, item.system].filter(Boolean).join(" · ") || "Marca sin registrar"}</span>
-    <span className="block break-words text-sm text-[#473a6d]">{implantSize(item) || "Medidas sin registrar"} · {connectionText(item.connection) || "Conexión sin registrar"}</span>
-    {extra && <span className="block break-words text-xs text-[#615f73]">{extra}</span>}
+  return <span className="block min-w-0 rounded-xl border border-[#e9e0d8] bg-[#fbf8f5] px-3 py-2" data-testid="implant-id-box">
+    <span className="block break-words text-sm font-semibold text-[#39304a]">{[item.brand, item.system].filter(Boolean).join(" · ") || "Marca sin registrar"}</span>
+    <span className="block break-words text-sm text-[#594775]">{implantSize(item) || "Medidas sin registrar"} · {connectionText(item.connection) || "Conexión sin registrar"}</span>
+    {extra && <span className="block break-words text-xs text-[#646072]">{extra}</span>}
   </span>;
 }
 
@@ -39,8 +39,8 @@ export function StageList({ item, pieces, open, onOpen }: { item: Implant; piece
   const marks = stageMarks(item.history, item.phase, item.placedOn);
   const stages = stageOptions(listedStages(item, pieces, marks));
   return <div data-testid="implant-stages">
-    <p className="text-sm text-[#615f73]">Toca una etapa para anotar lo que usaste y su fecha.</p>
-    <ol className="mt-1 divide-y divide-[#ebe9f2]">{stages.map(phase => {
+    <p className="text-sm text-[#646072]">Toca una etapa para anotar lo que usaste y su fecha.</p>
+    <ol className="mt-1 divide-y divide-[#f5ede6]">{stages.map(phase => {
       const day = marks[phase.id], marked = day !== undefined, current = item.phase === phase.id;
       const installed = phase.id === "cirugia" ? item.placedOn : "";
       const images = item.images.filter(image => image.stage === phase.id).length;
@@ -48,14 +48,14 @@ export function StageList({ item, pieces, open, onOpen }: { item: Implant; piece
       const Icon = current ? CircleDot : marked ? CircleCheck : Circle;
       return <li key={phase.id}>
         <button type="button" onClick={() => onOpen(phase.id)} data-testid={`implant-stage-${phase.id}`} data-state={current ? "actual" : marked ? "marcada" : "sin-marcar"} aria-current={open === phase.id ? "true" : undefined}
-          className={`flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-base ${open === phase.id ? "bg-[#ece8f5]" : "hover:bg-[#f7f5fb]"} ${current ? "text-[#473a6d]" : "text-[#2b2540]"}`}>
-          <Icon className={`size-5 shrink-0 ${marked ? "text-[#473a6d]" : "text-[#b4b0c4]"}`} aria-hidden="true"/>
+          className={`flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-base ${open === phase.id ? "bg-[#f6eee7]" : "hover:bg-[#fbf8f5]"} ${current ? "text-[#594775]" : "text-[#39304a]"}`}>
+          <Icon className={`size-5 shrink-0 ${marked ? "text-[#594775]" : "text-[#b6b4c1]"}`} aria-hidden="true"/>
           <span className="min-w-0 flex-1">
             <span className={`block ${current ? "font-semibold" : ""}`}>{phase.label}{current && " (actual)"}</span>
-            {summary && <span className="block break-words text-sm text-[#615f73]" data-testid="implant-stage-summary">{summary}</span>}
+            {summary && <span className="block break-words text-sm text-[#646072]" data-testid="implant-stage-summary">{summary}</span>}
           </span>
-          <span className={`shrink-0 text-right text-sm ${marked ? "text-[#615f73]" : "text-[#8a879b]"}`}>{marked ? dayLabel(day) : installed ? `instalado ${dayLabel(installed)}` : ""}</span>
-          <ChevronRight className="size-4 shrink-0 text-[#8a879b]" aria-hidden="true"/>
+          <span className={`shrink-0 text-right text-sm ${marked ? "text-[#646072]" : "text-[#8d889a]"}`}>{marked ? dayLabel(day) : installed ? `instalado ${dayLabel(installed)}` : ""}</span>
+          <ChevronRight className="size-4 shrink-0 text-[#8d889a]" aria-hidden="true"/>
         </button>
       </li>;
     })}</ol>
@@ -65,15 +65,10 @@ export function StageList({ item, pieces, open, onOpen }: { item: Implant; piece
 /** En el teléfono el lienzo ocupa el ancho: las demás etapas quedan arriba, a un toque. */
 export function StageStrip({ item, pieces, open, onOpen }: { item: Implant; pieces: readonly Piece[]; open: RecordedPhase; onOpen: (phase: RecordedPhase) => void }) {
   const marks = stageMarks(item.history, item.phase, item.placedOn);
-  const box = useRef<HTMLDivElement | null>(null);
-  // Solo se mueve la tira (nunca la ventana) para que la etapa abierta quede a la vista.
-  useEffect(() => {
-    const strip = box.current, chosen = strip?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (strip && chosen) strip.scrollLeft = chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2;
-  }, [open]);
-  return <div ref={box} data-nostep className="relative -mx-4 flex touch-pan-x gap-2 overflow-x-auto px-4 pb-2 md:hidden" role="group" aria-label="Etapas del implante" data-testid="implant-stage-strip">
+  // En teléfonos, las etapas se acomodan en varias filas para que todas queden visibles.
+  return <div data-nostep className="relative flex flex-wrap gap-2 pb-2 md:hidden" role="group" aria-label="Etapas del implante" data-testid="implant-stage-strip">
     {stageOptions(listedStages(item, pieces, marks)).map(phase => <button key={phase.id} type="button" onClick={() => onOpen(phase.id)} aria-current={open === phase.id ? "true" : undefined} data-testid={`implant-chip-${phase.id}`}
-      className={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border px-3 text-sm font-semibold ${open === phase.id ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`}>
+      className={`inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-sm font-semibold ${open === phase.id ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dcd3] bg-white text-[#594775]"}`}>
       {marks[phase.id] !== undefined && <CircleCheck className="size-4" aria-hidden="true"/>}{phase.label}
     </button>)}
   </div>;
@@ -93,7 +88,7 @@ export function PeriImplantAssessmentEditor({ today, assessments, busy, onSave }
   const [draft, setDraft] = useState(() => emptyPeriDraft(today));
   const [saving, setSaving] = useState(false);
   const updateSite = (site: PeriImplantSite, key: keyof PeriDraft["sites"][PeriImplantSite], value: string) => setDraft(previous => ({ ...previous, sites: { ...previous.sites, [site]: { ...previous.sites[site], [key]: value } } }));
-  const select = (value: string, onChange: (value: string) => void, label: string) => <select value={value} onChange={event => onChange(event.target.value)} aria-label={label} className="min-h-11 w-full rounded-lg border border-[#d8d5e4] bg-white px-2 text-base"><option value="">—</option><option value="si">Sí</option><option value="no">No</option></select>;
+  const select = (value: string, onChange: (value: string) => void, label: string) => <select value={value} onChange={event => onChange(event.target.value)} aria-label={label} className="min-h-11 w-full rounded-lg border border-[#e6dcd3] bg-white px-2 text-base"><option value="">—</option><option value="si">Sí</option><option value="no">No</option></select>;
   const submit = async () => {
     if (saving || busy) return;
     setSaving(true);
@@ -102,29 +97,30 @@ export function PeriImplantAssessmentEditor({ today, assessments, busy, onSave }
       if (saved) setDraft(emptyPeriDraft(today));
     } finally { setSaving(false); }
   };
-  const field = "min-h-11 w-full rounded-lg border border-[#d8d5e4] bg-white px-3 text-base";
+  const field = "min-h-11 w-full rounded-lg border border-[#e6dcd3] bg-white px-3 text-base";
   return <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3" data-testid="peri-implant-assessment">
-    <div><h4 className="font-semibold text-[#2b2540]">Control periimplantario</h4><p className="text-sm text-[#615f73]">MV, V, DV, ML, L y DL: registra sondaje, margen mucoso con signo, sangrado y supuración por sitio. Indica el margen según la referencia clínica usada. La aplicación conserva las mediciones sin interpretarlas ni generar diagnósticos; una corrección se agrega como nuevo control.</p></div>
+    <div><h4 className="font-semibold text-[#39304a]">Control periimplantario</h4><p className="text-sm text-[#646072]">MV, V, DV, ML, L y DL: registra sondaje, margen mucoso con signo, sangrado y supuración por sitio. Indica el margen según la referencia clínica usada. La aplicación conserva las mediciones sin interpretarlas ni generar diagnósticos; una corrección se agrega como nuevo control.</p></div>
     <label className="block text-sm font-semibold">Fecha del control<input type="date" max={today} value={draft.date} onChange={event => setDraft(previous => ({ ...previous, date: event.target.value }))} className={`${field} mt-1 appearance-none`} data-testid="peri-implant-date"/></label>
-    <div className="overflow-x-auto rounded-lg border border-[#d8d5e4] bg-white">
-      <table className="min-w-[720px] w-full text-sm" data-testid="peri-implant-sites"><thead><tr className="border-b bg-[#f7f5fb] text-left"><th className="p-2">Sitio</th><th className="p-2">Sondaje (mm)</th><th className="p-2">Margen mucoso (mm, con signo)</th><th className="p-2">Sangrado</th><th className="p-2">Supuración</th></tr></thead>
-        <tbody>{PERI_IMPLANT_SITES.map(site => <tr key={site} className="border-b last:border-0"><th scope="row" className="p-2 font-semibold">{periSiteLabel[site]}</th>
-          <td className="p-1"><input inputMode="decimal" aria-label={`Sondaje ${periSiteLabel[site]}`} value={draft.sites[site].probingDepth} onChange={event => updateSite(site, "probingDepth", event.target.value)} className={field}/></td>
-          <td className="p-1"><input inputMode="decimal" aria-label={`Margen mucoso ${periSiteLabel[site]}`} value={draft.sites[site].mucosalMargin} onChange={event => updateSite(site, "mucosalMargin", event.target.value)} className={field}/></td>
-          <td className="p-1">{select(draft.sites[site].bleeding, value => updateSite(site, "bleeding", value), `Sangrado ${periSiteLabel[site]}`)}</td>
-          <td className="p-1">{select(draft.sites[site].suppuration, value => updateSite(site, "suppuration", value), `Supuración ${periSiteLabel[site]}`)}</td>
-        </tr>)}</tbody>
-      </table>
+    <div className="grid gap-2 sm:grid-cols-2" data-testid="peri-implant-sites">
+      {PERI_IMPLANT_SITES.map(site => <article key={site} className="min-w-0 rounded-lg border border-[#e6dcd3] bg-white p-3" data-testid={`peri-implant-site-${site}`}>
+        <h5 className="mb-2 font-semibold">{periSiteLabel[site]}</h5>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="min-w-0 text-xs font-semibold">Sondaje (mm)<input inputMode="decimal" aria-label={`Sondaje ${periSiteLabel[site]}`} value={draft.sites[site].probingDepth} onChange={event => updateSite(site, "probingDepth", event.target.value)} className={`${field} mt-1 min-w-0 px-2 text-sm`}/></label>
+          <label className="min-w-0 text-xs font-semibold">Margen mucoso<input inputMode="decimal" aria-label={`Margen mucoso ${periSiteLabel[site]}`} value={draft.sites[site].mucosalMargin} onChange={event => updateSite(site, "mucosalMargin", event.target.value)} className={`${field} mt-1 min-w-0 px-2 text-sm`}/></label>
+          <label className="min-w-0 text-xs font-semibold">Sangrado{select(draft.sites[site].bleeding, value => updateSite(site, "bleeding", value), `Sangrado ${periSiteLabel[site]}`)}</label>
+          <label className="min-w-0 text-xs font-semibold">Supuración{select(draft.sites[site].suppuration, value => updateSite(site, "suppuration", value), `Supuración ${periSiteLabel[site]}`)}</label>
+        </div>
+      </article>)}
     </div>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <label className="text-sm font-semibold">Ancho de mucosa queratinizada (mm)<input inputMode="decimal" value={draft.keratinizedWidth} onChange={event => setDraft(previous => ({ ...previous, keratinizedWidth: event.target.value }))} className={`${field} mt-1`}/></label>
       <label className="text-sm font-semibold">Placa visible{select(draft.plaque, value => setDraft(previous => ({ ...previous, plaque: value })), "Placa visible")}</label>
     </div>
-    <label className="block text-sm font-semibold">Observaciones<textarea rows={2} maxLength={1000} value={draft.note} onChange={event => setDraft(previous => ({ ...previous, note: event.target.value }))} className="mt-1 w-full rounded-lg border border-[#d8d5e4] bg-white px-3 py-2 text-base"/></label>
-    <button type="button" onClick={() => void submit()} disabled={busy || saving} className="min-h-11 w-full rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50" data-testid="peri-implant-save">{saving || busy ? "Guardando…" : "Guardar control periimplantario"}</button>
-    {assessments.length > 0 && <div className="space-y-2" data-testid="peri-implant-history"><h5 className="font-semibold">Controles registrados</h5>{assessments.map(record => <details key={record.id} className="rounded-lg border border-[#d8d5e4] bg-white p-2">
+    <label className="block text-sm font-semibold">Observaciones<textarea rows={2} maxLength={1000} value={draft.note} onChange={event => setDraft(previous => ({ ...previous, note: event.target.value }))} className="mt-1 w-full rounded-lg border border-[#e6dcd3] bg-white px-3 py-2 text-base"/></label>
+    <button type="button" onClick={() => void submit()} disabled={busy || saving} className="min-h-11 w-full rounded-xl bg-[#594775] px-4 text-sm font-semibold text-white disabled:opacity-50" data-testid="peri-implant-save">{saving || busy ? "Guardando…" : "Guardar control periimplantario"}</button>
+    {assessments.length > 0 && <div className="space-y-2" data-testid="peri-implant-history"><h5 className="font-semibold">Controles registrados</h5>{assessments.map(record => <details key={record.id} className="rounded-lg border border-[#e6dcd3] bg-white p-2">
       <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold">{record.date ? dayLabel(record.date) : "Fecha no consignada"}{record.keratinizedWidth !== null ? ` · mucosa queratinizada ${record.keratinizedWidth} mm` : ""}</summary>
-      <div className="overflow-x-auto"><table className="min-w-[680px] w-full text-xs"><thead><tr><th className="p-1 text-left">Sitio</th><th className="p-1 text-left">Sondaje</th><th className="p-1 text-left">Margen mucoso</th><th className="p-1 text-left">Sangrado</th><th className="p-1 text-left">Supuración</th></tr></thead><tbody>{PERI_IMPLANT_SITES.map(site => { const value = record.sites[site]; return <tr key={site}><th className="p-1 text-left">{periSiteLabel[site]}</th><td className="p-1">{value.probingDepth ?? "—"}</td><td className="p-1">{value.mucosalMargin ?? "—"}</td><td className="p-1">{yesNo(value.bleeding)}</td><td className="p-1">{yesNo(value.suppuration)}</td></tr>; })}</tbody></table></div>
+      <dl className="grid gap-2 sm:grid-cols-2">{PERI_IMPLANT_SITES.map(site => { const value = record.sites[site]; return <div key={site} className="min-w-0 rounded-lg bg-[#fbf8f5] p-2"><dt className="font-semibold">{periSiteLabel[site]}</dt><dd className="mt-1 grid grid-cols-2 gap-x-2 gap-y-1 text-xs"><span>Sondaje: {value.probingDepth ?? "—"} mm</span><span>Margen: {value.mucosalMargin ?? "—"} mm</span><span>Sangrado: {yesNo(value.bleeding)}</span><span>Supuración: {yesNo(value.suppuration)}</span></dd></div>; })}</dl>
       <p className="mt-1 text-xs">Placa visible: {yesNo(record.plaque)}{record.note ? ` · ${record.note}` : ""}</p>
     </details>)}</div>}
   </section>;
@@ -216,30 +212,30 @@ export function StagePage({ item, edit, today, busy, images, evolutions, allEvol
     if (window.confirm(`¿Desea eliminar la marca de «${label}»?${after}${placed} Lo anotado en la etapa se conserva.`)) void save({ phase: edit.phase, was: day ?? null, remove: true });
   };
   const pick = (view: "Radiografía" | "Foto clínica") => (event: ChangeEvent<HTMLInputElement>) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length) onImages(files, view); };
-  const action = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#473a6d] bg-white px-3 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
+  const action = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#594775] bg-white px-3 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50";
 
   return <div className="@container space-y-3" data-testid="implant-stage-page" data-stage={edit.phase}>
     <div className="flex flex-col md:flex-row-reverse md:items-center md:justify-between md:gap-3">
-      <button type="button" onClick={onBack} className="-ml-1 inline-flex min-h-11 items-center gap-1 self-start text-sm font-semibold text-[#473a6d] md:ml-0 md:self-auto md:rounded-lg md:px-3 md:hover:bg-[#f3f1f7]" data-testid="implant-stage-back"><ChevronLeft className="size-5 md:hidden" aria-hidden="true"/><span className="md:hidden">Etapas</span><span className="max-md:hidden">Cerrar etapa</span></button>
-      <h3 className="text-lg font-bold text-[#2b2540]" data-testid="implant-stage-title">{label}{item.phase === edit.phase && <span className="ml-2 text-sm font-semibold text-[#473a6d]">etapa actual</span>}</h3>
+      <button type="button" onClick={onBack} className="-ml-1 inline-flex min-h-11 items-center gap-1 self-start text-sm font-semibold text-[#594775] md:ml-0 md:self-auto md:rounded-lg md:px-3 md:hover:bg-[#f9f4ef]" data-testid="implant-stage-back"><ChevronLeft className="size-5 md:hidden" aria-hidden="true"/><span className="md:hidden">Etapas</span><span className="max-md:hidden">Cerrar etapa</span></button>
+      <h3 className="text-lg font-bold text-[#39304a]" data-testid="implant-stage-title">{label}{item.phase === edit.phase && <span className="ml-2 text-sm font-semibold text-[#594775]">etapa actual</span>}</h3>
     </div>
-    {PHASE_DESCRIPTIONS[edit.phase] && <p className="rounded-lg bg-[#f7f5fb] p-3 text-sm text-[#473a6d]">{PHASE_DESCRIPTIONS[edit.phase]}</p>}
+    {PHASE_DESCRIPTIONS[edit.phase] && <p className="rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#594775]">{PHASE_DESCRIPTIONS[edit.phase]}</p>}
     {sequenceWarning && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status" data-testid="implant-sequence-warning">{sequenceWarning}</p>}
     {/* Con espacio suficiente: lo usado a un lado; imágenes y nota al otro, sin tener que bajar. */}
     <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @2xl:items-start" data-testid="stage-columns">
     <div className="@container min-w-0 space-y-4">
-    <div className="space-y-2 rounded-xl bg-[#f3f1f7] p-3" data-testid="implant-stage-editor">
-      <label className="block text-sm font-semibold text-[#473a6d]">{edit.phase === "cirugia" ? "Fecha de cirugía (instalación)" : `Fecha de ${label.toLocaleLowerCase("es")}`}
-        <input type="date" max={today} value={date} onChange={e => onEdit({ date: e.target.value, ...(edit.date === null ? { dateFrom: day ?? null } : {}) })} className="mt-1 block min-h-11 w-full min-w-0 max-w-full appearance-none rounded-lg border border-[#d8d5e4] bg-white px-3 text-base font-normal text-[#2b2540]" data-testid="implant-stage-date"/></label>
-      {!date && <p className="text-xs text-[#615f73]">Sin fecha: la etapa queda marcada sin día.</p>}
-      {installed && marked && installed !== day && <button type="button" disabled={busy} onClick={() => void save({ phase: edit.phase, was: day, date: installed })} className="block min-h-11 text-left text-sm font-semibold text-[#473a6d] underline">La instalación dice {dayLabel(installed)}: usar esa fecha</button>}
+    <div className="space-y-2 rounded-xl bg-[#f9f4ef] p-3" data-testid="implant-stage-editor">
+      <label className="block text-sm font-semibold text-[#594775]">{edit.phase === "cirugia" ? "Fecha de cirugía (instalación)" : `Fecha de ${label.toLocaleLowerCase("es")}`}
+        <input type="date" max={today} value={date} onChange={e => onEdit({ date: e.target.value, ...(edit.date === null ? { dateFrom: day ?? null } : {}) })} className="mt-1 block min-h-11 w-full min-w-0 max-w-full appearance-none rounded-lg border border-[#e6dcd3] bg-white px-3 text-base font-normal text-[#39304a]" data-testid="implant-stage-date"/></label>
+      {!date && <p className="text-xs text-[#646072]">Sin fecha: la etapa queda marcada sin día.</p>}
+      {installed && marked && installed !== day && <button type="button" disabled={busy} onClick={() => void save({ phase: edit.phase, was: day, date: installed })} className="block min-h-11 text-left text-sm font-semibold text-[#594775] underline">La instalación dice {dayLabel(installed)}: usar esa fecha</button>}
       {dateConflict ? <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert" data-testid="stage-date-conflict">
         <p>Mientras escribías, esta etapa quedó guardada {marked ? (day ? `con fecha ${dayLabel(day)}` : "sin fecha") : "sin marca"}.</p>
         <button type="button" disabled={busy} className={`${action} w-full`} onClick={() => void save({ phase: edit.phase, was: day ?? null, date })}>Reemplazar con {date ? dayLabel(date) : "sin fecha"}</button>
         <button type="button" disabled={busy} className={`${action} w-full`} onClick={() => onEdit({ date: null })}>Dejar lo guardado</button>
       </div> : (!marked || date !== day) ? <button type="button" disabled={busy} onClick={() => void save({ phase: edit.phase, was: day ?? null, date })} data-testid="implant-stage-save"
-        className="min-h-11 w-full rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50">{marked ? "Guardar fecha" : "Marcar etapa"}</button>
-        : <p className="text-xs text-[#615f73]">Etapa marcada.</p>}
+        className="min-h-11 w-full rounded-xl bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50">{marked ? "Guardar fecha" : "Marcar etapa"}</button>
+        : <p className="text-xs text-[#646072]">Etapa marcada.</p>}
     </div>
 
     {children}
@@ -249,12 +245,12 @@ export function StagePage({ item, edit, today, busy, images, evolutions, allEvol
     <section className="space-y-2" data-testid="stage-images"><h4 className="font-semibold">Radiografías y fotos</h4>
       {mine.length > 0 && <ul className="grid grid-cols-2 gap-2">{mine.map(entry => {
         const image = images.find(found => found.id === entry.imageId);
-        return <li key={entry.imageId} className="overflow-hidden rounded-xl border border-[#e6e4ee] bg-white">
-          {image ? <button type="button" className="block h-24 w-full bg-[#1f1b30]" onClick={() => onOpenImage(image)} aria-label={`Abrir ${entry.view}`}><img src={thumbUrl(image.url)} loading="lazy" alt={`${entry.view}, ${label}, implante ${item.tooth}`} className="h-24 w-full object-contain"/></button> : <p className="flex h-24 items-center justify-center text-xs text-[#615f73]">Cargando…</p>}
+        return <li key={entry.imageId} className="overflow-hidden rounded-xl border border-[#efe9e3] bg-white">
+          {image ? <button type="button" className="block h-24 w-full bg-[#2c253a]" onClick={() => onOpenImage(image)} aria-label={`Abrir ${entry.view}`}><img src={thumbUrl(image.url)} loading="lazy" alt={`${entry.view}, ${label}, implante ${item.tooth}`} className="h-24 w-full object-contain"/></button> : <p className="flex h-24 items-center justify-center text-xs text-[#646072]">Cargando…</p>}
           <div className="flex items-center justify-between gap-1 pl-2"><span className="truncate text-xs">{entry.view}</span><button type="button" disabled={busy} className="rounded-lg p-3 text-rose-800 hover:bg-rose-50" aria-label={`Eliminar imagen ${entry.view}`} onClick={() => onRemoveImage(entry.imageId)}><Trash2 className="size-4" aria-hidden="true"/></button></div>
         </li>;
       })}</ul>}
-      {!!edit.pasted?.length && <div className="space-y-2 rounded-xl border border-[#473a6d] bg-[#f7f5fb] p-3" data-testid="stage-pasted" ref={node => node?.scrollIntoView({ block: "nearest" })}>
+      {!!edit.pasted?.length && <div className="space-y-2 rounded-xl border border-[#594775] bg-[#fbf8f5] p-3" data-testid="stage-pasted" ref={node => node?.scrollIntoView({ block: "nearest" })}>
         <p className="text-sm font-semibold">{edit.pasted.length === 1 ? "Imagen pegada. ¿Qué es?" : `${edit.pasted.length} imágenes pegadas. ¿Qué son?`}</p>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={action} disabled={busy} onClick={() => onImages(edit.pasted!, "Radiografía")}>Radiografía</button>
@@ -274,23 +270,23 @@ export function StagePage({ item, edit, today, busy, images, evolutions, allEvol
     <div className="space-y-2" data-testid="stage-note-compose">
       <h4 className="font-semibold">Evolución de esta etapa</h4>
       <label className="block text-sm font-semibold">Fecha de esta evolución
-        <input type="date" max={today} value={edit.eventDate ?? today} onChange={e => onEdit({ eventDate: e.target.value })} className="mt-1 block min-h-11 w-full appearance-none rounded-lg border border-[#d8d5e4] bg-white px-3 text-base font-normal" data-testid="implant-evolution-date"/>
+        <input type="date" max={today} value={edit.eventDate ?? today} onChange={e => onEdit({ eventDate: e.target.value })} className="mt-1 block min-h-11 w-full appearance-none rounded-lg border border-[#e6dcd3] bg-white px-3 text-base font-normal" data-testid="implant-evolution-date"/>
       </label>
       <StageDictation disabled={busy} onInsert={insertDictation} />
       <label htmlFor="stage-note-field" className="sr-only">Agregar a la evolución de esta etapa</label>
       <textarea id="stage-note-field" ref={noteBox} rows={4} value={draftAddition} maxLength={MAX_STAGE_NOTE} placeholder="Escribe o dicta lo nuevo de esta etapa…"
-        onChange={e => onEdit({ note: e.target.value, ...(edit.note === null ? { noteFrom: saved } : {}) })} className="block w-full rounded-lg border border-[#d8d5e4] bg-white px-3 py-2 text-base font-normal" data-testid="stage-note"/>
+        onChange={e => onEdit({ note: e.target.value, ...(edit.note === null ? { noteFrom: saved } : {}) })} className="block w-full rounded-lg border border-[#e6dcd3] bg-white px-3 py-2 text-base font-normal" data-testid="stage-note"/>
       {noteStale ? <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert" data-testid="stage-note-conflict">
         <p>Mientras escribías, se agregó esto a la evolución de esta etapa:</p>
         <p className="whitespace-pre-wrap break-words rounded bg-white p-2">{addedStageNote(edit.noteFrom ?? "", saved)}</p>
         <button type="button" disabled={busy} className={`${action} w-full`} onClick={() => onEdit({ noteFrom: saved })}>Agregar lo mío después de eso</button>
         <button type="button" disabled={busy} className={`${action} w-full`} onClick={() => onEdit({ note: null, noteFrom: undefined })}>Descartar lo mío</button>
-      </div> : draftAddition.trim() !== "" && <button type="button" disabled={busy} onClick={onNote} className="min-h-11 w-full rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50" data-testid="stage-note-save">Agregar a la evolución</button>}
+      </div> : draftAddition.trim() !== "" && <button type="button" disabled={busy} onClick={onNote} className="min-h-11 w-full rounded-xl bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50" data-testid="stage-note-save">Agregar a la evolución</button>}
       {/* Lo anotado antes de que la etapa tuviera su propia evolución (no se migra: no hay fecha ni autor que inventarle). Solo lectura. */}
-      {!evolutions.length && saved.trim() !== "" && <div className="space-y-1 rounded-lg border border-[#d8d5e4] bg-[#f3f1f7] p-3 text-sm" data-testid="stage-legacy-note">
-        <p className="font-semibold text-[#473a6d]">Lo anotado antes de esta evolución fechada</p>
-        <p className="whitespace-pre-wrap break-words text-[#2b2540]">{saved}</p>
-        <p className="text-xs text-[#615f73]">Sin fecha propia: se escribió antes de este cambio.</p>
+      {!evolutions.length && saved.trim() !== "" && <div className="space-y-1 rounded-lg border border-[#e6dcd3] bg-[#f9f4ef] p-3 text-sm" data-testid="stage-legacy-note">
+        <p className="font-semibold text-[#594775]">Lo anotado antes de esta evolución fechada</p>
+        <p className="whitespace-pre-wrap break-words text-[#39304a]">{saved}</p>
+        <p className="text-xs text-[#646072]">Sin fecha propia: se escribió antes de este cambio.</p>
       </div>}
       <EvolutionHistory notes={evolutions} allNotes={allEvolutions} odontogram={odontogram} onSyncOdontogram={onSyncOdontogram} onAnnul={onAnnulEvolution} onEdit={onEditEvolution} rail={evolutionRail}/>
     </div>
@@ -387,7 +383,7 @@ export function ImplantSheet({ title, patientName, position, summary, tabs, tab,
     else if (start.handle && dy > 80 && dy > 1.5 * Math.abs(dx)) close();
   };
 
-  const arrow = "inline-flex size-11 items-center justify-center rounded-full text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-30";
+  const arrow = "inline-flex size-11 items-center justify-center rounded-full text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-30";
 
   if (typeof document === "undefined") return null;
   return createPortal(
@@ -416,16 +412,16 @@ export function ImplantSheet({ title, patientName, position, summary, tabs, tab,
         <button type="button" tabIndex={-1} aria-label="Cerrar ventana del implante" onClick={close} className="gd-implant-backdrop absolute inset-0 cursor-default bg-black/35 backdrop-blur-sm"/>
         <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`${title} de ${patientName}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
           className={`gd-implant relative flex h-[92dvh] w-full touch-pan-y flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl outline-none sm:h-[min(92dvh,52rem)] sm:max-w-3xl sm:rounded-3xl ${wide ? "md:max-w-[min(96vw,76rem)]" : ""}`}>
-          <div data-sheet-handle className="touch-none select-none border-b border-[#ebe9f2] px-4 pb-2">
-            <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-[#d8d3e3] sm:hidden" aria-hidden="true"/>
+          <div data-sheet-handle className="touch-none select-none border-b border-[#f5ede6] px-4 pb-2">
+            <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-[#e5dad1] sm:hidden" aria-hidden="true"/>
             <div className="flex items-center gap-1 pt-1">
               <div className="min-w-0 flex-1">
-                <h2 className="text-xl font-bold text-[#2b2540]" data-testid="implant-sheet-title">{title}</h2>
-                <p className="truncate text-xs text-[#6b6a7c]">{patientName}</p>
+                <h2 className="text-xl font-bold text-[#39304a]" data-testid="implant-sheet-title">{title}</h2>
+                <p className="truncate text-xs text-[#6e6b7b]">{patientName}</p>
               </div>
               {position && position.total > 1 && <div className="flex items-center" role="group" aria-label="Cambiar de implante">
                 <button type="button" className={arrow} disabled={position.at === 0 || locked} onClick={() => go(-1)} aria-label="Implante anterior"><ChevronLeft className="size-5" aria-hidden="true"/></button>
-                <span className="whitespace-nowrap text-sm text-[#615f73]" aria-live="polite">{position.at + 1} de {position.total}</span>
+                <span className="whitespace-nowrap text-sm text-[#646072]" aria-live="polite">{position.at + 1} de {position.total}</span>
                 <button type="button" className={arrow} disabled={position.at === position.total - 1 || locked} onClick={() => go(1)} aria-label="Implante siguiente"><ChevronRight className="size-5" aria-hidden="true"/></button>
               </div>}
               <button type="button" className={arrow} onClick={close} aria-label="Cerrar"><X className="size-5" aria-hidden="true"/></button>
@@ -434,8 +430,8 @@ export function ImplantSheet({ title, patientName, position, summary, tabs, tab,
 
           <div className="md:flex md:items-end">
           {summary && <div className="px-4 pt-3 md:min-w-0 md:flex-1">{summary}</div>}
-          {tabs && <div className={`px-4 pt-3 md:w-80 md:shrink-0 md:pl-0 ${canvas ? "max-md:hidden" : ""}`}><div className="flex gap-1 rounded-xl bg-[#f3f1f7] p-1" role="tablist" aria-label="Secciones del implante">{tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => onTab(item.id)} data-testid={`implant-tab-${item.id}`}
-            className={`min-h-11 flex-1 rounded-lg px-1 text-sm font-semibold ${tab === item.id ? "bg-white text-[#2b2540] shadow-sm" : "text-[#615f73]"}`}>{item.label}</button>)}</div></div>}
+          {tabs && <div className={`px-4 pt-3 md:w-80 md:shrink-0 md:pl-0 ${canvas ? "max-md:hidden" : ""}`}><div className="flex gap-1 rounded-xl bg-[#f9f4ef] p-1" role="tablist" aria-label="Secciones del implante">{tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => onTab(item.id)} data-testid={`implant-tab-${item.id}`}
+            className={`min-h-11 flex-1 rounded-lg px-1 text-sm font-semibold ${tab === item.id ? "bg-white text-[#39304a] shadow-sm" : "text-[#646072]"}`}>{item.label}</button>)}</div></div>}
           </div>
 
           <div ref={body} className={`min-h-0 flex-1 touch-pan-y overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3 ${canvas ? "md:overflow-hidden" : ""}`}>
@@ -443,7 +439,7 @@ export function ImplantSheet({ title, patientName, position, summary, tabs, tab,
             <div className={`${direction ? `gd-implant-${direction}` : ""} ${canvas ? "md:h-full" : ""}`} onAnimationEnd={event => { if (event.target === event.currentTarget) setDirection(""); }}>{children}</div>
           </div>
 
-          {footer && <div className="space-y-2 border-t border-[#ebe9f2] px-4 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>}
+          {footer && <div className="space-y-2 border-t border-[#f5ede6] px-4 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>}
         </div>
       </div>
     </div>, document.body);

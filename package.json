@@ -13,8 +13,9 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "check": "npm run typecheck && npm test",
-    "db:generate": "drizzle-kit generate"
+    "check": "npm run responsive && npm run typecheck && npm test",
+    "db:generate": "drizzle-kit generate",
+    "responsive": "node scripts/check-horizontal-scroll.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

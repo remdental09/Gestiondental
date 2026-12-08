@@ -55,14 +55,14 @@ export async function verifyCapture(file: File): Promise<Verdict> {
 
 export type RadiographHold = { id: number; file: File; url: string; tooth: ImageTooth | null; note: string; requested: string | null; /** Vista marcada como captura CBCT cuando la imagen se subió así; null si se subió como radiografía. */ from?: PatientImageView; /** Modo automático con duda: el profesional elige cómo guardarla. */ ask?: boolean; verdict: Extract<Verdict, { state: "no-coincide" }> };
 
-const button = "inline-flex min-h-11 items-center rounded-xl border border-[#c9c4da] bg-white px-4 text-sm font-semibold text-[#473a6d] disabled:opacity-60";
+const button = "inline-flex min-h-11 items-center rounded-xl border border-[#d8cec6] bg-white px-4 text-sm font-semibold text-[#594775] disabled:opacity-60";
 
 /** Lo que no coincide queda aquí, sin guardar, hasta que el profesional decida. */
 export function RadiographReview({ item, busy, onKeep, onRelabel, onCbct, onDiscard }: { item: RadiographHold; busy: boolean; onKeep: () => void; onRelabel: () => void; onCbct: () => void; onDiscard: () => void }) {
   const { found } = item.verdict;
   return <div role="alert" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900" data-testid="radiograph-review">
     <p className="text-sm font-semibold">{item.ask ? "Elige cómo guardarla" : "Revisa antes de guardar"}: {item.verdict.message}</p>
-    <img src={item.url} alt="Imagen sin guardar" className="max-h-64 w-full rounded-lg bg-[#1f1b30] object-contain"/>
+    <img src={item.url} alt="Imagen sin guardar" className="max-h-64 w-full rounded-lg bg-[#2c253a] object-contain"/>
     <div className="flex flex-wrap gap-2">
       {found !== "otra" && <button type="button" className={button} disabled={busy} onClick={onRelabel} data-testid="radiograph-relabel">Guardar como {found === "tomografia" ? "captura CBCT" : found.label}</button>}
       {item.ask && found !== "tomografia" && <button type="button" className={button} disabled={busy} onClick={onCbct} data-testid="radiograph-cbct">Guardar como captura CBCT</button>}

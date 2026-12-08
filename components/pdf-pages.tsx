@@ -52,10 +52,10 @@ export function PdfPages({ url, title, className = "", openLink = false, onReady
   }, [url]);
   const current = state?.url === url ? state : null;
   return <div className={`overflow-y-auto overscroll-contain p-2 ${className}`} role="document" aria-label={title} data-testid="pdf-pages">
-    {openLink && <p className="mb-2 text-center text-sm"><a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-[#473a6d] underline">Abrir el PDF completo</a></p>}
-    {!state && <p role="status" className="p-3 text-center text-sm text-[#4f4e62]">Mostrando el PDF…</p>}
+    {openLink && <p className="mb-2 text-center text-sm"><a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-[#594775] underline">Abrir el PDF completo</a></p>}
+    {!state && <p role="status" className="p-3 text-center text-sm text-[#534f61]">Mostrando el PDF…</p>}
     {current?.failed && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">No se pudo mostrar la vista previa. <a href={url} target="_blank" rel="noreferrer" className="font-semibold underline">Abrir el PDF</a></p>}
     <div ref={box} className="space-y-2"/>
-    {current && current.total > MAX_PAGES && <p className="p-2 text-center text-xs text-[#6b6a7c]">Se muestran las primeras {MAX_PAGES} de {current.total} páginas.</p>}
+    {current && current.total > MAX_PAGES && <p className="p-2 text-center text-xs text-[#6e6b7b]">Se muestran las primeras {MAX_PAGES} de {current.total} páginas.</p>}
   </div>;
 }
