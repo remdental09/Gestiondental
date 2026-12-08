@@ -534,7 +534,9 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     if (!validDate(day) || (name === "create_appointment" || time) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(minutes) || minutes < 15 || minutes > 240 || minutes % 15 !== 0 || (time && Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440)) return { error: "Indica fecha, hora y duración válidas en Chile (15 a 240 minutos, en módulos de 15)." };
     if (time && !isFutureChileAppointment(day, time)) return { error: "La fecha y la hora deben ser futuras." };
     // La agenda de la aplicación actualiza Google bajo demanda antes de mostrar los cupos.
-    const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: true }).then(() => "completed" as const).catch(() => "failed" as const);
+    const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
+      .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
+      .catch(() => "failed" as const);
     const availability = { ...await appointmentAvailability(ownerId, day, time || undefined, minutes), calendarRefresh };
     if (name === "get_appointment_availability") return availability;
     if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability };

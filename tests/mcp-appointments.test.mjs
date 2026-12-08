@@ -10,7 +10,7 @@ const columns = Object.fromEntries(['id', 'name', 'ownerId', 'rut', 'birthDate']
 const patient = { id: 17, name: 'Persona Ficticia de Prueba', ownerId: 'owner-a', rut: '', birthDate: '' };
 const when = { day: '2099-04-02', time: '11:00', minutes: 30 };
 
-function setup({ busy = [], blocks = [], calendarStatus = 'ok' } = {}) {
+function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [] } = {}) {
   const writes = [];
   const db = { select: fields => ({ from: () => ({ where: conditions => ({ limit: async () => {
     if (conditions.some(({ column, value }) => patient[column] !== value)) return [];
@@ -38,7 +38,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok' } = {}) {
     '@/app/agenda-box-db': { listBlocks: async () => blocks, loadBoxAppointments: async () => busy, validateAppointmentBooking: async () => null },
     '@/app/box-db': { db: () => calendarDb },
     '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
-    '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => calendarStatus },
+    '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => refresh, pushAppointmentToGoogle: async () => calendarStatus },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
     '@/lib/agenda-box': { blocksOn: items => items },
   };
@@ -80,4 +80,15 @@ test('no crea sin confirmación ni si el horario está ocupado', async () => {
   assert.equal((await h.call('create_appointment', { ...args, confirmed: false })).needsConfirmation, true);
   assert.equal((await h.call('create_appointment', args)).created, false);
   assert.equal(h.writes.length, 0);
+});
+
+test('rechaza la creación si Google informa error o lectura parcial sin lanzar excepción', async () => {
+  const args = { ...when, patientId: 17, fullName: patient.name, reason: 'Control', confirmed: true };
+  for (const detail of ['token vencido', 'lectura parcial; sigue en la próxima pasada']) {
+    const h = setup({ refresh: [{ ok: detail.startsWith('lectura'), detail }] });
+    const result = await h.call('create_appointment', args);
+    assert.equal(result.created, false);
+    assert.equal(result.availability.calendarRefresh, 'failed');
+    assert.equal(h.writes.length, 0);
+  }
 });
