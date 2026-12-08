@@ -1,3 +1,4 @@
+import { validMinutes } from "@/lib/tramo";
 import { SPACE_ADMIN_ONLY, getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { syncAppEventsFromGoogle, createAgendaEvent, deleteAgendaEvent, updateAgendaEvent, listCalendarChoices, listCalendarConnections, removeCalendarConnection, setCalendarChoice, syncGoogleCalendars } from "@/app/drive-oauth";
 
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
       return result.ok ? json({ ok: true }) : json({ error: result.error }, 409);
     }
     if (body?.action === "updateEvent" && Number.isSafeInteger(body.eventId) && Number(body.eventId) !== 0 && typeof body.title === "string" && typeof body.day === "string" && typeof body.time === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
-      const result = await updateAgendaEvent(user.userId, Number(body.eventId), { title: body.title, day: body.day, time: body.time });
+      const result = await updateAgendaEvent(user.userId, Number(body.eventId), { title: body.title, day: body.day, time: body.time, minutes: validMinutes(body.minutes) });
       return result.ok ? json({ ok: true }) : json({ error: result.error }, 409);
     }
     if (body?.action === "createEvent" && typeof body.title === "string" && typeof body.day === "string" && typeof body.time === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {

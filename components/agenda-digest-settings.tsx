@@ -1,5 +1,6 @@
 "use client";
 
+import { CelularWarning } from "@/components/celular-warning";
 import { useEffect, useState } from "react";
 import { Loader2, CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -75,7 +76,7 @@ export function AgendaDigestSettings() {
     </div>}
     <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-[#f5ede6] pt-3 text-sm" data-testid="digest-whatsapp">
       <label className="min-w-[200px] flex-1"><span className="block text-xs font-medium text-[#4b3f5e]">Celular para WhatsApp</span>
-        <input type="tel" inputMode="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="9 1234 5678" className="mt-1 h-10 w-full rounded-lg border border-[#ded6cf] px-3" data-testid="digest-phone" /></label>
+        <input type="tel" inputMode="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder="9 1234 5678" className="mt-1 h-10 w-full rounded-lg border border-[#ded6cf] px-3" data-testid="digest-phone" /><CelularWarning value={phone} /></label>
       <Button type="button" size="sm" disabled={!!busy || !phone.trim()} onClick={() => void sendWhatsApp()} data-testid="digest-send-whatsapp">{busy === "wa" ? <Loader2 className="size-4 animate-spin" /> : null}Enviar por WhatsApp</Button>
       <p className="w-full text-xs text-[#6e6b7b]">Se abre WhatsApp con la agenda ya escrita y el número puesto; tú solo tocas «enviar». No se envía sola, y no necesita el correo de envío.</p>
     </div>

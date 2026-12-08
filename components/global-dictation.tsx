@@ -1,5 +1,6 @@
 "use client";
 
+import { CelularWarning } from "@/components/celular-warning";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Sparkles, UserPlus, UserRound } from "lucide-react";
@@ -311,8 +312,9 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
                   <Input type="date" aria-invalid={!validBirthDate} className={validBirthDate ? "text-base sm:text-sm" : "border-rose-400 text-base text-rose-900 ring-1 ring-rose-300 sm:text-sm"} value={fields.birthDate} onChange={(event) => setFields((current) => ({ ...current, birthDate: event.target.value }))} data-testid="global-dictation-new-birth" />
                 </label>
                 <PatientDocumentField value={fields.rut} docType={asDocumentType(fields.documentType)} testId="global-dictation-new-document" onChange={(value, type) => setFields((current) => ({ ...current, rut: value, documentType: type }))} />
-                <label className="block space-y-1 font-medium">Teléfono
+                <label className="block space-y-1 font-medium">Celular
                   <Input aria-invalid={!fields.phone.trim() || !validPhoneValue(fields.phone.trim())} className={fields.phone.trim() && validPhoneValue(fields.phone.trim()) ? "text-base sm:text-sm" : "border-rose-300 text-base text-rose-900 sm:text-sm"} inputMode="tel" value={fields.phone} onChange={(event) => setFields((current) => ({ ...current, phone: event.target.value }))} />
+                  <CelularWarning value={fields.phone} />
                 </label>
                 <label className="block space-y-1 font-medium">Correo
                   <Input aria-invalid={!fields.email.trim() || !validEmailValue(fields.email.trim())} className={fields.email.trim() && validEmailValue(fields.email.trim()) ? "text-base sm:text-sm" : "border-rose-300 text-base text-rose-900 sm:text-sm"} inputMode="email" value={fields.email} onChange={(event) => setFields((current) => ({ ...current, email: event.target.value }))} />
