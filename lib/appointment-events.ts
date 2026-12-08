@@ -1,5 +1,5 @@
 // Citas agendadas en la ficha («Agendar control») mostradas como eventos de la agenda general.
-import { normalizedAppointmentText } from "./appointment-booking";
+import { normalizedAppointmentText } from "./appointment-booking.ts";
 export type FichaAppointment = { id: number; patientId: number; day: string; time: string; reason: string; minutes?: number };
 export type AgendaEvent = { id: number; title: string; startAt: string; endAt: string; sourceTimeZone: string; htmlLink: string | null; status: string; allDay: boolean; patientId: number | null };
 
