@@ -19,6 +19,7 @@ export const AGENDA_SYNCED = "gd-agenda-synced";
 export const announceControlsChanged = () => window.dispatchEvent(new Event(CONTROLS_CHANGED));
 
 const longDate = (iso: string) => new Intl.DateTimeFormat("es-CL", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
+const chileTimeToday = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 const STATUS_STYLE: Record<ControlStatus, string> = {
   pendiente: "bg-amber-50 text-amber-900 border-amber-200", contactado: "bg-sky-50 text-sky-900 border-sky-200", agendado: "bg-[#f7f1eb] text-[#4b3b62] border-[#ddd6cf]",
   realizado: "bg-emerald-50 text-emerald-800 border-emerald-200", descartado: "bg-slate-100 text-slate-600 border-slate-200",
@@ -115,7 +116,7 @@ export function ScheduleControlForm({ patientId, evolutions = [], defaultEvoluti
     <div className="flex flex-wrap gap-1.5">{shortcuts.map(([label, day]) => <button key={label} type="button" onClick={() => setDueOn(day)} className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${dueOn === day ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white text-[#4b3b62]"}`}>En {label}</button>)}</div>
     <div className="grid gap-2 sm:grid-cols-3">
       <label className="space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Fecha</span><input type="date" min={today} value={dueOn} onChange={event => setDueOn(event.target.value)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm" data-testid="control-date"/><WeekendHint day={dueOn}/></label>
-      <label className="space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Hora en la agenda</span><input type="time" step={300} value={time} onChange={event => setTime(event.target.value)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm" data-testid="control-time"/></label>
+      <label className="space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Hora en la agenda</span><input type="time" step={300} min={dueOn === today ? chileTimeToday() : "00:00"} value={time} onChange={event => setTime(event.target.value)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm" data-testid="control-time"/></label>
       <label className="space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Motivo</span><input value={reason} maxLength={140} onChange={event => setReason(event.target.value)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm" data-testid="control-reason"/></label>
     </div>
     {evolutions.length > 0 && <label className="block space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Desde la evolución</span><select value={evolutionId ?? ""} onChange={event => setEvolutionId(event.target.value ? Number(event.target.value) : null)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm"><option value="">Sin vincular</option>{evolutions.slice(0, 15).map(evolution => <option key={evolution.id} value={evolution.id}>{evolution.date} · {evolution.title.slice(0, 60)}</option>)}</select></label>}
