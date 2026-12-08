@@ -29,6 +29,12 @@ function handler() {
     '@/app/sync-odontogram': { syncInstalledImplants() {} },
     '@/app/patient-identity': { bestStoredNameMatches, normalizePatientName, storedNameMatchScore },
     '@/db': { getDb: () => db },
+    '@/app/agenda-box-db': { listBlocks: async () => [], loadBoxAppointments: async () => [], validateAppointmentBooking: async () => null },
+    '@/app/box-db': { db: () => null },
+    '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
+    '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
+    '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
+    '@/lib/agenda-box': { blocksOn: () => [] },
     '@/db/schema': { patients, evolutions: {}, calendarEvents: {} },
   };
   const exported = {};

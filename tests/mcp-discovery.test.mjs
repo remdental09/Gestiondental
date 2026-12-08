@@ -25,6 +25,12 @@ const imports = {
   '@/app/sync-odontogram': { syncInstalledImplants: async () => ({ updatedTeeth: [] }) },
   '@/app/patient-identity': { hasMinimumPatientName: value => typeof value === 'string' && value.trim().split(/\s+/).filter(Boolean).length >= 2, pendingPatientData: () => [] },
   '@/db': { getDb: () => { throw new Error('Unexpected database access'); } },
+  '@/app/agenda-box-db': { listBlocks: async () => [], loadBoxAppointments: async () => [], validateAppointmentBooking: async () => null },
+  '@/app/box-db': { db: () => null },
+  '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
+  '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
+  '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
+  '@/lib/agenda-box': { blocksOn: () => [] },
   '@/db/schema': { patients: patientColumns, evolutions: {} },
 };
 runInNewContext(compiled, {
