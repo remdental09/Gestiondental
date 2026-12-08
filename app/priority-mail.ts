@@ -22,7 +22,7 @@ export async function runPriorityMails(now = new Date()) {
       if (!due.length) continue;
       const clinic = (await loadProfile(owner).catch(() => null))?.clinicName || undefined;
       await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: clinic, to: sender.google_email, ...priorityMail(due, today, clinic) }));
-      await notePriorityMails(owner, due);
+      await notePriorityMails(owner, due, now);
       out.push({ ownerId: owner, detail: `enviado: ${due.length}` });
     } catch (error) {
       out.push({ ownerId: owner, detail: "Error: " + (error instanceof Error ? error.message.slice(0, 160) : "no se pudo enviar") });

@@ -1,7 +1,8 @@
 import { ensureAttendance } from "@/app/attendance-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
 import { chileDayTime } from "@/lib/calendar-two-way";
-import { cleanRemindDays, type PriorityItem } from "@/lib/priority";
+import { chileDay } from "@/lib/chile-day";
+import { cleanRemindDays, cleanRepeatEvery, type PriorityItem } from "@/lib/priority";
 
 /**
  * Citas prioritarias (todo filtra por owner_id). Misma clave que la asistencia: `source` «app» (appointments.id) o
@@ -9,7 +10,10 @@ import { cleanRemindDays, type PriorityItem } from "@/lib/priority";
  * cita aunque cambie de día; en la agenda se reconoce también por el id de su evento. Un evento movido a otro
  * calendario de Google queda en otra fila con el mismo `google_event_id`: todas son la misma cita.
  */
-export const PRIORITY_DDL = "CREATE TABLE IF NOT EXISTS appointment_priorities (owner_id TEXT NOT NULL, source TEXT NOT NULL, ref_id INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', remind_days INTEGER NOT NULL, ready_at TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (owner_id, source, ref_id))";
+export const PRIORITY_DDL = "CREATE TABLE IF NOT EXISTS appointment_priorities (owner_id TEXT NOT NULL, source TEXT NOT NULL, ref_id INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', remind_days INTEGER NOT NULL, ready_at TEXT, updated_at TEXT NOT NULL, repeat_every INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner_id, source, ref_id))";
+
+/** Tabla creada antes de la repetición (en producción la columna la pone la migración 0057). */
+export const PRIORITY_REPEAT = "ALTER TABLE appointment_priorities ADD COLUMN repeat_every INTEGER NOT NULL DEFAULT 0";
 
 /** Para encontrar las otras filas del mismo evento sin recorrer toda la agenda. */
 export const PRIORITY_INDEX = "CREATE INDEX IF NOT EXISTS calendar_events_owner_event_idx ON calendar_events (owner_id, google_event_id)";
@@ -18,7 +22,7 @@ let ready: Promise<unknown> | null = null;
 async function database() {
   const db = await ensureTwoWay();
   await ensureAttendance(db);
-  ready ??= (async () => { await db.prepare(PRIORITY_DDL).run(); await db.prepare(PRIORITY_INDEX).run(); })().catch(cause => { ready = null; throw cause; });
+  ready ??= (async () => { await db.prepare(PRIORITY_DDL).run(); await db.prepare(PRIORITY_REPEAT).run().catch(() => undefined); await db.prepare(PRIORITY_INDEX).run(); })().catch(cause => { ready = null; throw cause; });
   await ready;
   return db;
 }
@@ -46,7 +50,7 @@ async function keysFor(db: Db, ownerId: string, eventId: number): Promise<Key[]>
 const remove = (db: Db, ownerId: string, key: Key) => db.prepare("DELETE FROM appointment_priorities WHERE owner_id = ? AND source = ? AND ref_id = ?").bind(ownerId, key.source, key.refId).run();
 
 /** Marca (o cambia) una cita como prioritaria. Conserva el «listo» solo si lo que hay que asegurar no cambió. */
-export async function savePriority(ownerId: string, eventId: number, input: { note: string; remindDays: unknown }): Promise<boolean> {
+export async function savePriority(ownerId: string, eventId: number, input: { note: string; remindDays: unknown; repeatEvery?: unknown }): Promise<boolean> {
   const db = await database();
   const keys = await keysFor(db, ownerId, eventId);
   if (!keys.length) return false;
@@ -59,8 +63,8 @@ export async function savePriority(ownerId: string, eventId: number, input: { no
     if (previous?.ready_at && (previous.note || reason) === (input.note || reason)) done = previous.ready_at;
   }
   // Primero se guarda y después se limpian las claves repetidas: un corte a medias nunca pierde la estrella.
-  await db.prepare("INSERT INTO appointment_priorities (owner_id, source, ref_id, note, remind_days, ready_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner_id, source, ref_id) DO UPDATE SET note = excluded.note, remind_days = excluded.remind_days, ready_at = excluded.ready_at, updated_at = excluded.updated_at")
-    .bind(ownerId, target.source, target.refId, input.note, cleanRemindDays(input.remindDays), done, new Date().toISOString()).run();
+  await db.prepare("INSERT INTO appointment_priorities (owner_id, source, ref_id, note, remind_days, ready_at, updated_at, repeat_every) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner_id, source, ref_id) DO UPDATE SET note = excluded.note, remind_days = excluded.remind_days, ready_at = excluded.ready_at, updated_at = excluded.updated_at, repeat_every = excluded.repeat_every")
+    .bind(ownerId, target.source, target.refId, input.note, cleanRemindDays(input.remindDays), done, new Date().toISOString(), cleanRepeatEvery(input.repeatEvery)).run();
   for (const key of others) await remove(db, ownerId, key);
   return true;
 }
@@ -94,28 +98,28 @@ export async function priorityOwners(): Promise<string[]> {
 }
 
 /** Avisos por correo ya enviados, como `priorityMailKey`. */
-export async function sentPriorityMails(ownerId: string): Promise<Set<string>> {
+export async function sentPriorityMails(ownerId: string): Promise<Map<string, string>> {
   const db = await mailsTable();
-  const rows = (await db.prepare("SELECT event_id, day, remind_days FROM appointment_priority_mails WHERE owner_id = ?").bind(ownerId).all<{ event_id: number; day: string; remind_days: number }>()).results;
-  return new Set(rows.map(row => `${row.event_id}|${row.day}|${row.remind_days}`));
+  const rows = (await db.prepare("SELECT event_id, day, remind_days, sent_at FROM appointment_priority_mails WHERE owner_id = ?").bind(ownerId).all<{ event_id: number; day: string; remind_days: number; sent_at: string }>()).results;
+  return new Map(rows.map(row => [`${row.event_id}|${row.day}|${row.remind_days}`, chileDay(row.sent_at)]));
 }
 
-export async function notePriorityMails(ownerId: string, items: PriorityItem[]) {
+export async function notePriorityMails(ownerId: string, items: PriorityItem[], now = new Date()) {
   const db = await mailsTable();
-  for (const item of items) await db.prepare("INSERT OR IGNORE INTO appointment_priority_mails (owner_id, event_id, day, remind_days, sent_at) VALUES (?, ?, ?, ?, ?)").bind(ownerId, item.eventId, item.day, item.remindDays, new Date().toISOString()).run();
+  for (const item of items) await db.prepare("INSERT INTO appointment_priority_mails (owner_id, event_id, day, remind_days, sent_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner_id, event_id, day, remind_days) DO UPDATE SET sent_at = excluded.sent_at").bind(ownerId, item.eventId, item.day, item.remindDays, now.toISOString()).run();
 }
 
 /** Estados que cierran el aviso. «Reagendada» no: la misma cita suele moverse de día y hay que seguir avisando. */
 const CLOSED = "('atendida', 'inasistida', 'cancelada')";
 const open = (app: string, cal: string) => `NOT EXISTS (SELECT 1 FROM appointment_attendance t WHERE t.owner_id = p.owner_id AND t.status IN ${CLOSED} AND ((t.source = 'app' AND t.ref_id = ${app}) OR (t.source = 'cal' AND t.ref_id = ${cal})))`;
 
-type AppRow = { app_id: number; cal_id: number | null; note: string; remind_days: number; ready_at: string | null; day: string; time: string; reason: string; patient_id: number; name: string | null };
-type CalRow = { mark_id: number; cal_id: number; note: string; remind_days: number; ready_at: string | null; title: string; start_at: string; patient_id: number | null; name: string | null; app_id: number | null; day: string | null; time: string | null; reason: string | null; app_patient: number | null; app_name: string | null };
+type AppRow = { app_id: number; cal_id: number | null; note: string; remind_days: number; repeat_every: number; ready_at: string | null; day: string; time: string; reason: string; patient_id: number; name: string | null };
+type CalRow = { mark_id: number; cal_id: number; note: string; remind_days: number; repeat_every: number; ready_at: string | null; title: string; start_at: string; patient_id: number | null; name: string | null; app_id: number | null; day: string | null; time: string | null; reason: string | null; app_patient: number | null; app_name: string | null };
 
 /** Prioritarias de hoy en adelante que siguen en pie, ordenadas por fecha. Dos consultas, haya las marcas que haya. */
 export async function listPriorities(ownerId: string, today: string): Promise<PriorityItem[]> {
   const db = await database();
-  const fromApp = (await db.prepare(`SELECT a.id AS app_id, e.id AS cal_id, p.note, p.remind_days, p.ready_at, a.day, a.time, a.reason, a.patient_id, pt.name
+  const fromApp = (await db.prepare(`SELECT a.id AS app_id, e.id AS cal_id, p.note, p.remind_days, p.repeat_every, p.ready_at, a.day, a.time, a.reason, a.patient_id, pt.name
     FROM appointment_priorities p
     JOIN appointments a ON a.owner_id = p.owner_id AND a.id = p.ref_id
     LEFT JOIN patients pt ON pt.id = a.patient_id AND pt.owner_id = a.owner_id
@@ -123,7 +127,7 @@ export async function listPriorities(ownerId: string, today: string): Promise<Pr
     LEFT JOIN calendar_events e ON e.owner_id = l.owner_id AND e.calendar_id = l.calendar_id AND e.google_event_id = l.event_id
     WHERE p.owner_id = ? AND p.source = 'app' AND a.day >= ? AND ${open("a.id", "e.id")}`).bind(ownerId, today).all<AppRow>()).results;
   // Marcas puestas en un evento de Google: se sigue la fila vigente del evento y, si ya tiene ficha, su cita.
-  const fromCal = (await db.prepare(`SELECT p.ref_id AS mark_id, c.id AS cal_id, p.note, p.remind_days, p.ready_at, c.title, c.start_at, c.patient_id, pt.name,
+  const fromCal = (await db.prepare(`SELECT p.ref_id AS mark_id, c.id AS cal_id, p.note, p.remind_days, p.repeat_every, p.ready_at, c.title, c.start_at, c.patient_id, pt.name,
       a.id AS app_id, a.day, a.time, a.reason, a.patient_id AS app_patient, apt.name AS app_name
     FROM appointment_priorities p
     JOIN calendar_events m ON m.owner_id = p.owner_id AND m.id = p.ref_id
@@ -144,9 +148,9 @@ export async function listPriorities(ownerId: string, today: string): Promise<Pr
     items.push({ eventId: eventIds[0], eventIds, ...rest });
   };
   for (const row of fromApp)
-    add([`app:${row.app_id}`], [-row.app_id, ...(row.cal_id ? [row.cal_id] : [])], { day: row.day, time: row.time, who: row.name || "Paciente", patientId: row.patient_id, reason: row.reason, note: row.note, remindDays: row.remind_days, readyAt: row.ready_at });
+    add([`app:${row.app_id}`], [-row.app_id, ...(row.cal_id ? [row.cal_id] : [])], { day: row.day, time: row.time, who: row.name || "Paciente", patientId: row.patient_id, reason: row.reason, note: row.note, remindDays: row.remind_days, repeatEvery: row.repeat_every, readyAt: row.ready_at });
   for (const row of fromCal) {
-    const mark = { note: row.note, remindDays: row.remind_days, readyAt: row.ready_at };
+    const mark = { note: row.note, remindDays: row.remind_days, repeatEvery: row.repeat_every, readyAt: row.ready_at };
     if (row.app_id) add([`mark:${row.mark_id}`, `app:${row.app_id}`], [-row.app_id, row.cal_id], { day: row.day!, time: row.time!, who: row.app_name || "Paciente", patientId: row.app_patient, reason: row.reason ?? "", ...mark });
     else {
       const when = chileDayTime(row.start_at);

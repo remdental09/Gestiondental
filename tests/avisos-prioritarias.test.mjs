@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import * as nodeModule from 'node:module';
-import { duePriorityMails, googleReminders, isPriorityMailWindow, priorityMail, priorityMailKey } from '../lib/priority.ts';
+import { duePriorityMails, googleReminders, isPriorityMailWindow, priorityMail, priorityMailKey, noticeDays, noticeText } from '../lib/priority.ts';
 
 const src = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const canRun = typeof nodeModule.registerHooks === 'function' && await import('node:sqlite').then(() => true, () => false);
@@ -23,11 +23,11 @@ test('correo: en la mañana de Chile, una vez por cita, día y plazo', () => {
   assert.equal(isPriorityMailWindow(new Date('2026-12-08T11:20:00Z')), true); // 08:20
   assert.equal(isPriorityMailWindow(new Date('2026-12-08T14:20:00Z')), true); // 11:20
   assert.equal(isPriorityMailWindow(new Date('2026-12-08T15:20:00Z')), false); // 12:20
-  const none = new Set();
+  const none = new Map();
   assert.equal(duePriorityMails([item], '2026-12-07', none).length, 0);
   assert.equal(duePriorityMails([item], '2026-12-08', none).length, 1);
   assert.equal(duePriorityMails([{ ...item, readyAt: 'x' }], '2026-12-08', none).length, 0);
-  const sent = new Set([priorityMailKey(item)]);
+  const sent = new Map([[priorityMailKey(item), '2026-12-08']]);
   assert.equal(duePriorityMails([item], '2026-12-09', sent).length, 0);
   assert.equal(duePriorityMails([{ ...item, day: '2026-12-12' }], '2026-12-09', sent).length, 1);
   const mail = priorityMail([item], '2026-12-08', 'Clínica de prueba');
@@ -110,8 +110,35 @@ test('con Google simulado: la notificación va al evento de la cita, sin tocar t
 
 test('cableado: la ruta pone la notificación, el cron envía el correo y la ventana lo explica', () => {
   const route = src('app/api/prioridades/route.ts');
-  assert.match(route, /setPriorityReminderInGoogle\(ownerId, eventId, item && !item\.readyAt \? item\.remindDays : null\)/);
+  assert.match(route, /setPriorityReminderInGoogle\(ownerId, eventId, item && !item\.readyAt \? item\.remindDays : null, item\?\.repeatEvery\)/);
   assert.match(src('app/scheduled.ts'), /HOURLY_BACKUP_CRON\) \{\s*const \{ runPriorityMails \}/);
   assert.match(src('components/priority.tsx'), /notificación de Google Calendar \(hasta 28 días antes\) y un correo en la mañana/);
   assert.match(src('app/globals.css'), /::-webkit-date-and-time-value/);
+});
+
+test('repetición: dice qué días avisa, repite el correo y las notificaciones de Google', () => {
+  assert.deepEqual(noticeDays('2026-12-14', 3, 1), ['2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14']);
+  assert.deepEqual(noticeDays('2026-12-14', 3, 2), ['2026-12-11', '2026-12-13']);
+  assert.deepEqual(noticeDays('2026-12-14', 3, 0), ['2026-12-11']);
+  assert.deepEqual(noticeDays('2026-12-14', 14, 2, '2026-12-11'), ['2026-12-11', '2026-12-13']);
+  assert.match(noticeText('2026-12-14', 3, 2), /cada 2 días: el vie 11 dic y dom 13 dic/);
+  assert.match(noticeText('2026-12-14', 14, 1), /\(15 avisos\)/);
+  const item = { eventId: -1, eventIds: [-1], day: '2026-12-14', time: '17:00', who: 'Paciente Ficticio', patientId: 1, reason: 'Control', note: '', remindDays: 3, repeatEvery: 2, readyAt: null };
+  const sent = new Map([[priorityMailKey(item), '2026-12-11']]);
+  assert.equal(duePriorityMails([item], '2026-12-12', sent).length, 0);
+  assert.equal(duePriorityMails([item], '2026-12-13', sent).length, 1);
+  assert.equal(duePriorityMails([{ ...item, repeatEvery: 0 }], '2026-12-13', sent).length, 0);
+  assert.deepEqual(googleReminders(3, 1).overrides.map(o => o.minutes), [4320, 2880, 1440, 30]);
+  assert.deepEqual(googleReminders(14, 1).overrides.map(o => o.minutes / 1440).slice(0, 4), [14, 3, 2, 1]);
+  assert.equal(googleReminders(14, 1).overrides.length, 5);
+  assert.match(src('drizzle/0057_appointment_priority_repeat.sql'), /ADD COLUMN `repeat_every`/);
+});
+
+test('con la base real: un correo cada día mientras dure el plazo', { skip }, async () => {
+  const db = await import('../app/priority-db.ts');
+  const { runPriorityMails } = await import('../app/priority-mail.ts');
+  await db.savePriority('A', -1, { note: 'Corona pieza 1.6', remindDays: 3, repeatEvery: 1 });
+  const before = globalThis.__gdMails.length;
+  for (const hour of ['2026-12-10T11:20:00Z', '2026-12-10T12:20:00Z', '2026-12-11T11:20:00Z']) await runPriorityMails(new Date(hour));
+  assert.equal(globalThis.__gdMails.length - before, 2);
 });
