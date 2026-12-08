@@ -140,6 +140,7 @@ export function GptLivePanel() {
         void audioRef.current.play().catch(() => setError("Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
       };
 
+      const handledCalls = new Set<string>();
       const channel = peer.createDataChannel("oai-events");
       channelRef.current = channel;
       channel.addEventListener("message", event => {
@@ -150,6 +151,31 @@ export function GptLivePanel() {
           message = parsed as Record<string, unknown>;
         } catch { return; }
 
+        if (message.type === "response.event") {
+          const inner = message.event as {type?:string;item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
+          const item = inner?.item;
+          if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
+            handledCalls.add(item.call_id);
+            void (async () => {
+              let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
+              try {
+                const args = JSON.parse(item.arguments);
+                const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita"};
+                const label = writeLabels[item.name];
+                const approved = !!label && window.confirm(label + "\n\n" + JSON.stringify(args,null,2));
+                if (label && !approved) output = "El profesional canceló el cambio.";
+                else {
+                  const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args,approved})});
+                  if (response.ok) output = JSON.stringify(await response.json());
+                }
+              } catch { /* report unconfirmed result */ }
+              if (channel.readyState === "open") {
+                channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
+                channel.send(JSON.stringify({type:"response.create"}));
+              }
+            })().catch(() => setError("Se interrumpió la respuesta clínica."));
+          }
+        }
         if (message.type === "session.started") setVoiceStatus("connected");
         if (message.type === "error") {
           const detail = message.error && typeof message.error === "object" ? (message.error as Record<string, unknown>).message : null;
@@ -237,7 +263,7 @@ export function GptLivePanel() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">GPT-Live 1.1 · consumo</h2>
-          <p className="mt-1 text-sm text-[#6b6a7c]">Prueba de voz en vivo. Esta prueba no consulta fichas, agenda ni imágenes y no guarda audio ni transcripciones.</p>
+          <p className="mt-1 text-sm text-[#6b6a7c]">Consulta fichas, historial clínico y agenda por voz. Revisa y confirma en pantalla antes de guardar cambios.</p>
         </div>
         <button type="button" onClick={() => void refreshSummary()} disabled={loadingSummary} className="rounded-lg border border-[#d9d5e4] px-3 py-2 text-sm font-medium text-[#473a6d] disabled:opacity-50">
           {loadingSummary ? "Actualizando…" : "Actualizar gasto"}
@@ -267,8 +293,8 @@ export function GptLivePanel() {
 
       <div className="flex flex-wrap items-center gap-3">
         {voiceStatus === "connected" || voiceStatus === "closing"
-          ? <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="rounded-lg bg-[#b42332] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Finalizar prueba</button>
-          : <button type="button" onClick={() => void startSession()} disabled={voiceStatus === "starting"} className="rounded-lg bg-[#473a6d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Iniciar prueba de voz</button>}
+          ? <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="rounded-lg bg-[#b42332] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Finalizar conversación</button>
+          : <button type="button" onClick={() => void startSession()} disabled={voiceStatus === "starting"} className="rounded-lg bg-[#473a6d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Iniciar asistente de voz</button>}
         <span className="text-sm text-[#4f4e62]" role="status" aria-live="polite">{statusLabel[voiceStatus]}</span>
         {usage && <span className="text-sm font-medium text-[#473a6d]">{duration(usage.seconds)} · estimado {money(liveEstimate)}</span>}
       </div>
