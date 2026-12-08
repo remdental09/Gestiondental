@@ -1,6 +1,26 @@
 // Citas agendadas en la ficha («Agendar control») mostradas como eventos de la agenda general.
+import { normalizedAppointmentText } from "./appointment-booking";
 export type FichaAppointment = { id: number; patientId: number; day: string; time: string; reason: string; minutes?: number };
 export type AgendaEvent = { id: number; title: string; startAt: string; endAt: string; sourceTimeZone: string; htmlLink: string | null; status: string; allDay: boolean; patientId: number | null };
+
+const localDayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+
+/** Unifica citas equivalentes de ficha y Google, dando prioridad a la hora guardada en la ficha. */
+export function uniqueAgendaEvents(events: AgendaEvent[], attendance: Record<string, string> = {}): AgendaEvent[] {
+  const statusOf = (event: AgendaEvent) => attendance[event.id > 0 ? `cal:${event.id}` : `app:${-event.id}`] ?? "";
+  const cancelled = (event: AgendaEvent) => ["cancelada", "reagendada"].includes(statusOf(event));
+  const ordered = [...events].sort((a, b) => Number(cancelled(a)) - Number(cancelled(b)) || Number(a.id >= 0) - Number(b.id >= 0) || a.startAt.localeCompare(b.startAt));
+  const seen = new Set<string>();
+  return ordered.filter(event => {
+    if (event.allDay) return true;
+    const title = normalizedAppointmentText(event.title);
+    if (!title) return true;
+    const key = `${localDayOf(event.startAt)}|${title}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => a.startAt.localeCompare(b.startAt));
+}
 
 const chileParts = (date: Date) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date).map(p => [p.type, p.value]));
