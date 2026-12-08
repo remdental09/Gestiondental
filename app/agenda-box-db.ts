@@ -4,7 +4,7 @@ import { ensureAttendance } from "@/app/attendance-db";
 import { checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, DURATIONS, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
 import { isAttendanceStatus, type AttendanceStatus } from "@/lib/dashboard";
 import { chileDayTime } from "@/lib/calendar-two-way";
-import { APPOINTMENT_FUTURE_ERROR, appointmentConflictMessage, isFutureChileAppointment, type AppointmentCandidate, type ExistingAppointment } from "@/lib/appointment-booking";
+import { APPOINTMENT_FUTURE_ERROR, appointmentConflictMessage, isFutureChileAppointment, normalizedAppointmentText, type AppointmentCandidate, type ExistingAppointment } from "@/lib/appointment-booking";
 
 /**
  * Agenda por box (estilo Dentalsoft). Todo filtra por owner_id (espacio). Solo agrega tablas/columnas:
@@ -16,6 +16,8 @@ type Db = { prepare(sql: string): Stmt };
 const now = () => new Date().toISOString();
 const database = async (): Promise<Db> => await professionalsDatabase() as unknown as Db;
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+const fold = normalizedAppointmentText;
+const fold = normalizedAppointmentText;
 
 type ScheduleRow = { id: number; box_id: number; professional: string; professional_id: number | null; current_name: string | null; weekdays: string; start_time: string; end_time: string; valid_from: string | null; valid_to: string | null; block_minutes: number };
 const scheduleOf = (r: ScheduleRow): BoxSchedule => ({ id: r.id, boxId: r.box_id, professional: r.current_name ?? r.professional, professionalId: r.professional_id, weekdays: parseWeekdays(r.weekdays), start: r.start_time, end: r.end_time, validFrom: r.valid_from, validTo: r.valid_to, blockMinutes: r.block_minutes });
@@ -262,7 +264,7 @@ export async function createBoxAppointment(ownerId: string, input: NewAppointmen
     .bind(ownerId, patient.id, day, time, reason, now(), minutes, box?.id ?? null, professional, pro.id).first<{ id: number }>();
   if (!row) return { ok: false, error: "No se pudo guardar la cita." };
   const { pushAppointmentToGoogle } = await import("@/app/drive-oauth");
-  const calendar = await pushAppointmentToGoogle(ownerId, { id: row.id, day, time, reason, minutes, professional, ...(box ? { box: box.name } : {}) }, patient.name, patient.id).catch(() => "error" as const);
+  const calendar = await pushAppointmentToGoogle(ownerId, { id: row.id, day, time, reason, minutes, professional, ...(box ? { box: box.name } : {}) }, patient.name, patient.id ?? undefined).catch(() => "error" as const);
   return { ok: true, calendar, appointment: { key: `app:${row.id}`, source: "app", id: row.id, patientId: patient.id, patientName: patient.name, phone: patient.phone, day, start: time, minutes, reason, boxId: box?.id ?? null, professional, professionalId: pro.id, professionalColor: pro.color, status: "agendada", google: calendar === "ok", needsPatient: false, arrivedAt: null, inBoxAt: null, doneAt: null } };
 }
 
