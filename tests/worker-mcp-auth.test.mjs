@@ -19,6 +19,7 @@ import * as emailLogin from '../lib/email-login.ts';
 import * as passkey from '../lib/passkey.ts';
 import * as passkeyPages from '../lib/passkey-pages.ts';
 import * as passkeyStore from '../lib/passkey-store.ts';
+import * as consentCsp from '../lib/oauth-consent-csp.ts';
 
 const source = readFileSync(new URL('../worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
@@ -46,6 +47,7 @@ function worker(options = {}) {
     './app/access-owners': { resolveOwner, resolveOwnerWithRegistration },
     './lib/public-pages': { aboutPage, privacyPage },
     './lib/contact-web': { contactRoute },
+    './lib/oauth-consent-csp': consentCsp,
     './lib/portada-page': portada,
     './lib/google-login': googleLogin,
     './lib/session-store': sessionStore,

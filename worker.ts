@@ -4,6 +4,7 @@ import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
 import { portadaPage, sharedLogoutPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "./lib/portada-page";
 import { contactRoute } from "./lib/contact-web";
+import { consentPageCsp } from "./lib/oauth-consent-csp";
 import type { ContactDb } from "./lib/contact";
 import type { ContactMailEnv } from "./lib/contact-mail";
 import {
@@ -752,6 +753,8 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
       const details = await oauth.describeConsent(oauthRequest);
       const consent = await oauth.beginConsent(oauthRequest);
       const headers = securePageHeaders(consent.headers);
+      // Al aprobar, el navegador sigue la redirección al cliente (Claude, ChatGPT…): debe estar permitida en form-action.
+      headers.set("Content-Security-Policy", consentPageCsp(details.redirectUri));
       if (multiUser) headers.append("Set-Cookie", cookie(MCP_RETURN_COOKIE, "", 0));
       for (const value of identity.setCookies ?? []) headers.append("Set-Cookie", value);
       return new Response(consentPage(details, consent.handle, identity.owner.name, multiUser ? "SpeakDent" : "Gestión Dental"), { headers });

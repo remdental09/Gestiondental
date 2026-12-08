@@ -746,3 +746,7 @@ Se volvieron a pasar por reglas los dictados guardados en `dictation_feedback` (
 - Varias lesiones apicales en una pieza en un mismo dictado: sin marcar, para elegir una.
 Test: `tests/dictado-feedback-real.test.mjs`.
 - Tras la revisión independiente: el guion solo se convierte en la lista que sigue a «piezas/dientes/fdi» (no dosis ni fechas); se quitó «podríamos» del plan y «se coloca … resina» de lo tratado; las piezas en palabras solo parten la frase si cada tramo trae sus caras; en un control de implante solo la corona del implante queda sin marcar; la corona sobre implante se corrige al final del proceso; «ningún» con tilde y «no se detecta» solo niegan hasta la coma.
+
+## Conector MCP desde Claude
+
+La pantalla «Autorizar» del conector MCP solo permitía en `form-action` volver a chatgpt.com, y el navegador bloqueaba la redirección final hacia otros clientes (Claude). Ahora `lib/oauth-consent-csp.ts` agrega solo el origen de la dirección de retorno que el cliente registró (https, o http del propio equipo). La biblioteca OAuth ya valida esa dirección contra el cliente registrado. Conectar en claude.ai → Personalizar → Conectores, con la URL `https://gestion-dental-luis-rodriguez.remdental09.workers.dev/mcp`. Test: `tests/mcp-conector-claude.test.mjs`.
