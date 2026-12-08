@@ -17,7 +17,6 @@ const now = () => new Date().toISOString();
 const database = async (): Promise<Db> => await professionalsDatabase() as unknown as Db;
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
 const fold = normalizedAppointmentText;
-const fold = normalizedAppointmentText;
 
 type ScheduleRow = { id: number; box_id: number; professional: string; professional_id: number | null; current_name: string | null; weekdays: string; start_time: string; end_time: string; valid_from: string | null; valid_to: string | null; block_minutes: number };
 const scheduleOf = (r: ScheduleRow): BoxSchedule => ({ id: r.id, boxId: r.box_id, professional: r.current_name ?? r.professional, professionalId: r.professional_id, weekdays: parseWeekdays(r.weekdays), start: r.start_time, end: r.end_time, validFrom: r.valid_from, validTo: r.valid_to, blockMinutes: r.block_minutes });
