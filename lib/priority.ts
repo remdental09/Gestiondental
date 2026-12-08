@@ -24,6 +24,23 @@ export type PriorityItem = {
 };
 export type PriorityState = "avisar" | "programada" | "listo";
 
+/** Lo que se ve y se elige en «Editar cita». */
+export type PriorityDraft = { on: boolean; remindDays: number; note: string };
+
+export function priorityDraft(current?: Pick<PriorityItem, "note" | "remindDays">): PriorityDraft {
+  return { on: Boolean(current), remindDays: current?.remindDays ?? DEFAULT_REMIND_DAYS, note: current?.note ?? "" };
+}
+
+/** Qué guardar al editar una cita. `null` = la prioridad no se toca (no se abrió o quedó igual). */
+export function priorityChange(draft: PriorityDraft | null, current?: Pick<PriorityItem, "note" | "remindDays">):
+  { method: "PUT"; note: string; remindDays: number } | { method: "DELETE" } | null {
+  if (!draft) return null;
+  if (!draft.on) return current ? { method: "DELETE" } : null;
+  const note = draft.note.trim();
+  if (current && current.note === note && current.remindDays === draft.remindDays) return null;
+  return { method: "PUT", note, remindDays: draft.remindDays };
+}
+
 export function cleanRemindDays(value: unknown): number {
   const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
   return Number.isInteger(n) && n >= 0 ? Math.min(n, MAX_REMIND_DAYS) : DEFAULT_REMIND_DAYS;

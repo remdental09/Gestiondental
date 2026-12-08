@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { useAgendaRefresh } from "@/components/use-agenda-refresh";
 import { santiagoDateISO } from "@/app/agenda-week";
-import { countdownLabel, dayLabel, daysUntil, DEFAULT_REMIND_DAYS, MAX_REMIND_DAYS, priorityState, priorityText, REMIND_CHOICES, type PriorityItem } from "@/lib/priority";
+import { countdownLabel, dayLabel, daysUntil, DEFAULT_REMIND_DAYS, MAX_REMIND_DAYS, priorityState, priorityText, REMIND_CHOICES, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 
 export async function sendPriority(method: "PUT" | "PATCH" | "DELETE", body: { eventId: number; note?: string; remindDays?: number; ready?: boolean }) {
   const response = await fetch("/api/prioridades", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -65,6 +65,22 @@ export function PriorityField({ value, onChange }: { value: PriorityChoice; onCh
     </button>
     {value.on && <>
       <p className="text-xs text-[#6e6b7b]">Te recordará el motivo de la cita (p. ej. «Corona pieza 1.6»).</p>
+      <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
+    </>}
+  </div>;
+}
+
+/** «Prioritaria» dentro de «Editar cita»: se puede poner, cambiar o quitar la estrella. */
+export function PriorityEditField({ value, onChange }: { value: PriorityDraft; onChange: (value: PriorityDraft) => void }) {
+  return <div className={"space-y-3 rounded-xl border p-3 " + (value.on ? "border-amber-300 bg-amber-50" : "border-[#e9e0d8]")} data-testid="edit-priority">
+    <button type="button" aria-pressed={value.on} onClick={() => onChange({ ...value, on: !value.on })} className="flex min-h-11 w-full items-center gap-2 text-left text-sm font-semibold">
+      <Star className={"size-5 shrink-0 " + (value.on ? "fill-amber-400 text-amber-500" : "text-[#8f8da1]")} />
+      {value.on ? "Cita prioritaria (VIP)" : "Marcar como prioritaria (VIP)"}
+    </button>
+    {value.on && <>
+      <label className="block space-y-1.5 text-sm font-medium">Qué hay que asegurar (opcional)
+        <Input value={value.note} maxLength={150} placeholder="Corona pieza 1.6" className="bg-white" onChange={event => onChange({ ...value, note: event.target.value })} />
+      </label>
       <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
     </>}
   </div>;
