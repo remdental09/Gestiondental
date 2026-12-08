@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ChangeCard } from "@/lib/evolution-changes";
+import { CROWN_MATERIAL_CHOICES, type ChangeCard } from "@/lib/evolution-changes";
 
-export type ChangesDecision = { action: "apply"; ids: string[] } | { action: "skip" } | { action: "cancel" };
+export type ChangesDecision = { action: "apply"; ids: string[]; materials?: Record<number, string> } | { action: "skip" } | { action: "cancel" };
 
 /** Hoja emergente al guardar una evolución: qué va a cambiar en el odontograma, para aceptarlo con un toque. */
 export function EvolutionChangesSheet({ cards, patientName, extra = [], busy = false, escape = true, onDecide }: { cards: ChangeCard[]; patientName: string; extra?: string[]; busy?: boolean; escape?: boolean; onDecide: (decision: ChangesDecision) => void }) {
   const [off, setOff] = useState<Set<string>>(() => new Set(cards.filter((card) => card.review).map((card) => card.ids.join("|"))));
   const key = (card: ChangeCard) => card.ids.join("|");
+  const [materials, setMaterials] = useState<Record<number, string>>({});
   const chosen = useMemo(() => cards.filter((card) => !off.has(key(card))), [cards, off]);
   useEffect(() => {
     // En captura sobre window: corre antes que el diálogo de abajo, que si no se cerraría en lugar de esta hoja.
@@ -58,6 +59,13 @@ export function EvolutionChangesSheet({ cards, patientName, extra = [], busy = f
                     </div>
                   ))}
                 </div>
+                {card.askMaterial && on && <fieldset className="mt-3" data-testid="changes-material">
+                  <legend className="text-base font-semibold text-[#39304a]">¿De qué material es la corona?</legend>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {CROWN_MATERIAL_CHOICES.map(([value, label]) => <button key={value} type="button" disabled={busy} aria-pressed={materials[card.tooth] === value} onClick={() => setMaterials((previous) => ({ ...previous, [card.tooth]: previous[card.tooth] === value ? "" : value }))} className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${materials[card.tooth] === value ? "border-[#594775] bg-[#594775] text-white" : "border-[#e5dad1] bg-white text-[#594775]"}`}>{label}</button>)}
+                  </div>
+                  {!materials[card.tooth] && <p className="mt-1 text-xs text-[#6e6b7b]">Si no lo eliges, se guarda sin material.</p>}
+                </fieldset>}
                 {card.note && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{card.note}</p>}
               </li>
             );
@@ -65,7 +73,7 @@ export function EvolutionChangesSheet({ cards, patientName, extra = [], busy = f
           {extra.length > 0 && <li className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4 text-sm text-teal-900">{extra.map((line) => <p key={line}>{line}</p>)}</li>}
         </ul>
         <div className="space-y-2 border-t border-[#f6ede6] px-5 pb-6 pt-4">
-          <button type="button" disabled={busy || chosen.length === 0} onClick={() => onDecide({ action: "apply", ids: chosen.flatMap((card) => card.ids) })} className="h-14 w-full rounded-2xl bg-[#594775] text-lg font-bold text-white shadow-lg transition active:scale-[.98] disabled:opacity-50" data-testid="changes-accept">
+          <button type="button" disabled={busy || chosen.length === 0} onClick={() => onDecide({ action: "apply", ids: chosen.flatMap((card) => card.ids), materials })} className="h-14 w-full rounded-2xl bg-[#594775] text-lg font-bold text-white shadow-lg transition active:scale-[.98] disabled:opacity-50" data-testid="changes-accept">
             {busy ? "Guardando…" : chosen.length === 0 ? "Toca una pieza para incluirla" : chosen.length === cards.length ? "Aceptar y guardar" : `Aceptar ${chosen.length} y guardar`}
           </button>
           <div className="grid grid-cols-2 gap-2">

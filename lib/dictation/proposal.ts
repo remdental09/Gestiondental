@@ -1,3 +1,4 @@
+import { isPmmaCrown, isProvisionalCrown } from "../../app/crown-evidence.ts";
 import { normalizeShades } from "./shade.ts";
 import { asksKnownAbbreviation, expandClinicShorthand } from "./clinic-shorthand.ts";
 import { dentalDictionaryHints } from "./dental-lexicon.ts";
@@ -88,7 +89,7 @@ export const TOOTH_STATUSES = [
   ...FRACTURE_STATUSES,
 ] as const;
 
-export const CROWN_MATERIALS = ["Zirconio", "Disilicato", "Metal cerámica", "Resina", "Otro"] as const;
+export const CROWN_MATERIALS = ["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"] as const;
 export const ODONTOGRAM_SURFACES = ["V", "P", "M", "D", "O"] as const;
 export const PERIO_SITES = ["MV", "V", "DV", "ML", "L", "DL"] as const;
 
@@ -1024,6 +1025,7 @@ function materialFrom(sentence: string): CrownMaterial | undefined {
   if (/\b(?:zirconio|circonio)\b/i.test(sentence)) return "Zirconio";
   if (/\bdisilicato\b/i.test(sentence)) return "Disilicato";
   if (/\bmetal\s*-?\s*porcelana\b|\bmetal[ -]?cer[aá]mica\b/i.test(sentence)) return "Metal cerámica";
+  if (isPmmaCrown(sentence)) return "PMMA";
   if (/\bresina\b/i.test(sentence)) return "Resina";
   if (/\botro\s+material\b/i.test(sentence)) return "Otro";
   return undefined;
@@ -1211,7 +1213,7 @@ function statusFrom(sentence: string): ToothStatus | null {
     if (/\b(?:planific|se\s+indic|program)\b/i.test(sentence) || IMPLANT_LATER.test(sentence)) return null;
     return "Implante";
   }
-  if (/\b(?:coronas?|pr[oó]tesis\s+fija\s+definitiva)\b/i.test(sentence) && !/\bprovisori[ao]s?\b/i.test(sentence) && (crownPlacedToday(sentence) || !/\b(?:alargamiento|aumento|elongaci[oó]n)\s+(?:de\s+)?(?:la\s+)?corona|corona\s+cl[ií]nica|preparaci[oó]n\s+(?:para|de)\s+(?:la\s+)?corona|\bpara\s+(?:una\s+|la\s+|su\s+)?corona\b|\b(?:re)?tallad\w*\s+(?:de\s+)?(?:la\s+)?corona\b/i.test(sentence))) return "Corona";
+  if (/\b(?:coronas?|pr[oó]tesis\s+fija\s+definitiva)\b/i.test(sentence) && !/\bprovisori[ao]s?\b/i.test(sentence) && !isProvisionalCrown(sentence) && (crownPlacedToday(sentence) || !/\b(?:alargamiento|aumento|elongaci[oó]n)\s+(?:de\s+)?(?:la\s+)?corona|corona\s+cl[ií]nica|preparaci[oó]n\s+(?:para|de)\s+(?:la\s+)?corona|\bpara\s+(?:una\s+|la\s+|su\s+)?corona\b|\b(?:re)?tallad\w*\s+(?:de\s+)?(?:la\s+)?corona\b/i.test(sentence))) return "Corona";
   if (/\b(?:ausentes?|extra[ií]d[oa]s?|exodonciad[oa]s?)\b/i.test(sentence)) return "Ausente";
   if (/(?<!\p{L})ausencia\s+(?:de(?:l|\s+las?|\s+los)?\s+)?(?:piezas?\s+|dientes?\s+)?\d/iu.test(sentence)) return "Ausente";
   return endoStatusFrom(sentence) ?? lesionStatusFrom(sentence);
@@ -1227,7 +1229,7 @@ export function depthQuestion(heading: string, ambiguous: string | undefined, qu
 /** Corona definitiva puesta hoy («…tallado para corona, escaneo y se cementa corona»). Ante cualquier duda, no. */
 const CROWN_PLACED = /(?<!\p{L})(?:se\s+(?:cementa|instala|atornilla)n?|cementamos|instalamos|cement[eé]|instal[eé]|atornill[eé])\s+(?:de\s+inmediato\s+)?(?:(?:la|una|su)\s+)?(?:nueva\s+)?(?:corona|pr[oó]tesis\s+fija)(?!\p{L})/iu;
 // Lista cerrada: con cualquier otra palabra (mañana, después, antigua, transitoria, parcial, control, detecta…) no se da por puesta.
-const CROWN_WORDS = new Set(("se cementa cementan instala instalan atornilla atornillan cementamos instalamos cementé instalé corona prótesis protesis fija nueva definitiva de inmediato zirconio circonio disilicato litio metal cerámica ceramica resina " +
+const CROWN_WORDS = new Set(("se cementa cementan instala instalan atornilla atornillan cementamos instalamos cementé instalé corona prótesis protesis fija nueva definitiva de inmediato zirconio circonio disilicato litio metal cerámica ceramica porcelana resina ionómero ionomero vidrio cemento resinoso " +
   "cad cam cerec en la el una su pieza diente fdi color y e con para elimina eliminan eliminamos caries talla tallado tallamos escaneo escanea escaneamos misma sesión sesion").split(" "));
 export function crownPlacedToday(sentence: string): boolean {
   const said = sentence.replace(/\bsin\s+(?:complicaciones|molestias|incidentes)\b/giu, " ").replace(/\b(?:en\s+la\s+)?misma\s+sesi[oó]n\b/giu, " ");
@@ -3639,7 +3641,7 @@ export function validateAiExtraction(input: unknown, transcript: string, options
       if (isNegatedFinding(segment)) { reject(`Hallazgo negado, sin cambio de odontograma: «${clip(segment)}».`); continue; }
       if (status === "Resto radicular con endodoncia" && !/endodoncia/i.test(segment)) { reject(`${heading}: resto radicular sin decir si tiene endodoncia.`); continue; }
       // Corona provisoria: aún no es la definitiva, no cambia el estado general.
-      if (status === "Corona" && /\bprovisori[ao]s?\b/i.test(segment) && !/\bdefinitiv[ao]s?\b/i.test(segment)) continue;
+      if (status === "Corona" && (/\bprovisori[ao]s?\b/i.test(segment) || isProvisionalCrown(segment)) && !/\bdefinitiv[ao]s?\b/i.test(segment)) continue;
       if (status === "Corona" || (status === "Implante" && crownOnImplantSentence(segment))) {
         const onImplant = crownOnImplantSentence(segment);
         const material = materialFrom(segment);
