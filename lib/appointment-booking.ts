@@ -9,6 +9,8 @@ export type AppointmentCandidate = {
   reason: string;
   boxId?: number | null;
   professionalId?: number | null;
+  /** Solo para lo que la app agenda sola: no repetir el motivo del paciente ese día, a ninguna hora. */
+  oncePerDay?: boolean;
 };
 export type ExistingAppointment = {
   id: number;
@@ -54,7 +56,8 @@ export function appointmentConflictMessage(candidate: AppointmentCandidate, rows
   for (const row of rows) {
     if (row.status === "cancelada" || row.status === "reagendada") continue;
     const samePatient = candidate.patientId !== null && row.patient_id === candidate.patientId;
-    if (samePatient && reason && reason !== "atencion" && normalizedAppointmentText(row.reason) === reason) {
+    // A pedido del usuario, dos citas con el mismo motivo el mismo día se permiten si no se cruzan en horario.
+    if (candidate.oncePerDay && samePatient && reason && reason !== "atencion" && normalizedAppointmentText(row.reason) === reason) {
       return "Este paciente ya tiene una cita con el mismo motivo ese día.";
     }
     const otherStart = clockMinutes(row.time);

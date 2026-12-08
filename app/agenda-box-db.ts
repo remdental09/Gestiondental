@@ -130,10 +130,10 @@ export async function validateAppointmentBooking(ownerId: string, candidate: App
     const title = fold(event.title);
     const eventReason = prefix && title.startsWith(prefix) ? event.title.slice((event.patient_name ?? patientName).length).replace(/^\s*[·-]\s*/, "") : event.title;
     const sameAppointmentTitle = patientName && normalizedAppointmentText(event.title) === normalizedAppointmentText(`${patientName} · ${effective.reason}`);
-    if ((samePatient && normalizedAppointmentText(eventReason) === normalizedAppointmentText(effective.reason)) || sameAppointmentTitle) return "Este paciente ya tiene una cita con el mismo motivo ese día.";
+    if (effective.oncePerDay && ((samePatient && normalizedAppointmentText(eventReason) === normalizedAppointmentText(effective.reason)) || sameAppointmentTitle)) return "Este paciente ya tiene una cita con el mismo motivo ese día.";
     const eventStart = Number(when.time.slice(0, 2)) * 60 + Number(when.time.slice(3));
     const eventMinutes = Math.max(5, Math.round((Date.parse(event.end_at) - Date.parse(event.start_at)) / 60000) || 30);
-    if (candidateStart < eventStart + eventMinutes && eventStart < candidateEnd && samePatient) return "Este paciente ya tiene otra cita en ese horario.";
+    if (candidateStart < eventStart + eventMinutes && eventStart < candidateEnd && (samePatient || sameAppointmentTitle)) return "Este paciente ya tiene otra cita en ese horario.";
   }
   return null;
 }

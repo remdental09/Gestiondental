@@ -1544,23 +1544,21 @@ async function writableGoogleEvent(ownerId: string, eventId: number): Promise<{ 
   return { ev, row, calendar: match[2] };
 }
 
-/** Busca una cita duplicada con el mismo título dentro del mismo día chileno. */
-async function calendarTitleAlreadyBooked(ownerId: string, title: string, day: string, excludeEventId?: number, excludeAppointmentId?: number): Promise<boolean> {
+/** Busca una cita duplicada: mismo título a la misma hora (a otra hora del día se permite). */
+async function calendarTitleAlreadyBooked(ownerId: string, title: string, day: string, time: string, excludeEventId?: number, excludeAppointmentId?: number): Promise<boolean> {
   await ensureCalendarTable();
   const { chileLocalToIso } = await import("@/lib/appointment-events");
   const { normalizedAppointmentText } = await import("@/lib/appointment-booking");
-  const next = new Date(`${day}T12:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  const nextDay = next.toISOString().slice(0, 10);
-  const from = chileLocalToIso(day, "00:00"), to = chileLocalToIso(nextDay, "00:00");
-  if (!from || !to) return false;
+  const from = chileLocalToIso(day, time);
+  if (!from) return false;
+  const to = new Date(Date.parse(from) + 60000).toISOString(), isoDay = day.split("-")[0].length === 4 ? day : day.split("-").reverse().join("-");
   const key = normalizedAppointmentText(title);
   const db = database();
   const events = await db.prepare("SELECT id, title FROM calendar_events WHERE owner_id = ? AND all_day = 0 AND status <> 'cancelled' AND start_at >= ? AND start_at < ? AND (? IS NULL OR id <> ?) LIMIT 1000")
     .bind(ownerId, from, to, excludeEventId ?? null, excludeEventId ?? null).all<{ id: number; title: string }>();
   if (events.results.some(row => normalizedAppointmentText(row.title) === key)) return true;
-  const appointments = await db.prepare("SELECT a.id, p.name, a.reason FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id WHERE a.owner_id = ? AND a.day = ? AND (? IS NULL OR a.id <> ?) LIMIT 1000")
-    .bind(ownerId, day, excludeAppointmentId ?? null, excludeAppointmentId ?? null).all<{ id: number; name: string | null; reason: string }>();
+  const appointments = await db.prepare("SELECT a.id, p.name, a.reason FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id WHERE a.owner_id = ? AND a.day = ? AND a.time = ? AND (? IS NULL OR a.id <> ?) LIMIT 1000")
+    .bind(ownerId, isoDay, time, excludeAppointmentId ?? null, excludeAppointmentId ?? null).all<{ id: number; name: string | null; reason: string }>();
   return appointments.results.some(row => normalizedAppointmentText([row.name, row.reason].filter(Boolean).join(" · ")) === key);
 }
 
@@ -1623,7 +1621,7 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
   const found = await writableGoogleEvent(ownerId, eventId);
   if ("error" in found) return { ok: false, error: found.error };
   const linked = await database().prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND calendar_id = ? AND event_id = ?").bind(ownerId, found.ev.calendar_id, found.ev.google_event_id).first<{ appointment_id: number }>();
-  if (await calendarTitleAlreadyBooked(ownerId, title, isoDay, eventId, linked?.appointment_id)) return { ok: false, error: "Ya existe una cita con ese título ese día." };
+  if (await calendarTitleAlreadyBooked(ownerId, title, isoDay, change.time, eventId, linked?.appointment_id)) return { ok: false, error: "Ya existe una cita con ese título a esa hora." };
   if (linked) {
     const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: null, day: isoDay, time: change.time, reason: splitReason(title) }, linked.appointment_id);
     if (conflict) return { ok: false, error: conflict };
@@ -1661,7 +1659,7 @@ export async function createAgendaEvent(ownerId: string, input: { title: string;
   const { isFutureChileAppointment } = await import("@/lib/appointment-booking");
   if (!isFutureChileAppointment(input.day, input.time)) return { ok: false, error: "La fecha y la hora deben ser futuras." };
   await ensureCalendarTable();
-  if (await calendarTitleAlreadyBooked(ownerId, title, input.day)) return { ok: false, error: "Ya existe una cita con ese título ese día." };
+  if (await calendarTitleAlreadyBooked(ownerId, title, input.day, input.time)) return { ok: false, error: "Ya existe una cita con ese título a esa hora." };
   const { results } = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? ORDER BY connected_at").bind(ownerId).all<CalendarConnection>();
   if (!results.length) return { ok: false, error: "Primero conecta tu Google Calendar." };
   const row = results.find(r => r.can_write);

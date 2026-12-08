@@ -4,7 +4,7 @@ import type { HelpGo } from "@/lib/help-guide";
 import { chartLosses, implantMarkDate } from "@/lib/implants";
 import { canEvolveZone, evolveBlocker, evolveDestination, evolveNote, evolveSteps, evolveSummary, evolveZoneNote, type EvolveInput, type EvolveTarget } from "@/lib/tooth-evolve";
 import { zoneSummary } from "@/lib/treatment-zones";
-import { appointmentsAsEvents, chileLocalToIso, uniqueAgendaEvents } from "@/lib/appointment-events";
+import { appointmentsAsEvents, chileLocalToIso, uniqueAgendaEvents, mergeAgendaEvents, attendanceForAgenda, marksForAgenda } from "@/lib/appointment-events";
 import { TodayPanel } from "@/components/today-panel";
 import { AGENDA_CHANGED, ControlsHomeCard, PatientNextControl, ScheduleControlForm, type ControlStart } from "@/components/next-controls";
 import { ControlsSection } from "@/components/controls-section";
@@ -161,7 +161,7 @@ type Budget = BudgetPlan & { paymentSchedules?: PaymentSchedule[] };
 type Payment = { id:number; patientId:number; budgetId:number|null; amount:number; method:string; concept:string; paidOn:string; date:string; allocations?:{index:number;label:string;amount:number}[]; scheduleAllocations?:PaymentScheduleAllocation[] };
 type Appointment = { id:number; patientId:number; day:string; time:string; reason:string; minutes?:number };
 type AgendaSync = { needsPatient:number[]; pendingAppointments:number[]; pendingEvents:number[] };
-type CalendarEvent = { id:number; title:string; startAt:string; endAt:string; sourceTimeZone:string; htmlLink:string|null; status:string; allDay:boolean; patientId:number|null };
+type CalendarEvent = { id:number; title:string; startAt:string; endAt:string; sourceTimeZone:string; htmlLink:string|null; status:string; allDay:boolean; patientId:number|null; appointmentId?:number };
 type WeekDay = { key:string; label:string; date:number };
 type Modal = "patient"|"editPatient"|"note"|"budget"|"editBudget"|"appointment"|"editAppointment"|null;
 type PatientDraft = { name:string; birthDate:string; rut:string; docType?:DocumentType; phone:string; email:string; reason:string };
@@ -354,25 +354,35 @@ export default function Home(){
     return data;
   },[]);
   const refreshTick=useAgendaRefresh(),attendanceWrites=useRef({pending:0,version:0});
-  const [agendaMarks,setAgendaMarks]=useState<{confirmed:Record<number,string>;declined:number[];sent:Record<number,string>;hints?:Record<number,string>}>({confirmed:{},declined:[],sent:{}}),[marksNonce,setMarksNonce]=useState(0);
+  const [storedMarks,setAgendaMarks]=useState<{confirmed:Record<number,string>;declined:number[];sent:Record<number,string>;hints?:Record<number,string>}>({confirmed:{},declined:[],sent:{}}),[marksNonce,setMarksNonce]=useState(0);
   useEffect(()=>{let alive=true;void fetch("/api/appointment-confirmations",{cache:"no-store"}).then(async response=>{if(alive&&response.ok){const data=await response.json() as {confirmed?:Record<number,string>;declined?:number[];sent?:Record<number,string>;hints?:Record<number,string>};setAgendaMarks({confirmed:data.confirmed??{},declined:data.declined??[],sent:data.sent??{},hints:data.hints??{}})}}).catch(()=>{});return()=>{alive=false}},[calendarEvents,marksNonce,refreshTick]);
   // Agenda: «Día por box» (estilo Dentalsoft) o «Semana» (mosaico de siempre); se recuerda en este equipo.
   const [agendaView,setAgendaView]=useState<"box"|"semana"|"vip">("box");
   useEffect(()=>{try{const saved=window.localStorage.getItem("gd-agenda-view");if(saved==="semana"||saved==="box")setAgendaView(saved)}catch{/* Safari privado */}},[]);
   const chooseAgendaView=(view:"box"|"semana"|"vip")=>{setAgendaView(view);if(view==="vip")return;/* mirar las prioritarias no cambia la vista preferida */try{window.localStorage.setItem("gd-agenda-view",view)}catch{/* Safari privado */}};
-  const [attendance,setAttendance]=useState<Record<string,AttendanceStatus>>({}),[attendanceError,setAttendanceError]=useState("");
-  const agendaEvents=uniqueAgendaEvents([...calendarEvents,...appointmentsAsEvents(appointments,id=>patients.find(p=>p.id===id)?.name||"Paciente",[])],attendance);
+  const [storedAttendance,setAttendance]=useState<Record<string,AttendanceStatus>>({}),[attendanceError,setAttendanceError]=useState("");
+  const mergedEvents=mergeAgendaEvents(calendarEvents,appointmentsAsEvents(appointments,id=>patients.find(p=>p.id===id)?.name||"Paciente",[]),{patientOf:event=>patientForEvent(event,patients)?.id??null,attendance:storedAttendance,pending:agendaSync?.pendingEvents??[]});
+  const agendaEvents=uniqueAgendaEvents(mergedEvents,attendanceForAgenda(mergedEvents,storedAttendance));
+  const attendance=attendanceForAgenda(agendaEvents,storedAttendance),agendaMarks=marksForAgenda(agendaEvents,storedMarks);
   const weekCalendarEvents=agendaEvents.filter(event=>{const day=chileDate(new Date(event.startAt));return day>=weekStart&&day<weekEnd}).sort((a,b)=>a.startAt.localeCompare(b.startAt));
   useEffect(()=>{let alive=true;const version=attendanceWrites.current.version;void fetch("/api/asistencia",{cache:"no-store"}).then(async response=>{if(alive&&response.ok){const data=await response.json() as {statuses?:Record<string,AttendanceStatus>};const writes=attendanceWrites.current;/* una lectura anterior a un cambio en curso no lo pisa */if(!writes.pending&&writes.version===version)setAttendance(data.statuses??{})}}).catch(()=>{});return()=>{alive=false}},[refreshTick]);
-  const setAgendaStatus=async(event:CalendarEvent,status:AttendanceStatus)=>{const key=attendanceKey(event),previous=attendance[key];setAttendanceError("");attendanceWrites.current.pending++;attendanceWrites.current.version++;setAttendance(current=>{const next={...current};if(status==="agendada")delete next[key];else next[key]=status;return next});try{const response=await fetch("/api/asistencia",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:event.id>0?"cal":"app",refId:Math.abs(event.id),status})});if(!response.ok)throw new Error(((await response.json().catch(()=>({}))) as {error?:string}).error||"No se pudo guardar el estado de la cita.");setMarksNonce(n=>n+1)}catch(cause){setAttendance(current=>{const next={...current};if(previous)next[key]=previous;else delete next[key];return next});setAttendanceError(cause instanceof Error?cause.message:"No se pudo guardar el estado de la cita.")}finally{attendanceWrites.current.pending--;attendanceWrites.current.version++}};
+  const setAgendaStatus=async(event:CalendarEvent,status:AttendanceStatus)=>{
+    // Una tarjeta unida guarda el estado en el evento de Google y en la cita de la ficha.
+    const targets=[{source:event.id>0?"cal":"app",refId:Math.abs(event.id)},...(event.id>0&&event.appointmentId?[{source:"app",refId:event.appointmentId}]:[])],previous=targets.map(t=>storedAttendance[`${t.source}:${t.refId}`]);
+    const apply=(values:(AttendanceStatus|undefined)[])=>setAttendance(current=>{const next={...current};targets.forEach((t,i)=>{const value=values[i];if(value&&value!=="agendada")next[`${t.source}:${t.refId}`]=value;else delete next[`${t.source}:${t.refId}`]});return next});
+    setAttendanceError("");attendanceWrites.current.pending++;attendanceWrites.current.version++;apply(targets.map(()=>status));
+    try{for(const target of targets){const response=await fetch("/api/asistencia",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({...target,status})});if(!response.ok)throw new Error(((await response.json().catch(()=>({}))) as {error?:string}).error||"No se pudo guardar el estado de la cita.")}setMarksNonce(n=>n+1)}
+    catch(cause){apply(previous);setAttendanceError(cause instanceof Error?cause.message:"No se pudo guardar el estado de la cita.")}
+    finally{attendanceWrites.current.pending--;attendanceWrites.current.version++}
+  };
   type MailPreview={patientName:string;email:string;day:string;time:string;from:string;previousSentAt:string|null;previousResponse:string|null};
   const [mailDialog,setMailDialog]=useState<{event:CalendarEvent;loading:boolean;preview?:MailPreview;error?:string;sent?:string}|null>(null);
   /** Evento de la agenda que corresponde a una cita de la ficha (mismo paciente y misma hora). */
   /** «Próximas citas»: solo las que aún no terminan; las pasadas no se listan aquí. */
   const upcomingAppointmentsFor=(patientId:number)=>appointments.filter(a=>{if(a.patientId!==patientId)return false;const iso=chileLocalToIso(a.day,a.time);return !iso||new Date(iso).getTime()+(a.minutes||60)*60000>Date.now()});
-  const agendaEventFor=(a:Appointment)=>{const iso=chileLocalToIso(a.day,a.time)?.slice(0,16);const name=patients.find(p=>p.id===a.patientId)?.name||"";return iso?agendaEvents.find(e=>e.startAt.slice(0,16)===iso&&(e.patientId===a.patientId||(!!name&&e.title.startsWith(name)))):undefined};
+  const agendaEventFor=(a:Appointment)=>{const iso=chileLocalToIso(a.day,a.time)?.slice(0,16);const name=patients.find(p=>p.id===a.patientId)?.name||"";return agendaEvents.find(e=>e.appointmentId===a.id)??(iso?agendaEvents.find(e=>e.startAt.slice(0,16)===iso&&(e.patientId===a.patientId||(!!name&&e.title.startsWith(name)))):undefined)};
   /** Citas de Google Calendar que se reconocen como de este paciente (por nombre, celular o correo) y aún no ocurren; así la ficha las muestra aunque se hayan agendado directo en Calendar. */
-  const calendarUpcomingFor=(patientId:number)=>{const own=new Set(appointments.filter(a=>a.patientId===patientId).map(a=>agendaEventFor(a)?.id).filter((id):id is number=>id!==undefined));return calendarEvents.filter(e=>e.status==="confirmed"&&!e.allDay&&new Date(e.endAt).getTime()>Date.now()&&!own.has(e.id)&&patientForEvent(e,patients)?.id===patientId).sort((a,b)=>a.startAt.localeCompare(b.startAt))};
+  const calendarUpcomingFor=(patientId:number)=>{const own=new Set(appointments.filter(a=>a.patientId===patientId).map(a=>agendaEventFor(a)?.id).filter((id):id is number=>id!==undefined));return agendaEvents.filter(e=>calendarEvents.some(c=>c.id===e.id)&&e.status==="confirmed"&&!e.allDay&&new Date(e.endAt).getTime()>Date.now()&&!own.has(e.id)&&patientForEvent(e,patients)?.id===patientId).sort((a,b)=>a.startAt.localeCompare(b.startAt))};
   /** Al abrir WhatsApp desde la ficha, la cita «Agendada» pasa a «Notificada por WhatsApp», igual que en la agenda. */
   const askedByWhatsApp=(event?:CalendarEvent)=>{if(!event||agendaMarks.confirmed[event.id]||agendaMarks.declined.includes(event.id))return;const next=statusAfterAsking(attendance[attendanceKey(event)]??"agendada");if(next&&selectableStatuses(spaceRole,[next]).length)void setAgendaStatus(event,next)};
   /** Solo quien puede avisar por WhatsApp incluye el enlace «Confirmar / Anular». */
