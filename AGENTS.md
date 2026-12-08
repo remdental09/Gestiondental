@@ -38,6 +38,16 @@ El usuario es un dentista que quiere dedicarse a la clínica, no a la administra
 - Fusionar a `main` solo cuando el usuario lo pida («fusiona»).
 - `docs/PROJECT_STATE.md` guarda lo vigente; lo histórico se resume, no se acumula.
 
+## Entrega con prueba
+Decir «ya está hecho» no basta (pedido del usuario, 8-dic-2026). Antes de entregar, comprobar el trabajo de verdad: correr las pruebas, recorrer el flujo afectado como lo haría el usuario (con captura en tamaño celular si se ve en pantalla), reproducir la falla corregida y, si se publicó, confirmar que el despliegue terminó bien. La entrega lleva:
+- **Resultado:** una o dos frases con el estado real: publicado, listo sin publicar, a medias o no se pudo.
+- **Qué probé:** las acciones concretas.
+- **Qué pasó:** lo observado, incluidos los errores; si algo falló, va primero.
+- **Dónde verlo:** enlace, pantalla y pasos, o captura.
+- **Sin probar:** lo que no se pudo comprobar, por qué y cómo verificarlo.
+
+Informar solo lo que se ejecutó; decir cuando fue con datos ficticios o un servicio simulado. Sin datos de pacientes ni credenciales en la prueba. No publicar solo para conseguirla.
+
 ## Mapa
 - `app/page.tsx`: interfaz clínica.
 - `app/api/clinical/route.ts`: lecturas y acciones clínicas por propietario.
