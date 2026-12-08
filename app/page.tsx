@@ -1200,7 +1200,7 @@ export default function Home(){
               sheetShown=true;
               const decision=await askChanges(proposal.cards,details);
               if(decision.action==="cancel")return;
-              if(decision.action==="apply")accepted=proposal.items.filter(item=>decision.ids.includes(item.id));
+              if(decision.action==="apply"){const {withCrownMaterials}=await import("@/lib/evolution-changes");accepted=withCrownMaterials(proposal.items.filter(item=>decision.ids.includes(item.id)),decision.materials)}
             }
           }
         }catch{if(sheetShown)return}
@@ -1219,7 +1219,7 @@ export default function Home(){
             if(!fresh)throw new Error("no se pudo releer el odontograma");
             savedOdontogram=fresh;
             const {applyAcceptedChanges}=await import("@/lib/evolution-changes");
-            const applied=await applyAcceptedChanges({patientId:selectedId,noteId:data.note.id,shown:shownChart as never,chart:fresh as never,accepted,save:action=>persist(action) as never});
+            const applied=await applyAcceptedChanges({patientId:selectedId,noteId:data.note.id,shown:shownChart as never,chart:fresh as never,accepted,projectedTeeth:[...implants,...(crown?[crown.tooth]:[])],save:action=>persist(action) as never});
             savedOdontogram=applied.chart;
             appliedMessage=applied.pending.length?`Evolución guardada, pero no todo quedó en el odontograma. ${applied.pending.join(" ")} Revísalo en la ficha.`:`Odontograma actualizado: FDI ${applied.applied.map(formatFdi).join(", ")}.`;
           }catch(e){appliedMessage=`Evolución guardada, pero no se pudo aplicar todo al odontograma: ${e instanceof Error?e.message:"error"}. Revísalo en la ficha.`}

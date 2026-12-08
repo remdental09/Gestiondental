@@ -132,7 +132,7 @@ test("El reintento no redibuja lo cubierto y la fecha pasada no borra lo posteri
 test("Escrita a mano: aunque la proyección ya puso la corona, las caras salen del dibujo", async () => {
   const { items } = proposeChangesFromEvolution("Se cementa corona de zirconio en la pieza 1.4.", "2026-12-08", old, [14]);
   const sent = [];
-  const result = await applyAcceptedChanges({ patientId: 1, noteId: 5, shown: old, chart: { ...old, teeth: { 14: "Corona" } }, accepted: items, save: async (action) => { sent.push(action); return {}; } });
+  const result = await applyAcceptedChanges({ patientId: 1, noteId: 5, projectedTeeth: [14], shown: old, chart: { ...old, teeth: { 14: "Corona" } }, accepted: items, save: async (action) => { sent.push(action); return {}; } });
   assert.deepEqual(result.pending, []);
   assert.ok(sent.some((action) => action.clearSurfaces));
 });
@@ -140,7 +140,7 @@ test("Escrita a mano: aunque la proyección ya puso la corona, las caras salen d
 test("Si las caras cambiaron mientras se revisaba, no se pisan", async () => {
   const { items } = proposeChangesFromEvolution("Se cementa corona de zirconio en la pieza 1.4.", "2026-12-08", old, [14]);
   const sent = [];
-  const result = await applyAcceptedChanges({ patientId: 1, noteId: 5, shown: old, chart: { teeth: { 14: "Corona" }, surfaces: { 14: { V: { condition: "caries" } } }, missingReason: {} }, accepted: items, save: async (action) => { sent.push(action); return {}; } });
+  const result = await applyAcceptedChanges({ patientId: 1, noteId: 5, projectedTeeth: [14], shown: old, chart: { teeth: { 14: "Corona" }, surfaces: { 14: { V: { condition: "caries" } } }, missingReason: {} }, accepted: items, save: async (action) => { sent.push(action); return {}; } });
   assert.equal(sent.length, 0);
   assert.equal(result.pending.length, 1);
 });

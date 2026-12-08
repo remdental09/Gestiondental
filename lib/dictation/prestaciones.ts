@@ -3,6 +3,7 @@
  * Reglas determinísticas: una obturación se clasifica por material, tipo de diente (anterior/posterior) y número de
  * caras; el resto de los procedimientos se busca por palabras clave. Nada se guarda sin que el profesional lo acepte.
  */
+import { isPmmaCrown } from "../../app/crown-evidence.ts";
 import { PRESTACIONES, matchPrestacion, prestacionLabel } from "../prestaciones-catalog.ts";
 import type { OdontogramChange, OdontogramSurface } from "./proposal.ts";
 import { actFamily, actForTooth, actIsInactivation, type ClinicalAct } from "./clinical-acts.ts";
@@ -282,15 +283,17 @@ export function suggestPrestaciones(odontogram: OdontogramChange[], procedureLin
         push(make(code, tooth, "corona sobre implante", out.length + 1));
         continue;
       }
-      const material = /metal\s*ceramic/.test(clause) ? "5007002" : /ceromero/.test(clause) ? "5007020" : /resina\s+hibrida/.test(clause) ? "5007047" : /nucleo\s+ceramico/.test(clause) ? "5007013" : /cerec|e-?\s?max|enamic|disilicato|zirconi|circoni|libre\s+de\s+metal|ceramica|blocs/.test(clause) ? "5007041" : null;
-      const item = make(material ?? "5007041", tooth, "instalación de corona", out.length + 1);
-      if (item) push(material ? item : { ...item, advisory: "No se dictó el material de la corona: márcala si es libre de metal o cámbiala por la del material colocado." });
+      const material = /metal\s*-?\s*(?:ceramic|porcelana)/.test(clause) ? "5007002" : /ceromero/.test(clause) ? "5007020" : /resina\s+hibrida/.test(clause) ? "5007047" : /nucleo\s+ceramico/.test(clause) ? "5007013" : /cerec|e-?\s?max|enamic|disilicato|zirconi|circoni|libre\s+de\s+metal|ceramica|blocs/.test(clause) ? "5007041" : null;
+      // PMMA suele ser el provisorio: no cuenta si se habla de retirarlo, y su cobro siempre queda por confirmar.
+      const pmma = !material && isPmmaCrown(clause);
+      const item = make(material ?? (pmma ? "5007005" : "5007041"), tooth, "instalación de corona", out.length + 1);
+      if (item) push(material ? item : { ...item, advisory: pmma ? "Corona de PMMA: márcala si es la provisoria o cámbiala por la que corresponda." : "No se dictó el material de la corona: márcala si es libre de metal o cámbiala por la del material colocado." });
     }
   }
   // Cementación de una prótesis fija plural (PFP / puente): la inserción según el material dictado; el ajuste de oclusión es parte de ella.
   const pfpCementation = /\b(?:cementa\w*|insercion|instala\w*)\b[^.;]{0,40}\b(?:protesis\s+fija\s+plural|pfp|puente)\b|\b(?:protesis\s+fija\s+plural|pfp|puente)\b[^.;]{0,40}\bcementad\w*/.test(allPlain);
   if (pfpCementation) {
-    const code = /metal\s*ceramic/.test(allPlain) ? "5007002" : /nucleo\s+ceramico/.test(allPlain) ? "5007013" : /ceromero/.test(allPlain) ? "5007020" : /resina\s+hibrida/.test(allPlain) ? "5007047" : /zirconi|circoni|disilicato|e-?max|libre\s+de\s+metal|ceramica\s+pura/.test(allPlain) ? "5007041" : null;
+    const code = /metal\s*-?\s*(?:ceramic|porcelana)/.test(allPlain) ? "5007002" : /nucleo\s+ceramico/.test(allPlain) ? "5007013" : /ceromero/.test(allPlain) ? "5007020" : /resina\s+hibrida/.test(allPlain) ? "5007047" : /zirconi|circoni|disilicato|e-?max|libre\s+de\s+metal|ceramica\s+pura/.test(allPlain) ? "5007041" : null;
     if (code) push(make(code, null, "cementación de prótesis fija plural", out.length + 1));
   }
   // El código que eligió el modelo se contrasta con lo dictado (aunque exista en el catálogo).

@@ -16,7 +16,7 @@ import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
 import { VoiceCommandCard, type AnnulHandler } from "@/components/evolution-annul";
 import { EvolutionChangesSheet, type ChangesDecision } from "@/components/evolution-changes-sheet";
-import { cardsFromChanges, type ChangeCard } from "@/lib/evolution-changes";
+import { cardsFromChanges, type ChangeCard, withCrownMaterials } from "@/lib/evolution-changes";
 import { chileTodayIso, parseVoiceCommand, type CommandNote } from "@/lib/dictation/voice-command";
 import { parseControlFromText, type ControlSuggestion } from "@/lib/next-control";
 import { saveControl, WeekendHint } from "@/components/next-controls";
@@ -639,7 +639,7 @@ export function ClinicalDictation({
 
   const [changesAsk, setChangesAsk] = useState<{ cards: ChangeCard[]; resolve: (decision: ChangesDecision) => void } | null>(null);
   const askChanges = (cards: ChangeCard[]) => new Promise<ChangesDecision>((resolve) => setChangesAsk({ cards, resolve: (decision) => { setChangesAsk(null); resolve(decision); } }));
-  const confirm = async (budgetize = true, approvedIds?: Set<string>) => {
+  const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>) => {
     if (!outcome || saving || result?.ok) return;
     if (patientBlocked) {
       setFormError(`El dictado nombra a otra persona o a otro RUT. Confirma que corresponde a ${patientName} antes de guardar.`);
@@ -663,7 +663,7 @@ export function ClinicalDictation({
       if (cards.length) {
         const decision = await askChanges(cards);
         if (decision.action === "cancel") return;
-        void confirm(budgetize, new Set(decision.action === "apply" ? decision.ids : []));
+        void confirm(budgetize, new Set(decision.action === "apply" ? decision.ids : []), decision.action === "apply" ? decision.materials : undefined);
         return;
       }
     }
@@ -684,6 +684,7 @@ export function ClinicalDictation({
       }
       acceptedTeeth.push(next);
     }
+    acceptedTeeth = withCrownMaterials(acceptedTeeth, materials);
     const targets = new Map<string, OdontogramChange[]>();
     for (const item of acceptedTeeth) {
       const target = item.kind === "surface" && item.surface

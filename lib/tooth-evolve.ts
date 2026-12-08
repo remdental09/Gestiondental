@@ -11,7 +11,7 @@ import { parseZone, zoneOptions, zoneSummary, zoneValue } from "./treatment-zone
 import { EVOLVE_HISTORY_CATALOG } from "./tooth-evolve-catalog.ts";
 
 export const EVOLVE_MATERIALS = ["Resina compuesta", "Vidrio ionómero", "Amalgama", "Cavit", "IRM", "Eugenato", "Otro"] as const;
-export const CROWN_MATERIALS = ["Zirconio", "Disilicato", "Metal cerámica", "Resina", "Otro"] as const;
+export const CROWN_MATERIALS = ["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"] as const;
 export const INLAY_SUBTYPES = ["Overlay", "Onlay", "Inlay", "Endocrown"] as const;
 export const INLAY_MATERIALS = ["Disilicato", "Cerámica / porcelana", "Resina / cerómero", "Zirconio", "Metal", "Otro"] as const;
 export const VENEER_SUBTYPES = ["Indirecta cerámica / disilicato", "Directa de resina"] as const;
