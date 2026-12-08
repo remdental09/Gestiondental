@@ -160,3 +160,79 @@ test("la endodoncia previa no anula el retratamiento que quedó en proceso hoy",
   const body = "Endodoncia previa en la pieza 1.2. Se realiza retratamiento endodóntico en la pieza 1.2. Se deja medicación intraconducto en la pieza 1.2.";
   assert.deepEqual(states(body, { 12: "Endodoncia terminada" }), ["12:Endodoncia en proceso"]);
 });
+
+const G = "Se realiza obturación con gutapercha en la pieza 3.6.";
+
+test("algo pendiente en un conducto deja la terminada sin marcar", async () => {
+  for (const rest of [
+    "Los conductos mesiales quedan para la próxima sesión.",
+    "Queda un conducto por obturar.",
+    "Resta obturar el conducto distal.",
+    "Quedan por obturar los conductos mesiales.",
+    "Falta obturar el distal.",
+    "MB2 no localizado.",
+    "Sin lograr localizar MV2.",
+    "El MV2 queda sin instrumentar.",
+    "No se pudo localizar el conducto mesiolingual.",
+    "No fue posible permeabilizar el conducto mesial.",
+    "Conducto mesial no permeable.",
+    "Se deja hidróxido de calcio en el conducto distal.",
+    "El distal se obturará en la próxima sesión.",
+  ]) {
+    const body = `${G} ${rest}`;
+    assert.ok(!finishedMarked(body), `${body} -> ${states(body)}`);
+    const marked = (await dictate(body)).odontogram.some((item) => item.status === "Endodoncia terminada" && !item.advisory);
+    assert.ok(!marked, `dictado: ${body}`);
+  }
+  assert.ok(finishedMarked("Se realiza obturación de los conductos con gutapercha en la pieza 3.6 sin complicaciones."));
+});
+
+test("el sello provisorio de una endodoncia no pregunta la cara, aunque la pieza vaya en otra frase", async () => {
+  for (const body of [
+    "Se realiza trepanación en la pieza 3.6. Se coloca obturación provisoria.",
+    "Pieza 3.6: se realiza conductometría. Se deja obturación provisoria.",
+    "Se realiza biopulpectomía en la pieza 3.6. Se coloca obturación provisoria.",
+    "Se realiza endodoncia en la pieza 3.6. Se deja obturación provisoria con Cavit.",
+    `${G} Se coloca obturación provisoria.`,
+  ]) {
+    assert.ok(!asksFace(write(body).notices), `${body} -> ${JSON.stringify(write(body).notices)}`);
+    assert.ok(!asksFace((await dictate(body)).clarifications), `dictado: ${body}`);
+  }
+});
+
+test("la gutapercha anotada para otra sesión, otro centro o la anamnesis no propone nada", () => {
+  for (const body of [
+    `Próxima sesión:\n${G}`,
+    `Plan próxima sesión:\n${G}`,
+    `Siguiente sesión:\n${G}`,
+    `Próximos pasos:\n${G}`,
+    `Pendiente:\n${G}`,
+    `En otra clínica.\n${G}`,
+    `Anamnesis: ${G}`,
+  ]) assert.deepEqual(states(body), [], body);
+});
+
+test("no pide la cara si la nota ya la dijo en la frase anterior", () => {
+  for (const body of [
+    "Caries oclusal en la pieza 3.6. Se restaura con resina compuesta.",
+    "Pieza 3.6, cara oclusal. Se realiza restauración de resina.",
+  ]) assert.ok(!asksFace(write(body).notices), `${body} -> ${JSON.stringify(write(body).notices)}`);
+});
+
+test("«se realiza endodoncia» se ofrece sin marcar y no toca una terminada", () => {
+  assert.deepEqual(states("Se realiza endodoncia en la pieza 3.6."), ["36:Endodoncia en proceso:sin marcar"]);
+  assert.deepEqual(states("Se realiza endodoncia en la pieza 3.6.", { 36: "Endodoncia terminada" }), []);
+  assert.deepEqual(states("Se realiza endodoncia en la pieza 3.6. Se deja medicación intraconducto en la pieza 3.6."), ["36:Endodoncia en proceso"]);
+  assert.deepEqual(states(`Se realiza endodoncia en la pieza 3.6. ${G}`), ["36:Endodoncia terminada"]);
+});
+
+test("no pide la cara por actos que no llevan cara", () => {
+  for (const body of [
+    "Se realiza obturación retrógrada en la pieza 1.1.",
+    "Se realiza ferulización con resina en la pieza 3.1.",
+    "Se realiza carilla de resina en la pieza 1.1.",
+    "Se realiza cementación con ionómero en la pieza 1.1.",
+    "Restauración en buen estado en la pieza 3.6.",
+    "Se obtura la 3.6 en O.",
+  ]) assert.ok(!asksFace(write(body).notices), `${body} -> ${JSON.stringify(write(body).notices)}`);
+});

@@ -58,13 +58,16 @@ function missingFaceNotices(body: string, today: string, items: OdontogramChange
   const all = noteSentences(body);
   const withFace = new Set(items.filter((item) => item.kind === "surface").map((item) => item.tooth));
   // «… en la 4.6 y otra restauración en la 3.6»: cada una dice (o no) su cara.
+  const teethIn = (text: string) => toothMentions(text).flatMap((found) => (found.ok ? [found.tooth] : []));
   const asked = noteSentences(doneTodayText(body)).flatMap((line) => line.split(/\s+y\s+(?=otr[ao]s?\s)/iu).map((part, index) => (index ? `Se realiza ${part}` : part))).filter((sentence) => {
     const filling = fillingDone(sentence);
     if (!filling && !sealantDone(sentence)) return false;
-    const teeth = toothMentions(sentence).flatMap((found) => (found.ok ? [found.tooth] : []));
+    const own = teethIn(sentence);
+    // Sin pieza en la frase, es la de la frase anterior que la nombra.
+    const teeth = own.length ? own : teethIn(all.slice(0, Math.max(0, all.indexOf(sentence))).reverse().find((other) => teethIn(other).length) ?? "");
     // La obturación provisoria que sella una endodoncia entre sesiones no lleva cara.
     if (filling && PROVISIONAL.test(sentence) && all.some((other) => ENDO_ACT.test(other)
-      && (other === sentence || toothMentions(other).some((found) => found.ok && teeth.includes(found.tooth))))) return false;
+      && (!own.length || other === sentence || teethIn(other).some((tooth) => teeth.includes(tooth))))) return false;
     const marked = new Set(structureTranscript(sentence, { today }).odontogram.filter((item) => item.kind === "surface").map((item) => item.tooth));
     // Cara dicha para toda la frase: ya está dicha, aunque las reglas no la conviertan en propuesta.
     if (FACE_WORD.test(sentence) && !marked.size) return false;

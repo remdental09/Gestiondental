@@ -29,8 +29,37 @@ export function gutaperchaDone(sentence: string): boolean {
 /** La nota deja la pieza abierta o con algo pendiente en los conductos: no se da por terminada sin preguntar. */
 export const CANALS_LEFT_OPEN = /(?<!\p{L})(?:(?:medicaci[oó]n|curaci[oó]n)\s+intraconducto|pieza\s+abierta|dej\p{L}*\s+(?:la\s+pieza\s+)?abiert\p{L}*|(?:no\s+(?:se\s+)?(?:ha\s+)?(?:logra\p{L}*\s+)?(?:encontr\p{L}*|encuentr\p{L}*|localiz\p{L}*|ubic\p{L}*|permeabiliz\p{L}*|hall\p{L}*)|(?:falta|pendiente|sin\s+(?:encontrar|localizar|ubicar))\p{L}*)[^.;]{0,60}?(?:conductos?|canal(?:es)?|MV\s?2)|(?:conductos?|canal(?:es)?|MV\s?2)[^.;]{0,80}?(?:no\s+(?:se\s+)?(?:ha\s+)?(?:logra\p{L}*\s+)?(?:encontr|encuentr|localiz|ubic|permeabiliz|hall)\p{L}*|pendiente\p{L}*))(?!\p{L})/iu;
 
+const CANAL_WORD = /(?<!\p{L})(?:conductos?|canal(?:es)?|M[VB]\s?[23]|mesial(?:es)?|distal(?:es)?|mesio\p{L}+|disto\p{L}+|palatino)(?!\p{L})/iu;
+const LEFT_WORD = /(?<!\p{L})(?:no|sin|falta\p{L}*|resta\p{L}*|queda\p{L}*\s+(?:\p{L}+\s+){0,2}?(?:por|para|sin|pendiente\p{L}*)|por\s+(?:obturar|instrumentar|localizar|permeabilizar)|pr[oó]xim\p{L}*|siguiente|pendiente\p{L}*|obturar[aá]n?|hidr[oó]xido|calcificad\p{L}*|obliterad\p{L}*)(?!\p{L})/iu;
+/** Frases habituales con «sin» o «no» que no dejan nada pendiente. */
+const NOTHING_LEFT = /(?<!\p{L})(?:sin|no\s+(?:refiere|presenta|hay))\s+(?:complicaciones|incidentes|inconvenientes|novedad(?:es)?|observaciones|dolor|molestias|s[ií]ntomas|sintomatolog[ií]a|exudado|sangrado|mal\s+olor)(?!\p{L})/giu;
+
+/** La nota deja la pieza abierta o algo pendiente en los conductos: ante la duda, la terminada queda sin marcar. */
+export function canalsLeftOpen(text: string): boolean {
+  return CANALS_LEFT_OPEN.test(text) || noteSentences(text).some((sentence) => {
+    const rest = sentence.replace(NOTHING_LEFT, " ");
+    return CANAL_WORD.test(rest) && LEFT_WORD.test(rest);
+  });
+}
+
+const ENDO_PLAIN = new RegExp(
+  `${LEAD}se\\s+(?:realiza|realizan|realiz[oó]|efect[uú]a|efectu[oó]|inicia|inici[oó]|contin[uú]a|continu[oó])\\s+(?:(?:el|un|la)\\s+)?`
+  + `(?:(?:re-?)?tratamientos?\\s+(?:endod[oó]nticos?|de\\s+(?:conductos?|canales|endodoncia))|(?:re-?)?endodoncias?)`
+  + `(?:\\s+(?:en|de)\\s+${TOOTH_LIST})?(?<tail>\\s*(?:[,:]|(?<!\\p{L})(?:con|mediante)(?!\\p{L})).*)?$`, "iu");
+
+/** «Se realiza endodoncia en la pieza 3.6»: hecho hoy, sin decir la etapa y sin otra pieza en la frase. */
+export function endoDoneWithoutStage(sentence: string, mentionsTooth: (text: string) => boolean): boolean {
+  const match = ENDO_PLAIN.exec(bare(sentence));
+  if (!match) return false;
+  const tail = match.groups?.tail ?? "";
+  const whole = bare(sentence).slice(0, bare(sentence).length - tail.length);
+  return !NOT_DONE.test(whole) && !NOT_DONE.test(tail) && !mentionsTooth(tail);
+}
+
 /** Secciones de una nota que no son lo hecho hoy, y las que vuelven a serlo. */
-const NOT_TODAY_SECTION = /^(?:examen(?: \(odontograma\))?|otros hallazgos del examen|prestaciones \(arancel\)|diagn[oó]sticos?(?: \(cie-11\))?|plan(?: de tratamiento)?|transcripci[oó]n completa|anamnesis(?: y antecedentes)?|antecedentes(?: [^:]{0,40})?|alergias|medicamentos|motivo(?: y relato| de consulta)|indicaciones|presupuesto|sondaje|pagos|pr[oó]xima cita)\s*:?$/iu;
+const NOT_TODAY_SECTION = /^(?:examen(?: \(odontograma\))?|otros hallazgos del examen|prestaciones \(arancel\)|diagn[oó]sticos?(?: \(cie-11\))?|plan(?: de tratamiento)?|(?:plan(?: de| para)?(?: la)? )?(?:pr[oó]xim[ao]|siguiente) (?:sesi[oó]n|cita|visita)|pr[oó]ximos pasos|pendientes?|en otr[ao] (?:cl[ií]nica|centro|consulta)|transcripci[oó]n completa|anamnesis(?: y antecedentes)?|antecedentes(?: [^:]{0,40})?|alergias|medicamentos|motivo(?: y relato| de consulta)|indicaciones|presupuesto|sondaje|pagos|pr[oó]xima cita)\s*[:.]?$/iu;
+/** Rótulo escrito en la misma línea: toda la línea es relato o plan. */
+const NOT_TODAY_INLINE = /^(?:anamnesis|antecedentes|motivo(?: de consulta)?|plan(?: de tratamiento)?|(?:pr[oó]xim[ao]|siguiente) (?:sesi[oó]n|cita|visita)|pr[oó]ximos pasos|pendientes?)\s*:/iu;
 const TODAY_SECTION = /^(?:procedimientos?(?: realizados?)?(?: hoy)?|tratamiento realizado|otros dichos|aclaraciones del profesional|pendiente de aclarar|evoluci[oó]n)\s*:?$/iu;
 
 export function doneTodayText(body: string): string {
@@ -39,7 +68,7 @@ export function doneTodayText(body: string): string {
     const header = line.trim();
     if (NOT_TODAY_SECTION.test(header)) skipping = true;
     else if (TODAY_SECTION.test(header)) skipping = false;
-    else return !skipping;
+    else return !skipping && !NOT_TODAY_INLINE.test(header);
     return false;
   }).join("\n");
 }
@@ -61,9 +90,9 @@ const SEALANT_PATTERNS = [
   /^sellantes?\s+(?:en|de)(?!\p{L})/iu,
 ];
 /** Todo el relato o la frase habla de otro momento o de otra persona. */
-const OTHER_TIME = /(?<!\p{L})(?:refiere|relata|comenta|señala|indica\s+que|antecedente\p{L}*|hace\s+(?:\d+|un[oa]?|varios|algunos)\s+(?:d[ií]as|semanas?|mes(?:es)?|años?)|presupuesto|cotizaci[oó]n|rechaza)(?!\p{L})|^(?:plan|pendiente)(?!\p{L})/iu;
+const OTHER_TIME = /(?<!\p{L})(?:refiere|relata|comenta|señala|indica\s+que|antecedente\p{L}*|hace\s+(?:\d+|un[oa]?|varios|algunos)\s+(?:d[ií]as|semanas?|mes(?:es)?|años?)|presupuesto|cotizaci[oó]n|rechaza|en\s+otr[ao]\s+(?:cl[ií]nica|centro|consulta|dentista|profesional)|en\s+(?:19|20)\d\d)(?!\p{L})|^(?:plan|pendiente)(?!\p{L})/iu;
 /** Junto al acto: todavía no se hace, no se hizo, o lo que se hizo es otra cosa sobre la restauración. */
-const NOT_THIS_ACT = /(?<!\p{L})(?:no|sin|planific\p{L}*|pr[oó]xim\p{L}*|program\p{L}*|pendiente\p{L}*|recomienda|sugiere|requiere|difiere|descarta|indica|control|pulido|evaluar|radiograf\p{L}*|retir\p{L}*|remo[cv]\p{L}*|antigu\p{L}*|deficiente|filtrad\p{L}*|fracturad\p{L}*|defectuos\p{L}*|desalojo|observa|presenta|conductos?|canales|gutapercha)(?!\p{L})/iu;
+const NOT_THIS_ACT = /(?<!\p{L})(?:no|sin|planific\p{L}*|pr[oó]xim\p{L}*|program\p{L}*|pendiente\p{L}*|recomienda|sugiere|requiere|difiere|descarta|indica|control|pulido|evaluar|radiograf\p{L}*|retir\p{L}*|remo[cv]\p{L}*|antigu\p{L}*|deficiente|filtrad\p{L}*|fracturad\p{L}*|filtraci[oó]n|buen\s+estado|defectuos\p{L}*|desalojo|observa|presenta|conductos?|canales|gutapercha)(?!\p{L})/iu;
 
 function actIn(sentence: string, patterns: RegExp[]): boolean {
   if (OTHER_TIME.test(sentence)) return false;
@@ -83,11 +112,11 @@ function actIn(sentence: string, patterns: RegExp[]): boolean {
 }
 
 /** Sellado de endodoncia, blanqueamiento, muñón, chimenea…: no son una restauración a la que le falte la cara. */
-const NO_FACE_ACT = /(?<!\p{L})(?:algod[oó]n|blanqueamiento|intracameral|intracoronari\p{L}*|intraconducto|sellado|mu[ñn][oó]n\p{L}*|chimenea|cantil[eé]ver|alargamiento)(?!\p{L})/iu;
+const NO_FACE_ACT = /(?<!\p{L})(?:algod[oó]n|blanqueamiento|intracameral|intracoronari\p{L}*|intraconducto|sellado|mu[ñn][oó]n\p{L}*|chimenea|cantil[eé]ver|alargamiento|retr[oó]grada|radicular|f[ií]stula|feruli\p{L}*|carillas?|provisorio\s+de|corona\s+provisoria|cementaci[oó]n|banda|ortodon\p{L}*|[oó]sea|papila)(?!\p{L})/iu;
 export const fillingDone = (sentence: string) => !NO_FACE_ACT.test(sentence) && actIn(sentence, FILLING_PATTERNS);
 export const sealantDone = (sentence: string) => actIn(sentence, SEALANT_PATTERNS);
 
 export const PROVISIONAL = /(?<!\p{L})(?:provisori[ao]|temporal|IRM|cavit|eugenato)(?!\p{L})/iu;
 /** Acto de endodoncia: una obturación provisoria junto a esto es el sellado entre sesiones. */
-export const ENDO_ACT = /(?<!\p{L})(?:conductos?|canales|endod\p{L}*|cameral|algod[oó]n|(?:bio|necro)?pulpectom\p{L}*|pulpotom\p{L}*|trepanaci\p{L}*|intraconducto|conductometr\p{L}*)(?!\p{L})/iu;
-export const FACE_WORD = /(?<!\p{L})(?:oclusal\p{L}*|ocluso\p{L}*|mesi(?:al|o)\p{L}*|dist(?:al|o)\p{L}*|vestibular\p{L}*|bucal\p{L}*|palatin\p{L}*|lingual\p{L}*|incisal\p{L}*|cervical\p{L}*|fosas\s+y\s+fisuras)(?!\p{L})|(?<!\p{L})(?:MOD|MO|OD|OM|DO|OV|OP)(?!\p{L})/u;
+export const ENDO_ACT = /(?<!\p{L})(?:conductos?|canales|endod\p{L}*|cameral|algod[oó]n|(?:bio|necro)?pulpectom\p{L}*|pulpotom\p{L}*|trepanaci\p{L}*|intraconducto|conductometr\p{L}*|gutapercha)(?!\p{L})/iu;
+export const FACE_WORD = /(?<!\p{L})(?:oclusal\p{L}*|ocluso\p{L}*|mesi(?:al|o)\p{L}*|dist(?:al|o)\p{L}*|vestibular\p{L}*|bucal\p{L}*|palatin\p{L}*|lingual\p{L}*|incisal\p{L}*|cervical\p{L}*|fosas\s+y\s+fisuras)(?!\p{L})|(?<!\p{L})(?:MOD|MO|OD|OM|DO|OV|OP)(?!\p{L})|(?<!\p{L})(?:en|restauraci[oó]n|resina)\s+[OMDVPL](?![\p{L}\d]|\.[\p{L}\d])/u;
