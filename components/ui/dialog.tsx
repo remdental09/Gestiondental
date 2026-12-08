@@ -40,7 +40,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        "fixed inset-0 z-50 bg-[#231d36]/45 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
         className
       )}
       {...props}
@@ -76,7 +76,7 @@ function DialogContent({
         data-genie=""
         ref={setOrigin}
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background/95 p-6 shadow-[0_30px_70px_-25px_rgba(42,37,64,.55)] backdrop-blur-xl outline-none sm:max-w-5xl",
+          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] translate-x-[-50%] translate-y-[-50%] gap-5 rounded-3xl border border-[#efe7df] bg-background/95 p-6 shadow-[0_40px_90px_-30px_rgba(42,37,64,.6),0_2px_10px_rgba(42,37,64,.08)] backdrop-blur-xl outline-none sm:max-w-5xl [&_[data-slot=input]]:rounded-xl [&_[data-slot=textarea]]:rounded-xl [&_[data-slot=select-trigger]]:rounded-xl",
           className
         )}
         {...props}
@@ -85,10 +85,10 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-current/5 opacity-70 ring-offset-background transition hover:bg-current/10 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">Cerrar</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>
@@ -100,7 +100,8 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+      // Línea fina bajo el título, con un tramo corto en coral: el único adorno de la ventana.
+      className={cn("relative flex flex-col gap-1.5 border-b border-current/10 pb-4 pr-10 text-left after:absolute after:-bottom-px after:left-0 after:h-0.5 after:w-10 after:rounded-full after:bg-[#ef895f] print:border-0 print:after:hidden", className)}
       {...props}
     />
   )
@@ -118,7 +119,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        "flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:justify-end [&>[data-slot=button]]:min-h-11 [&>[data-slot=button]]:rounded-xl [&>[data-slot=button]]:px-6 [&>[data-variant=outline]]:shadow-none [&>[data-variant=outline]]:border-[#e6dcd3]",
         className
       )}
       {...props}
@@ -140,7 +141,7 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-none font-semibold", className)}
+      className={cn("text-xl leading-snug font-semibold tracking-[-0.01em]", className)}
       {...props}
     />
   )
@@ -153,7 +154,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("text-[13px] leading-5 text-muted-foreground", className)}
       {...props}
     />
   )

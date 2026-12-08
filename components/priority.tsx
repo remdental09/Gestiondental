@@ -42,14 +42,31 @@ export function usePriorities(enabled: boolean, stamp: string) {
 }
 
 function RemindDays({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  return <div className="space-y-1.5">
+  return <div className="space-y-2">
     <p className="text-sm font-medium">Avisarme antes de la cita</p>
-    <div className="flex flex-wrap items-center gap-2">
-      {REMIND_CHOICES.map(days => <button key={days} type="button" aria-pressed={value === days} onClick={() => onChange(days)} className={"min-h-11 rounded-lg border px-3 text-sm font-semibold " + (value === days ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dcd3] bg-white text-[#594775]")}>{days === 1 ? "1 día" : `${days} días`}</button>)}
-      <label className="flex items-center gap-1 text-sm">Otro
-        <Input type="number" inputMode="numeric" min={0} max={MAX_REMIND_DAYS} value={value} aria-label="Días antes" className="w-20 bg-white" onChange={event => onChange(Math.max(0, Math.min(MAX_REMIND_DAYS, Math.trunc(Number(event.target.value) || 0))))} />
-      </label>
+    <div className="grid grid-cols-4 gap-1 rounded-2xl border border-[#efe7df] bg-white p-1">
+      {REMIND_CHOICES.map(days => <button key={days} type="button" aria-pressed={value === days} onClick={() => onChange(days)} className={"min-h-11 rounded-xl text-sm font-semibold " + (value === days ? "bg-[#594775] text-white" : "text-[#594775] hover:bg-[#f6f1ec]")}>{days === 1 ? "1 día" : `${days} días`}</button>)}
     </div>
+    <label className="flex items-center justify-end gap-2 text-xs text-[#6e6b7b]">Otro plazo
+      <Input type="number" inputMode="numeric" min={0} max={MAX_REMIND_DAYS} value={value} aria-label="Días antes" className="h-9 w-16 bg-white text-center" onChange={event => onChange(Math.max(0, Math.min(MAX_REMIND_DAYS, Math.trunc(Number(event.target.value) || 0))))} />
+      días
+    </label>
+  </div>;
+}
+
+/** Fila con interruptor para «prioritaria»; al encenderlo se abren sus opciones. */
+function PrioritySwitch({ on, onToggle, testId, children }: { on: boolean; onToggle: () => void; testId: string; children: React.ReactNode }) {
+  return <div className={"rounded-2xl border transition-colors " + (on ? "border-amber-200 bg-amber-50/70" : "border-[#efe7df] bg-white")} data-testid={testId}>
+    <button type="button" aria-pressed={on} onClick={onToggle} className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm font-semibold">
+      <span className={"grid size-9 shrink-0 place-items-center rounded-full " + (on ? "bg-amber-100" : "bg-[#f6f1ec]")}>
+        <Star className={"size-[18px] " + (on ? "fill-amber-400 text-amber-500" : "text-[#8f8da1]")} />
+      </span>
+      <span className="min-w-0 flex-1">{on ? "Cita prioritaria (VIP)" : "Marcar como prioritaria (VIP)"}</span>
+      <span aria-hidden="true" className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (on ? "bg-[#594775]" : "bg-[#ddd5cd]")}>
+        <span className={"absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform " + (on ? "translate-x-5" : "")} />
+      </span>
+    </button>
+    {on && <div className="space-y-3 px-3 pb-3">{children}</div>}
   </div>;
 }
 
@@ -58,32 +75,20 @@ export const NO_PRIORITY: PriorityChoice = { on: false, remindDays: DEFAULT_REMI
 
 /** Opción «Prioritaria» al agendar. Lo que se recordará es el motivo ya escrito. */
 export function PriorityField({ value, onChange }: { value: PriorityChoice; onChange: (value: PriorityChoice) => void }) {
-  return <div className={"space-y-3 rounded-xl border p-3 " + (value.on ? "border-amber-300 bg-amber-50" : "border-[#e9e0d8]")} data-testid="appt-priority">
-    <button type="button" aria-pressed={value.on} onClick={() => onChange({ ...value, on: !value.on })} className="flex min-h-11 w-full items-center gap-2 text-left text-sm font-semibold">
-      <Star className={"size-5 shrink-0 " + (value.on ? "fill-amber-400 text-amber-500" : "text-[#8f8da1]")} />
-      {value.on ? "Cita prioritaria (VIP)" : "Marcar como prioritaria (VIP)"}
-    </button>
-    {value.on && <>
-      <p className="text-xs text-[#6e6b7b]">Te recordará el motivo de la cita (p. ej. «Corona pieza 1.6»).</p>
-      <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
-    </>}
-  </div>;
+  return <PrioritySwitch testId="appt-priority" on={value.on} onToggle={() => onChange({ ...value, on: !value.on })}>
+    <p className="text-xs text-[#6e6b7b]">Te recordará el motivo de la cita (p. ej. «Corona pieza 1.6»).</p>
+    <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
+  </PrioritySwitch>;
 }
 
 /** «Prioritaria» dentro de «Editar cita»: se puede poner, cambiar o quitar la estrella. */
 export function PriorityEditField({ value, onChange }: { value: PriorityDraft; onChange: (value: PriorityDraft) => void }) {
-  return <div className={"space-y-3 rounded-xl border p-3 " + (value.on ? "border-amber-300 bg-amber-50" : "border-[#e9e0d8]")} data-testid="edit-priority">
-    <button type="button" aria-pressed={value.on} onClick={() => onChange({ ...value, on: !value.on })} className="flex min-h-11 w-full items-center gap-2 text-left text-sm font-semibold">
-      <Star className={"size-5 shrink-0 " + (value.on ? "fill-amber-400 text-amber-500" : "text-[#8f8da1]")} />
-      {value.on ? "Cita prioritaria (VIP)" : "Marcar como prioritaria (VIP)"}
-    </button>
-    {value.on && <>
-      <label className="block space-y-1.5 text-sm font-medium">Qué hay que asegurar (opcional)
-        <Input value={value.note} maxLength={150} placeholder="Corona pieza 1.6" className="bg-white" onChange={event => onChange({ ...value, note: event.target.value })} />
-      </label>
-      <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
-    </>}
-  </div>;
+  return <PrioritySwitch testId="edit-priority" on={value.on} onToggle={() => onChange({ ...value, on: !value.on })}>
+    <label className="block space-y-1.5 text-sm font-medium">Qué hay que asegurar (opcional)
+      <Input value={value.note} maxLength={150} placeholder="Corona pieza 1.6" className="h-11 bg-white" onChange={event => onChange({ ...value, note: event.target.value })} />
+    </label>
+    <RemindDays value={value.remindDays} onChange={remindDays => onChange({ ...value, remindDays })} />
+  </PrioritySwitch>;
 }
 
 export type PriorityTarget = { eventId: number; title: string; current?: PriorityItem };
