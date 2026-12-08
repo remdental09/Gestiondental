@@ -5199,6 +5199,35 @@ function readTeeth(chart: ChartSnapshot): Map<number, string> {
   return teeth;
 }
 
+// Lista cerrada a propósito: una frase con cualquier otra palabra (no, pendiente, requiere, parcial, tiene, próxima…) no confirma nada.
+const CARIES_REMOVED = /(?<!\p{L})(?:se\s+(?:elimina|eliminan|elimin[oó]|remueve|remueven|removi[oó])|eliminamos|elimino|elimin[eé]|removemos|remuevo|remov[ií]|eliminaci[oó]n\s+de|remoci[oó]n\s+de)\s+(?:(?:la|las|toda\s+la)\s+)?caries(?!\p{L})/iu;
+const PLAIN_WORDS = new Set(("a al de del la las el los en y e con cara caras pieza diente molar premolar numero número fdi oclusal distal mesial vestibular palatino palatina lingual incisal cervical ocluso mesio disto " +
+  "resina composite compuesta fluida flow vidrio ionomero ionómero base liner color se luego posterior").split(" "));
+const REMOVAL_WORDS = new Set("elimina eliminan eliminó eliminamos elimino eliminé remueve remueven removió removemos remuevo removí eliminación eliminacion remoción remocion toda caries coloca colocamos pone ponemos".split(" "));
+const RESTORATION_WORDS = new Set("restauración restauracion obturación obturacion".split(" "));
+const onlyWords = (sentence: string, extra: Set<string>) => (sentence.toLowerCase().match(/\p{L}+/gu) ?? [])
+  .every((word) => word.length === 1 || PLAIN_WORDS.has(word) || extra.has(word));
+const NOT_FINISHED = /(?<!\p{L})(?:pendientes?|parcial(?:es|mente)?|incomplet[oa]s?|remanentes?|queda\s+caries|no\s+(?:se|alcanz|logr|pud))/iu;
+
+/** «Eliminamos caries… Restauración de resina…», sin verbo en la restauración: ¿quedó hecha en esa cara hoy? */
+function removalConfirms(diagnosis: OdontogramChange, treatment: OdontogramChange, transcript: string): boolean {
+  if (NOT_FINISHED.test(transcript)) return false;
+  const all = sentences(transcript);
+  const own = normalizeEvidence(treatment.evidence || treatment.sourceText || "");
+  const said = all.findIndex((sentence) => normalizeEvidence(sentence).includes(own) || own.includes(normalizeEvidence(sentence)));
+  if (said < 0 || !onlyWords(all[said], RESTORATION_WORDS)) return false;
+  const teethOf = (text: string) => toothMentions(text).flatMap((mention) => (mention.ok ? [mention.tooth] : []));
+  const oneTooth = new Set(teethOf(transcript)).size === 1;
+  const diagnosed = normalizeEvidence(diagnosis.evidence || diagnosis.sourceText || "");
+  const from = all.findIndex((sentence) => normalizeEvidence(sentence).includes(diagnosed) || diagnosed.includes(normalizeEvidence(sentence)));
+  const removals = all.slice(Math.max(0, from), said + 1).filter((sentence) => CARIES_REMOVED.test(sentence) && onlyWords(sentence, REMOVAL_WORDS))
+    .filter((sentence) => { const named = teethOf(sentence); return named.length ? named.includes(treatment.tooth) : oneTooth; });
+  if (!removals.length) return false;
+  // Si la eliminación nombra caras, solo confirma las que nombra.
+  const faces = removals.flatMap((sentence) => resolveDictatedSurfaces(sentence, treatment.tooth).surfaces);
+  return !faces.length || faces.includes(treatment.surface!);
+}
+
 /** Un diagnóstico seguido de un tratamiento confirmado no es un conflicto de escritura. */
 function reconcileTreatedCaries(items: OdontogramChange[], transcript: string): OdontogramChange[] {
   const byFace = new Map<string, OdontogramChange[]>();
@@ -5219,7 +5248,7 @@ function reconcileTreatedCaries(items: OdontogramChange[], transcript: string): 
     const t = treatment.evidence || treatment.sourceText;
     if (!d || !t || isPlan(t) || planContextOfSegment(t, transcript) || isPatient(t) || isNegatedFinding(t)
       || /\b(?:no|sin)\s+(?:se\s+)?(?:obtur|restaur|realiz|coloc)\w*/iu.test(t)) continue;
-    if (!TREATED_RESTORATION.test(t) && !PERFORMED_TODAY.test(t) && !/(?<!\p{L})(?:obtur[eé]|restaur[eé]|obturamos|restauramos|(?:le\s+)?(?:pongo|puse|coloqu[eé]))(?!\p{L})/iu.test(t)) continue;
+    if (!TREATED_RESTORATION.test(t) && !PERFORMED_TODAY.test(t) && !/(?<!\p{L})(?:obtur[eé]|restaur[eé]|obturamos|restauramos|(?:le\s+)?(?:pongo|puse|coloqu[eé]))(?!\p{L})/iu.test(t) && !removalConfirms(diagnosis, treatment, transcript)) continue;
     const diagnosedAt = spoken.indexOf(normalizeEvidence(d));
     const treatedAt = spoken.indexOf(normalizeEvidence(t));
     if (diagnosedAt < 0 || treatedAt <= diagnosedAt) continue;

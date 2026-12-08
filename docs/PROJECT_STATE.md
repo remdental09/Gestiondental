@@ -7,6 +7,7 @@
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
 ## Funcionalidad actual
+- Dictado y odontograma (dic 2026): «Restauración de resina…» dicha sin verbo cuenta como hecha si en la misma atención se dijo que se eliminó la caries de esa pieza (antes quedaban caries y obturación en la misma cara y al guardar se descartaban las dos). El dictado pregunta «Esto va a cambiar en el odontograma» también con el detalle abierto.
 - Celular con aviso (dic 2026): donde se escribe un celular, la app advierte si no tiene 9 dígitos o no empieza con 9 (`celularWarning` en `lib/celular.ts`; también en el formulario de preingreso). Solo advierte, no impide guardar. Los teléfonos fijos (otro, casa, oficina, clínica) no avisan.
 - Pegar exámenes y pases (dic 2026): en la bandeja, «Pegar examen» y «Pegar pase» suben la foto copiada (p. ej. de WhatsApp); si el navegador no deja leerla, aparece un recuadro para pegar a mano. El iPhone no pega PDF.
 - Avisos repetidos de cita prioritaria (dic 2026): además de cuántos días antes empieza el aviso, se elige «Una vez», «Cada día», «Cada 2 días» u otro ritmo propio (cada 1–30 días o cada 1–23 horas; por horas el correo sale de 8:00 a 22:00), con una frase que lo explica. El correo se repite hasta la cita o hasta «lista»; Google Calendar admite 4 notificaciones de días antes (migración 0057).
