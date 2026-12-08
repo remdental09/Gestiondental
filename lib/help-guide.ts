@@ -133,13 +133,13 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: tab("cadcam", "CAD/CAM"),
   },
   {
-    id: "imagenologia-recibida", title: "Recibir informes y radiografías por correo", notFor: ["recepcion", "asistente"], keywords: "informe radiologico radiografia correo reenviar iphone pdf tomografia centro radiologico imagenologia",
-    steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl; puede ser el correo con que ingresas o otro que agregues y confirmes con un código en «Imagenología recibida».", "Abre «Imagenología recibida»: la IA completa centro, radiólogo, fecha y examen. Elige el paciente y toca «Asignar»."],
+    id: "imagenologia-recibida", title: "Subir o recibir por correo informes y radiografías", notFor: ["recepcion", "asistente"], keywords: "informe radiologico radiografia correo reenviar iphone pdf tomografia centro radiologico imagenologia",
+    steps: ["Desde tu equipo: en «Imagenología recibida» toca «Subir archivo» y elige el PDF, JPG o PNG. Por correo: reenvíalo a informes@speakdent.cl; puede ser el correo con que ingresas o otro que agregues y confirmes con un código en «Imagenología recibida».", "Abre «Imagenología recibida»: la IA completa centro, radiólogo, fecha y examen. Elige el paciente y toca «Asignar»."],
     go: { section: "Imagenología recibida" },
   },
   {
-    id: "examenes-recibidos", title: "Recibir exámenes médicos y pases por correo", notFor: ["recepcion", "asistente"], keywords: "examen medico laboratorio pase interconsulta certificado medico enfermera inr hemograma correo reenviar pdf",
-    steps: ["Desde tu correo, reenvía el archivo (PDF, JPG o PNG) a informes@speakdent.cl, igual que un informe radiológico.", "Abre «Exámenes y pases»: la IA completa centro, profesional, fecha, examen o motivo y copia la conclusión o las indicaciones. Revisa contra el archivo, elige el paciente y toca «Asignar».", "Queda en la ficha, en «Imagenología», rama «Exámenes y pases». Si algo cayó en «Imagenología recibida», cámbiale el tipo a «Examen médico» o «Pase médico»."],
+    id: "examenes-recibidos", title: "Subir o recibir por correo exámenes médicos y pases", notFor: ["recepcion", "asistente"], keywords: "examen medico laboratorio pase interconsulta certificado medico enfermera inr hemograma correo reenviar pdf",
+    steps: ["Desde tu equipo: en «Exámenes y pases» toca «Subir examen» o «Subir pase» y elige el PDF, JPG o PNG (si te llegó por WhatsApp, guárdalo primero en Fotos o Archivos). Por correo: reenvíalo a informes@speakdent.cl.", "Abre «Exámenes y pases»: la IA completa centro, profesional, fecha, examen o motivo y copia la conclusión o las indicaciones. Revisa contra el archivo, elige el paciente y toca «Asignar».", "Queda en la ficha, en «Imagenología», rama «Exámenes y pases». Si algo cayó en «Imagenología recibida», cámbiale el tipo a «Examen médico» o «Pase médico»."],
     go: { section: "Exámenes y pases" },
   },
   {

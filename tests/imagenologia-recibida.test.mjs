@@ -47,7 +47,7 @@ test("correos autorizados: se confirman con código y el buzón los reconoce", a
   assert.match(read("app/inbound-mail.ts"), /FROM report_inbox_senders WHERE email = \? AND verified_at <> ''/);
   assert.match(read("drizzle/0043_report_inbox_senders.sql"), /WHERE `verified_at` <> ''/);
   assert.match(read("components/received-imaging.tsx"), /<InboxSenders\/>/);
-  assert.match(read("app/page.tsx"), /section==="Imagenología recibida"\?"Informes y radiografías recibidos por correo"/);
+  assert.match(read("app/page.tsx"), /section==="Imagenología recibida"\?"Informes y radiografías, por correo o desde tu equipo"/);
   const { judgeSenderCode } = await import("../lib/inbox-senders.ts");
   const now = new Date("2026-12-03T12:00:00Z");
   const row = { code_hash: "abc", code_expires_at: "2026-12-03T12:10:00Z", attempts: 0 };
