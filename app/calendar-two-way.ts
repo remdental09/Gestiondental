@@ -304,5 +304,7 @@ export async function agendaSyncFlags(ownerId: string) {
   const pendingEvents = pendingAppointments.length
     ? (await db.prepare("SELECT e.id FROM google_pending_writes w JOIN appointment_google_events l ON l.owner_id = w.owner_id AND l.appointment_id = w.appointment_id JOIN calendar_events e ON e.owner_id = l.owner_id AND e.calendar_id = l.calendar_id AND e.google_event_id = l.event_id WHERE w.owner_id = ?").bind(ownerId).all<{ id: number }>()).results.map(row => row.id)
     : [];
-  return { minutes, needsPatient, pendingAppointments, pendingEvents };
+  // Qué cita de la ficha corresponde a cada evento de Google: la agenda las muestra como una sola.
+  const links: Record<number, number> = Object.fromEntries((await db.prepare("SELECT e.id AS eventId, l.appointment_id AS appointmentId FROM appointment_google_events l JOIN calendar_events e ON e.owner_id = l.owner_id AND e.calendar_id = l.calendar_id AND e.google_event_id = l.event_id WHERE l.owner_id = ? AND e.status <> 'cancelled'").bind(ownerId).all<{ eventId: number; appointmentId: number }>()).results.map(row => [row.eventId, row.appointmentId]));
+  return { minutes, needsPatient, pendingAppointments, pendingEvents, links };
 }
