@@ -73,7 +73,13 @@ async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTU
       const id = idOf(body.id);
       const source = body.source === "cal" ? "cal" : body.source === "app" ? "app" : null;
       if (!id || !source || !isAttendanceStatus(body.status)) return fail("Estado no válido.");
-      return (await setBoxStatus(owner, source, id, body.status)) ? Response.json({ ok: true }, { headers }) : fail("Cita no encontrada.", 404);
+      if (!(await setBoxStatus(owner, source, id, body.status))) return fail("Cita no encontrada.", 404);
+      if (source === "app" && body.status === "cancelada") {
+        const { cancelLinkedAppointmentInGoogle } = await import("@/app/drive-oauth");
+        const googleSync = await cancelLinkedAppointmentInGoogle(owner, id).catch(() => "error" as const);
+        return Response.json({ ok: true, googleSync }, { headers });
+      }
+      return Response.json({ ok: true }, { headers });
     }
     case "bloquear": {
       const result = await addBlock(owner, body);

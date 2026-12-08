@@ -10,8 +10,9 @@ const columns = Object.fromEntries(['id', 'name', 'ownerId', 'rut', 'birthDate']
 const patient = { id: 17, name: 'Persona Ficticia de Prueba', ownerId: 'owner-a', rut: '', birthDate: '' };
 const when = { day: '2099-04-02', time: '11:00', minutes: 30 };
 
-function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [] } = {}) {
+function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], googleSync = 'ok' } = {}) {
   const writes = [];
+  const cancellations = [];
   const db = { select: fields => ({ from: () => ({ where: conditions => ({ limit: async () => {
     if (conditions.some(({ column, value }) => patient[column] !== value)) return [];
     return [Object.fromEntries(Object.entries(fields).map(([key, column]) => [key, patient[column]]))];
@@ -19,7 +20,8 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [] } =
   const calendarDb = { prepare: sql => ({ bind: (...values) => ({
     first: async () => {
       if (sql.startsWith('INSERT')) { writes.push(values); return { id: 41 }; }
-      return { id: 41, patient_id: 17, day: when.day, time: when.time, minutes: when.minutes, reason: 'Control' };
+      if (sql.startsWith('SELECT status FROM appointment_attendance')) return { status: 'cancelada' };
+      return { id: 41, patient_id: 17, day: when.day, time: when.time, minutes: when.minutes, reason: 'Control', status: 'agendada' };
     },
   }) }) };
   const imports = {
@@ -35,17 +37,17 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [] } =
     '@/app/patient-identity': { storedNameMatchScore: () => 1, bestStoredNameMatches: (_name, candidates) => candidates },
     '@/db': { getDb: () => db },
     '@/db/schema': { patients: columns, evolutions: {}, calendarEvents: {} },
-    '@/app/agenda-box-db': { listBlocks: async () => blocks, loadBoxAppointments: async () => busy, validateAppointmentBooking: async () => null },
+    '@/app/agenda-box-db': { listBlocks: async () => blocks, loadBoxAppointments: async () => busy, validateAppointmentBooking: async () => null, setBoxStatus: async () => true, updateBoxAppointment: async () => ({ ok: true }) },
     '@/app/box-db': { db: () => calendarDb },
     '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
-    '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => refresh, pushAppointmentToGoogle: async () => calendarStatus },
+    '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => refresh, pushAppointmentToGoogle: async () => calendarStatus, appointmentGoogleSyncState: async () => googleSync, cancelLinkedAppointmentInGoogle: async (owner, id) => { cancellations.push([owner, id]); return googleSync; } },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
     '@/lib/agenda-box': { blocksOn: items => items },
   };
   const exported = {};
   runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name in imports, name); return imports[name]; }, Request, Response, URL, TextEncoder, crypto, Intl, Date });
   return {
-    writes,
+    writes, cancellations,
     async call(name, args, owner = 'owner-a') {
       const response = await exported.POST(new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': owner }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }));
       return (await response.json()).result.structuredContent;
@@ -59,6 +61,21 @@ test('informa cita y bloqueo que cruzan el tramo solicitado', async () => {
   assert.equal(result.available, false);
   assert.equal(result.conflicts, 1);
   assert.equal(result.blocked, 1);
+});
+
+test('cancela la cita identificada, pide borrar su evento enlazado y comunica si Google queda pendiente', async () => {
+  const h = setup({ googleSync: 'pending' });
+  const result = await h.call('cancel_app_appointment', { appointmentId: 41, patientId: 17, fullName: patient.name, confirmed: true });
+  assert.equal(result.cancelled, true);
+  assert.equal(result.googleSync, 'pending');
+  assert.deepEqual(h.cancellations, [['owner-a', 41]]);
+});
+
+test('mover informa el estado confirmado de Google tras releer la cita', async () => {
+  const h = setup({ googleSync: 'ok' });
+  const result = await h.call('move_app_appointment', { appointmentId: 41, patientId: 17, fullName: patient.name, day: when.day, time: when.time, confirmed: true });
+  assert.equal(result.changed, true);
+  assert.equal(result.googleSync, 'ok');
 });
 
 test('crea una cita futura confirmada, relee D1 y comunica el estado de Google', async () => {

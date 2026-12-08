@@ -1717,6 +1717,39 @@ export async function deleteAppointmentEverywhere(ownerId: string, appointmentId
   return status;
 }
 
+/** Cancela solo el evento de Google enlazado; la cita de SpeakDent permanece en el historial. */
+export async function cancelLinkedAppointmentInGoogle(ownerId: string, appointmentId: number): Promise<"ok" | "pending" | "sin-conexion"> {
+  const db = database();
+  await ensureCalendarTable();
+  await (await import("@/app/calendar-two-way")).ensureTwoWay();
+  const link = await db.prepare("SELECT google_sub, calendar_id, event_id, google_status FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?")
+    .bind(ownerId, appointmentId).first<{ google_sub: string; calendar_id: string; event_id: string; google_status: string | null }>();
+  if (!link) {
+    await db.prepare("DELETE FROM google_pending_writes WHERE owner_id = ? AND appointment_id = ? AND op = 'upsert'").bind(ownerId, appointmentId).run();
+    return "sin-conexion";
+  }
+  if (link.google_status === "cancelled") return "ok";
+  const twoWay = await import("@/app/calendar-two-way");
+  await twoWay.enqueuePending(ownerId, appointmentId, "delete", "cancelación en SpeakDent", { googleSub: link.google_sub, calendarId: link.calendar_id, eventId: link.event_id });
+  await processPendingWrites(ownerId);
+  const pending = await db.prepare("SELECT appointment_id FROM google_pending_writes WHERE owner_id = ? AND appointment_id = ? AND op = 'delete'")
+    .bind(ownerId, appointmentId).first<{ appointment_id: number }>();
+  return pending ? "pending" : "ok";
+}
+
+/** Estado comprobado de la sincronización de una cita después de moverla o cancelarla. */
+export async function appointmentGoogleSyncState(ownerId: string, appointmentId: number): Promise<"ok" | "pending" | "sin-conexion"> {
+  await ensureCalendarTable();
+  await (await import("@/app/calendar-two-way")).ensureTwoWay();
+  const db = database();
+  const pending = await db.prepare("SELECT appointment_id FROM google_pending_writes WHERE owner_id = ? AND appointment_id = ? LIMIT 1")
+    .bind(ownerId, appointmentId).first<{ appointment_id: number }>();
+  if (pending) return "pending";
+  const link = await db.prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?")
+    .bind(ownerId, appointmentId).first<{ appointment_id: number }>();
+  return link ? "ok" : "sin-conexion";
+}
+
 type TwoWayGoogleEvent = { id?: string; status?: string; updated?: string; summary?: string; iCalUID?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
 const googleCalendarIdOf = (calendarKey: string) => calendarKey.split(":").slice(2).join(":");
 
@@ -1741,13 +1774,21 @@ export async function processPendingWrites(ownerId?: string) {
           const token = await getAccessToken({ userId: owner, displayName: "", email: row.google_email, fullName: null }, row as unknown as DriveConnection, config.clientSecret);
           const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(googleCalendarIdOf(item.calendar_id)) + "/events/" + encodeURIComponent(item.event_id), { method: "DELETE", headers: { Authorization: "Bearer " + token } });
           if (!response.ok && response.status !== 404 && response.status !== 410) throw new Error("HTTP " + response.status);
-          await database().prepare("DELETE FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ? AND event_id = ?").bind(owner, item.appointment_id, item.event_id).run();
+          const kept = await database().prepare("SELECT id FROM appointments WHERE owner_id = ? AND id = ?").bind(owner, item.appointment_id).first<{ id: number }>();
+          if (kept) {
+            await database().prepare("UPDATE appointment_google_events SET google_status = 'cancelled', app_changed_at = NULL WHERE owner_id = ? AND appointment_id = ? AND event_id = ?").bind(owner, item.appointment_id, item.event_id).run();
+          } else {
+            await database().prepare("DELETE FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ? AND event_id = ?").bind(owner, item.appointment_id, item.event_id).run();
+          }
+          await database().prepare("UPDATE calendar_events SET status = 'cancelled', imported_at = ? WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(now(), owner, item.calendar_id, item.event_id).run();
           await twoWay.finishPending(owner, item.appointment_id, "delete");
           done++;
           continue;
         }
         const appointment = await database().prepare("SELECT a.id, a.patient_id, a.day, a.time, a.reason, a.minutes, p.name, b.name AS box, COALESCE(pr.name, a.professional) AS professional FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id LEFT JOIN treatment_boxes b ON b.id = a.box_id AND b.owner_id = a.owner_id LEFT JOIN professionals pr ON pr.id = a.professional_id AND pr.owner_id = a.owner_id WHERE a.id = ? AND a.owner_id = ?").bind(item.appointment_id, owner).first<{ id: number; patient_id: number; day: string; time: string; reason: string; minutes: number | null; name: string | null; box: string | null; professional: string | null }>();
         if (!appointment) { await twoWay.finishPending(owner, item.appointment_id, "upsert"); continue; }
+        const cancelled = await database().prepare("SELECT status FROM appointment_attendance WHERE owner_id = ? AND source = 'app' AND ref_id = ?").bind(owner, item.appointment_id).first<{ status: string }>();
+        if (cancelled?.status === "cancelada") { await twoWay.finishPending(owner, item.appointment_id, "upsert"); continue; }
         const link = await database().prepare("SELECT google_sub, calendar_id, event_id, app_changed_at FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?").bind(owner, item.appointment_id).first<{ google_sub: string; calendar_id: string; event_id: string; app_changed_at: string | null }>();
         if (!link) {
           const status = await pushAppointmentToGoogle(owner, { id: appointment.id, day: appointment.day, time: appointment.time, reason: appointment.reason, minutes: appointment.minutes, box: appointment.box ?? undefined, professional: appointment.professional }, appointment.name ?? "", appointment.patient_id);
