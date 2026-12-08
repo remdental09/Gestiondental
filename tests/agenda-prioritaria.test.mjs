@@ -129,3 +129,16 @@ test('«Día por box» ofrece la estrella, se refresca al agendar fuera y la lis
   assert.match(page, /setNewAppt\(null\);\s*await star\(-data\.appointment\.id\)/);
   assert.match(src('components/priority.tsx'), /return error \? <p role="alert"/);
 });
+
+test("al editar una cita solo se guarda la prioridad que cambió", async () => {
+  const { priorityChange, priorityDraft } = await import("../lib/priority.ts");
+  const current = { note: "Corona pieza 1.6", remindDays: 7 };
+  assert.deepEqual(priorityDraft(), { on: false, remindDays: 3, note: "" });
+  assert.deepEqual(priorityDraft(current), { on: true, ...current });
+  assert.equal(priorityChange(null, current), null);
+  assert.equal(priorityChange(priorityDraft(current), current), null);
+  assert.equal(priorityChange({ on: false, remindDays: 3, note: "" }), null);
+  assert.deepEqual(priorityChange({ on: false, remindDays: 7, note: "" }, current), { method: "DELETE" });
+  assert.deepEqual(priorityChange({ on: true, remindDays: 1, note: " Prótesis " }), { method: "PUT", note: "Prótesis", remindDays: 1 });
+  assert.deepEqual(priorityChange({ on: true, remindDays: 14, note: current.note }, current), { method: "PUT", note: current.note, remindDays: 14 });
+});
