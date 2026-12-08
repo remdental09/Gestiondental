@@ -8,7 +8,7 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const orm = require('drizzle-orm');
 const { drizzle } = require('drizzle-orm/d1');
-const LIBS = ['attachment-name', 'drive-backup-tables', 'drive-backup-rotation', 'backup-markdown', 'implants', 'biomedical-products', 'budget-plans', 'anamnesis', 'patient-address', 'cron-budget', 'consent-signature', 'priority', 'calendar-two-way', 'calendar-import', 'agenda-box', 'professionals'];
+const LIBS = ['attachment-name', 'drive-backup-tables', 'drive-backup-rotation', 'backup-markdown', 'implants', 'biomedical-products', 'budget-plans', 'anamnesis', 'patient-address', 'cron-budget', 'consent-signature', 'priority', 'calendar-two-way', 'calendar-import', 'agenda-box', 'professionals', 'appointment-booking', 'appointment-events', 'next-control', 'dashboard'];
 const modules = Object.fromEntries(await Promise.all(LIBS.map(async name => ['@/lib/' + name, await import(`../../lib/${name}.ts`)])));
 modules['@/db/schema'] = await import('../../db/schema.ts');
 const compile = name => ts.transpileModule(readFileSync(new URL(`../../app/${name}.ts`, import.meta.url), 'utf8'), {
@@ -64,8 +64,11 @@ export async function clinic(patients = 1) {
   const env = { DB, BUCKET: { get: async () => ({ arrayBuffer: async () => new Uint8Array(10).buffer }) }, GOOGLE_DRIVE_CLIENT_ID: 'id', GOOGLE_DRIVE_CLIENT_SECRET: SECRET };
   const loaded = new Map();
   const load = name => {
+    // Importaciones relativas entre archivos de app/ (p. ej. «./calendar-ics.ts»).
+    if (name.startsWith('./')) name = '@/app/' + name.slice(2).replace(/\.ts$/, '');
     if (name === 'cloudflare:workers') return { env };
     if (name === 'drizzle-orm') return orm;
+    if (name === 'ical.js') return require('ical.js');
     if (name === '@/db') return { getDb: () => drizzle(DB, { schema: modules['@/db/schema'] }) };
     if (name === '@/app/appointment-mail-db') return {};
     if (modules[name]) return modules[name];
@@ -94,6 +97,6 @@ export async function clinic(patients = 1) {
   const evolve = (body) => sqlite.prepare("INSERT INTO evolutions (owner_id, patient_id, clinical_date, recorded_at, title, body, backup_status) VALUES ('owner', 1, '2026-01-01', '2026-01-01', 'Control', ?, 'not_configured')").run(body);
   const count = table => sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
   const files = kind => [...google.files.values()].filter(file => kind === 'attachment' ? file.attachment : file.mimeType?.endsWith(kind)).length;
-  return { ...oauth, ...backup, sqlite, d1, google, user, addMirror, attach, evolve, count, files, status: () => oauth.googleDriveStatus(user) };
+  return { ...oauth, ...backup, load, sqlite, d1, google, user, addMirror, attach, evolve, count, files, status: () => oauth.googleDriveStatus(user) };
 }
 

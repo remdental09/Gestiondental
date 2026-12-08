@@ -11,9 +11,13 @@ test("rechaza horas pasadas y fechas imposibles según America/Santiago", () => 
   assert.equal(isFutureChileAppointment("2026-12-07", "24:00", now), false);
 });
 
-test("impide duplicar motivo del mismo paciente y cruces de box o profesional", () => {
+test("permite repetir motivo a otra hora e impide los cruces de horario, box o profesional", () => {
   const row = { id: 2, patient_id: 7, time: "08:30", minutes: 60, box_id: 1, professional_id: 3, reason: "Pieza 3" };
-  assert.match(appointmentConflictMessage({ patientId: 7, day: "2099-11-20", time: "20:30", reason: "Pieza 3" }, [row]) ?? "", /mismo motivo/);
+  // Mismo paciente y motivo: a otra hora se agenda; a la misma hora, no.
+  assert.equal(appointmentConflictMessage({ patientId: 7, day: "2099-11-20", time: "20:30", reason: "Pieza 3" }, [row]), null);
+  assert.match(appointmentConflictMessage({ patientId: 7, day: "2099-11-20", time: "08:30", reason: "Pieza 3" }, [row]) ?? "", /en ese horario/);
+  // Lo que la app agenda sola (controles pendientes) sigue sin repetir el motivo ese día.
+  assert.match(appointmentConflictMessage({ patientId: 7, day: "2099-11-20", time: "20:30", reason: "Pieza 3", oncePerDay: true }, [row]) ?? "", /mismo motivo/);
   assert.match(appointmentConflictMessage({ patientId: 8, day: "2099-11-20", time: "09:00", minutes: 30, reason: "Control", boxId: 1 }, [row]) ?? "", /box/);
   assert.match(appointmentConflictMessage({ patientId: 8, day: "2099-11-20", time: "09:00", minutes: 30, reason: "Control", professionalId: 3 }, [row]) ?? "", /profesional/);
   assert.equal(appointmentConflictMessage({ patientId: 8, day: "2099-11-20", time: "09:30", minutes: 30, reason: "Control", boxId: 2, professionalId: 4 }, [row]), null);

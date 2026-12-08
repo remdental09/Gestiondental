@@ -16,13 +16,13 @@ const patientName = async (ownerId: string, patientId: number) =>
   (await database().prepare("SELECT name FROM patients WHERE id = ? AND owner_id = ?").bind(patientId, ownerId).first<{ name: string }>())?.name ?? "";
 
 /** Crea la cita del control (una sola vez) y la escribe en Google Calendar si se puede. */
-export async function scheduleControl(ownerId: string, controlId: number, time: string = DEFAULT_CONTROL_TIME): Promise<AgendaOutcome> {
+export async function scheduleControl(ownerId: string, controlId: number, time: string = DEFAULT_CONTROL_TIME, automatic = false): Promise<AgendaOutcome> {
   const control = await getControl(ownerId, controlId);
   if (!control) return { control: null, calendar: "sin-cita" };
   const reason = controlAppointmentReason(control.reason);
   const hour = isClockTime(time) ? time : DEFAULT_CONTROL_TIME;
   const { validateAppointmentBooking } = await import("@/app/agenda-box-db");
-  const conflict = await validateAppointmentBooking(ownerId, { patientId: control.patientId, day: control.dueOn, time: hour, reason, minutes: 30 });
+  const conflict = await validateAppointmentBooking(ownerId, { patientId: control.patientId, day: control.dueOn, time: hour, reason, minutes: 30, oncePerDay: automatic });
   if (conflict) return { control, calendar: "sin-cita", error: conflict };
   if (!(await claimControlForAgenda(ownerId, controlId))) return { control: await getControl(ownerId, controlId), calendar: "sin-cita" };
   let appointmentId: number | null = null;
@@ -106,7 +106,7 @@ export async function rescheduleRemovedControl(ownerId: string, controlId: numbe
 export async function backfillControlAppointments(ownerId: string, today: string) {
   let created = 0;
   for (const id of await controlsMissingAppointment(ownerId, today)) {
-    const outcome = await scheduleControl(ownerId, id).catch(() => null);
+    const outcome = await scheduleControl(ownerId, id, DEFAULT_CONTROL_TIME, true).catch(() => null);
     if (outcome?.control?.appointmentId) created++;
   }
   return created;
