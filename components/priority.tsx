@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { useAgendaRefresh } from "@/components/use-agenda-refresh";
 import { santiagoDateISO } from "@/app/agenda-week";
-import { countdownLabel, dayLabel, daysUntil, DEFAULT_REMIND_DAYS, MAX_REMIND_DAYS, noticeText, priorityState, priorityText, REMIND_CHOICES, REPEAT_CHOICES, type PriorityDraft, type PriorityItem } from "@/lib/priority";
+import { countdownLabel, dayLabel, daysUntil, DEFAULT_REMIND_DAYS, MAX_REMIND_DAYS, MAX_REPEAT_DAYS, MAX_REPEAT_HOURS, noticeText, priorityState, priorityText, REMIND_CHOICES, REPEAT_CHOICES, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 
 export async function sendPriority(method: "PUT" | "PATCH" | "DELETE", body: { eventId: number; note?: string; remindDays?: number; repeatEvery?: number; ready?: boolean }) {
   const response = await fetch("/api/prioridades", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -55,6 +55,14 @@ function firstMailDay(now = new Date()) {
 
 function RemindDays({ value, repeatEvery, day, onChange }: { value: number; repeatEvery: number; day?: string; onChange: (value: { remindDays: number; repeatEvery: number }) => void }) {
   const setDays = (remindDays: number) => onChange({ remindDays, repeatEvery });
+  // La unidad elegida se recuerda aunque aún no haya número escrito.
+  const [chosenUnit, setUnit] = useState<"dias" | "horas">("dias");
+  const unit = repeatEvery < 0 ? "horas" : repeatEvery > 0 ? "dias" : chosenUnit;
+  const setEvery = (count: number, next: "dias" | "horas") => {
+    setUnit(next);
+    const clean = Math.max(0, Math.min(next === "horas" ? MAX_REPEAT_HOURS : MAX_REPEAT_DAYS, Math.trunc(count || 0)));
+    onChange({ remindDays: value, repeatEvery: next === "horas" && clean ? -clean : clean });
+  };
   return <div className="space-y-2">
     <p className="text-sm font-medium">Empezar a avisarme, antes de la cita</p>
     <div className="grid grid-cols-4 gap-1 rounded-2xl border border-[#efe7df] bg-white p-1">
@@ -68,11 +76,18 @@ function RemindDays({ value, repeatEvery, day, onChange }: { value: number; repe
     <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#efe7df] bg-white p-1" data-testid="priority-repeat">
       {REPEAT_CHOICES.map(every => <button key={every} type="button" aria-pressed={repeatEvery === every} onClick={() => onChange({ remindDays: value, repeatEvery: every })} className={"min-h-11 rounded-xl text-sm font-semibold " + (repeatEvery === every ? "bg-[#594775] text-white" : "text-[#594775] hover:bg-[#f6f1ec]")}>{REPEAT_LABELS[every]}</button>)}
     </div>
+    <div className="flex items-center justify-end gap-2 text-xs text-[#6e6b7b]">Otro: cada
+      <Input type="number" inputMode="numeric" min={1} max={unit === "horas" ? MAX_REPEAT_HOURS : MAX_REPEAT_DAYS} value={repeatEvery ? Math.abs(repeatEvery) : ""} aria-label="Repetir cada" className="h-9 w-16 bg-white text-center" onChange={event => setEvery(Number(event.target.value), unit)} />
+      <select aria-label="Horas o días" value={unit} onChange={event => setEvery(Math.abs(repeatEvery), event.target.value as "dias" | "horas")} className="h-9 rounded-lg border border-[#ded6cf] bg-white px-2 text-sm">
+        <option value="dias">días</option>
+        <option value="horas">horas</option>
+      </select>
+    </div>
     {day && /^\d{4}-\d{2}-\d{2}$/.test(day) && <p role="status" className="text-sm text-[#594775]" data-testid="priority-when">{noticeText(day, value, repeatEvery, firstMailDay())}</p>}
   </div>;
 }
 
-const HowItWarns = () => <p className="text-xs leading-5 text-[#6e6b7b]">Te avisamos con una notificación de Google Calendar (hasta 28 días antes) y un correo en la mañana, si los tienes conectados. En Google caben 4 notificaciones de días antes; el correo las sigue todas.</p>;
+const HowItWarns = () => <p className="text-xs leading-5 text-[#6e6b7b]">Te avisamos con una notificación de Google Calendar (hasta 28 días antes) y un correo en la mañana, si los tienes conectados. Si eliges horas, el correo sale con ese ritmo. En Google caben 4 notificaciones antes de la cita; el correo las sigue todas.</p>;
 
 /** Fila con interruptor para «prioritaria»; al encenderlo se abren sus opciones. */
 function PrioritySwitch({ on, onToggle, testId, children }: { on: boolean; onToggle: () => void; testId: string; children: React.ReactNode }) {

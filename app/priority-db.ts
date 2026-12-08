@@ -1,7 +1,6 @@
 import { ensureAttendance } from "@/app/attendance-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
 import { chileDayTime } from "@/lib/calendar-two-way";
-import { chileDay } from "@/lib/chile-day";
 import { cleanRemindDays, cleanRepeatEvery, type PriorityItem } from "@/lib/priority";
 
 /**
@@ -101,7 +100,7 @@ export async function priorityOwners(): Promise<string[]> {
 export async function sentPriorityMails(ownerId: string): Promise<Map<string, string>> {
   const db = await mailsTable();
   const rows = (await db.prepare("SELECT event_id, day, remind_days, sent_at FROM appointment_priority_mails WHERE owner_id = ?").bind(ownerId).all<{ event_id: number; day: string; remind_days: number; sent_at: string }>()).results;
-  return new Map(rows.map(row => [`${row.event_id}|${row.day}|${row.remind_days}`, chileDay(row.sent_at)]));
+  return new Map(rows.map(row => [`${row.event_id}|${row.day}|${row.remind_days}`, row.sent_at]));
 }
 
 export async function notePriorityMails(ownerId: string, items: PriorityItem[], now = new Date()) {

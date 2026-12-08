@@ -1,3 +1,5 @@
+import { chileDay } from "./chile-day.ts";
+
 /**
  * Agenda prioritaria (VIP): una cita marcada con estrella, con lo que hay que asegurar y cuántos días antes avisar.
  * Lógica pura (sin red ni base de datos) para poder probarla. Las fechas son días de Chile AAAA-MM-DD.
@@ -20,7 +22,7 @@ export type PriorityItem = {
   /** Lo que hay que asegurar, si se escribió aparte del motivo. */
   note: string;
   remindDays: number;
-  /** 0 = avisar una vez; 1 = cada día; 2 = cada 2 días, desde que empieza el aviso hasta la cita. */
+  /** Ritmo del aviso hasta la cita: 0 = una vez; N > 0 = cada N días; N < 0 = cada -N horas. */
   repeatEvery: number;
   readyAt: string | null;
 };
@@ -49,7 +51,13 @@ export function cleanRemindDays(value: unknown): number {
 }
 
 export const REPEAT_CHOICES = [0, 1, 2] as const;
-export const cleanRepeatEvery = (value: unknown): number => value === 1 || value === 2 ? value : 0;
+export const MAX_REPEAT_DAYS = 30;
+export const MAX_REPEAT_HOURS = 23;
+export const cleanRepeatEvery = (value: unknown): number =>
+  typeof value === "number" && Number.isInteger(value) && value >= -MAX_REPEAT_HOURS && value <= MAX_REPEAT_DAYS ? value || 0 : 0;
+
+/** Los avisos cada pocas horas no suenan de noche: salen entre estas horas (Chile). */
+const AWAKE_FROM = 8, AWAKE_TO = 22;
 
 const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -66,11 +74,16 @@ export function noticeDays(day: string, remindDays: number, repeatEvery: number,
 
 /** La frase que explica, bajo las opciones, cuándo se va a avisar. */
 export function noticeText(day: string, remindDays: number, repeatEvery: number, from?: string): string {
+  if (repeatEvery < 0) {
+    const first = noticeDays(day, remindDays, 0, from)[0] ?? day;
+    const every = repeatEvery === -1 ? "cada hora" : `cada ${-repeatEvery} horas`;
+    return `Te escribiremos ${every}, entre las ${AWAKE_FROM}:00 y las ${AWAKE_TO}:00, desde el ${dayLabel(first)} hasta la hora de la cita. Si la marcas como lista, dejan de llegar.`;
+  }
   const days = noticeDays(day, remindDays, repeatEvery, from);
   if (!days.length) return "Ya no alcanza a salir el correo antes de la cita.";
   const labels = days.map(dayLabel);
   if (!repeatEvery) return `Te avisaremos una sola vez: el ${labels[0]}.`;
-  const every = repeatEvery === 1 ? "cada día" : "cada 2 días";
+  const every = repeatEvery === 1 ? "cada día" : `cada ${repeatEvery} días`;
   const list = labels.length === 1 ? `el ${labels[0]}`
     : labels.length <= 5 ? `el ${labels.slice(0, -1).join(", ")} y ${labels.at(-1)}`
     : `desde el ${labels[0]} hasta el ${labels.at(-1)} (${labels.length} avisos)`;
@@ -112,29 +125,46 @@ const GOOGLE_MAX_DAY_REMINDERS = 4;
  */
 export function googleReminders(remindDays: number | null, repeatEvery = 0): { useDefault: boolean; overrides: Array<{ method: "popup"; minutes: number }> } {
   if (remindDays === null) return { useDefault: true, overrides: [] };
-  const days = [remindDays];
-  if (repeatEvery) for (let next = remindDays - repeatEvery; next >= 1; next -= repeatEvery) days.push(next);
+  const clamp = (value: number) => Math.min(Math.max(value, 60), GOOGLE_MAX_REMINDER_MINUTES);
+  let all = [remindDays * 1440];
+  if (repeatEvery > 0) for (let next = remindDays - repeatEvery; next >= 1; next -= repeatEvery) all.push(next * 1440);
+  // Por horas: el del primer día y las últimas repeticiones antes de la cita.
+  if (repeatEvery < 0) all = [...(remindDays ? all : []), ...[3, 2, 1].map(times => times * -repeatEvery * 60)];
+  const wanted = [...new Set(all.map(clamp))].sort((a, b) => b - a);
   // Si no caben todos, quedan el primero y los más cercanos a la cita.
-  const kept = days.length > GOOGLE_MAX_DAY_REMINDERS ? [days[0], ...days.slice(1 - GOOGLE_MAX_DAY_REMINDERS)] : days;
-  const minutes = [...new Set(kept.map(day => Math.min(Math.max(day * 1440, 60), GOOGLE_MAX_REMINDER_MINUTES)))];
-  return { useDefault: false, overrides: [...minutes, 30].map(value => ({ method: "popup" as const, minutes: value })) };
+  const kept = wanted.length > GOOGLE_MAX_DAY_REMINDERS ? [wanted[0], ...wanted.slice(1 - GOOGLE_MAX_DAY_REMINDERS)] : wanted;
+  return { useDefault: false, overrides: [...kept, 30].map(value => ({ method: "popup" as const, minutes: value })) };
 }
+
+const chileClock = (now: Date) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Santiago" }).format(now);
 
 /** El correo sale en la mañana: desde las 8:00 y, si algo falló, se reintenta hasta antes de las 12:00 (Chile). */
 export function isPriorityMailWindow(now: Date): boolean {
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "America/Santiago" }).format(now)) % 24;
-  return hour >= 8 && hour < 12;
+  const hour = Number(chileClock(now).slice(0, 2));
+  return hour >= AWAKE_FROM && hour < 12;
+}
+
+/** Horas en que puede salir algún aviso (los repetidos por horas siguen toda la tarde). */
+export function isPriorityAwake(now: Date): boolean {
+  const hour = Number(chileClock(now).slice(0, 2));
+  return hour >= AWAKE_FROM && hour < AWAKE_TO;
 }
 
 /** Lo enviado se anota por cita, día y plazo: si cambia de día o de plazo, se vuelve a avisar. */
 export const priorityMailKey = (item: Pick<PriorityItem, "eventId" | "day" | "remindDays">) => `${item.eventId}|${item.day}|${item.remindDays}`;
 
-/** `sent` = día (Chile) del último correo de cada cita; con repetición se vuelve a enviar pasados esos días. */
-export const duePriorityMails = (items: PriorityItem[], today: string, sent: ReadonlyMap<string, string>) =>
+/** `sent` = cuándo salió el último correo de cada cita; con repetición se vuelve a enviar pasado ese tiempo. */
+export const duePriorityMails = (items: PriorityItem[], today: string, sent: ReadonlyMap<string, string>, now: Date) =>
   items.filter(item => {
     if (item.day < today || priorityState(item, today) !== "avisar") return false;
     const last = sent.get(priorityMailKey(item));
-    return !last || (item.repeatEvery > 0 && daysUntil(last, today) >= item.repeatEvery);
+    if (item.repeatEvery < 0) {
+      if (!isPriorityAwake(now) || (item.day === today && chileClock(now) >= item.time)) return false;
+      // El envío corre una vez por hora: se tolera que se adelante unos minutos.
+      return !last || now.getTime() - Date.parse(last) >= (-item.repeatEvery * 60 - 15) * 60_000;
+    }
+    if (!isPriorityMailWindow(now)) return false;
+    return !last || (item.repeatEvery > 0 && daysUntil(chileDay(last), today) >= item.repeatEvery);
   });
 
 const html = (value: string) => value.replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
