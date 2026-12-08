@@ -80,6 +80,31 @@ export async function removePriority(ownerId: string, eventId: number): Promise<
   return keys.length > 0;
 }
 
+const MAILS_DDL = "CREATE TABLE IF NOT EXISTS appointment_priority_mails (owner_id TEXT NOT NULL, event_id INTEGER NOT NULL, day TEXT NOT NULL, remind_days INTEGER NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (owner_id, event_id, day, remind_days))";
+async function mailsTable() {
+  const db = await database();
+  await db.prepare(MAILS_DDL).run();
+  return db;
+}
+
+/** Espacios con alguna cita marcada. */
+export async function priorityOwners(): Promise<string[]> {
+  const db = await database();
+  return (await db.prepare("SELECT DISTINCT owner_id FROM appointment_priorities").bind().all<{ owner_id: string }>()).results.map(row => row.owner_id);
+}
+
+/** Avisos por correo ya enviados, como `priorityMailKey`. */
+export async function sentPriorityMails(ownerId: string): Promise<Set<string>> {
+  const db = await mailsTable();
+  const rows = (await db.prepare("SELECT event_id, day, remind_days FROM appointment_priority_mails WHERE owner_id = ?").bind(ownerId).all<{ event_id: number; day: string; remind_days: number }>()).results;
+  return new Set(rows.map(row => `${row.event_id}|${row.day}|${row.remind_days}`));
+}
+
+export async function notePriorityMails(ownerId: string, items: PriorityItem[]) {
+  const db = await mailsTable();
+  for (const item of items) await db.prepare("INSERT OR IGNORE INTO appointment_priority_mails (owner_id, event_id, day, remind_days, sent_at) VALUES (?, ?, ?, ?, ?)").bind(ownerId, item.eventId, item.day, item.remindDays, new Date().toISOString()).run();
+}
+
 /** Estados que cierran el aviso. «Reagendada» no: la misma cita suele moverse de día y hay que seguir avisando. */
 const CLOSED = "('atendida', 'inasistida', 'cancelada')";
 const open = (app: string, cal: string) => `NOT EXISTS (SELECT 1 FROM appointment_attendance t WHERE t.owner_id = p.owner_id AND t.status IN ${CLOSED} AND ((t.source = 'app' AND t.ref_id = ${app}) OR (t.source = 'cal' AND t.ref_id = ${cal})))`;
