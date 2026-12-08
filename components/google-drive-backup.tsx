@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isBackupDeferred } from "@/lib/backup-status";
 
 type DriveStatus = {
   configured: boolean;
@@ -40,8 +41,13 @@ export function GoogleDriveBackup() {
   const refreshStatus = useCallback(async () => {
     try {
       const response = await fetch("/api/drive/status", { cache: "no-store" });
-      if (response.ok) setStatus(await response.json() as DriveStatus);
+      if (response.ok) {
+        const next = await response.json() as DriveStatus;
+        setStatus(next);
+        return next;
+      }
     } catch { /* se mantiene el último estado conocido */ }
+    return null;
   }, []);
 
   const syncQueue = useCallback(async () => {
@@ -52,6 +58,7 @@ export function GoogleDriveBackup() {
     let afterPatientId = 0;
     let complete = false;
     let failed = false;
+    let deferred = false;
     let pages = 0;
     let lastMessage = "";
     try {
@@ -77,7 +84,10 @@ export function GoogleDriveBackup() {
           }
         }
         if (!result) throw new Error(lastError || "sin conexión");
-        if (result.results?.some(item => !item.saved)) { failed = true; const bad = result.results.find(item => !item.saved && item.message); if (bad?.message) lastMessage = bad.message; }
+        const missed = (result.results ?? []).filter(item => !item.saved);
+        const broken = missed.filter(item => !isBackupDeferred(item.message));
+        if (missed.length > broken.length) deferred = true;
+        if (broken.length) { failed = true; const bad = broken.find(item => item.message); if (bad?.message) lastMessage = bad.message; }
         complete = Boolean(result.complete);
         afterPatientId = Number(result.nextAfterPatientId || 0);
         pages += 1;
@@ -88,10 +98,12 @@ export function GoogleDriveBackup() {
       setSyncError(!success);
       setMessage(!success
         ? "Hay fichas que no se pudieron respaldar. Puedes reintentar sin perder los cambios guardados." + (lastMessage ? " Motivo: " + lastMessage : "")
-        : complete
+        : deferred
+          ? "Una ficha se estaba editando mientras se copiaba; se copiará en el próximo intento."
+          : complete
           ? "Los respaldos pendientes se sincronizaron con Google Drive."
           : "Se revisaron las fichas más recientes de esta visita; el resto lo revisa solo el respaldo automático cada 20 minutos.");
-      return success;
+      return success && !deferred;
     } catch (error) {
       setSyncError(true);
       const reason = error instanceof Error ? error.message : "";
@@ -114,8 +126,9 @@ export function GoogleDriveBackup() {
         setSyncError(false);
         setMessage("Respaldo actualizado en Google Drive.");
       } else {
-        setSyncError(true);
-        setMessage("La ficha quedó guardada en Gestión Dental; el respaldo en Drive quedó pendiente. Se reintentará en unos segundos.");
+        setSyncError(!isBackupDeferred(result?.message));
+        // Sin más reintentos desde esta página no se promete uno: lo toma la revisión automática.
+        setMessage("La ficha quedó guardada en Gestión Dental; el respaldo en Drive quedó pendiente. " + (retries.current < 3 ? "Se reintentará en unos segundos." : "Lo copiará la revisión automática (cada 20 minutos)."));
         if (retryTimer.current) clearTimeout(retryTimer.current);
         if (retries.current < 3) {
           retries.current += 1;
@@ -129,6 +142,17 @@ export function GoogleDriveBackup() {
       void refreshStatus();
     };
     window.addEventListener("gestion-dental:drive-backup", onBackup);
+    // Al volver a la app (el celular la deja congelada) se pregunta de nuevo: no se muestra un aviso ya resuelto.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      void refreshStatus().then(next => {
+        if (!active || !next?.lastRun?.ok || running.current || retryTimer.current) return;
+        retries.current = 0;
+        setSyncError(false);
+        setMessage("");
+      });
+    };
+    document.addEventListener("visibilitychange", onVisible);
     void (async () => {
       try {
         const response = await fetch("/api/drive/status", { cache: "no-store" });
@@ -164,6 +188,7 @@ export function GoogleDriveBackup() {
       active = false;
       if (retryTimer.current) clearTimeout(retryTimer.current);
       window.removeEventListener("gestion-dental:drive-backup", onBackup);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [syncQueue, refreshStatus]);
 
@@ -191,6 +216,7 @@ export function GoogleDriveBackup() {
     );
   }
   const failures = status.failures ?? [];
+  const lastFailed = !!status.lastRun && !status.lastRun.ok && !isBackupDeferred(status.lastRun.detail);
   return (
     <section className="group relative mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-500" aria-label="Respaldo de Google Drive" role="status" tabIndex={0} data-testid="drive-backup-status">
       <div>
@@ -198,13 +224,13 @@ export function GoogleDriveBackup() {
         {syncError && <p className="mt-1 text-xs text-rose-800" data-testid="drive-sync-error">Algunas fichas no se pudieron respaldar; toca aquí (o pasa el ratón) para ver el motivo.</p>}
         {status.lastRun && !status.lastRun.ok && status.lastRun.detail.includes("insufficientPermissions") && <p className="mt-1"><a href="/api/drive/connect" className="font-semibold text-emerald-950 underline">Volver a conectar Google Drive</a> y dejar marcada la casilla de Drive.</p>}
         {needsReconnect(status.lastRun, message) && <p className="mt-2"><a href="/api/drive/connect" className="inline-flex min-h-10 items-center rounded-lg bg-[#594775] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4b3b62]" data-testid="drive-reconnect">Volver a conectar Google Drive</a></p>}
-        {status.lastRun && !status.lastRun.ok && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; toca aquí (o pasa el ratón) para ver el detalle.</p>}
+        {lastFailed && <p className="mt-1 text-xs text-rose-800">El último respaldo falló; toca aquí (o pasa el ratón) para ver el detalle.</p>}
         {/* Detalle: solo al pasar el ratón (o al tocar / enfocar), para que el aviso ocupe una línea. */}
         <div className="absolute left-0 top-full z-30 hidden w-[min(34rem,92vw)] pt-1 group-hover:block group-focus-within:block group-focus:block" data-testid="drive-backup-details"><div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-lg">
         {message && <p className="text-xs text-emerald-900" data-testid="drive-backup-message">{message}</p>}
         {(status.mirrors ?? []).map(mirror => <p key={mirror.email} className="mt-1 text-xs text-emerald-800">Copia adicional en {mirror.email}: {mirror.backedUp} de {mirror.total} fichas{mirror.lastVerifiedAt ? " (última " + fechaChile(mirror.lastVerifiedAt) + ")" : ""}.{mirror.backedUp < mirror.total ? " Las que faltan se copian solas en la revisión automática (cada 20 minutos)." : ""}</p>)}
         <p className="mt-1 text-xs"><a href="/api/drive/connect?mirror=1" className="text-emerald-900 underline">{(status.mirrors ?? []).length ? "Agregar otra cuenta de Drive" : "Respaldar también en otra cuenta de Drive"}</a></p>
-        {status.lastRun && <p className={"mt-1 text-xs " + (status.lastRun.ok ? "text-emerald-800" : "text-rose-800")}>Último respaldo {status.lastRun.source === "cron" ? "automático" : status.lastRun.source === "guardado" ? "al guardar" : "manual"} ({fechaChile(status.lastRun.ranAt)}): {status.lastRun.ok ? "correcto" : status.lastRun.detail}</p>}
+        {status.lastRun && <p className={"mt-1 text-xs " + (lastFailed ? "text-rose-800" : "text-emerald-800")}>Último respaldo {status.lastRun.source === "cron" ? "automático" : status.lastRun.source === "guardado" ? "al guardar" : "manual"} ({fechaChile(status.lastRun.ranAt)}): {status.lastRun.ok ? "correcto" : status.lastRun.detail}</p>}
         <p className="mt-1 text-xs text-emerald-800" data-testid="drive-last-check">{status.lastCheck ? `Última revisión automática: ${fechaChile(status.lastCheck.ranAt)} (${status.lastCheck.detail}). Se revisa cada 20 minutos.` : "La revisión automática corre cada 20 minutos; aún no hay constancia de la primera."}</p>
         </div></div>
       </div>
