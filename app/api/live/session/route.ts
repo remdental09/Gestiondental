@@ -85,7 +85,6 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         session: {
-          type: "live",
           model: "gpt-live-1.1",
           instructions: LIVE_INSTRUCTIONS,
           audio: { output: { voice: "marin" } },
