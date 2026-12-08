@@ -164,10 +164,12 @@ function toothFingerprint(chart: ChartSnapshot, tooth: number): string {
 export async function applyAcceptedChanges<Chart extends ChartSnapshot>(input: {
   patientId: number; noteId: number; shown: ChartSnapshot; chart: Chart; accepted: OdontogramChange[];
   save: (action: ChartAction) => Promise<{ odontogram?: Chart | null }>;
+  /** Piezas que la proyección de la evolución escribe sola al guardarla. */
+  projectedTeeth?: number[];
 }): Promise<{ chart: Chart; pending: string[]; applied: number[] }> {
   let chart = input.chart;
   // La corona escrita a mano ya la puso la proyección de la evolución al guardar: ese cambio no es de otra persona.
-  const projected = (tooth: number) => input.accepted.some((item) => item.tooth === tooth && item.kind === "crown"
+  const projected = (tooth: number) => Boolean(input.projectedTeeth?.includes(tooth)) && input.accepted.some((item) => item.tooth === tooth && item.kind === "crown"
     && toothFingerprint({ ...input.shown, teeth: { ...input.shown.teeth, [tooth]: item.foundation === "implant" ? "Implante" : "Corona" } }, tooth) === toothFingerprint(input.chart, tooth));
   const changed = new Set(input.accepted.map((item) => item.tooth).filter((tooth) => toothFingerprint(input.shown, tooth) !== toothFingerprint(input.chart, tooth) && !projected(tooth)));
   const accepted = input.accepted.filter((item) => !changed.has(item.tooth));

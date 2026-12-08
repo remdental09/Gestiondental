@@ -1,3 +1,4 @@
+import { isPmmaCrown, isProvisionalCrown } from "../../app/crown-evidence.ts";
 import { normalizeShades } from "./shade.ts";
 import { asksKnownAbbreviation, expandClinicShorthand } from "./clinic-shorthand.ts";
 import { dentalDictionaryHints } from "./dental-lexicon.ts";
@@ -1024,7 +1025,7 @@ function materialFrom(sentence: string): CrownMaterial | undefined {
   if (/\b(?:zirconio|circonio)\b/i.test(sentence)) return "Zirconio";
   if (/\bdisilicato\b/i.test(sentence)) return "Disilicato";
   if (/\bmetal\s*-?\s*porcelana\b|\bmetal[ -]?cer[aá]mica\b/i.test(sentence)) return "Metal cerámica";
-  if (/\b(?:pmma|polimetil\s*metacrilato)\b/i.test(sentence)) return "PMMA";
+  if (isPmmaCrown(sentence)) return "PMMA";
   if (/\bresina\b/i.test(sentence)) return "Resina";
   if (/\botro\s+material\b/i.test(sentence)) return "Otro";
   return undefined;
@@ -1212,7 +1213,7 @@ function statusFrom(sentence: string): ToothStatus | null {
     if (/\b(?:planific|se\s+indic|program)\b/i.test(sentence) || IMPLANT_LATER.test(sentence)) return null;
     return "Implante";
   }
-  if (/\b(?:coronas?|pr[oó]tesis\s+fija\s+definitiva)\b/i.test(sentence) && !/\b(?:provisori[ao]s?|provisional(?:es)?|transitori[ao]s?|corona\s+temporal)\b/i.test(sentence) && (crownPlacedToday(sentence) || !/\b(?:alargamiento|aumento|elongaci[oó]n)\s+(?:de\s+)?(?:la\s+)?corona|corona\s+cl[ií]nica|preparaci[oó]n\s+(?:para|de)\s+(?:la\s+)?corona|\bpara\s+(?:una\s+|la\s+|su\s+)?corona\b|\b(?:re)?tallad\w*\s+(?:de\s+)?(?:la\s+)?corona\b/i.test(sentence))) return "Corona";
+  if (/\b(?:coronas?|pr[oó]tesis\s+fija\s+definitiva)\b/i.test(sentence) && !/\bprovisori[ao]s?\b/i.test(sentence) && !isProvisionalCrown(sentence) && (crownPlacedToday(sentence) || !/\b(?:alargamiento|aumento|elongaci[oó]n)\s+(?:de\s+)?(?:la\s+)?corona|corona\s+cl[ií]nica|preparaci[oó]n\s+(?:para|de)\s+(?:la\s+)?corona|\bpara\s+(?:una\s+|la\s+|su\s+)?corona\b|\b(?:re)?tallad\w*\s+(?:de\s+)?(?:la\s+)?corona\b/i.test(sentence))) return "Corona";
   if (/\b(?:ausentes?|extra[ií]d[oa]s?|exodonciad[oa]s?)\b/i.test(sentence)) return "Ausente";
   if (/(?<!\p{L})ausencia\s+(?:de(?:l|\s+las?|\s+los)?\s+)?(?:piezas?\s+|dientes?\s+)?\d/iu.test(sentence)) return "Ausente";
   return endoStatusFrom(sentence) ?? lesionStatusFrom(sentence);
@@ -3640,7 +3641,7 @@ export function validateAiExtraction(input: unknown, transcript: string, options
       if (isNegatedFinding(segment)) { reject(`Hallazgo negado, sin cambio de odontograma: «${clip(segment)}».`); continue; }
       if (status === "Resto radicular con endodoncia" && !/endodoncia/i.test(segment)) { reject(`${heading}: resto radicular sin decir si tiene endodoncia.`); continue; }
       // Corona provisoria: aún no es la definitiva, no cambia el estado general.
-      if (status === "Corona" && /\b(?:provisori[ao]s?|provisional(?:es)?|transitori[ao]s?|corona\s+temporal)\b/i.test(segment) && !/\bdefinitiv[ao]s?\b/i.test(segment)) continue;
+      if (status === "Corona" && (/\bprovisori[ao]s?\b/i.test(segment) || isProvisionalCrown(segment)) && !/\bdefinitiv[ao]s?\b/i.test(segment)) continue;
       if (status === "Corona" || (status === "Implante" && crownOnImplantSentence(segment))) {
         const onImplant = crownOnImplantSentence(segment);
         const material = materialFrom(segment);

@@ -47,7 +47,7 @@ test("En la evolución escrita también se pregunta, aunque la corona ya la pong
     const { items, cards } = proposeChangesFromEvolution(body, "2026-12-08", shown, [14]);
     assert.ok(cards.some((card) => card.askMaterial), body);
     const sent = [];
-    const result = await applyAcceptedChanges({ patientId: 1, noteId: 3, shown, chart: { ...empty, teeth: { 14: status } }, accepted: withCrownMaterials(items, { 14: "Zirconio" }), save: async (action) => { sent.push(action); return {}; } });
+    const result = await applyAcceptedChanges({ patientId: 1, noteId: 3, projectedTeeth: [14], shown, chart: { ...empty, teeth: { 14: status } }, accepted: withCrownMaterials(items, { 14: "Zirconio" }), save: async (action) => { sent.push(action); return {}; } });
     assert.deepEqual(result.pending, [], body);
     assert.ok(sent.some((action) => action.material === "Zirconio"), body);
   }
@@ -71,4 +71,38 @@ test("Corona provisional, temporal o transitoria no se marca como definitiva", a
 test("«metal porcelana» escrito a mano conserva el material", async () => {
   const { cementedCrownFromEvolution } = await import("../app/crown-evidence.ts");
   assert.equal(cementedCrownFromEvolution("Se cementa corona metal-porcelana en la pieza FDI 14.")?.material, "Metal cerámica");
+});
+
+test("El provisorio que se retira no define el material ni borra la corona definitiva", async () => {
+  const { cementedCrownFromEvolution } = await import("../app/crown-evidence.ts");
+  for (const text of [
+    "Se cementa corona definitiva en la pieza 1.4. El provisorio que se retiró era de PMMA.",
+    "Se retira corona temporal de PMMA. Se cementa corona en la pieza 1.4.",
+    "Se retira PMMA y se cementa corona en la pieza 1.4.",
+    "Se retira corona de PMMA y se cementa corona definitiva en la pieza 1.4.",
+    "Se cementa corona en la pieza 1.4. Se retira provisorio, que era de PMMA.",
+  ]) {
+    assert.notEqual(cementedCrownFromEvolution(text.replace("1.4", "14").replace("pieza 14", "pieza FDI 14"))?.material, "PMMA", text);
+    const result = await run(text);
+    assert.notEqual(crown(result)?.material, "PMMA", text);
+    assert.ok(!result.prestaciones.some((item) => item.code === "5007005"), text);
+  }
+  for (const text of ["Se cementa corona de zirconio en la pieza 1.4 con cemento provisional.", "Se cementa corona en la pieza 1.4 por dolor transitorio."]) {
+    assert.ok(crown(await run(text)), text);
+  }
+});
+
+test("La corona provisional escrita a mano tampoco la pone la proyección", async () => {
+  const { cementedCrownFromEvolution } = await import("../app/crown-evidence.ts");
+  for (const text of ["Se instala corona provisional de PMMA en la pieza 1.4.", "Se instala corona temporal de PMMA en la pieza 1.4.", "Se cementa corona de PMMA provisional en la pieza 1.4."]) {
+    assert.equal(cementedCrownFromEvolution(text), null, text);
+  }
+});
+
+test("Sin proyección, una corona puesta en otra sesión no se pisa", async () => {
+  const { items } = proposeChangesFromEvolution("Corona en la pieza 1.4.", "2026-12-08", empty, []);
+  const sent = [];
+  const result = await applyAcceptedChanges({ patientId: 1, noteId: 4, projectedTeeth: [], shown: empty, chart: { ...empty, teeth: { 14: "Corona" } }, accepted: withCrownMaterials(items, { 14: "Zirconio" }), save: async (action) => { sent.push(action); return {}; } });
+  assert.deepEqual(sent, []);
+  if (items.length) assert.equal(result.pending.length, 1);
 });

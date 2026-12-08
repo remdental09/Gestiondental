@@ -3,6 +3,7 @@
  * Reglas determinísticas: una obturación se clasifica por material, tipo de diente (anterior/posterior) y número de
  * caras; el resto de los procedimientos se busca por palabras clave. Nada se guarda sin que el profesional lo acepte.
  */
+import { isPmmaCrown } from "../../app/crown-evidence.ts";
 import { PRESTACIONES, matchPrestacion, prestacionLabel } from "../prestaciones-catalog.ts";
 import type { OdontogramChange, OdontogramSurface } from "./proposal.ts";
 import { actFamily, actForTooth, actIsInactivation, type ClinicalAct } from "./clinical-acts.ts";
@@ -284,7 +285,7 @@ export function suggestPrestaciones(odontogram: OdontogramChange[], procedureLin
       }
       const material = /metal\s*-?\s*(?:ceramic|porcelana)/.test(clause) ? "5007002" : /ceromero/.test(clause) ? "5007020" : /resina\s+hibrida/.test(clause) ? "5007047" : /nucleo\s+ceramico/.test(clause) ? "5007013" : /cerec|e-?\s?max|enamic|disilicato|zirconi|circoni|libre\s+de\s+metal|ceramica|blocs/.test(clause) ? "5007041" : null;
       // PMMA suele ser el provisorio: no cuenta si se habla de retirarlo, y su cobro siempre queda por confirmar.
-      const pmma = !material && /\b(?:pmma|polimetil\s*metacrilato)\b/.test(clause.replace(/\b(?:retir\w*\s+(?:el\s+)?)?(?:provisori|provisional|temporal)\w*[^.;,]{0,25}\b(?:pmma|polimetil\s*metacrilato)\b/g, " "));
+      const pmma = !material && isPmmaCrown(clause);
       const item = make(material ?? (pmma ? "5007005" : "5007041"), tooth, "instalación de corona", out.length + 1);
       if (item) push(material ? item : { ...item, advisory: pmma ? "Corona de PMMA: márcala si es la provisoria o cámbiala por la que corresponda." : "No se dictó el material de la corona: márcala si es libre de metal o cámbiala por la del material colocado." });
     }
