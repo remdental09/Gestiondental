@@ -13,7 +13,7 @@ import { calendarEvents, clinicalImages, evolutions, patients } from "@/db/schem
 import { listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, validateAppointmentBooking } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
-import { pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
+import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { blocksOn } from "@/lib/agenda-box";
 
@@ -276,14 +276,14 @@ const tools = [
   {
     name: "move_app_appointment",
     title: "Mover cita interna",
-    description: "Mueve una cita nativa de SpeakDent a una fecha y hora futuras, tras identificar paciente y cita y recibir orden expresa del profesional. Rechaza cruces y relee la cita guardada. Si Google Calendar está enlazado, su sincronización puede quedar pendiente.",
+    description: "Mueve una cita nativa de SpeakDent a una fecha y hora futuras, tras identificar paciente y cita y recibir orden expresa del profesional. Rechaza cruces y relee la cita guardada. Devuelve el estado comprobado de sincronización con Google Calendar; si queda pendiente, se reintenta automáticamente.",
     inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, day: { type: "string", description: "Nueva fecha AAAA-MM-DD" }, time: { type: "string", description: "Nueva hora HH:MM" }, minutes: { type: "integer", description: "Duración opcional, 15 a 240 minutos en módulos de 15" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "day", "time", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: "cancel_app_appointment",
     title: "Cancelar cita interna",
-    description: "Marca cancelada una cita nativa de SpeakDent tras verificar ID, paciente y orden expresa. Conserva el registro histórico y relee su estado. Este cambio no confirma que el evento externo de Google se haya cancelado.",
+    description: "Cancela una cita nativa de SpeakDent tras verificar ID, paciente y orden expresa. Conserva el historial y elimina su evento enlazado de Google Calendar; si Google falla, informa el estado pendiente y reintenta automáticamente. No cancela eventos externos sin enlace a esta cita.",
     inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
@@ -709,11 +709,13 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
     const result = await updateBoxAppointment(ownerId, appointmentId, { day, time, minutes });
     if (!result.ok) return { changed: false, error: result.error };
     const saved = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, appointmentId).first();
-    return { changed: Boolean(saved), appointment: saved ?? null, googleSync: "No confirmada; la cola puede sincronizar después." };
+    const googleSync = await appointmentGoogleSyncState(ownerId, appointmentId);
+    return { changed: Boolean(saved), appointment: saved ?? null, googleSync };
   }
   const cancelled = await setBoxStatus(ownerId, "app", appointmentId, "cancelada");
   const state = await database.prepare("SELECT status FROM appointment_attendance WHERE owner_id = ? AND source = 'app' AND ref_id = ?").bind(ownerId, appointmentId).first<{ status: string }>();
-  return { cancelled: cancelled && state?.status === "cancelada", appointmentId, patientId, status: state?.status ?? null, googleSync: "No confirmada; el evento externo puede permanecer en Google Calendar." };
+  const googleSync = cancelled && state?.status === "cancelada" ? await cancelLinkedAppointmentInGoogle(ownerId, appointmentId).catch(() => "error" as const) : "sin-conexion";
+  return { cancelled: cancelled && state?.status === "cancelada", appointmentId, patientId, status: state?.status ?? null, googleSync };
 }
 
 async function callTool(ownerId: string, name: unknown, args: unknown) {
