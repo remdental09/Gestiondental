@@ -23,7 +23,7 @@ export function BudgetFormatPanel() {
     return () => { live = false; };
   }, []);
 
-  if (!format) return <section className="surface text-sm text-[#6b6a7c]" role="status">Cargando formato del presupuesto…</section>;
+  if (!format) return <section className="surface text-sm text-[#6e6b7b]" role="status">Cargando formato del presupuesto…</section>;
 
   async function send(action: "guardar" | "vista") {
     if (action === "guardar" && loadFailed) { setMessage({ ok: false, text: "No se pudo cargar tu formato guardado; recarga la página antes de guardar para no pisarlo." }); return; }
@@ -53,12 +53,12 @@ export function BudgetFormatPanel() {
   return <section className="surface space-y-5" aria-labelledby="formato-presupuesto" data-testid="budget-format-panel">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 id="formato-presupuesto" className="flex items-center gap-2 font-semibold"><FileText className="size-4 text-[#473a6d]"/>Mi presupuesto (PDF)</h2>
-        <p className="text-sm text-[#6b6a7c]">Cómo se ve el PDF de los presupuestos que armas. En una clínica, cada colega usa el suyo.</p>
+        <h2 id="formato-presupuesto" className="flex items-center gap-2 font-semibold"><FileText className="size-4 text-[#594775]"/>Mi presupuesto (PDF)</h2>
+        <p className="text-sm text-[#6e6b7b]">Cómo se ve el PDF de los presupuestos que armas. En una clínica, cada colega usa el suyo.</p>
       </div>
       <div className="flex gap-2">
         <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void send("vista")} data-testid="format-preview"><Eye className="mr-2 size-4"/>{busy === "vista" ? "Generando…" : "Vista previa"}</Button>
-        <Button type="button" disabled={Boolean(busy)} onClick={() => void send("guardar")} className="bg-[#473a6d] text-white hover:bg-[#3a2f5a]" data-testid="format-save"><Save className="mr-2 size-4"/>{busy === "guardar" ? "Guardando…" : "Guardar"}</Button>
+        <Button type="button" disabled={Boolean(busy)} onClick={() => void send("guardar")} className="bg-[#594775] text-white hover:bg-[#4b3b62]" data-testid="format-save"><Save className="mr-2 size-4"/>{busy === "guardar" ? "Guardando…" : "Guardar"}</Button>
       </div>
     </div>
 

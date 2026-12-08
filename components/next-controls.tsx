@@ -19,8 +19,9 @@ export const AGENDA_SYNCED = "gd-agenda-synced";
 export const announceControlsChanged = () => window.dispatchEvent(new Event(CONTROLS_CHANGED));
 
 const longDate = (iso: string) => new Intl.DateTimeFormat("es-CL", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
+const chileTimeToday = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 const STATUS_STYLE: Record<ControlStatus, string> = {
-  pendiente: "bg-amber-50 text-amber-900 border-amber-200", contactado: "bg-sky-50 text-sky-900 border-sky-200", agendado: "bg-[#efeef4] text-[#3a2f5a] border-[#cfc9e3]",
+  pendiente: "bg-amber-50 text-amber-900 border-amber-200", contactado: "bg-sky-50 text-sky-900 border-sky-200", agendado: "bg-[#f7f1eb] text-[#4b3b62] border-[#ddd6cf]",
   realizado: "bg-emerald-50 text-emerald-800 border-emerald-200", descartado: "bg-slate-100 text-slate-600 border-slate-200",
 };
 const isOpen = (status: ControlStatus) => status !== "realizado" && status !== "descartado";
@@ -56,7 +57,7 @@ export function ControlCalendarNotice({ status, onClose }: { status: ControlCale
     : "Control agendado en la agenda de la app; no se pudo escribir en Google Calendar.";
   return <div role="status" className={`flex flex-wrap items-center gap-2 rounded-lg border p-2 text-xs ${tone}`} data-testid="control-calendar-notice">
     <span className="min-w-0 flex-1">{text}</span>
-    {!staff && (status === "solo-lectura" || status === "sin-conexion") && <a href={CONNECT_CALENDAR_WRITE_URL} className="inline-flex min-h-9 items-center rounded-lg bg-[#473a6d] px-3 font-semibold text-white" data-testid="connect-calendar-write">Conectar Google Calendar para escribir controles</a>}
+    {!staff && (status === "solo-lectura" || status === "sin-conexion") && <a href={CONNECT_CALENDAR_WRITE_URL} className="inline-flex min-h-9 items-center rounded-lg bg-[#594775] px-3 font-semibold text-white" data-testid="connect-calendar-write">Conectar Google Calendar para escribir controles</a>}
     {onClose && <button type="button" onClick={onClose} className="min-h-9 px-2 underline">Cerrar</button>}
   </div>;
 }
@@ -111,16 +112,16 @@ export function ScheduleControlForm({ patientId, evolutions = [], defaultEvoluti
     catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar el control."); }
     finally { setBusy(false); }
   };
-  return <div className="space-y-3 rounded-xl border border-[#dddbe6] bg-[#faf9fc] p-3 text-sm" data-testid="schedule-control-form">
-    <div className="flex flex-wrap gap-1.5">{shortcuts.map(([label, day]) => <button key={label} type="button" onClick={() => setDueOn(day)} className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${dueOn === day ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#dddbe6] bg-white text-[#3a2f5a]"}`}>En {label}</button>)}</div>
+  return <div className="space-y-3 rounded-xl border border-[#e9e0d8] bg-[#fdfaf8] p-3 text-sm" data-testid="schedule-control-form">
+    <div className="flex flex-wrap gap-1.5">{shortcuts.map(([label, day]) => <button key={label} type="button" onClick={() => setDueOn(day)} className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${dueOn === day ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white text-[#4b3b62]"}`}>En {label}</button>)}</div>
     <div className="grid gap-2 sm:grid-cols-3">
-      <label className="space-y-1"><span className="text-xs font-semibold text-[#6b6a7c]">Fecha</span><input type="date" min={today} value={dueOn} onChange={event => setDueOn(event.target.value)} className="h-10 w-full rounded-md border border-[#dddbe6] bg-white px-2 text-base sm:text-sm" data-testid="control-date"/><WeekendHint day={dueOn}/></label>
-      <label className="space-y-1"><span className="text-xs font-semibold text-[#6b6a7c]">Hora en la agenda</span><input type="time" step={300} value={time} onChange={event => setTime(event.target.value)} className="h-10 w-full rounded-md border border-[#dddbe6] bg-white px-2 text-base sm:text-sm" data-testid="control-time"/></label>
-      <label className="space-y-1"><span className="text-xs font-semibold text-[#6b6a7c]">Motivo</span><input value={reason} maxLength={140} onChange={event => setReason(event.target.value)} className="h-10 w-full rounded-md border border-[#dddbe6] bg-white px-2 text-base sm:text-sm" data-testid="control-reason"/></label>
+      <label className="space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Fecha</span><input type="date" min={today} value={dueOn} onChange={event => setDueOn(event.target.value)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm" data-testid="control-date"/><WeekendHint day={dueOn}/></label>
+      <label className="space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Hora en la agenda</span><input type="time" step={300} min={dueOn === today ? chileTimeToday() : "00:00"} value={time} onChange={event => setTime(event.target.value)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm" data-testid="control-time"/></label>
+      <label className="space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Motivo</span><input value={reason} maxLength={140} onChange={event => setReason(event.target.value)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm" data-testid="control-reason"/></label>
     </div>
-    {evolutions.length > 0 && <label className="block space-y-1"><span className="text-xs font-semibold text-[#6b6a7c]">Desde la evolución</span><select value={evolutionId ?? ""} onChange={event => setEvolutionId(event.target.value ? Number(event.target.value) : null)} className="h-10 w-full rounded-md border border-[#dddbe6] bg-white px-2 text-base sm:text-sm"><option value="">Sin vincular</option>{evolutions.slice(0, 15).map(evolution => <option key={evolution.id} value={evolution.id}>{evolution.date} · {evolution.title.slice(0, 60)}</option>)}</select></label>}
-    <label className="block space-y-1"><span className="text-xs font-semibold text-[#6b6a7c]">Nota</span><textarea value={note} maxLength={600} onChange={event => setNote(event.target.value)} className="min-h-14 w-full rounded-md border border-[#dddbe6] bg-white p-2 text-base sm:text-sm" placeholder="Ej. Revisar cicatrización y sondaje del 3.6"/></label>
-    <p className="text-xs text-[#6b6a7c]">Se agenda solo: queda como cita de 30 min en la agenda (y en Google Calendar si diste permiso para escribir).</p>
+    {evolutions.length > 0 && <label className="block space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Desde la evolución</span><select value={evolutionId ?? ""} onChange={event => setEvolutionId(event.target.value ? Number(event.target.value) : null)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm"><option value="">Sin vincular</option>{evolutions.slice(0, 15).map(evolution => <option key={evolution.id} value={evolution.id}>{evolution.date} · {evolution.title.slice(0, 60)}</option>)}</select></label>}
+    <label className="block space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Nota</span><textarea value={note} maxLength={600} onChange={event => setNote(event.target.value)} className="min-h-14 w-full rounded-md border border-[#e9e0d8] bg-white p-2 text-base sm:text-sm" placeholder="Ej. Revisar cicatrización y sondaje del 3.6"/></label>
+    <p className="text-xs text-[#6e6b7b]">Se agenda solo: queda como cita de 30 min en la agenda (y en Google Calendar si diste permiso para escribir).</p>
     {error && <p role="alert" className="text-xs text-rose-800">{error}</p>}
     <div className="flex gap-2"><Button type="button" size="sm" disabled={busy} onClick={() => void submit()} data-testid="control-save">Guardar y agendar control</Button>{onCancel && <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancelar</Button>}</div>
   </div>;
@@ -134,15 +135,15 @@ export function PatientNextControl({ patientId, evolutions }: { patientId: numbe
   const showForm = formFor === patientId;
   const next = (controls ?? []).filter(control => isOpen(control.status)).sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0];
   const overdue = next ? controlBucket(next.dueOn, chileTodayIso()) === "vencido" : false;
-  return <div className="mt-4 space-y-2 border-t border-[#ebeaf1] pt-4" data-testid="patient-next-control">
+  return <div className="mt-4 space-y-2 border-t border-[#f5ede6] pt-4" data-testid="patient-next-control">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="flex min-w-0 items-center gap-2 text-sm"><CalendarClock className={`size-4 shrink-0 ${overdue ? "text-rose-700" : "text-[#473a6d]"}`}/>
-        <span className="text-xs font-medium uppercase tracking-wide text-[#8b8ca3]">Próximo control</span>
-        {controls === null ? <span className="text-[#6b6a7c]">…</span> : next
-          ? <span className={`font-semibold ${overdue ? "text-rose-800" : "text-[#26243a]"}`}>{longDate(next.dueOn)}{next.appointmentTime ? ` ${next.appointmentTime}` : ""} · {next.reason}{overdue ? " (vencido)" : ""} <WeekendHint day={next.dueOn} className="ml-1"/> <span className={`ml-1 rounded-full border px-1.5 text-[10px] font-semibold uppercase ${STATUS_STYLE[next.status]}`}>{next.status}</span></span>
-          : <span className="text-[#6b6a7c]">Sin control programado</span>}
+      <p className="flex min-w-0 items-center gap-2 text-sm"><CalendarClock className={`size-4 shrink-0 ${overdue ? "text-rose-700" : "text-[#594775]"}`}/>
+        <span className="text-xs font-medium uppercase tracking-wide text-[#8f8da1]">Próximo control</span>
+        {controls === null ? <span className="text-[#6e6b7b]">…</span> : next
+          ? <span className={`font-semibold ${overdue ? "text-rose-800" : "text-[#342e44]"}`}>{longDate(next.dueOn)}{next.appointmentTime ? ` ${next.appointmentTime}` : ""} · {next.reason}{overdue ? " (vencido)" : ""} <WeekendHint day={next.dueOn} className="ml-1"/> <span className={`ml-1 rounded-full border px-1.5 text-[10px] font-semibold uppercase ${STATUS_STYLE[next.status]}`}>{next.status}</span></span>
+          : <span className="text-[#6e6b7b]">Sin control programado</span>}
       </p>
-      {!showForm && <Button type="button" variant="outline" onClick={() => setFormFor(patientId)} data-testid="schedule-control" className="fx-shine fx-shine-hover min-h-12 rounded-xl border-[#473a6d] bg-white px-5 text-base font-semibold text-[#473a6d] shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-[#ef895f] hover:bg-[#f8f6fb] hover:shadow-[0_14px_28px_-18px_rgba(71,58,109,.62)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]"><Plus className="mr-1 size-5"/>Programar próxima cita</Button>}
+      {!showForm && <Button type="button" variant="outline" onClick={() => setFormFor(patientId)} data-testid="schedule-control" className="fx-shine fx-shine-hover min-h-12 rounded-xl border-[#594775] bg-white px-5 text-base font-semibold text-[#594775] shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-[#ef895f] hover:bg-[#fbf8f6] hover:shadow-[0_14px_28px_-18px_rgba(89,71,117,.62)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775]"><Plus className="mr-1 size-5"/>Programar próxima cita</Button>}
     </div>
     {showForm && <ScheduleControlForm patientId={patientId} evolutions={evolutions} defaultEvolutionId={evolutions[0]?.id ?? null} onDone={(_, status) => { setFormFor(null); setNotice({ patientId, status }); }} onCancel={() => setFormFor(null)}/>}
     {notice?.patientId === patientId && <ControlCalendarNotice status={notice.status} onClose={() => setNotice(null)}/>}
@@ -160,9 +161,9 @@ export function ControlsHomeCard({ onOpen }: { onOpen: () => void }) {
   const overdue = controls.filter(control => controlMatches("vencidos", control, today)).length;
   const week = controls.filter(control => isOpen(control.status) && controlMatches("semana", control, today)).length;
   if (!overdue && !week) return null;
-  return <button type="button" onClick={onOpen} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cfc9e3] bg-[#f6f5fa] p-4 text-left" data-testid="controls-home-card">
-    <span className="flex items-center gap-3"><BellRing className="size-5 text-[#473a6d]"/><span><strong className="block text-[#26243a]">Próximos controles</strong><span className="text-sm text-[#615f73]">{overdue ? `${overdue} vencido${overdue === 1 ? "" : "s"}` : ""}{overdue && week ? " · " : ""}{week ? `${week} esta semana` : ""}</span></span></span>
-    <span className="text-sm font-semibold text-[#473a6d] underline">Ver lista</span>
+  return <button type="button" onClick={onOpen} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ddd6cf] bg-[#fbf7f4] p-4 text-left" data-testid="controls-home-card">
+    <span className="flex items-center gap-3"><BellRing className="size-5 text-[#594775]"/><span><strong className="block text-[#342e44]">Próximos controles</strong><span className="text-sm text-[#646072]">{overdue ? `${overdue} vencido${overdue === 1 ? "" : "s"}` : ""}{overdue && week ? " · " : ""}{week ? `${week} esta semana` : ""}</span></span></span>
+    <span className="text-sm font-semibold text-[#594775] underline">Ver lista</span>
   </button>;
 }
 
@@ -190,43 +191,43 @@ export function NextControlsPanel({ onOpenPatient, clinicName, start }: { onOpen
   };
   return <div className="surface space-y-4" data-testid="next-controls-panel">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="text-lg font-semibold">Próximos controles</h2><p className="mt-1 text-sm text-[#615f73]">Pacientes a citar a control. Llama o escribe por WhatsApp (se abre el chat; no se envía nada solo) y deja la nota del contacto.</p></div>
-      <label className="flex items-center gap-2 text-sm text-[#615f73]"><input type="checkbox" checked={showClosed} onChange={event => setShowClosed(event.target.checked)} className="size-4"/>Mostrar realizados y descartados</label>
+      <div><h2 className="text-lg font-semibold">Próximos controles</h2><p className="mt-1 text-sm text-[#646072]">Pacientes a citar a control. Llama o escribe por WhatsApp (se abre el chat; no se envía nada solo) y deja la nota del contacto.</p></div>
+      <label className="flex items-center gap-2 text-sm text-[#646072]"><input type="checkbox" checked={showClosed} onChange={event => setShowClosed(event.target.checked)} className="size-4"/>Mostrar realizados y descartados</label>
     </div>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar controles">
-      {FILTERS.map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${filter === key ? (key === "vencidos" ? "border-rose-700 bg-rose-700 text-white" : "border-[#473a6d] bg-[#473a6d] text-white") : "border-[#dddbe6] bg-white text-[#3a2f5a]"}`} data-testid={`controls-filter-${key}`}>{label} <span className="font-normal">({counts[key]})</span></button>)}
+      {FILTERS.map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${filter === key ? (key === "vencidos" ? "border-rose-700 bg-rose-700 text-white" : "border-[#594775] bg-[#594775] text-white") : "border-[#e9e0d8] bg-white text-[#4b3b62]"}`} data-testid={`controls-filter-${key}`}>{label} <span className="font-normal">({counts[key]})</span></button>)}
     </div>
-    {start && startOpen && <section ref={startRef} className="rounded-xl border-2 border-[#473a6d] bg-[#faf9fc] p-3" data-testid="control-new">
-      <h3 className="text-base font-semibold text-[#2c2640]">Nuevo control · <span data-testid="control-new-patient">{start.patientName}</span></h3>
-      <p className="mb-2 text-sm text-[#615f73]">Desde la evolución de la ficha. Elige la fecha y guarda.</p>
+    {start && startOpen && <section ref={startRef} className="rounded-xl border-2 border-[#594775] bg-[#fdfaf8] p-3" data-testid="control-new">
+      <h3 className="text-base font-semibold text-[#3a314a]">Nuevo control · <span data-testid="control-new-patient">{start.patientName}</span></h3>
+      <p className="mb-2 text-sm text-[#646072]">Desde la evolución de la ficha. Elige la fecha y guarda.</p>
       <ScheduleControlForm patientId={start.patientId} evolutions={start.evolutions} defaultEvolutionId={start.evolutionId} onDone={(_, calendar) => { setStartOpen(false); setNotice(calendar); }} onCancel={() => setStartOpen(false)}/>
     </section>}
     {notice && <ControlCalendarNotice status={notice} onClose={() => setNotice(null)}/>}
     {(error || actionError) && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-sm text-rose-900">{actionError || error}</p>}
-    {controls === null ? <p role="status" className="text-sm text-[#6b6a7c]">Cargando controles…</p>
-      : list.length === 0 ? <p className="rounded-lg border border-dashed border-[#dddbe6] p-4 text-sm text-[#6b6a7c]">No hay controles {filter === "vencidos" ? "vencidos" : filter === "semana" ? "para esta semana" : filter === "mes" ? "para este mes" : "registrados"}.</p>
+    {controls === null ? <p role="status" className="text-sm text-[#6e6b7b]">Cargando controles…</p>
+      : list.length === 0 ? <p className="rounded-lg border border-dashed border-[#e9e0d8] p-4 text-sm text-[#6e6b7b]">No hay controles {filter === "vencidos" ? "vencidos" : filter === "semana" ? "para esta semana" : filter === "mes" ? "para este mes" : "registrados"}.</p>
       : <ul className="space-y-2">{list.map(control => {
         const bucket = controlBucket(control.dueOn, today);
         const phone = control.patientPhone ?? "";
         const first = (control.patientName ?? "").split(/\s+/)[0] ?? "";
         const wa = phone ? whatsappLink(phone, `Hola ${first}, te escribimos${clinicName ? ` de ${clinicName}` : ""} para agendar tu ${control.reason.toLowerCase().startsWith("control") ? control.reason.toLowerCase() : `control (${control.reason})`}. ¿Qué día te acomoda?`) : null;
-        return <li key={control.id} className="rounded-xl border border-[#e6e4ee] bg-white p-3" data-testid={`control-row-${control.id}`}>
+        return <li key={control.id} className="rounded-xl border border-[#efe9e3] bg-white p-3" data-testid={`control-row-${control.id}`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="flex flex-wrap items-center gap-2"><button type="button" className="font-semibold text-[#473a6d] underline" onClick={() => onOpenPatient(control.patientId)}>{control.patientName}</button><span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[control.status]}`}>{CONTROL_STATUSES.find(status => status.key === control.status)?.label}</span></p>
-              <p className={`mt-0.5 text-sm ${bucket === "vencido" && isOpen(control.status) ? "font-semibold text-rose-800" : "text-[#35343f]"}`}>{longDate(control.dueOn)}{control.appointmentTime ? ` ${control.appointmentTime}` : ""} · {control.reason}{bucket === "vencido" && isOpen(control.status) ? " · vencido" : ""} {isOpen(control.status) && <WeekendHint day={control.dueOn}/>}</p>
-              {isOpen(control.status) && control.appointmentId ? <p className="mt-0.5 text-[11px] text-[#473a6d]">En la agenda</p> : null}
-              {control.note && <p className="mt-1 text-xs text-[#615f73]">Última nota: {control.note}</p>}
-              {control.createdBy && <p className="mt-0.5 text-[11px] text-[#8b8ca3]">Creado por {control.createdBy}</p>}
+              <p className="flex flex-wrap items-center gap-2"><button type="button" className="font-semibold text-[#594775] underline" onClick={() => onOpenPatient(control.patientId)}>{control.patientName}</button><span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[control.status]}`}>{CONTROL_STATUSES.find(status => status.key === control.status)?.label}</span></p>
+              <p className={`mt-0.5 text-sm ${bucket === "vencido" && isOpen(control.status) ? "font-semibold text-rose-800" : "text-[#37353e]"}`}>{longDate(control.dueOn)}{control.appointmentTime ? ` ${control.appointmentTime}` : ""} · {control.reason}{bucket === "vencido" && isOpen(control.status) ? " · vencido" : ""} {isOpen(control.status) && <WeekendHint day={control.dueOn}/>}</p>
+              {isOpen(control.status) && control.appointmentId ? <p className="mt-0.5 text-[11px] text-[#594775]">En la agenda</p> : null}
+              {control.note && <p className="mt-1 text-xs text-[#646072]">Última nota: {control.note}</p>}
+              {control.createdBy && <p className="mt-0.5 text-[11px] text-[#8f8da1]">Creado por {control.createdBy}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {phone ? <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#dddbe6] px-2.5 text-sm text-[#3a2f5a]" aria-label={`Llamar a ${control.patientName}`}><Phone className="size-4"/>Llamar</a> : <span className="text-xs text-[#8b8ca3]">Sin teléfono</span>}
+              {phone ? <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-2.5 text-sm text-[#4b3b62]" aria-label={`Llamar a ${control.patientName}`}><Phone className="size-4"/>Llamar</a> : <span className="text-xs text-[#8f8da1]">Sin teléfono</span>}
               {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-emerald-300 px-2.5 text-sm text-emerald-800" aria-label={`Abrir WhatsApp con ${control.patientName}`}><MessageCircle className="size-4"/>WhatsApp</a>}
-              <select aria-label={`Estado del control de ${control.patientName}`} value={control.status} disabled={busy === control.id} onChange={event => void update(control.id, { status: event.target.value as ControlStatus })} className="h-9 rounded-lg border border-[#dddbe6] bg-white px-2 text-base sm:text-sm">{CONTROL_STATUSES.map(status => <option key={status.key} value={status.key}>{status.label}</option>)}</select>
+              <select aria-label={`Estado del control de ${control.patientName}`} value={control.status} disabled={busy === control.id} onChange={event => void update(control.id, { status: event.target.value as ControlStatus })} className="h-9 rounded-lg border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm">{CONTROL_STATUSES.map(status => <option key={status.key} value={status.key}>{status.label}</option>)}</select>
               <Button type="button" size="sm" variant="outline" onClick={() => setNoteFor({ id: control.id, text: control.note })}>Nota</Button>
             </div>
           </div>
-          {noteFor?.id === control.id && <div className="mt-2 flex flex-col gap-2 sm:flex-row"><textarea aria-label="Nota del contacto" maxLength={600} value={noteFor.text} onChange={event => setNoteFor({ id: control.id, text: event.target.value })} className="min-h-14 flex-1 rounded-md border border-[#dddbe6] p-2 text-base sm:text-sm" placeholder="Ej. No contesta; volver a llamar el lunes"/><div className="flex gap-2 sm:flex-col"><Button type="button" size="sm" disabled={busy === control.id} onClick={() => void update(control.id, { note: noteFor.text })}>Guardar nota</Button><Button type="button" size="sm" variant="outline" onClick={() => setNoteFor(null)}>Cancelar</Button></div></div>}
+          {noteFor?.id === control.id && <div className="mt-2 flex flex-col gap-2 sm:flex-row"><textarea aria-label="Nota del contacto" maxLength={600} value={noteFor.text} onChange={event => setNoteFor({ id: control.id, text: event.target.value })} className="min-h-14 flex-1 rounded-md border border-[#e9e0d8] p-2 text-base sm:text-sm" placeholder="Ej. No contesta; volver a llamar el lunes"/><div className="flex gap-2 sm:flex-col"><Button type="button" size="sm" disabled={busy === control.id} onClick={() => void update(control.id, { note: noteFor.text })}>Guardar nota</Button><Button type="button" size="sm" variant="outline" onClick={() => setNoteFor(null)}>Cancelar</Button></div></div>}
         </li>;
       })}</ul>}
   </div>;

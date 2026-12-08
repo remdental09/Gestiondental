@@ -33,7 +33,9 @@ test("clase II, III, IV y VI no se adivinan (dependen de la cara proximal): no c
   }
   const propuesta = structureTranscript("Se realiza restauración clase II con resina en la pieza 2.6.", { today: "2026-11-24" });
   assert.equal(propuesta.odontogram.length, 0);
-  assert.match(JSON.stringify(propuesta.clarifications), /superficie/);
+  assert.match(JSON.stringify(propuesta.clarifications), /superficie|Cara no dictada/);
+  // Hecha hoy sin cara: la pieza queda como obturación incompleta, para completar la cara al revisar.
+  assert.deepEqual((propuesta.incomplete ?? []).filter((item) => !item.surface).map((item) => item.tooth), [26]);
 });
 
 test("una cara nombrada manda sobre la clase: «clase V lingual» queda lingual, no vestibular", () => {

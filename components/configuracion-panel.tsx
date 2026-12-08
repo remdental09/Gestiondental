@@ -99,19 +99,19 @@ export function ConfiguracionPanel() {
   return (
     <div className="space-y-5" data-testid="configuracion-panel">
       <div>
-        <h2 className="text-xl font-semibold text-[#2b2540]">Configuración</h2>
-        <p className="text-sm text-[#6b6a7c]">Ajustes de tu cuenta y de la plataforma.</p>
+        <h2 className="text-xl font-semibold text-[#39304a]">Configuración</h2>
+        <p className="text-sm text-[#6e6b7b]">Ajustes de tu cuenta y de la plataforma.</p>
       </div>
 
       <PatientImportPanel />
 
-      <section className="space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5" aria-labelledby="importar-titulo">
+      <section className="space-y-4 rounded-xl border border-[#ece4dd] bg-white p-5" aria-labelledby="importar-titulo">
         <div>
-          <h3 id="importar-titulo" className="text-base font-semibold text-[#2b2540]">Importar desde otra plataforma</h3>
-          <p className="mt-1 text-sm text-[#6b6a7c]">Sube la exportación completa (.zip) o los archivos .csv: pacientes, planes de tratamiento, evoluciones, pagos y aranceles. Se leen aquí en tu navegador y nada se guarda hasta que confirmes. Puedes repetirlo sin duplicar fichas.</p>
+          <h3 id="importar-titulo" className="text-base font-semibold text-[#39304a]">Importar desde otra plataforma</h3>
+          <p className="mt-1 text-sm text-[#6e6b7b]">Sube la exportación completa (.zip) o los archivos .csv: pacientes, planes de tratamiento, evoluciones, pagos y aranceles. Se leen aquí en tu navegador y nada se guarda hasta que confirmes. Puedes repetirlo sin duplicar fichas.</p>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#bdb4cf] bg-[#faf9fc] p-4 text-sm font-medium text-[#473a6d] hover:bg-[#f2f0f7]">
+        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#bfb9ca] bg-[#fdfaf8] p-4 text-sm font-medium text-[#594775] hover:bg-[#f9f3ee]">
           <FileUp className="size-5" aria-hidden />
           <span>Elegir archivo .zip o .csv</span>
           <input type="file" multiple accept=".zip,.csv,application/zip,text/csv" className="sr-only" disabled={busy} data-testid="importar-archivos" onChange={event => { void onFiles(event.target.files); event.target.value = ""; }} />
@@ -121,21 +121,21 @@ export function ConfiguracionPanel() {
         {loaded && (
           <div className="space-y-4">
             <div>
-              <p className="text-sm font-semibold text-[#2b2540]">Archivos reconocidos</p>
-              <ul className="mt-1 text-sm text-[#4f4e62]">
+              <p className="text-sm font-semibold text-[#39304a]">Archivos reconocidos</p>
+              <ul className="mt-1 text-sm text-[#534f61]">
                 {(Object.keys(tables) as CsvKind[]).map(kind => <li key={kind}>{KIND_LABEL[kind]}: {tables[kind]!.length.toLocaleString("es-CL")} filas</li>)}
               </ul>
-              {ignored.length > 0 && <p className="mt-1 text-xs text-[#6b6a7c]">No reconocidos (se omiten): {ignored.join(", ")}</p>}
+              {ignored.length > 0 && <p className="mt-1 text-xs text-[#6e6b7b]">No reconocidos (se omiten): {ignored.join(", ")}</p>}
             </div>
 
             {askNumbering && (
-              <fieldset className="space-y-2 rounded-lg bg-[#f6f5fa] p-3" data-testid="importar-numeracion">
-                <legend className="px-1 text-sm font-semibold text-[#2b2540]">¿Con qué numeración dental vienen las piezas?</legend>
-                <p className="text-xs text-[#6b6a7c]">Los archivos traen piezas como 1 a 32. Elige la que usaba la otra plataforma; yo las paso a FDI. Las piezas 1 a 16 se leen igual en ambas; cambian las inferiores.{zoneNumber ? ` Ejemplo con la pieza ${zoneNumber}, una de las más usadas en tus archivos.` : ""}</p>
+              <fieldset className="space-y-2 rounded-lg bg-[#fbf7f4] p-3" data-testid="importar-numeracion">
+                <legend className="px-1 text-sm font-semibold text-[#39304a]">¿Con qué numeración dental vienen las piezas?</legend>
+                <p className="text-xs text-[#6e6b7b]">Los archivos traen piezas como 1 a 32. Elige la que usaba la otra plataforma; yo las paso a FDI. Las piezas 1 a 16 se leen igual en ambas; cambian las inferiores.{zoneNumber ? ` Ejemplo con la pieza ${zoneNumber}, una de las más usadas en tus archivos.` : ""}</p>
                 {([["universal", "Universal (1 a 32, desde el tercer molar superior derecho)", universalToFdi], ["chile", "Chilena (1 a 32, por cuadrantes)", chileToFdi]] as const).map(([value, label, convert]) => (
-                  <label key={value} className="flex items-start gap-2 text-sm text-[#2b2540]">
+                  <label key={value} className="flex items-start gap-2 text-sm text-[#39304a]">
                     <input type="radio" name="numeracion" className="mt-1" checked={numbering === value} disabled={busy} onChange={() => setNumbering(value)} />
-                    <span>{label}{zoneNumber ? <span className="text-[#6b6a7c]"> · la {zoneNumber} sería la pieza {fdiText(convert(zoneNumber))}</span> : null}</span>
+                    <span>{label}{zoneNumber ? <span className="text-[#6e6b7b]"> · la {zoneNumber} sería la pieza {fdiText(convert(zoneNumber))}</span> : null}</span>
                   </label>
                 ))}
               </fieldset>
@@ -144,8 +144,8 @@ export function ConfiguracionPanel() {
             {result && (
               <div className="space-y-3">
                 <div>
-                  <p className="text-sm font-semibold text-[#2b2540]">Se importará</p>
-                  <ul className="mt-1 text-sm text-[#4f4e62]">
+                  <p className="text-sm font-semibold text-[#39304a]">Se importará</p>
+                  <ul className="mt-1 text-sm text-[#534f61]">
                     {(Object.keys(COUNT_LABEL) as Array<keyof typeof COUNT_LABEL>).filter(key => result.totals[key]).map(key => <li key={key}>{result.totals[key].toLocaleString("es-CL")} {COUNT_LABEL[key]}</li>)}
                   </ul>
                 </div>
@@ -155,22 +155,22 @@ export function ConfiguracionPanel() {
                     <ul className="mt-1 list-disc space-y-0.5 pl-5">{result.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
                   </div>
                 )}
-                <p className="text-xs text-[#6b6a7c]">Las evoluciones se guardan tal cual venían, con una línea que indica que fueron importadas; no se interpretan ni se convierten en diagnósticos. Los pagos y los valores de los planes se importan como figuran en el archivo y conviene que los verifiques.</p>
+                <p className="text-xs text-[#6e6b7b]">Las evoluciones se guardan tal cual venían, con una línea que indica que fueron importadas; no se interpretan ni se convierten en diagnósticos. Los pagos y los valores de los planes se importan como figuran en el archivo y conviene que los verifiques.</p>
 
-                {!confirming && !busy && <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => setConfirming(true)} data-testid="importar-iniciar">Importar</Button>}
+                {!confirming && !busy && <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" onClick={() => setConfirming(true)} data-testid="importar-iniciar">Importar</Button>}
                 {confirming && (
-                  <div className="space-y-2 rounded-lg border border-[#e2dfea] p-3" role="alertdialog" aria-label="Confirmar importación">
-                    <p className="text-sm text-[#2b2540]">Se crearán las fichas, planes, evoluciones y pagos de arriba en tu cuenta. Si una ficha ya existe (mismo documento) se completa sin duplicar.</p>
+                  <div className="space-y-2 rounded-lg border border-[#ece4dd] p-3" role="alertdialog" aria-label="Confirmar importación">
+                    <p className="text-sm text-[#39304a]">Se crearán las fichas, planes, evoluciones y pagos de arriba en tu cuenta. Si una ficha ya existe (mismo documento) se completa sin duplicar.</p>
                     <div className="flex gap-2">
-                      <Button type="button" size="sm" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={() => void runImport()} data-testid="importar-confirmar">Confirmar e importar</Button>
+                      <Button type="button" size="sm" className="bg-[#594775] hover:bg-[#4b3b62]" onClick={() => void runImport()} data-testid="importar-confirmar">Confirmar e importar</Button>
                       <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(false)}>Cancelar</Button>
                     </div>
                   </div>
                 )}
                 {busy && progress && (
                   <div role="status" aria-live="polite" className="space-y-1">
-                    <div className="h-2 overflow-hidden rounded bg-[#e6e4ee]"><div className="h-full bg-[#5c4886] transition-all" style={{ width: `${Math.round(progress.done / Math.max(1, progress.total) * 100)}%` }} /></div>
-                    <p className="text-xs text-[#6b6a7c]">Importando… {progress.done} de {progress.total} grupos. No cierres esta página.</p>
+                    <div className="h-2 overflow-hidden rounded bg-[#efe9e3]"><div className="h-full bg-[#664e80] transition-all" style={{ width: `${Math.round(progress.done / Math.max(1, progress.total) * 100)}%` }} /></div>
+                    <p className="text-xs text-[#6e6b7b]">Importando… {progress.done} de {progress.total} grupos. No cierres esta página.</p>
                   </div>
                 )}
               </div>

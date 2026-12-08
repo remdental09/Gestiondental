@@ -25,12 +25,12 @@ const READS: Record<StaffRole, string[]> = {
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/appointment-confirmations", "/api/controles", "/api/dashboard",
     "/api/calendar", "/api/presupuesto", "/api/payment-link", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
     "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar", "/api/caja",
-    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios",
+    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios", "/api/prioridades",
   ],
   asistente: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/images", "/api/anamnesis", "/api/endodontics", "/api/orthodontics",
     "/api/documentos", "/api/alertas", "/api/controles", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica",
-    "/api/profile", "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/calendar", "/api/presupuesto/pdf",
+    "/api/profile", "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/calendar", "/api/presupuesto/pdf", "/api/prioridades",
   ],
 };
 
@@ -41,6 +41,7 @@ const WRITES: Record<StaffRole, string[]> = {
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
     "POST /api/caja", "POST /api/payment-link", "PUT /api/payment-link",
+    "PUT /api/prioridades", "PATCH /api/prioridades", "DELETE /api/prioridades",
     "POST /api/ingreso-paciente/enlace",
     "POST /api/contacto", "POST /api/ayuda",
     // Agenda semanal (editar/borrar/asignar paciente). Conectar o quitar calendarios sigue siendo solo del dueño (managesSpace en la ruta).

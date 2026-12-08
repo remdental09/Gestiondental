@@ -9,7 +9,7 @@ const CHIP: Record<BudgetStatusKey, string> = {
   "sin-iniciar": "bg-slate-100 text-slate-700 border-slate-200",
   "en-tratamiento": "bg-sky-50 text-sky-800 border-sky-200",
   terminado: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  alta: "bg-[#efeef4] text-[#3a2f5a] border-[#cfc9e3]",
+  alta: "bg-[#f7f1eb] text-[#4b3b62] border-[#ddd6cf]",
   expirado: "bg-rose-50 text-rose-800 border-rose-200",
 };
 
@@ -54,18 +54,18 @@ export function BudgetCardsBoard({ budgets, today, validityDays, onSetAlta, onCh
       {BUDGET_STATUSES.map(({ key, label }) => {
         const active = !hidden.has(key);
         return <button key={key} type="button" aria-pressed={active} onClick={() => toggleFilter(key)} data-testid={`budget-filter-${key}`}
-          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${active ? CHIP[key] : "border-[#e6e4ee] bg-white text-[#9a99ab] line-through"}`}>
-          <span aria-hidden="true" className={`inline-block size-3 rounded-sm border ${active ? "border-current bg-current" : "border-[#c9c7d6]"}`}/>{label}<span className="font-normal">({counts[key]})</span>
+          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${active ? CHIP[key] : "border-[#efe9e3] bg-white text-[#9d9ca8] line-through"}`}>
+          <span aria-hidden="true" className={`inline-block size-3 rounded-sm border ${active ? "border-current bg-current" : "border-[#d7cec6]"}`}/>{label}<span className="font-normal">({counts[key]})</span>
         </button>;
       })}
-      <span className="ml-auto text-xs text-[#6b6a7c]">
+      <span className="ml-auto text-xs text-[#6e6b7b]">
         {editingValidity
-          ? <span className="inline-flex items-center gap-1">Vigencia <input aria-label="Días de vigencia del presupuesto" inputMode="numeric" className="h-8 w-16 rounded border border-[#dddbe6] px-2 text-base sm:text-xs" value={validityText} onChange={event => setValidityText(event.target.value.replace(/\D/g, "").slice(0, 3))}/> días <Button type="button" size="sm" variant="outline" onClick={() => void saveValidity()}>Guardar</Button></span>
+          ? <span className="inline-flex items-center gap-1">Vigencia <input aria-label="Días de vigencia del presupuesto" inputMode="numeric" className="h-8 w-16 rounded border border-[#e9e0d8] px-2 text-base sm:text-xs" value={validityText} onChange={event => setValidityText(event.target.value.replace(/\D/g, "").slice(0, 3))}/> días <Button type="button" size="sm" variant="outline" onClick={() => void saveValidity()}>Guardar</Button></span>
           : <>Expira sin iniciar a los {validityDays} días{onChangeValidity && <button type="button" className="ml-1 underline" onClick={() => { setValidityText(String(validityDays)); setEditingValidity(true); }}>Cambiar</button>}</>}
       </span>
     </div>
     {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-sm text-rose-900">{error}</p>}
-    {visible.length === 0 && <p className="rounded-lg border border-dashed border-[#dddbe6] p-4 text-sm text-[#6b6a7c]">Ningún plan con los estados elegidos.</p>}
+    {visible.length === 0 && <p className="rounded-lg border border-dashed border-[#e9e0d8] p-4 text-sm text-[#6e6b7b]">Ningún plan con los estados elegidos.</p>}
     {visible.map(({ budget, status, alternatives }) => <div key={budget.id} data-testid={`budget-summary-${budget.id}`}>
       {renderDetail(budget, {
         status: { label: budgetStatusLabel(status), className: CHIP[status] },

@@ -52,14 +52,14 @@ const toDraft = (item: Partial<ImplantFields> & { id?: number }): Draft => ({
 const rebase = (draft: Draft, from: Draft, saved: Draft) => Object.fromEntries((Object.keys(saved) as (keyof Draft)[]).map(key => [key, JSON.stringify(draft[key]) === JSON.stringify(from[key]) ? saved[key] : draft[key]])) as Draft;
 
 const PHASE_COLOR: Record<string, string> = {
-  "": "border-[#473a6d] bg-[#e6e4ee] text-[#2a2540]", evaluacion: "border-slate-500 bg-slate-100 text-slate-800", plan: "border-sky-600 bg-sky-100 text-sky-900",
+  "": "border-[#594775] bg-[#efe9e3] text-[#38304a]", evaluacion: "border-slate-500 bg-slate-100 text-slate-800", plan: "border-sky-600 bg-sky-100 text-sky-900",
   cirugia: "border-rose-600 bg-rose-100 text-rose-900", cicatrizacion: "border-stone-500 bg-stone-100 text-stone-800", osteointegracion: "border-zinc-500 bg-zinc-100 text-zinc-800", conexion: "border-amber-600 bg-amber-100 text-amber-900",
   rehabilitacion: "border-violet-600 bg-violet-100 text-violet-900", mantencion: "border-emerald-600 bg-emerald-100 text-emerald-900",
 };
-const input = "mt-1 block min-h-11 w-full rounded-lg border border-[#d8d5e4] bg-white px-3 text-base";
-const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50";
-const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#473a6d] bg-white px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50";
-const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#d8d5e4] bg-white text-[#473a6d]"}`;
+const input = "mt-1 block min-h-11 w-full rounded-lg border border-[#e6dcd3] bg-white px-3 text-base";
+const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50";
+const secondary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#594775] bg-white px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50";
+const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dcd3] bg-white text-[#594775]"}`;
 
 /** Una evolución compilada por una etapa: igual a la evolución general, pero con el implante y la fase de donde vino. */
 type StageEvolutionNote = EvolutionHistoryNote & { implantId: number | null; stagePhase: string | null };
@@ -646,7 +646,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
     const suggested = last ? undefined : suggestions.find(item => item.tooth === tooth);
     return <button key={code} type="button" disabled={!implants} onClick={() => last ? show(toDraft(last), "etapas", currentImplantStage(last)) : startNew(tooth, suggested?.draft)} data-testid={`implant-tooth-${code}`}
       aria-label={last ? `Implante ${tooth}, ${phaseLabel(last.phase)}` : `Registrar implante en ${tooth}${suggested ? `, sugerido desde ${suggested.source === "etiqueta" ? "la etiqueta" : "el odontograma"}` : ""}`}
-      className={`flex min-h-14 flex-col items-center justify-center rounded-lg border text-sm font-semibold ${last ? `${PHASE_COLOR[last.phase]} border-2` : suggested ? "border-2 border-dashed border-[#473a6d] bg-white text-[#473a6d]" : "border-[#e0dde9] bg-white text-[#6b6a7c] hover:border-[#473a6d]"}`}>
+      className={`flex min-h-14 flex-col items-center justify-center rounded-lg border text-sm font-semibold ${last ? `${PHASE_COLOR[last.phase]} border-2` : suggested ? "border-2 border-dashed border-[#594775] bg-white text-[#594775]" : "border-[#ebe2db] bg-white text-[#6e6b7b] hover:border-[#594775]"}`}>
       <span>{tooth}</span>
       {last ? <svg viewBox="0 0 16 22" className="mt-0.5 h-5 w-4" aria-hidden="true"><path d="M4 1h8v4H4zM5 6h6l-1.5 14h-3z" fill="currentColor"/><path d="M3 9h10M3.5 12h9M4 15h8" stroke="currentColor" strokeWidth="1.2"/></svg> : <span className="h-5 text-xs leading-5" aria-hidden="true">{suggested ? "+" : ""}</span>}
       {found.length > 1 && <span className="text-[10px]">×{found.length}</span>}
@@ -655,7 +655,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
 
   const messages: ReactNode = <>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-    {notice && !error && <p role="status" className="rounded-lg bg-[#f3f1f7] p-3 text-sm text-[#473a6d]">{notice}</p>}
+    {notice && !error && <p role="status" className="rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775]">{notice}</p>}
   </>;
   const mustSave = draft !== null && (draft.id === null || dirty);
   /** El lienzo de una etapa está a la vista. */
@@ -676,13 +676,13 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
         <datalist id="implant-brand-list">{BRANDS.map(brand => <option key={brand} value={brand}/>)}</datalist>
         <datalist id="implant-diameter-list">{COMMON_DIAMETERS.map(value => <option key={value} value={mm(value)}/>)}</datalist>
         <datalist id="implant-length-list">{COMMON_LENGTHS.map(value => <option key={value} value={mm(value)}/>)}</datalist>
-        <fieldset data-testid="implant-connection"><legend className="text-sm font-semibold">Tipo de conexión protésica del implante</legend><p className="text-xs font-normal text-[#615f73]">Dato técnico del implante; la etapa de descubrimiento/cicatrizador se registra por separado.</p><div className="mt-1 flex flex-wrap gap-2">{IMPLANT_CONNECTIONS.map(item => <button key={item.id} type="button" aria-pressed={draft.connection === item.id} className={chip(draft.connection === item.id)} onClick={() => set("connection", draft.connection === item.id ? "" : item.id)}>{item.label}</button>)}</div>
-          {proposed && <button type="button" onClick={() => set("connection", proposed)} data-testid="implant-connection-proposal" className="mt-2 min-h-11 rounded-xl border border-dashed border-[#473a6d] bg-white px-3 py-2 text-left text-sm font-semibold text-[#473a6d]">Usar «{IMPLANT_CONNECTIONS.find(item => item.id === proposed)?.label}», la que ya registraste para {[draft.brand.trim(), draft.system.trim()].filter(Boolean).join(" ")}</button>}
+        <fieldset data-testid="implant-connection"><legend className="text-sm font-semibold">Tipo de conexión protésica del implante</legend><p className="text-xs font-normal text-[#646072]">Dato técnico del implante; la etapa de descubrimiento/cicatrizador se registra por separado.</p><div className="mt-1 flex flex-wrap gap-2">{IMPLANT_CONNECTIONS.map(item => <button key={item.id} type="button" aria-pressed={draft.connection === item.id} className={chip(draft.connection === item.id)} onClick={() => set("connection", draft.connection === item.id ? "" : item.id)}>{item.label}</button>)}</div>
+          {proposed && <button type="button" onClick={() => set("connection", proposed)} data-testid="implant-connection-proposal" className="mt-2 min-h-11 rounded-xl border border-dashed border-[#594775] bg-white px-3 py-2 text-left text-sm font-semibold text-[#594775]">Usar «{IMPLANT_CONNECTIONS.find(item => item.id === proposed)?.label}», la que ya registraste para {[draft.brand.trim(), draft.system.trim()].filter(Boolean).join(" ")}</button>}
         </fieldset>
         <label className="block text-sm font-semibold">Etiqueta (trazabilidad)<select value={draft.productId} onChange={e => chooseLabel(e.target.value)} className={input} data-testid="implant-label"><option value="">Sin etiqueta vinculada</option>{labels.map(item => <option key={item.id} value={item.id}>{[item.tooth || "sin pieza", item.brand, item.lot && `lote ${item.lot}`, item.serial && `serie ${item.serial}`, dayLabel(item.placedOn)].filter(Boolean).join(" · ")}</option>)}</select></label>
   </>;
   const planFields = draft && <section className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/60 p-3" data-testid="implant-plan-form">
-    <div><h4 className="font-semibold text-[#2b2540]">Plan previsto</h4><p className="text-sm text-[#615f73]">Estos campos no reemplazan los datos reales de Cirugía.</p></div>
+    <div><h4 className="font-semibold text-[#39304a]">Plan previsto</h4><p className="text-sm text-[#646072]">Estos campos no reemplazan los datos reales de Cirugía.</p></div>
     <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
       <label className="text-sm font-semibold">Momento de instalación
         <select value={draft.treatmentPlan.placementTiming} onChange={e => setPlan("placementTiming", e.target.value)} className={input} data-testid="implant-plan-placement"><option value="">Sin definir</option>{PLACEMENT_TIMINGS.map(value => <option key={value} value={value}>{({ inmediata: "Inmediata", temprana: "Temprana", diferida: "Diferida", por_definir: "Por definir" } as const)[value]}</option>)}</select>
@@ -708,11 +708,11 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
 
   return <section className="space-y-4" data-testid="implantology">
     <div className="surface space-y-3">
-      <div><h3 className="font-semibold">Implantología</h3><p className="mt-1 text-sm text-[#615f73]">Toca un diente para abrir su implante.</p></div>
-      <div className="space-y-2" role="group" aria-label="Implantograma">{arch(UPPER_ARCH)}<div className="border-t border-dashed border-[#d8d5e4]"/>{arch(LOWER_ARCH)}</div>
+      <div><h3 className="font-semibold">Implantología</h3><p className="mt-1 text-sm text-[#646072]">Toca un diente para abrir su implante.</p></div>
+      <div className="space-y-2" role="group" aria-label="Implantograma">{arch(UPPER_ARCH)}<div className="border-t border-dashed border-[#e6dcd3]"/>{arch(LOWER_ARCH)}</div>
       <div className="flex flex-wrap gap-2 text-xs" data-testid="implant-legend">{stageOptions((implants ?? []).map(item => item.phase)).map(item => <span key={item.id} className={`rounded-full border px-2 py-1 ${PHASE_COLOR[item.id]}`}>{item.label}</span>)}
-        {suggestions.length > 0 && <span className="rounded-full border border-dashed border-[#473a6d] px-2 py-1 text-[#473a6d]">Sugerido, sin ficha</span>}</div>
-      {implants === null && !error && <p role="status" className="text-sm text-[#615f73]">Cargando implantes…</p>}
+        {suggestions.length > 0 && <span className="rounded-full border border-dashed border-[#594775] px-2 py-1 text-[#594775]">Sugerido, sin ficha</span>}</div>
+      {implants === null && !error && <p role="status" className="text-sm text-[#646072]">Cargando implantes…</p>}
       {implants === null && error && <button type="button" className={secondary} onClick={() => { setError(""); void load(); }}>Volver a intentar</button>}
       {!draft && messages}
     </div>
@@ -737,7 +737,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
           <StageList item={current} pieces={pieces} open={stage?.phase} onOpen={openStage}/>
           {noteAndRemove}
         </div>
-        {stage && <div key={`${current.id}-${stage.phase}`} className="gd-implant-canvas md:min-w-0 md:flex-1 md:overflow-y-auto md:overflow-x-hidden md:overscroll-contain md:border-l md:border-[#ebe9f2] md:pl-4" data-testid="implant-canvas">
+        {stage && <div key={`${current.id}-${stage.phase}`} className="gd-implant-canvas md:min-w-0 md:flex-1 md:overflow-y-auto md:overflow-x-hidden md:overscroll-contain md:border-l md:border-[#f5ede6] md:pl-4" data-testid="implant-canvas">
         <StageStrip item={current} pieces={pieces} open={stage.phase} onOpen={openStage}/>
         <StagePage key={`${current.id}-${stage.phase}`} item={current} edit={stage} today={today()} busy={busy !== ""} images={images}
           evolutions={evolutions.filter(n => n.implantId === current.id && n.stagePhase === stage.phase)}
@@ -751,7 +751,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
             onUploadImage={onUploadImage} onRemoveImage={onRemoveImage} onImageGone={onImageGone} onChanged={() => { void load(); onChanged(); }}/>
           {stage.phase === "plan" && planFields}
           {stage.phase === "mantencion" && <PeriImplantAssessmentEditor today={today()} assessments={periImplantAssessments.filter(item => item.implantId === current.id)} busy={busy !== ""} onSave={savePeriImplantAssessment}/>}
-          {stage.phase === "cirugia" && <details className="rounded-xl border border-[#e6e4ee] px-3" data-testid="implant-data"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#473a6d]">Datos reales del implante (medidas, conexión, torque, ISQ y etiqueta)</summary><div className="space-y-4 pb-3" data-testid="implant-form">{dataFields}</div></details>}
+          {stage.phase === "cirugia" && <details className="rounded-xl border border-[#efe9e3] px-3" data-testid="implant-data"><summary className="cursor-pointer py-3 text-sm font-semibold text-[#594775]">Datos reales del implante (medidas, conexión, torque, ISQ y etiqueta)</summary><div className="space-y-4 pb-3" data-testid="implant-form">{dataFields}</div></details>}
         </StagePage>
         </div>}
       </div>}
@@ -765,7 +765,7 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
         {sameTooth > 0 && <p className="text-sm text-[#7a5a12]">Ya hay una ficha de implante en la {draft.tooth}. Guarda otra solo si es un implante distinto.</p>}
         {dataFields}
         {noteField}
-        {draft.phase && <p className="text-sm text-[#615f73]">Se guardará en etapa «{phaseLabel(draft.phase)}». Después puedes cambiarla en Etapas.</p>}
+        {draft.phase && <p className="text-sm text-[#646072]">Se guardará en etapa «{phaseLabel(draft.phase)}». Después puedes cambiarla en Etapas.</p>}
       </div>}
 
       {current && <div hidden={tab !== "imagenes"} className="space-y-3" data-testid="implant-images"
@@ -783,22 +783,22 @@ export function ImplantologyPanel({ patient, teeth, crowns, images, showCapturer
           onToggle={cut => toggleCut(offer, cut)} onSaveCuts={() => void saveCuts(offer)} onSaveWhole={() => void saveWhole(offer)} onDiscard={() => closeOffer(offer)}/>}
         {current.images.length ? <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">{current.images.map(item => {
           const image = images.find(found => found.id === item.imageId);
-          return <li key={item.imageId} className="overflow-hidden rounded-xl border border-[#e6e4ee] bg-white">
-            {image ? <button type="button" className="block h-36 w-full bg-[#1f1b30]" onClick={() => setOpen(image)} aria-label={`Abrir ${item.view}`}><img src={thumbUrl(image.url)} loading="lazy" alt={`${item.view}, implante ${current.tooth}`} className="h-36 w-full object-contain"/></button> : <p className="flex h-36 items-center justify-center text-xs text-[#615f73]">Cargando…</p>}
-            <div className="flex items-center justify-between gap-2 px-2 py-1"><span className="min-w-0 text-sm font-medium">{item.view}{item.stage && <span className="block truncate text-xs font-normal text-[#615f73]">{phaseLabel(item.stage)}</span>}</span><button type="button" className="rounded-lg p-2 text-rose-800 hover:bg-rose-50" aria-label={`Eliminar imagen ${item.view}`} onClick={() => void removeImage(item.imageId)}><Trash2 className="size-4"/></button></div>
+          return <li key={item.imageId} className="overflow-hidden rounded-xl border border-[#efe9e3] bg-white">
+            {image ? <button type="button" className="block h-36 w-full bg-[#2c253a]" onClick={() => setOpen(image)} aria-label={`Abrir ${item.view}`}><img src={thumbUrl(image.url)} loading="lazy" alt={`${item.view}, implante ${current.tooth}`} className="h-36 w-full object-contain"/></button> : <p className="flex h-36 items-center justify-center text-xs text-[#646072]">Cargando…</p>}
+            <div className="flex items-center justify-between gap-2 px-2 py-1"><span className="min-w-0 text-sm font-medium">{item.view}{item.stage && <span className="block truncate text-xs font-normal text-[#646072]">{phaseLabel(item.stage)}</span>}</span><button type="button" className="rounded-lg p-2 text-rose-800 hover:bg-rose-50" aria-label={`Eliminar imagen ${item.view}`} onClick={() => void removeImage(item.imageId)}><Trash2 className="size-4"/></button></div>
           </li>;
-        })}</ul> : <p className="text-sm text-[#6b6a7c]">Aún no hay imágenes de este implante.</p>}
-        {showCapturer && windows && <details className="rounded-xl border border-[#e6e4ee] px-3" data-testid="implant-capturer">
-          <summary className="cursor-pointer py-3 text-sm font-semibold text-[#473a6d]">Instalar capturadora (Windows, versión de prueba)</summary>
-          <p className="text-sm text-[#615f73]">Versión 0.3: con este implante abierto, captura un corte o «Capturar todo»; SpeakDent ubica solo las vistas de Blue Sky Plan. Si tenías la anterior, ciérrala antes de abrir esta. Aún no está firmada; se descarga solo desde un computador con Windows.</p>
+        })}</ul> : <p className="text-sm text-[#6e6b7b]">Aún no hay imágenes de este implante.</p>}
+        {showCapturer && windows && <details className="rounded-xl border border-[#efe9e3] px-3" data-testid="implant-capturer">
+          <summary className="cursor-pointer py-3 text-sm font-semibold text-[#594775]">Instalar capturadora (Windows, versión de prueba)</summary>
+          <p className="text-sm text-[#646072]">Versión 0.3: con este implante abierto, captura un corte o «Capturar todo»; SpeakDent ubica solo las vistas de Blue Sky Plan. Si tenías la anterior, ciérrala antes de abrir esta. Aún no está firmada; se descarga solo desde un computador con Windows.</p>
           <a href="/descargas/capturadora-speakdent-prueba.zip" download className={`${secondary} my-3`}><Download className="size-4" aria-hidden="true"/>Descargar capturadora</a>
         </details>}
-        <p className="text-xs text-[#615f73]">Las capturas no sustituyen el estudio original para diagnóstico.</p>
+        <p className="text-xs text-[#646072]">Las capturas no sustituyen el estudio original para diagnóstico.</p>
       </div>}
     </ImplantSheet>}
 
     {/* Va al <body>, por encima de la ventana del implante. */}
-    {open && createPortal(<div role="dialog" aria-modal="true" aria-label={open.name} className="fixed inset-0 z-[90] flex flex-col bg-[#2a2540]/95 p-4 text-white">
+    {open && createPortal(<div role="dialog" aria-modal="true" aria-label={open.name} className="fixed inset-0 z-[90] flex flex-col bg-[#38304a]/95 p-4 text-white">
       <div className="mb-3 flex items-center justify-between gap-3"><strong>{open.note || open.name}</strong><button type="button" className="rounded-lg p-2 hover:bg-white/10" aria-label="Cerrar imagen" onClick={() => setOpen(null)}><X/></button></div>
       <img src={open.url} alt={open.note || open.name} className="min-h-0 flex-1 object-contain"/>
     </div>, document.body)}

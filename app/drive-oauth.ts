@@ -1491,7 +1491,7 @@ export async function updateAppointmentInGoogle(ownerId: string, appointmentId: 
   }
 }
 
-export type AgendaEventResult = { ok: true } | { ok: false; error: string };
+export type AgendaEventResult = { ok: true; eventId?: number } | { ok: false; error: string };
 type StoredEvent = { id: number; calendar_id: string; google_event_id: string; title: string; start_at: string; end_at: string };
 
 async function writableGoogleEvent(ownerId: string, eventId: number): Promise<{ ev: StoredEvent; row: CalendarConnection; calendar: string } | { error: string }> {
@@ -1504,6 +1504,26 @@ async function writableGoogleEvent(ownerId: string, eventId: number): Promise<{ 
   if (!row) return { error: "La cuenta de Google de esta cita ya no está conectada." };
   if (!row.can_write) return { error: "Tu Google Calendar está en solo lectura. En Agenda → Google Calendar, toca «reconecta» y acepta el permiso de editar." };
   return { ev, row, calendar: match[2] };
+}
+
+/** Busca una cita duplicada con el mismo título dentro del mismo día chileno. */
+async function calendarTitleAlreadyBooked(ownerId: string, title: string, day: string, excludeEventId?: number, excludeAppointmentId?: number): Promise<boolean> {
+  await ensureCalendarTable();
+  const { chileLocalToIso } = await import("@/lib/appointment-events");
+  const { normalizedAppointmentText } = await import("@/lib/appointment-booking");
+  const next = new Date(`${day}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const nextDay = next.toISOString().slice(0, 10);
+  const from = chileLocalToIso(day, "00:00"), to = chileLocalToIso(nextDay, "00:00");
+  if (!from || !to) return false;
+  const key = normalizedAppointmentText(title);
+  const db = database();
+  const events = await db.prepare("SELECT id, title FROM calendar_events WHERE owner_id = ? AND all_day = 0 AND status <> 'cancelled' AND start_at >= ? AND start_at < ? AND (? IS NULL OR id <> ?) LIMIT 1000")
+    .bind(ownerId, from, to, excludeEventId ?? null, excludeEventId ?? null).all<{ id: number; title: string }>();
+  if (events.results.some(row => normalizedAppointmentText(row.title) === key)) return true;
+  const appointments = await db.prepare("SELECT a.id, p.name, a.reason FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id WHERE a.owner_id = ? AND a.day = ? AND (? IS NULL OR a.id <> ?) LIMIT 1000")
+    .bind(ownerId, day, excludeAppointmentId ?? null, excludeAppointmentId ?? null).all<{ id: number; name: string | null; reason: string }>();
+  return appointments.results.some(row => normalizedAppointmentText([row.name, row.reason].filter(Boolean).join(" · ")) === key);
 }
 
 /** Borra una cita de la agenda: en Google (si hay permiso) y, si venía de «Agendar control», también de la ficha. */
@@ -1550,9 +1570,13 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
   const startIso = chileLocalToIso(change.day, change.time);
   const title = change.title.trim().slice(0, 300);
   if (!startIso || !title) return { ok: false, error: "Revisa el título, el día y la hora." };
+  const { isFutureChileAppointment } = await import("@/lib/appointment-booking");
+  if (!isFutureChileAppointment(change.day, change.time)) return { ok: false, error: "La fecha y la hora deben ser futuras." };
   const splitReason = (value: string) => value.includes(" · ") ? value.slice(value.indexOf(" · ") + 3) : value;
   const isoDay = change.day.split("-")[0].length === 4 ? change.day : change.day.split("-").reverse().join("-");
   if (eventId < 0) {
+    const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: null, day: isoDay, time: change.time, reason: splitReason(title) }, -eventId);
+    if (conflict) return { ok: false, error: conflict };
     await database().prepare("UPDATE appointments SET day = ?, time = ?, reason = ? WHERE owner_id = ? AND id = ?").bind(isoDay, change.time, splitReason(title).slice(0, 500), ownerId, -eventId).run();
     await followControl(ownerId, -eventId, { day: isoDay });
     return { ok: true };
@@ -1560,6 +1584,12 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
   if (!config.configured) return { ok: false, error: "Falta configurar Google en la aplicación." };
   const found = await writableGoogleEvent(ownerId, eventId);
   if ("error" in found) return { ok: false, error: found.error };
+  const linked = await database().prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND calendar_id = ? AND event_id = ?").bind(ownerId, found.ev.calendar_id, found.ev.google_event_id).first<{ appointment_id: number }>();
+  if (await calendarTitleAlreadyBooked(ownerId, title, isoDay, eventId, linked?.appointment_id)) return { ok: false, error: "Ya existe una cita con ese título ese día." };
+  if (linked) {
+    const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: null, day: isoDay, time: change.time, reason: splitReason(title) }, linked.appointment_id);
+    if (conflict) return { ok: false, error: conflict };
+  }
   const duration = Math.max(15 * 60000, new Date(found.ev.end_at).getTime() - new Date(found.ev.start_at).getTime());
   let googleUpdated: string | undefined;
   const endIso = new Date(new Date(startIso).getTime() + duration).toISOString();
@@ -1574,11 +1604,10 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
     })).updated;
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "No se pudo cambiar en Google." }; }
   await database().prepare("UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, all_day = 0, imported_at = ? WHERE owner_id = ? AND id = ?").bind(title, startIso, endIso, now(), ownerId, eventId).run();
-  const link = await database().prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND calendar_id = ? AND event_id = ?").bind(ownerId, found.ev.calendar_id, found.ev.google_event_id).first<{ appointment_id: number }>();
-  if (link) {
-    await database().prepare("UPDATE appointments SET day = ?, time = ?, reason = ? WHERE owner_id = ? AND id = ?").bind(isoDay, change.time, splitReason(title).slice(0, 500), ownerId, link.appointment_id).run();
-    await followControl(ownerId, link.appointment_id, { day: isoDay });
-    await noteAppWrite(ownerId, link.appointment_id, googleUpdated);
+  if (linked) {
+    await database().prepare("UPDATE appointments SET day = ?, time = ?, reason = ? WHERE owner_id = ? AND id = ?").bind(isoDay, change.time, splitReason(title).slice(0, 500), ownerId, linked.appointment_id).run();
+    await followControl(ownerId, linked.appointment_id, { day: isoDay });
+    await noteAppWrite(ownerId, linked.appointment_id, googleUpdated);
   }
   return { ok: true };
 }
@@ -1591,7 +1620,10 @@ export async function createAgendaEvent(ownerId: string, input: { title: string;
   const startIso = chileLocalToIso(input.day, input.time);
   const title = input.title.trim().slice(0, 300);
   if (!startIso || !title) return { ok: false, error: "Revisa el nombre, el día y la hora." };
+  const { isFutureChileAppointment } = await import("@/lib/appointment-booking");
+  if (!isFutureChileAppointment(input.day, input.time)) return { ok: false, error: "La fecha y la hora deben ser futuras." };
   await ensureCalendarTable();
+  if (await calendarTitleAlreadyBooked(ownerId, title, input.day)) return { ok: false, error: "Ya existe una cita con ese título ese día." };
   const { results } = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? ORDER BY connected_at").bind(ownerId).all<CalendarConnection>();
   if (!results.length) return { ok: false, error: "Primero conecta tu Google Calendar." };
   const row = results.find(r => r.can_write);
@@ -1610,7 +1642,8 @@ export async function createAgendaEvent(ownerId: string, input: { title: string;
     const calendarId = "g:" + row.google_sub + ":" + (created.organizer?.email || row.google_email);
     const { UPSERT_EVENT } = await import("@/app/calendar-sync");
     await database().prepare(UPSERT_EVENT).bind(ownerId, calendarId, created.id, title, startIso, endIso, "America/Santiago", "confirmed", 0, now(), null).run();
-    return { ok: true };
+    const saved = await database().prepare("SELECT id FROM calendar_events WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(ownerId, calendarId, created.id).first<{ id: number }>().catch(() => null);
+    return { ok: true, ...(saved ? { eventId: saved.id } : {}) };
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "No se pudo crear la cita en Google." }; }
 }
 

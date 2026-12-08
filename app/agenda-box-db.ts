@@ -4,6 +4,7 @@ import { ensureAttendance } from "@/app/attendance-db";
 import { checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, DURATIONS, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
 import { isAttendanceStatus, type AttendanceStatus } from "@/lib/dashboard";
 import { chileDayTime } from "@/lib/calendar-two-way";
+import { APPOINTMENT_FUTURE_ERROR, appointmentConflictMessage, isFutureChileAppointment, normalizedAppointmentText, type AppointmentCandidate, type ExistingAppointment } from "@/lib/appointment-booking";
 
 /**
  * Agenda por box (estilo Dentalsoft). Todo filtra por owner_id (espacio). Solo agrega tablas/columnas:
@@ -15,6 +16,7 @@ type Db = { prepare(sql: string): Stmt };
 const now = () => new Date().toISOString();
 const database = async (): Promise<Db> => await professionalsDatabase() as unknown as Db;
 const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+const fold = normalizedAppointmentText;
 
 type ScheduleRow = { id: number; box_id: number; professional: string; professional_id: number | null; current_name: string | null; weekdays: string; start_time: string; end_time: string; valid_from: string | null; valid_to: string | null; block_minutes: number };
 const scheduleOf = (r: ScheduleRow): BoxSchedule => ({ id: r.id, boxId: r.box_id, professional: r.current_name ?? r.professional, professionalId: r.professional_id, weekdays: parseWeekdays(r.weekdays), start: r.start_time, end: r.end_time, validFrom: r.valid_from, validTo: r.valid_to, blockMinutes: r.block_minutes });
@@ -87,6 +89,55 @@ export async function removeBlock(ownerId: string, id: number): Promise<boolean>
   return true;
 }
 
+export async function validateAppointmentBooking(ownerId: string, candidate: AppointmentCandidate, excludeId?: number): Promise<string | null> {
+  if (!isFutureChileAppointment(candidate.day, candidate.time)) return APPOINTMENT_FUTURE_ERROR;
+  const db = await database();
+  const twoWay = await import("@/app/calendar-two-way");
+  await twoWay.ensureTwoWay();
+  await ensureAttendance(db as never);
+  let effective = candidate;
+  if (excludeId) {
+    const current = await db.prepare("SELECT patient_id, minutes, box_id, professional_id FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, excludeId)
+      .first<{ patient_id: number | null; minutes: number | null; box_id: number | null; professional_id: number | null }>();
+    if (current) effective = {
+      ...candidate,
+      patientId: candidate.patientId ?? current.patient_id,
+      minutes: candidate.minutes ?? current.minutes,
+      boxId: candidate.boxId === undefined ? current.box_id : candidate.boxId,
+      professionalId: candidate.professionalId === undefined ? current.professional_id : candidate.professionalId,
+    };
+  }
+  const { results } = await db.prepare("SELECT a.id, a.patient_id, a.time, a.minutes, a.box_id, a.professional_id, a.reason, aa.status FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND (? IS NULL OR a.id <> ?) ORDER BY a.time LIMIT 5000")
+    .bind(ownerId, candidate.day, excludeId ?? null, excludeId ?? null).all<ExistingAppointment>();
+  const appointmentConflict = appointmentConflictMessage(effective, results);
+  if (appointmentConflict) return appointmentConflict;
+
+  const { chileLocalToIso } = await import("@/lib/appointment-events");
+  const next = new Date(`${candidate.day}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const from = chileLocalToIso(candidate.day, "00:00"), to = chileLocalToIso(next.toISOString().slice(0, 10), "00:00");
+  if (!from || !to) return null;
+  const calendarRows = (await db.prepare("SELECT ce.id, ce.patient_id, ce.title, ce.start_at, ce.end_at, p.name AS patient_name FROM calendar_events ce LEFT JOIN patients p ON p.id = ce.patient_id AND p.owner_id = ce.owner_id LEFT JOIN appointment_google_events g ON g.owner_id = ce.owner_id AND g.calendar_id = ce.calendar_id AND g.event_id = ce.google_event_id WHERE ce.owner_id = ? AND ce.all_day = 0 AND ce.status <> 'cancelled' AND ce.start_at >= ? AND ce.start_at < ? AND (? IS NULL OR g.appointment_id IS NULL OR g.appointment_id <> ?) LIMIT 1000")
+    .bind(ownerId, from, to, excludeId ?? null, excludeId ?? null).all<{ id: number; patient_id: number | null; title: string; start_at: string; end_at: string; patient_name: string | null }>().catch(() => ({ results: [] as { id: number; patient_id: number | null; title: string; start_at: string; end_at: string; patient_name: string | null }[] }))).results;
+  const patientName = effective.patientId === null ? "" : (await db.prepare("SELECT name FROM patients WHERE id = ? AND owner_id = ?").bind(effective.patientId, ownerId).first<{ name: string }>())?.name ?? "";
+  const candidateStart = effective.time.split(":").map(Number).reduce((h, m) => h * 60 + m, 0);
+  const candidateEnd = candidateStart + Math.max(5, Number(effective.minutes) || 30);
+  for (const event of calendarRows) {
+    const when = chileDayTime(event.start_at);
+    if (!when || when.day !== effective.day) continue;
+    const samePatient = effective.patientId !== null && event.patient_id === effective.patientId;
+    const prefix = event.patient_name ? fold(event.patient_name) : fold(patientName);
+    const title = fold(event.title);
+    const eventReason = prefix && title.startsWith(prefix) ? event.title.slice((event.patient_name ?? patientName).length).replace(/^\s*[·-]\s*/, "") : event.title;
+    const sameAppointmentTitle = patientName && normalizedAppointmentText(event.title) === normalizedAppointmentText(`${patientName} · ${effective.reason}`);
+    if ((samePatient && normalizedAppointmentText(eventReason) === normalizedAppointmentText(effective.reason)) || sameAppointmentTitle) return "Este paciente ya tiene una cita con el mismo motivo ese día.";
+    const eventStart = Number(when.time.slice(0, 2)) * 60 + Number(when.time.slice(3));
+    const eventMinutes = Math.max(5, Math.round((Date.parse(event.end_at) - Date.parse(event.start_at)) / 60000) || 30);
+    if (candidateStart < eventStart + eventMinutes && eventStart < candidateEnd && samePatient) return "Este paciente ya tiene otra cita en ese horario.";
+  }
+  return null;
+}
+
 export type BoxAppointment = {
   key: string; source: "app" | "cal"; id: number; patientId: number | null; patientName: string; phone: string; day: string; start: string; minutes: number;
   reason: string; boxId: number | null; professional: string; professionalId: number | null; professionalColor: string | null; status: AttendanceStatus; google: boolean; needsPatient: boolean;
@@ -117,13 +168,20 @@ export async function loadBoxAppointments(ownerId: string, from: string, to: str
     appRows = (await db.prepare("SELECT a.id, a.patient_id, a.day, a.time, a.reason, a.minutes, a.box_id, a.professional, a.professional_id, pr.name AS pro_name, pr.color AS pro_color, p.name, p.phone, NULL AS cal_id, NULL AS cal_status FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id LEFT JOIN professionals pr ON pr.id = a.professional_id AND pr.owner_id = a.owner_id WHERE a.owner_id = ? AND a.day >= ? AND a.day <= ? ORDER BY a.day, a.time LIMIT 1000")
       .bind(ownerId, from, to).all<AppRow>()).results;
   }
+  const releasedStatuses = new Set(["cancelada", "reagendada"]);
+  appRows.sort((a, b) => a.day.localeCompare(b.day) || Number(releasedStatuses.has(statuses.get(`app:${a.id}`) ?? "")) - Number(releasedStatuses.has(statuses.get(`app:${b.id}`) ?? "")) || a.time.localeCompare(b.time));
   const declined = new Set<number>([
     ...(await import("@/app/whatsapp-answers-db").then(m => m.loadWhatsAppAnswers(ownerId)).then(a => a.declined).catch(() => [] as number[])),
     ...(await import("@/app/appointment-mail-db").then(m => m.declinedEvents(ownerId)).catch(() => [] as number[])),
   ]);
   const out: BoxAppointment[] = [];
   const seen = new Set<string>();
+  const seenPatientReasons = new Set<string>();
+  const patientReasonKey = (patientId: number | null, day: string, reason: string) => patientId !== null && fold(reason) ? `${patientId}|${day}|${fold(reason)}` : "";
   for (const r of appRows) {
+    const patientReason = patientReasonKey(r.patient_id, r.day, r.reason);
+    if (patientReason && seenPatientReasons.has(patientReason)) continue;
+    if (patientReason) seenPatientReasons.add(patientReason);
     const status = statuses.get(`app:${r.id}`) ?? (r.cal_id ? statuses.get(`cal:${r.cal_id}`) : undefined) ?? (r.cal_status === "cancelled" ? "cancelada" : "agendada");
     out.push({ key: `app:${r.id}`, source: "app", id: r.id, patientId: r.patient_id, patientName: r.name ?? "Paciente", phone: r.phone ?? "", day: r.day, start: r.time, minutes: r.minutes && r.minutes > 0 ? r.minutes : 30, reason: r.reason, boxId: r.box_id ?? null, professional: r.pro_name ?? r.professional ?? "", professionalId: r.professional_id ?? null, professionalColor: r.pro_color ?? null, status, google: Boolean(r.cal_id), needsPatient: false, declined: declined.has(-r.id) || (r.cal_id !== null && declined.has(r.cal_id)), ...timesFor(`app:${r.id}`, ...(r.cal_id ? [`cal:${r.cal_id}`] : [])) });
     seen.add(`${r.patient_id}|${r.day}|${r.time}`);
@@ -140,6 +198,13 @@ export async function loadBoxAppointments(ownerId: string, from: string, to: str
     if (!when || when.day < from || when.day > to) continue;
     if (r.status === "cancelled" && !statuses.has(`cal:${r.id}`)) continue;
     if (r.patient_id !== null && seen.has(`${r.patient_id}|${when.day}|${when.time}`)) continue;
+    const normalizedTitle = fold(r.title), normalizedName = fold(r.name ?? "");
+    const reasonFromTitle = r.name && normalizedName && normalizedTitle.startsWith(normalizedName)
+      ? r.title.slice(r.name.length).replace(/^\s*[·-]\s*/, "")
+      : r.title;
+    const patientReason = patientReasonKey(r.patient_id, when.day, reasonFromTitle);
+    if (patientReason && seenPatientReasons.has(patientReason)) continue;
+    if (patientReason) seenPatientReasons.add(patientReason);
     const minutes = Math.max(15, Math.round((Date.parse(r.end_at) - Date.parse(r.start_at)) / 60000) || 30);
     out.push({ key: `cal:${r.id}`, source: "cal", id: r.id, patientId: r.patient_id, patientName: r.name ?? r.title, phone: r.phone ?? "", day: when.day, start: when.time, minutes, reason: r.name ? r.title : "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: statuses.get(`cal:${r.id}`) ?? "agendada", google: true, needsPatient: r.needs_patient === 1, declined: declined.has(r.id), ...timesFor(`cal:${r.id}`) });
   }
@@ -163,20 +228,18 @@ type NewAppointment = { patientId?: unknown; newPatient?: { name?: unknown; phon
 export async function createBoxAppointment(ownerId: string, input: NewAppointment, seed: OwnerSeed): Promise<{ ok: true; appointment: BoxAppointment; calendar: string } | { ok: false; error: string }> {
   const db = await database();
   if (!isIsoDay(input.day) || !isClock(input.time)) return { ok: false, error: "Revisa la fecha y la hora." };
+  const day = String(input.day), time = String(input.time);
   const minutes = DURATIONS.includes(Number(input.minutes)) ? Number(input.minutes) : 30;
   const boxes = await listBoxes(ownerId);
   const boxId = input.boxId === null || input.boxId === undefined || input.boxId === "" ? null : Number(input.boxId);
   const box: TreatmentBox | undefined = boxId === null ? undefined : boxes.find(b => b.id === boxId && b.enabled);
   if (boxId !== null && !box) return { ok: false, error: "Ese box no está disponible." };
-  let patient: { id: number; name: string; phone: string } | null = null;
+
+  let patient: { id: number | null; name: string; phone: string };
   if (input.newPatient) {
     const name = text(input.newPatient.name, 120);
     if (name.length < 3) return { ok: false, error: "Escribe el nombre del paciente nuevo." };
-    const phone = text(input.newPatient.phone, 30);
-    const stamp = now();
-    const row = await db.prepare("INSERT INTO patients (owner_id, name, phone, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id").bind(ownerId, name, phone, stamp, stamp).first<{ id: number }>();
-    if (!row) return { ok: false, error: "No se pudo crear el paciente." };
-    patient = { id: row.id, name, phone };
+    patient = { id: null, name, phone: text(input.newPatient.phone, 30) };
   } else {
     const id = Number(input.patientId);
     const row = Number.isSafeInteger(id) && id > 0 ? await db.prepare("SELECT id, name, phone FROM patients WHERE id = ? AND owner_id = ?").bind(id, ownerId).first<{ id: number; name: string; phone: string }>() : null;
@@ -186,19 +249,28 @@ export async function createBoxAppointment(ownerId: string, input: NewAppointmen
   const reason = text(input.reason, 500) || "Atención";
   const pro = await pickProfessional(ownerId, input.professionalId, seed);
   if (!pro.ok) return pro;
+  const conflict = await validateAppointmentBooking(ownerId, { patientId: patient.id, day, time, minutes, reason, boxId: box?.id ?? null, professionalId: pro.id });
+  if (conflict) return { ok: false, error: conflict };
+
+  if (patient.id === null) {
+    const stamp = now();
+    const row = await db.prepare("INSERT INTO patients (owner_id, name, phone, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id").bind(ownerId, patient.name, patient.phone, stamp, stamp).first<{ id: number }>();
+    if (!row) return { ok: false, error: "No se pudo crear el paciente." };
+    patient = { ...patient, id: row.id };
+  }
   const professional = pro.name;
   const row = await db.prepare("INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional, professional_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
-    .bind(ownerId, patient.id, input.day, input.time, reason, now(), minutes, box?.id ?? null, professional, pro.id).first<{ id: number }>();
+    .bind(ownerId, patient.id, day, time, reason, now(), minutes, box?.id ?? null, professional, pro.id).first<{ id: number }>();
   if (!row) return { ok: false, error: "No se pudo guardar la cita." };
   const { pushAppointmentToGoogle } = await import("@/app/drive-oauth");
-  const calendar = await pushAppointmentToGoogle(ownerId, { id: row.id, day: input.day, time: input.time, reason, minutes, professional, ...(box ? { box: box.name } : {}) }, patient.name, patient.id).catch(() => "error" as const);
-  return { ok: true, calendar, appointment: { key: `app:${row.id}`, source: "app", id: row.id, patientId: patient.id, patientName: patient.name, phone: patient.phone, day: input.day, start: input.time, minutes, reason, boxId: box?.id ?? null, professional, professionalId: pro.id, professionalColor: pro.color, status: "agendada", google: calendar === "ok", needsPatient: false, arrivedAt: null, inBoxAt: null, doneAt: null } };
+  const calendar = await pushAppointmentToGoogle(ownerId, { id: row.id, day, time, reason, minutes, professional, ...(box ? { box: box.name } : {}) }, patient.name, patient.id ?? undefined).catch(() => "error" as const);
+  return { ok: true, calendar, appointment: { key: `app:${row.id}`, source: "app", id: row.id, patientId: patient.id, patientName: patient.name, phone: patient.phone, day, start: time, minutes, reason, boxId: box?.id ?? null, professional, professionalId: pro.id, professionalColor: pro.color, status: "agendada", google: calendar === "ok", needsPatient: false, arrivedAt: null, inBoxAt: null, doneAt: null } };
 }
 
 /** Mover una cita de la app a otro box (y/u otra hora/duración). Si está en Google, se actualiza el evento (lugar incluido). */
 export async function updateBoxAppointment(ownerId: string, id: number, change: { boxId?: unknown; time?: unknown; day?: unknown; minutes?: unknown; professionalId?: unknown }): Promise<{ ok: true } | { ok: false; error: string }> {
   const db = await database();
-  const current = await db.prepare("SELECT id, day, time, minutes, box_id FROM appointments WHERE id = ? AND owner_id = ?").bind(id, ownerId).first<{ id: number; day: string; time: string; minutes: number | null; box_id: number | null }>();
+  const current = await db.prepare("SELECT id, patient_id, day, time, reason, minutes, box_id, professional_id FROM appointments WHERE id = ? AND owner_id = ?").bind(id, ownerId).first<{ id: number; patient_id: number | null; day: string; time: string; reason: string; minutes: number | null; box_id: number | null; professional_id: number | null }>();
   if (!current) return { ok: false, error: "Cita no encontrada." };
   let boxId = current.box_id;
   if (change.boxId !== undefined) {
@@ -216,6 +288,11 @@ export async function updateBoxAppointment(ownerId: string, id: number, change: 
     if (!pro || !pro.active) return { ok: false, error: "Elige un profesional activo." };
     professionalId = pro.id; professional = pro.name;
   }
+  const conflict = await validateAppointmentBooking(ownerId, {
+    patientId: current.patient_id, day, time, minutes: minutes ?? 30, reason: current.reason, boxId,
+    professionalId: change.professionalId === undefined ? current.professional_id : professionalId,
+  }, id);
+  if (conflict) return { ok: false, error: conflict };
   const twoWay = await import("@/app/calendar-two-way");
   const link = await db.prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, id).first<{ appointment_id: number }>().catch(() => null);
   if (link) await twoWay.markAppChanged(ownerId, id).catch(() => undefined);

@@ -27,5 +27,12 @@ test("la ficha de la pieza se abre como hoja inferior en el celular y se cierra"
 });
 
 test("cada pieza identifica la equivalencia chilena", () => {
-  assert.match(src, /Chile \{chileCode\(tooth\)\}/);
+  assert.match(src, /title=\{`Chile \$\{chileCode\(tooth\)\}`\}[^>]*>\{chileCode\(tooth\)\}/);
+  assert.match(src, /Número gris = código Chile/);
+});
+
+test("la tira de piezas va limpia: sin marco ni fondo cuando no hay hallazgos", () => {
+  assert.match(src, /"border-transparent bg-transparent text-\[#42565c\]"/);
+  assert.doesNotMatch(src, /hover:border-\[#72b9b5\]/);
+  assert.match(src, /Corona = borde azul/);
 });

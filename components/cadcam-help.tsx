@@ -32,14 +32,14 @@ export function CadcamHelp({ kind, picker, label = "¿Cómo subo?" }: { kind: Ca
           onPointerDown={event => { pointer.current = event.pointerType; }}
           onClick={event => { event.preventDefault(); setOpen(old => pointer.current === "mouse" ? true : !old); }}
           onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setOpen(old => !old); } }}
-          className="inline-flex min-h-9 cursor-help items-center gap-1 text-sm text-[#473a6d] underline decoration-dotted decoration-[#8b86a3] underline-offset-4"
+          className="inline-flex min-h-9 cursor-help items-center gap-1 text-sm text-[#594775] underline decoration-dotted decoration-[#9088a1] underline-offset-4"
         >
           {label}
-          <Info aria-hidden className="size-3.5 shrink-0 text-[#6a5a9c]" />
+          <Info aria-hidden className="size-3.5 shrink-0 text-[#756195]" />
         </span>
       </PopoverTrigger>
-      <PopoverContent align="start" onOpenAutoFocus={event => event.preventDefault()} className="max-h-[70vh] w-96 max-w-[92vw] overflow-y-auto border-[#cfc9e3] bg-white p-4 text-sm font-normal normal-case text-[#35343f]">
-        <p className="mb-2 font-semibold text-[#3b3355]">Cómo subir {kind === "escaneo" ? "un escaneo" : "un diseño"}</p>
+      <PopoverContent align="start" onOpenAutoFocus={event => event.preventDefault()} className="max-h-[70vh] w-96 max-w-[92vw] overflow-y-auto border-[#ddd6cf] bg-white p-4 text-sm font-normal normal-case text-[#37353e]">
+        <p className="mb-2 font-semibold text-[#4b3f5e]">Cómo subir {kind === "escaneo" ? "un escaneo" : "un diseño"}</p>
         <ul className="list-disc space-y-1 pl-5 text-xs leading-5">{cadcamHelpLines(kind, picker).map(line => <li key={line}>{line}</li>)}</ul>
       </PopoverContent>
     </Popover>

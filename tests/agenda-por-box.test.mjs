@@ -142,7 +142,7 @@ test('con base real: horarios, bloqueos, cita en box (paciente nuevo), mover de 
     CREATE TABLE appointments (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT, patient_id INTEGER NOT NULL, day TEXT, time TEXT, reason TEXT, created_at TEXT);
     CREATE TABLE calendar_events (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT, calendar_id TEXT, google_event_id TEXT, title TEXT, start_at TEXT, end_at TEXT, source_time_zone TEXT, html_link TEXT, status TEXT, all_day INTEGER, patient_id INTEGER, imported_at TEXT, source_updated_at TEXT, UNIQUE(owner_id, calendar_id, google_event_id));
     INSERT INTO patients (id, owner_id, name, phone) VALUES (1, 'A', 'Ana Pérez', '+56 9 1111 2222'), (2, 'B', 'Otro Dueño', '');
-    INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at) VALUES ('A', 1, '2026-11-20', '10:00', 'Control', 'x');`);
+    INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at) VALUES ('A', 1, '2099-11-20', '10:00', 'Control', 'x');`);
   const statement = (sql, values = []) => ({
     bind: (...next) => statement(sql, next),
     run: async () => { const r = sqlite.prepare(sql).run(...values); return { meta: { changes: Number(r.changes) } }; },
@@ -173,40 +173,40 @@ test('con base real: horarios, bloqueos, cita en box (paciente nuevo), mover de 
   assert.equal((await ab.listSchedules('B')).length, 0, 'aislamiento');
 
   // Cita existente sin box → «Sin box».
-  let list = await ab.loadBoxAppointments('A', '2026-11-16', '2026-11-22');
+  let list = await ab.loadBoxAppointments('A', '2099-11-16', '2099-11-22');
   assert.equal(list.length, 1); assert.equal(list[0].boxId, null); assert.equal(list[0].status, 'agendada'); assert.equal(list[0].minutes, 30);
 
   // Nueva cita en un box con paciente nuevo (sin Google conectado no falla).
-  const created = await ab.createBoxAppointment('A', { newPatient: { name: 'Pedro Nuevo', phone: '987654321' }, day: '2026-11-20', time: '09:00', minutes: 45, boxId: boxes[0].id, reason: 'Evaluación' }, { name: 'Dr. Luis Rodríguez' });
+  const created = await ab.createBoxAppointment('A', { newPatient: { name: 'Pedro Nuevo', phone: '987654321' }, day: '2099-11-20', time: '09:00', minutes: 45, boxId: boxes[0].id, reason: 'Evaluación' }, { name: 'Dr. Luis Rodríguez' });
   assert.ok(created.ok, created.error);
   assert.equal(created.appointment.boxId, boxes[0].id); assert.equal(created.appointment.minutes, 45); assert.equal(created.appointment.professional, 'Dr. Luis Rodríguez'); assert.ok(created.appointment.professionalId);
   assert.equal(sqlite.prepare("SELECT owner_id FROM patients WHERE name = 'Pedro Nuevo'").get().owner_id, 'A');
-  assert.equal((await ab.createBoxAppointment('A', { patientId: 2, day: '2026-11-20', time: '09:00' }, { name: 'x' })).ok, false, 'paciente de otro dueño');
-  assert.equal((await ab.createBoxAppointment('B', { patientId: 2, day: '2026-11-20', time: '09:00', boxId: boxes[0].id }, { name: 'x' })).ok, false, 'box de otro dueño');
+  assert.equal((await ab.createBoxAppointment('A', { patientId: 2, day: '2099-11-20', time: '09:00' }, { name: 'x' })).ok, false, 'paciente de otro dueño');
+  assert.equal((await ab.createBoxAppointment('B', { patientId: 2, day: '2099-11-20', time: '09:00', boxId: boxes[0].id }, { name: 'x' })).ok, false, 'box de otro dueño');
 
   // Mover la cita antigua al Box 2 y cambiar su duración.
   const old = list[0].id;
   assert.deepEqual(await ab.updateBoxAppointment('A', old, { boxId: boxes[1].id, minutes: 60 }), { ok: true });
   assert.equal((await ab.updateBoxAppointment('B', old, { boxId: null })).ok, false, 'otro dueño no la mueve');
-  list = await ab.loadBoxAppointments('A', '2026-11-16', '2026-11-22');
+  list = await ab.loadBoxAppointments('A', '2099-11-16', '2099-11-22');
   const moved = list.find(a => a.id === old);
   assert.equal(moved.boxId, boxes[1].id); assert.equal(moved.minutes, 60);
 
   // Estados nuevos desde la tarjeta.
   assert.equal(await ab.setBoxStatus('A', 'app', old, 'ingresada'), true);
   assert.equal(await ab.setBoxStatus('B', 'app', old, 'atendida'), false);
-  list = await ab.loadBoxAppointments('A', '2026-11-16', '2026-11-22');
+  list = await ab.loadBoxAppointments('A', '2099-11-16', '2099-11-22');
   assert.equal(list.find(a => a.id === old).status, 'ingresada');
-  assert.equal((await ab.loadBoxAppointments('B', '2026-11-16', '2026-11-22')).length, 0);
+  assert.equal((await ab.loadBoxAppointments('B', '2099-11-16', '2099-11-22')).length, 0);
 
   // Bloqueo repetido cada viernes, y quitarlo (queda marcado, no se borra).
-  const block = await ab.addBlock('A', { boxId: boxes[0].id, day: '2026-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2026-12-31', reason: 'Almuerzo' });
+  const block = await ab.addBlock('A', { boxId: boxes[0].id, day: '2099-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2099-12-31', reason: 'Almuerzo' });
   assert.ok(block.ok);
-  assert.equal((await ab.listBlocks('A', '2026-12-07', '2026-12-13')).length, 1);
-  assert.equal((await ab.listBlocks('A', '2027-01-04', '2027-01-10')).length, 0);
-  assert.equal((await ab.listBlocks('B', '2026-11-16', '2026-11-22')).length, 0);
+  assert.equal((await ab.listBlocks('A', '2099-11-19', '2099-11-21')).length, 1);
+  assert.equal((await ab.listBlocks('A', '2100-01-04', '2100-01-10')).length, 0);
+  assert.equal((await ab.listBlocks('B', '2099-11-16', '2099-11-22')).length, 0);
   assert.equal(await ab.removeBlock('B', block.block.id), false);
   assert.equal(await ab.removeBlock('A', block.block.id), true);
-  assert.equal((await ab.listBlocks('A', '2026-11-16', '2026-11-22')).length, 0);
+  assert.equal((await ab.listBlocks('A', '2099-11-16', '2099-11-22')).length, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agenda_blocks').get().n, 1);
 });

@@ -64,7 +64,7 @@ test('servidor y pantalla: fecha manual validada, nota de pieza y botón en la p
   assert.match(route, /action === "addToothNote"/);
   assert.match(route, /Revisa la fecha: no puede ser futura/);
   assert.match(route, /manualTitle \|\| fallbackTitle/);
-  assert.match(src('components/odontogram.tsx'), /<ToothEvolve key=\{selected\}/);
+  assert.match(src('components/odontogram.tsx'), /<ToothEvolve key=\{`evolve-\$\{selected\}`\}/);
   assert.match(src('components/odontogram.tsx'), /onEvolveTooth\?:/);
   assert.match(src('app/page.tsx'), /onEvolveTooth=\{chartDate\?undefined:evolveTooth\}/);
   const ui = src('components/tooth-evolve.tsx');

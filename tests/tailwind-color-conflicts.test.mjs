@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// En Tailwind v4 dos utilidades que fijan la misma propiedad (bg-white + bg-[#473a6d]) no se resuelven por el orden
+// En Tailwind v4 dos utilidades que fijan la misma propiedad (bg-white + bg-[#594775]) no se resuelven por el orden
 // del atributo class sino por el del CSS compilado. Así quedaron botones blancos sobre blanco (#353 y «Terminar» del
 // dictado periodontal). Se revisan los className de components/ y app/ (los de components/ui usan cn/twMerge).
 const root = new URL("..", import.meta.url).pathname;
@@ -50,6 +50,6 @@ test("ningún className mezcla dos colores de fondo, texto o borde (misma varian
 });
 
 test("el detector sí encuentra el caso de #353", () => {
-  assert.ok(conflicts("border-[#473a6d] bg-white text-[#473a6d] border-transparent bg-[#473a6d] text-white".split(" ")).length === 3);
-  assert.deepEqual(conflicts("bg-white hover:bg-[#f3f1f7] text-sm text-[#473a6d]".split(" ")), []);
+  assert.ok(conflicts("border-[#594775] bg-white text-[#594775] border-transparent bg-[#594775] text-white".split(" ")).length === 3);
+  assert.deepEqual(conflicts("bg-white hover:bg-[#f9f4ef] text-sm text-[#594775]".split(" ")), []);
 });

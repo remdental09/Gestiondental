@@ -33,7 +33,7 @@ const TITLE: Record<CadcamKind, { tab: string; add: string; empty: string }> = {
   escaneo: { tab: "Escaneos", add: "Subir escaneo", empty: "Aún no hay escaneos. Sube aquí las impresiones del escáner intraoral o de modelo (STL, PLY, OBJ…)." },
   diseno: { tab: "Diseños", add: "Subir diseño", empty: "Aún no hay diseños. Sube aquí el resultado de exocad, 3Shape u otro programa (STL, ZIP…)." },
 };
-const input = "min-h-10 w-full rounded-lg border border-[#c9c4da] bg-white px-3 text-sm focus:border-[#473a6d] focus:outline-none";
+const input = "min-h-10 w-full rounded-lg border border-[#d8cec6] bg-white px-3 text-sm focus:border-[#594775] focus:outline-none";
 const button = "inline-flex min-h-10 items-center justify-center gap-1 rounded-lg px-3 text-sm font-semibold disabled:opacity-50";
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Santiago" });
 const day = (value: string) => value ? value.split("-").reverse().join("-") : "";
@@ -215,67 +215,67 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
     ? [item.arch, item.source]
     : [item.job, item.teeth && `piezas ${item.teeth}`, item.software, item.status]).filter(Boolean).join(" · ");
   const where = (item: Item) => item.storage === "app" ? "En la app" : item.storage === "drive" ? "En tu Drive" : "Enlace a Drive";
-  const outline = `${button} border border-[#c9c4da] bg-white text-[#473a6d]`;
+  const outline = `${button} border border-[#d8cec6] bg-white text-[#594775]`;
 
   return <section className="surface space-y-4" data-testid="cadcam-panel" aria-label="CAD/CAM">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="flex items-center gap-2 text-xl font-semibold"><Box className="size-5 text-[#473a6d]" aria-hidden="true"/>CAD/CAM</h2><p className="mt-1 max-w-2xl text-sm text-[#615f73]">Escaneos 3D del paciente y resultados de diseño (exocad u otro programa), sueltos o como carpeta completa. STL, PLY y OBJ se ven y giran aquí; lo demás se guarda y se descarga.</p></div>
+      <div><h2 className="flex items-center gap-2 text-xl font-semibold"><Box className="size-5 text-[#594775]" aria-hidden="true"/>CAD/CAM</h2><p className="mt-1 max-w-2xl text-sm text-[#646072]">Escaneos 3D del paciente y resultados de diseño (exocad u otro programa), sueltos o como carpeta completa. STL, PLY y OBJ se ven y giran aquí; lo demás se guarda y se descarga.</p></div>
       <div className="flex items-center gap-3">
-        <button type="button" className={`${button} bg-[#473a6d] text-white`} onClick={() => openAdd(kind)}><Upload className="size-4" aria-hidden="true"/>{TITLE[kind].add}</button>
+        <button type="button" className={`${button} bg-[#594775] text-white`} onClick={() => openAdd(kind)}><Upload className="size-4" aria-hidden="true"/>{TITLE[kind].add}</button>
         <CadcamHelp kind={kind} picker={Boolean(space?.drive.picker)}/>
       </div>
     </div>
-    {space && <div className="rounded-xl border border-[#dddbe6] bg-[#faf9fc] p-3 text-sm" data-testid="cadcam-space">
-      <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">Espacio de la app: {megabytes(space.usedBytes)} de {megabytes(space.quotaBytes)}</span><span className="text-xs text-[#6b6a7c]">{space.drive.connected ? `Drive conectado: ${space.drive.email}` : "Drive no conectado"}</span></div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#e7e4ed]" role="progressbar" aria-label="Espacio usado" aria-valuenow={space.pct} aria-valuemin={0} aria-valuemax={100}><div className={`h-full ${space.exceeded ? "bg-[#a43542]" : space.warning ? "bg-[#c98a1b]" : "bg-[#473a6d]"}`} style={{ width: `${Math.max(2, space.pct)}%` }}/></div>
-      <p className="mt-2 text-xs text-[#615f73]">{space.exceeded ? "Ya no cabe nada más en la app. " : space.warning ? "Te queda poco espacio. " : ""}Lo que guardes en tu Google Drive no usa este espacio{space.drive.connected ? "." : "; conéctalo en Configuración."}</p>
+    {space && <div className="rounded-xl border border-[#e9e0d8] bg-[#fdfaf8] p-3 text-sm" data-testid="cadcam-space">
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">Espacio de la app: {megabytes(space.usedBytes)} de {megabytes(space.quotaBytes)}</span><span className="text-xs text-[#6e6b7b]">{space.drive.connected ? `Drive conectado: ${space.drive.email}` : "Drive no conectado"}</span></div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#efe8e2]" role="progressbar" aria-label="Espacio usado" aria-valuenow={space.pct} aria-valuemin={0} aria-valuemax={100}><div className={`h-full ${space.exceeded ? "bg-[#a43542]" : space.warning ? "bg-[#c98a1b]" : "bg-[#594775]"}`} style={{ width: `${Math.max(2, space.pct)}%` }}/></div>
+      <p className="mt-2 text-xs text-[#646072]">{space.exceeded ? "Ya no cabe nada más en la app. " : space.warning ? "Te queda poco espacio. " : ""}Lo que guardes en tu Google Drive no usa este espacio{space.drive.connected ? "." : "; conéctalo en Configuración."}</p>
     </div>}
-    <div className="inline-flex rounded-xl border border-[#c9c4da] bg-[#f3f1f7] p-1" role="tablist" aria-label="Tipo de archivo">
-      {(["escaneo", "diseno"] as const).map(option => <button key={option} type="button" role="tab" aria-selected={kind === option} className={`min-h-10 rounded-lg px-4 text-sm font-semibold ${kind === option ? "bg-white text-[#473a6d] shadow-sm" : "text-[#6b6a7c]"}`} onClick={() => { setKind(option); setAdding(false); setEditing(null); setConfirmId(null); setOpen(null); }}>{TITLE[option].tab} <span className="text-xs font-normal">({items.filter(item => item.kind === option).length})</span></button>)}
+    <div className="inline-flex rounded-xl border border-[#d8cec6] bg-[#f9f4ef] p-1" role="tablist" aria-label="Tipo de archivo">
+      {(["escaneo", "diseno"] as const).map(option => <button key={option} type="button" role="tab" aria-selected={kind === option} className={`min-h-10 rounded-lg px-4 text-sm font-semibold ${kind === option ? "bg-white text-[#594775] shadow-sm" : "text-[#6e6b7b]"}`} onClick={() => { setKind(option); setAdding(false); setEditing(null); setConfirmId(null); setOpen(null); }}>{TITLE[option].tab} <span className="text-xs font-normal">({items.filter(item => item.kind === option).length})</span></button>)}
     </div>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {notice && <p role="status" className="text-sm font-medium text-[#1e6b3a]">{notice}</p>}
-    {adding && <div className="space-y-3 rounded-xl border border-[#dddbe6] bg-[#faf9fc] p-4" data-testid="cadcam-add">
-      <div className="inline-flex flex-wrap rounded-xl border border-[#c9c4da] bg-white p-1" role="tablist" aria-label="Qué subir">
-        {([["archivo", "Un archivo"], ["carpeta", "Una carpeta"], ...(space?.drive.picker ? [["elegir", "Elegir de mi Drive"] as const] : []), ["enlace", "Enlazar carpeta de Drive"]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={source === value} disabled={busy} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${source === value ? "bg-[#473a6d] text-white" : "text-[#473a6d]"}`} onClick={() => { setSource(value); reset(); setError(""); }}>{label}</button>)}
+    {adding && <div className="space-y-3 rounded-xl border border-[#e9e0d8] bg-[#fdfaf8] p-4" data-testid="cadcam-add">
+      <div className="inline-flex flex-wrap rounded-xl border border-[#d8cec6] bg-white p-1" role="tablist" aria-label="Qué subir">
+        {([["archivo", "Un archivo"], ["carpeta", "Una carpeta"], ...(space?.drive.picker ? [["elegir", "Elegir de mi Drive"] as const] : []), ["enlace", "Enlazar carpeta de Drive"]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={source === value} disabled={busy} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${source === value ? "bg-[#594775] text-white" : "text-[#594775]"}`} onClick={() => { setSource(value); reset(); setError(""); }}>{label}</button>)}
       </div>
       {source === "archivo" && <fieldset className="space-y-1" disabled={busy}><legend className="text-sm font-medium">Guardar en</legend>
         <label className="flex min-h-9 items-center gap-2 text-sm"><input type="radio" name="cadcam-storage" checked={storage === "app"} onChange={() => chooseStorage("app")}/>La app (usa tu espacio)</label>
-        <label className={`flex min-h-9 items-center gap-2 text-sm ${driveReady ? "" : "text-[#8b8a99]"}`}><input type="radio" name="cadcam-storage" disabled={!driveReady} checked={storage === "drive"} onChange={() => chooseStorage("drive")}/>Mi Google Drive{driveReady ? "" : " (conéctalo en Configuración)"}</label></fieldset>}
+        <label className={`flex min-h-9 items-center gap-2 text-sm ${driveReady ? "" : "text-[#8e8b98]"}`}><input type="radio" name="cadcam-storage" disabled={!driveReady} checked={storage === "drive"} onChange={() => chooseStorage("drive")}/>Mi Google Drive{driveReady ? "" : " (conéctalo en Configuración)"}</label></fieldset>}
       {source === "archivo" && <><input ref={picker} type="file" accept={CADCAM_ACCEPT} className="hidden" onChange={event => { choose(event.target.files?.[0] ?? null); event.target.value = ""; }}/>
         <button type="button" className={outline} disabled={busy} onClick={() => picker.current?.click()}>{file ? "Cambiar archivo" : "Elegir archivo"}</button>
-        {file && <p className="text-sm text-[#615f73]">{file.name} · {megabytes(file.size)}</p>}</>}
+        {file && <p className="text-sm text-[#646072]">{file.name} · {megabytes(file.size)}</p>}</>}
       {source === "carpeta" && <>
-        <p className="text-sm text-[#615f73]">Sube la carpeta completa (por ejemplo, la de exocad con sus archivos de fresado) a tu Google Drive, ordenada por paciente. Se elige desde un computador.</p>
+        <p className="text-sm text-[#646072]">Sube la carpeta completa (por ejemplo, la de exocad con sus archivos de fresado) a tu Google Drive, ordenada por paciente. Se elige desde un computador.</p>
         {!driveReady && <p className="text-sm font-medium text-[#a43542]">Conecta Google Drive en Configuración para subir carpetas.</p>}
         {apple && <p className="text-sm font-medium text-[#a43542]">El iPhone y el iPad no permiten elegir carpetas. Hazlo desde un computador o comprime la carpeta en ZIP y súbela como archivo.</p>}
         {/* @ts-expect-error webkitdirectory no está en los tipos de React, pero Chrome, Edge y Safari de escritorio lo usan */}
         <input ref={folderPicker} type="file" webkitdirectory="" multiple className="hidden" onChange={event => { chooseFolder(event.target.files); event.target.value = ""; }}/>
         <button type="button" className={outline} disabled={busy || apple || !driveReady} onClick={() => folderPicker.current?.click()}>{folderFiles.length ? "Cambiar carpeta" : "Elegir carpeta"}</button>
-        {folderFiles.length > 0 && <p className="text-sm text-[#615f73]">{fields.name} · {folderFiles.length} archivos · {megabytes(folderFiles.reduce((sum, item) => sum + item.size, 0))}</p>}</>}
+        {folderFiles.length > 0 && <p className="text-sm text-[#646072]">{fields.name} · {folderFiles.length} archivos · {megabytes(folderFiles.reduce((sum, item) => sum + item.size, 0))}</p>}</>}
       {source === "elegir" && <>
-        <p className="text-sm text-[#615f73]">Elige archivos que ya tienes en tu Google Drive (STL, PLY, OBJ, ZIP…). No se copian: se quedan donde están y la app los lee desde ahí.</p>
+        <p className="text-sm text-[#646072]">Elige archivos que ya tienes en tu Google Drive (STL, PLY, OBJ, ZIP…). No se copian: se quedan donde están y la app los lee desde ahí.</p>
         <button type="button" className={outline} disabled={busy} onClick={() => void openPicker()}>{picked.length ? "Elegir otros" : "Abrir mi Drive"}</button>
-        {picked.length > 0 && <ul className="space-y-0.5 text-sm text-[#615f73]">{picked.slice(0, 8).map(item => <li key={item.id} className="truncate">{item.name}</li>)}{picked.length > 8 && <li>y {picked.length - 8} más</li>}</ul>}</>}
+        {picked.length > 0 && <ul className="space-y-0.5 text-sm text-[#646072]">{picked.slice(0, 8).map(item => <li key={item.id} className="truncate">{item.name}</li>)}{picked.length > 8 && <li>y {picked.length - 8} más</li>}</ul>}</>}
       {source === "enlace" && <>
-        <p className="text-sm text-[#615f73]">Pega el enlace de una carpeta que ya tienes en Drive. La app solo guarda el enlace y un botón para abrirla: no puede ver lo que hay dentro.</p>
+        <p className="text-sm text-[#646072]">Pega el enlace de una carpeta que ya tienes en Drive. La app solo guarda el enlace y un botón para abrirla: no puede ver lo que hay dentro.</p>
         <label className="block text-sm font-medium">Enlace de la carpeta<input className={input} value={link} placeholder="https://drive.google.com/drive/folders/…" onChange={event => setLink(event.target.value)}/></label></>}
       {(file || folderFiles.length > 0 || picked.length > 0 || source === "enlace") && <FieldsForm kind={kind} fields={fields} onChange={patch => setFields(previous => ({ ...previous, ...patch }))} nameLabel={source === "archivo" ? "Nombre" : source === "elegir" ? undefined : "Nombre de la carpeta"}/>}
-      {busy && <><div role="progressbar" aria-valuenow={progress ?? 0} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-[#e7e4ed]"><div className="h-full bg-[#473a6d] transition-all" style={{ width: `${progress}%` }}/></div>{step && <p className="truncate text-xs text-[#615f73]" role="status">{step}</p>}</>}
+      {busy && <><div role="progressbar" aria-valuenow={progress ?? 0} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-[#efe8e2]"><div className="h-full bg-[#594775] transition-all" style={{ width: `${progress}%` }}/></div>{step && <p className="truncate text-xs text-[#646072]" role="status">{step}</p>}</>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={`${button} bg-[#473a6d] text-white`} disabled={!canSave || busy} onClick={() => void upload()}>{busy ? `Subiendo… ${progress}%` : source === "enlace" || source === "elegir" ? "Vincular" : "Guardar en la ficha"}</button>
+        <button type="button" className={`${button} bg-[#594775] text-white`} disabled={!canSave || busy} onClick={() => void upload()}>{busy ? `Subiendo… ${progress}%` : source === "enlace" || source === "elegir" ? "Vincular" : "Guardar en la ficha"}</button>
         <button type="button" className={outline} disabled={busy} onClick={() => { setAdding(false); reset(); setError(""); }}>Cancelar</button>
       </div>
     </div>}
-    {viewing && <Suspense fallback={<p className="rounded-xl bg-white p-5 text-sm text-[#6b6a7c]" role="status">Abriendo el visor 3D…</p>}><CadViewer key={viewing.key} url={viewing.url} format={viewing.format} name={viewing.name} onClose={() => setViewing(null)}/></Suspense>}
-    {!loaded ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-5 text-center text-sm text-[#6b6a7c]" role="status">Cargando…</p>
-      : !shown.length ? <p className="rounded-xl border border-dashed border-[#dddbe6] p-6 text-center text-sm text-[#6b6a7c]">{TITLE[kind].empty}</p>
-      : <ul className="space-y-3">{shown.map(item => <li key={item.id} className="rounded-xl border border-[#dddbe6] bg-white p-3" data-testid="cadcam-item">
+    {viewing && <Suspense fallback={<p className="rounded-xl bg-white p-5 text-sm text-[#6e6b7b]" role="status">Abriendo el visor 3D…</p>}><CadViewer key={viewing.key} url={viewing.url} format={viewing.format} name={viewing.name} onClose={() => setViewing(null)}/></Suspense>}
+    {!loaded ? <p className="rounded-xl border border-dashed border-[#e9e0d8] p-5 text-center text-sm text-[#6e6b7b]" role="status">Cargando…</p>
+      : !shown.length ? <p className="rounded-xl border border-dashed border-[#e9e0d8] p-6 text-center text-sm text-[#6e6b7b]">{TITLE[kind].empty}</p>
+      : <ul className="space-y-3">{shown.map(item => <li key={item.id} className="rounded-xl border border-[#e9e0d8] bg-white p-3" data-testid="cadcam-item">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0"><p className="flex items-center gap-1 break-all text-sm font-semibold">{item.isFolder && <Folder className="size-4 shrink-0 text-[#473a6d]" aria-hidden="true"/>}{item.name}</p>
-            <p className="mt-0.5 text-xs text-[#6b6a7c]"><span className="mr-1 rounded bg-[#efeef4] px-1.5 py-0.5 font-semibold uppercase text-[#473a6d]">{item.isFolder ? "carpeta" : item.format}</span>{item.storage !== "enlace" ? `${megabytes(item.size)} · ` : ""}{where(item)}{item.takenOn ? ` · ${day(item.takenOn)}` : ""}</p>
+          <div className="min-w-0"><p className="flex items-center gap-1 break-all text-sm font-semibold">{item.isFolder && <Folder className="size-4 shrink-0 text-[#594775]" aria-hidden="true"/>}{item.name}</p>
+            <p className="mt-0.5 text-xs text-[#6e6b7b]"><span className="mr-1 rounded bg-[#f7f1eb] px-1.5 py-0.5 font-semibold uppercase text-[#594775]">{item.isFolder ? "carpeta" : item.format}</span>{item.storage !== "enlace" ? `${megabytes(item.size)} · ` : ""}{where(item)}{item.takenOn ? ` · ${day(item.takenOn)}` : ""}</p>
             {detail(item) && <p className="mt-1 text-sm">{detail(item)}</p>}
-            {item.note && <p className="mt-1 whitespace-pre-wrap text-sm text-[#615f73]">{item.note}</p>}</div>
+            {item.note && <p className="mt-1 whitespace-pre-wrap text-sm text-[#646072]">{item.note}</p>}</div>
           <div className="flex flex-wrap items-center gap-2">
             {item.isFolder && item.storage === "drive" && <button type="button" className={outline} aria-expanded={open === item.id} onClick={() => void toggleContents(item)}>{open === item.id ? "Ocultar contenido" : "Ver contenido"}</button>}
             {item.viewable && <button type="button" className={outline} onClick={() => setViewing({ key: String(item.id), url: `/api/cadcam/${item.id}`, format: item.format, name: item.name })}><Eye className="size-4" aria-hidden="true"/>Ver en 3D</button>}
@@ -283,21 +283,21 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
             {!item.isFolder && <a className={outline} href={`/api/cadcam/${item.id}`} download={item.name}><Download className="size-4" aria-hidden="true"/>Descargar</a>}
             <button type="button" aria-label={`Editar ${item.name}`} className={outline} onClick={() => { setEditing(editing === item.id ? null : item.id); setDraft(fromItem(item)); setConfirmId(null); }}><Pencil className="size-4" aria-hidden="true"/></button>
             {confirmId === item.id
-              ? <><button type="button" className={`${button} bg-[#a43542] text-white`} onClick={() => void remove(item)}>{item.storage === "app" ? "Sí, eliminar" : "Sí, quitar de la ficha"}</button><button type="button" className={`${button} border border-[#c9c4da] bg-white`} onClick={() => setConfirmId(null)}>No</button></>
+              ? <><button type="button" className={`${button} bg-[#a43542] text-white`} onClick={() => void remove(item)}>{item.storage === "app" ? "Sí, eliminar" : "Sí, quitar de la ficha"}</button><button type="button" className={`${button} border border-[#d8cec6] bg-white`} onClick={() => setConfirmId(null)}>No</button></>
               : <button type="button" aria-label={`Eliminar ${item.name}`} className={`${button} text-[#a43542] hover:bg-[#fbeaec]`} onClick={() => { setConfirmId(item.id); setEditing(null); }}><Trash2 className="size-4" aria-hidden="true"/></button>}
           </div>
         </div>
-        {confirmId === item.id && item.storage !== "app" && <p className="mt-2 text-xs text-[#615f73]">Se quita de esta ficha. Lo que está en tu Google Drive no se borra.</p>}
-        {open === item.id && <div className="mt-3 border-t border-[#ebeaf1] pt-3">
-          {entries === "cargando" ? <p className="text-sm text-[#615f73]" role="status">Leyendo la carpeta en Drive…</p>
-            : entries && <><ul className="space-y-1">{entries.list.map(entry => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="min-w-0 break-all">{entry.path} <span className="text-xs text-[#6b6a7c]">{megabytes(entry.size)}</span></span>
-              <span className="flex gap-2">{entry.viewable && <button type="button" className="text-xs font-semibold text-[#473a6d] underline" onClick={() => setViewing({ key: `${item.id}:${entry.id}`, url: `/api/cadcam/${item.id}/archivo?f=${entry.id}`, format: cadcamFormat(entry.name), name: entry.path })}>Ver en 3D</button>}<a className="text-xs font-semibold text-[#473a6d] underline" href={`/api/cadcam/${item.id}/archivo?f=${entry.id}`} download={entry.name}>Descargar</a></span></li>)}</ul>
-              {!entries.list.length && <p className="text-sm text-[#615f73]">La carpeta está vacía.</p>}
-              {entries.truncated && <p className="mt-1 text-xs text-[#6b6a7c]">Se muestran los primeros {entries.list.length} archivos; el resto está en Drive.</p>}</>}
+        {confirmId === item.id && item.storage !== "app" && <p className="mt-2 text-xs text-[#646072]">Se quita de esta ficha. Lo que está en tu Google Drive no se borra.</p>}
+        {open === item.id && <div className="mt-3 border-t border-[#f5ede6] pt-3">
+          {entries === "cargando" ? <p className="text-sm text-[#646072]" role="status">Leyendo la carpeta en Drive…</p>
+            : entries && <><ul className="space-y-1">{entries.list.map(entry => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="min-w-0 break-all">{entry.path} <span className="text-xs text-[#6e6b7b]">{megabytes(entry.size)}</span></span>
+              <span className="flex gap-2">{entry.viewable && <button type="button" className="text-xs font-semibold text-[#594775] underline" onClick={() => setViewing({ key: `${item.id}:${entry.id}`, url: `/api/cadcam/${item.id}/archivo?f=${entry.id}`, format: cadcamFormat(entry.name), name: entry.path })}>Ver en 3D</button>}<a className="text-xs font-semibold text-[#594775] underline" href={`/api/cadcam/${item.id}/archivo?f=${entry.id}`} download={entry.name}>Descargar</a></span></li>)}</ul>
+              {!entries.list.length && <p className="text-sm text-[#646072]">La carpeta está vacía.</p>}
+              {entries.truncated && <p className="mt-1 text-xs text-[#6e6b7b]">Se muestran los primeros {entries.list.length} archivos; el resto está en Drive.</p>}</>}
         </div>}
-        {editing === item.id && <div className="mt-3 space-y-3 border-t border-[#ebeaf1] pt-3">
+        {editing === item.id && <div className="mt-3 space-y-3 border-t border-[#f5ede6] pt-3">
           <FieldsForm kind={item.kind} fields={draft} nameLabel="Nombre" onChange={patch => setDraft(previous => ({ ...previous, ...patch }))}/>
-          <div className="flex gap-2"><button type="button" className={`${button} bg-[#473a6d] text-white`} onClick={() => void save(item)}>Guardar cambios</button><button type="button" className={outline} onClick={() => setEditing(null)}>Cancelar</button></div>
+          <div className="flex gap-2"><button type="button" className={`${button} bg-[#594775] text-white`} onClick={() => void save(item)}>Guardar cambios</button><button type="button" className={outline} onClick={() => setEditing(null)}>Cancelar</button></div>
         </div>}
       </li>)}</ul>}
   </section>;

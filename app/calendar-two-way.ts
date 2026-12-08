@@ -140,35 +140,43 @@ async function upsertCalendarRow(db: Db, ownerId: string, calendarKey: string, e
 }
 
 /** Crea la cita de la app para un evento de Google ya reconocido (y su próximo control si el título dice «Control»). */
-export async function createAppointmentFromGoogle(ownerId: string, googleSub: string, calendarKey: string, event: IncomingGoogleEvent, patient: { id: number; name: string }) {
+export async function createAppointmentFromGoogle(ownerId: string, googleSub: string, calendarKey: string, event: IncomingGoogleEvent, patient: { id: number; name: string }): Promise<{ id: number; linked: boolean } | null> {
   const db = await ensureTwoWay();
   const when = event.start?.dateTime ? chileDayTime(event.start.dateTime) : null;
   if (!when) return null;
   const minutes = minutesBetween(event.start?.dateTime, event.end?.dateTime);
   const reason = reasonFromTitle(event.summary ?? "", patient.name);
-  // Si ya existe la misma cita en la app (mismo paciente, día y hora) sin enlace, se enlaza en vez de duplicar.
-  const same = await db.prepare("SELECT a.id FROM appointments a LEFT JOIN appointment_google_events l ON l.owner_id = a.owner_id AND l.appointment_id = a.id WHERE a.owner_id = ? AND a.patient_id = ? AND a.day = ? AND a.time = ? AND l.appointment_id IS NULL").bind(ownerId, patient.id, when.day, when.time).first<{ id: number }>();
+  const { normalizedAppointmentText } = await import("@/lib/appointment-booking");
+  const sameDay = await db.prepare("SELECT a.id, a.time, a.reason, l.event_id AS linked_event_id FROM appointments a LEFT JOIN appointment_google_events l ON l.owner_id = a.owner_id AND l.appointment_id = a.id WHERE a.owner_id = ? AND a.patient_id = ? AND a.day = ? ORDER BY a.time LIMIT 500")
+    .bind(ownerId, patient.id, when.day).all<{ id: number; time: string; reason: string; linked_event_id: string | null }>();
+  // Coincidencia horaria o mismo motivo el mismo día: enlaza la cita existente y evita crear otra por un evento duplicado/desfasado.
+  const sameReason = (row: { reason: string }) => normalizedAppointmentText(row.reason) === normalizedAppointmentText(reason);
+  const same = sameDay.results.find(row => row.time === when.time) ?? sameDay.results.find(sameReason);
   const appointmentId = same?.id ?? (await db.prepare("INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id").bind(ownerId, patient.id, when.day, when.time, reason, now(), minutes).first<{ id: number }>())?.id;
   if (!appointmentId) return null;
+  // Si esta cita ya está enlazada a otro evento, conserva el enlace original: el nuevo evento queda etiquetado con el paciente y se oculta como duplicado.
+  const linked = !same || !same.linked_event_id || same.linked_event_id === event.id;
   // Agenda por box: si el «lugar» del evento es el nombre de un box, la cita queda en ese box.
   if (!same && event.location?.trim()) {
     const box = await db.prepare("SELECT id FROM treatment_boxes WHERE owner_id = ? AND enabled = 1 AND lower(name) = lower(?)").bind(ownerId, event.location.trim()).first<{ id: number }>().catch(() => null);
     if (box) await db.prepare("UPDATE appointments SET box_id = ? WHERE owner_id = ? AND id = ?").bind(box.id, ownerId, appointmentId).run();
   }
-  await db.prepare("INSERT OR REPLACE INTO appointment_google_events (owner_id, appointment_id, google_sub, calendar_id, event_id, google_updated, app_changed_at, google_status, control_cancelled, ical_uid) VALUES (?, ?, ?, ?, ?, ?, NULL, 'confirmed', NULL, ?)")
-    .bind(ownerId, appointmentId, googleSub, calendarKey, event.id, event.updated ?? null, event.iCalUID ?? null).run();
+  if (linked) {
+    await db.prepare("INSERT OR REPLACE INTO appointment_google_events (owner_id, appointment_id, google_sub, calendar_id, event_id, google_updated, app_changed_at, google_status, control_cancelled, ical_uid) VALUES (?, ?, ?, ?, ?, ?, NULL, 'confirmed', NULL, ?)")
+      .bind(ownerId, appointmentId, googleSub, calendarKey, event.id, event.updated ?? null, event.iCalUID ?? null).run();
+  }
   await upsertCalendarRow(db, ownerId, calendarKey, event, patient.id, false);
   if (isControlTitle(event.summary ?? "")) {
     const { ensureFollowup } = await import("@/app/followup-db");
     await ensureFollowup();
-    const linked = await db.prepare("SELECT id FROM patient_controls WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, appointmentId).first<{ id: number }>();
-    if (!linked) {
+    const followup = await db.prepare("SELECT id FROM patient_controls WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, appointmentId).first<{ id: number }>();
+    if (!followup) {
       const stamp = now();
       await db.prepare("INSERT INTO patient_controls (owner_id, patient_id, due_on, reason, note, status, evolution_id, created_by, created_at, updated_at, appointment_id) VALUES (?, ?, ?, ?, '', 'agendado', NULL, 'Google Calendar', ?, ?, ?)")
         .bind(ownerId, patient.id, when.day, controlReasonFrom(reason), stamp, stamp, appointmentId).run();
     }
   }
-  return appointmentId;
+  return { id: appointmentId, linked };
 }
 
 /** Aplica a la app lo leído de Google (todos los calendarios de una cuenta en una pasada). */
@@ -251,8 +259,12 @@ export async function applyGoogleEvents(ownerId: string, googleSub: string, seen
     patients ??= (await db.prepare("SELECT id, name, phone, email FROM patients WHERE owner_id = ?").bind(ownerId).all<{ id: number; name: string; phone?: string; email?: string }>()).results;
     const patient = matchPatientByTitle(event.summary ?? "", patients);
     if (patient) {
-      const id = await createAppointmentFromGoogle(ownerId, googleSub, calendarKey, event, patient);
-      if (id) { out.imported++; byId.set(event.id, { appointment_id: id, calendar_id: calendarKey, event_id: event.id, google_updated: event.updated ?? null, app_changed_at: null, google_status: "confirmed", control_cancelled: null, ical_uid: event.iCalUID ?? null }); continue; }
+      const imported = await createAppointmentFromGoogle(ownerId, googleSub, calendarKey, event, patient);
+      if (imported) {
+        out.imported++;
+        if (imported.linked) byId.set(event.id, { appointment_id: imported.id, calendar_id: calendarKey, event_id: event.id, google_updated: event.updated ?? null, app_changed_at: null, google_status: "confirmed", control_cancelled: null, ical_uid: event.iCalUID ?? null });
+        continue;
+      }
     }
     await upsertCalendarRow(db, ownerId, calendarKey, event, null, true);
     if (!known?.needs_patient) out.unassigned++;
@@ -275,8 +287,8 @@ export async function assignPatientToCalendarEvent(ownerId: string, calendarEven
       await db.prepare("UPDATE calendar_events SET patient_id = ?, needs_patient = 0 WHERE id = ? AND owner_id = ?").bind(patient.id, calendarEventId, ownerId).run();
       return { ok: true as const, appointmentId: linked.appointment_id };
     }
-    const id = await createAppointmentFromGoogle(ownerId, googleSub, row.calendar_id, event, patient);
-    return id ? { ok: true as const, appointmentId: id } : { ok: false as const, error: "No se pudo crear la cita." };
+    const imported = await createAppointmentFromGoogle(ownerId, googleSub, row.calendar_id, event, patient);
+    return imported ? { ok: true as const, appointmentId: imported.id } : { ok: false as const, error: "No se pudo crear la cita." };
   }
   // Calendario iCal (sin Google): solo se reconoce al paciente en la agenda.
   await db.prepare("UPDATE calendar_events SET patient_id = ?, needs_patient = 0 WHERE id = ? AND owner_id = ?").bind(patient.id, calendarEventId, ownerId).run();

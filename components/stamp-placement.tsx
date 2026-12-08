@@ -171,29 +171,29 @@ export function StampPlacement({ image }: { image: string }) {
   const sigCenterX = layout.sigDx, sigCenterY = signatureY + layout.sigDy;
   const stampLeft = layout.onSignature ? sigCenterX + layout.dx - stampW / 2 : layout.dx - stampW / 2;
   const stampTop = layout.onSignature ? sigCenterY + layout.dy - stampH / 2 : layout.dy;
-  const arrow = "inline-flex size-11 items-center justify-center rounded-xl border border-[#dddbe6] bg-white text-[#473a6d] hover:bg-[#f7f6fa] disabled:opacity-40";
+  const arrow = "inline-flex size-11 items-center justify-center rounded-xl border border-[#e9e0d8] bg-white text-[#594775] hover:bg-[#fbf8f5] disabled:opacity-40";
   const limits = STAMP_LIMITS;
   const scaleKey = target === "firma" ? "sigScale" : "scale";
   const moving = target === "firma" ? { x: layout.sigDx, y: layout.sigDy, xLim: limits.sigDx, yLim: limits.sigDy } : { x: layout.dx, y: layout.dy, xLim: limits.dx, yLim: limits.dy };
 
-  return <div className="mt-4 rounded-xl border border-[#e6e4ee] bg-[#faf9fc] p-3" data-testid="stamp-placement">
+  return <div className="mt-4 rounded-xl border border-[#efe9e3] bg-[#fdfaf8] p-3" data-testid="stamp-placement">
     <h4 className="font-semibold">Dónde van tu firma y tu timbre</h4>
-    <p className="mt-0.5 text-sm text-[#615f73]">Elige cuál mover y arrástralo donde quieras (incluso uno sobre el otro). Vale para todos tus documentos: se mide desde el lugar de siempre de tu firma, así que queda igual en recetas, certificados, consentimientos y presupuestos.</p>
+    <p className="mt-0.5 text-sm text-[#646072]">Elige cuál mover y arrástralo donde quieras (incluso uno sobre el otro). Vale para todos tus documentos: se mide desde el lugar de siempre de tu firma, así que queda igual en recetas, certificados, consentimientos y presupuestos.</p>
     <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Qué se mueve">
-      {([["timbre", "Mover el timbre"], ["firma", "Mover la firma"]] as const).map(([which, label]) => <button key={which} type="button" aria-pressed={target === which} disabled={which === "firma" && !signature} onClick={() => setTarget(which)} className={`inline-flex min-h-11 items-center justify-center rounded-xl border-2 px-3 text-sm font-semibold disabled:opacity-50 ${target === which ? "border-[#473a6d] bg-[#efeef4] text-[#473a6d]" : "border-[#dddbe6] bg-white text-[#57566a] hover:bg-[#f7f6fa]"}`} data-testid={`stamp-target-${which}`}>{label}</button>)}
+      {([["timbre", "Mover el timbre"], ["firma", "Mover la firma"]] as const).map(([which, label]) => <button key={which} type="button" aria-pressed={target === which} disabled={which === "firma" && !signature} onClick={() => setTarget(which)} className={`inline-flex min-h-11 items-center justify-center rounded-xl border-2 px-3 text-sm font-semibold disabled:opacity-50 ${target === which ? "border-[#594775] bg-[#f7f1eb] text-[#594775]" : "border-[#e9e0d8] bg-white text-[#5b5769] hover:bg-[#fbf8f5]"}`} data-testid={`stamp-target-${which}`}>{label}</button>)}
     </div>
-    <div ref={areaRef} className="relative mt-3 w-full max-w-[420px] touch-none select-none overflow-hidden rounded-lg border border-[#dddbe6] bg-white" style={{ aspectRatio: `${VIEW_W} / ${VIEW_H}` }} data-testid="stamp-placement-area" aria-label="Hoja en miniatura: arrastra la firma o el timbre para ubicarlos">
+    <div ref={areaRef} className="relative mt-3 w-full max-w-[420px] touch-none select-none overflow-hidden rounded-lg border border-[#e9e0d8] bg-white" style={{ aspectRatio: `${VIEW_W} / ${VIEW_H}` }} data-testid="stamp-placement-area" aria-label="Hoja en miniatura: arrastra la firma o el timbre para ubicarlos">
       {/* Hoja de referencia: texto del documento arriba y, bajo la firma, la línea con los datos del profesional. */}
-      {[0, 1, 2, 3, 4, 5, 6, 7].map(row => <span key={row} aria-hidden="true" className="absolute rounded-full bg-[#ecebf2]" style={{ left: "10%", width: row % 3 === 2 ? "45%" : "80%", top: pct(-24 + row * 1.6 - VIEW.y0, VIEW_H), height: "0.9%" }}/>)}
-      <span aria-hidden="true" className="absolute border-t border-[#9a93ad]" style={{ left: pct(-5 - VIEW.x0, VIEW_W), width: pct(10, VIEW_W), top: pct(-1.6 - VIEW.y0, VIEW_H) }}/>
-      {[[-1.25, 7], [-0.8, 5], [-0.35, 6]].map(([top, wide]) => <span key={top} aria-hidden="true" className="absolute rounded-full bg-[#d9d6e4]" style={{ left: pct(-(wide ?? 5) / 2 - VIEW.x0, VIEW_W), width: pct(wide ?? 5, VIEW_W), top: pct((top ?? 0) - VIEW.y0, VIEW_H), height: "0.9%" }}/>)}
-      <span aria-hidden="true" className="absolute rounded border border-dashed border-[#b8b1d6]" style={{ left: pct(slotLeft, VIEW_W), top: pct(slotTop, VIEW_H), width: pct(STAMP_BOX_CM.width, VIEW_W), height: pct(STAMP_BOX_CM.height, VIEW_H) }}/>
+      {[0, 1, 2, 3, 4, 5, 6, 7].map(row => <span key={row} aria-hidden="true" className="absolute rounded-full bg-[#f6eee7]" style={{ left: "10%", width: row % 3 === 2 ? "45%" : "80%", top: pct(-24 + row * 1.6 - VIEW.y0, VIEW_H), height: "0.9%" }}/>)}
+      <span aria-hidden="true" className="absolute border-t border-[#9c98a8]" style={{ left: pct(-5 - VIEW.x0, VIEW_W), width: pct(10, VIEW_W), top: pct(-1.6 - VIEW.y0, VIEW_H) }}/>
+      {[[-1.25, 7], [-0.8, 5], [-0.35, 6]].map(([top, wide]) => <span key={top} aria-hidden="true" className="absolute rounded-full bg-[#e7dcd3]" style={{ left: pct(-(wide ?? 5) / 2 - VIEW.x0, VIEW_W), width: pct(wide ?? 5, VIEW_W), top: pct((top ?? 0) - VIEW.y0, VIEW_H), height: "0.9%" }}/>)}
+      <span aria-hidden="true" className="absolute rounded border border-dashed border-[#bcb7d0]" style={{ left: pct(slotLeft, VIEW_W), top: pct(slotTop, VIEW_H), width: pct(STAMP_BOX_CM.width, VIEW_W), height: pct(STAMP_BOX_CM.height, VIEW_H) }}/>
       {signature && <>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={signature} alt="Tu firma" draggable={false} onPointerDown={target === "firma" ? start("firma") : undefined} onPointerMove={target === "firma" ? move : undefined} onPointerUp={stop} onPointerCancel={stop} data-testid="stamp-placement-signature" className={`absolute object-contain ${target === "firma" ? "z-20 cursor-grab touch-none active:cursor-grabbing" : "pointer-events-none"}`} style={{ left: pct(sigCenterX - sigW / 2 - VIEW.x0, VIEW_W), top: pct(sigCenterY - sigH / 2 - VIEW.y0, VIEW_H), width: pct(sigW, VIEW_W), height: pct(sigH, VIEW_H) }}/></>}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={shown} alt="Tu timbre" draggable={false} onPointerDown={target === "timbre" ? start("timbre") : undefined} onPointerMove={target === "timbre" ? move : undefined} onPointerUp={stop} onPointerCancel={stop} data-testid="stamp-draggable" className={`absolute object-contain ${target === "timbre" ? "z-20 cursor-grab touch-none active:cursor-grabbing" : "pointer-events-none z-10"}`} style={{ left: pct(stampLeft - VIEW.x0, VIEW_W), top: pct(stampTop - VIEW.y0, VIEW_H), width: pct(stampW, VIEW_W), height: pct(stampH, VIEW_H), opacity: layout.opacity }}/>
     </div>
     <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Dónde se ancla el timbre">
-      {([[false, "Timbre bajo mi firma"], [true, "Timbre sobre mi firma"]] as const).map(([onSignature, label]) => <button key={label} type="button" disabled={busy} aria-pressed={layout.onSignature === onSignature} onClick={() => void chooseAnchor(onSignature)} className={`inline-flex min-h-11 items-center justify-center rounded-xl border-2 px-2 text-sm font-semibold ${layout.onSignature === onSignature ? "border-[#473a6d] bg-[#efeef4] text-[#473a6d]" : "border-[#dddbe6] bg-white text-[#57566a] hover:bg-[#f7f6fa]"}`} data-testid={onSignature ? "stamp-on-signature-button" : "stamp-under-signature-button"}>{label}</button>)}
+      {([[false, "Timbre bajo mi firma"], [true, "Timbre sobre mi firma"]] as const).map(([onSignature, label]) => <button key={label} type="button" disabled={busy} aria-pressed={layout.onSignature === onSignature} onClick={() => void chooseAnchor(onSignature)} className={`inline-flex min-h-11 items-center justify-center rounded-xl border-2 px-2 text-sm font-semibold ${layout.onSignature === onSignature ? "border-[#594775] bg-[#f7f1eb] text-[#594775]" : "border-[#e9e0d8] bg-white text-[#5b5769] hover:bg-[#fbf8f5]"}`} data-testid={onSignature ? "stamp-on-signature-button" : "stamp-under-signature-button"}>{label}</button>)}
     </div>
     {layout.onSignature && !layout.knockout && <p className="mt-2 text-xs text-[#8a4b00]">Para que tu firma se vea a través del timbre activa «Quitar el fondo de la foto»; si no, el timbre la tapa.</p>}
     <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -203,26 +203,26 @@ export function StampPlacement({ image }: { image: string }) {
         <button type="button" className={arrow} aria-label="Bajar" onClick={() => nudge("y", STEP)} disabled={moving.y >= moving.yLim[1]}><ArrowDown className="size-4" aria-hidden="true"/></button>
         <button type="button" className={arrow} aria-label="Derecha" onClick={() => nudge("x", STEP)} disabled={moving.x >= moving.xLim[1]}><ArrowRight className="size-4" aria-hidden="true"/></button>
       </div>
-      <label className="min-w-[180px] flex-1 text-sm font-medium text-[#615f73]">Tamaño {target === "firma" ? "de la firma" : "del timbre"}: {Math.round(layout[scaleKey] * 100)} %
-        <input type="range" min={limits[scaleKey][0]} max={limits[scaleKey][1]} step={0.05} value={layout[scaleKey]} onChange={event => change({ [scaleKey]: Number(event.target.value) })} className="mt-1 block w-full accent-[#473a6d]" data-testid="stamp-scale"/>
+      <label className="min-w-[180px] flex-1 text-sm font-medium text-[#646072]">Tamaño {target === "firma" ? "de la firma" : "del timbre"}: {Math.round(layout[scaleKey] * 100)} %
+        <input type="range" min={limits[scaleKey][0]} max={limits[scaleKey][1]} step={0.05} value={layout[scaleKey]} onChange={event => change({ [scaleKey]: Number(event.target.value) })} className="mt-1 block w-full accent-[#594775]" data-testid="stamp-scale"/>
       </label>
     </div>
-    <label className="mt-3 block text-sm font-medium text-[#615f73]">Intensidad de la tinta del timbre: {Math.round(layout.opacity * 100)} %
-      <input type="range" min={limits.opacity[0]} max={limits.opacity[1]} step={0.05} value={layout.opacity} onChange={event => change({ opacity: Number(event.target.value) })} className="mt-1 block w-full accent-[#473a6d]" data-testid="stamp-opacity"/>
+    <label className="mt-3 block text-sm font-medium text-[#646072]">Intensidad de la tinta del timbre: {Math.round(layout.opacity * 100)} %
+      <input type="range" min={limits.opacity[0]} max={limits.opacity[1]} step={0.05} value={layout.opacity} onChange={event => change({ opacity: Number(event.target.value) })} className="mt-1 block w-full accent-[#594775]" data-testid="stamp-opacity"/>
     </label>
-    <label className="mt-3 flex min-h-11 items-center gap-3 rounded-xl border border-[#dddbe6] bg-white px-3 text-sm font-medium text-[#35343f]">
-      <input type="checkbox" checked={layout.knockout} disabled={busy} onChange={event => void toggleKnockout(event.target.checked)} className="size-5 accent-[#473a6d]" data-testid="stamp-knockout"/>
-      <span>Quitar el fondo de la foto <span className="block text-xs font-normal text-[#615f73]">Deja solo la tinta, sin el recuadro gris o blanco. Para guardarlo se pide el código al correo, igual que para cambiar el timbre.</span></span>
+    <label className="mt-3 flex min-h-11 items-center gap-3 rounded-xl border border-[#e9e0d8] bg-white px-3 text-sm font-medium text-[#37353e]">
+      <input type="checkbox" checked={layout.knockout} disabled={busy} onChange={event => void toggleKnockout(event.target.checked)} className="size-5 accent-[#594775]" data-testid="stamp-knockout"/>
+      <span>Quitar el fondo de la foto <span className="block text-xs font-normal text-[#646072]">Deja solo la tinta, sin el recuadro gris o blanco. Para guardarlo se pide el código al correo, igual que para cambiar el timbre.</span></span>
     </label>
-    <label className="mt-3 flex min-h-11 items-center gap-3 rounded-xl border border-[#dddbe6] bg-white px-3 text-sm font-medium text-[#35343f]">
-      <input type="checkbox" checked={layout.merged} disabled={busy || !signature} onChange={event => void toggleMerged(event.target.checked)} className="size-5 accent-[#473a6d]" data-testid="stamp-merge"/>
-      <span>Unir firma y timbre en una sola imagen <span className="block text-xs font-normal text-[#615f73]">Al guardar se juntan tal como los dejaste y se imprimen como una sola pieza. Si prefieres verlos por separado, déjalo apagado. También pide el código al correo.</span></span>
+    <label className="mt-3 flex min-h-11 items-center gap-3 rounded-xl border border-[#e9e0d8] bg-white px-3 text-sm font-medium text-[#37353e]">
+      <input type="checkbox" checked={layout.merged} disabled={busy || !signature} onChange={event => void toggleMerged(event.target.checked)} className="size-5 accent-[#594775]" data-testid="stamp-merge"/>
+      <span>Unir firma y timbre en una sola imagen <span className="block text-xs font-normal text-[#646072]">Al guardar se juntan tal como los dejaste y se imprimen como una sola pieza. Si prefieres verlos por separado, déjalo apagado. También pide el código al correo.</span></span>
     </label>
     <div className="mt-3 grid grid-cols-2 gap-2">
-      <button type="button" disabled={busy || isDefaultStampLayout(layout) && isDefaultStampLayout(saved)} onClick={() => void persist(null)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#dddbe6] bg-white px-3 text-base font-semibold text-[#57566a] hover:bg-[#f7f6fa] disabled:opacity-50" data-testid="stamp-reset"><RotateCcw className="size-5" aria-hidden="true"/>Lugar de siempre</button>
-      <button type="button" disabled={busy || !dirty} onClick={() => void persist(layout)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#473a6d] px-3 text-base font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50" data-testid="stamp-layout-save"><Save className="size-5" aria-hidden="true"/>{busy ? "Guardando…" : "Guardar posiciones"}</button>
+      <button type="button" disabled={busy || isDefaultStampLayout(layout) && isDefaultStampLayout(saved)} onClick={() => void persist(null)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#e9e0d8] bg-white px-3 text-base font-semibold text-[#5b5769] hover:bg-[#fbf8f5] disabled:opacity-50" data-testid="stamp-reset"><RotateCcw className="size-5" aria-hidden="true"/>Lugar de siempre</button>
+      <button type="button" disabled={busy || !dirty} onClick={() => void persist(layout)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#594775] px-3 text-base font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50" data-testid="stamp-layout-save"><Save className="size-5" aria-hidden="true"/>{busy ? "Guardando…" : "Guardar posiciones"}</button>
     </div>
-    <p className="mt-2 text-xs text-[#615f73]">Vista aproximada: el recuadro punteado es el lugar de siempre del timbre (bajo tu firma y tus datos). Si lo mueves, ya no reserva espacio ahí.</p>
+    <p className="mt-2 text-xs text-[#646072]">Vista aproximada: el recuadro punteado es el lugar de siempre del timbre (bajo tu firma y tus datos). Si lo mueves, ya no reserva espacio ahí.</p>
     {error && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}{notice && !error && <p role="status" className="mt-2 text-sm text-emerald-900">{notice}</p>}
   </div>;
 }

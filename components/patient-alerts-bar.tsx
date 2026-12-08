@@ -78,10 +78,10 @@ export function PatientAlertsBar({ patientId, allergies, history, budgets, payme
     <span className="contents" data-testid="patient-alerts-bar">
       {chip("medica", medical)}
       {chip("administrativa", admin)}
-      {current && medical.length === 0 && admin.length === 0 && <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-[#c9c7d6] px-2 text-xs text-[#6b6a7c]" data-testid="alert-chip-none"><Plus className="size-3.5"/>Sin alertas</button>}
+      {current && medical.length === 0 && admin.length === 0 && <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-[#d7cec6] px-2 text-xs text-[#6e6b7b]" data-testid="alert-chip-none"><Plus className="size-3.5"/>Sin alertas</button>}
     </span>
-    {open && <div ref={panelRef} className="absolute inset-x-0 top-full z-20 mt-1 max-h-[70vh] overflow-y-auto rounded-b-xl border border-[#dddbe6] bg-white p-3 shadow-xl md:rounded-xl" role="dialog" aria-label="Alertas del paciente" data-testid="patient-alerts-panel">
-      <div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold text-[#26243a]">Alertas del paciente</p><button type="button" onClick={() => setOpen(false)} className="inline-flex size-9 items-center justify-center rounded-lg hover:bg-[#f3f1f7]" aria-label="Cerrar alertas"><X className="size-4"/></button></div>
+    {open && <div ref={panelRef} className="absolute inset-x-0 top-full z-20 mt-1 max-h-[70vh] overflow-y-auto rounded-b-xl border border-[#e9e0d8] bg-white p-3 shadow-xl md:rounded-xl" role="dialog" aria-label="Alertas del paciente" data-testid="patient-alerts-panel">
+      <div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold text-[#342e44]">Alertas del paciente</p><button type="button" onClick={() => setOpen(false)} className="inline-flex size-9 items-center justify-center rounded-lg hover:bg-[#f9f4ef]" aria-label="Cerrar alertas"><X className="size-4"/></button></div>
       {current?.error && <p role="alert" className="mb-2 text-xs text-amber-900">{current.error}</p>}
       <div className="grid gap-3 md:grid-cols-2">
         <AlertBox kind="medica" patientId={patientId} auto={medicalAuto.map(a => ({ key: a.key, text: a.text, source: a.key === "alergia" ? "Ficha / anamnesis" : "Anamnesis" }))} manual={manual.filter(a => a.kind === "medica")} onChange={setAlerts}/>
@@ -121,17 +121,17 @@ function AlertBox({ kind, patientId, auto, manual, onChange }: {
   });
   return <section className={`overflow-hidden rounded-lg border ${style.box}`} data-testid={`alert-box-${kind}`}>
     <h3 className={`px-3 py-1.5 text-sm font-semibold ${style.head}`}>{style.title}</h3>
-    <ul className="divide-y divide-[#efeef4] text-sm">
-      {auto.map(item => <li key={item.key} className="flex items-start justify-between gap-2 px-3 py-2"><span className="font-medium text-[#26243a]">{item.text}</span><span className="shrink-0 rounded bg-[#f3f1f7] px-1.5 text-[10px] uppercase tracking-wide text-[#6b6a7c]">{item.source}</span></li>)}
+    <ul className="divide-y divide-[#f7f1eb] text-sm">
+      {auto.map(item => <li key={item.key} className="flex items-start justify-between gap-2 px-3 py-2"><span className="font-medium text-[#342e44]">{item.text}</span><span className="shrink-0 rounded bg-[#f9f4ef] px-1.5 text-[10px] uppercase tracking-wide text-[#6e6b7b]">{item.source}</span></li>)}
       {manual.map(item => <li key={item.id} className="flex items-start justify-between gap-2 px-3 py-2">
         {editing?.id === item.id
-          ? <span className="flex w-full flex-col gap-2"><textarea aria-label="Editar alerta" className="min-h-16 w-full rounded-md border border-[#dddbe6] p-2 text-base sm:text-sm" maxLength={ALERT_TEXT_MAX} value={editing.text} onChange={event => setEditing({ id: item.id, text: event.target.value })}/><span className="flex gap-2"><Button type="button" size="sm" disabled={busy} onClick={() => void save()}>Guardar</Button><Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)}>Cancelar</Button></span></span>
-          : <><span className="min-w-0 break-words">{item.text}</span><span className="flex shrink-0 gap-1"><button type="button" className="inline-flex size-8 items-center justify-center rounded hover:bg-[#f3f1f7]" aria-label={`Editar alerta «${item.text.slice(0, 40)}»`} onClick={() => setEditing({ id: item.id, text: item.text })}><Pencil className="size-3.5"/></button><button type="button" className="inline-flex size-8 items-center justify-center rounded text-rose-700 hover:bg-rose-50" aria-label={`Quitar alerta «${item.text.slice(0, 40)}»`} disabled={busy} onClick={() => void remove(item)}><Trash2 className="size-3.5"/></button></span></>}
+          ? <span className="flex w-full flex-col gap-2"><textarea aria-label="Editar alerta" className="min-h-16 w-full rounded-md border border-[#e9e0d8] p-2 text-base sm:text-sm" maxLength={ALERT_TEXT_MAX} value={editing.text} onChange={event => setEditing({ id: item.id, text: event.target.value })}/><span className="flex gap-2"><Button type="button" size="sm" disabled={busy} onClick={() => void save()}>Guardar</Button><Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)}>Cancelar</Button></span></span>
+          : <><span className="min-w-0 break-words">{item.text}</span><span className="flex shrink-0 gap-1"><button type="button" className="inline-flex size-8 items-center justify-center rounded hover:bg-[#f9f4ef]" aria-label={`Editar alerta «${item.text.slice(0, 40)}»`} onClick={() => setEditing({ id: item.id, text: item.text })}><Pencil className="size-3.5"/></button><button type="button" className="inline-flex size-8 items-center justify-center rounded text-rose-700 hover:bg-rose-50" aria-label={`Quitar alerta «${item.text.slice(0, 40)}»`} disabled={busy} onClick={() => void remove(item)}><Trash2 className="size-3.5"/></button></span></>}
       </li>)}
-      {auto.length === 0 && manual.length === 0 && <li className="px-3 py-2 text-xs text-[#6b6a7c]">Sin alertas.</li>}
+      {auto.length === 0 && manual.length === 0 && <li className="px-3 py-2 text-xs text-[#6e6b7b]">Sin alertas.</li>}
     </ul>
-    <div className="space-y-2 border-t border-[#efeef4] p-2">
-      <textarea aria-label={style.placeholder} placeholder={style.placeholder} maxLength={ALERT_TEXT_MAX} className="min-h-14 w-full rounded-md border border-[#dddbe6] p-2 text-base sm:text-sm" value={draft} onChange={event => setDraft(event.target.value)} data-testid={`alert-new-${kind}`}/>
+    <div className="space-y-2 border-t border-[#f7f1eb] p-2">
+      <textarea aria-label={style.placeholder} placeholder={style.placeholder} maxLength={ALERT_TEXT_MAX} className="min-h-14 w-full rounded-md border border-[#e9e0d8] p-2 text-base sm:text-sm" value={draft} onChange={event => setDraft(event.target.value)} data-testid={`alert-new-${kind}`}/>
       {error && <p role="alert" className="text-xs text-rose-800">{error}</p>}
       <Button type="button" size="sm" disabled={busy || !draft.trim()} onClick={() => void add()} data-testid={`alert-add-${kind}`}><Plus className="mr-1 size-4"/>Agregar</Button>
     </div>

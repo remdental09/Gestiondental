@@ -179,21 +179,21 @@ export function InventoryPanel() {
     <div className="space-y-6" data-testid="inventory-panel">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-[0.12em] text-[#786b97]">Gestión de clínica</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight text-[#2b2540]">Inventario</h1>
-          <p className="mt-2 max-w-2xl text-base text-[#6b6a7c]">Controla materiales, existencias, vencimientos y consumo por box.</p>
+          <p className="text-sm font-semibold uppercase tracking-[0.12em] text-[#7e6e94]">Gestión de clínica</p>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight text-[#39304a]">Inventario</h1>
+          <p className="mt-2 max-w-2xl text-base text-[#6e6b7b]">Controla materiales, existencias, vencimientos y consumo por box.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="border-[#cfc9dc] bg-white text-[#473a6d]" onClick={() => { setFormError(""); setDialog("new"); }}>
+          <Button type="button" variant="outline" className="border-[#dbd2ca] bg-white text-[#594775]" onClick={() => { setFormError(""); setDialog("new"); }}>
             <Plus aria-hidden="true"/> Nuevo material
           </Button>
-          <Button type="button" className="bg-[#473a6d] text-white hover:bg-[#392f59]" onClick={() => openMovement()}>
+          <Button type="button" className="bg-[#594775] text-white hover:bg-[#4a3b62]" onClick={() => openMovement()}>
             <ArrowLeftRight aria-hidden="true"/> Registrar movimiento
           </Button>
         </div>
       </header>
 
-      <div className="flex items-start gap-3 rounded-xl border border-[#d9d2ec] bg-[#f4f1fb] p-4 text-sm text-[#49396b]" role="note">
+      <div className="flex items-start gap-3 rounded-xl border border-[#e8ded6] bg-[#faf6f2] p-4 text-sm text-[#5b4673]" role="note">
         <Boxes className="mt-0.5 size-5 shrink-0" aria-hidden="true"/>
         <p><strong>Diseño interactivo · datos de ejemplo.</strong> Los materiales y cantidades son demostrativos; lo que agregues o consumas solo cambia esta vista y se reinicia al recargar. Aún no hay inventario real conectado.</p>
       </div>
@@ -205,21 +205,21 @@ export function InventoryPanel() {
         <SummaryCard icon={CalendarClock} label="Vencen en 30 días" value={expiringCount.toLocaleString("es-CL")} detail="Revisar fechas y lotes" tone="amber"/>
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-[#e2dfea] bg-white shadow-sm" aria-labelledby="materiales-heading">
-        <div className="flex flex-col gap-4 border-b border-[#eeeaf4] p-5 lg:flex-row lg:items-center lg:justify-between">
+      <section className="overflow-hidden rounded-2xl border border-[#ece4dd] bg-white shadow-sm" aria-labelledby="materiales-heading">
+        <div className="flex flex-col gap-4 border-b border-[#f6efe8] p-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 id="materiales-heading" className="text-xl font-semibold text-[#2b2540]">Materiales</h2>
-            <p className="mt-1 text-sm text-[#6b6a7c]">Existencia actual, stock mínimo y ubicación en la clínica.</p>
+            <h2 id="materiales-heading" className="text-xl font-semibold text-[#39304a]">Materiales</h2>
+            <p className="mt-1 text-sm text-[#6e6b7b]">Existencia actual, stock mínimo y ubicación en la clínica.</p>
           </div>
           <label className="relative block w-full lg:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#777287]" aria-hidden="true"/>
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#7a7485]" aria-hidden="true"/>
             <Input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar material o ubicación" className="pl-9" aria-label="Buscar materiales"/>
           </label>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-b border-[#eeeaf4] px-5 py-3" role="group" aria-label="Filtrar por categoría">
+        <div className="flex flex-wrap gap-2 border-b border-[#f6efe8] px-5 py-3" role="group" aria-label="Filtrar por categoría">
           {categories.map(option => (
-            <button key={option} type="button" aria-pressed={category === option} onClick={() => setCategory(option)} className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition ${category === option ? "bg-[#473a6d] text-white" : "bg-[#f5f4f8] text-[#555268] hover:bg-[#ece9f3]"}`}>
+            <button key={option} type="button" aria-pressed={category === option} onClick={() => setCategory(option)} className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition ${category === option ? "bg-[#594775] text-white" : "bg-[#faf6f2] text-[#595466] hover:bg-[#f6ede6]"}`}>
               {option}
             </button>
           ))}
@@ -227,30 +227,30 @@ export function InventoryPanel() {
 
         <div className="hidden overflow-hidden 2xl:block">
           <table className="w-full table-fixed text-left text-sm">
-            <thead className="bg-[#faf9fc] text-xs font-semibold uppercase tracking-wide text-[#716b80]">
+            <thead className="bg-[#fdfaf8] text-xs font-semibold uppercase tracking-wide text-[#746d7e]">
               <tr><th className="px-5 py-3">Material</th><th className="px-4 py-3">Categoría</th><th className="px-4 py-3">Existencia</th><th className="px-4 py-3">Mínimo</th><th className="px-4 py-3">Vencimiento</th><th className="px-4 py-3">Estado</th><th className="px-5 py-3"><span className="sr-only">Acción</span></th></tr>
             </thead>
-            <tbody className="divide-y divide-[#f0edf4]">
+            <tbody className="divide-y divide-[#f7f0ea]">
               {filteredItems.map(item => <InventoryRow key={item.id} item={item} onMovement={() => openMovement(item.id)}/>)}
             </tbody>
           </table>
         </div>
 
-        <div className="divide-y divide-[#f0edf4] 2xl:hidden">
+        <div className="divide-y divide-[#f7f0ea] 2xl:hidden">
           {filteredItems.map(item => <InventoryMobileCard key={item.id} item={item} onMovement={() => openMovement(item.id)}/>)}
         </div>
-        {!filteredItems.length && <div className="p-10 text-center" role="status"><p className="font-semibold text-[#353244]">No encontramos materiales</p><p className="mt-1 text-sm text-[#6b6a7c]">Prueba otra búsqueda o categoría.</p></div>}
+        {!filteredItems.length && <div className="p-10 text-center" role="status"><p className="font-semibold text-[#383343]">No encontramos materiales</p><p className="mt-1 text-sm text-[#6e6b7b]">Prueba otra búsqueda o categoría.</p></div>}
       </section>
 
-      <section className="rounded-2xl border border-[#e2dfea] bg-white p-5 shadow-sm" aria-labelledby="movimientos-heading">
+      <section className="rounded-2xl border border-[#ece4dd] bg-white p-5 shadow-sm" aria-labelledby="movimientos-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-[#f0edf6] text-[#55437e]"><ClipboardList className="size-5" aria-hidden="true"/></span>
-            <div><h2 id="movimientos-heading" className="text-lg font-semibold text-[#2b2540]">Movimientos recientes</h2><p className="text-sm text-[#6b6a7c]">Entradas y consumo de materiales.</p></div>
+            <span className="flex size-10 items-center justify-center rounded-xl bg-[#f8f1eb] text-[#685185]"><ClipboardList className="size-5" aria-hidden="true"/></span>
+            <div><h2 id="movimientos-heading" className="text-lg font-semibold text-[#39304a]">Movimientos recientes</h2><p className="text-sm text-[#6e6b7b]">Entradas y consumo de materiales.</p></div>
           </div>
-          <span className="rounded-full bg-[#f4f1fb] px-3 py-1 text-xs font-semibold text-[#594682]">{movements.length} ejemplos</span>
+          <span className="rounded-full bg-[#faf6f2] px-3 py-1 text-xs font-semibold text-[#6c5489]">{movements.length} ejemplos</span>
         </div>
-        <div className="mt-4 divide-y divide-[#f0edf4]">
+        <div className="mt-4 divide-y divide-[#f7f0ea]">
           {movements.slice(0, 5).map(movement => <MovementRow key={movement.id} movement={movement}/>) }
         </div>
       </section>
@@ -274,21 +274,21 @@ export function InventoryPanel() {
               <FormField label="Vencimiento del lote (opcional)" id="inventory-expiration"><Input id="inventory-expiration" name="expiration" type="date"/></FormField>
               <FormField label="Ubicación" id="inventory-location"><Input id="inventory-location" name="location" placeholder="Bodega, box o repisa" defaultValue="Bodega"/></FormField>
               {formError && <p role="alert" className="text-sm text-rose-700">{formError}</p>}
-              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" className="bg-[#473a6d] hover:bg-[#392f59]">Agregar a la vista</Button></DialogFooter>
+              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" className="bg-[#594775] hover:bg-[#4a3b62]">Agregar a la vista</Button></DialogFooter>
             </form>
           ) : dialog === "movement" ? (
             <form className="space-y-4" onSubmit={saveMovement}>
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6f5f9] p-1" role="group" aria-label="Tipo de movimiento">
-                {(["Consumo", "Entrada"] as const).map(type => <button key={type} type="button" aria-pressed={movementType === type} onClick={() => { setMovementType(type); setFormError(""); }} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold ${movementType === type ? "bg-white text-[#473a6d] shadow-sm" : "text-[#686579]"}`}>{type === "Consumo" ? <ArrowUpFromLine className="size-4" aria-hidden="true"/> : <ArrowDownToLine className="size-4" aria-hidden="true"/>}{type}</button>)}
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#fbf7f3] p-1" role="group" aria-label="Tipo de movimiento">
+                {(["Consumo", "Entrada"] as const).map(type => <button key={type} type="button" aria-pressed={movementType === type} onClick={() => { setMovementType(type); setFormError(""); }} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold ${movementType === type ? "bg-white text-[#594775] shadow-sm" : "text-[#6b6777]"}`}>{type === "Consumo" ? <ArrowUpFromLine className="size-4" aria-hidden="true"/> : <ArrowDownToLine className="size-4" aria-hidden="true"/>}{type}</button>)}
               </div>
               <FormField label="Material" id="movement-item"><select id="movement-item" name="item" value={selectedMovementItem?.id ?? ""} onChange={event => setMovementItemId(Number(event.target.value))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">{items.map(item => <option key={item.id} value={item.id}>{item.name} · {item.quantity} {item.unit}</option>)}</select></FormField>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField label={`Cantidad ${selectedMovementItem ? `(${selectedMovementItem.unit})` : ""}`} id="movement-quantity"><Input autoFocus id="movement-quantity" name="quantity" type="number" min="0.01" step="any" defaultValue="1" required/></FormField>
                 <FormField label={movementType === "Consumo" ? "Box que lo utiliza" : "Dónde se almacena"} id="movement-location"><Input id="movement-location" name="location" defaultValue={movementType === "Consumo" ? "Box 1" : "Bodega"}/></FormField>
               </div>
-              {selectedMovementItem && <p className="rounded-lg bg-[#f6f5f9] p-3 text-sm text-[#5b586d]">Existencia en este ejemplo: <strong>{selectedMovementItem.quantity} {selectedMovementItem.unit}</strong>. El consumo no puede superar la cantidad disponible.</p>}
+              {selectedMovementItem && <p className="rounded-lg bg-[#fbf7f3] p-3 text-sm text-[#5f5a6b]">Existencia en este ejemplo: <strong>{selectedMovementItem.quantity} {selectedMovementItem.unit}</strong>. El consumo no puede superar la cantidad disponible.</p>}
               {formError && <p role="alert" className="text-sm text-rose-700">{formError}</p>}
-              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" className="bg-[#473a6d] hover:bg-[#392f59]">Registrar {movementType.toLocaleLowerCase("es-CL")}</Button></DialogFooter>
+              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" className="bg-[#594775] hover:bg-[#4a3b62]">Registrar {movementType.toLocaleLowerCase("es-CL")}</Button></DialogFooter>
             </form>
           ) : null}
         </DialogContent>
@@ -299,48 +299,48 @@ export function InventoryPanel() {
 
 function SummaryCard({ icon: Icon, label, value, detail, tone }: { icon: LucideIcon; label: string; value: string; detail: string; tone: "purple" | "red" | "amber" }) {
   const tones = {
-    purple: "bg-[#f0edf6] text-[#56427e]",
+    purple: "bg-[#f8f1eb] text-[#695085]",
     red: "bg-rose-50 text-rose-700",
     amber: "bg-amber-50 text-amber-800",
   };
-  return <article className="rounded-2xl border border-[#e2dfea] bg-white p-5 shadow-sm">
-    <div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-[#6b6a7c]">{label}</p><p className="mt-2 text-3xl font-bold tracking-tight text-[#2b2540]">{value}</p><p className="mt-1 text-sm text-[#777488]">{detail}</p></div><span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${tones[tone]}`}><Icon className="size-5" aria-hidden="true"/></span></div>
+  return <article className="rounded-2xl border border-[#ece4dd] bg-white p-5 shadow-sm">
+    <div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-[#6e6b7b]">{label}</p><p className="mt-2 text-3xl font-bold tracking-tight text-[#39304a]">{value}</p><p className="mt-1 text-sm text-[#7a7686]">{detail}</p></div><span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${tones[tone]}`}><Icon className="size-5" aria-hidden="true"/></span></div>
   </article>;
 }
 
 function InventoryRow({ item, onMovement }: { item: InventoryItem; onMovement: () => void }) {
   const status = itemStatus(item);
-  return <tr className="hover:bg-[#fcfbfd]">
-    <td className="px-5 py-4"><p className="font-semibold text-[#353244]">{item.name}</p><p className="mt-0.5 text-xs text-[#777488]">{item.detail} · {item.location}</p></td>
-    <td className="px-4 py-4 text-[#5e5a6f]">{item.category}</td>
-    <td className="px-4 py-4"><span className="font-semibold text-[#353244]">{item.quantity}</span> <span className="text-[#6b6a7c]">{item.unit}</span></td>
-    <td className="px-4 py-4 text-[#6b6a7c]">{item.minimum} {item.unit}</td>
-    <td className="px-4 py-4 text-[#6b6a7c]">{expirationLabel(item.expiration)}</td>
+  return <tr className="hover:bg-[#fdfcfb]">
+    <td className="px-5 py-4"><p className="font-semibold text-[#383343]">{item.name}</p><p className="mt-0.5 text-xs text-[#7a7686]">{item.detail} · {item.location}</p></td>
+    <td className="px-4 py-4 text-[#615c6d]">{item.category}</td>
+    <td className="px-4 py-4"><span className="font-semibold text-[#383343]">{item.quantity}</span> <span className="text-[#6e6b7b]">{item.unit}</span></td>
+    <td className="px-4 py-4 text-[#6e6b7b]">{item.minimum} {item.unit}</td>
+    <td className="px-4 py-4 text-[#6e6b7b]">{expirationLabel(item.expiration)}</td>
     <td className="px-4 py-4"><span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>{status.label}</span></td>
-    <td className="px-5 py-4"><Button type="button" size="sm" variant="outline" className="border-[#d8d2e4] text-[#473a6d]" onClick={onMovement}>Mover</Button></td>
+    <td className="px-5 py-4"><Button type="button" size="sm" variant="outline" className="border-[#e5dad1] text-[#594775]" onClick={onMovement}>Mover</Button></td>
   </tr>;
 }
 
 function InventoryMobileCard({ item, onMovement }: { item: InventoryItem; onMovement: () => void }) {
   const status = itemStatus(item);
   return <article className="space-y-3 p-4">
-    <div className="flex items-start justify-between gap-3"><div><p className="font-semibold text-[#353244]">{item.name}</p><p className="mt-0.5 text-sm text-[#777488]">{item.detail}</p></div><span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${status.className}`}>{status.label}</span></div>
-    <div className="grid grid-cols-2 gap-2 text-sm"><p className="text-[#6b6a7c]">Existencia <strong className="text-[#353244]">{item.quantity} {item.unit}</strong></p><p className="text-[#6b6a7c]">Mínimo <strong className="text-[#353244]">{item.minimum} {item.unit}</strong></p><p className="text-[#6b6a7c]">Categoría <strong className="text-[#353244]">{item.category}</strong></p><p className="text-[#6b6a7c]">Vence <strong className="text-[#353244]">{expirationLabel(item.expiration)}</strong></p></div>
-    <div className="flex items-center justify-between gap-3"><span className="truncate text-sm text-[#777488]">{item.location}</span><Button type="button" size="sm" variant="outline" className="border-[#d8d2e4] text-[#473a6d]" onClick={onMovement}>Registrar uso / entrada</Button></div>
+    <div className="flex items-start justify-between gap-3"><div><p className="font-semibold text-[#383343]">{item.name}</p><p className="mt-0.5 text-sm text-[#7a7686]">{item.detail}</p></div><span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${status.className}`}>{status.label}</span></div>
+    <div className="grid grid-cols-2 gap-2 text-sm"><p className="text-[#6e6b7b]">Existencia <strong className="text-[#383343]">{item.quantity} {item.unit}</strong></p><p className="text-[#6e6b7b]">Mínimo <strong className="text-[#383343]">{item.minimum} {item.unit}</strong></p><p className="text-[#6e6b7b]">Categoría <strong className="text-[#383343]">{item.category}</strong></p><p className="text-[#6e6b7b]">Vence <strong className="text-[#383343]">{expirationLabel(item.expiration)}</strong></p></div>
+    <div className="flex items-center justify-between gap-3"><span className="truncate text-sm text-[#7a7686]">{item.location}</span><Button type="button" size="sm" variant="outline" className="border-[#e5dad1] text-[#594775]" onClick={onMovement}>Registrar uso / entrada</Button></div>
   </article>;
 }
 
 function MovementRow({ movement }: { movement: Movement }) {
   const isEntry = movement.type === "Entrada";
   return <div className="flex items-center gap-3 py-3 first:pt-4 last:pb-0">
-    <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${isEntry ? "bg-emerald-50 text-emerald-700" : "bg-[#f0edf6] text-[#55437e]"}`}>{isEntry ? <ArrowDownToLine className="size-4" aria-hidden="true"/> : <ArrowUpFromLine className="size-4" aria-hidden="true"/>}</span>
-    <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-[#353244]">{movement.itemName}</p><p className="mt-0.5 text-sm text-[#777488]">{movement.type} · {movement.location} · {movement.when}</p></div>
-    <p className={`shrink-0 text-sm font-semibold ${isEntry ? "text-emerald-700" : "text-[#555268]"}`}>{isEntry ? "+" : "−"}{movement.quantity} {movement.unit}</p>
+    <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${isEntry ? "bg-emerald-50 text-emerald-700" : "bg-[#f8f1eb] text-[#685185]"}`}>{isEntry ? <ArrowDownToLine className="size-4" aria-hidden="true"/> : <ArrowUpFromLine className="size-4" aria-hidden="true"/>}</span>
+    <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-[#383343]">{movement.itemName}</p><p className="mt-0.5 text-sm text-[#7a7686]">{movement.type} · {movement.location} · {movement.when}</p></div>
+    <p className={`shrink-0 text-sm font-semibold ${isEntry ? "text-emerald-700" : "text-[#595466]"}`}>{isEntry ? "+" : "−"}{movement.quantity} {movement.unit}</p>
   </div>;
 }
 
 function FormField({ label, id, children }: { label: string; id: string; children: ReactNode }) {
-  return <label htmlFor={id} className="block space-y-1.5 text-sm font-medium text-[#4e4a60]">{label}{children}</label>;
+  return <label htmlFor={id} className="block space-y-1.5 text-sm font-medium text-[#524c5e]">{label}{children}</label>;
 }
 
 function CategoryOptions() {

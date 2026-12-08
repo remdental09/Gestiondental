@@ -39,7 +39,7 @@ export async function listProfessionals(ownerId: string, seed: OwnerSeed): Promi
     if (!existing?.n) {
       const stamp = now();
       await db.prepare("INSERT INTO professionals (owner_id, name, specialty, rut, color, active, is_owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)")
-        .bind(ownerId, seed.name.slice(0, 80) || "Profesional", (seed.specialty ?? "").slice(0, 80), (seed.rut ?? "").slice(0, 14), "#473a6d", stamp, stamp).run();
+        .bind(ownerId, seed.name.slice(0, 80) || "Profesional", (seed.specialty ?? "").slice(0, 80), (seed.rut ?? "").slice(0, 14), "#594775", stamp, stamp).run();
     }
   }
   await linkTextProfessionals(db, ownerId);

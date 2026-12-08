@@ -36,18 +36,18 @@ export function NoteDialog({ open, patientName, title, onTitle, body, onBody, on
       style={area}
       // En computador se escribe de inmediato; en el teléfono el teclado sale recién al tocar el cuadro.
       onOpenAutoFocus={event => { event.preventDefault(); if (window.matchMedia("(min-width: 640px)").matches) record.current?.focus(); else (event.currentTarget as HTMLElement | null)?.focus(); }}
-      className="flex flex-col gap-2 overflow-y-auto border-[#dddbe6] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 sm:h-[85dvh] sm:max-w-3xl sm:p-5">
+      className="flex flex-col gap-2 overflow-y-auto border-[#e9e0d8] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 sm:h-[85dvh] sm:max-w-3xl sm:p-5">
       <DialogHeader className="shrink-0 gap-1 pr-9 text-left">
         <DialogTitle className="text-base">Nueva evolución</DialogTitle>
-        <DialogDescription className="truncate">Paciente: <strong className="text-[#35343f]">{patientName}</strong></DialogDescription>
+        <DialogDescription className="truncate">Paciente: <strong className="text-[#37353e]">{patientName}</strong></DialogDescription>
       </DialogHeader>
       <Input aria-label="Título" value={title} onChange={event => onTitle(event.target.value)} placeholder="Título (opcional)" className="h-9 shrink-0" />
       <Textarea ref={record} aria-label="Registro clínico" value={body} onChange={event => onBody(event.target.value)} placeholder="Registro clínico: motivo, hallazgos, procedimiento, indicaciones…" lang="es-CL" spellCheck className="field-sizing-fixed min-h-32 flex-1 resize-none text-base leading-relaxed md:text-base" />
-      {body.trim() && <p className="shrink-0 text-xs text-[#615f73]">Revisa piezas y dosis antes de guardar.</p>}
+      {body.trim() && <p className="shrink-0 text-xs text-[#646072]">Revisa piezas y dosis antes de guardar.</p>}
       {error && <p role="alert" className="shrink-0 text-sm font-medium text-[#a43542]">{error}</p>}
       <div className="flex shrink-0 gap-2 sm:justify-end">
         <Button type="button" variant="outline" className="h-11 flex-1 sm:flex-none" onClick={onDictate} data-testid="note-dictate-ai"><Mic className="mr-2 size-4" />{body.trim() ? "Corregir con IA" : "Dictar con IA"}</Button>
-        <Button type="button" className="h-11 flex-1 bg-[#473a6d] hover:bg-[#3a2f5a] sm:flex-none sm:px-10" onClick={onSave} disabled={saving}>{saving ? "Guardando…" : "Guardar"}</Button>
+        <Button type="button" className="h-11 flex-1 bg-[#594775] hover:bg-[#4b3b62] sm:flex-none sm:px-10" onClick={onSave} disabled={saving}>{saving ? "Guardando…" : "Guardar"}</Button>
       </div>
     </DialogContent>
   </Dialog>;

@@ -39,6 +39,7 @@ export const PATIENT_RESET_STEPS: readonly ResetSqlStep[] = [
   { table: "implant_periimplant_assessments", sql: "DELETE FROM implant_periimplant_assessments WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "biomedical_products", sql: "DELETE FROM biomedical_products WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "appointment_attendance", sql: "DELETE FROM appointment_attendance WHERE owner_id = ?1 AND source = 'app' AND ref_id IN (SELECT id FROM appointments WHERE owner_id = ?1 AND patient_id = ?2)" },
+  { table: "appointment_priorities", sql: "DELETE FROM appointment_priorities WHERE owner_id = ?1 AND source = 'app' AND ref_id IN (SELECT id FROM appointments WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "appointment_times", sql: "DELETE FROM appointment_times WHERE owner_id = ?1 AND source = 'app' AND ref_id IN (SELECT id FROM appointments WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "appointment_google_events", sql: "DELETE FROM appointment_google_events WHERE owner_id = ?1 AND appointment_id IN (SELECT id FROM appointments WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "drive_attachment_files", sql: "DELETE FROM drive_attachment_files WHERE owner_id = ?1 AND image_id IN (SELECT id FROM clinical_images WHERE owner_id = ?1 AND patient_id = ?2)" },

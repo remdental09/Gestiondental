@@ -1219,10 +1219,12 @@ async function handlePost(request: Request) {
       const boxRow = boxName ? (await (await import("@/app/box-db")).listBoxes(ownerId)).find(b => b.enabled && b.name === boxName) : undefined;
       const box = boxRow?.name;
       if (boxName && !box) return error("Ese box no está disponible.");
-      const [a] = await db.insert(appointments).values({ ownerId, patientId, day, time, reason, createdAt: now() }).returning();
-      // Duración elegida al agendar (módulos de 15 min, hasta 4 h); sin ella la cita queda de 30 min.
+      // Duración elegida al agendar (módulos de 15 min, hasta 4 h); sin ella la cita queda en 30 min.
       const rawMinutes = Number(input.minutes);
       const minutes = Number.isInteger(rawMinutes) && rawMinutes >= 15 && rawMinutes <= 240 && rawMinutes % 15 === 0 ? rawMinutes : null;
+      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
+      if (conflict) return error(conflict, 409);
+      const [a] = await db.insert(appointments).values({ ownerId, patientId, day, time, reason, createdAt: now() }).returning();
       if (minutes) {
         await (await import("@/app/calendar-two-way")).ensureTwoWay();
         await (await import("@/app/box-db")).db()?.prepare("UPDATE appointments SET minutes = ? WHERE owner_id = ? AND id = ?").bind(minutes, ownerId, a.id).run();
@@ -1348,6 +1350,8 @@ async function handlePost(request: Request) {
     if (action === "updateAppointment") {
       const appointmentId = Number(input.appointmentId), day = string(input.day, 10), time = string(input.time, 5), reason = string(input.reason, 500);
       if (!Number.isSafeInteger(appointmentId) || appointmentId < 1 || !validDate(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !reason) return error("Revisa fecha, hora y motivo.");
+      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason }, appointmentId);
+      if (conflict) return error(conflict, 409);
       const [a] = await db.update(appointments).set({ day, time, reason }).where(and(eq(appointments.id, appointmentId), eq(appointments.patientId, patientId), eq(appointments.ownerId, ownerId))).returning();
       if (!a) return error("Cita no encontrada en esta ficha.", 404);
       // Si la cita es la de un próximo control, el control sigue la nueva fecha.

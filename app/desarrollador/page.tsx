@@ -18,12 +18,12 @@ const fmt = (iso: string | null, withTime = true) => {
 };
 
 function Tile({ label, value, hint, tone = "plain" }: { label: string; value: number; hint: string; tone?: "plain" | "good" | "warn" }) {
-  const toneClass = tone === "good" ? "text-emerald-700" : tone === "warn" ? "text-amber-700" : "text-[#35343f]";
+  const toneClass = tone === "good" ? "text-emerald-700" : tone === "warn" ? "text-amber-700" : "text-[#37353e]";
   return (
-    <div className="rounded-xl border border-[#dddbe6] bg-white p-4">
-      <p className="text-xs font-medium uppercase tracking-wide text-[#6f6d80]">{label}</p>
+    <div className="rounded-xl border border-[#e9e0d8] bg-white p-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-[#726e7f]">{label}</p>
       <p className={`mt-1 text-3xl font-semibold tabular-nums ${toneClass}`}>{value}</p>
-      <p className="mt-1 text-xs text-[#6f6d80]">{hint}</p>
+      <p className="mt-1 text-xs text-[#726e7f]">{hint}</p>
     </div>
   );
 }
@@ -73,16 +73,16 @@ export default function PanelDesarrollador() {
 
   const s = data?.summary;
   return (
-    <main className="min-h-screen bg-[#f1f0f5] text-[#35343f]">
-      <header className="sticky top-0 z-10 border-b border-[#dddbe6] bg-white/90 backdrop-blur">
+    <main className="min-h-screen bg-[#f8f2ed] text-[#37353e]">
+      <header className="sticky top-0 z-10 border-b border-[#e9e0d8] bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-8">
           <div className="flex min-w-0 items-center gap-2">
-            <a href="/" aria-label="Volver a la aplicación" title="Volver a la aplicación" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium text-[#473a6d] hover:bg-[#e6e4ee]"><ArrowLeft className="size-4" /><span>Volver</span></a>
-            <span className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold"><ShieldCheck className="size-4 shrink-0 text-[#473a6d]" />Panel del desarrollador</span>
+            <a href="/" aria-label="Volver a la aplicación" title="Volver a la aplicación" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium text-[#594775] hover:bg-[#efe9e3]"><ArrowLeft className="size-4" /><span>Volver</span></a>
+            <span className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold"><ShieldCheck className="size-4 shrink-0 text-[#594775]" />Panel del desarrollador</span>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => { setRefresh(n => n + 1); void load(); }} disabled={loading} className="flex min-h-10 items-center gap-2 rounded-lg border border-[#dddbe6] bg-white px-3 text-sm font-medium text-[#473a6d] hover:bg-[#f7f6fa] disabled:opacity-60" aria-label="Actualizar"><RefreshCw className={`size-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} /><span className="hidden sm:inline">Actualizar</span></button>
-            <button type="button" onClick={downloadCsv} disabled={!data?.dentists.length} className="flex min-h-10 items-center gap-2 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50"><Download className="size-4" /><span className="hidden sm:inline">Descargar Excel (CSV)</span></button>
+            <button type="button" onClick={() => { setRefresh(n => n + 1); void load(); }} disabled={loading} className="flex min-h-10 items-center gap-2 rounded-lg border border-[#e9e0d8] bg-white px-3 text-sm font-medium text-[#594775] hover:bg-[#fbf8f5] disabled:opacity-60" aria-label="Actualizar"><RefreshCw className={`size-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} /><span className="hidden sm:inline">Actualizar</span></button>
+            <button type="button" onClick={downloadCsv} disabled={!data?.dentists.length} className="flex min-h-10 items-center gap-2 rounded-lg bg-[#594775] px-3 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><Download className="size-4" /><span className="hidden sm:inline">Descargar Excel (CSV)</span></button>
           </div>
         </div>
       </header>
@@ -90,11 +90,11 @@ export default function PanelDesarrollador() {
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
         <div>
           <h1 className="text-2xl font-semibold">Dentistas en SpeakDent</h1>
-          <p className="mt-1 text-sm text-[#6f6d80]">Quién entró con Google y quién completó su registro profesional. Solo tú ves esta página.{data && <> Actualizado: {fmt(data.generatedAt)}</>}</p>
+          <p className="mt-1 text-sm text-[#726e7f]">Quién entró con Google y quién completó su registro profesional. Solo tú ves esta página.{data && <> Actualizado: {fmt(data.generatedAt)}</>}</p>
         </div>
 
         {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
-        {loading && !data && <p role="status" className="text-sm text-[#6f6d80]">Cargando dentistas…</p>}
+        {loading && !data && <p role="status" className="text-sm text-[#726e7f]">Cargando dentistas…</p>}
 
         {s && (
           <section aria-label="Resumen" className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
@@ -112,35 +112,35 @@ export default function PanelDesarrollador() {
         <PrestadoresReview/>
 
         {data && (
-          <section className="rounded-xl border border-[#dddbe6] bg-white">
-            <div className="flex flex-col gap-3 border-b border-[#dddbe6] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <section className="rounded-xl border border-[#e9e0d8] bg-white">
+            <div className="flex flex-col gap-3 border-b border-[#e9e0d8] p-4 sm:flex-row sm:items-center sm:justify-between">
               <label className="relative flex-1 sm:max-w-sm">
                 <span className="sr-only">Buscar dentista</span>
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#8c8a9c]" />
-                <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nombre, correo, RUT o especialidad" className="h-10 w-full rounded-lg border border-[#dddbe6] pl-9 pr-3 text-sm outline-none focus:border-[#9d93c4]" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#8f8b9b]" />
+                <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nombre, correo, RUT o especialidad" className="h-10 w-full rounded-lg border border-[#e9e0d8] pl-9 pr-3 text-sm outline-none focus:border-[#a29cbb]" />
               </label>
-              <div className="flex gap-1 rounded-lg bg-[#f1f0f5] p-1" role="group" aria-label="Filtrar">
+              <div className="flex gap-1 rounded-lg bg-[#f8f2ed] p-1" role="group" aria-label="Filtrar">
                 {(["todos", "registrados", "pendientes"] as const).map(f => (
-                  <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`min-h-8 rounded-md px-3 text-sm font-medium ${filter === f ? "bg-white text-[#473a6d] shadow-sm" : "text-[#6f6d80]"}`}>{f === "pendientes" ? "Sin completar" : f === "registrados" ? "Registrados" : "Todos"}</button>
+                  <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`min-h-8 rounded-md px-3 text-sm font-medium ${filter === f ? "bg-white text-[#594775] shadow-sm" : "text-[#726e7f]"}`}>{f === "pendientes" ? "Sin completar" : f === "registrados" ? "Registrados" : "Todos"}</button>
                 ))}
               </div>
             </div>
 
-            {rows.length === 0 && <p className="p-6 text-sm text-[#6f6d80]">{data.dentists.length ? "Ningún dentista coincide con la búsqueda." : "Todavía no ha entrado nadie."}</p>}
+            {rows.length === 0 && <p className="p-6 text-sm text-[#726e7f]">{data.dentists.length ? "Ningún dentista coincide con la búsqueda." : "Todavía no ha entrado nadie."}</p>}
 
             {rows.length > 0 && (
               <>
                 <div className="hidden overflow-hidden 2xl:block">
                   <table className="w-full table-fixed text-left text-sm" data-testid="tabla-dentistas">
-                    <thead className="bg-[#f7f6fa] text-xs uppercase tracking-wide text-[#6f6d80]">
+                    <thead className="bg-[#fbf8f5] text-xs uppercase tracking-wide text-[#726e7f]">
                       <tr><th className="px-4 py-3 font-medium">Dentista</th><th className="px-4 py-3 font-medium">RUT</th><th className="px-4 py-3 font-medium">Especialidad</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Primer ingreso</th><th className="px-4 py-3 font-medium">Último ingreso</th><th className="px-4 py-3 text-right font-medium">Visitas</th><th className="px-4 py-3 text-right font-medium">Pacientes</th><th className="px-4 py-3 text-right font-medium">Evoluciones</th></tr>
                     </thead>
-                    <tbody className="divide-y divide-[#eceaf2]">
+                    <tbody className="divide-y divide-[#f6ede6]">
                       {rows.map(r => (
-                        <tr key={r.key} className="align-top hover:bg-[#faf9fc]">
-                          <td className="px-4 py-3"><p className="font-semibold">{r.name || r.googleName || "—"}</p><p className="text-xs text-[#6f6d80]">{r.email}</p>{r.clinic && <p className="text-xs text-[#6f6d80]">{r.clinic}</p>}</td>
+                        <tr key={r.key} className="align-top hover:bg-[#fdfaf8]">
+                          <td className="px-4 py-3"><p className="font-semibold">{r.name || r.googleName || "—"}</p><p className="text-xs text-[#726e7f]">{r.email}</p>{r.clinic && <p className="text-xs text-[#726e7f]">{r.clinic}</p>}</td>
                           <td className="break-words px-4 py-3 tabular-nums">{r.rut || "—"}</td>
-                          <td className="px-4 py-3">{r.specialty || "—"}{r.extraTitles && <p className="text-xs text-[#6f6d80]">{r.extraTitles}</p>}</td>
+                          <td className="px-4 py-3">{r.specialty || "—"}{r.extraTitles && <p className="text-xs text-[#726e7f]">{r.extraTitles}</p>}</td>
                           <td className="px-4 py-3"><Status row={r} /></td>
                           <td className="break-words px-4 py-3">{fmt(r.firstSeen, false)}</td>
                           <td className="break-words px-4 py-3">{fmt(r.lastSeen)}</td>
@@ -152,16 +152,16 @@ export default function PanelDesarrollador() {
                     </tbody>
                   </table>
                 </div>
-                <ul className="divide-y divide-[#eceaf2] 2xl:hidden" data-testid="lista-dentistas-movil">
+                <ul className="divide-y divide-[#f6ede6] 2xl:hidden" data-testid="lista-dentistas-movil">
                   {rows.map(r => (
                     <li key={r.key} className="space-y-2 p-4">
-                      <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate font-semibold">{r.name || r.googleName || r.email}</p><p className="truncate text-xs text-[#6f6d80]">{r.email}</p></div><Status row={r} /></div>
+                      <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate font-semibold">{r.name || r.googleName || r.email}</p><p className="truncate text-xs text-[#726e7f]">{r.email}</p></div><Status row={r} /></div>
                       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                        <dt className="text-[#6f6d80]">RUT</dt><dd className="tabular-nums">{r.rut || "—"}</dd>
-                        <dt className="text-[#6f6d80]">Especialidad</dt><dd>{r.specialty || "—"}</dd>
-                        <dt className="text-[#6f6d80]">Primer ingreso</dt><dd>{fmt(r.firstSeen, false)}</dd>
-                        <dt className="text-[#6f6d80]">Último ingreso</dt><dd>{fmt(r.lastSeen)}</dd>
-                        <dt className="text-[#6f6d80]">Pacientes / evol.</dt><dd className="tabular-nums">{r.patients} / {r.notes}</dd>
+                        <dt className="text-[#726e7f]">RUT</dt><dd className="tabular-nums">{r.rut || "—"}</dd>
+                        <dt className="text-[#726e7f]">Especialidad</dt><dd>{r.specialty || "—"}</dd>
+                        <dt className="text-[#726e7f]">Primer ingreso</dt><dd>{fmt(r.firstSeen, false)}</dd>
+                        <dt className="text-[#726e7f]">Último ingreso</dt><dd>{fmt(r.lastSeen)}</dd>
+                        <dt className="text-[#726e7f]">Pacientes / evol.</dt><dd className="tabular-nums">{r.patients} / {r.notes}</dd>
                       </dl>
                     </li>
                   ))}
@@ -170,7 +170,7 @@ export default function PanelDesarrollador() {
             )}
           </section>
         )}
-        <p className="text-xs text-[#8c8a9c]">«Último ingreso» y «Visitas» se cuentan desde hoy en adelante: los ingresos anteriores a este panel no quedaron anotados. Los registros profesionales sí aparecen desde el inicio.</p>
+        <p className="text-xs text-[#8f8b9b]">«Último ingreso» y «Visitas» se cuentan desde hoy en adelante: los ingresos anteriores a este panel no quedaron anotados. Los registros profesionales sí aparecen desde el inicio.</p>
       </div>
     </main>
   );

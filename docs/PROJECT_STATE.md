@@ -7,6 +7,7 @@
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
 ## Funcionalidad actual
+- Agenda prioritaria (7-dic-2026, pedido del usuario; `lib/priority.ts`, `app/priority-db.ts`, `app/api/prioridades`, `components/priority.tsx`, migración `0055_appointment_priorities.sql`): una cita (no el paciente) se marca VIP al agendar (también en «Día por box») o con la estrella de la cita en «Semana» o «Día por box», con lo que hay que asegurar y los días de aviso. El aviso es solo dentro de la app (Inicio y Agenda), sin correo ni notificación al teléfono. Atendida, inasistida, cancelada o pasada deja de mostrarse; «Reagendada» sigue avisando porque suele ser la misma cita movida de día. Un evento movido a otro calendario de Google conserva la marca. La asistente solo la ve. En «Semana», tocar un día abre «Agendar cita» con esa fecha; «Nueva cita» de Agenda abre ese mismo diálogo. La marca entra en la copia a Drive (solo en el JSON de respaldo, no en la parte legible del documento). Segunda revisión independiente hecha el 7-dic-2026: respaldo, aislamiento por cuenta, permisos y migración correctos; sus hallazgos de agenda se corrigieron antes de fusionar, sin una nueva revisión sobre esas correcciones. Sin probar con Google Calendar real. Pendiente si se pide: incluir la estrella en el correo diario al técnico y en la parte legible del respaldo.
 - Face ID / huella en el teléfono (2-dic-2026, pedido del usuario: «es una joda estar ingresando el código cada rato», solo en el teléfono y el computador sigue igual; `lib/passkey.ts`, `lib/passkey-store.ts`, `lib/passkey-pages.ts`, `app/passkey-routes.ts`, `public/portada/llave.js`, migración `0040_auth_passkeys.sql`): llave de acceso propia (WebAuthn, solo ES256, llaves «descubribles» con verificación del usuario obligatoria; sin dependencias). Tras entrar con el código desde un teléfono propio (iPhone o Android con «Mobile» en el navegador) la app ofrece «Activar Face ID en este teléfono»; «Ahora no» lo deja 90 días. Con la llave activa, en ese teléfono el ingreso (con Google o con correo) lleva a `/auth/llave` y **no envía el código**; el botón «Mejor enviarme el código al correo» lo manda cuando se pida. Computador, tableta, Mac y equipo compartido siguen exigiendo el código siempre (el servidor lo impone por navegador y por sesión, no solo la pantalla). La cookie `gd_llave` solo orienta la pantalla (así no se averigua si un correo tiene llave); la sesión sigue pendiente hasta que el servidor verifica la firma del desafío (de un solo uso, 5 min, ligado a la sesión) y que la llave sea del mismo correo. Máximo 4 llaves por correo; «Cerrar sesión en todos los equipos» borra las llaves y la marca. El registro lee el `attestationObject` en el servidor (CBOR mínimo en `lib/passkey.ts`) en vez de usar `getPublicKey()` del navegador, para no depender de iPhone o Android que no lo tengan; no se verifica atestación (el registro ocurre con la sesión ya abierta con código). Si falla la activación, el mensaje muestra el nombre del error del navegador para diagnosticar. Siempre se puede activar abriendo `/auth/llave/activar` desde el teléfono con la sesión abierta. Tablas `auth_passkeys` y `auth_passkey_challenges` (clasificadas como credenciales; fuera del respaldo de Drive). Probado con un teléfono simulado (ES256 real con WebCrypto) en `tests/llave-acceso.test.mjs` y `tests/worker-mcp-auth.test.mjs`; **no probado en un iPhone real ni con `speakdent.cl` publicado**: falta confirmar que Safari abre Face ID al tocar el botón y que la llave sincronizada por iCloud también se descubre en un segundo teléfono. Pendiente si se pide: pantalla para ver y quitar llaves sin cerrar todas las sesiones.
 - Llave según la cuenta (3-dic-2026, reporte del usuario: en iPhone, tras salir, volvía a llegar el código): el teléfono va a la llave si el navegador tiene la marca `gd_llave=1` **o** si la cuenta ya tiene una llave de ese tipo (iPhone / Android). Reemplaza la regla anterior de decidir solo por la cookie. Costo conocido (avisado al usuario): desde un teléfono, escribir un correo ajeno deja ver si esa cuenta tiene llave activada (no da acceso). Computador y equipo compartido: sin cambios. Pendiente confirmar en el iPhone real.
 - Certificado médico (3-dic-2026, pedido del usuario): el dictado se **redacta** como documento formal para recursos humanos o aseguradoras (cuerpo «Se certifica que…» y fórmula de cierre), sin agregar hechos; no probado con el modelo real. El QR de habilitación de la Superintendencia mide 1,1 cm (antes 2,2) en vista previa y PDF; el QR de verificación del documento no cambió. La vigencia vacía no se muestra.
@@ -78,7 +79,7 @@
 ## Decisiones y pendientes
 
 - Historia por pieza (6-dic-2026): la línea de tiempo del odontograma reúne los hitos clínicos existentes y las imágenes con pieza FDI asignada explícitamente, agrupados por fecha clínica en horario de Chile. La imagen se puede abrir desde el hito; las imágenes generales o de otra pieza permanecen solo en Imágenes. Al consultar una fecha pasada no aparecen registros posteriores ni acciones de edición. No se infiere la pieza a partir del nombre o contenido de una imagen.
-- Acción por prestaciones en la ventana de la pieza (6-dic-2026): el botón visible se llama «Evolucionar por prestaciones preconfiguradas», usa un área táctil grande y explica al pasar el ratón o tocar «?». Se muestra una sola instancia activa: al abrir la ventana ampliada se oculta la del panel inferior y aparece dentro de la ventana. Si se abre desde la ficha móvil, esta se oculta mientras está abierta la vista ampliada y se restituye al cerrarla, para evitar capas de edición superpuestas.
+- Acción por prestaciones en la ventana de la pieza (6-dic-2026): el botón visible se llama «Evolucionar por prestaciones preconfiguradas», usa un área táctil grande y explica al pasar el ratón o tocar «?». Se muestra una sola instancia activa: al abrir la ventana ampliada se oculta la del panel inferior y aparece dentro de la ventana. Causa de la duplicación en la ficha móvil: el botón y el dictado de la pieza tenían la misma clave (el número de pieza) en el mismo contenedor, y al cambiar de pieza React dejaba el botón anterior; ahora cada uno tiene su propia clave. Si se abre desde la ficha móvil, esta se oculta mientras está abierta la vista ampliada y se restituye al cerrarla, para evitar capas de edición superpuestas.
 - Evolución rápida por alcance (6-dic-2026): catálogo de 40 prestaciones por cada una de 7 especialidades (280 en total), con búsqueda; cada selección propone pieza, boca, arcada, cuadrante o sextante con las mismas zonas FDI que el presupuesto. El profesional puede cambiar la zona y dictar un detalle en el mismo borrador. La vista previa indica si hay cambio visual; las zonas completas generan una sola evolución sin pintar cada pieza ni atribuirle a una pieza concreta una prestación general. Los procedimientos que requieren cara/estado dental solo admiten pieza; se mantienen confirmación e idempotencia antes de guardar. Las opciones añadidas de historial no dibujan marcas por el nombre de la prestación; la lista es una ayuda, no un arancel ni un precio fijo.
 
 - Ventana de la pieza (4-dic-2026, pedido del usuario): al abrir la pieza en grande se editan ahí mismo estado general, caras, corona, causa, endodoncia, plan y dictado, en versión compacta. Son los mismos controles del panel de abajo (una sola definición en `components/odontogram.tsx`, `quickControls`). Mirando una fecha pasada es solo lectura (también endodoncia previa y plan). El dictado por pieza no se cierra con un toque afuera y pregunta antes de descartar con Escape.
@@ -94,8 +95,8 @@
 - La cola de respaldo compara una huella del contenido clínico de cada paciente con la última copia confirmada. Expone herramientas MCP para listar pendientes, obtener el texto exacto y acusar una copia solo después de releerla en Drive. La tarea periódica debe usar la conexión de Drive del propietario; la publicación del Site por sí sola no ejecuta respaldos.
 - La copia incluye identidad/contacto, antecedentes, evoluciones, presupuestos, agenda, periodontograma, odontograma y metadatos de imágenes. Los binarios de imágenes y PDF se copian aparte a la misma carpeta de Drive y se verifican (ver «Respaldo de adjuntos en Drive»).
 - Una ficha sigue pendiente si cambia después del acuse o si falla la escritura/lectura de Drive. Las evoluciones solo cambian a «respaldo en Drive» después del acuse confirmado.
-- La ruta MCP permite descubrir y listar herramientas sin identidad clínica; `tools/call` sigue exigiendo la identidad autenticada de ChatGPT. Hay una prueba focalizada de ambas condiciones. Tras publicar, comprobar que el plugin del Site actualice y exponga sus herramientas: la consulta de permisos indica `not_installed`, mientras la sugerencia responde `already_installed`, y las acciones clínicas todavía no aparecen en esta conversación. No pedir repetidamente credenciales ni quitar la autenticación para resolverlo. Confirmar cualquier escritura real con una lectura posterior de D1.
-- Las acciones MCP que escriben en una ficha reciben el nombre dictado además del ID y comparan ambos en el servidor. Si existe una coincidencia única, aceptan registros históricos con nombres incompletos; si hay homónimos, exigen RUT o fecha de nacimiento que resuelva una sola ficha. La acción MCP `evolve_patient_by_name` busca coincidencias normalizadas entre las fichas del propietario con paginación por ID. Guarda con idempotencia y relee la evolución para comprobar cuerpo, título, fecha e identidad. La orden explícita del clínico autoriza esa llamada; una ausencia de ficha no crea paciente. La acción depende de que ChatGPT exponga el plugin del Site y no reemplaza la confirmación del respaldo en Drive.
+- El canal MCP descubre herramientas sin identidad clínica y exige identidad autenticada para `tools/call`. El Worker mantiene el endpoint anterior para el conector de un solo titular y añade, en la rama `feat/dot-mcp-multiuser`, el flujo OAuth multiusuario de `https://speakdent.cl/mcp`. La conexión por usuario no depende de que el plugin del Site esté instalado en una conversación: el Dot obtiene herramientas por OAuth y cualquier escritura clínica debe releerse en D1.
+- Las acciones MCP que escriben en una ficha reciben el nombre dictado además del ID y comparan ambos en el servidor. Si existe una coincidencia única, aceptan registros históricos con nombres incompletos; si hay homónimos, exigen RUT o fecha de nacimiento que resuelva una sola ficha. La acción MCP `evolve_patient_by_name` busca coincidencias normalizadas entre las fichas del propietario con paginación por ID. Guarda con idempotencia y relee la evolución para comprobar cuerpo, título, fecha e identidad. La orden explícita del clínico autoriza esa llamada; una ausencia de ficha no crea paciente. La acción puede exponerse mediante el plugin del Site o el nuevo conector OAuth del Worker; en ambos casos no reemplaza la confirmación del respaldo en Drive.
 
 Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero. No incluir nombres, contactos, historias ni hallazgos de pacientes.
 
@@ -189,13 +190,12 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - La nota clínica debe redactarse como evolución odontológica profesional en español clínico chileno: concisa, en tercera persona y ordenada por motivo, examen, diagnóstico dictado, procedimientos realizados, plan e indicaciones. La edición estilística mejora la claridad, pero conserva certeza, temporalidad y hechos del dictado.
 - CIE-11 y ambigüedad clínica: síntomas referidos («boca seca», dolor al frío, sangrado) no se convierten en diagnósticos sin confirmación profesional. Las sospechas o diagnósticos sin criterios suficientes quedan sin código y generan una pregunta clínica; la respuesta «Aclaración» vuelve a estructurarse con IA y reglas. La corona solo se proyecta como instalada cuando se dicta explícitamente una acción realizada; «cemento» como material o una planificación no cuentan como cementación.
 
-## OAuth 2.1 para el endpoint MCP (4 de noviembre de 2026)
-- La rama `codex/mcp-oauth` añade un proveedor OAuth 2.1 para `/mcp`. El flujo de autorización exige una identidad verificada por Cloudflare Access, compara el correo con la variable de un solo titular `MCP_OAUTH_ALLOWED_EMAIL` y resuelve ese correo contra los propietarios configurados; no usa el registro abierto para MCP. El token queda asociado a ese `owner_id`, y los encabezados de identidad entrantes se descartan antes de reenviar la llamada.
-- La interfaz y las rutas no MCP siguen bajo la validación actual de Cloudflare Access. El consentimiento de OAuth muestra el cliente, el destino y los permisos clínicos solicitados.
-- Configuración en Cloudflare: namespace KV `gestion-dental-mcp-oauth` enlazado como `OAUTH_KV` (ID `58aa206b7fc646428e95b6cd115dc7fa`); correo titular configurado como `remdental09@gmail.com`. La aplicación Access `Gestión Dental - MCP y OAuth públicos` omite Access únicamente en `/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, `/oauth/token` y `/oauth/register`, con la política `MCP y OAuth públicos` para esos cinco destinos. La aplicación anterior de Gmail sigue protegiendo el resto del Worker; `/authorize` y la interfaz clínica no están en la lista pública.
-- Publicación confirmada el 4 de noviembre: el commit `ee96c5a4cfeded78f14e9ec55e5be4c70ac8d9cc` pasó el flujo `Publicar Worker de Gestión Dental` (run `41790425216`). En producción, la metadata del servidor OAuth y la metadata del recurso devuelven HTTP 200; `/mcp` sin token devuelve 401. `/authorize` y `/` redirigen al inicio de sesión de Access. La configuración de runtime incluye los secretos de propietario existentes, `MCP_OAUTH_ALLOWED_EMAIL=remdental09@gmail.com` y `OAUTH_KV`.
-- La ficha privada se creó en Plugin Creator y está visible en ChatGPT. La concesión OAuth del cliente ChatGPT aún no se ha confirmado desde esa ficha; el consentimiento solicitado es `dental:access` y `offline_access`.
-
+## Conexión de Dots privados a SpeakDent (7 de diciembre de 2026)
+- La rama `feat/dot-mcp-multiuser` añade OAuth multiusuario en `https://speakdent.cl/mcp`. Cada dentista inicia sesión en SpeakDent con Google o con código enviado a su correo y confirma el consentimiento para su propia cuenta.
+- La autorización enlaza el token al `owner_id` resuelto para esa cuenta. El servidor MCP descarta encabezados de identidad enviados por el cliente y usa el propietario fijado en las propiedades del token; las consultas y escrituras siguen acotadas a ese propietario.
+- Se solicita `dental:access` y `offline_access`: el Dot puede conservar y renovar la conexión, de modo que no pide iniciar sesión en cada uso. Puedes retirar la conexión desde los ajustes del Dot.
+- El endpoint anterior de `workers.dev/mcp` se mantiene para el conector existente y sigue limitado al titular configurado por `MCP_OAUTH_ALLOWED_EMAIL`. Ambos usan el namespace `OAUTH_KV`; no se agregan tablas, secretos ni datos clínicos al repositorio.
+- El dominio `speakdent.cl` ya está conectado al mismo Worker y no tiene una aplicación de Cloudflare Access que intercepte esta ruta. El nuevo flujo queda disponible después de fusionar y publicar esta rama; luego corresponde probar la autorización desde un Dot y verificar que sus herramientas queden enlazadas a la cuenta iniciada.
 ## Fuente de verdad y sincronización de publicaciones (4 de noviembre de 2026)
 - GitHub `main` es la fuente canónica del código. Cada push a `main` publica el Worker de Cloudflare mediante GitHub Actions.
 - El Site privado es un segundo destino de producción con historial propio. Para mantenerlo alineado, se publica desde el mismo árbol de archivos del commit de GitHub `main` y se conserva su audiencia actual. Su SHA interno puede ser distinto porque Sites guarda el origen en un repositorio separado; se compara y registra el SHA de GitHub que alimentó esa versión.
@@ -641,3 +641,113 @@ Pedido del usuario: que la anamnesis avise lo que requiere atención por fármac
 Pendiente: aviso en la receta (fase 2) y al agendar procedimientos (fase 3). Sin regla todavía por falta de fuente verificada: ACV, insuficiencia cardíaca, arritmia y marcapasos, hemofilia, epilepsia, EPOC, apnea, hipertiroidismo, quimioterapia, trasplante, VIH, autoinmunes, anemia, Parkinson, demencia, látex y anestésicos, tabaco, alcohol. Corte de presión: 160/100 confirmada (ADA); la ADA además pide derivar cuanto antes con sistólica sobre 180 o diastólica sobre 100. Falta que el usuario lo apruebe.
 La lectura del texto libre está en `lib/clinical-text.ts`: una negación, un familiar, una alergia o una suspensión solo valen pegados a la mención; ante la duda la mención cuenta. Las respuestas que apagan o bajan una alerta llevan la huella de todo lo escrito: cualquier cambio vuelve a preguntar.
 Como toda lectura de texto libre, puede fallar: cada caso que falle se agrega a las pruebas. Límites conocidos: un paciente descrito por su rol familiar («abuela diabética», «madre de 2 hijos, diabética») o un encabezado de antecedentes familiares seguido de los propios no se avisa; dosis pegadas al nombre y faltas de ortografía no se reconocen; asma y enfermedad hepática solo se leen de las casillas.
+
+## 2026-12-06 — Dictado vs. odontograma: revisión de los pacientes «Simulación»
+- Se compararon las evoluciones de los pacientes «Simulación» (dictados extraídos de Dentalsoft y dictados de colegas) con lo que dejaron en el odontograma. Varios errores ya estaban corregidos en el código (plan ≠ hecho, láser ≠ corona, endodoncia terminada, pilares de prótesis fija plural). Los que seguían se corrigieron en las reglas, que también filtran lo que propone la IA:
+  - Exodoncias y ausentes en plural («se realizan exodoncias de 5.3 y 6.3», «piezas 1.8 y 2.8 ausentes»).
+  - Piezas enumeradas antes de «incluidas / semierupcionadas» no quedan ausentes.
+  - Encabezado con «:» y piezas separadas por «;»: cada pieza con sus propias caras.
+  - Caries que se restauran en la frase siguiente sin repetir la pieza quedan como obturación.
+  - Corona sobre TiBase / pilar / con cierre de chimenea = corona sobre implante; el composite de la chimenea no es obturación.
+  - «Conducto palatino», «raíz mesial» o un poste en el conducto no son caras de la corona.
+- Decisión: un sellante sin cara dictada en premolar o molar se propone en oclusal (fosas y fisuras) con un aviso en las dudas; en incisivos y caninos no se adivina la cara.
+- Casos ficticios en `tests/fixtures/casos-coherencia.json` (s01–s20) y `tests/dictado-ia-errores-odontograma.test.mjs` (IA simulada que comete el error).
+
+### Arancel: código elegido por la IA contrastado con lo dictado (2026-12-06)
+
+El código que elige el modelo ya no se acepta solo por existir en el catálogo (`suggestPrestaciones`, `lib/dictation/prestaciones.ts`):
+- «Instalación de implante» (5011001) se quita si lo dictado es una corona, un provisorio o un pilar sobre el implante (TiBase, chimenea, atornillada). Un provisorio pasa a «corona provisoria».
+- «Pulido de restauraciones antiguas» (5005034) solo se cobra si se dictó. El pulido de una resina nueva es parte de ella.
+- «Desobturación» (5006005) no se cobra si en el dictado solo aparece como plan o para otra sesión.
+- La trepanación o apertura cameral «de urgencia» ahora tiene regla (5001019). Con conductometría u obturación de conductos se sigue quitando.
+
+Pruebas: `tests/dictado-ia-errores-arancel.test.mjs` (dictados ficticios, reglas e IA simulada).
+
+### Resina dictada sin cara (2026-12-06)
+
+Antes, «se realiza resina en la 2.2» no dejaba nada en el odontograma. Ahora:
+- La obturación hecha hoy con pieza y sin cara queda como hallazgo incompleto (pieza + material, sin cara), y se pregunta la cara. No se adivina una cara, ni siquiera la que proponga la IA.
+- «Aclaración: 2.2 vestibular» (u otra frase con la pieza y la cara) la completa.
+- La prestación de una cara se propone desmarcada, con el aviso de ajustarla a las caras restauradas.
+- Una resina del examen («resina antigua en buen estado») o planificada no entra en esta regla.
+- En la revisión detallada, la tarjeta muestra «Elige la cara» en vez de mostrar Mesial como elegida.
+
+Pruebas: `tests/dictado-resina-sin-cara.test.mjs`.
+
+### Lo realizado ya no queda bajo «Plan de tratamiento» (2026-12-06)
+
+La IA a veces pone el dictado completo en «plan». `movePerformedOutOfPlan` (`lib/dictation/proposal.ts`) ya movía lo hecho a «Procedimientos realizados», pero solo con el verbo en singular («Se realiza»). Ahora también:
+- Reconoce el plural («Se realizan exodoncias», «Se instalan los alineadores») y «Se administra anestesia». `PERFORMED_TODAY` acepta los mismos plurales.
+- Reconoce «Hoy / luego / a continuación se realiza…», aunque venga después de un «Plan de tratamiento:».
+- Mueve «Paciente refiere…» al motivo.
+- Mueve las indicaciones al paciente («Se indica analgésico / amoxicilina / mantenerlos dos semanas») a «Indicaciones».
+
+Lo planificado, la derivación y «Se indica control» se quedan en el plan. Pruebas: `tests/dictado-plan-vs-realizado.test.mjs`.
+
+### Frases repetidas en la nota (2026-12-06)
+
+`withoutRepeatedSentences` (`lib/dictation/clinical-writing.ts`) se aplica a la redacción final de la evolución. Quita una frase solo si otra ya dice todo lo suyo: las mismas palabras clínicas (por raíz: «entrega/entregar», «control/controla»), las mismas piezas y números, la misma negación y la misma temporalidad (hecho o plan). Se conserva la frase más completa o, si son equivalentes, la primera.
+
+Alcance:
+- Dentro de cada sección de redacción libre.
+- Lo planificado dentro de «Procedimientos realizados» que ya está en el plan.
+- Los restos de «Pendiente de aclarar» y «Otros dichos» que ya están en la nota.
+- No toca las secciones estructuradas (odontograma, CIE-11, arancel, presupuesto), ni la misma frase repetida en dos secciones distintas.
+
+Revisado sin cambios contra una muestra de notas guardadas: solo quitó la línea repetida en las 3 que la tenían.
+
+Pruebas: `tests/nota-sin-repeticiones.test.mjs`.
+
+### Segunda revisión independiente (2026-12-06)
+
+Se revisó la rama completa contra main. Los 8 hallazgos se corrigieron, cada uno con su prueba en `tests/revision-independiente-dictado.test.mjs`:
+- «Corona sobre el pilar … del puente» ya no marca implante. El pilar solo indica implante con tornillo, torque o la palabra implante.
+- «Instalación de implante» elegida por la IA no se pierde cuando la pieza se dicta sin punto («36») ni cuando se coloca un pilar de cicatrización.
+- «Cierre de chimenea con composite» no se traga la obturación dictada a continuación.
+- El sellante con la cara supuesta (oclusal) se propone sin marcar, con aviso.
+- «Incluida» solo alcanza a su enumeración («caries en 1.6, 1.7, 3.8 incluida» ya no marca la 1.7). «Se observan las piezas 1.7, 3.8 y 4.8 incluidas» ahora incluye la 1.7.
+- La obturación sin cara de las reglas no queda incompleta ni se pregunta si la propuesta ya trae la cara.
+- Un deseo o plan del paciente («desea evaluar implantes a futuro») se queda en el plan.
+
+## Dictado: odontograma más fiel (medición sobre evoluciones de prueba)
+
+Se repasaron por reglas las evoluciones de los pacientes de prueba y se corrigieron los fallos repetidos (aciertos de 87 % a 95 %, sin falsos positivos nuevos):
+- Pieza incluida, retenida, impactada o a desincluir → se propone «Sin erupcionar» (estado ya existente; ahora también es estado del dictado). Semierupcionada queda sin marcar. Si hoy se dicta exodoncia o indicación, manda esa.
+- Endodoncia: «se realiza tratamiento endodóntico» y «desobturación de conductos» dejan «en proceso»; si en la misma atención se obtura, queda solo «terminada».
+- Los nombres de conductos (mesiovestibular, distovestibular, palatino) ya no se heredan como caras de una restauración.
+- En una nota de una sola pieza, lo dicho sin pieza tras más de seis frases sigue siendo de esa pieza.
+- «Restauraciones … en la pieza 4.7, cara oclusal; en la pieza 4.5, caras …»: el acto vale para cada tramo tras el punto y coma.
+- «Ausencia de las piezas X e Y» marca ambas ausentes.
+Test: `tests/dictado-odontograma-medicion.test.mjs`.
+- Tras la revisión independiente: «Sin erupcionar» no se propone si es negado, dudoso, descartado, relatado por el paciente, ya resuelto u otro sentido de «retenido» (placa, alimento, pins…); queda sin marcar si es solo derivación, si la ficha dice otra cosa o si se dictó una cara o lesión en esa pieza. «No se realiza tratamiento endodóntico» y la desobturación para perno o poste no dejan endodoncia en proceso. El reparto del acto tras «;» exige que cada tramo sea solo pieza y caras, y corre frase por frase. Lo dicho de una pieza vecina no se cuelga de la única pieza de la nota.
+
+## Dictado: casos sueltos del odontograma
+
+- «Se conectan pilares en los implantes de 2.4 y 2.5» (plural) propone «Implante con pilar» en ambas (sin marcar si la ficha no muestra el implante, como antes).
+- Caries con caras por pieza («piezas 2.5, caras O y D, y 2.6, caras O y M») y restauración «en las caras comprometidas»/«mismas caras» → obturación en esas caras.
+- «Exodoncia de 2.2 y tallado de muñones en 1.2, 1.1 y 2.3»: solo la 2.2 queda ausente.
+- «Fístula cerrada/resuelta» no se registra como absceso crónico.
+- Una lesión de la pieza que hoy se extrae no se propone (queda solo «Ausente»).
+- Corona retirada y reemplazada en la misma atención (CEREC confeccionada y cementada): queda la corona nueva.
+- Fractura dictada sin tipo: no se adivina el estado, se pregunta.
+Medición sobre las evoluciones de prueba: 332/335 notas sin error. Test: `tests/dictado-casos-sueltos.test.mjs`.
+- Tras la revisión independiente: la corona nueva solo queda si se coloca hoy (no «se cementará», pendiente, provisional/temporal, prueba o escaneo; CEREC solo con su cemento). «Caras comprometidas» solo en piezas trabajadas, no en las de plan o control. «Fístula no cerrada/no resuelta» sigue siendo absceso. La fractura de lima, provisorio o restauración no pregunta el tipo. «Tallado de la corona» no es corona colocada.
+
+## Dictado: fallos encontrados con dictados reales (registro de correcciones)
+
+Se volvieron a pasar por reglas los dictados guardados en `dictation_feedback` (solo lectura, fuera del repositorio) y se compararon con lo que el profesional aceptó. Arreglos:
+- FDI con guion en listas («piezas 1-8, 2-8, 3-6») → `hyphenFdiLists`.
+- Caras compuestas con «inciso» y prefijos pegados («inciso palatodistal»), conservando el orden dictado.
+- «de altura», «de manga», «de torque» tras un número no lo vuelven pieza («muñón de 4.2 de altura»).
+- Corona en estudio («estudiamos la factibilidad de…», «podríamos») es plan.
+- Corona dictada con implante en la misma pieza → corona sobre implante; en un control de implante, la corona queda sin marcar.
+- Caras por pieza con números en palabras («la catorce… la quince»).
+- «No se detecta ninguna fístula», «ni fístula»: no es absceso.
+- «Se elimina caries y colocamos … obturación»: queda obturada, no caries.
+- Varias lesiones apicales en una pieza en un mismo dictado: sin marcar, para elegir una.
+Test: `tests/dictado-feedback-real.test.mjs`.
+- Tras la revisión independiente: el guion solo se convierte en la lista que sigue a «piezas/dientes/fdi» (no dosis ni fechas); se quitó «podríamos» del plan y «se coloca … resina» de lo tratado; las piezas en palabras solo parten la frase si cada tramo trae sus caras; en un control de implante solo la corona del implante queda sin marcar; la corona sobre implante se corrige al final del proceso; «ningún» con tilde y «no se detecta» solo niegan hasta la coma.
+
+## Conector MCP desde Claude
+
+La pantalla «Autorizar» del conector MCP solo permitía en `form-action` volver a chatgpt.com, y el navegador bloqueaba la redirección final hacia otros clientes (Claude). Ahora `lib/oauth-consent-csp.ts` agrega solo el origen de la dirección de retorno que el cliente registró (https, o http del propio equipo). La biblioteca OAuth ya valida esa dirección contra el cliente registrado. Conectar en claude.ai → Personalizar → Conectores, con la URL `https://gestion-dental-luis-rodriguez.remdental09.workers.dev/mcp`. Test: `tests/mcp-conector-claude.test.mjs`.

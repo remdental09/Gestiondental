@@ -10,10 +10,10 @@ const label = (date: string) => {
 /** Selector «Ver el odontograma al…»: Hoy (editable) o una fecha con cambios (solo lectura, reconstruida desde el historial). */
 export function OdontogramDateBar({ dates, value, onChange, what = "Odontograma" }: { dates: string[]; value: string | null; onChange: (date: string | null) => void; what?: string }) {
   if (!dates.length) return null;
-  const chip = (active: boolean) => `shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold ${active ? "border-[#473a6d] bg-[#473a6d] text-white" : "border-[#dddbe6] bg-white text-[#3b3355] hover:bg-[#efeef4]"}`;
+  const chip = (active: boolean) => `shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold ${active ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white text-[#4b3f5e] hover:bg-[#f7f1eb]"}`;
   return <div className="mb-3 space-y-2" data-testid={`date-bar-${what.toLowerCase()}`}>
     <div className="flex flex-wrap items-center gap-2">
-      <span className="flex shrink-0 items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]"><History className="size-4" />Ver al</span>
+      <span className="flex shrink-0 items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#6e6b7b]"><History className="size-4" />Ver al</span>
       <button type="button" className={chip(value === null)} onClick={() => onChange(null)} aria-pressed={value === null}>Hoy</button>
       {dates.map(date => <button key={date} type="button" className={chip(value === date)} onClick={() => onChange(date)} aria-pressed={value === date} data-testid={`odontogram-date-${date}`}>{label(date)}</button>)}
     </div>

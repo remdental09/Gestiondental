@@ -73,17 +73,17 @@ function PrestacionField({ value, onChange, onPick, hidden, names, customs, onPi
       onChange={(event) => { onChange(event.target.value); setOpen(true); }}
       placeholder="Ej.: rehabilitación protésica, sellante, exodoncia…"
     />
-    {open && (ownMatches.length > 0 || (catalog && matches.length > 0)) && <ul role="listbox" aria-label="Prestaciones sugeridas" className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-[#dfdbe8] bg-white py-1 shadow-lg">
+    {open && (ownMatches.length > 0 || (catalog && matches.length > 0)) && <ul role="listbox" aria-label="Prestaciones sugeridas" className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-[#eae1d9] bg-white py-1 shadow-lg">
       {ownMatches.map((item) => <li key={`own-${item.id}`} role="option" aria-selected={false}>
-        <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#efeef4]" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPickCustom(item); setOpen(false); }}>
+        <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#f7f1eb]" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPickCustom(item); setOpen(false); }}>
           <span className="block">{item.name}</span>
-          <span className="block text-xs text-[#473a6d]">Mi prestación{item.price ? ` · ${money(item.price)}` : ""}</span>
+          <span className="block text-xs text-[#594775]">Mi prestación{item.price ? ` · ${money(item.price)}` : ""}</span>
         </button>
       </li>)}
       {catalog && matches.map((item) => <li key={item.code} role="option" aria-selected={false}>
-        <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#efeef4]" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(names[item.code] ?? catalog.prestacionLabel(item.name), item.code); setOpen(false); }}>
+        <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#f7f1eb]" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(names[item.code] ?? catalog.prestacionLabel(item.name), item.code); setOpen(false); }}>
           <span className="block">{names[item.code] ?? catalog.prestacionLabel(item.name)}</span>
-          <span className="block text-xs text-[#6b6a7c]">{catalog.prestacionLabel(item.group)} · {item.code}</span>
+          <span className="block text-xs text-[#6e6b7b]">{catalog.prestacionLabel(item.group)} · {item.code}</span>
         </button>
       </li>)}
     </ul>}
@@ -139,25 +139,25 @@ export function BudgetItemsEditor({ items, onChange }: { items: BudgetItem[]; on
   }, [items, prices, customs, onChange]);
   return <div className="space-y-4">
     <div className="flex items-center justify-between gap-3">
-      <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6b6a7c]">Agrúpalas por etapa del tratamiento.</p></div>
+      <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6e6b7b]">Agrúpalas por etapa del tratamiento.</p></div>
       <Button type="button" variant="outline" size="sm" onClick={() => onChange([...items, { label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }])}><Plus className="mr-1 size-4"/>Agregar</Button>
     </div>
-    {items.map((item, index) => <section key={keyOf(index)} className="rounded-xl border border-[#e6e4ee] bg-[#f9f9fb] p-3" aria-label={`Prestación ${index + 1}`}>
-      <div className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-semibold uppercase tracking-wide text-[#4f4e62]">Prestación {index + 1}</span>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
+    {items.map((item, index) => <section key={keyOf(index)} className="rounded-xl border border-[#efe9e3] bg-[#fcfaf8] p-3" aria-label={`Prestación ${index + 1}`}>
+      <div className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-semibold uppercase tracking-wide text-[#534f61]">Prestación {index + 1}</span>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined })} onPick={(label, code) => update(index, { label, code, ...(prices[code] && !item.amount ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} onPickCustom={own => update(index, { label: own.name, code: undefined, ...(own.price && !item.amount ? { amount: own.price } : {}) })}/></label>
         <WherePicker item={item} onChange={patch => update(index, patch)}/>
         <label className="space-y-1 text-sm font-medium">Fase<Input maxLength={80} value={item.phase ?? ""} onChange={event => update(index, { phase: event.target.value })} placeholder="Fase 1 · Resolución"/></label>
-        <label className="space-y-1 text-sm font-medium">Valor CLP<Input type="number" inputMode="numeric" min="1" step="1" value={item.amount || ""} onChange={event => update(index, { amount: Number(event.target.value) })} placeholder="790000"/>{arancelFor(item, prices, customs) ? <span className="block text-xs font-normal text-[#6b6a7c]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}</label>
+        <label className="space-y-1 text-sm font-medium">Valor CLP<Input type="number" inputMode="numeric" min="1" step="1" value={item.amount || ""} onChange={event => update(index, { amount: Number(event.target.value) })} placeholder="790000"/>{arancelFor(item, prices, customs) ? <span className="block text-xs font-normal text-[#6e6b7b]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}</label>
         <label className="space-y-1 text-sm font-medium">Descuento (%)<Input type="number" inputMode="numeric" min="0" max="100" step="1" value={item.discountPercent ?? 0} onChange={event => update(index, { discountPercent: Number(event.target.value) })}/></label>
-        <div className="flex items-end justify-between gap-3 pb-2 text-sm"><span className="text-[#6b6a7c]">Total de la prestación</span><strong>{money(budgetItemTotal(item))}</strong></div>
+        <div className="flex items-end justify-between gap-3 pb-2 text-sm"><span className="text-[#6e6b7b]">Total de la prestación</span><strong>{money(budgetItemTotal(item))}</strong></div>
       </div>
     </section>)}
-    <div className="rounded-xl bg-[#efeef4] p-4 text-sm">
+    <div className="rounded-xl bg-[#f7f1eb] p-4 text-sm">
       {(() => { const totals = budgetTotals(items); return <>
         <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
-        <div className="mt-1 flex justify-between text-[#615f73]"><span>Descuentos</span><span>−{money(totals.discount)}</span></div>
-        <div className="mt-3 flex justify-between border-t border-[#d2e7e2] pt-3 text-base font-semibold"><span>Total del plan</span><span className="text-[#473a6d]">{money(totals.total)}</span></div>
+        <div className="mt-1 flex justify-between text-[#646072]"><span>Descuentos</span><span>−{money(totals.discount)}</span></div>
+        <div className="mt-3 flex justify-between border-t border-[#d2e7e2] pt-3 text-base font-semibold"><span>Total del plan</span><span className="text-[#594775]">{money(totals.total)}</span></div>
       </>; })()}
     </div>
   </div>;
@@ -213,20 +213,20 @@ export function BudgetCard({
   const startedCount = budget.items.filter(item => itemStatus(item) === "iniciada").length;
   const indexed = budget.items.map((item, index) => ({ item, index }));
   const balance = Math.max(0, totals.total - paid);
-  return <article className="rounded-xl border border-[#e6e4ee] bg-white p-4 transition hover:border-[#b8b1d6] sm:p-5">
+  return <article className="rounded-xl border border-[#efe9e3] bg-white p-4 transition hover:border-[#bcb7d0] sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-xs font-semibold text-[#6b6a7c]">{board ? `N° ${budget.id} · ` : ""}{budget.date}{budget.status !== "Borrador" && budget.status !== "Alta" ? ` · ${budget.status}` : ""}{budget.mine === false && budget.authorName ? ` · Presupuesto de ${budget.authorName}` : board && budget.authorName ? ` · ${budget.authorName}` : ""}</p>
+        <p className="text-xs font-semibold text-[#6e6b7b]">{board ? `N° ${budget.id} · ` : ""}{budget.date}{budget.status !== "Borrador" && budget.status !== "Alta" ? ` · ${budget.status}` : ""}{budget.mine === false && budget.authorName ? ` · Presupuesto de ${budget.authorName}` : board && budget.authorName ? ` · ${budget.authorName}` : ""}</p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <strong className="min-w-0 break-words text-[#26243a]">{budget.title}</strong>
+          <strong className="min-w-0 break-words text-[#342e44]">{budget.title}</strong>
           {board && <span className={"rounded-full border px-2.5 py-0.5 text-xs font-semibold " + board.status.className} data-testid={`budget-status-${budget.id}`}>{board.status.label}</span>}
-          <span className={"rounded-full px-2.5 py-0.5 text-xs font-semibold " + (budget.isAlternative ? "bg-amber-50 text-amber-800" : "bg-[#efeef4] text-[#3a2f5a]")}>
+          <span className={"rounded-full px-2.5 py-0.5 text-xs font-semibold " + (budget.isAlternative ? "bg-amber-50 text-amber-800" : "bg-[#f7f1eb] text-[#4b3b62]")}>
             {budget.isAlternative ? "Alternativa" : "Plan principal"}
           </span>
           {board && board.alternatives > 0 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">{board.alternatives} alternativa{board.alternatives === 1 ? "" : "s"}</span>}
         </div>
-        {parentTitle && <p className="mt-1 text-sm text-[#6b6a7c]">Alternativa de «{parentTitle}»</p>}
-        {patientName && <p className="mt-1 text-sm text-[#6b6a7c]">{patientName}</p>}
+        {parentTitle && <p className="mt-1 text-sm text-[#6e6b7b]">Alternativa de «{parentTitle}»</p>}
+        {patientName && <p className="mt-1 text-sm text-[#6e6b7b]">{patientName}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {onPrint && <Button type="button" variant="outline" size="sm" onClick={onPrint}><FileText className="mr-1 size-4"/>Ver PDF / Imprimir</Button>}
@@ -238,38 +238,38 @@ export function BudgetCard({
       </div>
     </div>
     {budget.isAlternative
-      ? <dl className="mt-4 grid grid-cols-1 gap-2 rounded-lg bg-[#faf9fc] p-3 text-sm" data-testid={`budget-money-${budget.id}`}>
-        <div><dt className="text-xs text-[#6b6a7c]">Total</dt><dd className="font-semibold text-[#26243a]">{money(totals.total)}</dd></div>
+      ? <dl className="mt-4 grid grid-cols-1 gap-2 rounded-lg bg-[#fdfaf8] p-3 text-sm" data-testid={`budget-money-${budget.id}`}>
+        <div><dt className="text-xs text-[#6e6b7b]">Total</dt><dd className="font-semibold text-[#342e44]">{money(totals.total)}</dd></div>
       </dl>
       : <div className="mt-4"><FinanceTriad summary={financeSummary(budget.items, paid, { closed: isClosedPlan(budget.status) })} testId={`budget-money-${budget.id}`}/></div>}
-    {!budget.isAlternative && <div className="mt-4 border-t border-[#efeef4] pt-3" data-testid={"budget-progress-" + budget.id}>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><strong>Avance del tratamiento</strong><span className="text-[#615f73]">{progress.doneCount} de {progress.totalCount} prestaciones realizadas{startedCount > 0 ? ` · ${startedCount} iniciada${startedCount === 1 ? "" : "s"}` : ""} · {progress.percent}%</span></div>
-      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#e6e4ee]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label={`Avance del plan N° ${budget.id}`}><div className="h-full rounded-full bg-[linear-gradient(90deg,#473a6d,#9d93c4)] transition-all" style={{ width: `${progress.percent}%` }}/></div>
+    {!budget.isAlternative && <div className="mt-4 border-t border-[#f7f1eb] pt-3" data-testid={"budget-progress-" + budget.id}>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><strong>Avance del tratamiento</strong><span className="text-[#646072]">{progress.doneCount} de {progress.totalCount} prestaciones realizadas{startedCount > 0 ? ` · ${startedCount} iniciada${startedCount === 1 ? "" : "s"}` : ""} · {progress.percent}%</span></div>
+      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#efe9e3]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label={`Avance del plan N° ${budget.id}`}><div className="h-full rounded-full bg-[linear-gradient(90deg,#594775,#a29cbb)] transition-all" style={{ width: `${progress.percent}%` }}/></div>
     </div>}
-    <div className="mt-4 space-y-4 border-t border-[#efeef4] pt-3">
-      {canTrack && <p className="text-xs text-[#615f73]">Marca cada prestación como Pendiente, Iniciada o Terminada. El estado del plan cambia solo.</p>}
+    <div className="mt-4 space-y-4 border-t border-[#f7f1eb] pt-3">
+      {canTrack && <p className="text-xs text-[#646072]">Marca cada prestación como Pendiente, Iniciada o Terminada. El estado del plan cambia solo.</p>}
       {budgetPhases(budget.items).map(phase => <section key={phase.name}>
-        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#4f4e62]">{phase.name}</h4>
+        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#534f61]">{phase.name}</h4>
         <ul className="space-y-2">{indexed.filter(({ item }) => (item.phase?.trim() || "Etapa 1") === phase.name).map(({ item, index }) => {
           const done = Boolean(item.doneOn);
           const state = itemStatus(item);
-          return <li key={`${item.label}-${index}`} className={"flex flex-wrap items-start justify-between gap-x-4 gap-y-1 rounded-lg px-2 py-1.5 text-sm " + (done ? "bg-[#efeef4] text-[#3b3355]" : "text-[#615f73]")} data-testid={`budget-item-${budget.id}-${index}`}>
+          return <li key={`${item.label}-${index}`} className={"flex flex-wrap items-start justify-between gap-x-4 gap-y-1 rounded-lg px-2 py-1.5 text-sm " + (done ? "bg-[#f7f1eb] text-[#4b3f5e]" : "text-[#646072]")} data-testid={`budget-item-${budget.id}-${index}`}>
             <span className="min-w-0 flex-1 basis-56">
               <span className={done ? "font-medium" : ""}>{item.label}</span>
-              {item.code ? <span className="ml-2 text-xs text-[#6b6a7c]">Cód. {item.code}</span> : null}
-              {item.discountPercent ? <span className="ml-2 text-xs text-[#3a2f5a]">−{item.discountPercent}%</span> : null}
-              {itemWhereText(item) && <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#3a2f5a]" data-testid={`budget-where-${budget.id}-${index}`}><MapPin className="size-3.5 shrink-0 text-[#c95f35]" aria-hidden="true"/>{itemWhereText(item)}</span>}
-              {payments.length > 0 && (money2.items[index]?.paid ?? 0) > 0 && <span className="mt-0.5 block text-xs text-[#615f73]" data-testid={`budget-item-paid-${budget.id}-${index}`}>Pagado {money(money2.items[index].paid)}{money2.items[index].saldo > 0 ? ` · saldo ${money(money2.items[index].saldo)}` : " · pagado completo"}</span>}
+              {item.code ? <span className="ml-2 text-xs text-[#6e6b7b]">Cód. {item.code}</span> : null}
+              {item.discountPercent ? <span className="ml-2 text-xs text-[#4b3b62]">−{item.discountPercent}%</span> : null}
+              {itemWhereText(item) && <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#4b3b62]" data-testid={`budget-where-${budget.id}-${index}`}><MapPin className="size-3.5 shrink-0 text-[#c95f35]" aria-hidden="true"/>{itemWhereText(item)}</span>}
+              {payments.length > 0 && (money2.items[index]?.paid ?? 0) > 0 && <span className="mt-0.5 block text-xs text-[#646072]" data-testid={`budget-item-paid-${budget.id}-${index}`}>Pagado {money(money2.items[index].paid)}{money2.items[index].saldo > 0 ? ` · saldo ${money(money2.items[index].saldo)}` : " · pagado completo"}</span>}
               {state === "iniciada" && <span className="mt-0.5 block text-xs font-medium text-sky-800" data-testid={`budget-started-${budget.id}-${index}`}>Iniciada{item.startedOn ? ` el ${displayIso(item.startedOn)}` : ""}</span>}
               {state === "desevolucion" && <span className="mt-0.5 block text-xs font-medium text-rose-800">Desevolución</span>}
-              {done && <span className="mt-0.5 block text-xs text-[#3a2f5a]">Realizada el {canTrack && onSetItemDone
-                ? <input type="date" aria-label={`Fecha en que se realizó «${item.label}»`} className="rounded border border-[#dddbe6] bg-white px-1 text-xs" value={item.doneOn} max={chileToday()} disabled={savingIndex !== null} onChange={event => { if (event.target.value) void setDone(index, event.target.value); }}/>
+              {done && <span className="mt-0.5 block text-xs text-[#4b3b62]">Realizada el {canTrack && onSetItemDone
+                ? <input type="date" aria-label={`Fecha en que se realizó «${item.label}»`} className="rounded border border-[#e9e0d8] bg-white px-1 text-xs" value={item.doneOn} max={chileToday()} disabled={savingIndex !== null} onChange={event => { if (event.target.value) void setDone(index, event.target.value); }}/>
                 : displayIso(item.doneOn!)}</span>}
             </span>
-            <span className="shrink-0 font-medium">{item.amount > 0 ? money(budgetItemTotal(item)) : <em className="text-xs text-[#6b6a7c]">Por definir</em>}</span>
-            {canTrack && <span role="group" aria-label={`Estado de «${item.label}»`} className="inline-flex w-full overflow-hidden rounded-lg border border-[#cfcbe0] bg-white sm:w-auto">
+            <span className="shrink-0 font-medium">{item.amount > 0 ? money(budgetItemTotal(item)) : <em className="text-xs text-[#6e6b7b]">Por definir</em>}</span>
+            {canTrack && <span role="group" aria-label={`Estado de «${item.label}»`} className="inline-flex w-full overflow-hidden rounded-lg border border-[#ddd5ce] bg-white sm:w-auto">
               {STATE_BUTTONS.map(button => <button key={button.status} type="button" aria-pressed={state === button.status} disabled={savingIndex !== null} onClick={() => { if (state !== button.status) void setState(index, button.status); }}
-                className={"min-h-10 flex-1 border-l border-[#e6e4ee] px-3 text-xs font-semibold transition first:border-l-0 disabled:opacity-60 sm:min-h-9 " + (state === button.status ? button.active : "text-[#4f4e62] hover:bg-[#f6f5fa]")} data-testid={`budget-state-${budget.id}-${index}-${button.status}`}>{ITEM_STATUS_LABEL[button.status]}</button>)}
+                className={"min-h-10 flex-1 border-l border-[#efe9e3] px-3 text-xs font-semibold transition first:border-l-0 disabled:opacity-60 sm:min-h-9 " + (state === button.status ? button.active : "text-[#534f61] hover:bg-[#fbf7f4]")} data-testid={`budget-state-${budget.id}-${index}-${button.status}`}>{ITEM_STATUS_LABEL[button.status]}</button>)}
             </span>}
           </li>;
         })}</ul>
@@ -277,19 +277,19 @@ export function BudgetCard({
       {itemError && <p role="alert" className="text-sm text-[#a43542]">{itemError}</p>}
     </div>
     {budget.isAlternative
-      ? <p className="mt-4 border-t border-[#efeef4] pt-3 text-xs text-[#6b6a7c]">Esta opción es solo una cotización. Para asociarle pagos, primero establécela como plan principal.</p>
+      ? <p className="mt-4 border-t border-[#f7f1eb] pt-3 text-xs text-[#6e6b7b]">Esta opción es solo una cotización. Para asociarle pagos, primero establécela como plan principal.</p>
       : <>
-        <div className="mt-4 border-t border-[#efeef4] pt-4" data-testid={"budget-payment-panel-" + budget.id}>
+        <div className="mt-4 border-t border-[#f7f1eb] pt-4" data-testid={"budget-payment-panel-" + budget.id}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 className="font-semibold">Pagos y abonos de este tratamiento</h4>
-            {balance > 0 && onRegisterPayment && <Button type="button" size="sm" className="bg-[#473a6d] hover:bg-[#3a2f5a]" onClick={onRegisterPayment}><Wallet className="mr-2 size-4"/>Registrar pago o abono</Button>}
+            {balance > 0 && onRegisterPayment && <Button type="button" size="sm" className="bg-[#594775] hover:bg-[#4b3b62]" onClick={onRegisterPayment}><Wallet className="mr-2 size-4"/>Registrar pago o abono</Button>}
             {balance === 0 && (budget.items.some(item => item.amount === 0)
               ? <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">Hay prestaciones por definir</span>
-              : <span className="rounded-full bg-[#efeef4] px-3 py-1 text-xs font-semibold text-[#3a2f5a]">Plan pagado</span>)}
+              : <span className="rounded-full bg-[#f7f1eb] px-3 py-1 text-xs font-semibold text-[#4b3b62]">Plan pagado</span>)}
           </div>
           {payments.length
-            ? <ul className="mt-3 space-y-2">{payments.map(payment => <li key={payment.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#f7f6fa] px-3 py-2 text-sm"><span><strong>{money(payment.amount)}</strong> · {paymentMethodLabel[payment.method] ?? payment.method}{payment.concept ? " · " + payment.concept : ""}</span><span className="text-[#6b6a7c]">{payment.date}</span></li>)}</ul>
-            : <p className="mt-2 text-xs leading-5 text-[#6b6a7c]">Sin abonos asociados. El dictado no modifica este saldo por sí solo; confirma cada pago o regístralo manualmente aquí.</p>}
+            ? <ul className="mt-3 space-y-2">{payments.map(payment => <li key={payment.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-[#fbf8f5] px-3 py-2 text-sm"><span><strong>{money(payment.amount)}</strong> · {paymentMethodLabel[payment.method] ?? payment.method}{payment.concept ? " · " + payment.concept : ""}</span><span className="text-[#6e6b7b]">{payment.date}</span></li>)}</ul>
+            : <p className="mt-2 text-xs leading-5 text-[#6e6b7b]">Sin abonos asociados. El dictado no modifica este saldo por sí solo; confirma cada pago o regístralo manualmente aquí.</p>}
         </div>
       </>}
   </article>;

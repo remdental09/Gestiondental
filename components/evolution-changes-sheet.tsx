@@ -35,26 +35,26 @@ export function EvolutionChangesSheet({ cards, patientName, extra = [], busy = f
       `}</style>
       <button type="button" aria-label="Volver a la evolución" disabled={busy} onClick={() => onDecide({ action: "cancel" })} className="gd-backdrop absolute inset-0 bg-black/35 backdrop-blur-sm" />
       <div role="dialog" aria-modal="true" aria-label="Cambios en el odontograma" className="gd-sheet relative flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-white/95 shadow-2xl backdrop-blur-xl sm:max-w-xl sm:rounded-3xl">
-        <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-[#d8d3e3] sm:hidden" />
+        <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-[#e5dad1] sm:hidden" />
         <div className="px-5 pb-2 pt-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]">{patientName}</p>
-          <h2 className="mt-1 text-2xl font-bold leading-tight text-[#2b2540]">Esto va a cambiar en el odontograma</h2>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#6e6b7b]">{patientName}</p>
+          <h2 className="mt-1 text-2xl font-bold leading-tight text-[#39304a]">Esto va a cambiar en el odontograma</h2>
         </div>
         <ul className="flex-1 space-y-3 overflow-y-auto px-5 pb-3">
           {cards.map((card) => {
             const on = !off.has(key(card));
             return (
-              <li key={key(card)} className={`rounded-2xl border p-4 transition ${on ? "border-[#473a6d] bg-[#f5f2fb]" : "border-[#dddbe6] bg-white opacity-70"}`}>
+              <li key={key(card)} className={`rounded-2xl border p-4 transition ${on ? "border-[#594775] bg-[#faf6f3]" : "border-[#e9e0d8] bg-white opacity-70"}`}>
                 <button type="button" disabled={busy} onClick={() => toggle(card)} aria-pressed={on} className="flex w-full items-center justify-between gap-3 text-left">
-                  <span className="text-xl font-bold text-[#2b2540]">{card.title}</span>
-                  <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-lg font-bold ${on ? "bg-[#473a6d] text-white" : "border border-[#c9c5d8] text-transparent"}`} aria-hidden>✓</span>
+                  <span className="text-xl font-bold text-[#39304a]">{card.title}</span>
+                  <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-lg font-bold ${on ? "bg-[#594775] text-white" : "border border-[#d7cec6] text-transparent"}`} aria-hidden>✓</span>
                 </button>
                 <div className="mt-2 space-y-2">
                   {card.lines.map((line) => (
                     <div key={line.label} className="text-base">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]">{line.label}</p>
-                      <p className="text-[#6b6a7c] line-through decoration-[#c9c5d8]">{line.before}</p>
-                      <p className="text-lg font-semibold text-[#2b2540]">{line.after}</p>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#6e6b7b]">{line.label}</p>
+                      <p className="text-[#6e6b7b] line-through decoration-[#d7cec6]">{line.before}</p>
+                      <p className="text-lg font-semibold text-[#39304a]">{line.after}</p>
                     </div>
                   ))}
                 </div>
@@ -64,13 +64,13 @@ export function EvolutionChangesSheet({ cards, patientName, extra = [], busy = f
           })}
           {extra.length > 0 && <li className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4 text-sm text-teal-900">{extra.map((line) => <p key={line}>{line}</p>)}</li>}
         </ul>
-        <div className="space-y-2 border-t border-[#ece9f3] px-5 pb-6 pt-4">
-          <button type="button" disabled={busy || chosen.length === 0} onClick={() => onDecide({ action: "apply", ids: chosen.flatMap((card) => card.ids) })} className="h-14 w-full rounded-2xl bg-[#473a6d] text-lg font-bold text-white shadow-lg transition active:scale-[.98] disabled:opacity-50" data-testid="changes-accept">
+        <div className="space-y-2 border-t border-[#f6ede6] px-5 pb-6 pt-4">
+          <button type="button" disabled={busy || chosen.length === 0} onClick={() => onDecide({ action: "apply", ids: chosen.flatMap((card) => card.ids) })} className="h-14 w-full rounded-2xl bg-[#594775] text-lg font-bold text-white shadow-lg transition active:scale-[.98] disabled:opacity-50" data-testid="changes-accept">
             {busy ? "Guardando…" : chosen.length === 0 ? "Toca una pieza para incluirla" : chosen.length === cards.length ? "Aceptar y guardar" : `Aceptar ${chosen.length} y guardar`}
           </button>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" disabled={busy} onClick={() => onDecide({ action: "skip" })} className="h-11 rounded-xl border border-[#d8d3e3] text-sm font-semibold text-[#473a6d] disabled:opacity-50" data-testid="changes-skip">Guardar sin cambiar</button>
-            <button type="button" disabled={busy} onClick={() => onDecide({ action: "cancel" })} className="h-11 rounded-xl text-sm font-semibold text-[#6b6a7c] disabled:opacity-50">Volver a editar</button>
+            <button type="button" disabled={busy} onClick={() => onDecide({ action: "skip" })} className="h-11 rounded-xl border border-[#e5dad1] text-sm font-semibold text-[#594775] disabled:opacity-50" data-testid="changes-skip">Guardar sin cambiar</button>
+            <button type="button" disabled={busy} onClick={() => onDecide({ action: "cancel" })} className="h-11 rounded-xl text-sm font-semibold text-[#6e6b7b] disabled:opacity-50">Volver a editar</button>
           </div>
         </div>
       </div>

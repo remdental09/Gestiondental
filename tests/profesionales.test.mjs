@@ -93,7 +93,7 @@ test('con base real: siembra con el dueño, migra nombres escritos, agrega, edit
   // Horarios y citas de antes (PR #345) con el profesional en texto.
   await pros.database();
   sqlite.exec(`INSERT INTO box_schedules (owner_id, box_id, professional, weekdays, start_time, end_time, block_minutes, created_at) VALUES ('A', ${boxes[0].id}, 'Dr. Luis Rodriguez', '1,2,3', '09:00', '13:00', 30, 'x'), ('A', ${boxes[1].id}, 'Camila Soto', '5', '15:00', '19:00', 30, 'x');
-    INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, professional) VALUES ('A', 1, '2026-11-20', '10:00', 'Control', 'x', 'Camila Soto');`);
+    INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, professional) VALUES ('A', 1, '2099-11-20', '10:00', 'Control', 'x', 'Camila Soto');`);
 
   let list = await pros.listProfessionals('A', seed);
   assert.deepEqual(list.map(p => [p.name, p.isOwner, p.active]), [['Luis Rodríguez', true, true], ['Camila Soto', false, true]], 'dueño sembrado + profesional creado desde el texto');
@@ -135,16 +135,16 @@ test('con base real: siembra con el dueño, migra nombres escritos, agrega, edit
   // Cita: profesional elegido o, si no, el principal; se ve con su color.
   const re = await pros.saveProfessional('A', seed, { id: camila, active: true });
   assert.ok(re.ok);
-  let c = await ab.createBoxAppointment('A', { patientId: 1, day: '2026-11-20', time: '15:00', boxId: boxes[1].id, professionalId: camila }, seed);
+  let c = await ab.createBoxAppointment('A', { patientId: 1, day: '2099-11-20', time: '15:00', boxId: boxes[1].id, professionalId: camila }, seed);
   assert.ok(c.ok); assert.equal(c.appointment.professionalId, camila); assert.equal(c.appointment.professional, 'Camila Soto Díaz');
-  c = await ab.createBoxAppointment('A', { patientId: 1, day: '2026-11-20', time: '16:00', boxId: boxes[1].id }, seed);
+  c = await ab.createBoxAppointment('A', { patientId: 1, day: '2099-11-20', time: '16:00', boxId: boxes[1].id }, seed);
   assert.ok(c.ok); assert.equal(c.appointment.professionalId, luis, 'por defecto el principal');
-  assert.equal((await ab.createBoxAppointment('A', { patientId: 1, day: '2026-11-20', time: '17:00', professionalId: otherPro }, seed)).ok, false);
-  const day = await ab.loadBoxAppointments('A', '2026-11-16', '2026-11-22');
+  assert.equal((await ab.createBoxAppointment('A', { patientId: 1, day: '2099-11-20', time: '17:00', professionalId: otherPro }, seed)).ok, false);
+  const day = await ab.loadBoxAppointments('A', '2099-11-16', '2099-11-22');
   const first = day.find(a => a.start === '15:00');
   assert.equal(first.professionalColor, re.professionals.find(p => p.id === camila).color);
   // Cambiar el profesional de una cita.
   assert.deepEqual(await ab.updateBoxAppointment('A', first.id, { professionalId: luis }), { ok: true });
-  assert.equal((await ab.loadBoxAppointments('A', '2026-11-16', '2026-11-22')).find(a => a.id === first.id).professional, 'Luis Rodríguez');
+  assert.equal((await ab.loadBoxAppointments('A', '2099-11-16', '2099-11-22')).find(a => a.id === first.id).professional, 'Luis Rodríguez');
   assert.equal((await ab.updateBoxAppointment('A', first.id, { professionalId: otherPro })).ok, false);
 });

@@ -4,6 +4,7 @@ import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
 import { portadaPage, sharedLogoutPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "./lib/portada-page";
 import { contactRoute } from "./lib/contact-web";
+import { consentPageCsp } from "./lib/oauth-consent-csp";
 import type { ContactDb } from "./lib/contact";
 import type { ContactMailEnv } from "./lib/contact-mail";
 import {
@@ -59,7 +60,10 @@ const USER_FULL_NAME_HEADER = "oai-authenticated-user-full-name";
 const USER_FULL_NAME_ENCODING_HEADER = "oai-authenticated-user-full-name-encoding";
 const MCP_RESOURCE = "https://gestion-dental-luis-rodriguez.remdental09.workers.dev/mcp";
 const OAUTH_ISSUER = "https://gestion-dental-luis-rodriguez.remdental09.workers.dev";
+const SPEAKDENT_MCP_RESOURCE = "https://speakdent.cl/mcp";
+const SPEAKDENT_OAUTH_ISSUER = "https://speakdent.cl";
 const OAUTH_SCOPES = ["dental:access", "offline_access"];
+const MCP_RETURN_COOKIE = "sd_mcp_return";
 
 const denied = () => new Response("Acceso privado requerido.", {
   status: 401,
@@ -231,9 +235,14 @@ async function startGoogleLogin(request: Request, env: OAuthEnv): Promise<Respon
   const redirectUri = new URL(CALLBACK_PATH, request.url).toString();
   const params = new URL(request.url).searchParams;
   const entry = parseEntry(params.get("entrada"));
-  // Equipo compartido (cibercafé, aeropuerto): la portada lo pide con ?equipo=compartido; se recuerda durante el ingreso en una cookie corta.
   const shared = params.get("equipo") === "compartido";
-  return redirect(googleAuthUrl(config.clientId, redirectUri, state), [cookie(STATE_COOKIE, state, 600), cookie(SHARED_COOKIE, shared ? "1" : "", shared ? 600 : 0), entryCookie(entry, shared)]);
+  const resume = safeMcpOAuthReturn(request, params.get("return_to"));
+  return redirect(googleAuthUrl(config.clientId, redirectUri, state), [
+    cookie(STATE_COOKIE, state, 600),
+    cookie(SHARED_COOKIE, shared ? "1" : "", shared ? 600 : 0),
+    entryCookie(entry, shared),
+    resume ? cookie(MCP_RETURN_COOKIE, encodeURIComponent(resume), 600) : cookie(MCP_RETURN_COOKIE, "", 0),
+  ]);
 }
 
 /** Tope de códigos por correo (para que nadie llene la bandeja de otra persona): se cuenta aparte de la conexión. */
@@ -249,6 +258,7 @@ async function emailQuotaOk(db: SessionDb, email: string): Promise<boolean> {
  */
 async function startEmailLogin(request: Request, env: OAuthEnv): Promise<Response> {
   if (crossSiteWrite(request)) return redirect("/");
+  const resume = safeMcpOAuthReturn(request, new URL(request.url).searchParams.get("return_to"));
   const db = sessionDb(env);
   if (!db) return redirect("/?error=configuracion");
   const form = await request.formData().catch(() => null);
@@ -274,6 +284,7 @@ async function startEmailLogin(request: Request, env: OAuthEnv): Promise<Respons
     shared ? browserSessionCookie(SESSION_COOKIE, token) : cookie(SESSION_COOKIE, token, lifetime),
     shared ? browserSessionCookie(VIA_COOKIE, "correo") : cookie(VIA_COOKIE, "correo", lifetime),
     entryCookie(entry, shared),
+    ...(resume ? [cookie(MCP_RETURN_COOKIE, encodeURIComponent(resume), 600)] : [cookie(MCP_RETURN_COOKIE, "", 0)]),
   ]);
 }
 
@@ -323,13 +334,21 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
     if (!db) return redirect("/?error=configuracion", [clearState]);
     const token = await createSession(db, { email: profile.email, name: profile.name }, Date.now(), shared, true).catch(() => null);
     if (!token) return redirect("/?error=configuracion", [clearState]);
+    const resume = mcpOAuthReturnFromCookie(request);
     const usePasskey = await wantsPasskey(request, db, profile.email, shared);
     const delivery = usePasskey ? "passkey" as const : await deliverLoginCode(env, db, token, profile.email, resolved.owner.ownerId, true);
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
     const support = team ? await membershipsOf(team, profile.email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
-    const next = delivery === "passkey" ? PASSKEY_PATH : delivery === "confirmed" ? "/" : CODE_PATH + (delivery === "failed" ? "?m=envio" : "");
-    return redirect(next, [clearState, cookie(SHARED_COOKIE, "", 0), cookie(VIA_COOKIE, "", 0), shared ? browserSessionCookie(SESSION_COOKIE, token) : cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400), ...(support ? [entryCookie("clinica", shared)] : [])]);
+    const next = delivery === "passkey" ? PASSKEY_PATH : delivery === "confirmed" ? resume ?? "/" : CODE_PATH + (delivery === "failed" ? "?m=envio" : "");
+    return redirect(next, [
+      clearState,
+      cookie(SHARED_COOKIE, "", 0),
+      cookie(VIA_COOKIE, "", 0),
+      shared ? browserSessionCookie(SESSION_COOKIE, token) : cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400),
+      ...(support ? [entryCookie("clinica", shared)] : []),
+      ...(resume && delivery === "confirmed" ? [cookie(MCP_RETURN_COOKIE, "", 0)] : []),
+    ]);
   } catch {
     return redirect("/?error=vencido", [clearState]);
   }
@@ -341,6 +360,10 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
  * iCloud entre Safari y el acceso de la pantalla de inicio, pero las cookies no, y la marca por sí sola volvía a pedir el código.
  */
 async function wantsPasskey(request: Request, db: SessionDb, email: string, shared: boolean): Promise<boolean> {
+  const url = new URL(request.url);
+  const mcpResume = safeMcpOAuthReturn(request, url.searchParams.get("return_to"))
+    ?? (url.pathname === CALLBACK_PATH ? mcpOAuthReturnFromCookie(request) : null);
+  if (mcpResume) return false;
   const userAgent = request.headers.get("User-Agent");
   if (!passkeyAllowed(userAgent, shared)) return false;
   if (readCookie(request.headers.get("Cookie"), PASSKEY_HINT_COOKIE) === "1") return true;
@@ -430,6 +453,8 @@ async function loginCodeRoute(request: Request, env: OAuthEnv, resend: boolean):
   const code = String(form?.get("codigo") ?? "");
   const check = await verifyLoginCode(db, token, code);
   if (check === "ok") {
+    const resume = mcpOAuthReturnFromCookie(request);
+    if (resume) return redirect(resume, [cookie(MCP_RETURN_COOKIE, "", 0)]);
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
     const support = team ? await membershipsOf(team, email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
@@ -591,8 +616,9 @@ function scopeLabel(scope: string) {
   return scope;
 }
 
-function consentPage(details: ConsentDescription, handle: string, ownerName: string) {
+function consentPage(details: ConsentDescription, handle: string, ownerName: string, appName = "Gestión Dental") {
   const name = escapeHtml(details.clientName);
+  const escapedAppName = escapeHtml(appName);
   const domain = details.clientDomain
     ? `Dominio verificado: <strong>${escapeHtml(details.clientDomain)}</strong>.`
     : "Este cliente no declara un dominio verificado.";
@@ -605,8 +631,8 @@ function consentPage(details: ConsentDescription, handle: string, ownerName: str
 
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Autorizar Gestión Dental</title></head><body>
-<main><h1>Conectar con Gestión Dental</h1>
+<title>Autorizar ${escapedAppName}</title></head><body>
+<main><h1>Conectar con ${escapedAppName}</h1>
 <p>Cuenta clínica: <strong>${escapeHtml(ownerName)}</strong></p>
 <p>Cliente que solicita acceso: <strong>${name}</strong></p>
 <p>${domain} Los códigos de autorización se enviarán a <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
@@ -629,16 +655,96 @@ function securePageHeaders(headers = new Headers()) {
   return headers;
 }
 
-async function authorize(request: Request, env: OAuthEnv, context: ExecutionContext): Promise<Response> {
+function safeMcpOAuthReturn(request: Request, value: string | null | undefined): string | null {
+  if (!value || value.length > 3500) return null;
+  try {
+    const current = new URL(request.url);
+    const target = new URL(value, current);
+    if (target.origin !== current.origin || target.pathname !== "/authorize" || !target.search || target.search.length > 3000 || target.hash) return null;
+    return target.pathname + target.search;
+  } catch {
+    return null;
+  }
+}
+
+function mcpOAuthReturnFromCookie(request: Request): string | null {
+  const value = readCookie(request.headers.get("Cookie"), MCP_RETURN_COOKIE);
+  if (!value) return null;
+  try { return safeMcpOAuthReturn(request, decodeURIComponent(value)); }
+  catch { return null; }
+}
+
+function mcpOAuthReturnCookie(request: Request): string {
+  const url = new URL(request.url);
+  const target = safeMcpOAuthReturn(request, url.pathname + url.search);
+  return target ? cookie(MCP_RETURN_COOKIE, encodeURIComponent(target), 600) : cookie(MCP_RETURN_COOKIE, "", 0);
+}
+
+function mcpOAuthSignInPage(request: Request): Response {
+  const url = new URL(request.url);
+  const target = safeMcpOAuthReturn(request, url.pathname + url.search);
+  if (!target) return denied();
+  const returnQuery = encodeURIComponent(target);
+  const googleHref = `${LOGIN_PATH}?return_to=${returnQuery}`;
+  const emailAction = `${EMAIL_LOGIN_PATH}?return_to=${returnQuery}`;
+  const headers = securePageHeaders();
+  headers.set("Content-Security-Policy", PORTADA_CSP);
+  headers.append("Set-Cookie", cookie(MCP_RETURN_COOKIE, encodeURIComponent(target), 600));
+  return new Response(`<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Conectar tu Dot · SpeakDent</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#242235;background:#f1f0f5}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:min(100%,460px);background:#fff;border:1px solid #e4e1ea;border-radius:20px;padding:32px;box-shadow:0 18px 60px #211e3214}
+.brand{font-weight:750;letter-spacing:.02em;color:#c45f36}.eyebrow{margin:24px 0 8px;color:#777487;font-size:.88rem}
+h1{font-size:1.8rem;line-height:1.15;margin:0 0 12px}p{line-height:1.55;color:#686675}
+a.button,button{width:100%;min-height:52px;border-radius:10px;font:inherit;font-weight:700;display:flex;justify-content:center;align-items:center;text-decoration:none;cursor:pointer}
+a.button{background:#c45f36;color:#fff;margin-top:24px}
+form{margin-top:16px}label{display:block;font-size:.9rem;font-weight:650;margin-bottom:8px}
+input{width:100%;height:48px;border:1px solid #ccc9d3;border-radius:8px;padding:0 12px;font:inherit}
+button{margin-top:12px;border:1px solid #d2ced8;background:#fff;color:#242235}
+.note{font-size:.84rem;margin-top:20px}
+@media(max-width:520px){body{padding:14px}main{padding:24px}}
+</style></head>
+<body><main><div class="brand">SpeakDent</div><p class="eyebrow">Conexión privada</p><h1>Conecta tu Dot con SpeakDent</h1>
+<p>Ingresa a tu cuenta. Después podrás autorizar el acceso al espacio clínico de esta cuenta.</p>
+<a class="button" href="${escapeHtml(googleHref)}">Continuar con Google</a>
+<form action="${escapeHtml(emailAction)}" method="post">
+<label for="correo">También puedes ingresar con tu correo</label>
+<input id="correo" name="correo" type="email" autocomplete="email" placeholder="nombre@consulta.cl" required>
+<button type="submit">Enviar código de acceso</button>
+</form>
+<p class="note">La autorización se aplica a la cuenta con la que iniciaste sesión. Revisa los permisos antes de aceptar.</p>
+</main></body></html>`, { status: 200, headers });
+}
+
+async function legacyAuthorizeIdentity(request: Request, env: OAuthEnv, context: ExecutionContext): Promise<Identity | Response> {
+  const identity = await identify(request, env, context, false);
+  return identity;
+}
+
+async function authorize(request: Request, env: OAuthEnv, context: ExecutionContext, multiUser = false): Promise<Response> {
   if (request.method !== "GET" && request.method !== "POST") {
     return new Response("Método no permitido.", { status: 405, headers: { Allow: "GET, POST", "Cache-Control": "no-store" } });
   }
 
-  const identity = await identify(request, env, context, false);
-  if (identity instanceof Response) return identity;
-  const allowedEmail = env.MCP_OAUTH_ALLOWED_EMAIL?.trim().toLowerCase();
-  if (!allowedEmail) return notReady();
-  if (identity.email !== allowedEmail) return denied();
+  const identity = multiUser
+    ? await sessionOwner(request, env, true)
+    : await legacyAuthorizeIdentity(request, env, context);
+  if (identity === "pending") {
+    return multiUser && request.method === "GET"
+      ? redirect(CODE_PATH, [mcpOAuthReturnCookie(request)])
+      : denied();
+  }
+  if (!identity || identity instanceof Response) {
+    if (multiUser && request.method === "GET") return mcpOAuthSignInPage(request);
+    return identity instanceof Response ? identity : denied();
+  }
+  if (!multiUser) {
+    const allowedEmail = env.MCP_OAUTH_ALLOWED_EMAIL?.trim().toLowerCase();
+    if (!allowedEmail) return notReady();
+    if (identity.email !== allowedEmail) return denied();
+  }
   const oauth = env.OAUTH_PROVIDER;
 
   if (request.method === "GET") {
@@ -647,10 +753,19 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
       const details = await oauth.describeConsent(oauthRequest);
       const consent = await oauth.beginConsent(oauthRequest);
       const headers = securePageHeaders(consent.headers);
-      return new Response(consentPage(details, consent.handle, identity.owner.name), { headers });
+      // Al aprobar, el navegador sigue la redirección al cliente (Claude, ChatGPT…): debe estar permitida en form-action.
+      headers.set("Content-Security-Policy", consentPageCsp(details.redirectUri));
+      if (multiUser) headers.append("Set-Cookie", cookie(MCP_RETURN_COOKIE, "", 0));
+      for (const value of identity.setCookies ?? []) headers.append("Set-Cookie", value);
+      return new Response(consentPage(details, consent.handle, identity.owner.name, multiUser ? "SpeakDent" : "Gestión Dental"), { headers });
     } catch (error) {
       if (error instanceof AuthorizationError) {
-        if (error.redirectTo) return new Response(null, { status: 302, headers: { Location: error.redirectTo, "Cache-Control": "no-store" } });
+        if (error.redirectTo) {
+          const headers = new Headers({ Location: error.redirectTo, "Cache-Control": "no-store" });
+          if (multiUser) headers.append("Set-Cookie", cookie(MCP_RETURN_COOKIE, "", 0));
+          for (const value of identity.setCookies ?? []) headers.append("Set-Cookie", value);
+          return new Response(null, { status: 302, headers });
+        }
         return new Response(escapeHtml(error.description), { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
       }
       return new Response("No se pudo iniciar la autorización. Vuelve a conectar el complemento.", {
@@ -666,6 +781,8 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     try {
       const deniedConsent = await oauth.denyConsent(request, handle);
       deniedConsent.headers.set("Cache-Control", "no-store");
+      if (multiUser) deniedConsent.headers.append("Set-Cookie", cookie(MCP_RETURN_COOKIE, "", 0));
+      for (const value of identity.setCookies ?? []) deniedConsent.headers.append("Set-Cookie", value);
       return new Response(null, { status: 302, headers: deniedConsent.headers });
     } catch {
       return new Response("La solicitud de autorización venció. Vuelve a conectar el complemento.", {
@@ -688,6 +805,8 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     });
     approved.headers.set("Location", redirectTo);
     approved.headers.set("Cache-Control", "no-store");
+    if (multiUser) approved.headers.append("Set-Cookie", cookie(MCP_RETURN_COOKIE, "", 0));
+    for (const value of identity.setCookies ?? []) approved.headers.append("Set-Cookie", value);
     return new Response(null, { status: 302, headers: approved.headers });
   } catch {
     return new Response("La autorización venció o no pudo completarse. Vuelve a conectar el complemento.", {
@@ -717,64 +836,64 @@ const mcpHandler = {
   },
 };
 
-const oauthProvider = new OAuthProvider<OAuthEnv>({
-  apiRoute: "/mcp",
-  apiHandler: mcpHandler,
-  defaultHandler: {
-    async fetch(request, env, context) {
-      const path = new URL(request.url).pathname;
-      // El ingreso con Google y la conexión de Drive/Calendar/Gmail solo están autorizados en speakdent.cl
-      // (dominio verificado ante Google). En workers.dev se envía al usuario a la misma ruta en speakdent.cl.
-      const canonical = canonicalGoogleRedirect(request);
-      if (canonical) return canonical;
-      // Páginas públicas que Google exige para publicar la app de OAuth: no requieren sesión.
-      if ((path === "/acerca" || path === "/privacidad" || path === "/terminos") && (request.method === "GET" || request.method === "HEAD")) {
-        return new Response(request.method === "HEAD" ? null : path === "/acerca" ? aboutPage() : path === "/terminos" ? termsPage() : privacyPage(), {
-          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" },
-        });
-      }
-      // «Contáctanos» sin sesión: formulario público; guarda el mensaje y avisa por correo al desarrollador.
-      if (path === "/contacto") return contactRoute(request, (env as unknown as { DB?: ContactDb }).DB, Date.now(), env as unknown as ContactMailEnv);
-      // Confirmación de cita, verificación documental, firma de consentimiento y formulario de ingreso de pacientes: públicos solo mediante rutas exactas y códigos secretos.
-      if ((path === "/api/confirmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/verificar" && (request.method === "GET" || request.method === "HEAD")) || (path === "/api/firmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/ingreso-paciente" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST"))) {
-        const headers = new Headers(request.headers);
-        for (const name of [ACCESS_EMAIL_HEADER, ACCESS_OWNER_ID_HEADER, ACCESS_NAME_HEADER, PERSONAL_ID_HEADER, SPACE_ROLE_HEADER, USER_ID_HEADER, USER_EMAIL_HEADER, USER_FULL_NAME_HEADER, USER_FULL_NAME_ENCODING_HEADER]) headers.delete(name);
-        return app.fetch(new Request(request, { headers }), env, context);
-      }
-      // Portada: imágenes públicas, inicio y cierre de sesión con Google.
-      if (path.startsWith("/portada/") && (request.method === "GET" || request.method === "HEAD")) return (env as unknown as { ASSETS: Fetcher }).ASSETS.fetch(request);
-      if (path === LOGIN_PATH && request.method === "GET") return startGoogleLogin(request, env);
-      if (path === EMAIL_LOGIN_PATH && request.method === "POST") return startEmailLogin(request, env);
-      if (path === CALLBACK_PATH && request.method === "GET") return finishGoogleLogin(request, env);
-      if (path === LOGOUT_PATH && (request.method === "GET" || request.method === "POST")) return logout(request, env);
-      if (path === LOGOUT_ALL_PATH && (request.method === "GET" || request.method === "POST")) return logoutEverywhere(request, env);
-      if (path === CODE_PATH && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) return loginCodeRoute(request, env, false);
-      if (path === CODE_RESEND_PATH && request.method === "POST") return loginCodeRoute(request, env, true);
-      if ((PASSKEY_PATHS as readonly string[]).includes(path)) return passkeyRoute(request, env, path);
-      if (path === "/auth/entrada" && request.method === "GET") return switchEntry(request);
-      if (path === "/authorize") return authorize(request, env, context);
-      return privateAppFetch(request, env, context);
+function createOAuthProvider(resource: string, issuer: string, multiUser: boolean) {
+  return new OAuthProvider<OAuthEnv>({
+    apiRoute: "/mcp",
+    apiHandler: mcpHandler,
+    defaultHandler: {
+      async fetch(request, env, context) {
+        const path = new URL(request.url).pathname;
+        const canonical = canonicalGoogleRedirect(request);
+        if (canonical) return canonical;
+        if ((path === "/acerca" || path === "/privacidad" || path === "/terminos") && (request.method === "GET" || request.method === "HEAD")) {
+          return new Response(request.method === "HEAD" ? null : path === "/acerca" ? aboutPage() : path === "/terminos" ? termsPage() : privacyPage(), {
+            headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" },
+          });
+        }
+        if (path === "/contacto") return contactRoute(request, (env as unknown as { DB?: ContactDb }).DB, Date.now(), env as unknown as ContactMailEnv);
+        if ((path === "/api/confirmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/verificar" && (request.method === "GET" || request.method === "HEAD")) || (path === "/api/firmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/ingreso-paciente" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST"))) {
+          const headers = new Headers(request.headers);
+          for (const name of [ACCESS_EMAIL_HEADER, ACCESS_OWNER_ID_HEADER, ACCESS_NAME_HEADER, PERSONAL_ID_HEADER, SPACE_ROLE_HEADER, USER_ID_HEADER, USER_EMAIL_HEADER, USER_FULL_NAME_HEADER, USER_FULL_NAME_ENCODING_HEADER]) headers.delete(name);
+          return app.fetch(new Request(request, { headers }), env, context);
+        }
+        if (path.startsWith("/portada/") && (request.method === "GET" || request.method === "HEAD")) return (env as unknown as { ASSETS: Fetcher }).ASSETS.fetch(request);
+        if (path === LOGIN_PATH && request.method === "GET") return startGoogleLogin(request, env);
+        if (path === EMAIL_LOGIN_PATH && request.method === "POST") return startEmailLogin(request, env);
+        if (path === CALLBACK_PATH && request.method === "GET") return finishGoogleLogin(request, env);
+        if (path === LOGOUT_PATH && (request.method === "GET" || request.method === "POST")) return logout(request, env);
+        if (path === LOGOUT_ALL_PATH && (request.method === "GET" || request.method === "POST")) return logoutEverywhere(request, env);
+        if (path === CODE_PATH && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) return loginCodeRoute(request, env, false);
+        if (path === CODE_RESEND_PATH && request.method === "POST") return loginCodeRoute(request, env, true);
+        if ((PASSKEY_PATHS as readonly string[]).includes(path)) return passkeyRoute(request, env, path);
+        if (path === "/auth/entrada" && request.method === "GET") return switchEntry(request);
+        if (path === "/authorize") return authorize(request, env, context, multiUser);
+        return privateAppFetch(request, env, context);
+      },
     },
-  },
-  authorizeEndpoint: "/authorize",
-  tokenEndpoint: "/oauth/token",
-  clientRegistrationEndpoint: "/oauth/register",
-  scopesSupported: OAUTH_SCOPES,
-  requiredScopes: ["dental:access"],
-  resourceMetadata: {
-    resource: MCP_RESOURCE,
-    authorization_servers: [OAUTH_ISSUER],
-    resource_name: "Gestión Dental",
-  },
-  clientIdMetadataDocumentEnabled: true,
-});
+    authorizeEndpoint: "/authorize",
+    tokenEndpoint: "/oauth/token",
+    clientRegistrationEndpoint: "/oauth/register",
+    scopesSupported: OAUTH_SCOPES,
+    requiredScopes: ["dental:access"],
+    resourceMetadata: {
+      resource,
+      authorization_servers: [issuer],
+      resource_name: multiUser ? "SpeakDent" : "Gestión Dental",
+    },
+    clientIdMetadataDocumentEnabled: true,
+  });
+}
 
+const legacyOauthProvider = createOAuthProvider(MCP_RESOURCE, OAUTH_ISSUER, false);
+const speakdentOauthProvider = createOAuthProvider(SPEAKDENT_MCP_RESOURCE, SPEAKDENT_OAUTH_ISSUER, true);
 const worker = {
   fetch(request: Request, env: OAuthEnv, context: ExecutionContext) {
     // Archivos del build: públicos como siempre, pero un faltante no queda en caché (ver lib/build-assets.ts).
     const assets = (env as unknown as { ASSETS?: Fetcher }).ASSETS;
     if (assets && isBuildAssetPath(new URL(request.url).pathname)) return serveBuildAsset(request, assets);
-    return oauthProvider.fetch(request, env, context);
+    const hostname = new URL(request.url).hostname;
+    const provider = hostname === "speakdent.cl" ? speakdentOauthProvider : legacyOauthProvider;
+    return provider.fetch(request, env, context);
   },
   // Correo entrante (Email Routing → informes@speakdent.cl): informes por reenvío desde el celular.
   async email(message: ForwardableEmailMessage, env: OAuthEnv, context: ExecutionContext) {

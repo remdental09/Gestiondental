@@ -92,15 +92,15 @@ function QuickBudgetBody({ busy, onClose, onCreate }: { busy: MutableRefObject<b
     </DialogHeader>
     <div className="space-y-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="lg" className={`min-h-12 ${listening ? "fx-mic-live bg-[#a43542] hover:bg-[#8a2c37]" : "bg-[#473a6d] hover:bg-[#3a2f5a]"}`} disabled={transcribing || saving} onClick={listening ? stop : start}>
+        <Button type="button" size="lg" className={`min-h-12 ${listening ? "fx-mic-live bg-[#a43542] hover:bg-[#8a2c37]" : "bg-[#594775] hover:bg-[#4b3b62]"}`} disabled={transcribing || saving} onClick={listening ? stop : start}>
           {listening ? <MicOff className="mr-2 size-5" /> : <Mic className="mr-2 size-5" />}{listening ? "Detener" : text ? "Seguir dictando" : "Empezar a dictar"}
         </Button>
-        <div role="radiogroup" aria-label="Numeración de las piezas" className="flex overflow-hidden rounded-lg border border-[#dddbe6]">
-          {([["fdi", "FDI"], ["chile", "Chilena"]] as const).map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={parsed.numbering === value} onClick={() => setNumbering(value)} className={"min-h-12 px-3 " + (parsed.numbering === value ? "bg-[#473a6d] text-white" : "bg-white")}>{label}</button>)}
+        <div role="radiogroup" aria-label="Numeración de las piezas" className="flex overflow-hidden rounded-lg border border-[#e9e0d8]">
+          {([["fdi", "FDI"], ["chile", "Chilena"]] as const).map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={parsed.numbering === value} onClick={() => setNumbering(value)} className={"min-h-12 px-3 " + (parsed.numbering === value ? "bg-[#594775] text-white" : "bg-white")}>{label}</button>)}
         </div>
       </div>
       {transcribing && <p role="status" className="rounded-lg bg-sky-50 p-3 font-medium text-sky-950">Transcribiendo el audio…</p>}
-      {listening && <p role="status" className="font-medium text-[#473a6d]">Escuchando… di «36 exodoncia», «14 15 resina dos caras»; con puntos (3.6) siempre es FDI.</p>}
+      {listening && <p role="status" className="font-medium text-[#594775]">Escuchando… di «36 exodoncia», «14 15 resina dos caras»; con puntos (3.6) siempre es FDI.</p>}
       <p className="rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-950">{AUDIO_DICTATION_NOTICE}</p>
       <label className="block space-y-1.5 font-medium">Lo dictado (editable)
         <Textarea rows={4} lang="es-CL" spellCheck={false} className="field-sizing-fixed text-base sm:text-sm" value={text} onChange={event => changeText(event.target.value)} placeholder={QUICK_BUDGET_EXAMPLE} />
@@ -111,25 +111,25 @@ function QuickBudgetBody({ busy, onClose, onCreate }: { busy: MutableRefObject<b
       {rows.length > 0 && <ul className="space-y-2" aria-label="Prestaciones entendidas">
         {rows.map((row, index) => {
           const options = row.options.filter(option => option.code !== row.code);
-          return <li key={row.id} className="rounded-xl border border-[#dddbe6] bg-white p-3">
+          return <li key={row.id} className="rounded-xl border border-[#e9e0d8] bg-white p-3">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0"><p className="text-xs text-[#6b6a7c]">{whereOf(row)}</p><p className="font-medium">{row.needsChoice ? <span className="text-[#a43542]">Elige la prestación: «{row.label}»</span> : row.label}</p></div>
-              <div className="flex shrink-0 items-center gap-2"><span className={items[index].amount ? "font-semibold" : "text-xs text-[#6b6a7c]"}>{items[index].amount ? money(items[index].amount) : "Por definir"}</span>
-                <button type="button" aria-label={`Quitar ${row.label}`} className="rounded p-1 text-[#6b6a7c] hover:bg-[#f1f0f5]" onClick={() => setRemoved(previous => new Set(previous).add(row.id))}><Trash2 className="size-4" /></button></div>
+              <div className="min-w-0"><p className="text-xs text-[#6e6b7b]">{whereOf(row)}</p><p className="font-medium">{row.needsChoice ? <span className="text-[#a43542]">Elige la prestación: «{row.label}»</span> : row.label}</p></div>
+              <div className="flex shrink-0 items-center gap-2"><span className={items[index].amount ? "font-semibold" : "text-xs text-[#6e6b7b]"}>{items[index].amount ? money(items[index].amount) : "Por definir"}</span>
+                <button type="button" aria-label={`Quitar ${row.label}`} className="rounded p-1 text-[#6e6b7b] hover:bg-[#f8f2ed]" onClick={() => setRemoved(previous => new Set(previous).add(row.id))}><Trash2 className="size-4" /></button></div>
             </div>
-            {options.length > 0 && <label className="mt-2 block text-xs text-[#6b6a7c]">{row.needsChoice ? "Prestación del arancel" : "Cambiar por otra"}
-              <select className="mt-1 w-full rounded-lg border border-[#dddbe6] bg-white p-2 text-sm text-[#35343f]" value="" onChange={event => { if (event.target.value) setPicked(previous => ({ ...previous, [row.id]: event.target.value })); }}>
+            {options.length > 0 && <label className="mt-2 block text-xs text-[#6e6b7b]">{row.needsChoice ? "Prestación del arancel" : "Cambiar por otra"}
+              <select className="mt-1 w-full rounded-lg border border-[#e9e0d8] bg-white p-2 text-sm text-[#37353e]" value="" onChange={event => { if (event.target.value) setPicked(previous => ({ ...previous, [row.id]: event.target.value })); }}>
                 <option value="">{row.needsChoice ? "Elegir…" : "Mantener"}</option>
                 {options.map(option => <option key={option.code} value={option.code}>{option.name}</option>)}
               </select></label>}
           </li>;
         })}
       </ul>}
-      {rows.length > 0 && <p className="text-right font-semibold">Total: {money(total)}{undefinedCount ? <span className="ml-2 text-xs font-normal text-[#6b6a7c]">({undefinedCount} por definir)</span> : null}</p>}
+      {rows.length > 0 && <p className="text-right font-semibold">Total: {money(total)}{undefinedCount ? <span className="ml-2 text-xs font-normal text-[#6e6b7b]">({undefinedCount} por definir)</span> : null}</p>}
     </div>
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
-      <Button type="button" className="bg-[#473a6d] hover:bg-[#3a2f5a]" disabled={saving || listening || transcribing || pricesState === "loading" || !rows.length || rows.some(row => row.needsChoice) || parsed.leftovers.length > 0 || items.length > 30} onClick={() => void create()}>{saving ? "Creando…" : "Crear presupuesto"}</Button>
+      <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || listening || transcribing || pricesState === "loading" || !rows.length || rows.some(row => row.needsChoice) || parsed.leftovers.length > 0 || items.length > 30} onClick={() => void create()}>{saving ? "Creando…" : "Crear presupuesto"}</Button>
     </DialogFooter>
   </DialogContent>;
 }

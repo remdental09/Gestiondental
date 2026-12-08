@@ -94,6 +94,8 @@ const KEYWORDS: Array<{ test: RegExp; code: (text: string, teeth?: number[], con
   // Pulpotomía: solo en diente temporal (piezas 5.x–8.x); en permanente el arancel distingue «joven» y se deja a elección.
   { test: /\bpulpotomia\b/, code: (_t, teeth = []) => (teeth.length === 1 && teeth[0] >= 50 ? "5010042" : null) },
   { test: /\balveolitis\b/, code: () => "5001015" },
+  // Trepanación o apertura cameral: «por urgencia» solo si se dicta la urgencia (con conductometría u obturación es la endodoncia).
+  { test: /\btrepanacion\b|\bapertura\s+cameral\b/, code: (t) => (/\burgencia\b/.test(t) ? "5001019" : null) },
   { test: /\bfrenectomia\b/, code: () => "5009041" },
   { test: /\bbiopsia\b/, code: (t) => (/\bhueso|oseo|tejido\s+duro\b/.test(t) ? "5003019" : /\bmucosa|encia|labio|lengua|piso\s+de\s+boca|paladar|tejido\s+blando|carrillo\b/.test(t) ? "5003010" : null) },
   { test: /\bdrenaje\s+(?:de\s+)?(?:un\s+)?absceso/, code: (t) => (/periodont/.test(t) ? "5009014" : "5003022") },
@@ -168,6 +170,17 @@ export function suggestPrestaciones(odontogram: OdontogramChange[], procedureLin
     if (!material) continue;
     const code = restorationCode(material, tooth, entry.faces.size);
     if (code) { push(make(code, tooth, line || entry.text.trim(), out.length + 1)); covered.add(tooth); }
+  }
+  // Obturación hecha hoy y dictada sin cara (queda incompleta en el odontograma): la de una cara, desmarcada, para ajustar.
+  for (const item of odontogram) {
+    if (item.kind !== "surface" || item.surface || item.finding?.condition !== "restored" || covered.has(item.tooth)) continue;
+    const said = `${procedureLines.find((text) => teethOf(text).includes(item.tooth)) ?? ""} ${item.sourceText ?? ""}`;
+    const act = actForTooth(acts, item.tooth);
+    if ((act && actIsInactivation(act)) || /inactiv/.test(fold(said))) continue;
+    const material = actFamily(act) ?? materialOf(`${said} ${item.material ?? ""} ${item.finding.restorationMaterial ?? ""}`);
+    const code = material ? restorationCode(material, item.tooth, 1) : null;
+    const found = code ? make(code, item.tooth, said.trim(), out.length + 1) : null;
+    if (found) { push({ ...found, advisory: "No se dictó la cara: se propone de una cara. Márcala o cámbiala según las caras restauradas." }); covered.add(item.tooth); }
   }
   const skipRestoration = (plain: string, teeth: number[]) => teeth.length > 0 && teeth.every((tooth) => covered.has(tooth)) && /obturaci|restauraci|composite|resina/.test(plain);
   // Acto de un procedimiento codificado: por su pieza o, si el texto no la nombra, por la cita que comparten.
@@ -280,6 +293,35 @@ export function suggestPrestaciones(odontogram: OdontogramChange[], procedureLin
     const code = /metal\s*ceramic/.test(allPlain) ? "5007002" : /nucleo\s+ceramico/.test(allPlain) ? "5007013" : /ceromero/.test(allPlain) ? "5007020" : /resina\s+hibrida/.test(allPlain) ? "5007047" : /zirconi|circoni|disilicato|e-?max|libre\s+de\s+metal|ceramica\s+pura/.test(allPlain) ? "5007041" : null;
     if (code) push(make(code, null, "cementación de prótesis fija plural", out.length + 1));
   }
+  // El código que eligió el modelo se contrasta con lo dictado (aunque exista en el catálogo).
+  const said = fold(`${procedureLines.join("\n")}\n${dictated}`).split(/(?<=[.!?;])\s+|\n+/).filter(Boolean);
+  const fdiOf = (tooth: number | null) => (tooth ? `${Math.floor(tooth / 10)}.${tooth % 10}` : "");
+  for (let i = out.length - 1; i >= 0; i -= 1) {
+    const item = out[i];
+    const evidence = fold(item.evidence);
+    // «Instalación de implante» por una corona (definitiva o provisoria) o un pilar sobre un implante ya instalado.
+    if (item.code === "5011001") {
+      // Frases sobre el implante de esa pieza (con o sin punto: «3.6», «36»); si ninguna la nombra, todas las del implante.
+      const implantSentences = said.filter((sentence) => /\bimplantes?\b/.test(sentence));
+      const forTooth = item.tooth ? implantSentences.filter((sentence) => sentence.includes(fdiOf(item.tooth)) || new RegExp(`(?<![\\d.])${item.tooth}(?![\\d.])`).test(sentence)) : [];
+      const about = forTooth.length ? forTooth : implantSentences;
+      const installs = about.some((sentence) => !IMPLANT_PROSTHESIS.test(sentence) && /\b(?:instal|coloc)\w*\s+(?:en\s+(?:la\s+)?(?:pieza\s+)?\d(?:\.\d)?\s+)?(?:de\s+)?(?:un\s+|el\s+|los\s+|dos\s+)?implantes?\b|\bimplantes?\s+(?:inmediato|unitario)\b/.test(sentence));
+      const crownSameTooth = out.some((other) => other !== item && other.tooth === item.tooth && /^(?:5011045|5011046|5007005|5007029)$/.test(other.code));
+      // Sin ninguna frase del implante no hay con qué contradecir al modelo: el código se conserva.
+      if (installs || !about.length || !(IMPLANT_PROSTHESIS.test(evidence) || crownSameTooth || about.every((sentence) => IMPLANT_PROSTHESIS.test(sentence)))) continue;
+      // Corona provisoria sobre el implante: se cobra como corona provisoria, si no está ya.
+      const provisional = /\bcorona\s+provisoria\s+adhesiva\b/.test(evidence) ? "5007029" : /\bcorona\s+provisori/.test(evidence) ? "5007005" : null;
+      const replacement = provisional && !crownSameTooth ? make(provisional, item.tooth, item.evidence, i + 1) : null;
+      if (replacement) out.splice(i, 1, replacement); else out.splice(i, 1);
+    }
+    // «Pulido de restauraciones antiguas» solo si se dictó; el pulido de una obturación nueva es parte de ella.
+    else if (item.code === "5005034" && !said.some((sentence) => /\bpulido\s+(?:de\s+)?(?:las\s+|sus\s+)?(?:restauraciones|obturaciones|resinas|amalgamas)\b|\b(?:restauraciones|obturaciones|resinas|amalgamas)\s+antiguas\b|\brepulido\b/.test(sentence))) out.splice(i, 1);
+    // Desobturación / retratamiento: no se cobra si en el dictado solo aparece como plan o para otra sesión.
+    else if (item.code === "5006005") {
+      const about = said.filter((sentence) => /\b(?:desobtur\w*|retratamiento|gutapercha)\b/.test(sentence));
+      if (about.length && about.every((sentence) => PLANNED.test(sentence) && !PERFORMED_TODAY.test(sentence.replace(PLANNED_ALL, " ")))) out.splice(i, 1);
+    }
+  }
   const cementing = pfpCementation || /\b(?:cementa\w*|ketac|duolink|futurabond|relyx|u\s?200|choi[cs]e)\b/.test(allPlain);
   for (let i = out.length - 1; i >= 0; i -= 1) {
     const item = out[i];
@@ -311,6 +353,12 @@ function toothSpan(text: string, tooth: number): string {
 const ENDO_FINISHED = /\b(?:obturacion\s+de\s+(?:los\s+)?conductos?|obc|gutapercha|guta|totalfill|total\s+fill|cono\s+unico)\b/;
 const ENDO_SESSION = /\b(?:conductometria|preparacion\s+quimico|conductos?\s+(?:mv\d?|mb\d?|dv|db|ml|dl|p|u|v|l)\s*-?\s*\d|instrumentacion|irrigacion|naocl|hipoclorito|reciproc|protaper|limas?)\b/;
 const ENDO_CODES = new Set(["5006001", "5006002", "5006003", "5006007", "5006008", "5006009", "5006015", "5006016", "5006005"]);
+
+/** Corona, provisorio o pilar sobre un implante: prótesis, no la instalación del implante. */
+const IMPLANT_PROSTHESIS = /\b(?:coronas?|provisori\w*|provisional\w*|pilar(?!\s+de\s+cicatrizacion)|tibase|ti\s?base|chimenea|atornillad\w*|segunda\s+fase)\b/;
+/** Marcas de que el acto es un plan o queda para otra sesión. */
+const PLANNED = /\b(?:plan|se\s+planifica\w*|planificad[oa]s?|se\s+debe(?:ra|n)?|debe\s+realizarse|proxim[oa]\s+(?:sesion|cita|control)|siguiente\s+sesion|se\s+indica|indicad[oa]s?|se\s+sugiere|sugerid[oa]s?|pendiente|por\s+realizar|a\s+realizar|se\s+programa|se\s+deriva|derivad[oa]s?|presupuest\w*)\b/;
+const PLANNED_ALL = new RegExp(PLANNED.source, "g");
 
 /** Verbos o marcas de que el acto se hizo en esta sesión (no un hallazgo existente). */
 const PERFORMED_TODAY = /(?<![a-z])(?:se\s+(?:le\s+)?(?:realiza|realizan|realizo|obtura|obturan|obturo|restaura|restauran|restauro|coloca|colocan|coloco|aplica|aplican|aplico|sella|sellan|sello|hace|hizo|efectua|efectuo|trata|trato|instala|instalan|instalo)|realizad[oa]s?|colocad[oa]s?|aplicad[oa]s?|hoy|en\s+esta\s+sesion)(?![a-z])/;

@@ -59,8 +59,8 @@ const blankContent = (): ClinicalDocumentContent => ({ medicamentos: "", diagnos
 const KIND_MENU: Record<ClinicalDocumentKind, { icon: typeof Pill; bar: string; tint: string; color: string }> = {
   receta: { icon: Pill, bar: "bg-[#63b7e8]", tint: "bg-[#dff0fc]", color: "text-[#4aa3d8]" },
   receta_magistral: { icon: FlaskConical, bar: "bg-[#9be8fc]", tint: "bg-[#e6f9fe]", color: "text-[#6cd3ee]" },
-  orden: { icon: ClipboardList, bar: "bg-[#27277a]", tint: "bg-[#d4d3e6]", color: "text-[#27277a]" },
-  certificado: { icon: ClipboardCheck, bar: "bg-[#6e56f0]", tint: "bg-[#e1dcfa]", color: "text-[#6e56f0]" },
+  orden: { icon: ClipboardList, bar: "bg-[#413580]", tint: "bg-[#e6dcd3]", color: "text-[#413580]" },
+  certificado: { icon: ClipboardCheck, bar: "bg-[#8171d5]", tint: "bg-[#f1ebe5]", color: "text-[#8171d5]" },
   consentimiento: { icon: ScrollText, bar: "bg-[#e9a23b]", tint: "bg-[#fbeed5]", color: "text-[#d68a1c]" },
 };
 const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.\-\s]+/g, " ").trim();
@@ -75,8 +75,8 @@ function searchPatients(list: Patient[], query: string): Patient[] {
     return words.every(word => name.includes(word)) || (rut.length >= 3 && compactRut(item.rut).includes(rut));
   }).slice(0, 8);
 }
-const cardClass = "rounded-xl border border-[#e6e4ee] bg-white p-4";
-const inputClass = "mt-1 min-h-11 w-full rounded-lg border border-[#d2d4df] bg-white px-3 py-2 text-sm text-[#35343f] outline-none focus:border-[#75669d] focus:ring-2 focus:ring-[#473a6d]/15";
+const cardClass = "rounded-xl border border-[#efe9e3] bg-white p-4";
+const inputClass = "mt-1 min-h-11 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 py-2 text-sm text-[#37353e] outline-none focus:border-[#7e6b98] focus:ring-2 focus:ring-[#594775]/15";
 const formatDate = (iso: string) => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? "Fecha sin registrar" : new Intl.DateTimeFormat("es-CL", { dateStyle: "long", timeZone: "America/Santiago" }).format(date);
@@ -84,7 +84,7 @@ const formatDate = (iso: string) => {
 
 const SHARE_NOUN: Record<ClinicalDocumentKind, string> = { receta: "receta médica", receta_magistral: "receta magistral", orden: "orden médica", certificado: "certificado médico", consentimiento: "consentimiento informado" };
 /** Logo de WhatsApp (burbuja con auricular) para reconocer el botón de un vistazo. */
-const WhatsAppIcon = () => <svg viewBox="0 0 24 24" className="size-5 shrink-0" aria-hidden="true" data-testid="whatsapp-icon"><path fill="#25D366" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Z"/><path fill="#fff" d="M16.9 14.3c-.2-.1-1.4-.7-1.6-.8s-.4-.1-.5.1-.6.8-.8.9-.3.2-.5.1a6.6 6.6 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.300.1-.1 0-.3 0-.4l-.7-1.700c-.2-.4-.4-.4-.5-.4h-.5a.9.9 0 0 0-.7.3 2.800 2.800 0 0 0-.9 2.100 4.900 4.900 0 0 0 1 2.600 11.200 11.200 0 0 0 4.300 3.800c1.600.700 2.200.700 3 .600a2.500 2.500 0 0 0 1.700-1.200 2 2 0 0 0 .1-1.200c-.1-.1-.2-.2-.5-.3Z"/></svg>;
+const WhatsAppIcon = () => <svg viewBox="0 0 24 24" className="size-5 shrink-0" aria-hidden="true" data-testid="whatsapp-icon"><path fill="#25d366" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Z"/><path fill="#fff" d="M16.9 14.3c-.2-.1-1.4-.7-1.6-.8s-.4-.1-.5.1-.6.8-.8.9-.3.2-.5.1a6.6 6.6 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.300.1-.1 0-.3 0-.4l-.7-1.700c-.2-.4-.4-.4-.5-.4h-.5a.9.9 0 0 0-.7.3 2.800 2.800 0 0 0-.9 2.100 4.900 4.900 0 0 0 1 2.600 11.200 11.200 0 0 0 4.300 3.800c1.600.700 2.200.700 3 .600a2.500 2.500 0 0 0 1.700-1.200 2 2 0 0 0 .1-1.200c-.1-.1-.2-.2-.5-.3Z"/></svg>;
 const STATUS_LABEL: Record<string, string> = { borrador: "Borrador", emitido: "Emitido", anulado: "Anulado", reemplazado: "Reemplazado" };
 const isIssued = (doc: { status: string }) => doc.status !== "borrador";
 /** Tratamiento del autor: el que eligió en su perfil (authorTitle) o, si no llega, el del nombre guardado. */
@@ -302,40 +302,40 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   return <div className="space-y-6" data-testid="documentation-panel">
     {!embedded && <section className="surface">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-[#35343f]">Documentos del paciente</h2><p className="mt-1 max-w-3xl text-sm text-[#615f73]">Prepara recetas, certificados y consentimientos editables. Se guardan como borradores en la ficha elegida; puedes revisarlos e imprimirlos.</p></div>
-        {patient && <button type="button" onClick={() => onOpenBudgets(patient.id)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#b9b1ce] px-3 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]"><FileText className="size-4"/>Presupuestos ({budgetCounts[patient.id] ?? 0})</button>}
+        <div><h2 className="text-lg font-semibold text-[#37353e]">Documentos del paciente</h2><p className="mt-1 max-w-3xl text-sm text-[#646072]">Prepara recetas, certificados y consentimientos editables. Se guardan como borradores en la ficha elegida; puedes revisarlos e imprimirlos.</p></div>
+        {patient && <button type="button" onClick={() => onOpenBudgets(patient.id)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#bbb6c9] px-3 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]"><FileText className="size-4"/>Presupuestos ({budgetCounts[patient.id] ?? 0})</button>}
       </div>
-      <div className="mt-5 max-w-xl text-sm font-semibold text-[#35343f]">
+      <div className="mt-5 max-w-xl text-sm font-semibold text-[#37353e]">
         <label htmlFor="documentation-patient-search">Buscar paciente por nombre o RUT</label>
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 mt-0.5 size-4 -translate-y-1/2 text-[#6b6a7c]"/>
+          <Search className="pointer-events-none absolute left-3 top-1/2 mt-0.5 size-4 -translate-y-1/2 text-[#6e6b7b]"/>
           <input id="documentation-patient-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Ej.: Ana Pérez o 12.345.678-5" autoComplete="off" className={inputClass + " pl-9"} data-testid="documentation-patient-search"/>
         </div>
-        {patient && !query.trim() && <p className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-[#f3f1f7] px-3 py-2 font-normal text-[#473a6d]"><span>Paciente: <strong className="font-semibold">{patient.name}</strong>{patient.rut ? ` · ${patient.rut}` : ""}</span><button type="button" onClick={() => { setPatientId(0); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="font-semibold underline">Cambiar</button></p>}
-        {query.trim() && <ul className="mt-2 max-h-72 divide-y divide-[#eceaf2] overflow-auto rounded-lg border border-[#e6e4ee] bg-white font-normal" role="listbox" aria-label="Resultados">
-          {searchResults.map(item => <li key={item.id}><button type="button" role="option" aria-selected={item.id === patientId} onClick={() => { setPatientId(item.id); setQuery(""); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="flex min-h-11 w-full flex-col items-start px-3 py-2 text-left hover:bg-[#f7f6fa]"><span className="font-semibold text-[#35343f]">{item.name}</span><span className="text-xs text-[#6b6a7c]">{item.rut || "Sin RUT"}</span></button></li>)}
-          {!searchResults.length && <li className="px-3 py-3 text-[#6b6a7c]">Sin resultados para esa búsqueda.</li>}
+        {patient && !query.trim() && <p className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-[#f9f4ef] px-3 py-2 font-normal text-[#594775]"><span>Paciente: <strong className="font-semibold">{patient.name}</strong>{patient.rut ? ` · ${patient.rut}` : ""}</span><button type="button" onClick={() => { setPatientId(0); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="font-semibold underline">Cambiar</button></p>}
+        {query.trim() && <ul className="mt-2 max-h-72 divide-y divide-[#f6ede6] overflow-auto rounded-lg border border-[#efe9e3] bg-white font-normal" role="listbox" aria-label="Resultados">
+          {searchResults.map(item => <li key={item.id}><button type="button" role="option" aria-selected={item.id === patientId} onClick={() => { setPatientId(item.id); setQuery(""); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="flex min-h-11 w-full flex-col items-start px-3 py-2 text-left hover:bg-[#fbf8f5]"><span className="font-semibold text-[#37353e]">{item.name}</span><span className="text-xs text-[#6e6b7b]">{item.rut || "Sin RUT"}</span></button></li>)}
+          {!searchResults.length && <li className="px-3 py-3 text-[#6e6b7b]">Sin resultados para esa búsqueda.</li>}
         </ul>}
       </div>
       {!patients.length && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Registra o importa un paciente para crear documentos en su ficha.</p>}
-      {!!patients.length && !patient && !query.trim() && <p className="mt-3 text-sm text-[#615f73]">Escribe el nombre o el RUT para abrir los documentos del paciente.</p>}
+      {!!patients.length && !patient && !query.trim() && <p className="mt-3 text-sm text-[#646072]">Escribe el nombre o el RUT para abrir los documentos del paciente.</p>}
     </section>}
 
     {patient && activeDocument && activeContent && <section className="surface" aria-label="Vista previa del documento" ref={previewRef}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#6b5d8e]">Vista previa · {(STATUS_LABEL[activeDocument.status] ?? activeDocument.status).toLowerCase()}</p><h2 className="mt-1 text-lg font-semibold">{activeDocument.title}</h2></div><div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => { setKind(activeDocument.kind); setComposing(true); setContent({ ...blankContent(), ...activeContent }); setReplacingId(activeDocument.status === "emitido" ? activeDocument.id : null); setEditingDraftId(activeDocument.status === "borrador" ? activeDocument.id : null); setNotice(activeDocument.status === "emitido" ? "Se cargó el texto para crear una versión nueva. Al emitirla, la versión anterior quedará como reemplazada." : "Editando este borrador: al guardar se actualiza el mismo borrador, no se crea otro."); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#b9b1ce] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]"><Pencil className="size-4"/>{isIssued(activeDocument) ? "Crear versión nueva" : "Editar borrador"}</button>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#736289]">Vista previa · {(STATUS_LABEL[activeDocument.status] ?? activeDocument.status).toLowerCase()}</p><h2 className="mt-1 text-lg font-semibold">{activeDocument.title}</h2></div><div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => { setKind(activeDocument.kind); setComposing(true); setContent({ ...blankContent(), ...activeContent }); setReplacingId(activeDocument.status === "emitido" ? activeDocument.id : null); setEditingDraftId(activeDocument.status === "borrador" ? activeDocument.id : null); setNotice(activeDocument.status === "emitido" ? "Se cargó el texto para crear una versión nueva. Al emitirla, la versión anterior quedará como reemplazada." : "Editando este borrador: al guardar se actualiza el mismo borrador, no se crea otro."); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]"><Pencil className="size-4"/>{isIssued(activeDocument) ? "Crear versión nueva" : "Editar borrador"}</button>
         {(activeDocument.status === "borrador" || activeDocument.status === "emitido") && <>
-          {activeDocument.status === "borrador" && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#473a6d] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
-          <button type="button" data-testid="documentation-save-pdf" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50"><FileDown className="size-4"/>Generar certificado en PDF</button>
-          <button type="button" data-testid="documentation-print-button" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:opacity-50"><Printer className="size-4"/>Imprimir</button>
+          {activeDocument.status === "borrador" && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
+          <button type="button" data-testid="documentation-save-pdf" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><FileDown className="size-4"/>Generar certificado en PDF</button>
+          <button type="button" data-testid="documentation-print-button" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><Printer className="size-4"/>Imprimir</button>
           {activeDocument.status === "emitido" && !printBlocked(activeDocument) && (() => {
             const doc = activeDocument;
-            const buttonClass = "inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#b9b1ce] px-4 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7] disabled:cursor-not-allowed disabled:opacity-50";
+            const buttonClass = "inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:cursor-not-allowed disabled:opacity-50";
             const noun = SHARE_NOUN[doc.kind];
             return <>
               <button type="button" data-testid="documentation-send-whatsapp" disabled={busy} onClick={() => void shareDocumentPdf(doc)} className={buttonClass}><WhatsAppIcon/>Enviar PDF por WhatsApp</button>
               <button type="button" data-testid="documentation-send-email" disabled={busy || !patient.email} title={patient.email ? undefined : "Agrega un correo al paciente"} onClick={() => void emailDocumentPdf(doc)} className={buttonClass}><Mail className="size-5" aria-hidden="true"/>Enviar PDF por correo</button>
-              {!patient.email && <p className="basis-full text-xs text-[#615f73]" data-testid="documentation-send-missing">{`Agrega el correo del paciente para enviar el ${noun} por correo.`}</p>}
+              {!patient.email && <p className="basis-full text-xs text-[#646072]" data-testid="documentation-send-missing">{`Agrega el correo del paciente para enviar el ${noun} por correo.`}</p>}
             </>;
           })()}
           {activeDocument.status === "borrador" && <button type="button" data-testid="documentation-delete-draft" disabled={busy} onClick={() => void removeDraft(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-rose-300 px-4 text-sm font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-50"><Trash2 className="size-4"/>Borrar</button>}
@@ -343,7 +343,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         </>}
       </div></div>
       {(error || notice) && <p role={error ? "alert" : "status"} className={`mb-4 rounded-lg p-3 text-sm print:hidden ${error ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{error || notice}</p>}
-      {activeDocument.status === "borrador" && <p className="mb-4 rounded-lg bg-[#f3f1f7] p-3 text-sm text-[#473a6d] print:hidden">Este documento es un borrador. Al imprimir o guardar en PDF se emite primero con su código de verificación QR (o pulsa «Emitir con QR»).{requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta && ` Para emitir ${habilitacionNoun(activeDocument.kind).emitir} primero debes subir tu certificado de inscripción (tarjeta «Habilitación para emitir recetas») y esperar su aprobación.`}</p>}
+      {activeDocument.status === "borrador" && <p className="mb-4 rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775] print:hidden">Este documento es un borrador. Al imprimir o guardar en PDF se emite primero con su código de verificación QR (o pulsa «Emitir con QR»).{requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta && ` Para emitir ${habilitacionNoun(activeDocument.kind).emitir} primero debes subir tu certificado de inscripción (tarjeta «Habilitación para emitir recetas») y esperar su aprobación.`}</p>}
       {activeDocument.kind === "consentimiento" && patient && (activeDocument.status === "borrador" || activeDocument.status === "emitido" || activeDocument.signature) && <div className="mb-4 print:hidden">
         <ConsentSigningCard key={activeDocument.id} documentId={activeDocument.id} issued={activeDocument.status === "emitido" || Boolean(activeDocument.signature?.status === "firmado")} signature={activeDocument.signature} patient={{ name: patient.name, phone: patient.phone, email: patient.email }}
           onChange={next => patchSignature(activeDocument.id, next)} onRefresh={refreshDocuments}/>
@@ -368,7 +368,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
             // Firma y timbre unidos en una sola pieza: se muestra ella sola, tal como se imprime.
             ? <div className="absolute z-10" data-testid="merged-mark" style={mergedPiece}><Image src={activeDocument!.stampLayout!.mergedMark!} alt="Firma y timbre del profesional" width={900} height={400} unoptimized className="h-full w-full object-contain"/></div>
             : <>{printableMark && <Image src={printableMark} alt="Firma o timbre del profesional" width={900} height={400} unoptimized className={isSignatureMoved(activeDocument?.stampLayout) ? "h-full w-full object-contain" : "h-full w-full object-contain object-bottom"} style={isSignatureMoved(activeDocument?.stampLayout) ? stampCssBox(activeDocument?.stampLayout, { width: 5, height: 2.5 }).signature : undefined}/>}{printableStamp && activeDocument?.stampLayout?.onSignature && <div className="absolute z-10" data-testid="stamp-on-signature" style={stampCssBox(activeDocument.stampLayout, { width: 5, height: 2.5 }).overSignature}><Image src={printableStamp} alt="Timbre del profesional" width={900} height={400} unoptimized className="h-full w-full object-contain"/></div>}</>}</div>
-          <div className="mt-1 w-full border-t border-[#555] pt-1.5 text-[12px] leading-snug text-[#1f1d2b]" data-testid="signature-name"><p className="font-semibold">{doctorName}</p>{doctorRut && <p>RUT {doctorRut}</p>}{reg && <p>{professionLine}</p>}</div>
+          <div className="mt-1 w-full border-t border-[#555] pt-1.5 text-[12px] leading-snug text-[#2b2735]" data-testid="signature-name"><p className="font-semibold">{doctorName}</p>{doctorRut && <p>RUT {doctorRut}</p>}{reg && <p>{professionLine}</p>}</div>
           {printableStamp && !mergedPiece && !activeDocument?.stampLayout?.onSignature && (isStampMoved(activeDocument?.stampLayout)
             // Movido: el timbre flota desde su lugar de siempre (no ocupa espacio bajo la firma) y se imprime donde el profesional lo dejó.
             ? <div className="relative h-0 w-full" data-testid="stamp-box" data-stamp-moved="true"><div className="absolute z-10" style={stampCssBox(activeDocument?.stampLayout, { width: 5, height: 2.5 }).float}><Image src={printableStamp} alt="Timbre del profesional" width={900} height={400} unoptimized className="h-full w-full object-contain object-top"/></div></div>
@@ -376,17 +376,17 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         </div>;
         const verificacion = doc.verifyToken && doc.contentHash && <div className="flex items-center gap-2 text-left [break-inside:avoid]" data-testid="verificacion-row">
           <div className="size-[1.6cm] shrink-0 bg-white [&_svg]:size-full" role="img" aria-label="Código QR de verificación del documento" dangerouslySetInnerHTML={{ __html: qrSvg(verificationUrl(window.location.origin, doc.verifyToken)) }}/>
-          <div className="min-w-0 text-[9.5px] leading-snug text-[#55536a]"><p className="font-semibold uppercase tracking-wider text-[#473a6d]">Verificación de documento</p><p>Escanee para confirmar que fue emitido desde Gestión Dental y está vigente. Código <span className="font-mono font-semibold">{shortCode(doc.contentHash)}</span> · {formatDate(doc.issuedAt || doc.createdAt)}.{!prescription && " No es firma electrónica avanzada."}</p></div>
+          <div className="min-w-0 text-[9.5px] leading-snug text-[#595568]"><p className="font-semibold uppercase tracking-wider text-[#594775]">Verificación de documento</p><p>Escanee para confirmar que fue emitido desde Gestión Dental y está vigente. Código <span className="font-mono font-semibold">{shortCode(doc.contentHash)}</span> · {formatDate(doc.issuedAt || doc.createdAt)}.{!prescription && " No es firma electrónica avanzada."}</p></div>
         </div>;
-        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#e6e4ee] bg-white px-4 py-5 text-[#1f1d2b] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-print-sheet="">
-          <header className="flex flex-col gap-3 border-b-2 border-[#473a6d] pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5 print:flex-row print:items-start print:justify-between print:gap-5" data-testid="document-header">
+        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#efe9e3] bg-white px-4 py-5 text-[#2b2735] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-print-sheet="">
+          <header className="flex flex-col gap-3 border-b-2 border-[#594775] pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5 print:flex-row print:items-start print:justify-between print:gap-5" data-testid="document-header">
             <div className="min-w-0">
               <div className="flex items-center gap-3">
                 {clinic?.logo && <Image src={clinic.logo} alt="Logo de la clínica" width={200} height={200} unoptimized className="max-h-12 max-w-20 object-contain"/>}
-                <p className="text-xl font-bold uppercase tracking-wide text-[#473a6d]" data-testid="document-clinic">{clinic?.clinicName || "Consulta odontológica"}</p>
+                <p className="text-xl font-bold uppercase tracking-wide text-[#594775]" data-testid="document-clinic">{clinic?.clinicName || "Consulta odontológica"}</p>
               </div>
               <p className="mt-1.5 text-lg font-bold leading-tight" data-testid="document-doctor">{doctorName}</p>
-              <div className="mt-0.5 text-[12px] leading-snug text-[#3b3950]" data-testid="document-doctor-details">
+              <div className="mt-0.5 text-[12px] leading-snug text-[#3f3b4e]" data-testid="document-doctor-details">
                 {doctorRut && <p>RUT {doctorRut}</p>}
                 {reg && <p>{professionLine}</p>}
                 {!!reg?.specialties.length && <p>{reg.specialties.join(" · ")}</p>}
@@ -394,21 +394,21 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
                 {contact && <p>{contact}</p>}
               </div>
             </div>
-            {reg?.qrUrl && <div className="flex w-full max-w-[5cm] shrink-0 items-center gap-2 rounded-lg sm:w-[5cm] print:w-[5cm] border border-[#cfcbe0] p-1.5 [break-inside:avoid]" data-testid="habilitacion-row" title={qrCaption(reg.regSis)}>
+            {reg?.qrUrl && <div className="flex w-full max-w-[5cm] shrink-0 items-center gap-2 rounded-lg sm:w-[5cm] print:w-[5cm] border border-[#ddd5ce] p-1.5 [break-inside:avoid]" data-testid="habilitacion-row" title={qrCaption(reg.regSis)}>
               <div className="size-[1.1cm] shrink-0 bg-white [&_svg]:size-full" role="img" aria-label="Código QR de habilitación del profesional (Superintendencia de Salud)" data-testid="habilitacion-qr" dangerouslySetInnerHTML={{ __html: qrSvg(reg.qrUrl) }}/>
-              <div className="min-w-0 text-[8.5px] leading-tight text-[#3b3950]"><p className="font-semibold text-[#1f1d2b]">Verifique la habilitación del profesional</p><p>Superintendencia de Salud</p><p className="mt-0.5 font-semibold text-[#1f1d2b]">REG-SIS N° {reg.regSis}</p>{reg.validationCode && <p className="mt-0.5">Código <span className="font-mono">{reg.validationCode}</span></p>}</div>
+              <div className="min-w-0 text-[8.5px] leading-tight text-[#3f3b4e]"><p className="font-semibold text-[#2b2735]">Verifique la habilitación del profesional</p><p>Superintendencia de Salud</p><p className="mt-0.5 font-semibold text-[#2b2735]">REG-SIS N° {reg.regSis}</p>{reg.validationCode && <p className="mt-0.5">Código <span className="font-mono">{reg.validationCode}</span></p>}</div>
             </div>}
           </header>
           {missingQr ? <div className="mt-6 rounded-lg border-2 border-rose-300 bg-rose-50 p-5 text-center text-sm text-rose-900" data-testid={prescription ? "receta-sin-qr" : "consent-sin-qr"} role="alert"><p className="font-bold">{habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.</p><p className="mt-1">Sube tu certificado de inscripción (PDF) en «Habilitación para emitir recetas» y vuelve a abrir {prescription ? "la receta" : "el consentimiento"}.</p></div> : <>
           <div className="mt-3 grid grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] items-baseline sm:grid-cols-[6rem_minmax(0,1fr)_6rem] print:grid-cols-[6rem_minmax(0,1fr)_6rem]">
             <span/>
-            <h2 className="text-center text-[15px] font-semibold uppercase tracking-[0.12em] text-[#473a6d] sm:tracking-[0.25em] print:tracking-[0.25em]" data-testid="document-title">{doc.title}</h2>
-            <span className="text-right text-[11px] text-[#6b6a7c]">N° {String(doc.id).padStart(5, "0")}</span>
+            <h2 className="text-center text-[15px] font-semibold uppercase tracking-[0.12em] text-[#594775] sm:tracking-[0.25em] print:tracking-[0.25em]" data-testid="document-title">{doc.title}</h2>
+            <span className="text-right text-[11px] text-[#6e6b7b]">N° {String(doc.id).padStart(5, "0")}</span>
           </div>
           {doc.status === "anulado" && <p className="mt-2 bg-rose-100 py-1.5 text-center text-sm font-bold uppercase tracking-widest text-rose-900">Documento anulado</p>}
           {doc.status === "reemplazado" && <p className="mt-2 bg-orange-100 py-1.5 text-center text-sm font-bold uppercase tracking-widest text-orange-900">Documento reemplazado por una versión nueva</p>}
-          {doc.status === "borrador" && <p className="mt-2 bg-[#f3f1f7] py-1.5 text-center text-xs font-semibold uppercase tracking-widest text-[#615f73]">Borrador · sin verificación</p>}
-          <section className="mt-3 grid gap-x-6 border-b sm:grid-cols-[minmax(0,1fr)_auto] print:grid-cols-[minmax(0,1fr)_auto] border-[#cfcbe0] pb-3 text-[13px] leading-relaxed" data-testid="document-patient">
+          {doc.status === "borrador" && <p className="mt-2 bg-[#f9f4ef] py-1.5 text-center text-xs font-semibold uppercase tracking-widest text-[#646072]">Borrador · sin verificación</p>}
+          <section className="mt-3 grid gap-x-6 border-b sm:grid-cols-[minmax(0,1fr)_auto] print:grid-cols-[minmax(0,1fr)_auto] border-[#ddd5ce] pb-3 text-[13px] leading-relaxed" data-testid="document-patient">
             <div className="min-w-0">
               <p><span className="font-semibold">Paciente:</span> {patient.name}</p>
               <p><span className="font-semibold">Nro. de documento:</span> {patientDocument}</p>
@@ -419,7 +419,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           </section>
           {prescription ? <div className="mt-3 space-y-3 text-[13px] leading-relaxed">
             <section data-testid="prescription">
-              <h3 className="font-serif text-2xl italic leading-none text-[#473a6d]">Rp.</h3>
+              <h3 className="font-serif text-2xl italic leading-none text-[#594775]">Rp.</h3>
               {medications.length + prescriptionLines.length ? <ol className="mt-2 space-y-2.5">
                 {medications.map((item, index) => <li key={`m${index}`} className="[break-inside:avoid]" data-testid="medication">
                   <p className="text-[14px] font-bold">{index + 1}. {item.nombre}</p>
@@ -428,11 +428,11 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
                   {item.cantidad && <p>Cantidad a dispensar: {item.cantidad}</p>}
                 </li>)}
                 {prescriptionLines.map((line, index) => <li key={`l${index}`} className="[break-inside:avoid]"><p className="text-[14px] font-bold">{medications.length + index + 1}. {line.name}</p>{line.detail && <p>{line.detail}</p>}</li>)}
-              </ol> : <p className="mt-2 text-[#615f73]">—</p>}
+              </ol> : <p className="mt-2 text-[#646072]">—</p>}
             </section>
             {activeContent.instrucciones?.trim() && <section><h3 className="font-semibold">Indicaciones al paciente</h3><p className="whitespace-pre-wrap">{activeContent.instrucciones.trim()}</p></section>}
-          </div> : <div className="mt-3 space-y-3 print:space-y-2">{fields[doc.kind].filter(field => !(doc.kind === "certificado" && field.key === "vigencia" && !activeContent.vigencia?.trim())).map(field => <section key={field.key}><h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6b5d8e]">{field.label}</h3><p className="mt-1 min-h-5 whitespace-pre-wrap text-sm leading-relaxed">{activeContent[field.key]?.trim() || "—"}</p></section>)}</div>}
-          {doc.kind === "consentimiento" && <p className="mt-4 rounded-lg border border-[#dddbe6] p-3 text-sm leading-relaxed print:p-2 print:text-xs">Borrador para revisión clínica. Este texto no sustituye la conversación con el paciente ni la verificación del contenido aplicable al procedimiento y sus circunstancias.</p>}
+          </div> : <div className="mt-3 space-y-3 print:space-y-2">{fields[doc.kind].filter(field => !(doc.kind === "certificado" && field.key === "vigencia" && !activeContent.vigencia?.trim())).map(field => <section key={field.key}><h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#736289]">{field.label}</h3><p className="mt-1 min-h-5 whitespace-pre-wrap text-sm leading-relaxed">{activeContent[field.key]?.trim() || "—"}</p></section>)}</div>}
+          {doc.kind === "consentimiento" && <p className="mt-4 rounded-lg border border-[#e9e0d8] p-3 text-sm leading-relaxed print:p-2 print:text-xs">Borrador para revisión clínica. Este texto no sustituye la conversación con el paciente ni la verificación del contenido aplicable al procedimiento y sus circunstancias.</p>}
           {/* Firma, timbre y verificación: al imprimir quedan al pie de la hoja. */}
           <div data-print-foot="">{doc.kind === "consentimiento" ? <>
             <footer className="mt-12 grid gap-10 text-center text-xs sm:grid-cols-2 print:mt-6 print:grid-cols-2 [break-inside:avoid]">
@@ -440,7 +440,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
               <div className="flex min-h-[3.4cm] flex-col justify-end [break-inside:avoid]" data-testid="patient-signature-block">
                 {doc.signature?.status === "firmado" && <div className="mx-auto mb-1 h-[2.4cm] w-[6cm] max-w-full"><PatientSignatureImage signature={doc.signature}/></div>}
                 <div className="w-full border-t border-[#555] pt-1.5 text-[12px]"><span className="font-semibold">{doc.signature?.status === "firmado" ? doc.signature.signerName : patient.name}</span><br/>Firma del paciente
-                  {doc.signature?.status === "firmado" && <span className="block text-[10px] leading-snug text-[#55536a]" data-testid="patient-signature-note">{doc.signature.signerRole === "representante" ? `${doc.signature.signerRelation ? `${doc.signature.signerRelation}, ` : ""}${isSignerRole(doc.signature.signerRole) ? SIGNER_ROLE_LABEL[doc.signature.signerRole].toLowerCase() : "representante"} de ${patient.name}. ` : ""}Firmado electrónicamente el {formatDate(doc.signature.signedAt)}{isSignMethod(doc.signature.method) ? ` (${SIGN_METHOD_LABEL[doc.signature.method]})` : ""}. Firma electrónica simple.</span>}
+                  {doc.signature?.status === "firmado" && <span className="block text-[10px] leading-snug text-[#595568]" data-testid="patient-signature-note">{doc.signature.signerRole === "representante" ? `${doc.signature.signerRelation ? `${doc.signature.signerRelation}, ` : ""}${isSignerRole(doc.signature.signerRole) ? SIGNER_ROLE_LABEL[doc.signature.signerRole].toLowerCase() : "representante"} de ${patient.name}. ` : ""}Firmado electrónicamente el {formatDate(doc.signature.signedAt)}{isSignMethod(doc.signature.method) ? ` (${SIGN_METHOD_LABEL[doc.signature.method]})` : ""}. Firma electrónica simple.</span>}
                 </div></div>
             </footer>
             {verificacion && <div className="mt-4" data-testid="qr-strip">{verificacion}</div>}
@@ -457,26 +457,26 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       <section ref={composeRef} className="surface min-w-0" data-testid="documentation-compose">
         {!composing ? <div data-testid="documentation-menu">
           <h2 className="text-lg font-semibold">Nuevo documento</h2>
-          <p className="text-sm text-[#615f73]">Elige el tipo de documento que necesitas para este paciente.</p>
+          <p className="text-sm text-[#646072]">Elige el tipo de documento que necesitas para este paciente.</p>
           <ul className="mt-4 space-y-3">
             {CLINICAL_DOCUMENT_KINDS.map(value => { const meta = KIND_MENU[value]; const Icon = meta.icon; return <li key={value}>
-              <button type="button" onClick={() => { setKind(value); setComposing(true); setNotice(""); setError(""); }} data-testid={`documentation-kind-${value}`} className="flex min-h-20 w-full items-center gap-4 overflow-hidden rounded-xl bg-white pr-4 text-left shadow-[0_2px_10px_rgba(0,0,0,.08)] hover:bg-[#faf9fc]">
+              <button type="button" onClick={() => { setKind(value); setComposing(true); setNotice(""); setError(""); }} data-testid={`documentation-kind-${value}`} className="flex min-h-20 w-full items-center gap-4 overflow-hidden rounded-xl bg-white pr-4 text-left shadow-[0_2px_10px_rgba(0,0,0,.08)] hover:bg-[#fdfaf8]">
                 <span className={`self-stretch w-2 shrink-0 ${meta.bar}`}/>
                 <span className={`flex size-12 shrink-0 items-center justify-center rounded-full ${meta.tint} ${meta.color}`}><Icon className="size-6"/></span>
-                <span className="flex-1 text-base font-semibold text-[#1b1a2e]">{CLINICAL_DOCUMENT_LABEL[value]}</span>
-                <ChevronRight className="size-5 text-[#44425a]"/>
+                <span className="flex-1 text-base font-semibold text-[#282438]">{CLINICAL_DOCUMENT_LABEL[value]}</span>
+                <ChevronRight className="size-5 text-[#484458]"/>
               </button>
             </li>; })}
           </ul>
         </div> : <>
-        <div className="flex items-center gap-3"><button type="button" onClick={() => { setComposing(false); setReplacingId(null); setEditingDraftId(null); setError(""); }} aria-label="Volver a tipos de documento" className="flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-[#f3f1f7]"><ArrowLeft className="size-5"/></button><div><h2 className="text-lg font-semibold">{CLINICAL_DOCUMENT_LABEL[kind]}</h2><p className="text-sm font-semibold text-[#473a6d]" data-testid="documentation-compose-patient">Paciente: {patient.name}</p><p className="text-sm text-[#615f73]">Completa solo los datos que correspondan y guarda para abrir la vista de impresión.</p></div></div>
+        <div className="flex items-center gap-3"><button type="button" onClick={() => { setComposing(false); setReplacingId(null); setEditingDraftId(null); setError(""); }} aria-label="Volver a tipos de documento" className="flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-[#f9f4ef]"><ArrowLeft className="size-5"/></button><div><h2 className="text-lg font-semibold">{CLINICAL_DOCUMENT_LABEL[kind]}</h2><p className="text-sm font-semibold text-[#594775]" data-testid="documentation-compose-patient">Paciente: {patient.name}</p><p className="text-sm text-[#646072]">Completa solo los datos que correspondan y guarda para abrir la vista de impresión.</p></div></div>
         {kind === "consentimiento" && <ConsentTemplatePicker onPick={template => {
           if (fields.consentimiento.some(field => content[field.key]?.trim()) && !window.confirm("¿Desea reemplazar lo que ya escribiste por esta plantilla?")) return;
           setContent(previous => ({ ...previous, ...template }));
         }}/>}
         {isDictatableDocumentKind(kind) && <div className="mt-4"><DictateDocumentButton kind={kind} label={`Dictar ${CLINICAL_DOCUMENT_LABEL[kind].toLowerCase()}`} onFill={filled => setContent(previous => ({ ...previous, ...Object.fromEntries(Object.entries(filled).filter(([, value]) => value.trim())) }))}/></div>}
         <div className="mt-4 space-y-3">
-          {fields[kind].map(field => <Fragment key={field.key}>{kind === "receta" && field.key === "prescripcion" && <MedicationEditor value={content.medicamentos ?? ""} onChange={next => setContent(previous => ({ ...previous, medicamentos: next }))}/>}<label className="block text-sm font-semibold text-[#35343f]">{field.label}
+          {fields[kind].map(field => <Fragment key={field.key}>{kind === "receta" && field.key === "prescripcion" && <MedicationEditor value={content.medicamentos ?? ""} onChange={next => setContent(previous => ({ ...previous, medicamentos: next }))}/>}<label className="block text-sm font-semibold text-[#37353e]">{field.label}
             {field.rows ? <textarea rows={field.rows} value={content[field.key] ?? ""} onChange={event => setContent(previous => ({ ...previous, [field.key]: event.target.value }))} placeholder={field.hint} className={inputClass + " resize-y"}/> : <input id={kind === "consentimiento" ? `consent-${field.key}` : undefined} value={content[field.key] ?? ""} onChange={event => setContent(previous => ({ ...previous, [field.key]: event.target.value }))} placeholder={field.hint} className={inputClass}/>}
           </label></Fragment>)}
         </div>
@@ -484,7 +484,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         {kind === "consentimiento" && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Borrador editable. Revisa riesgos y alternativas con el paciente, adapta el contenido al procedimiento y explícalo al paciente. La aplicación no valida legalmente el texto. Al emitirlo, el paciente puede firmarlo en pantalla o desde un enlace, sin costo.</p>}
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {notice && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
-        <button type="button" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#473a6d] px-4 text-sm font-semibold text-white hover:bg-[#3a2f5a] disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:cursor-not-allowed disabled:opacity-50">
           {saving ? <LoaderCircle className="size-4 animate-spin"/> : <FileCheck2 className="size-4"/>}{saving ? "Guardando…" : editingDraftId ? "Guardar cambios del borrador" : "Guardar borrador"}
         </button>
         </>}
@@ -492,15 +492,15 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
 
       <div className="min-w-0 space-y-6">
         <section className={cardClass}>
-          <div className="flex items-center gap-2"><ScrollText className="size-5 text-[#473a6d]"/><h2 className="font-semibold">Documentos guardados</h2></div>
-          {documentLoading ? <p className="mt-3 text-sm text-[#615f73]" role="status">Cargando documentos…</p> : documentLoadError ? <p role="alert" className="mt-3 text-sm text-rose-800">{documentLoadError}</p> : documents.length ? <ul className="mt-3 space-y-2">{documents.map(document => <li key={document.id}><button type="button" onClick={() => { setActiveDocumentId(document.id); setNotice(""); }} aria-pressed={activeDocument?.id === document.id} className={`w-full rounded-lg border p-3 text-left ${activeDocument?.id === document.id ? "border-[#9b8cba] bg-[#f4f2f7]" : "border-[#e6e4ee] bg-white hover:bg-[#f8f7fa]"}`}><span className="flex items-center justify-between gap-2"><strong className="text-sm">{document.title}</strong><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${document.status === "emitido" ? "bg-emerald-100 text-emerald-900" : document.status === "anulado" ? "bg-rose-100 text-rose-900" : document.status === "reemplazado" ? "bg-orange-100 text-orange-900" : "bg-[#eeebf3] text-[#473a6d]"}`}>{STATUS_LABEL[document.status] ?? document.status}</span></span><span className="mt-1 block text-xs text-[#615f73]">{formatDate(document.createdAt)}{document.createdByName ? ` · ${authorName(document)}` : ""}</span>{(() => { const mark = signatureListMark(document.kind, document.status, document.signature); return mark ? <span data-testid={`document-signature-${mark.tone}`} className={`mt-2 flex items-center gap-1.5 text-xs font-semibold ${mark.tone === "firmado" ? "text-emerald-800" : "text-amber-800"}`}>{mark.tone === "firmado" ? <CheckCircle2 className="size-4"/> : <PenLine className="size-4"/>}{mark.text}{mark.tone === "firmado" && document.signature?.signedAt ? ` · ${formatDate(document.signature.signedAt)}` : ""}</span> : null; })()}</button></li>)}</ul> : <p className="mt-3 rounded-lg bg-[#f7f6fa] p-3 text-sm text-[#615f73]">Todavía no hay documentos en esta ficha.</p>}
+          <div className="flex items-center gap-2"><ScrollText className="size-5 text-[#594775]"/><h2 className="font-semibold">Documentos guardados</h2></div>
+          {documentLoading ? <p className="mt-3 text-sm text-[#646072]" role="status">Cargando documentos…</p> : documentLoadError ? <p role="alert" className="mt-3 text-sm text-rose-800">{documentLoadError}</p> : documents.length ? <ul className="mt-3 space-y-2">{documents.map(document => <li key={document.id}><button type="button" onClick={() => { setActiveDocumentId(document.id); setNotice(""); }} aria-pressed={activeDocument?.id === document.id} className={`w-full rounded-lg border p-3 text-left ${activeDocument?.id === document.id ? "border-[#9e94b2] bg-[#f9f4f0]" : "border-[#efe9e3] bg-white hover:bg-[#fbf8f6]"}`}><span className="flex items-center justify-between gap-2"><strong className="text-sm">{document.title}</strong><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${document.status === "emitido" ? "bg-emerald-100 text-emerald-900" : document.status === "anulado" ? "bg-rose-100 text-rose-900" : document.status === "reemplazado" ? "bg-orange-100 text-orange-900" : "bg-[#f6efe8] text-[#594775]"}`}>{STATUS_LABEL[document.status] ?? document.status}</span></span><span className="mt-1 block text-xs text-[#646072]">{formatDate(document.createdAt)}{document.createdByName ? ` · ${authorName(document)}` : ""}</span>{(() => { const mark = signatureListMark(document.kind, document.status, document.signature); return mark ? <span data-testid={`document-signature-${mark.tone}`} className={`mt-2 flex items-center gap-1.5 text-xs font-semibold ${mark.tone === "firmado" ? "text-emerald-800" : "text-amber-800"}`}>{mark.tone === "firmado" ? <CheckCircle2 className="size-4"/> : <PenLine className="size-4"/>}{mark.text}{mark.tone === "firmado" && document.signature?.signedAt ? ` · ${formatDate(document.signature.signedAt)}` : ""}</span> : null; })()}</button></li>)}</ul> : <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos en esta ficha.</p>}
         </section>
 
         <PrestadorCard state={prestador}/>
 
         <section className={cardClass} data-testid="signature-pointer">
-          <div className="flex items-start gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#eeebf3] text-[#473a6d]"><Pencil className="size-4"/></span><div><h2 className="font-semibold">Mi firma o timbre</h2><p className="mt-1 text-sm text-[#615f73]">Tu firma ahora vive en tu identificación profesional: <strong>Configuración → Profesionales</strong>. Se usa sola en certificados, recetas, consentimientos y presupuestos.</p></div></div>
-          {documentMark ? <div className="mt-3 flex h-20 items-center justify-center rounded-lg border border-[#e6e4ee] bg-white p-2"><Image src={documentMark} alt="Tu firma guardada" width={900} height={400} unoptimized className="h-full w-auto max-w-full object-contain"/></div> : <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Aún no tienes firma guardada.</p>}
+          <div className="flex items-start gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#f6efe8] text-[#594775]"><Pencil className="size-4"/></span><div><h2 className="font-semibold">Mi firma o timbre</h2><p className="mt-1 text-sm text-[#646072]">Tu firma ahora vive en tu identificación profesional: <strong>Configuración → Profesionales</strong>. Se usa sola en certificados, recetas, consentimientos y presupuestos.</p></div></div>
+          {documentMark ? <div className="mt-3 flex h-20 items-center justify-center rounded-lg border border-[#efe9e3] bg-white p-2"><Image src={documentMark} alt="Tu firma guardada" width={900} height={400} unoptimized className="h-full w-auto max-w-full object-contain"/></div> : <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Aún no tienes firma guardada.</p>}
         </section>
       </div>
     </div>}
@@ -560,8 +560,8 @@ function MedicationEditor({ value, onChange }: { value: string; onChange: (next:
       return next;
     }));
   };
-  const field = "mt-1 min-h-11 w-full rounded-lg border border-[#d2d4df] bg-white px-3 py-2 text-base text-[#35343f] outline-none focus:border-[#75669d] focus:ring-2 focus:ring-[#473a6d]/15";
-  const label = "block text-sm font-semibold text-[#35343f]";
+  const field = "mt-1 min-h-11 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 py-2 text-base text-[#37353e] outline-none focus:border-[#7e6b98] focus:ring-2 focus:ring-[#594775]/15";
+  const label = "block text-sm font-semibold text-[#37353e]";
   const number = (index: number, key: "posologia" | "cada" | "duracion", value: string, testId: string, aria: string) =>
     <input className={field} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" autoComplete="off" value={value} aria-label={aria} placeholder={key === "posologia" ? "1" : "Ej. 8"}
       onChange={event => update(index, key, event.target.value.replace(/[^0-9.,]/g, "").slice(0, 7))} data-testid={testId}/>;
@@ -570,13 +570,13 @@ function MedicationEditor({ value, onChange }: { value: string; onChange: (next:
       {TIME_UNIT_KEYS.map(unit => <option key={unit} value={unit}>{TIME_UNITS[unit].singular}</option>)}
     </select>;
   return <fieldset className="space-y-3" data-testid="medication-editor">
-    <legend className="text-sm font-semibold text-[#35343f]">Medicamentos</legend>
+    <legend className="text-sm font-semibold text-[#37353e]">Medicamentos</legend>
     {rows.map((row, index) => {
       const auto = autoQuantityText(row);
       const legacy = !row.unidad && row.dosis.trim();
       const line = medicationLine({ ...row, dosis: row.unidad ? medicationDosis(row) : row.dosis });
-      return <div key={index} className="space-y-3 rounded-xl border border-[#e6e4ee] bg-[#faf9fc] p-3 sm:p-4" data-testid="medication-row">
-        <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold uppercase tracking-wider text-[#6b5d8e]">Medicamento {index + 1}</p>{rows.length > 1 && <button type="button" onClick={() => emit(rows.filter((_, i) => i !== index))} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-rose-800 hover:bg-rose-50" aria-label={`Quitar medicamento ${index + 1}`}><Trash2 className="size-4"/>Quitar</button>}</div>
+      return <div key={index} className="space-y-3 rounded-xl border border-[#efe9e3] bg-[#fdfaf8] p-3 sm:p-4" data-testid="medication-row">
+        <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold uppercase tracking-wider text-[#736289]">Medicamento {index + 1}</p>{rows.length > 1 && <button type="button" onClick={() => emit(rows.filter((_, i) => i !== index))} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-rose-800 hover:bg-rose-50" aria-label={`Quitar medicamento ${index + 1}`}><Trash2 className="size-4"/>Quitar</button>}</div>
         <div><p className={label}>Medicamento</p>
           <MedicationNameInput value={row.nombre} className={field} onChange={text => update(index, "nombre", text)} onPick={suggestion => pick(index, suggestion)}/>
           {controlNotes[row.nombre] && <p className="mt-1 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-900 ring-1 ring-amber-200" role="note" data-testid="medication-control">{controlNotes[row.nombre]}</p>}</div>
@@ -605,17 +605,17 @@ function MedicationEditor({ value, onChange }: { value: string; onChange: (next:
             <optgroup label="Frecuentes en odontología">{VIAS_FRECUENTES.map(via => <option key={`f-${via}`} value={via}>{via}</option>)}</optgroup>
             <optgroup label="Todas (A–Z)">{VIAS.map(via => <option key={via} value={via}>{via}</option>)}</optgroup>
           </select></label>
-        <label className={label}>Indicaciones <span className="font-normal text-[#615f73]">(Opcional)</span>
+        <label className={label}>Indicaciones <span className="font-normal text-[#646072]">(Opcional)</span>
           <textarea className={`${field} min-h-20`} rows={2} value={row.indicaciones ?? ""} onChange={event => update(index, "indicaciones", event.target.value)} placeholder="Ej. Tomar después de las comidas" data-testid="medication-indicaciones"/></label>
         <label className={label}>Cantidad a dispensar
           <input className={field} value={row.cantidad} onChange={event => update(index, "cantidad", event.target.value)} placeholder={auto || "Ej. 1 frasco"} autoComplete="off" data-testid="medication-cantidad"/>
-          {auto && row.cantidad === auto && <span className="mt-1 block text-xs font-normal text-[#615f73]">Calculada automáticamente; puedes cambiarla.</span>}
-          {auto && row.cantidad && row.cantidad !== auto && <button type="button" onClick={() => update(index, "cantidad", auto)} className="mt-1 block min-h-9 text-left text-sm font-semibold text-[#473a6d] underline">Usar cálculo: {auto}</button>}
+          {auto && row.cantidad === auto && <span className="mt-1 block text-xs font-normal text-[#646072]">Calculada automáticamente; puedes cambiarla.</span>}
+          {auto && row.cantidad && row.cantidad !== auto && <button type="button" onClick={() => update(index, "cantidad", auto)} className="mt-1 block min-h-9 text-left text-sm font-semibold text-[#594775] underline">Usar cálculo: {auto}</button>}
         </label>
-        {legacy && <label className={label}>Pauta escrita (receta anterior)<input className={field} value={row.dosis} onChange={event => update(index, "dosis", event.target.value)} data-testid="medication-dosis"/><span className="mt-1 block text-xs font-normal text-[#615f73]">Se reemplaza al elegir la unidad de posología.</span></label>}
-        {(line || row.cantidad) && <div className="rounded-lg bg-white p-2.5 text-sm text-[#35343f] ring-1 ring-[#e6e4ee]" data-testid="medication-preview"><p className="text-xs font-bold uppercase tracking-wider text-[#6b5d8e]">Así se imprimirá</p>{line && <p>{line}</p>}{row.indicaciones?.trim() && <p className="whitespace-pre-line">{row.indicaciones.trim()}</p>}{row.cantidad && <p>Cantidad a dispensar: {row.cantidad}</p>}</div>}
+        {legacy && <label className={label}>Pauta escrita (receta anterior)<input className={field} value={row.dosis} onChange={event => update(index, "dosis", event.target.value)} data-testid="medication-dosis"/><span className="mt-1 block text-xs font-normal text-[#646072]">Se reemplaza al elegir la unidad de posología.</span></label>}
+        {(line || row.cantidad) && <div className="rounded-lg bg-white p-2.5 text-sm text-[#37353e] ring-1 ring-[#efe9e3]" data-testid="medication-preview"><p className="text-xs font-bold uppercase tracking-wider text-[#736289]">Así se imprimirá</p>{line && <p>{line}</p>}{row.indicaciones?.trim() && <p className="whitespace-pre-line">{row.indicaciones.trim()}</p>}{row.cantidad && <p>Cantidad a dispensar: {row.cantidad}</p>}</div>}
       </div>;
     })}
-    {rows.length < MEDICATION_MAX && <button type="button" onClick={() => emit([...rows, blankMedication()])} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#b9b1ce] bg-white px-3 text-sm font-semibold text-[#473a6d] hover:bg-[#f3f1f7]" data-testid="medication-add"><FilePlus2 className="size-4"/>Agregar medicamento</button>}
+    {rows.length < MEDICATION_MAX && <button type="button" onClick={() => emit([...rows, blankMedication()])} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] bg-white px-3 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]" data-testid="medication-add"><FilePlus2 className="size-4"/>Agregar medicamento</button>}
   </fieldset>;
 }
