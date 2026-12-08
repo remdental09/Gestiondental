@@ -18,6 +18,25 @@ export const patients = sqliteTable("patients", {
   updatedAt: text("updated_at").notNull(),
 }, table => [uniqueIndex("patients_owner_rut_unique").on(table.ownerId, table.rut), index("patients_owner_name_idx").on(table.ownerId, table.name)]);
 
+/** Solo duración y costo estimado de GPT-Live; nunca audio ni transcripciones. */
+export const liveSessionUsage = sqliteTable("live_session_usage", {
+  sessionId: text("session_id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  model: text("model").notNull(),
+  day: text("day").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  finalizedAt: text("finalized_at").notNull().default(""),
+  billableSeconds: integer("billable_seconds").notNull().default(0),
+  activeSeconds: integer("active_seconds").notNull().default(0),
+  standbySeconds: integer("standby_seconds").notNull().default(0),
+  estimatedCostMicros: integer("estimated_cost_micros").notNull().default(0),
+  status: text("status").notNull().default("starting"),
+  closeReason: text("close_reason").notNull().default(""),
+}, table => [
+  index("live_session_usage_owner_day_idx").on(table.ownerId, table.day),
+]);
+
 /** Enlaces de admisión compartidos con pacientes: solo se almacena la huella del token. */
 export const patientIntakeLinks = sqliteTable("patient_intake_links", {
   id: integer("id").primaryKey({ autoIncrement: true }),

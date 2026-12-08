@@ -125,7 +125,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   custom_prestaciones: SETTINGS, hidden_prestaciones: SETTINGS, prestacion_names: SETTINGS, prestacion_prices: SETTINGS, import_header_mappings: SETTINGS,
   signature_history: "firma del profesional, no del paciente", signature_unlock: CREDENTIALS,
   cash_sessions: "caja de la clínica", cash_movements: "caja de la clínica", agenda_digest: SYSTEM, space_quotas: SYSTEM, appointment_priority_mails: SYSTEM,
-  _gd_migrations: SYSTEM, account_events: SYSTEM, ai_usage: SYSTEM, audio_transcription_leases: SYSTEM, app_users: CREDENTIALS, auth_rate_limits: CREDENTIALS, auth_sessions: CREDENTIALS, auth_passkeys: CREDENTIALS, auth_passkey_challenges: CREDENTIALS,
+  _gd_migrations: SYSTEM, live_session_usage: SYSTEM, account_events: SYSTEM, ai_usage: SYSTEM, audio_transcription_leases: SYSTEM, app_users: CREDENTIALS, auth_rate_limits: CREDENTIALS, auth_sessions: CREDENTIALS, auth_passkeys: CREDENTIALS, auth_passkey_challenges: CREDENTIALS,
   contact_messages: "mensajes del formulario de contacto", cron_health: SYSTEM, cron_rotation: SYSTEM, dictation_health_daily: SYSTEM,
   google_calendar_connections: CREDENTIALS, google_drive_connections: CREDENTIALS, google_drive_mirrors: CREDENTIALS, mail_senders: CREDENTIALS,
 };

@@ -1,0 +1,40 @@
+# GPT-Live 1.1 y consumo en SpeakDent
+
+## Qué incorpora
+
+En **Configuración**, el titular y los administradores pueden probar una sesión de voz WebRTC y ver:
+
+- Una estimación mensual de las sesiones iniciadas desde SpeakDent, guardada en D1.
+- El gasto reportado por OpenAI para el modelo `gpt-live-1.1`, consultado desde Usage & Costs.
+- El uso activo y en espera, con las tarifas publicadas de **US$0,05/min activo** y **US$0,02/min en espera**.
+
+El estimado de SpeakDent se calcula con el evento final de uso que devuelve GPT-Live. La consulta oficial es un total de la organización OpenAI, por lo que puede incluir uso de GPT-Live 1.1 desde otras aplicaciones. Los costos de OpenAI pueden tardar en aparecer.
+
+La prueba actual es solo voz: no consulta ni cambia fichas, agenda o imágenes. No conserva audio ni transcripciones. SpeakDent guarda el identificador técnico de sesión, duración, estado de cierre y estimación para mostrar el consumo.
+
+## Claves y permisos
+
+- `OPENAI_API_KEY`: clave de proyecto que permite crear sesiones GPT-Live. Permanece como secreto del Worker.
+- `OPENAI_ADMIN_KEY`: clave Admin API de la organización, usada por el servidor para leer `/v1/organization/costs`. Nunca se entrega al navegador.
+
+Ambas se configuran en Cloudflare: **Workers & Pages → gestion-dental-luis-rodriguez → Settings → Variables and Secrets → Production**. La clave Admin API ya quedó configurada como secreto de Production; su permiso efectivo se confirmará cuando el Worker publicado logre consultar costos.
+
+En OpenAI Platform, verifica que el proyecto de `OPENAI_API_KEY` tenga facturación activa y acceso a `gpt-live-1.1`. Para el dato oficial, la Admin API key debe tener permiso de lectura de costos de la organización.
+
+## Uso
+
+1. Abre SpeakDent e inicia sesión como titular o administrador.
+2. Ve a **Configuración** y pulsa **Actualizar gasto** para consultar el mes actual.
+3. Pulsa **Iniciar prueba de voz**, permite el micrófono y luego **Finalizar prueba**. Espera a que el panel confirme el cierre y actualiza el resumen.
+4. Para contrastar el monto oficial en OpenAI Platform, abre **Usage → Costs** y filtra por `gpt-live-1.1`.
+
+La estimación de SpeakDent muestra solo sesiones registradas por SpeakDent para la cuenta conectada. El importe de Usage & Costs es el dato facturado de la organización y no se debe interpretar como costo exclusivo de esta aplicación.
+
+## Endpoints y datos
+
+- `POST /api/live/session`: negocia WebRTC con `gpt-live-1.1`; requiere sesión autenticada.
+- `GET /api/live/usage`: devuelve resumen mensual, últimas sesiones y costo oficial si la Admin API key está disponible.
+- `POST /api/live/usage`: persiste el último uso acumulado y confirma el cierre.
+- La migración `0058_gpt_live_usage.sql` crea `live_session_usage` en D1. Se ejecuta automáticamente antes del despliegue del Worker.
+
+Si no aparece el costo oficial después de publicar, pulsa **Actualizar gasto**. Un error de consulta puede significar que la Admin API key no tiene el permiso de Costs o que OpenAI todavía no ha publicado los datos del periodo. La prueba de voz requiere HTTPS, el secreto de proyecto y acceso del proyecto al modelo.
