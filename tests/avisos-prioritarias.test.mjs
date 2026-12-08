@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import * as nodeModule from 'node:module';
-import { duePriorityMails, googleReminders, isPriorityMailWindow, priorityMail, priorityMailKey, noticeDays, noticeText } from '../lib/priority.ts';
+import { duePriorityMails, googleReminders, isPriorityMailWindow, priorityMail, priorityMailKey, noticeDays, noticeText, cleanRepeatEvery } from '../lib/priority.ts';
 
 const src = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const canRun = typeof nodeModule.registerHooks === 'function' && await import('node:sqlite').then(() => true, () => false);
@@ -24,12 +24,12 @@ test('correo: en la mañana de Chile, una vez por cita, día y plazo', () => {
   assert.equal(isPriorityMailWindow(new Date('2026-12-08T14:20:00Z')), true); // 11:20
   assert.equal(isPriorityMailWindow(new Date('2026-12-08T15:20:00Z')), false); // 12:20
   const none = new Map();
-  assert.equal(duePriorityMails([item], '2026-12-07', none).length, 0);
-  assert.equal(duePriorityMails([item], '2026-12-08', none).length, 1);
-  assert.equal(duePriorityMails([{ ...item, readyAt: 'x' }], '2026-12-08', none).length, 0);
-  const sent = new Map([[priorityMailKey(item), '2026-12-08']]);
-  assert.equal(duePriorityMails([item], '2026-12-09', sent).length, 0);
-  assert.equal(duePriorityMails([{ ...item, day: '2026-12-12' }], '2026-12-09', sent).length, 1);
+  assert.equal(duePriorityMails([item], '2026-12-07', none, new Date('2026-12-07T11:20:00Z')).length, 0);
+  assert.equal(duePriorityMails([item], '2026-12-08', none, new Date('2026-12-08T11:20:00Z')).length, 1);
+  assert.equal(duePriorityMails([{ ...item, readyAt: 'x' }], '2026-12-08', none, new Date('2026-12-08T11:20:00Z')).length, 0);
+  const sent = new Map([[priorityMailKey(item), '2026-12-08T11:20:00Z']]);
+  assert.equal(duePriorityMails([item], '2026-12-09', sent, new Date('2026-12-09T11:20:00Z')).length, 0);
+  assert.equal(duePriorityMails([{ ...item, day: '2026-12-12' }], '2026-12-09', sent, new Date('2026-12-09T11:20:00Z')).length, 1);
   const mail = priorityMail([item], '2026-12-08', 'Clínica de prueba');
   assert.equal(mail.subject, '★ Cita prioritaria en 3 días');
   assert.match(mail.text, /18:00 \(en 3 días\)\n {2}Paciente <Ficticio>\n {2}Corona pieza 1\.6/);
@@ -124,10 +124,10 @@ test('repetición: dice qué días avisa, repite el correo y las notificaciones 
   assert.match(noticeText('2026-12-14', 3, 2), /cada 2 días: el vie 11 dic y dom 13 dic/);
   assert.match(noticeText('2026-12-14', 14, 1), /\(15 avisos\)/);
   const item = { eventId: -1, eventIds: [-1], day: '2026-12-14', time: '17:00', who: 'Paciente Ficticio', patientId: 1, reason: 'Control', note: '', remindDays: 3, repeatEvery: 2, readyAt: null };
-  const sent = new Map([[priorityMailKey(item), '2026-12-11']]);
-  assert.equal(duePriorityMails([item], '2026-12-12', sent).length, 0);
-  assert.equal(duePriorityMails([item], '2026-12-13', sent).length, 1);
-  assert.equal(duePriorityMails([{ ...item, repeatEvery: 0 }], '2026-12-13', sent).length, 0);
+  const sent = new Map([[priorityMailKey(item), '2026-12-11T11:20:00Z']]);
+  assert.equal(duePriorityMails([item], '2026-12-12', sent, new Date('2026-12-12T11:20:00Z')).length, 0);
+  assert.equal(duePriorityMails([item], '2026-12-13', sent, new Date('2026-12-13T11:20:00Z')).length, 1);
+  assert.equal(duePriorityMails([{ ...item, repeatEvery: 0 }], '2026-12-13', sent, new Date('2026-12-13T11:20:00Z')).length, 0);
   assert.deepEqual(googleReminders(3, 1).overrides.map(o => o.minutes), [4320, 2880, 1440, 30]);
   assert.deepEqual(googleReminders(14, 1).overrides.map(o => o.minutes / 1440).slice(0, 4), [14, 3, 2, 1]);
   assert.equal(googleReminders(14, 1).overrides.length, 5);
@@ -141,4 +141,21 @@ test('con la base real: un correo cada día mientras dure el plazo', { skip }, a
   const before = globalThis.__gdMails.length;
   for (const hour of ['2026-12-10T11:20:00Z', '2026-12-10T12:20:00Z', '2026-12-11T11:20:00Z']) await runPriorityMails(new Date(hour));
   assert.equal(globalThis.__gdMails.length - before, 2);
+});
+
+test('ritmo libre: cada N días o cada N horas, sin avisos de noche', () => {
+  assert.equal(cleanRepeatEvery(5), 5);
+  assert.equal(cleanRepeatEvery(-4), -4);
+  for (const value of [31, -24, 1.5, '3', null]) assert.equal(cleanRepeatEvery(value), 0, String(value));
+  assert.match(noticeText('2026-12-14', 14, 5), /cada 5 días/);
+  assert.match(noticeText('2026-12-14', 1, -4), /cada 4 horas, entre las 8:00 y las 22:00, desde el dom 13 dic/);
+  const item = { eventId: -1, eventIds: [-1], day: '2026-12-14', time: '17:00', who: 'Paciente Ficticio', patientId: 1, reason: 'Control', note: '', remindDays: 1, repeatEvery: -4, readyAt: null };
+  const sent = new Map([[priorityMailKey(item), '2026-12-13T11:20:00Z']]);
+  const due = (iso, map = sent) => duePriorityMails([item], iso.slice(0, 10), map, new Date(iso)).length;
+  assert.equal(due('2026-12-13T13:20:00Z'), 0);
+  assert.equal(due('2026-12-13T15:20:00Z'), 1); // 12:20 en Chile: sigue después de la mañana
+  assert.equal(due('2026-12-13T08:00:00Z', new Map()), 0); // 05:00 en Chile
+  assert.equal(due('2026-12-14T20:20:00Z'), 0); // la cita de las 17:00 ya pasó
+  assert.deepEqual(googleReminders(1, -4).overrides.map(o => o.minutes), [1440, 720, 480, 240, 30]);
+  assert.deepEqual(googleReminders(0, -2).overrides.map(o => o.minutes), [360, 240, 120, 30]);
 });
