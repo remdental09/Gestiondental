@@ -9,7 +9,7 @@ export async function clinicalRpc(ownerId: string, method: string, params: unkno
     method: "POST", headers: { "oai-authenticated-user-id": ownerId },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   }));
-  const payload = await response.json();
+  const payload = await response.json() as {error?: unknown; result: { tools: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}[]; structuredContent?:unknown; content:unknown }};
   if (payload.error) throw new Error("Falló la consulta clínica");
   return payload.result;
 }
