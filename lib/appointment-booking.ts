@@ -54,7 +54,7 @@ export function appointmentConflictMessage(candidate: AppointmentCandidate, rows
   for (const row of rows) {
     if (row.status === "cancelada" || row.status === "reagendada") continue;
     const samePatient = candidate.patientId !== null && row.patient_id === candidate.patientId;
-    if (samePatient && reason && normalizedAppointmentText(row.reason) === reason) {
+    if (samePatient && reason && reason !== "atencion" && normalizedAppointmentText(row.reason) === reason) {
       return "Este paciente ya tiene una cita con el mismo motivo ese día.";
     }
     const otherStart = clockMinutes(row.time);
