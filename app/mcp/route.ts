@@ -9,7 +9,7 @@ import { confirmExternalSnapshot, getDriveSnapshot, listDriveBackupQueue } from 
 import { getDb } from "@/db";
 import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { bestStoredNameMatches, hasMinimumPatientName, normalizePatientName, pendingPatientData, storedNameMatchScore } from "@/app/patient-identity";
-import { calendarEvents, evolutions, patients } from "@/db/schema";
+import { calendarEvents, clinicalImages, evolutions, patients } from "@/db/schema";
 import { listBlocks, loadBoxAppointments, validateAppointmentBooking } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
@@ -88,6 +88,34 @@ const tools = [
     title: "Leer odontograma y periodontograma",
     description: "Lee el odontograma y hasta diez exámenes periodontales de una ficha identificada, limitados al propietario autenticado. Úsala para comprobar cambios guardados.",
     inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de la ficha identificada" } }, required: ["patientId"], additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "list_patient_images",
+    title: "Listar imágenes de la ficha",
+    description: "Lista imágenes y radiografías ya asociadas a una ficha identificada. Devuelve fecha en que se guardaron en la ficha, tipo, pieza, nombre e ID para abrirlas con get_patient_image. No confundas esa fecha con la llegada del correo. Solo devuelve datos de la cuenta autenticada.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de ficha devuelto por find_patient" }, kind: { type: "string", description: "Filtro opcional por tipo exacto" }, limit: { type: "integer", description: "Máximo de resultados (1–30; por defecto 20)" } }, required: ["patientId"], additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "get_patient_image",
+    title: "Ver imagen de la ficha",
+    description: "Devuelve como imagen visible un archivo que ya está asociado a la ficha. Llama primero a list_patient_images y usa el ID exacto. No devuelve una URL como sustituto de la imagen.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer" }, imageId: { type: "integer", description: "ID exacto devuelto por list_patient_images" }, preview: { type: "boolean", description: "Usar miniatura si existe; por defecto true. false solicita el original" } }, required: ["patientId", "imageId"], additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "list_received_imaging",
+    title: "Buscar imagenología recibida",
+    description: "Busca archivos que están en «Imagenología recibida» y todavía no se han asociado a una ficha. Puede buscar por nombre del paciente extraído del documento, RUT, archivo, examen o centro; devuelve la fecha y hora real de recepción en SpeakDent, que no es la fecha del informe. Los datos extraídos son sugerencias y no confirman una asignación clínica. Sin query, lista los archivos recientes de la cuenta autenticada.",
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "Nombre, RUT, nombre de archivo, examen o centro; opcional" }, limit: { type: "integer", description: "Máximo de resultados (1–30; por defecto 20)" } }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "get_received_imaging_file",
+    title: "Abrir archivo de imagenología recibida",
+    description: "Abre un archivo de la bandeja encontrado con list_received_imaging. Devuelve la imagen como contenido visual o adjunta el PDF. Incluye la recepción real en SpeakDent. El archivo continúa pendiente de asociar a una ficha.",
+    inputSchema: { type: "object", properties: { imageId: { type: "integer", description: "ID exacto devuelto por list_received_imaging" } }, required: ["imageId"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   { ...periodontalExamTool, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
@@ -262,6 +290,10 @@ function rpcError(id: JsonRpcId, code: number, message: string) {
 }
 
 function toolResult(value: unknown, isError = false) {
+  if (value && typeof value === "object" && "mcpContent" in value) {
+    const result = value as { mcpContent: Array<Record<string, unknown>>; structuredContent?: unknown };
+    return { content: result.mcpContent, ...(result.structuredContent ? { structuredContent: result.structuredContent } : {}), ...(isError ? { isError: true } : {}) };
+  }
   const content = [{ type: "text", text: JSON.stringify(value) }];
   return { content, structuredContent: value, ...(isError ? { isError: true } : {}) };
 }
@@ -303,6 +335,111 @@ async function findPatient(ownerId: string, queryInput: unknown) {
     needsClarification: matches.length > 1,
     matches: matches.map(patient => ({ ...patient, rut: patient.rut || "", evolutionCount: historyByPatient.get(patient.id)?.count ?? 0, latestEvolutionDate: historyByPatient.get(patient.id)?.latestDate ?? null })),
   };
+}
+
+
+async function listPatientImages(ownerId: string, args: JsonRecord) {
+  const patientId = Number(args.patientId);
+  const limit = args.limit === undefined ? 20 : Number(args.limit);
+  if (!Number.isSafeInteger(patientId) || patientId <= 0) return { found: false, error: "Ficha inválida." };
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) return { found: false, error: "El límite debe estar entre 1 y 30." };
+  const db = getDb();
+  const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
+  if (!patient) return { found: false, error: "No encontré esa ficha." };
+  const kind = string(args.kind, 80);
+  const where = kind
+    ? and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId), eq(clinicalImages.kind, kind))
+    : and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId));
+  const rows = await db.select({ id: clinicalImages.id, name: clinicalImages.name, kind: clinicalImages.kind, tooth: clinicalImages.tooth, note: clinicalImages.note, size: clinicalImages.size, contentType: clinicalImages.contentType, addedAt: clinicalImages.addedAt })
+    .from(clinicalImages).where(where).orderBy(desc(clinicalImages.addedAt)).limit(limit);
+  return { found: true, patient: patient.name, count: rows.length, images: rows.map(image => ({ ...image, addedAt: new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(image.addedAt)), toothFDI: image.tooth ? `${String(image.tooth).slice(0, 1)}.${String(image.tooth).slice(1)}` : null, canViewInline: image.contentType.startsWith("image/"), imageId: image.id })) };
+}
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  return btoa(binary);
+}
+
+function chileReceivedAt(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santiago" }).format(date);
+}
+
+function normalizeInboxSearch(value: unknown) {
+  return string(value, 180).normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+async function listReceivedImaging(ownerId: string, args: JsonRecord) {
+  const query = normalizeInboxSearch(args.query);
+  const limit = args.limit === undefined ? 20 : Number(args.limit);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) return { found: false, error: "El límite debe estar entre 1 y 30." };
+  const { env } = await import("cloudflare:workers");
+  if (!env.DB) return { found: false, error: "La bandeja no está disponible." };
+  const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const rows = await env.DB.prepare("SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam, patient_rut, summary FROM report_inbox WHERE owner_id = ? AND received_at >= ? AND doc_kind NOT IN ('examen', 'pase') ORDER BY received_at DESC LIMIT 30")
+    .bind(ownerId, cutoff).all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string; patient_rut: string; summary: string }>();
+  const terms = query.split(/\s+/).filter(Boolean);
+  const matched = rows.results.filter(row => {
+    const haystack = normalizeInboxSearch([row.patient_name, row.patient_rut, row.name, row.subject, row.exam, row.center, row.radiologist, row.summary].join(" "));
+    return !terms.length || terms.every(term => haystack.includes(term));
+  }).slice(0, limit);
+  return {
+    found: true,
+    query: string(args.query, 180) || null,
+    count: matched.length,
+    items: matched.map(row => ({
+      imageId: row.id, name: row.name, contentType: row.content_type, size: row.size, subject: row.subject,
+      receivedAt: row.received_at, receivedOn: chileReceivedAt(row.received_at), readStatus: row.read_status,
+      docKind: row.doc_kind, patientName: row.patient_name || "", patientRut: row.patient_rut || "",
+      center: row.center || "", radiologist: row.radiologist || "", reportDate: row.report_date || "",
+      examDate: row.exam_date || "", exam: row.exam || "", summary: row.summary || "",
+      assignedToPatient: false, note: "Archivo pendiente de asociar a una ficha; los datos extraídos son sugerencias."
+    }))
+  };
+}
+
+async function getPatientImage(ownerId: string, args: JsonRecord) {
+  const patientId = Number(args.patientId), imageId = Number(args.imageId);
+  if (!Number.isSafeInteger(patientId) || patientId <= 0 || !Number.isSafeInteger(imageId) || imageId <= 0) return { found: false, error: "Ficha o imagen inválida." };
+  const { env } = await import("cloudflare:workers");
+  const { thumbKey } = await import("@/lib/image-keys");
+  if (!env.BUCKET) return { found: false, error: "El almacenamiento de imágenes no está disponible." };
+  const db = getDb();
+  const [image] = await db.select().from(clinicalImages).where(and(eq(clinicalImages.id, imageId), eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId))).limit(1);
+  if (!image) return { found: false, error: "La imagen no está asociada a esa ficha o no tienes acceso." };
+  const usePreview = args.preview !== false && image.contentType.startsWith("image/");
+  const previewObject = usePreview ? await env.BUCKET.get(thumbKey(image.objectKey)) : null;
+  const object = previewObject ?? await env.BUCKET.get(image.objectKey);
+  if (!object) return { found: false, error: "El archivo no está disponible en el almacenamiento." };
+  if (object.size > 8 * 1024 * 1024) return { found: false, tooLarge: true, imageId, size: object.size, message: "El archivo supera el límite de visualización directa por MCP. Usa la ficha de SpeakDent para abrir el original." };
+  const data = bytesToBase64(new Uint8Array(await object.arrayBuffer()));
+  const mimeType = previewObject ? "image/jpeg" : image.contentType;
+  const metadata = { imageId, patientId, name: image.name, kind: image.kind, note: image.note, toothFDI: image.tooth ? `${String(image.tooth).slice(0, 1)}.${String(image.tooth).slice(1)}` : null, addedAt: image.addedAt, contentType: mimeType, size: object.size };
+  const attachment = mimeType.startsWith("image/")
+    ? { type: "image", data, mimeType }
+    : { type: "resource", resource: { uri: `speakdent://patient/${patientId}/image/${imageId}`, mimeType, blob: data, _meta: { name: image.name } } };
+  return { mcpContent: [{ type: "text", text: JSON.stringify(metadata) }, attachment], structuredContent: metadata };
+}
+
+async function getReceivedImagingFile(ownerId: string, args: JsonRecord) {
+  const imageId = Number(args.imageId);
+  if (!Number.isSafeInteger(imageId) || imageId <= 0) return { found: false, error: "Archivo inválido." };
+  const { env } = await import("cloudflare:workers");
+  if (!env.DB || !env.BUCKET) return { found: false, error: "La bandeja no está disponible." };
+  const row = await env.DB.prepare("SELECT id, name, content_type, size, subject, object_key, received_at, read_status, doc_kind, patient_name, patient_rut FROM report_inbox WHERE id = ? AND owner_id = ? AND doc_kind NOT IN ('examen', 'pase')")
+    .bind(imageId, ownerId).first<{ id: number; name: string; content_type: string; size: number; subject: string; object_key: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; patient_rut: string }>();
+  if (!row) return { found: false, error: "El archivo no está en la bandeja de imagenología de tu cuenta." };
+  const object = await env.BUCKET.get(row.object_key);
+  if (!object) return { found: false, error: "El archivo ya no está disponible." };
+  if (object.size > 8 * 1024 * 1024) return { found: false, tooLarge: true, imageId, size: object.size, message: "El archivo supera el límite de visualización directa por MCP. Ábrelo desde «Imagenología recibida» en SpeakDent." };
+  const data = bytesToBase64(new Uint8Array(await object.arrayBuffer()));
+  const metadata = { imageId, name: row.name, contentType: row.content_type, size: object.size, receivedAt: row.received_at, receivedOn: chileReceivedAt(row.received_at), docKind: row.doc_kind, patientName: row.patient_name || "", patientRut: row.patient_rut || "", assignedToPatient: false };
+  const attachment = row.content_type.startsWith("image/")
+    ? { type: "image", data, mimeType: row.content_type }
+    : { type: "resource", resource: { uri: `speakdent://inbox/${imageId}`, mimeType: row.content_type, blob: data, _meta: { name: row.name } } };
+  return { mcpContent: [{ type: "text", text: JSON.stringify(metadata) }, attachment], structuredContent: metadata };
 }
 
 async function getPatientRecord(ownerId: string, patientIdInput: unknown) {
@@ -528,6 +665,10 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "get_dental_chart") return readDentalChart(ownerId, input.patientId);
+  if (name === "list_patient_images") return listPatientImages(ownerId, input);
+  if (name === "get_patient_image") return getPatientImage(ownerId, input);
+  if (name === "list_received_imaging") return listReceivedImaging(ownerId, input);
+  if (name === "get_received_imaging_file") return getReceivedImagingFile(ownerId, input);
   if (name === "get_appointment_availability" || name === "create_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5);
     const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
