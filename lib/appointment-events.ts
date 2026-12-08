@@ -80,14 +80,17 @@ export function uniqueAgendaEvents(events: AgendaEvent[], attendance: Record<str
   const statusOf = (event: AgendaEvent) => attendance[event.id > 0 ? `cal:${event.id}` : `app:${-event.id}`] ?? "";
   const cancelled = (event: AgendaEvent) => ["cancelada", "reagendada"].includes(statusOf(event));
   const ordered = [...events].sort((a, b) => Number(cancelled(a)) - Number(cancelled(b)) || Number(a.id >= 0) - Number(b.id >= 0) || a.startAt.localeCompare(b.startAt));
-  const seen = new Set<string>();
+  const seen = new Set<string>(), live = new Set<string>();
   return ordered.filter(event => {
     if (event.allDay) return true;
     const title = normalizedAppointmentText(event.title);
     if (!title) return true;
-    const key = `${localDayOf(event.startAt)}|${title}`;
-    if (seen.has(key)) return false;
+    // Repetida es la misma hora con el mismo título: dos citas el mismo día a distinta hora son dos citas.
+    const key = `${minuteOf(event.startAt)}|${title}`, dayTitle = `${localDayOf(event.startAt)}|${title}`;
+    // La cancelada o reagendada se oculta si ese día queda una vigente con el mismo título (vienen al final del orden).
+    if (seen.has(key) || (cancelled(event) && live.has(dayTitle))) return false;
     seen.add(key);
+    if (!cancelled(event)) live.add(dayTitle);
     return true;
   }).sort((a, b) => a.startAt.localeCompare(b.startAt));
 }

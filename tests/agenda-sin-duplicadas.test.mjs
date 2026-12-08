@@ -66,9 +66,26 @@ test('el respaldo antiguo de calendario (id negativo) no reemplaza a la cita de 
   assert.deepEqual(agenda([google({ id: -3 })]).map(e => e.id), [-7]);
 });
 
+test('dos citas el mismo día con el mismo motivo a distinta hora se ven las dos', () => {
+  const rows = [{ id: 7, patientId: 1, day: '09-12-2026', time: '09:00', reason: 'Control', minutes: 30 }, { id: 8, patientId: 1, day: '09-12-2026', time: '17:00', reason: 'Control', minutes: 30 }];
+  assert.deepEqual(agenda([], ficha(rows)).map(e => e.id), [-7, -8]);
+  // También con eventos de Google titulados solo con el nombre.
+  const two = [google({ id: 50, startAt: '2026-12-09T12:00:00.000Z' }), google({ id: 51, startAt: '2026-12-09T20:00:00.000Z' })];
+  assert.deepEqual(agenda(two, []).map(e => e.id), [50, 51]);
+  // La misma hora y el mismo título, aun sin paciente, sigue siendo una sola.
+  assert.equal(agenda([google({ patientId: null }), google({ id: 51, patientId: null })], []).length, 1);
+});
+
+test('la cancelada o reagendada no vuelve a aparecer si hay otra vigente ese día', () => {
+  const rows = [{ id: 7, patientId: 1, day: '09-12-2026', time: '09:00', reason: 'Control', minutes: 30 }, { id: 8, patientId: 1, day: '09-12-2026', time: '17:00', reason: 'Control', minutes: 30 }];
+  for (const status of ['cancelada', 'reagendada']) assert.deepEqual(agenda([], ficha(rows), { attendance: { 'app:7': status } }).map(e => e.id), [-8]);
+  // Sin otra vigente, la cancelada se sigue viendo.
+  assert.deepEqual(agenda([], ficha(rows.slice(0, 1)), { attendance: { 'app:7': 'cancelada' } }).map(e => e.id), [-7]);
+});
+
 test('la agenda usa la unión y la ficha recibe el enlace', () => {
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /uniqueAgendaEvents\(mergeAgendaEvents\(/);
+  assert.match(page, /uniqueAgendaEvents\(mergedEvents,attendanceForAgenda\(mergedEvents,storedAttendance\)\)/);
   assert.match(readFileSync(new URL('../app/api/clinical/route.ts', import.meta.url), 'utf8'), /appointmentId: agendaSync\.links\[e\.id\]/);
 });
 
