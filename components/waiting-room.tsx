@@ -1,5 +1,6 @@
 "use client";
 
+import { CelularWarning } from "@/components/celular-warning";
 import { useEscape } from "@/components/use-escape";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Clock, ListPlus, MessageCircle, Trash2, X } from "lucide-react";
@@ -98,7 +99,7 @@ export function WaitlistSheet({ patients, canEdit, onClose }: { patients: Patien
       {patient ? <p className="flex items-center justify-between rounded-lg bg-[#f7f1eb] p-2 text-sm"><span className="font-medium">{patient.name}</span><button type="button" className="text-[#594775] underline" onClick={() => setPatient(null)}>Cambiar</button></p> : <>
         <label className="block space-y-1 text-sm font-medium">Paciente<input className={fieldCls} value={query} placeholder="Busca por nombre o RUT, o escribe un nombre nuevo" onChange={event => setQuery(event.target.value)} /></label>
         {matches.length > 0 && <ul className="space-y-1">{matches.map(p => <li key={p.id}><button type="button" className="min-h-11 w-full rounded-lg border border-[#efe9e3] px-2 text-left text-sm hover:bg-[#fbf8f5]" onClick={() => { setPatient(p); setQuery(""); }}>{p.name}{p.rut ? ` · ${p.rut}` : ""}</button></li>)}</ul>}
-        {query.trim().length >= 3 && matches.length === 0 && <label className="block space-y-1 text-sm font-medium">Teléfono (opcional)<input className={fieldCls} inputMode="tel" value={phone} onChange={event => { setName(query); setPhone(event.target.value); }} /></label>}
+        {query.trim().length >= 3 && matches.length === 0 && <label className="block space-y-1 text-sm font-medium">Celular (opcional)<input className={fieldCls} inputMode="tel" value={phone} onChange={event => { setName(query); setPhone(event.target.value); }} /><CelularWarning value={phone} /></label>}
       </>}
       <label className="block space-y-1 text-sm font-medium">Preferencia
         <select className={fieldCls} value={preference} onChange={event => setPreference(event.target.value as WaitPreference)}>{WAIT_PREFERENCES.map(p => <option key={p} value={p}>{WAIT_PREFERENCE_LABEL[p]}</option>)}</select>

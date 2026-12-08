@@ -1,5 +1,6 @@
 "use client";
 
+import { CelularWarning } from "@/components/celular-warning";
 import { useEffect, useRef, useState } from "react";
 import { composePhoneNumber, DEFAULT_PHONE_COUNTRY, PHONE_COUNTRIES, splitPhoneNumber } from "@/lib/phone-countries";
 import { Input } from "@/components/ui/input";
@@ -31,7 +32,7 @@ export function CountryPhoneInput({ value, onChange, inputId, testId, placeholde
     onChange(nextValue);
   };
 
-  return <div className="flex min-w-0 gap-2">
+  return <div className="min-w-0 space-y-1"><div className="flex min-w-0 gap-2">
     <select aria-label="País y código telefónico" autoComplete="tel-country-code" value={country} onChange={event => {
       const nextCountry = event.target.value;
       setCountry(nextCountry);
@@ -53,5 +54,6 @@ export function CountryPhoneInput({ value, onChange, inputId, testId, placeholde
       setNationalNumber(raw);
       emit(country, raw);
     }} placeholder={placeholder} aria-label="Número de teléfono" aria-invalid={invalid} data-testid={testId} className="w-0 min-w-0 flex-1" />
-  </div>;
+  </div>
+  <CelularWarning value={composePhoneNumber(country, nationalNumber)} /></div>;
 }

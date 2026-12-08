@@ -1,3 +1,4 @@
+import { validMinutes } from "@/lib/tramo";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
@@ -1350,16 +1351,18 @@ async function handlePost(request: Request) {
     if (action === "updateAppointment") {
       const appointmentId = Number(input.appointmentId), day = string(input.day, 10), time = string(input.time, 5), reason = string(input.reason, 500);
       if (!Number.isSafeInteger(appointmentId) || appointmentId < 1 || !validDate(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !reason) return error("Revisa fecha, hora y motivo.");
-      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason }, appointmentId);
+      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: validMinutes(input.minutes) }, appointmentId);
       if (conflict) return error(conflict, 409);
       const [a] = await db.update(appointments).set({ day, time, reason }).where(and(eq(appointments.id, appointmentId), eq(appointments.patientId, patientId), eq(appointments.ownerId, ownerId))).returning();
       if (!a) return error("Cita no encontrada en esta ficha.", 404);
+      const minutes = validMinutes(input.minutes);
+      if (minutes) await (await import("@/app/box-db")).db()?.prepare("UPDATE appointments SET minutes = ? WHERE owner_id = ? AND id = ?").bind(minutes, ownerId, a.id).run();
       // Si la cita es la de un próximo control, el control sigue la nueva fecha.
       await import("@/app/followup-db").then(m => m.controlFollowsAppointment(ownerId, a.id, { day: a.day })).catch(() => undefined);
       const [who] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
       const { rescheduleAppointmentInGoogle } = await import("@/app/drive-oauth");
-      const calendar = await rescheduleAppointmentInGoogle(ownerId, a.id, { day, time, title: [who?.name || "", reason].filter(Boolean).join(" · ") }).catch(() => "error" as const);
-      return Response.json({ appointment: { id: a.id, patientId, day: a.day.split("-").reverse().join("-"), time: a.time, reason: a.reason }, calendar });
+      const calendar = await rescheduleAppointmentInGoogle(ownerId, a.id, { day, time, minutes, title: [who?.name || "", reason].filter(Boolean).join(" · ") }).catch(() => "error" as const);
+      return Response.json({ appointment: { id: a.id, patientId, day: a.day.split("-").reverse().join("-"), time: a.time, reason: a.reason, ...(minutes ? { minutes } : {}) }, calendar });
     }
     if (action === "deleteAppointment") {
       const appointmentId = Number(input.appointmentId);

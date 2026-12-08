@@ -1599,8 +1599,8 @@ export async function deleteAgendaEvent(ownerId: string, eventId: number): Promi
   return { ok: true };
 }
 
-/** Cambia título, día y hora de una cita (mantiene su duración). */
-export async function updateAgendaEvent(ownerId: string, eventId: number, change: { title: string; day: string; time: string }): Promise<AgendaEventResult> {
+/** Cambia título, día y tramo de una cita (sin `minutes`, mantiene su duración). */
+export async function updateAgendaEvent(ownerId: string, eventId: number, change: { title: string; day: string; time: string; minutes?: number }): Promise<AgendaEventResult> {
   const config = configuration();
   const { chileLocalToIso } = await import("@/lib/appointment-events");
   const startIso = chileLocalToIso(change.day, change.time);
@@ -1611,9 +1611,9 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
   const splitReason = (value: string) => value.includes(" · ") ? value.slice(value.indexOf(" · ") + 3) : value;
   const isoDay = change.day.split("-")[0].length === 4 ? change.day : change.day.split("-").reverse().join("-");
   if (eventId < 0) {
-    const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: null, day: isoDay, time: change.time, reason: splitReason(title) }, -eventId);
+    const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: null, day: isoDay, time: change.time, reason: splitReason(title), minutes: change.minutes }, -eventId);
     if (conflict) return { ok: false, error: conflict };
-    await database().prepare("UPDATE appointments SET day = ?, time = ?, reason = ? WHERE owner_id = ? AND id = ?").bind(isoDay, change.time, splitReason(title).slice(0, 500), ownerId, -eventId).run();
+    await database().prepare("UPDATE appointments SET day = ?, time = ?, reason = ?, minutes = COALESCE(?, minutes) WHERE owner_id = ? AND id = ?").bind(isoDay, change.time, splitReason(title).slice(0, 500), change.minutes ?? null, ownerId, -eventId).run();
     await followControl(ownerId, -eventId, { day: isoDay });
     return { ok: true };
   }
@@ -1623,10 +1623,10 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
   const linked = await database().prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND calendar_id = ? AND event_id = ?").bind(ownerId, found.ev.calendar_id, found.ev.google_event_id).first<{ appointment_id: number }>();
   if (await calendarTitleAlreadyBooked(ownerId, title, isoDay, change.time, eventId, linked?.appointment_id)) return { ok: false, error: "Ya existe una cita con ese título a esa hora." };
   if (linked) {
-    const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: null, day: isoDay, time: change.time, reason: splitReason(title) }, linked.appointment_id);
+    const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId: null, day: isoDay, time: change.time, reason: splitReason(title), minutes: change.minutes }, linked.appointment_id);
     if (conflict) return { ok: false, error: conflict };
   }
-  const duration = Math.max(15 * 60000, new Date(found.ev.end_at).getTime() - new Date(found.ev.start_at).getTime());
+  const duration = change.minutes ? change.minutes * 60000 : Math.max(15 * 60000, new Date(found.ev.end_at).getTime() - new Date(found.ev.start_at).getTime());
   let googleUpdated: string | undefined;
   const endIso = new Date(new Date(startIso).getTime() + duration).toISOString();
   const wall = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
@@ -1641,7 +1641,7 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "No se pudo cambiar en Google." }; }
   await database().prepare("UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, all_day = 0, imported_at = ? WHERE owner_id = ? AND id = ?").bind(title, startIso, endIso, now(), ownerId, eventId).run();
   if (linked) {
-    await database().prepare("UPDATE appointments SET day = ?, time = ?, reason = ? WHERE owner_id = ? AND id = ?").bind(isoDay, change.time, splitReason(title).slice(0, 500), ownerId, linked.appointment_id).run();
+    await database().prepare("UPDATE appointments SET day = ?, time = ?, reason = ?, minutes = COALESCE(?, minutes) WHERE owner_id = ? AND id = ?").bind(isoDay, change.time, splitReason(title).slice(0, 500), change.minutes ?? null, ownerId, linked.appointment_id).run();
     await followControl(ownerId, linked.appointment_id, { day: isoDay });
     await noteAppWrite(ownerId, linked.appointment_id, googleUpdated);
   }
@@ -1691,7 +1691,7 @@ async function agendaEventForAppointment(ownerId: string, appointmentId: number)
 }
 
 /** Cambia fecha, hora y motivo de una cita de la ficha también en Google Calendar (si está allá). */
-export async function rescheduleAppointmentInGoogle(ownerId: string, appointmentId: number, change: { day: string; time: string; title: string }): Promise<CalendarPushStatus> {
+export async function rescheduleAppointmentInGoogle(ownerId: string, appointmentId: number, change: { day: string; time: string; title: string; minutes?: number }): Promise<CalendarPushStatus> {
   await markAppChanged(ownerId, appointmentId); // la app cambió la cita: si Google trae algo más viejo, gana la app
   const eventId = await agendaEventForAppointment(ownerId, appointmentId).catch(() => null);
   if (!eventId) return "sin-conexion";

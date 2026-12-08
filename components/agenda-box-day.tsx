@@ -1,5 +1,6 @@
 "use client";
 
+import { CelularWarning } from "@/components/celular-warning";
 import { useEscape } from "@/components/use-escape";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ListOrdered, MessageCircle, Palette, Rows3, X } from "lucide-react";
@@ -391,7 +392,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       </div> : <div className="grid gap-2 rounded-lg bg-[#fbf8f5] p-3">
         <p className="text-sm font-semibold">Paciente nuevo</p>
         <label className="space-y-1 text-sm font-medium">Nombre completo<input className={fieldCls} value={newName} maxLength={120} onChange={event => setNewName(event.target.value)} /></label>
-        <label className="space-y-1 text-sm font-medium">Teléfono<input className={fieldCls} type="tel" inputMode="tel" value={newPhone} maxLength={30} placeholder="+56 9 …" onChange={event => setNewPhone(event.target.value)} /></label>
+        <label className="space-y-1 text-sm font-medium">Celular<input className={fieldCls} type="tel" inputMode="tel" value={newPhone} maxLength={30} placeholder="+56 9 …" onChange={event => setNewPhone(event.target.value)} /><CelularWarning value={newPhone} /></label>
         <button type="button" className="min-h-11 text-left text-sm font-medium text-[#594775] underline" onClick={() => setIsNew(false)}>Buscar paciente existente</button>
       </div>}
       <div className="grid grid-cols-2 gap-2">
