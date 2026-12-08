@@ -10,6 +10,12 @@ import { getDb } from "@/db";
 import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { bestStoredNameMatches, hasMinimumPatientName, normalizePatientName, pendingPatientData, storedNameMatchScore } from "@/app/patient-identity";
 import { calendarEvents, evolutions, patients } from "@/db/schema";
+import { listBlocks, loadBoxAppointments, validateAppointmentBooking } from "@/app/agenda-box-db";
+import { db as calendarDatabase } from "@/app/box-db";
+import { ensureTwoWay } from "@/app/calendar-two-way";
+import { pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
+import { isFutureChileAppointment } from "@/lib/appointment-booking";
+import { blocksOn } from "@/lib/agenda-box";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -230,6 +236,20 @@ const tools = [
         sourceTimeZone: { type: "string" }, htmlLink: { type: "string" }, status: { type: "string", enum: ["confirmed", "tentative", "cancelled"] }, allDay: { type: "boolean" }, updatedAt: { type: "string" }
       }, required: ["eventId", "title", "startAt", "endAt"], additionalProperties: false } }
     }, required: ["calendarId", "confirmed", "events"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "get_appointment_availability",
+    title: "Consultar disponibilidad de agenda",
+    description: "Consulta las citas y bloqueos de una fecha en la agenda de SpeakDent (hora de Chile). Si se indica una hora y duración, comprueba además el tramo solicitado. La disponibilidad corresponde a la agenda registrada y sus eventos de Google ya sincronizados; confirma el horario antes de crear la cita.",
+    inputSchema: { type: "object", properties: { day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, time: { type: "string", description: "Hora HH:MM, opcional" }, minutes: { type: "integer", description: "Duración en minutos, opcional (por defecto 30)" } }, required: ["day"], additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "create_appointment",
+    title: "Crear cita en SpeakDent",
+    description: "Agenda a un paciente existente en SpeakDent en hora de Chile, comprobando la identidad y los cruces antes de guardar. La orden expresa del profesional autoriza crearla. Devuelve el ID de la cita releída y el estado real de sincronización con Google Calendar. Busca primero al paciente con find_patient; ante homónimos aclara RUT o fecha de nacimiento.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID confirmado por find_patient" }, fullName: { type: "string", description: "Nombre registrado o dictado del paciente" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si corresponde" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD para distinguir homónimos" }, day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, time: { type: "string", description: "Hora HH:MM en Chile" }, minutes: { type: "integer", description: "Duración de 15 a 240 minutos, en múltiplos de 15" }, reason: { type: "string", description: "Motivo de la cita" }, confirmed: { type: "boolean", description: "true solo tras la orden expresa del profesional" } }, required: ["patientId", "fullName", "day", "time", "minutes", "reason", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },];
 
@@ -488,12 +508,59 @@ async function noteDigest(body: string) {
   return Array.from(new Uint8Array(hash)).map(value => value.toString(16).padStart(2, "0")).join("").slice(0, 24);
 }
 
+async function appointmentAvailability(ownerId: string, day: string, time?: string, minutes = 30) {
+  const appointments = await loadBoxAppointments(ownerId, day, day);
+  const blocks = blocksOn(await listBlocks(ownerId, day, day), day);
+  const start = time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null;
+  const overlaps = (from: string, duration: number) => {
+    const other = Number(from.slice(0, 2)) * 60 + Number(from.slice(3));
+    return start !== null && start < other + duration && other < start + minutes;
+  };
+  const busy = appointments.filter(item => item.status !== "cancelada" && item.status !== "reagendada");
+  const conflicts = busy.filter(item => overlaps(item.start, item.minutes));
+  const blocked = blocks.filter(item => overlaps(item.start, Number(item.end.slice(0, 2)) * 60 + Number(item.end.slice(3)) - Number(item.start.slice(0, 2)) * 60 - Number(item.start.slice(3))));
+  return { day, time: time ?? null, minutes: time ? minutes : null, available: start === null ? null : conflicts.length === 0 && blocked.length === 0, busy: busy.map(item => ({ start: item.start, minutes: item.minutes, source: item.source, boxId: item.boxId })), blocks: blocks.map(item => ({ start: item.start, end: item.end, boxId: item.boxId })), conflicts: conflicts.length, blocked: blocked.length };
+}
+
 async function callTool(ownerId: string, name: unknown, args: unknown) {
   const input = safeArgs(args);
   if (!input) throw new Error("Los argumentos de la herramienta deben ser un objeto.");
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "get_dental_chart") return readDentalChart(ownerId, input.patientId);
+  if (name === "get_appointment_availability" || name === "create_appointment") {
+    const day = string(input.day, 10), time = string(input.time, 5);
+    const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
+    if (!validDate(day) || (name === "create_appointment" || time) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(minutes) || minutes < 15 || minutes > 240 || minutes % 15 !== 0 || (time && Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440)) return { error: "Indica fecha, hora y duración válidas en Chile (15 a 240 minutos, en módulos de 15)." };
+    if (time && !isFutureChileAppointment(day, time)) return { error: "La fecha y la hora deben ser futuras." };
+    // La agenda de la aplicación actualiza Google bajo demanda antes de mostrar los cupos.
+    const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
+      .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
+      .catch(() => "failed" as const);
+    const availability = { ...await appointmentAvailability(ownerId, day, time || undefined, minutes), calendarRefresh };
+    if (name === "get_appointment_availability") return availability;
+    if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability };
+    if (calendarRefresh === "failed") return { created: false, error: "No se pudo actualizar Google Calendar para comprobar los cruces. Intenta nuevamente.", availability };
+    const patientId = Number(input.patientId), reason = string(input.reason, 500);
+    if (!Number.isSafeInteger(patientId) || patientId <= 0 || !reason || !string(input.fullName, 180)) return { created: false, error: "Confirma paciente y motivo de la cita." };
+    const db = getDb();
+    const [patient] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
+    if (!patient) return { created: false, error: "No se encontró la ficha indicada." };
+    const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, input, db);
+    if (identityError) return { created: false, ...identityError };
+    const conflict = await validateAppointmentBooking(ownerId, { patientId, day, time, minutes, reason });
+    if (conflict || !availability.available) return { created: false, error: conflict ?? "Ese horario ya tiene una cita o bloqueo.", availability };
+    await ensureTwoWay();
+    const database = calendarDatabase();
+    if (!database) return { created: false, error: "La agenda no está disponible." };
+    // Una inserción condicional evita duplicar una hora si dos solicitudes llegan juntas.
+    const saved = await database.prepare("INSERT INTO appointments (owner_id, patient_id, day, time, minutes, reason, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id")
+      .bind(ownerId, patientId, day, time, minutes, reason, now(), ownerId, day, Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes, Number(time.slice(0, 2)) * 60 + Number(time.slice(3))).first<{ id: number }>();
+    if (!saved) return { created: false, error: "El horario fue ocupado mientras se creaba la cita." };
+    const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason }, patient.name, patientId).catch(() => "error" as const);
+    const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string }>();
+    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok" };
+  }
   if (name === "save_periodontal_exam") return savePeriodontalExam(ownerId, input, verifyWriteIdentity);
   if (name === "create_patient") return createPatient(ownerId, input);
   if (name === "update_patient_contact") return updatePatientContact(ownerId, input);

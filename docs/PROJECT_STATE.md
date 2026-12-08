@@ -763,3 +763,5 @@ Test: `tests/dictado-feedback-real.test.mjs`.
 ## Conector MCP desde Claude
 
 La pantalla «Autorizar» del conector MCP solo permitía en `form-action` volver a chatgpt.com, y el navegador bloqueaba la redirección final hacia otros clientes (Claude). Ahora `lib/oauth-consent-csp.ts` agrega solo el origen de la dirección de retorno que el cliente registró (https, o http del propio equipo). La biblioteca OAuth ya valida esa dirección contra el cliente registrado. Conectar en claude.ai → Personalizar → Conectores, con la URL `https://gestion-dental-luis-rodriguez.remdental09.workers.dev/mcp`. Test: `tests/mcp-conector-claude.test.mjs`.
+
+El MCP ofrece `get_appointment_availability` para ver citas y bloqueos de un día y comprobar un tramo en hora de Chile; actualiza primero los eventos de Google bajo demanda. `create_appointment` identifica una ficha existente, exige la orden confirmada, evita horarios pasados y cruces, guarda una cita nativa, relee su ID y devuelve `syncedToGoogle` junto con el estado de envío a Google Calendar. Ante fallo de actualización de Google no crea la cita. Prueba con datos ficticios: `tests/mcp-appointments.test.mjs`.
