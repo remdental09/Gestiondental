@@ -153,7 +153,6 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 @media (max-width: 639px) {
   header.fx-glass > div:first-child { padding-inline: 8px; gap: 4px; }
   header.fx-glass > div:first-child > div:first-child { gap: 2px; flex-shrink: 0; }
-  header.fx-glass > div:first-child > div:first-child > button:nth-of-type(3) { display: none; }
   header.fx-glass [data-testid="open-profile"] { padding-inline: 10px; }
   header.fx-glass [data-testid="open-profile"] span { display: none; }
   [data-testid="ficha-dictar-bar"] { flex-direction: column; align-items: stretch; }
