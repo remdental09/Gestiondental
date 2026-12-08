@@ -1,4 +1,5 @@
-import { applyEvolutionPolicy, describeFinding, facesLabel, planChartWrites, structureTranscript, surfacesNotApplied, type ChartAction, type ChartSnapshot, type OdontogramChange, type OdontogramSurface } from "./dictation/proposal.ts";
+import { applyEvolutionPolicy, describeFinding, facesLabel, planChartWrites, structureTranscript, surfacesNotApplied, toothMentions, type ChartAction, type ChartSnapshot, type OdontogramChange, type OdontogramSurface } from "./dictation/proposal.ts";
+import { doneTodayText, ENDO_ACT, FACE_WORD, fillingDone, noteSentences, PROVISIONAL, sealantDone } from "./dictation/done-today.ts";
 import { formatFdiTooth } from "./tooth-numbering.ts";
 import { hasNoSurfaces, isLesionStatus, isNotInMouth, lesionBlocker } from "./tooth-status.ts";
 
@@ -49,7 +50,31 @@ export function proposeChangesFromEvolution(body: string, today: string, chart: 
     return false;
   });
   const checked = fitToMouth(items, chart);
-  return { items: checked.items, notices: [...new Set([...filtered, ...checked.notices])], cards: cardsFromChanges(checked.items, chart) };
+  return { items: checked.items, notices: [...new Set([...filtered, ...checked.notices, ...missingFaceNotices(body, today, checked.items)])], cards: cardsFromChanges(checked.items, chart) };
+}
+
+/** Lo que se hizo en una pieza pero no se puede marcar porque falta la cara: se pregunta en vez de callar. */
+function missingFaceNotices(body: string, today: string, items: OdontogramChange[]): string[] {
+  const all = noteSentences(body);
+  const withFace = new Set(items.filter((item) => item.kind === "surface").map((item) => item.tooth));
+  // «… en la 4.6 y otra restauración en la 3.6»: cada una dice (o no) su cara.
+  const teethIn = (text: string) => toothMentions(text).flatMap((found) => (found.ok ? [found.tooth] : []));
+  const asked = noteSentences(doneTodayText(body)).flatMap((line) => line.split(/\s+y\s+(?=otr[ao]s?\s)/iu).map((part, index) => (index ? `Se realiza ${part}` : part))).filter((sentence) => {
+    const filling = fillingDone(sentence);
+    if (!filling && !sealantDone(sentence)) return false;
+    const own = teethIn(sentence);
+    // Sin pieza en la frase, es la de la frase anterior que la nombra.
+    const teeth = own.length ? own : teethIn(all.slice(0, Math.max(0, all.indexOf(sentence))).reverse().find((other) => teethIn(other).length) ?? "");
+    // La obturación provisoria que sella una endodoncia entre sesiones no lleva cara.
+    if (filling && PROVISIONAL.test(sentence) && all.some((other) => ENDO_ACT.test(other)
+      && (!own.length || other === sentence || teethIn(other).some((tooth) => teeth.includes(tooth))))) return false;
+    const marked = new Set(structureTranscript(sentence, { today }).odontogram.filter((item) => item.kind === "surface").map((item) => item.tooth));
+    // Cara dicha para toda la frase: ya está dicha, aunque las reglas no la conviertan en propuesta.
+    if (FACE_WORD.test(sentence) && !marked.size) return false;
+    // Si la nota ya marca una cara en esas piezas, no se vuelve a preguntar.
+    return !teeth.length || teeth.some((tooth) => !marked.has(tooth) && !withFace.has(tooth));
+  });
+  return [...new Set(asked)].map((sentence) => `Falta la cara: «${sentence.replace(/\.$/, "")}». No se marca en el odontograma; vuelve y agrégala a la nota, o márcala en la pieza.`);
 }
 
 const isImplantStatus = (status: string | undefined) => status === "Implante" || status === "Implante con pilar";
