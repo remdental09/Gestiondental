@@ -14,7 +14,7 @@ export async function sendPriority(method: "PUT" | "PATCH" | "DELETE", body: { e
   const { calendar } = await response.json().catch(() => ({})) as { calendar?: string };
   window.dispatchEvent(new Event("gd-priorities-changed"));
   if (method === "PUT" && (calendar === "error" || calendar === "solo-lectura")) window.alert(calendar === "error"
-    ? "La cita quedó prioritaria, pero no se pudo poner la notificación en Google Calendar. Vuelve a guardarla en unos minutos."
+    ? "La cita quedó prioritaria, pero no se pudo poner la notificación en Google Calendar. En unos minutos, entra a «★ Prioritarias», toca «Editar» y «Guardar»."
     : "La cita quedó prioritaria, pero tu Google Calendar está en solo lectura: sin notificación en el celular. En Agenda → Google Calendar, toca «reconecta».");
 }
 
