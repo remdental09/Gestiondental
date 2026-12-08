@@ -4,7 +4,7 @@ import { useEscape } from "@/components/use-escape";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ListOrdered, MessageCircle, Palette, Rows3, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AGENDA_CHANGED, AGENDA_SYNCED } from "@/components/next-controls";
+import { AGENDA_CHANGED, AGENDA_SYNCED, CONTROLS_CHANGED } from "@/components/next-controls";
 import { NO_PRIORITY, PriorityField, sendPriority } from "@/components/priority";
 import { priorityText, type PriorityItem } from "@/lib/priority";
 import {
@@ -16,6 +16,7 @@ import type { Professional } from "@/lib/professionals";
 import { chileClock, minutesBetween, nextTimes, waitLabel } from "@/lib/appointment-cycle";
 import { FreedSlotSuggestions, WaitingRoom, WaitlistSheet } from "@/components/waiting-room";
 import { isStaffRole, selectableStatuses } from "@/lib/role-policy";
+import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { canMarkConfirmed, confirmationLink, confirmationSummary, statusAfterAsking } from "@/lib/confirmacion-whatsapp";
 import { answerLink, answerTokenFor, LINK_FAILED, registerAnswerLink } from "@/lib/enlace-confirmacion";
 import { useAgendaRefresh } from "@/components/use-agenda-refresh";
@@ -28,6 +29,7 @@ type Draft = { boxId: number | null; day: string; time: string; minutes: number;
 
 const chileToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const chileNowMinutes = () => { const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number); return h * 60 + m; };
+const chileNowTime = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const longDay = (day: string) => new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
 const fieldCls = "h-11 w-full rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm";
@@ -94,13 +96,14 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   useEffect(() => {
     const onSynced = () => void load();
     window.addEventListener(AGENDA_SYNCED, onSynced);
-    window.addEventListener(AGENDA_CHANGED, onSynced); // agendada o editada fuera de esta vista («Nueva cita»)
+    window.addEventListener(AGENDA_CHANGED, onSynced);
+    window.addEventListener(CONTROLS_CHANGED, onSynced);
     const timer = window.setInterval(() => { setNowMin(chileNowMinutes()); setNowIso(new Date().toISOString()); }, 30000);
     const query = window.matchMedia("(max-width: 1535px)");
     const apply = () => setMobile(query.matches);
     apply();
     query.addEventListener?.("change", apply);
-    return () => { window.removeEventListener(AGENDA_SYNCED, onSynced); window.removeEventListener(AGENDA_CHANGED, onSynced); window.clearInterval(timer); query.removeEventListener?.("change", apply); };
+    return () => { window.removeEventListener(AGENDA_SYNCED, onSynced); window.removeEventListener(AGENDA_CHANGED, onSynced); window.removeEventListener(CONTROLS_CHANGED, onSynced); window.clearInterval(timer); query.removeEventListener?.("change", apply); };
   }, [load]);
 
   const changed = useCallback(async (message?: string) => {
@@ -168,6 +171,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   /** Profesional por defecto del cupo: el del horario del box a esa hora; si no hay, el principal. */
   const openSlot = (boxId: number | null, time: string, minutes = 30, professionalId?: number | null) => {
     if (assistant) return;
+    if (!isFutureChileAppointment(day, time)) { setNotice("No puedes agendar una hora que ya pasó."); return; }
     const fromSchedule = professionalId ?? (boxId === null ? null : freeSlots(data?.schedules ?? [], boxId, day, [], []).find(s => toMinutes(s.start) <= toMinutes(time) && toMinutes(time) < toMinutes(s.start) + s.minutes)?.professionalId ?? null);
     const active = (id: number | null) => id !== null && professionals.some(p => p.id === id && p.active) ? id : null;
     setDraft({ boxId, day, time, minutes, professionalId: active(fromSchedule) ?? active(proFilter === "" ? null : proFilter) ?? ownerPro });
@@ -392,7 +396,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       </div>}
       <div className="grid grid-cols-2 gap-2">
         {boxSelect(false)}
-        <label className="space-y-1 text-sm font-medium">Hora<input type="time" step={900} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
+        <label className="space-y-1 text-sm font-medium">Hora<input type="time" step={900} min={tab === "cita" && draft.day === chileToday() ? chileNowTime() : undefined} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
         <label className="space-y-1 text-sm font-medium">Duración<select className={fieldCls} value={minutes} onChange={event => setMinutes(Number(event.target.value))}>{DURATIONS.map(m => <option key={m} value={m}>{m} min ({m / 15} {m === 15 ? "módulo" : "módulos"})</option>)}</select></label>
         <label className="space-y-1 text-sm font-medium">Profesional<select className={fieldCls} value={professionalId ?? ""} onChange={event => setProfessionalId(event.target.value ? Number(event.target.value) : null)} data-testid="slot-professional">{professionals.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       </div>
