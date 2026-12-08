@@ -18,6 +18,7 @@ export async function sendPriority(method: "PUT" | "PATCH" | "DELETE", body: { e
 export function usePriorities(enabled: boolean, stamp: string) {
   const [items, setItems] = useState<PriorityItem[]>([]);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
   const tick = useAgendaRefresh();
   const [own, setOwn] = useState(0);
   useEffect(() => {
@@ -32,12 +33,12 @@ export function usePriorities(enabled: boolean, stamp: string) {
       .then(async response => {
         if (!response.ok) throw new Error();
         const data = await response.json() as { items?: PriorityItem[] };
-        if (alive) { setItems(data.items ?? []); setError(""); }
+        if (alive) { setItems(data.items ?? []); setLoaded(true); setError(""); }
       })
       .catch(() => { if (alive) setError("No se pudieron leer las citas prioritarias."); });
     return () => { alive = false; };
   }, [enabled, stamp, tick, own]);
-  return { items, error };
+  return { items, error, loaded };
 }
 
 function RemindDays({ value, onChange }: { value: number; onChange: (value: number) => void }) {
@@ -111,7 +112,8 @@ export function PriorityList({ mode, items, error, onEdit, onOpenPatient }: { mo
     try { await sendPriority("PATCH", { eventId: item.eventId, ready: value }); }
     catch (cause) { setFailure(cause instanceof Error ? cause.message : "No se pudo guardar."); }
   }, []);
-  if (mode === "avisos" && !shown.length) return null;
+  // Si no se pudieron leer, el recuadro lo dice: sin aviso parecería que no hay nada que preparar.
+  if (mode === "avisos" && !shown.length) return error ? <p role="alert" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-950">{error}</p> : null;
   return <section aria-label={mode === "avisos" ? "Prioritarias por preparar" : "Agenda prioritaria"} data-testid={`priority-${mode}`} className={mode === "avisos" ? "mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3" : ""}>
     {mode === "avisos" && <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-amber-950"><Star className="size-4 fill-amber-400 text-amber-500" />Prioritarias por preparar ({shown.length})</h3>}
     {(error || failure) && <p role="alert" className="mb-2 text-sm font-medium text-[#a43542]">{failure || error}</p>}

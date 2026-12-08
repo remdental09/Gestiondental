@@ -8,3 +8,5 @@ CREATE TABLE IF NOT EXISTS `appointment_priorities` (
 	`updated_at` text NOT NULL,
 	PRIMARY KEY(`owner_id`, `source`, `ref_id`)
 );
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS calendar_events_owner_event_idx ON calendar_events (owner_id, google_event_id);

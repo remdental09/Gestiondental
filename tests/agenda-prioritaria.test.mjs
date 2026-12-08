@@ -49,15 +49,16 @@ test('con base real: la estrella sigue a la cita, se cierra sola y no cruza espa
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(`CREATE TABLE patients (id INTEGER PRIMARY KEY, owner_id TEXT, name TEXT);
     CREATE TABLE appointments (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT, patient_id INTEGER NOT NULL, day TEXT, time TEXT, reason TEXT, created_at TEXT);
-    CREATE TABLE calendar_events (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT, calendar_id TEXT, google_event_id TEXT, title TEXT, start_at TEXT, end_at TEXT, status TEXT, patient_id INTEGER);
+    CREATE TABLE calendar_events (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT, calendar_id TEXT, google_event_id TEXT, title TEXT, start_at TEXT, end_at TEXT, status TEXT, patient_id INTEGER, imported_at TEXT NOT NULL DEFAULT '');
     INSERT INTO patients VALUES (1, 'A', 'Paciente Ficticio');
     INSERT INTO appointments (owner_id, patient_id, day, time, reason) VALUES ('A', 1, '2026-12-11', '18:00', 'Instalar corona');
     INSERT INTO calendar_events (owner_id, calendar_id, google_event_id, title, start_at, status, patient_id) VALUES ('A', 'c', 'g1', 'Paciente Ficticio · Instalar corona', '2026-12-11T21:00:00.000Z', 'confirmed', 1), ('A', 'c', 'g2', 'Paciente nuevo · Prótesis', '2026-12-09T13:00:00.000Z', 'confirmed', NULL);`);
+  let queries = 0;
   const statement = (sql, values = []) => ({
     bind: (...next) => statement(sql, next),
-    run: async () => { sqlite.prepare(sql).run(...values); return {}; },
-    first: async () => sqlite.prepare(sql).get(...values) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
+    run: async () => { queries++; sqlite.prepare(sql).run(...values); return {}; },
+    first: async () => { queries++; return sqlite.prepare(sql).get(...values) ?? null; },
+    all: async () => { queries++; return { results: sqlite.prepare(sql).all(...values) }; },
   });
   globalThis.__gdTestEnv = { DB: { prepare: (sql) => statement(sql) } };
   const db = await import('../app/priority-db.ts');
@@ -78,6 +79,15 @@ test('con base real: la estrella sigue a la cita, se cierra sola y no cruza espa
   assert.ok((await db.listPriorities('A', '2026-12-07'))[1].readyAt);
   await db.savePriority('A', -1, { note: 'Corona y perno', remindDays: 7 });
   assert.equal((await db.listPriorities('A', '2026-12-07'))[1].readyAt, null);
+  // Sin nota propia se recuerda el motivo: guardar ese mismo texto solo cambia los días.
+  await db.savePriority('A', -1, { note: '', remindDays: 7 });
+  await db.setPriorityReady('A', -1, true);
+  await db.savePriority('A', -1, { note: 'Instalar corona', remindDays: 14 });
+  assert.ok((await db.listPriorities('A', '2026-12-07'))[1].readyAt);
+  // «Reagendada» no apaga el aviso de la cita que se movió.
+  sqlite.exec("INSERT INTO appointment_attendance VALUES ('A', 'app', 1, 'reagendada', 'x')");
+  assert.equal((await db.listPriorities('A', '2026-12-07')).length, 2);
+  sqlite.exec("DELETE FROM appointment_attendance");
 
   // Reagendar mueve la estrella; atendida, cancelada en Google, borrada o pasada dejan de mostrarse.
   sqlite.exec("UPDATE appointments SET day = '2026-12-18' WHERE id = 1");
@@ -88,4 +98,34 @@ test('con base real: la estrella sigue a la cita, se cierra sola y no cruza espa
   assert.deepEqual(await db.listPriorities('A', '2026-12-19'), []);
   assert.equal(await db.removePriority('A', -1), true);
   assert.deepEqual(await db.listPriorities('A', '2026-12-07'), []);
+
+  // Un evento sin ficha que luego se asigna y se mueve a otro calendario conserva la estrella.
+  sqlite.exec("INSERT INTO calendar_events (id, owner_id, calendar_id, google_event_id, title, start_at, status, imported_at) VALUES (10, 'A', 'c', 'g3', 'Sin ficha · Corona', '2026-12-10T13:00:00.000Z', 'confirmed', '1')");
+  await db.savePriority('A', 10, { note: 'Corona', remindDays: 3 });
+  sqlite.exec("UPDATE calendar_events SET status = 'cancelled' WHERE id = 10; INSERT INTO calendar_events (id, owner_id, calendar_id, google_event_id, title, start_at, status, imported_at) VALUES (11, 'A', 'otro', 'g3', 'Sin ficha · Corona', '2026-12-10T14:00:00.000Z', 'confirmed', '2')");
+  assert.deepEqual((await db.listPriorities('A', '2026-12-07')).map(i => [i.time, i.eventIds]), [['11:00', [11]]]);
+  sqlite.exec("INSERT INTO appointments (id, owner_id, patient_id, day, time, reason) VALUES (7, 'A', 1, '2026-12-12', '09:00', 'Corona'); INSERT INTO appointment_google_events (owner_id, appointment_id, google_sub, calendar_id, event_id) VALUES ('A', 7, 's', 'otro', 'g3')");
+  assert.deepEqual((await db.listPriorities('A', '2026-12-07')).map(i => [i.who, i.day, i.eventIds]), [['Paciente Ficticio', '2026-12-12', [-7, 11]]]);
+  assert.equal(await db.removePriority('A', 11), true);
+  assert.deepEqual(await db.listPriorities('A', '2026-12-07'), []);
+
+  // Muchas marcas antiguas y vigentes no multiplican las consultas.
+  for (let i = 100; i < 250; i++) {
+    sqlite.exec(`INSERT INTO appointments (id, owner_id, patient_id, day, time, reason) VALUES (${i}, 'A', 1, '${i % 2 ? '2026-01-05' : '2026-12-20'}', '09:00', 'Control')`);
+    await db.savePriority('A', -i, { note: '', remindDays: 3 });
+  }
+  queries = 0;
+  assert.equal((await db.listPriorities('A', '2026-12-07')).length, 75);
+  assert.equal(queries, 2);
+});
+
+test('«Día por box» ofrece la estrella, se refresca al agendar fuera y la lista avisa si no se pudo leer', () => {
+  const box = src('components/agenda-box-day.tsx'), page = src('app/page.tsx');
+  assert.match(box, /<PriorityField value=\{priority\}/);
+  assert.match(box, /data-testid="sheet-star"/);
+  assert.match(box, /addEventListener\(AGENDA_CHANGED, onSynced\)/);
+  assert.match(page, /<AgendaBoxDay [^>]*onStar=\{starTarget\}/);
+  assert.equal(page.match(/<PriorityList mode="avisos" items=\{priorities\.items\} error=\{priorities\.error\}/g).length, 2);
+  assert.match(page, /setNewAppt\(null\);\s*await star\(-data\.appointment\.id\)/);
+  assert.match(src('components/priority.tsx'), /return error \? <p role="alert"/);
 });
