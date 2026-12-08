@@ -187,7 +187,7 @@ export function cardsFromChanges(items: OdontogramChange[], chart: ChartSnapshot
   for (const item of items) byTooth.set(item.tooth, [...(byTooth.get(item.tooth) ?? []), item]);
   const cards: ChangeCard[] = [...byTooth].sort((a, b) => a[0] - b[0]).map(([tooth, list]) => {
     const lines: ChangeCard["lines"] = [];
-    const surfaces = list.filter((item) => item.kind === "surface" && item.surface && item.finding);
+    const surfaces = list.filter((item) => item.kind === "surface" && item.surface && item.finding && !item.underCrown);
     for (const item of [...surfaces].sort((a, b) => SURFACE_ORDER.indexOf(a.surface!) - SURFACE_ORDER.indexOf(b.surface!))) {
       lines.push({
         label: `Cara ${facesLabel(tooth, [item.surface!])}`,
@@ -202,6 +202,7 @@ export function cardsFromChanges(items: OdontogramChange[], chart: ChartSnapshot
     const advisory = list.find((item) => item.advisory || item.coherence === "reemplaza" || item.conflict);
     const losses = lossesFor(tooth, list, chart);
     const note = [
+      list.some((item) => item.underCrown) ? "Lo que había en las caras queda bajo la corona; el diagnóstico se conserva en la evolución." : "",
       advisory ? advisory.advisory ?? (advisory.conflict ? "La IA y las reglas no coinciden: revísalo." : "Reemplaza lo ya registrado: revísalo.") : "",
       losses.lost.length ? `Al guardar se reemplaza o se quita: ${losses.lost.join("; ")}.` : "",
     ].filter(Boolean).join(" ");
