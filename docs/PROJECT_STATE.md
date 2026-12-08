@@ -7,6 +7,7 @@
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
 ## Funcionalidad actual
+- Acceso rápido de la ficha (dic 2026): incluye «Exámenes y pases», que abre la misma sección del menú lateral y muestra cuántos hay pendientes.
 - Material de la corona (dic 2026): si no se dictó, la hoja «Esto va a cambiar en el odontograma» lo pregunta (opcional): zirconio, disilicato de litio, metal porcelana, PMMA, resina u otro. «Metal porcelana» sugiere el cobro metal cerámica. Pendiente: onlay/overlay/inlay y removibles desde el dictado, y marcar el provisorio de PMMA.
 - El odontograma muestra el resultado (dic 2026): si en la sesión se cementa la corona definitiva (aunque antes se diga «tallado para corona»), la pieza queda como corona y las caras (de hoy o de sesiones anteriores) salen del dibujo (`underCrown`, `coversFaces`, `clearSurfaces`); quedan en la historia de la pieza y en la general. Ante cualquier duda las caras se conservan. Regla del dentista: provisorios que quedan en boca sí pueden marcarse; los pasos de endodoncia van al endograma.
 - Dictado y odontograma (dic 2026): «Restauración de resina…» dicha sin verbo cuenta como hecha si en la misma atención se dijo que se eliminó la caries de esa pieza (antes quedaban caries y obturación en la misma cara y al guardar se descartaban las dos). El dictado pregunta «Esto va a cambiar en el odontograma» también con el detalle abierto.
