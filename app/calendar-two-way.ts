@@ -147,11 +147,14 @@ export async function createAppointmentFromGoogle(ownerId: string, googleSub: st
   const minutes = minutesBetween(event.start?.dateTime, event.end?.dateTime);
   const reason = reasonFromTitle(event.summary ?? "", patient.name);
   const { normalizedAppointmentText } = await import("@/lib/appointment-booking");
-  const sameDay = await db.prepare("SELECT a.id, a.time, a.reason, l.event_id AS linked_event_id FROM appointments a LEFT JOIN appointment_google_events l ON l.owner_id = a.owner_id AND l.appointment_id = a.id WHERE a.owner_id = ? AND a.patient_id = ? AND a.day = ? ORDER BY a.time LIMIT 500")
-    .bind(ownerId, patient.id, when.day).all<{ id: number; time: string; reason: string; linked_event_id: string | null }>();
-  // Coincidencia horaria o mismo motivo el mismo día: enlaza la cita existente y evita crear otra por un evento duplicado/desfasado.
+  const sameDay = await db.prepare("SELECT a.id, a.time, a.minutes, a.reason, l.event_id AS linked_event_id FROM appointments a LEFT JOIN appointment_google_events l ON l.owner_id = a.owner_id AND l.appointment_id = a.id WHERE a.owner_id = ? AND a.patient_id = ? AND a.day = ? ORDER BY a.time LIMIT 500")
+    .bind(ownerId, patient.id, when.day).all<{ id: number; time: string; minutes: number | null; reason: string; linked_event_id: string | null }>();
+  // Misma hora, o mismo motivo con horarios que se cruzan: es la misma cita (evento duplicado o corrido unos minutos).
+  // El mismo motivo a otra hora del día es otra cita y queda en la ficha (pedido del usuario).
+  const clock = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const overlaps = (row: { time: string; minutes: number | null }) => clock(when.time) < clock(row.time) + (row.minutes || 30) && clock(row.time) < clock(when.time) + (minutes || 30);
   const sameReason = (row: { reason: string }) => normalizedAppointmentText(row.reason) === normalizedAppointmentText(reason);
-  const same = sameDay.results.find(row => row.time === when.time) ?? sameDay.results.find(sameReason);
+  const same = sameDay.results.find(row => row.time === when.time) ?? sameDay.results.find(row => sameReason(row) && overlaps(row));
   const appointmentId = same?.id ?? (await db.prepare("INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id").bind(ownerId, patient.id, when.day, when.time, reason, now(), minutes).first<{ id: number }>())?.id;
   if (!appointmentId) return null;
   // Si esta cita ya está enlazada a otro evento, conserva el enlace original: el nuevo evento queda etiquetado con el paciente y se oculta como duplicado.
@@ -170,7 +173,9 @@ export async function createAppointmentFromGoogle(ownerId: string, googleSub: st
     const { ensureFollowup } = await import("@/app/followup-db");
     await ensureFollowup();
     const followup = await db.prepare("SELECT id FROM patient_controls WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, appointmentId).first<{ id: number }>();
-    if (!followup) {
+    // Dos visitas de control el mismo día por lo mismo son un solo control pendiente de ese día.
+    const sameControl = followup || (await db.prepare("SELECT reason FROM patient_controls WHERE owner_id = ? AND patient_id = ? AND due_on = ? AND status <> 'descartado' LIMIT 50").bind(ownerId, patient.id, when.day).all<{ reason: string }>()).results.some(row => normalizedAppointmentText(row.reason) === normalizedAppointmentText(controlReasonFrom(reason)));
+    if (!sameControl) {
       const stamp = now();
       await db.prepare("INSERT INTO patient_controls (owner_id, patient_id, due_on, reason, note, status, evolution_id, created_by, created_at, updated_at, appointment_id) VALUES (?, ?, ?, ?, '', 'agendado', NULL, 'Google Calendar', ?, ?, ?)")
         .bind(ownerId, patient.id, when.day, controlReasonFrom(reason), stamp, stamp, appointmentId).run();

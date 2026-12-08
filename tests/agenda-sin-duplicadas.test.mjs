@@ -127,4 +127,19 @@ test('con base real: importar un evento titulado solo con el nombre deja una sol
   assert.deepEqual(agenda(events, own).map(e => [e.title, e.appointmentId]), [[NAME, rows[0].id]]);
   // Otra cuenta no ve estos enlaces.
   assert.deepEqual((await tw.agendaSyncFlags('B')).links, {});
+
+  // En Google, el mismo motivo: a otra hora es otra cita; a la misma hora o cruzada, la misma.
+  const incoming = (id, from, to, summary = NAME) => ({ calendarKey: 'g:s1:agenda', importable: true, event: { id, status: 'confirmed', updated: '2026-12-08T12:00:00Z', summary, start: { dateTime: from }, end: { dateTime: to } } });
+  const apply = (...events) => tw.applyGoogleEvents('A', 's1', events, new Date('2026-12-08T12:00:00Z'));
+  const times = (day) => sqlite.prepare('SELECT time FROM appointments WHERE day = ? ORDER BY time').all(day).map(row => row.time);
+  const extra = [incoming('n2', '2026-12-09T09:00:00-03:00', '2026-12-09T09:30:00-03:00'), incoming('n3', '2026-12-09T18:15:00-03:00', '2026-12-09T18:45:00-03:00'), incoming('n4', '2026-12-09T18:00:00-03:00', '2026-12-09T20:30:00-03:00')];
+  await apply(...extra);
+  assert.deepEqual(times('2026-12-09'), ['09:00', '18:00']);
+  await apply(...extra);
+  assert.deepEqual(times('2026-12-09'), ['09:00', '18:00'], 'volver a leer Google no agrega nada');
+  assert.equal(Object.keys((await tw.agendaSyncFlags('A')).links).length, 2);
+  // Dos controles el mismo día: dos citas, un solo control.
+  await apply(incoming('c1', '2026-12-15T10:00:00-03:00', '2026-12-15T10:30:00-03:00', `Control ${NAME}`), incoming('c2', '2026-12-15T16:00:00-03:00', '2026-12-15T16:30:00-03:00', `Control ${NAME}`));
+  assert.deepEqual(times('2026-12-15'), ['10:00', '16:00']);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM patient_controls WHERE due_on = '2026-12-15'").get().n, 1);
 });
