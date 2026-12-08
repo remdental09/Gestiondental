@@ -6,6 +6,11 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## GPT-Live 1.1 y consumo (8 de diciembre de 2026)
+- Configuración incorpora una prueba de voz WebRTC y un resumen mensual para titular y administradores. La prueba no accede a fichas, agenda ni imágenes, y no guarda audio ni transcripciones.
+- SpeakDent registra en D1 la duración y la estimación de cada sesión; los importes se calculan con las tarifas publicadas de US$0,05/min activo y US$0,02/min en espera. La migración aditiva es `0058_gpt_live_usage.sql`.
+- La ruta consulta el costo oficial de `gpt-live-1.1` en OpenAI Usage & Costs con `OPENAI_ADMIN_KEY`. Esta clave ya está como secreto Production en Cloudflare; su lectura se verificará al publicar. El costo oficial es de la organización, mientras que el estimado D1 corresponde a sesiones de SpeakDent.
+
 ## Funcionalidad actual
 - Acceso rápido de la ficha (dic 2026): incluye «Exámenes y pases», que abre la misma sección del menú lateral y muestra cuántos hay pendientes.
 - Material de la corona (dic 2026): si no se dictó, la hoja «Esto va a cambiar en el odontograma» lo pregunta (opcional): zirconio, disilicato de litio, metal porcelana, PMMA, resina u otro. «Metal porcelana» sugiere el cobro metal cerámica. Pendiente: onlay/overlay/inlay y removibles desde el dictado, y marcar el provisorio de PMMA.
