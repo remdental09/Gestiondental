@@ -86,6 +86,7 @@ export const EXTRA_SOURCES: ExtraSource[] = [
   },
   { key: "attendance", label: "asistencia", table: "appointment_attendance", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_attendance", has) },
   { key: "attendanceTimes", label: "horas de llegada y atención", table: "appointment_times", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_times", has) },
+  { key: "priorities", label: "citas prioritarias", table: "appointment_priorities", needs: ["appointments"], omit: ["updated_at"], sql: has => ofAppointments("appointment_priorities", has) },
 ];
 
 /** Tablas que la copia arma con su propio formato (ver `getDriveSnapshot`). */

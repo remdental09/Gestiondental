@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ListOrdered, MessageCircle, Palette, Rows3, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AGENDA_CHANGED, AGENDA_SYNCED, CONTROLS_CHANGED } from "@/components/next-controls";
+import { NO_PRIORITY, PriorityField, sendPriority } from "@/components/priority";
+import { priorityText, type PriorityItem } from "@/lib/priority";
 import {
   BLOCK_COLOR, DURATIONS, LEGEND, QUICK_STATUS, STATUS_COLOR, WEEKDAY_SHORT, addDays, blocksOn, cardBox, clockAt, columnOf, columnsFor, dayRange,
   freeSlots, freesSlot, textOn, toClock, toMinutes, weekOf, weekdayOf, whatsappNumber, type AgendaBlock, type BoxSchedule, type FreeSlot,
@@ -57,7 +59,7 @@ function Sheet({ title, onClose, children, busy = false, dirty = false }: { titl
 }
 
 /** Agenda «Día por box» (como Dentalsoft): una columna por box, filas de 15 minutos, tarjetas del color de su estado. */
-export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }: { onOpenPatient?: (id: number) => void; onChanged?: () => void; spaceRole?: string; clinicName?: string }) {
+export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, priorities, onStar }: { onOpenPatient?: (id: number) => void; onChanged?: () => void; spaceRole?: string; clinicName?: string; priorities?: PriorityItem[]; onStar?: (target: { eventId: number; title: string }) => void }) {
   /** Asistente: solo cambia estados (llegó / en box / atendida); no agenda, no mueve ni edita la lista de espera. */
   const assistant = spaceRole === "asistente";
   const [day, setDay] = useState(chileToday);
@@ -130,6 +132,8 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
   const shownColumns = mobile ? columns.slice(Math.min(boxIndex, Math.max(0, columns.length - 1)), Math.min(boxIndex, Math.max(0, columns.length - 1)) + 1) : columns;
   const boxName = (id: number | null) => id === null ? "Sin box" : boxes.find(b => b.id === id)?.name ?? "Box";
   const today = chileToday();
+  const eventIdOf = (a: Appt) => a.source === "app" ? -a.id : a.id;
+  const priorityOf = (a: Appt) => priorities?.find(item => item.eventIds.includes(eventIdOf(a)));
 
   const setStatus = async (appt: Appt, status: AttendanceStatus) => {
     setError("");
@@ -245,7 +249,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
                 <span className="font-semibold">{block.start}–{block.end}</span> {block.reason}
               </button>; })}
               {items.map(appt => { const pos = cardBox(appt.start, appt.minutes, range.from, row); const color = STATUS_COLOR[appt.status]; const wa = whatsappNumber(appt.phone); const asking = canAsk && canMarkConfirmed(appt.status); return <div key={appt.key} role="button" tabIndex={0} className="absolute inset-x-1 z-10 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[12px] leading-tight shadow-sm ring-1 ring-black/5" style={{ top: pos.top + 1, height: pos.height - 2, background: color, color: textOn(color), borderLeft: `4px solid ${chipOf(appt)?.color ?? color}` }} onClick={() => setSelected(appt)} onKeyDown={event => { if (event.key === "Enter") setSelected(appt); }} data-testid="box-appointment" data-status={appt.status}>
-                <p className="truncate"><span className="font-medium">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)}</span> {appt.declined && canMarkConfirmed(appt.status) && <span className="mr-1 rounded bg-white px-1 text-[10px] font-semibold text-[#a43542]" data-testid="card-declined">✗ No asistirá</span>}<b>{appt.patientName}</b>{appt.status === "en_espera" && appt.arrivedAt && <span className="ml-1 rounded bg-white/85 px-1 text-[10px] font-semibold text-[#7a4a12]" data-testid="card-wait">⏱ {waitLabel(minutesBetween(appt.arrivedAt, nowIso))}</span>}</p>
+                <p className="truncate"><span className="font-medium">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)}</span> {appt.declined && canMarkConfirmed(appt.status) && <span className="mr-1 rounded bg-white px-1 text-[10px] font-semibold text-[#a43542]" data-testid="card-declined">✗ No asistirá</span>}{priorityOf(appt) && <span className="mr-1 rounded bg-white px-1 text-[11px] font-semibold text-amber-600" role="img" aria-label="Prioritaria" data-testid="card-priority">★</span>}<b>{appt.patientName}</b>{appt.status === "en_espera" && appt.arrivedAt && <span className="ml-1 rounded bg-white/85 px-1 text-[10px] font-semibold text-[#7a4a12]" data-testid="card-wait">⏱ {waitLabel(minutesBetween(appt.arrivedAt, nowIso))}</span>}</p>
                 {!compact && pos.height > 2 * row && <>
                   {(() => { const chip = chipOf(appt); return chip && <p className="mt-0.5"><span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/90 px-1.5 text-[10px] font-medium text-[#1f2430]" data-testid="professional-chip"><span className="size-2 shrink-0 rounded-full" style={{ background: chip.color }} aria-hidden="true" />{chip.name}</span></p>; })()}
                   {appt.phone && <p className="mt-0.5 flex items-center gap-1 truncate">{appt.phone}{wa && <a href={asking ? askLink(appt) ?? `https://wa.me/${wa}` : `https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label={asking ? `Pedir confirmación por WhatsApp a ${appt.patientName}` : `WhatsApp a ${appt.patientName}`} onClick={event => { event.stopPropagation(); if (asking) { activate(appt); askedOf(appt); } }} className="inline-grid size-6 place-items-center rounded-full bg-white/80 text-[#128c7e]" data-testid="card-ask-confirm"><MessageCircle className="size-3.5" /></a>}</p>}
@@ -261,6 +265,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
 
     {waitlistOpen && <WaitlistSheet patients={data?.patients ?? []} canEdit={!assistant} onClose={() => setWaitlistOpen(false)} />}
     {selected && <AppointmentSheet spaceRole={spaceRole} clinicName={clinicName} appt={selected} boxes={boxes.filter(b => b.enabled)} professionals={professionals} professionalId={proOf(selected)} boxName={boxName} onClose={() => setSelected(null)} onStatus={status => void setStatus(selected, status)} onOpenPatient={onOpenPatient}
+      priority={priorityOf(selected)} onStar={onStar && !assistant && selected.day >= today && !["atendida", "inasistida", "cancelada"].includes(selected.status) ? () => { onStar({ eventId: eventIdOf(selected), title: selected.patientName }); setSelected(null); } : undefined}
       onMove={async change => { try { await post({ action: "mover", id: selected.id, ...change }); setSelected(null); await changed("Cita actualizada."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo mover la cita."); } }} />}
     {selectedBlock && <Sheet title="Bloqueo" onClose={() => setSelectedBlock(null)}>
       <p className="font-medium">{selectedBlock.reason} · {selectedBlock.start}–{selectedBlock.end}</p>
@@ -273,7 +278,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName }
   </div>;
 }
 
-function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, professionalId, boxName, onClose, onStatus, onMove, onOpenPatient }: { spaceRole?: string; clinicName?: string; appt: Appt; boxes: Box[]; professionals: Professional[]; professionalId: number | null; boxName: (id: number | null) => string; onClose: () => void; onStatus: (status: AttendanceStatus) => void; onMove: (change: Record<string, unknown>) => Promise<void>; onOpenPatient?: (id: number) => void }) {
+function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, professionalId, boxName, onClose, onStatus, onMove, onOpenPatient, priority, onStar }: { priority?: PriorityItem; onStar?: () => void; spaceRole?: string; clinicName?: string; appt: Appt; boxes: Box[]; professionals: Professional[]; professionalId: number | null; boxName: (id: number | null) => string; onClose: () => void; onStatus: (status: AttendanceStatus) => void; onMove: (change: Record<string, unknown>) => Promise<void>; onOpenPatient?: (id: number) => void }) {
   const wa = whatsappNumber(appt.phone);
   /** Pedir o registrar la confirmación: solo mientras la cita siga pendiente y el rol pueda cambiar ese estado. */
   const pending = canMarkConfirmed(appt.status) && selectableStatuses(spaceRole, ["confirmada_whatsapp"] as AttendanceStatus[]).length > 0;
@@ -289,6 +294,8 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
     {(appt.arrivedAt || appt.inBoxAt || appt.doneAt) && <p className="mt-1 text-xs text-[#646072]" data-testid="cycle-times">{[appt.arrivedAt && `Llegó ${chileClock(appt.arrivedAt)}`, appt.inBoxAt && `En box ${chileClock(appt.inBoxAt)}`, appt.doneAt && `Atendida ${chileClock(appt.doneAt)}`, appt.arrivedAt && appt.inBoxAt && `esperó ${waitLabel(minutesBetween(appt.arrivedAt, appt.inBoxAt))}`].filter(Boolean).join(" · ")}</p>}
     <p className="mt-1 text-sm">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)} · {boxName(appt.boxId)}{(() => { const pro = professionals.find(p => p.id === professionalId); const name = pro?.name ?? appt.professional; return name ? <span> · <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full" style={{ background: pro?.color ?? "#594775" }} aria-hidden="true" />{name}</span></span> : null; })()}</p>
     {appt.reason && <p className="mt-1 text-sm"><span className="text-[#646072]">Tratamiento: </span>{appt.reason}</p>}
+    {priority && <p className="mt-2 break-words rounded-lg bg-amber-50 p-2 text-sm font-semibold text-amber-900" data-testid="sheet-priority">★ {priorityText(priority) || "Prioritaria"}{priority.readyAt ? " · ✓ listo" : ""}</p>}
+    {onStar && <button type="button" onClick={onStar} className="mt-2 min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-900" data-testid="sheet-star">{priority ? "★ Editar prioridad" : "☆ Marcar como prioritaria (VIP)"}</button>}
     {appt.phone && <p className="mt-1 flex items-center gap-2 text-sm">{appt.phone}{wa && !pending && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#25d366] px-3 text-xs font-semibold text-white"><MessageCircle className="size-4" />WhatsApp</a>}</p>}
     {appt.declined && canMarkConfirmed(appt.status) && <p role="status" className="mt-2 rounded-lg bg-rose-50 p-2 text-sm font-semibold text-[#a43542]" data-testid="sheet-declined">✗ Avisó que no asistirá. La hora sigue en la agenda: cambia el estado o muévela según decidas.</p>}
     {linkFailed && <p role="alert" className="mt-2 text-xs font-medium text-[#a43542]">{LINK_FAILED}</p>}
@@ -330,6 +337,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [reason, setReason] = useState("");
+  const [priority, setPriority] = useState(NO_PRIORITY);
   const [professionalId, setProfessionalId] = useState<number | null>(draft.professionalId);
   const [end, setEnd] = useState(toClock(Math.min(24 * 60 - 1, toMinutes(draft.time) + draft.minutes)));
   const [repeat, setRepeat] = useState<"none" | "weekly" | "daily">("none");
@@ -351,7 +359,10 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       if (tab === "cita") {
         const result = await post({ action: "cita", day: draft.day, time, minutes, boxId, reason, professionalId, ...(isNew ? { newPatient: { name: newName, phone: newPhone } } : { patientId: patient?.id }) });
         const calendar = result.calendar;
-        await onSaved("Cita agendada" + (calendar === "ok" ? " y escrita en Google Calendar." : calendar === "solo-lectura" ? ". Google Calendar está en solo lectura: reconéctalo para escribir citas." : "."));
+        let starred = true;
+        // La cita ya quedó guardada: si falla la estrella se avisa, sin repetir la cita.
+        if (priority.on) starred = await sendPriority("PUT", { eventId: -(result.appointment as { id: number }).id, note: reason.trim(), remindDays: priority.remindDays }).then(() => true, () => false);
+        await onSaved("Cita agendada" + (calendar === "ok" ? " y escrita en Google Calendar." : calendar === "solo-lectura" ? ". Google Calendar está en solo lectura: reconéctalo para escribir citas." : ".") + (starred ? "" : " No se pudo marcar como prioritaria: tócala y márcala con la estrella."));
       } else {
         await post({ action: "bloquear", boxId, day: draft.day, start: time, end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
         await onSaved("Bloqueo guardado.");
@@ -390,6 +401,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         <label className="space-y-1 text-sm font-medium">Profesional<select className={fieldCls} value={professionalId ?? ""} onChange={event => setProfessionalId(event.target.value ? Number(event.target.value) : null)} data-testid="slot-professional">{professionals.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       </div>
       <label className="block space-y-1 text-sm font-medium">Tratamiento / motivo<input className={fieldCls} value={reason} maxLength={500} placeholder="Ej: Control, Destartraje, Evaluación" onChange={event => setReason(event.target.value)} /></label>
+      <PriorityField value={priority} onChange={setPriority} />
     </div> : <div className="mt-3 grid grid-cols-2 gap-2">
       <div className="col-span-2">{boxSelect(true)}</div>
       <label className="space-y-1 text-sm font-medium">Desde<input type="time" step={900} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
