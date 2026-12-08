@@ -140,6 +140,8 @@ export type OdontogramChange = {
   kind: "status" | "surface" | "crown";
   /** Cara que queda debajo de la corona cementada hoy: no se dibuja, el diagnóstico se conserva. */
   underCrown?: boolean;
+  /** Corona definitiva cementada hoy: al guardarla salen del dibujo las caras anteriores (quedan en el historial). */
+  coversFaces?: boolean;
   status?: ToothStatus;
   surface?: OdontogramSurface;
   finding?: SurfaceFinding;
@@ -352,10 +354,10 @@ export type StructureOutcome = {
 type ChartActionMetadata = { sourceEvolutionId?: number; sourceActionId?: string; historyTitle?: string; historyDetail?: string };
 
 export type ChartAction =
-  | ({ action: "setToothStatus"; patientId: number; tooth: number; status: string } & ChartActionMetadata)
+  | ({ action: "setToothStatus"; patientId: number; tooth: number; status: string; clearSurfaces?: boolean } & ChartActionMetadata)
   | ({ action: "setToothMissingReason"; patientId: number; tooth: number; reason: "caries" | "other" | "unknown" } & ChartActionMetadata)
   | ({ action: "setCrownDetails"; patientId: number; tooth: number; material: string; shade: string; foundation?: "tooth" | "implant" } & ChartActionMetadata)
-  | ({ action: "setToothSurface"; patientId: number; tooth: number; surface: OdontogramSurface; finding: SurfaceFinding } & ChartActionMetadata);
+  | ({ action: "setToothSurface"; patientId: number; tooth: number; surface: OdontogramSurface; finding: SurfaceFinding; underCrown?: boolean } & ChartActionMetadata);
 
 const LOCAL_NOTICE = "Workers AI no está enlazado en este entorno. La propuesta salió del estructurador local, sin costo por dictado, y no se guarda sola.";
 const AI_NOTICE = "La IA redactó la nota y propuso los cambios. Cada pieza, cara, profundidad de caries y monto se contrastó con una cita literal del dictado y con las reglas locales; revisa y acepta antes de guardar.";
@@ -1256,6 +1258,7 @@ function markUnderCrown(items: OdontogramChange[], transcript: string): Odontogr
   return items.map((item) => {
     const index = crowned.get(item.tooth);
     const under = item.kind === "surface" && index !== undefined && at(item) >= 0 && at(item) <= index;
+    if (item.kind === "crown" && index !== undefined) return { ...item, coversFaces: true };
     return under ? { ...item, underCrown: true } : item;
   });
 }
@@ -5412,6 +5415,13 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
     }
   }
 
+  // Lo visto hoy bajo la corona se anota primero: queda en el historial de la pieza y la corona lo saca del dibujo.
+  const covered = new Set(accepted.filter((item) => item.kind === "crown" && item.coversFaces).map((item) => item.tooth));
+  for (const item of accepted) {
+    if (item.kind !== "surface" || !item.underCrown || !item.surface || !item.finding || !covered.has(item.tooth) || hasNoSurfaces(statusOf(before, item.tooth))) continue;
+    actions.push({ action: "setToothSurface", patientId, tooth: item.tooth, surface: item.surface, finding: item.finding, underCrown: true, sourceActionId: item.id + ":under", historyTitle: surfaceHistoryTitle(item, item.finding) });
+  }
+
   for (const item of accepted) {
     if (item.kind === "crown" && item.foundation === "implant") {
       actions.push({ action: "setToothStatus", patientId, tooth: item.tooth, status: "Implante" });
@@ -5421,7 +5431,7 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
     if (item.kind !== "status" && item.kind !== "crown") continue;
     const status = item.kind === "crown" ? "Corona" : item.status;
     if (!status) continue;
-    actions.push({ action: "setToothStatus", patientId, tooth: item.tooth, status });
+    actions.push({ action: "setToothStatus", patientId, tooth: item.tooth, status, ...(status === "Corona" && covered.has(item.tooth) ? { clearSurfaces: true } : {}) });
     if (item.missingReason && (status === "Ausente" || status === "Indicación de exodoncia")) {
       actions.push({ action: "setToothMissingReason", patientId, tooth: item.tooth, reason: item.missingReason });
     }
@@ -5433,7 +5443,7 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
   const blocksSurfaces = (tooth: number) => hasNoSurfaces(acceptedGeneral.get(tooth) ?? statusOf(before, tooth));
 
   for (const tooth of [...toothIds].sort((a, b) => a - b)) {
-    if (blocksSurfaces(tooth)) continue;
+    if (blocksSurfaces(tooth) || covered.has(tooth)) continue;
     const previous = before.surfaces?.[tooth] ?? before.surfaces?.[String(tooth) as unknown as number] ?? {};
     const current = after.surfaces?.[tooth] ?? after.surfaces?.[String(tooth) as unknown as number] ?? {};
     for (const surface of ODONTOGRAM_SURFACES) {
