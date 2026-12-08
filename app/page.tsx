@@ -1198,7 +1198,7 @@ export default function Home(){
               sheetShown=true;
               const decision=await askChanges(proposal.cards,details);
               if(decision.action==="cancel")return;
-              if(decision.action==="apply")accepted=proposal.items.filter(item=>decision.ids.includes(item.id));
+              if(decision.action==="apply"){const {withCrownMaterials}=await import("@/lib/evolution-changes");accepted=withCrownMaterials(proposal.items.filter(item=>decision.ids.includes(item.id)),decision.materials)}
             }
           }
         }catch{if(sheetShown)return}

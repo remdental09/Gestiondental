@@ -28,7 +28,8 @@ export function cementedCrownFromEvolution(body: string): CrownEvidence | null {
   if (!hasDefinitive || !hasPlacement || negated || (/\bprovisori[ao]\b/i.test(body) && !/\bdefinitiv[ao]\b/i.test(body))) return null;
   const material = /\b(?:zirconio|circonio)\b/i.test(body) ? "Zirconio"
     : /\bdisilicato\b/i.test(body) ? "Disilicato"
-    : /\bmetal[ -]?cer[aá]mica\b/i.test(body) ? "Metal cerámica"
+    : /\bmetal\s*-?\s*(?:cer[aá]mica|porcelana)\b/i.test(body) ? "Metal cerámica"
+    : /\b(?:pmma|polimetil\s*metacrilato)\b/i.test(body) ? "PMMA"
     : /\bresina\b/i.test(body) ? "Resina" : null;
   const shade = body.match(/\bcolor\s+([A-D][1-4](?:\.5)?)\b/i)?.[1]?.toUpperCase() ?? null;
   return { tooth, material, shade, onImplant: isCrownOnImplantText(body) };

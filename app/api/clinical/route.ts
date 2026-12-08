@@ -586,7 +586,7 @@ async function handlePost(request: Request) {
         if (kind === "crown") {
           const material = string(change.material, 60), shade = change.shade == null || change.shade === "" ? null : string(change.shade, 10);
           const foundation = change.foundation === "implant" || change.foundation === "tooth" ? change.foundation : undefined;
-          if (!material || !["Zirconio", "Disilicato", "Metal cerámica", "Resina", "Otro"].includes(material) || (shade && !/^[A-D][1-4](?:\.5)?$/i.test(shade))) return error("Revisa el material o el color de la corona.");
+          if (!material || !["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"].includes(material) || (shade && !/^[A-D][1-4](?:\.5)?$/i.test(shade))) return error("Revisa el material o el color de la corona.");
           if (uniqueKeys.has("crown")) return error("La propuesta repite los detalles de la corona.");
           uniqueKeys.add("crown");
           operations.push({ kind: "crown", material, shade, ...(foundation ? { foundation } : {}) });
@@ -1530,7 +1530,7 @@ async function handlePost(request: Request) {
     if (action === "setCrownDetails") {
       const tooth = Number(input.tooth), material = string(input.material, 60), shade = string(input.shade, 10);
       const requested = input.foundation === "implant" || input.foundation === "tooth" ? input.foundation : null;
-      if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || (material && !["Zirconio","Disilicato","Metal cerámica","Resina","Otro"].includes(material)) || (shade && !/^[A-D][1-4](?:\.5)?$/i.test(shade))) return error("Revisa la pieza y el material de la corona.");
+      if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || (material && !["Zirconio","Disilicato","Metal cerámica","PMMA","Resina","Otro"].includes(material)) || (shade && !/^[A-D][1-4](?:\.5)?$/i.test(shade))) return error("Revisa la pieza y el material de la corona.");
       const [old] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
       const data = normalizeOdontogram(old ? JSON.parse(old.data) : {});
       const foundation = requested ?? (data.teeth[tooth] === "Implante" || data.teeth[tooth] === "Implante con pilar" ? "implant" : "tooth");

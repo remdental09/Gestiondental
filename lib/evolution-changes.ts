@@ -13,6 +13,8 @@ export type ChangeCard = {
   /** Hay un aviso o una duda: arranca sin marcar. */
   review: boolean;
   note?: string;
+  /** Hay una corona sin material dictado: la hoja lo pregunta antes de guardar. */
+  askMaterial?: boolean;
 };
 
 const SURFACE_ORDER: OdontogramSurface[] = ["V", "P", "M", "D", "O"];
@@ -32,7 +34,8 @@ export function proposeChangesFromEvolution(body: string, today: string, chart: 
   const skip = new Set(skipTeeth);
   const items = proposal.odontogram.filter((item) => {
     // La corona escrita a mano que cubre caras sí se ofrece: la proyección automática la pone, pero no saca las caras del dibujo.
-    if (item.conflict || (skip.has(item.tooth) && !item.coversFaces && !item.underCrown)) return false;
+    // …y la corona sin material también: es la ocasión de preguntarlo.
+    if (item.conflict || (skip.has(item.tooth) && !item.coversFaces && !item.underCrown && !(item.kind === "crown" && !item.material))) return false;
     const status = chart.teeth?.[item.tooth] ?? "Sin hallazgos";
     if (item.kind === "status") return item.status !== undefined && status !== item.status
       // «Implante» dicho junto a su corona sobre una pieza que ya es implante con pilar no le quita el pilar.
@@ -164,8 +167,8 @@ export async function applyAcceptedChanges<Chart extends ChartSnapshot>(input: {
 }): Promise<{ chart: Chart; pending: string[]; applied: number[] }> {
   let chart = input.chart;
   // La corona escrita a mano ya la puso la proyección de la evolución al guardar: ese cambio no es de otra persona.
-  const projected = (tooth: number) => input.accepted.some((item) => item.tooth === tooth && item.coversFaces)
-    && toothFingerprint({ ...input.shown, teeth: { ...input.shown.teeth, [tooth]: "Corona" } }, tooth) === toothFingerprint(input.chart, tooth);
+  const projected = (tooth: number) => input.accepted.some((item) => item.tooth === tooth && item.kind === "crown"
+    && toothFingerprint({ ...input.shown, teeth: { ...input.shown.teeth, [tooth]: item.foundation === "implant" ? "Implante" : "Corona" } }, tooth) === toothFingerprint(input.chart, tooth));
   const changed = new Set(input.accepted.map((item) => item.tooth).filter((tooth) => toothFingerprint(input.shown, tooth) !== toothFingerprint(input.chart, tooth) && !projected(tooth)));
   const accepted = input.accepted.filter((item) => !changed.has(item.tooth));
   const pending = [
@@ -213,8 +216,17 @@ export function cardsFromChanges(items: OdontogramChange[], chart: ChartSnapshot
     ].filter(Boolean).join(" ");
     return {
       tooth, title: `Pieza ${formatFdiTooth(tooth)}`, lines, ids: list.map((item) => item.id), review: Boolean(advisory) || losses.confirm,
+      ...(list.some((item) => item.kind === "crown" && !item.material) && !chart.crowns?.[tooth]?.material ? { askMaterial: true } : {}),
       ...(note ? { note } : {}),
     };
   });
   return cards;
+}
+
+/** Materiales de prótesis fija como los nombra el dentista (el valor guardado es el de la ficha). */
+export const CROWN_MATERIAL_CHOICES = [["Zirconio", "Zirconio"], ["Disilicato", "Disilicato de litio"], ["Metal cerámica", "Metal porcelana"], ["PMMA", "PMMA"], ["Resina", "Resina"], ["Otro", "Otro"]] as const;
+
+/** Pone en las coronas sin material el que se eligió en la hoja. */
+export function withCrownMaterials<T extends OdontogramChange>(items: T[], materials: Record<number, string> = {}): T[] {
+  return items.map((item) => item.kind === "crown" && !item.material && materials[item.tooth] ? { ...item, material: materials[item.tooth] as T["material"] } : item);
 }
