@@ -101,9 +101,37 @@ export async function POST(request: Request) {
     });
 
     if (!upstream.ok) {
-      // Do not return provider payloads: they can contain configuration details.
-      const status = upstream.status === 429 ? 429 : upstream.status === 401 || upstream.status === 403 ? 503 : 502;
-      return json({ error: status === 429 ? "GPT-Live alcanzó el límite de uso del proyecto." : "No se pudo iniciar la sesión GPT-Live. Revisa el acceso del proyecto y vuelve a intentar." }, status);
+      // Keep the provider response private; expose only safe diagnostic fields.
+      let providerError: unknown = null;
+      try { providerError = await upstream.json(); } catch { /* non-JSON provider response */ }
+      const errorObject = providerError && typeof providerError === "object" && !Array.isArray(providerError)
+        ? (providerError as Record<string, unknown>).error
+        : null;
+      const details = errorObject && typeof errorObject === "object" && !Array.isArray(errorObject)
+        ? errorObject as Record<string, unknown>
+        : {};
+      const safeToken = (value: unknown, max = 100) =>
+        typeof value === "string" && value.length <= max && /^[A-Za-z0-9_.:-]+$/.test(value) ? value : "";
+      const code = safeToken(details.code);
+      const param = safeToken(details.param);
+      const requestId = safeToken(upstream.headers.get("x-request-id"));
+      const explanation = upstream.status === 401
+        ? "OpenAI no aceptó la API key configurada en el Worker."
+        : upstream.status === 403
+          ? "La API key del Worker no tiene acceso a este modelo o proyecto."
+          : upstream.status === 429
+            ? "OpenAI rechazó el inicio por límite de uso del proyecto."
+            : upstream.status >= 500
+              ? "OpenAI tuvo un problema temporal al iniciar GPT-Live."
+              : "OpenAI rechazó la configuración de la sesión GPT-Live.";
+      const diagnostic = [
+        `HTTP ${upstream.status}`,
+        code ? `código ${code}` : "",
+        param ? `parámetro ${param}` : "",
+        requestId ? `ID ${requestId}` : "",
+      ].filter(Boolean).join(" · ");
+      const status = upstream.status === 429 ? 429 : 502;
+      return json({ error: explanation + (diagnostic ? ` (${diagnostic})` : "") }, status);
     }
 
     const result = await upstream.json() as {
