@@ -1499,7 +1499,10 @@ async function handlePost(request: Request) {
       // una pieza natural no conserva la causa de pérdida (salvo la indicación de exodoncia, que la usa para el COP-D).
       // Una lesión que se suma a otro estado principal no debe borrar la corona, las caras ni la causa de pérdida de ese estado.
       const effective = isLesionStatus(status) && data.teeth[tooth] ? data.teeth[tooth] : status;
-      if (isNotInMouth(effective) || ["Implante", "Implante con pilar"].includes(effective)) delete data.surfaces[tooth];
+      // La corona definitiva cementada hoy también cubre las caras: el dibujo muestra el resultado y la historia conserva lo anterior.
+      if (isNotInMouth(effective) || ["Implante", "Implante con pilar"].includes(effective) || (input.clearSurfaces === true && effective === "Corona"
+        // Una corona anotada con fecha pasada no borra lo que se vio en la pieza después de esa fecha.
+        && !(data.history ?? []).some((event) => event.tooth === tooth && event.eventType === "surface" && (event.clinicalDate ?? "") > (historyMeta.clinicalDate ?? dateInChile())))) delete data.surfaces[tooth];
       if (!["Ausente", "Implante", "Implante con pilar", "Indicación de exodoncia"].includes(effective)) delete data.missingReason[tooth];
       if (effective === "Corona" && data.crowns?.[tooth]) data.crowns[tooth] = { ...data.crowns[tooth], foundation: "tooth" };
       else if (!(effective === "Implante" && data.crowns?.[tooth]?.foundation === "implant") && !(effective === "Implante con pilar" && data.crowns?.[tooth])) delete data.crowns?.[tooth];
@@ -1575,6 +1578,12 @@ async function handlePost(request: Request) {
     if (action === "setToothSurface") {
       const tooth = Number(input.tooth), surface = string(input.surface, 2), raw = input.finding;
       if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || !surfaceKeys.has(surface) || !raw || typeof raw !== "object" || Array.isArray(raw)) return error("Superficie dental inválida.");
+      // Reintento de un guardado: lo que quedó bajo la corona ya cementada no se vuelve a dibujar.
+      if (input.underCrown === true) {
+        const [current] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
+        const chart = normalizeOdontogram(current ? JSON.parse(current.data) : {});
+        if (chart.teeth[tooth] === "Corona") return Response.json({ odontogram: chart });
+      }
       const finding = raw as Record<string,unknown>, condition = string(finding.condition,32);
       if (!["not_examined","sound","caries","restored","sealant","other_restoration"].includes(condition)) return error("Estado de superficie inválido.");
       let normalized:SurfaceFinding;

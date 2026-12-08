@@ -31,7 +31,8 @@ export function proposeChangesFromEvolution(body: string, today: string, chart: 
   const filtered = (proposal.policyNotes ?? []).filter((note) => /no se propone|no se marca|no se copia|queda fuera del odontograma|no se cambia/.test(note));
   const skip = new Set(skipTeeth);
   const items = proposal.odontogram.filter((item) => {
-    if (item.conflict || skip.has(item.tooth)) return false;
+    // La corona escrita a mano que cubre caras sí se ofrece: la proyección automática la pone, pero no saca las caras del dibujo.
+    if (item.conflict || (skip.has(item.tooth) && !item.coversFaces && !item.underCrown)) return false;
     const status = chart.teeth?.[item.tooth] ?? "Sin hallazgos";
     if (item.kind === "status") return item.status !== undefined && status !== item.status
       // «Implante» dicho junto a su corona sobre una pieza que ya es implante con pilar no le quita el pilar.
@@ -162,7 +163,10 @@ export async function applyAcceptedChanges<Chart extends ChartSnapshot>(input: {
   save: (action: ChartAction) => Promise<{ odontogram?: Chart | null }>;
 }): Promise<{ chart: Chart; pending: string[]; applied: number[] }> {
   let chart = input.chart;
-  const changed = new Set(input.accepted.map((item) => item.tooth).filter((tooth) => toothFingerprint(input.shown, tooth) !== toothFingerprint(input.chart, tooth)));
+  // La corona escrita a mano ya la puso la proyección de la evolución al guardar: ese cambio no es de otra persona.
+  const projected = (tooth: number) => input.accepted.some((item) => item.tooth === tooth && item.coversFaces)
+    && toothFingerprint({ ...input.shown, teeth: { ...input.shown.teeth, [tooth]: "Corona" } }, tooth) === toothFingerprint(input.chart, tooth);
+  const changed = new Set(input.accepted.map((item) => item.tooth).filter((tooth) => toothFingerprint(input.shown, tooth) !== toothFingerprint(input.chart, tooth) && !projected(tooth)));
   const accepted = input.accepted.filter((item) => !changed.has(item.tooth));
   const pending = [
     ...[...changed].map((tooth) => `FDI ${formatFdiTooth(tooth)}: la pieza cambió en el odontograma mientras revisabas; no se aplicó.`),
@@ -187,7 +191,7 @@ export function cardsFromChanges(items: OdontogramChange[], chart: ChartSnapshot
   for (const item of items) byTooth.set(item.tooth, [...(byTooth.get(item.tooth) ?? []), item]);
   const cards: ChangeCard[] = [...byTooth].sort((a, b) => a[0] - b[0]).map(([tooth, list]) => {
     const lines: ChangeCard["lines"] = [];
-    const surfaces = list.filter((item) => item.kind === "surface" && item.surface && item.finding);
+    const surfaces = list.filter((item) => item.kind === "surface" && item.surface && item.finding && !item.underCrown);
     for (const item of [...surfaces].sort((a, b) => SURFACE_ORDER.indexOf(a.surface!) - SURFACE_ORDER.indexOf(b.surface!))) {
       lines.push({
         label: `Cara ${facesLabel(tooth, [item.surface!])}`,
@@ -202,6 +206,8 @@ export function cardsFromChanges(items: OdontogramChange[], chart: ChartSnapshot
     const advisory = list.find((item) => item.advisory || item.coherence === "reemplaza" || item.conflict);
     const losses = lossesFor(tooth, list, chart);
     const note = [
+      list.some((item) => item.coversFaces) && (list.some((item) => item.underCrown) || Object.keys(chart.surfaces?.[tooth] ?? {}).length > 0)
+        ? "La corona cubre las caras: salen del dibujo y quedan en la historia de la pieza." : "",
       advisory ? advisory.advisory ?? (advisory.conflict ? "La IA y las reglas no coinciden: revísalo." : "Reemplaza lo ya registrado: revísalo.") : "",
       losses.lost.length ? `Al guardar se reemplaza o se quita: ${losses.lost.join("; ")}.` : "",
     ].filter(Boolean).join(" ");

@@ -138,6 +138,10 @@ export type OdontogramChange = {
   numberingLabel: string;
   sourceText: string;
   kind: "status" | "surface" | "crown";
+  /** Cara que queda debajo de la corona cementada hoy: no se dibuja, el diagnóstico se conserva. */
+  underCrown?: boolean;
+  /** Corona definitiva cementada hoy: al guardarla salen del dibujo las caras anteriores (quedan en el historial). */
+  coversFaces?: boolean;
   status?: ToothStatus;
   surface?: OdontogramSurface;
   finding?: SurfaceFinding;
@@ -350,10 +354,10 @@ export type StructureOutcome = {
 type ChartActionMetadata = { sourceEvolutionId?: number; sourceActionId?: string; historyTitle?: string; historyDetail?: string };
 
 export type ChartAction =
-  | ({ action: "setToothStatus"; patientId: number; tooth: number; status: string } & ChartActionMetadata)
+  | ({ action: "setToothStatus"; patientId: number; tooth: number; status: string; clearSurfaces?: boolean } & ChartActionMetadata)
   | ({ action: "setToothMissingReason"; patientId: number; tooth: number; reason: "caries" | "other" | "unknown" } & ChartActionMetadata)
   | ({ action: "setCrownDetails"; patientId: number; tooth: number; material: string; shade: string; foundation?: "tooth" | "implant" } & ChartActionMetadata)
-  | ({ action: "setToothSurface"; patientId: number; tooth: number; surface: OdontogramSurface; finding: SurfaceFinding } & ChartActionMetadata);
+  | ({ action: "setToothSurface"; patientId: number; tooth: number; surface: OdontogramSurface; finding: SurfaceFinding; underCrown?: boolean } & ChartActionMetadata);
 
 const LOCAL_NOTICE = "Workers AI no está enlazado en este entorno. La propuesta salió del estructurador local, sin costo por dictado, y no se guarda sola.";
 const AI_NOTICE = "La IA redactó la nota y propuso los cambios. Cada pieza, cara, profundidad de caries y monto se contrastó con una cita literal del dictado y con las reglas locales; revisa y acepta antes de guardar.";
@@ -1207,7 +1211,7 @@ function statusFrom(sentence: string): ToothStatus | null {
     if (/\b(?:planific|se\s+indic|program)\b/i.test(sentence) || IMPLANT_LATER.test(sentence)) return null;
     return "Implante";
   }
-  if (/\b(?:coronas?|pr[oó]tesis\s+fija\s+definitiva)\b/i.test(sentence) && !/\bprovisori[ao]s?\b/i.test(sentence) && !/\b(?:alargamiento|aumento|elongaci[oó]n)\s+(?:de\s+)?(?:la\s+)?corona|corona\s+cl[ií]nica|preparaci[oó]n\s+(?:para|de)\s+(?:la\s+)?corona|\bpara\s+(?:una\s+|la\s+|su\s+)?corona\b|\b(?:re)?tallad\w*\s+(?:de\s+)?(?:la\s+)?corona\b/i.test(sentence)) return "Corona";
+  if (/\b(?:coronas?|pr[oó]tesis\s+fija\s+definitiva)\b/i.test(sentence) && !/\bprovisori[ao]s?\b/i.test(sentence) && (crownPlacedToday(sentence) || !/\b(?:alargamiento|aumento|elongaci[oó]n)\s+(?:de\s+)?(?:la\s+)?corona|corona\s+cl[ií]nica|preparaci[oó]n\s+(?:para|de)\s+(?:la\s+)?corona|\bpara\s+(?:una\s+|la\s+|su\s+)?corona\b|\b(?:re)?tallad\w*\s+(?:de\s+)?(?:la\s+)?corona\b/i.test(sentence))) return "Corona";
   if (/\b(?:ausentes?|extra[ií]d[oa]s?|exodonciad[oa]s?)\b/i.test(sentence)) return "Ausente";
   if (/(?<!\p{L})ausencia\s+(?:de(?:l|\s+las?|\s+los)?\s+)?(?:piezas?\s+|dientes?\s+)?\d/iu.test(sentence)) return "Ausente";
   return endoStatusFrom(sentence) ?? lesionStatusFrom(sentence);
@@ -1218,6 +1222,45 @@ type FindingResult = { finding: SurfaceFinding; depthNote?: string } | { error: 
 /** Pregunta opcional (no bloquea) cuando la caries se dictó sin profundidad. Mismo formato para reglas e IA, así se deduplica. */
 export function depthQuestion(heading: string, ambiguous: string | undefined, quote: string): string {
   return `${heading}: ${ambiguous ? `${ambiguous}; ` : ""}¿profundidad de la caries (${CARIES_DEPTH_QUESTION})? Opcional: «${clip(quote.trim().replace(/[.;,]+$/, ""))}».`;
+}
+
+/** Corona definitiva puesta hoy («…tallado para corona, escaneo y se cementa corona»). Ante cualquier duda, no. */
+const CROWN_PLACED = /(?<!\p{L})(?:se\s+(?:cementa|instala|atornilla)n?|cementamos|instalamos|cement[eé]|instal[eé]|atornill[eé])\s+(?:de\s+inmediato\s+)?(?:(?:la|una|su)\s+)?(?:nueva\s+)?(?:corona|pr[oó]tesis\s+fija)(?!\p{L})/iu;
+// Lista cerrada: con cualquier otra palabra (mañana, después, antigua, transitoria, parcial, control, detecta…) no se da por puesta.
+const CROWN_WORDS = new Set(("se cementa cementan instala instalan atornilla atornillan cementamos instalamos cementé instalé corona prótesis protesis fija nueva definitiva de inmediato zirconio circonio disilicato litio metal cerámica ceramica resina " +
+  "cad cam cerec en la el una su pieza diente fdi color y e con para elimina eliminan eliminamos caries talla tallado tallamos escaneo escanea escaneamos misma sesión sesion").split(" "));
+export function crownPlacedToday(sentence: string): boolean {
+  const said = sentence.replace(/\bsin\s+(?:complicaciones|molestias|incidentes)\b/giu, " ").replace(/\b(?:en\s+la\s+)?misma\s+sesi[oó]n\b/giu, " ");
+  return CROWN_PLACED.test(said) && !/(?<!\d)(?:19|20)\d\d(?!\d)/.test(said) && !/[?¿]/.test(said)
+    && (said.toLowerCase().match(/\p{L}+/gu) ?? []).every((word) => word.length === 1 || CROWN_WORDS.has(word) || /^[ab]\d/.test(word));
+}
+
+/**
+ * El odontograma muestra el resultado: lo dictado en las caras ANTES de cementar hoy la corona queda debajo de ella.
+ * Se marca `underCrown` y no se dibuja; el diagnóstico se conserva. Si después se nombra una caries, no se toca nada.
+ */
+function markUnderCrown(items: OdontogramChange[], transcript: string): OdontogramChange[] {
+  if (/(?<!\p{L})(?:posterg\p{L}*|pendientes?|plan|presupuesto|todav[ií]a\s+no|a[uú]n\s+no)(?!\p{L})/iu.test(transcript)) return items;
+  const all = sentences(transcript);
+  const at = (item: OdontogramChange) => {
+    const own = normalizeEvidence(item.evidence || item.sourceText || "");
+    return all.findIndex((sentence) => normalizeEvidence(sentence).includes(own) || own.includes(normalizeEvidence(sentence)));
+  };
+  const teethOf = (text: string) => new Set(toothMentions(text).flatMap((mention) => (mention.ok ? [mention.tooth] : [])));
+  const crowned = new Map<number, number>();
+  for (const item of items) {
+    if (item.kind !== "crown" || item.foundation === "implant" || item.conflict || item.advisory) continue;
+    const index = at(item);
+    if (index < 0 || !crownPlacedToday(all[index]) || all.slice(index + 1).some((sentence) => /caries/iu.test(sentence))) continue;
+    const named = teethOf(all[index]).size ? teethOf(all[index]) : teethOf(transcript);
+    if (named.size === 1 && named.has(item.tooth)) crowned.set(item.tooth, index);
+  }
+  return items.map((item) => {
+    const index = crowned.get(item.tooth);
+    const under = item.kind === "surface" && index !== undefined && at(item) >= 0 && at(item) <= index;
+    if (item.kind === "crown" && index !== undefined) return { ...item, coversFaces: true };
+    return under ? { ...item, underCrown: true } : item;
+  });
 }
 
 /** Restauración hecha en la sesión (no una obturación existente). */
@@ -2393,7 +2436,7 @@ export function structureTranscript(transcript: string, options: { today?: strin
     payments,
     appointments,
   });
-  return { ...routed, odontogram: reconcileTreatedCaries(routed.odontogram, transcript), ...(priorEndo.length ? { priorEndo } : {}), evolution: composeEvolution(transcript, routed.odontogram, routed.clarifications, ficha) };
+  return { ...routed, odontogram: markUnderCrown(reconcileTreatedCaries(routed.odontogram, transcript), transcript), ...(priorEndo.length ? { priorEndo } : {}), evolution: composeEvolution(transcript, routed.odontogram, routed.clarifications, ficha) };
 }
 
 // ---------------------------------------------------------------------------
@@ -4709,7 +4752,7 @@ export function guardPlannedStatuses(odontogram: OdontogramChange[], text: strin
       removed.push(`FDI ${formatFdi(item.tooth)}: «${item.status}» se dictó para otras piezas; no se copia a esta.`);
       return false;
     }
-    if (item.status in STATUS_WORDS && statusOnlyPlanned(item.status, text)) {
+    if (item.status in STATUS_WORDS && statusOnlyPlanned(item.status, text) && !(item.status === "Corona" && crownPlacedToday(item.evidence || item.sourceText || ""))) {
       removed.push(`FDI ${formatFdi(item.tooth)}: «${item.status}» se dictó como plan, no como hecho; queda fuera del odontograma.`);
       return false;
     }
@@ -4920,7 +4963,7 @@ export function applyEvolutionPolicy(proposal: DictationProposal, chart: Structu
   odontogram.push(...unerupted(odontogram, chart, text));
   const changed = odontogram.length !== proposal.odontogram.length || odontogram.some((item) => item.advisory) || pilarItems.length > 0;
   const evolution = proposal.evolution ? { ...proposal.evolution, title: finalKind.title, ...(changed ? { body: replaceExamSection(proposal.evolution.body, odontogram.filter((item) => !item.advisory)) } : {}) } : null;
-  return { ...proposal, odontogram: reconcileTreatedCaries(odontogram, text), evolution, evolutionKind: finalKind, policyNotes: notes };
+  return { ...proposal, odontogram: markUnderCrown(reconcileTreatedCaries(odontogram, text), text), evolution, evolutionKind: finalKind, policyNotes: notes };
 }
 
 /** Motivo de la falla de la IA en palabras simples (el cupo diario gratuito de Workers AI se renueva a las 00:00 UTC). */
@@ -5199,6 +5242,35 @@ function readTeeth(chart: ChartSnapshot): Map<number, string> {
   return teeth;
 }
 
+// Lista cerrada a propósito: una frase con cualquier otra palabra (no, pendiente, requiere, parcial, tiene, próxima…) no confirma nada.
+const CARIES_REMOVED = /(?<!\p{L})(?:se\s+(?:elimina|eliminan|elimin[oó]|remueve|remueven|removi[oó])|eliminamos|elimino|elimin[eé]|removemos|remuevo|remov[ií]|eliminaci[oó]n\s+de|remoci[oó]n\s+de)\s+(?:(?:la|las|toda\s+la)\s+)?caries(?!\p{L})/iu;
+const PLAIN_WORDS = new Set(("a al de del la las el los en y e con cara caras pieza diente molar premolar numero número fdi oclusal distal mesial vestibular palatino palatina lingual incisal cervical ocluso mesio disto " +
+  "resina composite compuesta fluida flow vidrio ionomero ionómero base liner color se luego posterior").split(" "));
+const REMOVAL_WORDS = new Set("elimina eliminan eliminó eliminamos elimino eliminé remueve remueven removió removemos remuevo removí eliminación eliminacion remoción remocion toda caries coloca colocamos pone ponemos".split(" "));
+const RESTORATION_WORDS = new Set("restauración restauracion obturación obturacion".split(" "));
+const onlyWords = (sentence: string, extra: Set<string>) => (sentence.toLowerCase().match(/\p{L}+/gu) ?? [])
+  .every((word) => word.length === 1 || PLAIN_WORDS.has(word) || extra.has(word));
+const NOT_FINISHED = /(?<!\p{L})(?:pendientes?|parcial(?:es|mente)?|incomplet[oa]s?|remanentes?|queda\s+caries|no\s+(?:se|alcanz|logr|pud))/iu;
+
+/** «Eliminamos caries… Restauración de resina…», sin verbo en la restauración: ¿quedó hecha en esa cara hoy? */
+function removalConfirms(diagnosis: OdontogramChange, treatment: OdontogramChange, transcript: string): boolean {
+  if (NOT_FINISHED.test(transcript)) return false;
+  const all = sentences(transcript);
+  const own = normalizeEvidence(treatment.evidence || treatment.sourceText || "");
+  const said = all.findIndex((sentence) => normalizeEvidence(sentence).includes(own) || own.includes(normalizeEvidence(sentence)));
+  if (said < 0 || !onlyWords(all[said], RESTORATION_WORDS)) return false;
+  const teethOf = (text: string) => toothMentions(text).flatMap((mention) => (mention.ok ? [mention.tooth] : []));
+  const oneTooth = new Set(teethOf(transcript)).size === 1;
+  const diagnosed = normalizeEvidence(diagnosis.evidence || diagnosis.sourceText || "");
+  const from = all.findIndex((sentence) => normalizeEvidence(sentence).includes(diagnosed) || diagnosed.includes(normalizeEvidence(sentence)));
+  const removals = all.slice(Math.max(0, from), said + 1).filter((sentence) => CARIES_REMOVED.test(sentence) && onlyWords(sentence, REMOVAL_WORDS))
+    .filter((sentence) => { const named = teethOf(sentence); return named.length ? named.includes(treatment.tooth) : oneTooth; });
+  if (!removals.length) return false;
+  // Si la eliminación nombra caras, solo confirma las que nombra.
+  const faces = removals.flatMap((sentence) => resolveDictatedSurfaces(sentence, treatment.tooth).surfaces);
+  return !faces.length || faces.includes(treatment.surface!);
+}
+
 /** Un diagnóstico seguido de un tratamiento confirmado no es un conflicto de escritura. */
 function reconcileTreatedCaries(items: OdontogramChange[], transcript: string): OdontogramChange[] {
   const byFace = new Map<string, OdontogramChange[]>();
@@ -5219,7 +5291,7 @@ function reconcileTreatedCaries(items: OdontogramChange[], transcript: string): 
     const t = treatment.evidence || treatment.sourceText;
     if (!d || !t || isPlan(t) || planContextOfSegment(t, transcript) || isPatient(t) || isNegatedFinding(t)
       || /\b(?:no|sin)\s+(?:se\s+)?(?:obtur|restaur|realiz|coloc)\w*/iu.test(t)) continue;
-    if (!TREATED_RESTORATION.test(t) && !PERFORMED_TODAY.test(t) && !/(?<!\p{L})(?:obtur[eé]|restaur[eé]|obturamos|restauramos|(?:le\s+)?(?:pongo|puse|coloqu[eé]))(?!\p{L})/iu.test(t)) continue;
+    if (!TREATED_RESTORATION.test(t) && !PERFORMED_TODAY.test(t) && !/(?<!\p{L})(?:obtur[eé]|restaur[eé]|obturamos|restauramos|(?:le\s+)?(?:pongo|puse|coloqu[eé]))(?!\p{L})/iu.test(t) && !removalConfirms(diagnosis, treatment, transcript)) continue;
     const diagnosedAt = spoken.indexOf(normalizeEvidence(d));
     const treatedAt = spoken.indexOf(normalizeEvidence(t));
     if (diagnosedAt < 0 || treatedAt <= diagnosedAt) continue;
@@ -5329,7 +5401,7 @@ export function surfacesNotApplied(before: ChartSnapshot, accepted: OdontogramCh
 export function planChartWrites(patientId: number, before: ChartSnapshot, after: ChartSnapshot, accepted: OdontogramChange[]): ChartAction[] {
   const actions: ChartAction[] = [];
   const acceptedGeneral = acceptedStatuses(accepted);
-  const acceptedSurfaces = new Set(accepted.filter((item) => item.kind === "surface" && item.surface).map((item) => `${item.tooth}:${item.surface}`));
+  const acceptedSurfaces = new Set(accepted.filter((item) => item.kind === "surface" && item.surface && !item.underCrown).map((item) => `${item.tooth}:${item.surface}`));
   const toothIds = new Set<number>([...readTeeth(before).keys(), ...readTeeth(after).keys(), ...accepted.map((item) => item.tooth)]);
 
   for (const tooth of [...toothIds].sort((a, b) => a - b)) {
@@ -5343,6 +5415,13 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
     }
   }
 
+  // Lo visto hoy bajo la corona se anota primero: queda en el historial de la pieza y la corona lo saca del dibujo.
+  const covered = new Set(accepted.filter((item) => item.kind === "crown" && item.coversFaces).map((item) => item.tooth));
+  for (const item of accepted) {
+    if (item.kind !== "surface" || !item.underCrown || !item.surface || !item.finding || !covered.has(item.tooth) || hasNoSurfaces(statusOf(before, item.tooth))) continue;
+    actions.push({ action: "setToothSurface", patientId, tooth: item.tooth, surface: item.surface, finding: item.finding, underCrown: true, sourceActionId: item.id + ":under", historyTitle: surfaceHistoryTitle(item, item.finding) });
+  }
+
   for (const item of accepted) {
     if (item.kind === "crown" && item.foundation === "implant") {
       actions.push({ action: "setToothStatus", patientId, tooth: item.tooth, status: "Implante" });
@@ -5352,7 +5431,7 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
     if (item.kind !== "status" && item.kind !== "crown") continue;
     const status = item.kind === "crown" ? "Corona" : item.status;
     if (!status) continue;
-    actions.push({ action: "setToothStatus", patientId, tooth: item.tooth, status });
+    actions.push({ action: "setToothStatus", patientId, tooth: item.tooth, status, ...(status === "Corona" && covered.has(item.tooth) ? { clearSurfaces: true } : {}) });
     if (item.missingReason && (status === "Ausente" || status === "Indicación de exodoncia")) {
       actions.push({ action: "setToothMissingReason", patientId, tooth: item.tooth, reason: item.missingReason });
     }
@@ -5364,7 +5443,7 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
   const blocksSurfaces = (tooth: number) => hasNoSurfaces(acceptedGeneral.get(tooth) ?? statusOf(before, tooth));
 
   for (const tooth of [...toothIds].sort((a, b) => a - b)) {
-    if (blocksSurfaces(tooth)) continue;
+    if (blocksSurfaces(tooth) || covered.has(tooth)) continue;
     const previous = before.surfaces?.[tooth] ?? before.surfaces?.[String(tooth) as unknown as number] ?? {};
     const current = after.surfaces?.[tooth] ?? after.surfaces?.[String(tooth) as unknown as number] ?? {};
     for (const surface of ODONTOGRAM_SURFACES) {
@@ -5387,7 +5466,7 @@ export function planChartWrites(patientId: number, before: ChartSnapshot, after:
   }
 
   for (const item of accepted) {
-    if (item.kind === "surface" && item.surface && item.finding && !blocksSurfaces(item.tooth)) {
+    if (item.kind === "surface" && item.surface && item.finding && !blocksSurfaces(item.tooth) && !item.underCrown) {
       const priorCaries = cariesBeforeRestoration(item);
       if (priorCaries) {
         actions.push({

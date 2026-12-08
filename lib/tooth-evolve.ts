@@ -229,7 +229,7 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
       // Sobre una pieza con implante, la corona va sobre el implante: no lo reemplaza.
       if (isImplant(status)) return [{ action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "implant", ...meta(`Corona${temp} sobre implante (${input.material})`) }];
       return [
-        { action: "setToothStatus", tooth, status: "Corona", ...meta(`Corona${temp} colocada`) },
+        { action: "setToothStatus", tooth, status: "Corona", ...(input.provisional ? {} : { clearSurfaces: true }), ...meta(`Corona${temp} colocada`) },
         { action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "tooth", clinicalDate: date, historyTitle: `Corona${temp} de ${input.material}` },
       ];
     case "incrustacion": {
@@ -266,7 +266,7 @@ export function evolveSteps(tooth: number, input: EvolveInput, date: string, not
           return [{ action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "implant", ...meta(`Pilar de puente${tempBridge} sobre implante (${input.material})`) }];
         }
         return [
-          { action: "setToothStatus", tooth, status: "Corona", ...meta(`Pilar de puente${tempBridge}`) },
+          { action: "setToothStatus", tooth, status: "Corona", ...(input.provisional ? {} : { clearSurfaces: true }), ...meta(`Pilar de puente${tempBridge}`) },
           { action: "setCrownDetails", tooth, material: input.material, shade: "", foundation: "tooth", clinicalDate: date, historyTitle: `Pilar de puente${tempBridge} de ${input.material}` },
         ];
       }

@@ -649,9 +649,17 @@ export function ClinicalDictation({
       setFormError("Hay una contradicción clínica con el odontograma (revisa el aviso rojo arriba). Corrige la pieza o marca la confirmación para guardar igual.");
       return;
     }
-    // Revisión simple: la misma hoja que al escribir la evolución; el humano aprueba lo que cambia en el odontograma.
-    if (!detail && !approvedIds) {
-      const cards = cardsFromChanges(teeth.filter((item) => !item.incompleteCaries), odontogram as never);
+    // La misma hoja que al escribir la evolución: antes de tocar el odontograma siempre se pregunta, también con el detalle abierto
+    // (allí se ofrece solo lo que quedó aceptado, con la pieza que se haya corregido a mano).
+    if (!approvedIds) {
+      const offered = detail
+        ? teeth.filter((item) => item.decision === "accepted").map((item) => ({ ...item, tooth: parseDisplayedFdi(item.toothText) ?? item.tooth }))
+        : teeth.filter((item) => !item.incompleteCaries);
+      // Dos cosas distintas en la misma cara no se escriben: se avisa en la hoja en vez de prometer el cambio.
+      const twice = new Set(offered.filter((item) => item.kind === "surface" && item.surface && offered.some((other) => other !== item && other.kind === "surface" && other.tooth === item.tooth && other.surface === item.surface)).map((item) => item.tooth));
+      const cards = cardsFromChanges(offered, odontogram as never).map((card) => twice.has(card.tooth)
+        ? { ...card, review: true, note: "Se dictaron dos cosas distintas en la misma cara (por ejemplo, caries y obturación). Esa cara no se marcará: aclara si la restauración ya se hizo." }
+        : card);
       if (cards.length) {
         const decision = await askChanges(cards);
         if (decision.action === "cancel") return;

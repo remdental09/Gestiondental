@@ -27,7 +27,10 @@ export function calculateCariesExperience(teeth: readonly number[], data: Odonto
     }
     const surfaces = Object.values(data.surfaces[tooth] ?? {});
     const hasCaries = (status === "Indicación de exodoncia" && data.missingReason[tooth] === "caries") || surfaces.some(surface => surface?.condition === "caries");
-    const hasRestoration = surfaces.some(surface => surface?.condition === "restored" || surface?.condition === "other_restoration");
+    // Una corona que cubrió caries u obturaciones sigue contando como obturada: la experiencia de caries no baja.
+    const hasRestoration = surfaces.some(surface => surface?.condition === "restored" || surface?.condition === "other_restoration")
+      || (status === "Corona" && (data.history ?? []).some(event => event.tooth === tooth && event.after?.status === "Corona"
+        && Object.values(event.before?.surfaces ?? {}).some(surface => surface?.condition === "caries" || surface?.condition === "restored" || surface?.condition === "other_restoration")));
     if (hasCaries) caries++;
     else if (hasRestoration) filled++;
   }
@@ -50,6 +53,7 @@ export function copEvolution(teeth: readonly number[], history: readonly ToothHi
   const points: CopPoint[] = [];
   ordered.forEach((event, index) => {
     const after = event.after!;
+    state.history!.push(event);
     if (after.status && after.status !== "Sin hallazgos") state.teeth[event.tooth] = after.status; else delete state.teeth[event.tooth];
     state.surfaces[event.tooth] = after.surfaces ?? {};
     if (after.crown) state.crowns![event.tooth] = after.crown; else delete state.crowns![event.tooth];
