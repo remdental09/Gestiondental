@@ -3590,7 +3590,8 @@ export function validateAiExtraction(input: unknown, transcript: string, options
       const cue = STATUS_CUE[status];
       if (!status) continue;
       if (!cue || !TOOTH_STATUSES.includes(status)) { reject(`Estado «${status}» no reconocido en ${heading}.`); continue; }
-      if (!cue.test(segment) && !(status === "Endodoncia terminada" && gutaperchaDone(segment))) { reject(`La cita de ${heading} no dice «${status.toLowerCase()}»: «${clip(segment)}».`); continue; }
+      const guttaToday = status === "Endodoncia terminada" && gutaperchaDone(segment) && normalizeEvidence(doneTodayText(transcript)).includes(normalizeEvidence(segment));
+      if (!cue.test(segment) && !guttaToday) { reject(`La cita de ${heading} no dice «${status.toLowerCase()}»: «${clip(segment)}».`); continue; }
       if (status !== "Indicación de exodoncia" && !isLesionStatus(status) && (isPlan(segment) || planContextOfSegment(segment, transcript)) && !isPerformed(segment)) { continue; }
       if (isNegatedFinding(segment)) { reject(`Hallazgo negado, sin cambio de odontograma: «${clip(segment)}».`); continue; }
       if (status === "Resto radicular con endodoncia" && !/endodoncia/i.test(segment)) { reject(`${heading}: resto radicular sin decir si tiene endodoncia.`); continue; }

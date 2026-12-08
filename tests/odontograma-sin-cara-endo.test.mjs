@@ -236,3 +236,26 @@ test("no pide la cara por actos que no llevan cara", () => {
     "Se obtura la 3.6 en O.",
   ]) assert.ok(!asksFace(write(body).notices), `${body} -> ${JSON.stringify(write(body).notices)}`);
 });
+
+test("otras formas de dejar un conducto o una sesión pendiente", () => {
+  for (const rest of [
+    "Mesiales con medicación.",
+    "Se completará el MV2 en otra sesión.",
+    "Raíz palatina sin obturar.",
+    "Aún queda el mesiolingual.",
+    "Conducto mesial obturado solo hasta el tercio medio.",
+  ]) assert.ok(!finishedMarked(`${G} ${rest}`), rest);
+  for (const header of ["En la próxima sesión:", "Para la próxima sesión:", "Pendientes por hacer:", "Tratamiento pendiente:", "Plan a seguir:"]) {
+    assert.deepEqual(states(`${header}\n${G}`), [], header);
+  }
+});
+
+test("lo hecho hoy se sigue leyendo tras el motivo o bajo «Hoy:»", () => {
+  assert.ok(finishedMarked(`Motivo: dolor en la pieza 3.6. ${G}`));
+  assert.ok(finishedMarked(`Pendiente:\nControl radiográfico.\nHoy:\n${G}`));
+  for (const body of [
+    "Motivo de consulta: control. Se realiza restauración de resina en la pieza 2.2.",
+    "Se realiza restauración de resina en la pieza 3.6 por filtración.",
+    "Se retira banda y se realiza restauración de resina en la pieza 3.6.",
+  ]) assert.ok(asksFace(write(body).notices), `${body} -> ${JSON.stringify(write(body).notices)}`);
+});

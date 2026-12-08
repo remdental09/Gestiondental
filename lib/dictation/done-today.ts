@@ -29,10 +29,10 @@ export function gutaperchaDone(sentence: string): boolean {
 /** La nota deja la pieza abierta o con algo pendiente en los conductos: no se da por terminada sin preguntar. */
 export const CANALS_LEFT_OPEN = /(?<!\p{L})(?:(?:medicaci[oó]n|curaci[oó]n)\s+intraconducto|pieza\s+abierta|dej\p{L}*\s+(?:la\s+pieza\s+)?abiert\p{L}*|(?:no\s+(?:se\s+)?(?:ha\s+)?(?:logra\p{L}*\s+)?(?:encontr\p{L}*|encuentr\p{L}*|localiz\p{L}*|ubic\p{L}*|permeabiliz\p{L}*|hall\p{L}*)|(?:falta|pendiente|sin\s+(?:encontrar|localizar|ubicar))\p{L}*)[^.;]{0,60}?(?:conductos?|canal(?:es)?|MV\s?2)|(?:conductos?|canal(?:es)?|MV\s?2)[^.;]{0,80}?(?:no\s+(?:se\s+)?(?:ha\s+)?(?:logra\p{L}*\s+)?(?:encontr|encuentr|localiz|ubic|permeabiliz|hall)\p{L}*|pendiente\p{L}*))(?!\p{L})/iu;
 
-const CANAL_WORD = /(?<!\p{L})(?:conductos?|canal(?:es)?|M[VB]\s?[23]|mesial(?:es)?|distal(?:es)?|mesio\p{L}+|disto\p{L}+|palatino)(?!\p{L})/iu;
-const LEFT_WORD = /(?<!\p{L})(?:no|sin|falta\p{L}*|resta\p{L}*|queda\p{L}*\s+(?:\p{L}+\s+){0,2}?(?:por|para|sin|pendiente\p{L}*)|por\s+(?:obturar|instrumentar|localizar|permeabilizar)|pr[oó]xim\p{L}*|siguiente|pendiente\p{L}*|obturar[aá]n?|hidr[oó]xido|calcificad\p{L}*|obliterad\p{L}*)(?!\p{L})/iu;
+const CANAL_WORD = /(?<!\p{L})(?:conductos?|canal(?:es)?|M[VB]\s?[23]|mesial(?:es)?|distal(?:es)?|mesio\p{L}+|disto\p{L}+|palatin[ao]|ra[ií]z)(?!\p{L})/iu;
+const LEFT_WORD = /(?<!\p{L})(?:no|sin|falta\p{L}*|resta\p{L}*|queda\p{L}*\s+(?:\p{L}+\s+){0,2}?(?:por|para|sin|pendiente\p{L}*)|por\s+(?:obturar|instrumentar|localizar|permeabilizar)|pr[oó]xim\p{L}*|siguiente|pendiente\p{L}*|obturar[aá]n?|hidr[oó]xido|calcificad\p{L}*|obliterad\p{L}*|medicaci[oó]n|completar[aá]n?|otra\s+(?:sesi[oó]n|cita|visita)|a[uú]n|todav[ií]a|s[oó]lo|tercio\s+(?:medio|coronal))(?!\p{L})/iu;
 /** Frases habituales con «sin» o «no» que no dejan nada pendiente. */
-const NOTHING_LEFT = /(?<!\p{L})(?:sin|no\s+(?:refiere|presenta|hay))\s+(?:complicaciones|incidentes|inconvenientes|novedad(?:es)?|observaciones|dolor|molestias|s[ií]ntomas|sintomatolog[ií]a|exudado|sangrado|mal\s+olor)(?!\p{L})/giu;
+const NOTHING_LEFT = /(?<!\p{L})(?:sin|no\s+(?:se\s+)?(?:refiere|presenta|hay|observa\p{L}*))\s+(?:extrusi[oó]n|sobreobturaci[oó]n|vac[ií]os|olor|complicaciones|incidentes|inconvenientes|novedad(?:es)?|observaciones|dolor|molestias|s[ií]ntomas|sintomatolog[ií]a|exudado|sangrado|mal\s+olor)(?!\p{L})/giu;
 
 /** La nota deja la pieza abierta o algo pendiente en los conductos: ante la duda, la terminada queda sin marcar. */
 export function canalsLeftOpen(text: string): boolean {
@@ -57,19 +57,21 @@ export function endoDoneWithoutStage(sentence: string, mentionsTooth: (text: str
 }
 
 /** Secciones de una nota que no son lo hecho hoy, y las que vuelven a serlo. */
-const NOT_TODAY_SECTION = /^(?:examen(?: \(odontograma\))?|otros hallazgos del examen|prestaciones \(arancel\)|diagn[oó]sticos?(?: \(cie-11\))?|plan(?: de tratamiento)?|(?:plan(?: de| para)?(?: la)? )?(?:pr[oó]xim[ao]|siguiente) (?:sesi[oó]n|cita|visita)|pr[oó]ximos pasos|pendientes?|en otr[ao] (?:cl[ií]nica|centro|consulta)|transcripci[oó]n completa|anamnesis(?: y antecedentes)?|antecedentes(?: [^:]{0,40})?|alergias|medicamentos|motivo(?: y relato| de consulta)|indicaciones|presupuesto|sondaje|pagos|pr[oó]xima cita)\s*[:.]?$/iu;
-/** Rótulo escrito en la misma línea: toda la línea es relato o plan. */
-const NOT_TODAY_INLINE = /^(?:anamnesis|antecedentes|motivo(?: de consulta)?|plan(?: de tratamiento)?|(?:pr[oó]xim[ao]|siguiente) (?:sesi[oó]n|cita|visita)|pr[oó]ximos pasos|pendientes?)\s*:/iu;
-const TODAY_SECTION = /^(?:procedimientos?(?: realizados?)?(?: hoy)?|tratamiento realizado|otros dichos|aclaraciones del profesional|pendiente de aclarar|evoluci[oó]n)\s*:?$/iu;
+const NOT_TODAY_SECTION = /^(?:examen(?: \(odontograma\))?|otros hallazgos del examen|prestaciones \(arancel\)|diagn[oó]sticos?(?: \(cie-11\))?|plan(?: de tratamiento)?|(?:(?:plan(?: de| para)?|en|para)(?: la)? )?(?:pr[oó]xim[ao]|siguiente) (?:sesi[oó]n|cita|visita)|pr[oó]ximos pasos|pendientes?(?: por hacer)?|tratamiento pendiente|plan a seguir|en otr[ao] (?:cl[ií]nica|centro|consulta)|transcripci[oó]n completa|anamnesis(?: y antecedentes)?|antecedentes(?: [^:]{0,40})?|alergias|medicamentos|motivo(?: y relato| de consulta)|indicaciones|presupuesto|sondaje|pagos|pr[oó]xima cita)\s*[:.]?$/iu;
+/** Rótulo de relato en la misma línea: se salta su primera frase; lo que sigue puede ser de hoy. */
+const STORY_INLINE = /^(?:anamnesis|antecedentes|motivo(?: de consulta)?)\s*:/iu;
+/** Rótulo de plan en la misma línea: se salta la línea entera. */
+const PLAN_INLINE = /^(?:plan(?: de tratamiento| a seguir)?|tratamiento pendiente|(?:pr[oó]xim[ao]|siguiente) (?:sesi[oó]n|cita|visita)|pr[oó]ximos pasos|pendientes?)\s*:/iu;
+const TODAY_SECTION = /^(?:hoy|sesi[oó]n de hoy|procedimientos?(?: realizados?)?(?: hoy)?|tratamiento realizado|otros dichos|aclaraciones del profesional|pendiente de aclarar|evoluci[oó]n)\s*:?$/iu;
 
 export function doneTodayText(body: string): string {
   let skipping = false;
-  return body.split("\n").filter((line) => {
+  return body.split("\n").flatMap((line) => {
     const header = line.trim();
     if (NOT_TODAY_SECTION.test(header)) skipping = true;
     else if (TODAY_SECTION.test(header)) skipping = false;
-    else return !skipping && !NOT_TODAY_INLINE.test(header);
-    return false;
+    else if (!skipping && !PLAN_INLINE.test(header)) return [STORY_INLINE.test(header) ? noteSentences(header).slice(1).join(" ") : line];
+    return [];
   }).join("\n");
 }
 
@@ -92,7 +94,7 @@ const SEALANT_PATTERNS = [
 /** Todo el relato o la frase habla de otro momento o de otra persona. */
 const OTHER_TIME = /(?<!\p{L})(?:refiere|relata|comenta|señala|indica\s+que|antecedente\p{L}*|hace\s+(?:\d+|un[oa]?|varios|algunos)\s+(?:d[ií]as|semanas?|mes(?:es)?|años?)|presupuesto|cotizaci[oó]n|rechaza|en\s+otr[ao]\s+(?:cl[ií]nica|centro|consulta|dentista|profesional)|en\s+(?:19|20)\d\d)(?!\p{L})|^(?:plan|pendiente)(?!\p{L})/iu;
 /** Junto al acto: todavía no se hace, no se hizo, o lo que se hizo es otra cosa sobre la restauración. */
-const NOT_THIS_ACT = /(?<!\p{L})(?:no|sin|planific\p{L}*|pr[oó]xim\p{L}*|program\p{L}*|pendiente\p{L}*|recomienda|sugiere|requiere|difiere|descarta|indica|control|pulido|evaluar|radiograf\p{L}*|retir\p{L}*|remo[cv]\p{L}*|antigu\p{L}*|deficiente|filtrad\p{L}*|fracturad\p{L}*|filtraci[oó]n|buen\s+estado|defectuos\p{L}*|desalojo|observa|presenta|conductos?|canales|gutapercha)(?!\p{L})/iu;
+const NOT_THIS_ACT = /(?<!\p{L})(?:no|sin|planific\p{L}*|pr[oó]xim\p{L}*|program\p{L}*|pendiente\p{L}*|recomienda|sugiere|requiere|difiere|descarta|indica|control|pulido|evaluar|radiograf\p{L}*|retir\p{L}*|remo[cv]\p{L}*|antigu\p{L}*|deficiente|filtrad\p{L}*|fracturad\p{L}*|(?:restauraci[oó]n|obturaci[oó]n|resina)(?:es)?\s+(?:\p{L}+\s+)?(?:con\s+filtraci[oó]n|en\s+buen\s+estado)|defectuos\p{L}*|desalojo|observa|presenta|conductos?|canales|gutapercha)(?!\p{L})/iu;
 
 function actIn(sentence: string, patterns: RegExp[]): boolean {
   if (OTHER_TIME.test(sentence)) return false;
@@ -112,7 +114,7 @@ function actIn(sentence: string, patterns: RegExp[]): boolean {
 }
 
 /** Sellado de endodoncia, blanqueamiento, muñón, chimenea…: no son una restauración a la que le falte la cara. */
-const NO_FACE_ACT = /(?<!\p{L})(?:algod[oó]n|blanqueamiento|intracameral|intracoronari\p{L}*|intraconducto|sellado|mu[ñn][oó]n\p{L}*|chimenea|cantil[eé]ver|alargamiento|retr[oó]grada|radicular|f[ií]stula|feruli\p{L}*|carillas?|provisorio\s+de|corona\s+provisoria|cementaci[oó]n|banda|ortodon\p{L}*|[oó]sea|papila)(?!\p{L})/iu;
+const NO_FACE_ACT = /(?<!\p{L})(?:algod[oó]n|blanqueamiento|intracameral|intracoronari\p{L}*|intraconducto|sellado|mu[ñn][oó]n\p{L}*|chimenea|cantil[eé]ver|alargamiento|retr[oó]grada|obturaci[oó]n\s+radicular|f[ií]stula|feruli\p{L}*|carillas?|provisorio\s+de|corona\s+provisoria|cementaci[oó]n\s+(?:de|con)|bandas?\s+(?:de|con)|[oó]sea|papila)(?!\p{L})/iu;
 export const fillingDone = (sentence: string) => !NO_FACE_ACT.test(sentence) && actIn(sentence, FILLING_PATTERNS);
 export const sealantDone = (sentence: string) => actIn(sentence, SEALANT_PATTERNS);
 
