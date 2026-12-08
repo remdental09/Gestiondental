@@ -1491,6 +1491,44 @@ export async function updateAppointmentInGoogle(ownerId: string, appointmentId: 
   }
 }
 
+export type PriorityReminderStatus = "ok" | "sin-google" | "solo-lectura" | "error";
+
+/** Pone (o quita) en el evento de Google la notificación de una cita prioritaria. No cambia título, día ni hora. */
+export async function setPriorityReminderInGoogle(ownerId: string, eventId: number, remindDays: number | null): Promise<PriorityReminderStatus> {
+  const config = configuration();
+  if (!config.configured) return "sin-google";
+  await ensureCalendarTable();
+  await (await import("@/app/calendar-two-way")).ensureTwoWay();
+  type Link = { appointment_id: number; calendar_id: string; event_id: string };
+  let target: { calendar_id: string; event_id: string } | null = null;
+  let appointmentId: number | null = null;
+  if (eventId < 0) {
+    const link = await database().prepare("SELECT appointment_id, calendar_id, event_id FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, -eventId).first<Link>();
+    target = link; appointmentId = -eventId;
+  } else {
+    target = await database().prepare("SELECT calendar_id, google_event_id AS event_id FROM calendar_events WHERE owner_id = ? AND id = ?").bind(ownerId, eventId).first<{ calendar_id: string; event_id: string }>();
+    if (target) appointmentId = (await database().prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND calendar_id = ? AND event_id = ?").bind(ownerId, target.calendar_id, target.event_id).first<{ appointment_id: number }>())?.appointment_id ?? null;
+  }
+  const pending = !!appointmentId && !!await database().prepare("SELECT 1 AS x FROM google_pending_writes WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, appointmentId).first<{ x: number }>();
+  // Cita que todavía no llega a Google: se dice, para que se vuelva a guardar cuando esté allá.
+  if (!target) return pending ? "error" : "sin-google";
+  const match = target.calendar_id.match(/^g:([^:]+):(.+)$/);
+  // Calendario leído por enlace (iCal): no es una conexión de Google donde escribir.
+  if (!match) return "sin-google";
+  const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, match[1]).first<CalendarConnection>();
+  if (!row) return "sin-google";
+  if (!row.can_write) return "solo-lectura";
+  // Con un cambio de la app aún sin escribir, tocar el evento haría parecer más nuevo lo que hay en Google.
+  if (pending) return "error";
+  try {
+    const user: ChatGPTUser = { userId: row.owner_id, displayName: "", email: row.google_email, fullName: null };
+    const token = await getAccessToken(user, row as unknown as DriveConnection, config.clientSecret);
+    const { googleReminders } = await import("@/lib/priority");
+    await googleApi(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(match[2]) + "/events/" + encodeURIComponent(target.event_id) + "?fields=id", { method: "PATCH", body: JSON.stringify({ reminders: googleReminders(remindDays) }) });
+    return "ok";
+  } catch { return "error"; }
+}
+
 export type AgendaEventResult = { ok: true; eventId?: number } | { ok: false; error: string };
 type StoredEvent = { id: number; calendar_id: string; google_event_id: string; title: string; start_at: string; end_at: string };
 

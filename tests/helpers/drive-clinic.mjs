@@ -8,7 +8,7 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const orm = require('drizzle-orm');
 const { drizzle } = require('drizzle-orm/d1');
-const LIBS = ['attachment-name', 'drive-backup-tables', 'drive-backup-rotation', 'backup-markdown', 'implants', 'biomedical-products', 'budget-plans', 'anamnesis', 'patient-address', 'cron-budget', 'consent-signature'];
+const LIBS = ['attachment-name', 'drive-backup-tables', 'drive-backup-rotation', 'backup-markdown', 'implants', 'biomedical-products', 'budget-plans', 'anamnesis', 'patient-address', 'cron-budget', 'consent-signature', 'priority', 'calendar-two-way', 'calendar-import', 'agenda-box', 'professionals'];
 const modules = Object.fromEntries(await Promise.all(LIBS.map(async name => ['@/lib/' + name, await import(`../../lib/${name}.ts`)])));
 modules['@/db/schema'] = await import('../../db/schema.ts');
 const compile = name => ts.transpileModule(readFileSync(new URL(`../../app/${name}.ts`, import.meta.url), 'utf8'), {
@@ -49,6 +49,8 @@ export async function clinic(patients = 1) {
       const content = (file.text || '') + '\n';
       return reply({ body: { content: [{ endIndex: content.length + 1, paragraph: { elements: [{ textRun: { content } }] } }] } });
     }
+    // Calendar: se anota lo que la app le pide a Google; `google.calendarDown` simula que falla.
+    if (url.pathname.startsWith('/calendar/v3/')) { (google.calendar ??= []).push({ method, path: decodeURIComponent(url.pathname), body: init.body ? JSON.parse(init.body) : null }); return google.calendarDown ? reply({ error: { status: 'UNAVAILABLE' } }, 503) : reply({ id: last }); }
     const save = (data) => { const id = 'archivo' + (++google.next); google.files.set(id, { id, ...data }); return reply({ id, ...data }); };
     if (url.pathname.startsWith('/upload/session/')) return save({ ...JSON.parse(decodeURIComponent(url.pathname.slice('/upload/session/'.length))), size: String(init.body.byteLength), attachment: true });
     if (url.pathname.startsWith('/upload/')) {

@@ -23,8 +23,17 @@ async function write(request: Request, action: (ownerId: string, eventId: number
   const body = await request.json().catch(() => null) as Body | null;
   const eventId = Number(body?.eventId);
   if (!body || !Number.isSafeInteger(eventId) || eventId === 0) return json({ error: "Solicitud inválida." }, 400);
-  try { return await action(user.userId, eventId, body) ? json({ ok: true }) : json({ error: "Cita no encontrada." }, 404); }
+  try { if (!await action(user.userId, eventId, body)) return json({ error: "Cita no encontrada." }, 404); }
   catch { return json({ error: "No se pudo guardar la cita prioritaria." }, 500); }
+  // La notificación de Google acompaña a la estrella; si falla, la estrella queda igual y se avisa.
+  const calendar = await googleReminder(user.userId, eventId, request.method === "DELETE").catch(() => "error" as const);
+  return json({ ok: true, calendar });
+}
+
+async function googleReminder(ownerId: string, eventId: number, removed: boolean) {
+  const item = removed ? undefined : (await listPriorities(ownerId, chileDay(new Date().toISOString()))).find(entry => entry.eventIds.includes(eventId));
+  const { setPriorityReminderInGoogle } = await import("@/app/drive-oauth");
+  return setPriorityReminderInGoogle(ownerId, eventId, item && !item.readyAt ? item.remindDays : null);
 }
 
 export const PUT = (request: Request) => write(request, (owner, id, body) => savePriority(owner, id, { note: shortText(body.note, 150), remindDays: body.remindDays }));

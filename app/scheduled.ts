@@ -46,6 +46,11 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
       const { runReminderCycle } = await import("./appointment-mail");
       console.log("appointment-reminders", JSON.stringify(await job("appointment-reminders", () => runReminderCycle())));
     }
+    // Citas prioritarias: correo en la mañana al profesional, una vez por cita.
+    if (cron === HOURLY_BACKUP_CRON) {
+      const { runPriorityMails } = await import("./priority-mail");
+      console.log("priority-mails", JSON.stringify(await job("priority-mails", () => runPriorityMails())));
+    }
     // Agenda semanal por correo (técnico/TONS): una vez al día, solo para quienes la activaron.
     if (cron === HOURLY_BACKUP_CRON) {
       const { runAgendaDigests } = await import("./agenda-digest");

@@ -11,7 +11,11 @@ import { countdownLabel, dayLabel, daysUntil, DEFAULT_REMIND_DAYS, MAX_REMIND_DA
 export async function sendPriority(method: "PUT" | "PATCH" | "DELETE", body: { eventId: number; note?: string; remindDays?: number; ready?: boolean }) {
   const response = await fetch("/api/prioridades", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error || "No se pudo guardar la cita prioritaria.");
+  const { calendar } = await response.json().catch(() => ({})) as { calendar?: string };
   window.dispatchEvent(new Event("gd-priorities-changed"));
+  if (method === "PUT" && (calendar === "error" || calendar === "solo-lectura")) window.alert(calendar === "error"
+    ? "La cita quedó prioritaria, pero no se pudo poner la notificación en Google Calendar. Vuelve a guardarla en unos minutos."
+    : "La cita quedó prioritaria, pero tu Google Calendar está en solo lectura: sin notificación en el celular. En Agenda → Google Calendar, toca «reconecta».");
 }
 
 /** Lista de citas prioritarias; se vuelve a leer cuando cambia la agenda (`stamp`) o se marca una. */
@@ -54,6 +58,8 @@ function RemindDays({ value, onChange }: { value: number; onChange: (value: numb
   </div>;
 }
 
+const HowItWarns = () => <p className="text-xs leading-5 text-[#6e6b7b]">Te avisamos con una notificación de Google Calendar (hasta 28 días antes) y un correo en la mañana, si los tienes conectados.</p>;
+
 /** Fila con interruptor para «prioritaria»; al encenderlo se abren sus opciones. */
 function PrioritySwitch({ on, onToggle, testId, children }: { on: boolean; onToggle: () => void; testId: string; children: React.ReactNode }) {
   return <div className={"rounded-2xl border transition-colors " + (on ? "border-amber-200 bg-amber-50/70" : "border-[#efe7df] bg-white")} data-testid={testId}>
@@ -66,7 +72,7 @@ function PrioritySwitch({ on, onToggle, testId, children }: { on: boolean; onTog
         <span className={"absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform " + (on ? "translate-x-5" : "")} />
       </span>
     </button>
-    {on && <div className="space-y-3 px-3 pb-3">{children}</div>}
+    {on && <div className="space-y-3 px-3 pb-3">{children}<HowItWarns /></div>}
   </div>;
 }
 
@@ -111,6 +117,7 @@ export function PriorityDialog({ target, onClose }: { target: PriorityTarget; on
         <Input value={note} maxLength={150} placeholder="Corona pieza 1.6" onChange={event => setNote(event.target.value)} />
       </label>
       <RemindDays value={remindDays} onChange={setRemindDays} />
+      <HowItWarns />
       {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
       <DialogFooter>
         {target.current && <Button variant="outline" className="text-[#a43542]" disabled={busy} onClick={() => void run(() => sendPriority("DELETE", { eventId: target.eventId }))}>Quitar estrella</Button>}

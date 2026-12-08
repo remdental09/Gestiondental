@@ -66,3 +66,43 @@ export function dayLabel(day: string): string {
 }
 
 export const priorityText = (item: Pick<PriorityItem, "note" | "reason">) => item.note || item.reason;
+
+// ——— Avisos fuera de la app: notificación de Google Calendar y correo en la mañana ———
+
+/** Google admite avisos de hasta 4 semanas antes. */
+export const GOOGLE_MAX_REMINDER_MINUTES = 40_320;
+
+/**
+ * Avisos del evento en Google Calendar: N días antes (a la hora de la cita) y 30 minutos antes.
+ * `null` = sin estrella o ya preparada: vuelven los avisos habituales del calendario.
+ */
+export function googleReminders(remindDays: number | null): { useDefault: boolean; overrides: Array<{ method: "popup"; minutes: number }> } {
+  if (remindDays === null) return { useDefault: true, overrides: [] };
+  const early = Math.min(Math.max(remindDays * 1440, 60), GOOGLE_MAX_REMINDER_MINUTES);
+  return { useDefault: false, overrides: [{ method: "popup", minutes: early }, { method: "popup", minutes: 30 }] };
+}
+
+/** El correo sale en la mañana: desde las 8:00 y, si algo falló, se reintenta hasta antes de las 12:00 (Chile). */
+export function isPriorityMailWindow(now: Date): boolean {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "America/Santiago" }).format(now)) % 24;
+  return hour >= 8 && hour < 12;
+}
+
+/** Una cita se avisa una vez; si cambia de día o de plazo, se vuelve a avisar. */
+export const priorityMailKey = (item: Pick<PriorityItem, "eventId" | "day" | "remindDays">) => `${item.eventId}|${item.day}|${item.remindDays}`;
+
+export const duePriorityMails = (items: PriorityItem[], today: string, sent: ReadonlySet<string>) =>
+  items.filter(item => item.day >= today && priorityState(item, today) === "avisar" && !sent.has(priorityMailKey(item)));
+
+const html = (value: string) => value.replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
+
+export function priorityMail(items: PriorityItem[], today: string, clinicName?: string): { subject: string; text: string; html: string } {
+  const subject = items.length === 1 ? `★ Cita prioritaria ${countdownLabel(daysUntil(today, items[0].day))}` : `★ ${items.length} citas prioritarias por preparar`;
+  const rows = items.map(item => ({ when: `${dayLabel(item.day)} ${item.time} (${countdownLabel(daysUntil(today, item.day))})`, who: item.who, what: priorityText(item) }));
+  const closing = "Cuando esté todo preparado, márcala como «Listo» en SpeakDent.";
+  return {
+    subject,
+    text: [clinicName, ...rows.map(row => `• ${row.when}\n  ${row.who}${row.what ? `\n  ${row.what}` : ""}`), closing].filter(Boolean).join("\n\n"),
+    html: `<div style="font-family:Arial,sans-serif;color:#37353e;max-width:520px">${clinicName ? `<p>${html(clinicName)}</p>` : ""}${rows.map(row => `<div style="border:1px solid #f0dfae;background:#fffaec;border-radius:14px;padding:12px 16px;margin:0 0 10px"><b>${html(row.when)}</b><br>${html(row.who)}${row.what ? `<br><span style="color:#594775">${html(row.what)}</span>` : ""}</div>`).join("")}<p style="color:#6e6b7b;font-size:13px">${html(closing)}</p></div>`,
+  };
+}
