@@ -6,6 +6,8 @@ export const INBOX_MAX_RAW_BYTES = 25 * 1024 * 1024;
 export const INBOX_MAX_ATTACHMENTS = 5;
 export const INBOX_MAX_PENDING = 30;
 export const INBOX_KEEP_DAYS = 30;
+/** Lo que se ve en la bandeja, en lugar del asunto, cuando el archivo se subió desde el equipo. */
+export const INBOX_UPLOAD_SUBJECT = "Subido desde tu equipo";
 
 /**
  * El «De:» se puede falsificar. Cloudflare agrega el resultado de las verificaciones (SPF, DKIM, DMARC) en

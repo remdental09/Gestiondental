@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
-import { INBOX_KEEP_DAYS } from "@/lib/inbound-mail";
+import { INBOX_KEEP_DAYS, INBOX_MAX_BYTES, INBOX_MAX_PENDING, INBOX_UPLOAD_SUBJECT, pickInboxFiles } from "@/lib/inbound-mail";
+import { checkUploadQuota, type QuotaDb } from "@/lib/space-quota";
 import { chileDay } from "@/lib/chile-day";
 
 export const runtime = "edge";
@@ -30,4 +31,39 @@ export async function GET(request: Request) {
       .all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string; patient_rut: string; summary: string }>();
     return Response.json({ items: rows.results.map(row => ({ id: row.id, name: row.name, contentType: row.content_type, size: row.size, subject: row.subject, receivedOn: chileDay(row.received_at), readStatus: row.read_status, docKind: row.doc_kind, patientName: row.patient_name, center: row.center, radiologist: row.radiologist, reportDate: row.report_date, examDate: row.exam_date, exam: row.exam, patientRut: row.patient_rut, summary: row.summary })) }, { headers: { "Cache-Control": "no-store" } });
   } catch { return fail("No se pudo leer la bandeja.", 503); }
+}
+
+/**
+ * Sube a la bandeja un archivo desde el equipo (no todo llega por correo). Queda igual que lo recibido: la lectura
+ * con IA se pide después con /leer y el profesional confirma a qué paciente va. `kind` fija en qué bandeja aparece.
+ */
+export async function POST(request: Request) {
+  const user = await getChatGPTUser();
+  if (!user?.userId) return fail("Inicia sesión.", 401);
+  if (request.headers.get("origin") !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
+  if (!env.DB || !env.BUCKET) return fail("Almacenamiento no disponible.", 503);
+  const ownerId = user.personalId ?? user.userId;
+  let key = "";
+  try {
+    const data = await request.formData();
+    const file = data.get("file"), kind = String(data.get("kind") ?? "");
+    if (!(file instanceof Blob) || !["", "examen", "pase"].includes(kind)) return fail("Archivo no válido.");
+    if (!file.size || file.size > INBOX_MAX_BYTES) return fail("Usa un archivo de hasta 10 MB.", 413);
+    // Se mira el contenido real, no solo la extensión: la misma regla que para los adjuntos del correo.
+    const [picked] = pickInboxFiles([{ filename: String(data.get("name") ?? ""), content: await file.arrayBuffer() }]);
+    if (!picked) return fail("Usa un archivo PDF, JPG o PNG.");
+    const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM report_inbox WHERE owner_id = ?").bind(ownerId).first<{ n: number }>();
+    if ((pending?.n ?? 0) >= INBOX_MAX_PENDING) return fail("Tienes muchos archivos sin asignar. Asigna o descarta algunos.", 409);
+    const quota = await checkUploadQuota(env.DB as unknown as QuotaDb, ownerId, picked.bytes.length);
+    if (quota) return fail(quota, 413);
+    key = `inbox/${ownerId}/${crypto.randomUUID()}`;
+    await env.BUCKET.put(key, picked.bytes, { httpMetadata: { contentType: picked.contentType } });
+    const saved = await env.DB.prepare("INSERT INTO report_inbox (owner_id, message_id, from_email, subject, object_key, name, content_type, size, received_at, mail_body, mail_date, doc_kind) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, '', '', ?)")
+      .bind(ownerId, crypto.randomUUID(), INBOX_UPLOAD_SUBJECT, key, picked.name, picked.contentType, picked.bytes.length, new Date().toISOString(), kind).run();
+    if (!saved.meta.last_row_id) throw new Error("sin registro");
+    return Response.json({ id: saved.meta.last_row_id }, { status: 201 });
+  } catch {
+    if (key) await env.BUCKET.delete(key).catch(() => undefined);
+    return fail("No se pudo subir el archivo. Intenta otra vez.", 503);
+  }
 }

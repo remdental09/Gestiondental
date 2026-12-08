@@ -9,6 +9,7 @@ import type { InboxItem } from "@/components/report-review";
 import { patientImageDescription } from "@/lib/patient-image-view";
 import { isMedicalKind, medicalNote, MEDICAL_IMAGE_KIND, reportNote, SUMMARY_MAX } from "@/lib/report-reading";
 import { InboxSenders } from "@/components/inbox-senders";
+import { InboxUpload } from "@/components/inbox-upload";
 
 type PatientRef = { id: number; name: string; rut?: string };
 type Kind = "informe" | "radiografia" | "tomografia" | "examen" | "pase";
@@ -29,17 +30,17 @@ const MODES = {
   imagen: {
     title: "Imagenología recibida", what: "Informes, radiografías y tomografías", reads: "La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.",
     center: "Centro radiológico", signer: "Radiólogo que firma", signerShort: "Radiólogo", exam: "Examen", testId: "received-imaging",
-    empty: "Aún no llega nada. Reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, JPG o PNG) y aparecerá aquí.",
+    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, JPG o PNG), y aparecerá aquí.",
   },
   medico: {
     title: "Exámenes y pases", what: "Exámenes médicos y pases médicos", reads: "La IA lee de quién es, quién lo emite y la fecha, y copia la conclusión o las indicaciones. Revisa contra el archivo y confirma a qué ficha va.",
     center: "Laboratorio o centro", signer: "Profesional que firma", signerShort: "Profesional", exam: "Examen o motivo", testId: "received-medical",
-    empty: "Aún no llega nada. Reenvía a informes@speakdent.cl un correo con el examen o el pase adjunto (PDF, JPG o PNG) y aparecerá aquí. Si algo no se reconoció solo, está en «Imagenología recibida»: cámbiale el tipo y pasará aquí.",
+    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el examen o el pase adjunto (PDF, JPG o PNG), y aparecerá aquí. Si algo no se reconoció solo, está en «Imagenología recibida»: cámbiale el tipo y pasará aquí.",
   },
 } as const;
 const inMode = (mode: InboxMode, item: InboxItem) => isMedicalKind(item.docKind) === (mode === "medico");
 
-/** Bandeja de lo que llegó por correo a informes@speakdent.cl, para asignar cada archivo a su paciente. */
+/** Bandeja de lo que llegó por correo a informes@speakdent.cl o se subió desde el equipo, para asignar cada archivo a su paciente. */
 export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onOpenPatient, onInboxChanged }: { mode?: InboxMode; patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onInboxChanged: () => void }) {
   const [items, setItems] = useState<InboxItem[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -59,6 +60,7 @@ export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onO
       const data = await response.json() as { items?: InboxItem[]; error?: string };
       if (!response.ok) throw new Error(data.error || "No se pudo leer la bandeja.");
       setItems(data.items ?? []); setError(""); onInboxChanged();
+      return data.items ?? [];
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo leer la bandeja."); }
     finally { setLoaded(true); }
   }, [onInboxChanged]);
@@ -70,6 +72,17 @@ export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onO
     const timer = setInterval(() => { if (++polls.current <= 12) void load(); }, 5000);
     return () => clearInterval(timer);
   }, [reading, load]);
+
+  /** Lo recién subido se lee de a uno; si la IA lo pone en la otra bandeja, se dice dónde quedó. */
+  const uploaded = async (ids: number[]) => {
+    setNotice(ids.length === 1 ? "Archivo subido. Revisa abajo, elige el paciente y toca «Asignar»." : `${ids.length} archivos subidos. Revisa abajo cada uno y toca «Asignar».`);
+    await load();
+    for (const id of ids) {
+      await fetch(`/api/inbox/${id}/leer`, { method: "POST" }).catch(() => undefined);
+      const item = (await load())?.find(other => other.id === id);
+      if (item && !inMode(mode, item)) setNotice(`«${item.name}» quedó en «${MODES[medical ? "imagen" : "medico"].title}».`);
+    }
+  };
 
   const edit = (id: number, patch: Edit) => setEdits(previous => ({ ...previous, [id]: { ...previous[id], ...patch } }));
   const suggestions = useMemo(() => new Map(items.map(item => [item.id, suggestPatients(item.patientName, item.patientRut ?? "", patients)])), [items, patients]);
@@ -177,7 +190,7 @@ export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onO
   const sortedPatients = useMemo(() => [...patients].sort((a, b) => a.name.localeCompare(b.name, "es")), [patients]);
   return <section className="surface space-y-4" data-testid={text.testId} aria-label={text.title}>
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="text-xl font-semibold">{text.title}</h2><p className="mt-1 max-w-3xl text-sm text-[#646072]">{text.what} que reenvías por correo a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas o desde otro que autorices abajo. {text.reads}</p></div>
+      <div><h2 className="text-xl font-semibold">{text.title}</h2><p className="mt-1 max-w-3xl text-sm text-[#646072]">{text.what}: súbelos desde tu equipo o reenvíalos a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas (u otro que autorices abajo). {text.reads}</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex min-h-9 items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyOpen} onChange={event => setOnlyOpen(event.target.checked)}/>Solo sin paciente</label>
         <label className="flex min-h-9 items-center gap-1 text-xs font-medium text-[#646072] 2xl:hidden">Ordenar
@@ -189,6 +202,7 @@ export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onO
         <button type="button" className={`${button} border border-[#d8cec6] bg-white text-[#594775]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button>
       </div>
     </div>
+    <InboxUpload medical={medical} onUploaded={ids => void uploaded(ids)}/>
     <InboxSenders/>
     {notice && <p role="status" className="text-sm font-medium text-[#1d6b3a]">{notice}</p>}
     {medical && reading && <p role="status" className="text-sm text-[#594775]">Hay archivos recién llegados que la IA todavía está leyendo.</p>}
