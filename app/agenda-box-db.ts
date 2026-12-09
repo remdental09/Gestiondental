@@ -143,6 +143,8 @@ export type BoxAppointment = {
   reason: string; boxId: number | null; professional: string; professionalId: number | null; professionalColor: string | null; status: AttendanceStatus; google: boolean; needsPatient: boolean;
   /** El paciente avisó (correo o enlace de WhatsApp) que no asistirá; la cita sigue en la agenda hasta que el equipo decida. */
   declined?: boolean;
+  googleCalendarKey?: string;
+  googleEventKey?: string;
   /** Horas del ciclo (ISO): llegó a la sala de espera, pasó a box, terminó. */
   arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null;
 };
@@ -176,37 +178,28 @@ export async function loadBoxAppointments(ownerId: string, from: string, to: str
   ]);
   const out: BoxAppointment[] = [];
   const seen = new Set<string>();
-  const seenPatientReasons = new Set<string>();
-  const patientReasonKey = (patientId: number | null, day: string, reason: string) => patientId !== null && fold(reason) ? `${patientId}|${day}|${fold(reason)}` : "";
+  const seenNativeIds = new Set<number>();
   for (const r of appRows) {
-    const patientReason = patientReasonKey(r.patient_id, r.day, r.reason);
-    if (patientReason && seenPatientReasons.has(patientReason)) continue;
-    if (patientReason) seenPatientReasons.add(patientReason);
+    if (seenNativeIds.has(r.id)) continue;
+    seenNativeIds.add(r.id);
     const status = statuses.get(`app:${r.id}`) ?? (r.cal_id ? statuses.get(`cal:${r.cal_id}`) : undefined) ?? (r.cal_status === "cancelled" ? "cancelada" : "agendada");
     out.push({ key: `app:${r.id}`, source: "app", id: r.id, patientId: r.patient_id, patientName: r.name ?? "Paciente", phone: r.phone ?? "", day: r.day, start: r.time, minutes: r.minutes && r.minutes > 0 ? r.minutes : 30, reason: r.reason, boxId: r.box_id ?? null, professional: r.pro_name ?? r.professional ?? "", professionalId: r.professional_id ?? null, professionalColor: r.pro_color ?? null, status, google: Boolean(r.cal_id), needsPatient: false, declined: declined.has(-r.id) || (r.cal_id !== null && declined.has(r.cal_id)), ...timesFor(`app:${r.id}`, ...(r.cal_id ? [`cal:${r.cal_id}`] : [])) });
-    seen.add(`${r.patient_id}|${r.day}|${r.time}`);
+    if (!releasedStatuses.has(status)) seen.add(`${r.patient_id}|${r.day}|${r.time}`);
   }
   if (!linked) return out;
   // Eventos de Google sin cita en la app (p. ej. «Sin paciente – asignar»): se ven en «Sin box».
   const fromIso = new Date(Date.parse(from + "T00:00:00Z") - 86400000).toISOString();
   const toIso = new Date(Date.parse(to + "T00:00:00Z") + 2 * 86400000).toISOString();
-  type CalRow = { id: number; title: string; start_at: string; end_at: string; status: string; patient_id: number | null; needs_patient: number | null; name: string | null; phone: string | null };
-  const calRows = (await db.prepare("SELECT ce.id, ce.title, ce.start_at, ce.end_at, ce.status, ce.patient_id, ce.needs_patient, p.name, p.phone FROM calendar_events ce LEFT JOIN patients p ON p.id = ce.patient_id AND p.owner_id = ce.owner_id LEFT JOIN appointment_google_events g ON g.owner_id = ce.owner_id AND g.calendar_id = ce.calendar_id AND g.event_id = ce.google_event_id WHERE ce.owner_id = ? AND ce.all_day = 0 AND ce.start_at >= ? AND ce.start_at < ? AND g.appointment_id IS NULL ORDER BY ce.start_at LIMIT 500")
+  type CalRow = { id: number; calendar_id: string; google_event_id: string; title: string; start_at: string; end_at: string; status: string; patient_id: number | null; needs_patient: number | null; name: string | null; phone: string | null };
+  const calRows = (await db.prepare("SELECT ce.id, ce.calendar_id, ce.google_event_id, ce.title, ce.start_at, ce.end_at, ce.status, ce.patient_id, ce.needs_patient, p.name, p.phone FROM calendar_events ce LEFT JOIN patients p ON p.id = ce.patient_id AND p.owner_id = ce.owner_id LEFT JOIN appointment_google_events g ON g.owner_id = ce.owner_id AND g.calendar_id = ce.calendar_id AND g.event_id = ce.google_event_id WHERE ce.owner_id = ? AND ce.all_day = 0 AND ce.start_at >= ? AND ce.start_at < ? AND g.appointment_id IS NULL ORDER BY ce.start_at LIMIT 500")
     .bind(ownerId, fromIso, toIso).all<CalRow>().catch(() => ({ results: [] as CalRow[] }))).results;
   for (const r of calRows) {
     const when = chileDayTime(r.start_at);
     if (!when || when.day < from || when.day > to) continue;
     if (r.status === "cancelled" && !statuses.has(`cal:${r.id}`)) continue;
     if (r.patient_id !== null && seen.has(`${r.patient_id}|${when.day}|${when.time}`)) continue;
-    const normalizedTitle = fold(r.title), normalizedName = fold(r.name ?? "");
-    const reasonFromTitle = r.name && normalizedName && normalizedTitle.startsWith(normalizedName)
-      ? r.title.slice(r.name.length).replace(/^\s*[·-]\s*/, "")
-      : r.title;
-    const patientReason = patientReasonKey(r.patient_id, when.day, reasonFromTitle);
-    if (patientReason && seenPatientReasons.has(patientReason)) continue;
-    if (patientReason) seenPatientReasons.add(patientReason);
     const minutes = Math.max(15, Math.round((Date.parse(r.end_at) - Date.parse(r.start_at)) / 60000) || 30);
-    out.push({ key: `cal:${r.id}`, source: "cal", id: r.id, patientId: r.patient_id, patientName: r.name ?? r.title, phone: r.phone ?? "", day: when.day, start: when.time, minutes, reason: r.name ? r.title : "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: statuses.get(`cal:${r.id}`) ?? "agendada", google: true, needsPatient: r.needs_patient === 1, declined: declined.has(r.id), ...timesFor(`cal:${r.id}`) });
+    out.push({ key: `cal:${r.id}`, source: "cal", id: r.id, googleCalendarKey: r.calendar_id, googleEventKey: r.google_event_id, patientId: r.patient_id, patientName: r.name ?? r.title, phone: r.phone ?? "", day: when.day, start: when.time, minutes, reason: r.name ? r.title : "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: statuses.get(`cal:${r.id}`) ?? "agendada", google: true, needsPatient: r.needs_patient === 1, declined: declined.has(r.id), ...timesFor(`cal:${r.id}`) });
   }
   return out;
 }
