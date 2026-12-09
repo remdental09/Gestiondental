@@ -819,6 +819,7 @@ async function handlePost(request: Request) {
       const [note] = await db.select().from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!note) return error("Evolución no encontrada en esta ficha.", 404);
       if (note.status === "anulada") return error("Una evolución anulada no se puede editar.", 409);
+      if (input.expectedBody !== undefined && input.expectedBody !== note.body) return error("La evolución cambió desde que Niza la leyó. Vuelve a leerla antes de corregir.", 409);
       if (!await mayChangeEvolution(ownerId, evolutionId)) return error(NOT_AUTHOR, 403);
       if (note.title === title && note.body === body) return Response.json({ note: { id: note.id, patientId, title, body }, unchanged: true });
       const viewer = await getChatGPTUser();
@@ -826,8 +827,9 @@ async function handlePost(request: Request) {
       const raw = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> }; run(): Promise<unknown> } } }).DB;
       if (!raw) return error("La base de datos no está disponible.", 500);
       await raw.prepare("CREATE TABLE IF NOT EXISTS evolution_edits (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, patient_id INTEGER NOT NULL, evolution_id INTEGER NOT NULL, previous_title TEXT NOT NULL, previous_body TEXT NOT NULL, edited_by TEXT NOT NULL, edited_at TEXT NOT NULL)").run();
+      const updated = await db.update(evolutions).set({ title, body }).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId), eq(evolutions.status, "vigente"), input.expectedBody !== undefined ? eq(evolutions.body, note.body) : undefined)).returning({ id: evolutions.id });
+      if (!updated.length) return error("La evolución cambió desde que Niza la leyó. Vuelve a leerla antes de corregir.", 409);
       await raw.prepare("INSERT INTO evolution_edits (owner_id, patient_id, evolution_id, previous_title, previous_body, edited_by, edited_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(ownerId, patientId, evolutionId, note.title, note.body, viewer?.email || ownerId, t).run();
-      await db.update(evolutions).set({ title, body }).where(and(eq(evolutions.id, evolutionId), eq(evolutions.ownerId, ownerId), eq(evolutions.status, "vigente")));
       return Response.json({ note: { id: evolutionId, patientId, title, body }, editedAt: t });
     }
     if (action === "annulEvolution") {

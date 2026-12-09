@@ -255,6 +255,41 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
                   setNavigationMessage(result.message);
                   output = JSON.stringify(result);
+                } else if (item.name === "revise_current_draft") {
+                  const args = JSON.parse(item.arguments || "{}") as {body?:unknown;title?:unknown};
+                  const current = draftRef.current;
+                  if (!current || typeof args.body !== "string" || !args.body.trim() || args.body.length > 30000) {
+                    output = JSON.stringify({updated:false,message:"No hay borrador visible o el texto corregido no es válido."});
+                  } else {
+                    replaceDraft({...current,body:args.body,title:typeof args.title === "string" && args.title.trim() ? args.title.slice(0,180) : current.title});
+                    setReviewMessage("Borrador corregido. Revisa el texto antes de guardarlo.");
+                    output = JSON.stringify({updated:true,message:"Corregí el mismo borrador, sin crear una evolución."});
+                  }
+                } else if (item.name === "revise_existing_evolution") {
+                  const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;evolutionId?:unknown;expectedBody?:unknown;body?:unknown;title?:unknown};
+                  const patientId = Number(args.patientId), evolutionId = Number(args.evolutionId);
+                  if (!Number.isSafeInteger(patientId) || patientId <= 0 || !Number.isSafeInteger(evolutionId) || evolutionId <= 0 || typeof args.expectedBody !== "string" || typeof args.body !== "string" || !args.body.trim() || args.body.length > 30000) {
+                    output = JSON.stringify({updated:false,message:"Indica la ficha, el ID de la evolución y su texto íntegro anterior y corregido."});
+                  } else {
+                    const read = async () => {
+                      const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})});
+                      if (!response.ok) throw new Error("No se pudo leer la evolución de la ficha.");
+                      return await response.json() as {found?:boolean;evolution?:{id:number;title:string;body:string;status:string}};
+                    };
+                    const previous = await read();
+                    if (!previous.found || !previous.evolution || previous.evolution.status === "anulada") throw new Error("No encontré una evolución vigente con ese ID en esta ficha.");
+                    if (previous.evolution.body !== args.expectedBody) throw new Error("La evolución cambió. Léela otra vez antes de editarla.");
+                    const title = typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0,180) : previous.evolution.title;
+                    const response = await fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"updateEvolution",patientId,evolutionId,title,body:args.body,expectedBody:args.expectedBody})});
+                    const result = await response.json() as {error?:string;note?:{id:number}};
+                    if (!response.ok || result.note?.id !== evolutionId) throw new Error(result.error || "No se pudo confirmar la corrección.");
+                    const verified = await read();
+                    if (!verified.found || verified.evolution?.body !== args.body || verified.evolution?.title !== title) throw new Error("La corrección no pudo verificarse en la ficha.");
+                    window.dispatchEvent(new Event("gd-clinical-updated"));
+                    void fetch("/api/drive/sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId}),keepalive:true}).catch(() => undefined);
+                    setReviewMessage("Evolución corregida en el mismo registro. Revisa el odontograma si cambiaste piezas o procedimientos.");
+                    output = JSON.stringify({updated:true,evolutionId,message:"Corregí y releí la evolución existente. No se creó otra."});
+                  }
                 } else if (item.name === "save_reviewed_evolution") {
                   const saved = await acceptDraft(false);
                   output = JSON.stringify(saved);
@@ -277,7 +312,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
                   if (response.ok) output = JSON.stringify(await response.json());
                 }
                 }
-              } catch { /* report unconfirmed result */ }
+              } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               if (channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                 channel.send(JSON.stringify({type:"response.create"}));
