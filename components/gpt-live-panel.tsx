@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
+import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, runLiveUi } from "@/lib/live-ui";
 import { IDLE_NOTICE, isConversationActivity, LIVE_FIRST_WAKE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -39,10 +40,12 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const [navigationMessage, setNavigationMessage] = useState("");
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
+  const draftRevision = useRef(0);
   const saving = useRef(false);
   const [busy,setBusy] = useState(false);
   const [reviewMessage,setReviewMessage] = useState("");
   function replaceDraft(next:EvolutionDraft | null) {
+    draftRevision.current += 1;
     draftRef.current = next;
     setDraft(next);
   }
@@ -255,10 +258,16 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
                   setNavigationMessage(result.message);
                   output = JSON.stringify(result);
-                } else if (item.name === "revise_current_draft") {
-                  const args = JSON.parse(item.arguments || "{}") as {body?:unknown;title?:unknown};
+                } else if (item.name === "get_current_evolution_draft") {
                   const current = draftRef.current;
-                  if (!current || typeof args.body !== "string" || !args.body.trim() || args.body.length > 30000) {
+                  output = JSON.stringify(current ? { found: true, revision: draftRevision.current, patientId: current.args.patientId, fullName: current.args.fullName, clinicalDate: current.date, title: current.title, body: current.body } : { found: false });
+                } else if (item.name === "revise_current_draft") {
+                  const args = JSON.parse(item.arguments || "{}") as {expectedRevision?:unknown;body?:unknown;title?:unknown};
+                  const current = draftRef.current;
+                  const problem = liveDraftRevisionError(!!current, saving.current, draftRevision.current, args.expectedRevision);
+                  if (problem) {
+                    output = JSON.stringify({updated:false,message:problem});
+                  } else if (!current || typeof args.body !== "string" || !args.body.trim() || args.body.length > 30000) {
                     output = JSON.stringify({updated:false,message:"No hay borrador visible o el texto corregido no es válido."});
                   } else {
                     replaceDraft({...current,body:args.body,title:typeof args.title === "string" && args.title.trim() ? args.title.slice(0,180) : current.title});
@@ -291,8 +300,9 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
                     output = JSON.stringify({updated:true,evolutionId,message:"Corregí y releí la evolución existente. No se creó otra."});
                   }
                 } else if (item.name === "save_reviewed_evolution") {
-                  const saved = await acceptDraft(false);
-                  output = JSON.stringify(saved);
+                  const args = JSON.parse(item.arguments || "{}") as {expectedRevision?:unknown};
+                  const problem = liveDraftRevisionError(!!draftRef.current, saving.current, draftRevision.current, args.expectedRevision);
+                  output = JSON.stringify(problem ? {saved:false,message:problem} : await acceptDraft(false));
                 } else {
                   const args = JSON.parse(item.arguments);
                 if (item.name === "append_clinical_evolution" && !draftRef.current) {
@@ -305,7 +315,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
                 const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita"};
                 const label = writeLabels[item.name];
                 const approved = item.name !== "append_clinical_evolution" && !!label && window.confirm(label + "\n\n" + JSON.stringify(args,null,2));
-                if (item.name === "append_clinical_evolution") output = "Hay un borrador pendiente en pantalla. El profesional puede editarlo y pulsar Aceptar y guardar, incluso después de terminar la conversación.";
+                if (item.name === "append_clinical_evolution") output = JSON.stringify({draftPending:true, saved:false, message:"Hay un borrador en pantalla. Lee get_current_evolution_draft para comprobar cuál es; si ya había uno, no se reemplazó."});
                 else if (label && !approved) output = "El profesional canceló el cambio.";
                 else {
                   const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args,approved})});
@@ -488,12 +498,12 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
       {draft && <fieldset disabled={busy} className="space-y-3 rounded-xl border p-4">
         <legend>Revisar evolución</legend>
         <p>{String(draft.args.fullName || "Paciente")} · Ficha {String(draft.args.patientId ?? "")}</p>
-        <label className="block">Fecha de atención<input type="date" className="block border" value={draft.date} onChange={e=>replaceDraft({...draft,date:e.target.value})}/></label>
-        <label className="block">Título<input className="block w-full border" maxLength={180} value={draft.title} onChange={e=>replaceDraft({...draft,title:e.target.value})}/></label>
-        <label className="block">Evolución<textarea className="block w-full rounded border p-2" rows={8} maxLength={30000} value={draft.body} onChange={e=>replaceDraft({...draft,body:e.target.value})}/></label>
+        <label className="block">Fecha de atención<input type="date" disabled={busy} className="block border" value={draft.date} onChange={e=>replaceDraft({...draft,date:e.target.value})}/></label>
+        <label className="block">Título<input disabled={busy} className="block w-full border" maxLength={180} value={draft.title} onChange={e=>replaceDraft({...draft,title:e.target.value})}/></label>
+        <label className="block">Evolución<textarea disabled={busy} className="block w-full rounded border p-2" rows={8} maxLength={30000} value={draft.body} onChange={e=>replaceDraft({...draft,body:e.target.value})}/></label>
         <button type="button" className="mr-3" onClick={()=>{if (!window.speechSynthesis) {setReviewMessage("La lectura en voz alta no está disponible en este navegador.");return;} window.speechSynthesis.cancel(); const reading = new SpeechSynthesisUtterance(draft.body); reading.lang="es-CL"; window.speechSynthesis.speak(reading);}}>Releer en voz alta</button>
-        <button type="button" disabled={!draft.body.trim() || !draft.date} onClick={()=>void acceptDraft()} className="rounded bg-[#473a6d] px-4 py-2 text-white">{busy ? "Guardando…" : "Aceptar y guardar evolución"}</button>
-        <button type="button" className="ml-3" onClick={()=>{replaceDraft(null);setReviewMessage("Borrador descartado.");}}>Descartar</button>
+        <button type="button" disabled={busy || !draft.body.trim() || !draft.date} onClick={()=>void acceptDraft()} className="rounded bg-[#473a6d] px-4 py-2 text-white">{busy ? "Guardando…" : "Aceptar y guardar evolución"}</button>
+        <button type="button" className="ml-3" disabled={busy} onClick={()=>{replaceDraft(null);setReviewMessage("Borrador descartado.");}}>Descartar</button>
       </fieldset>}
       {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}

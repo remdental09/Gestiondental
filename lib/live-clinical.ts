@@ -3,7 +3,7 @@ import { liveNavigationFunctions } from "@/lib/live-navigation";
 import { liveUiFunctions } from "@/lib/live-ui";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment"];
-const liveReads = ["list_agenda", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "get_drive_backup_snapshot", "list_received_imaging", "list_patient_images", "get_appointment_availability", "list_app_appointments"];
+const liveReads = ["list_agenda", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_patient_images", "get_appointment_availability", "list_app_appointments"];
 export const liveNames = new Set([...liveReads, ...liveWrites]);
 
 export async function clinicalRpc(ownerId: string, method: string, params: unknown) {
@@ -23,14 +23,18 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
   return catalog.tools.filter((tool: {name:string}) => liveNames.has(tool.name))
     .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}): LiveFunction => ({
       type: "function", name: tool.name, strict: false,
-      description: tool.name === "get_drive_backup_snapshot" ? "Lee la ficha completa por páginas, incluido su historial. Usa offset para continuar." : tool.name === "append_clinical_evolution" ? "Prepara el borrador escrito de la entrevista para revisión y edición por el profesional. Identifica primero al paciente. El profesional lo acepta en pantalla." : tool.description,
+      description: tool.name === "append_clinical_evolution" ? "Prepara el borrador escrito de la entrevista para revisión y edición por el profesional. Identifica primero al paciente. El profesional lo acepta en pantalla." : tool.description,
       parameters: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...(liveReads.includes(tool.name) && tool.name !== "list_agenda" ? { offset: { type: "integer", minimum: 0, description: "Continuación de una respuesta extensa" } } : {}) } },
     })).concat([{
+      type: "function", name: "get_current_evolution_draft", strict: false,
+      description: "Lee el borrador visible con paciente, fecha, texto y revisión. Úsalo antes de corregirlo o guardarlo por voz. No consulta ni altera fichas guardadas.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    }, {
       type: "function",
       name: "save_reviewed_evolution",
       strict: false,
-      description: "Guarda el borrador de evolución que ya está visible en SpeakDent cuando el profesional ordena explícitamente guardarlo por voz. Usa el texto y la fecha que estén actualmente en el editor. No pide pulsar un botón.",
-      parameters: { type: "object", properties: {}, additionalProperties: false },
+      description: "Guarda el borrador de evolución que ya está visible en SpeakDent cuando el profesional ordena explícitamente guardarlo por voz. Usa el texto y la fecha que estén actualmente en el editor. No pide pulsar un botón. Lee antes el borrador actual y envía su revisión.",
+      parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 } }, required: ["expectedRevision"], additionalProperties: false },
     }, {
       type: "function", name: "revise_existing_evolution", strict: false,
       description: "Corrige una evolución YA GUARDADA en su mismo registro. Usa find_patient y get_evolution para elegir el ID exacto y leer el texto íntegro. Envía todo el texto corregido y el texto anterior exacto; nunca llames append_clinical_evolution para una corrección. La orden explícita de editar del profesional autoriza la sustitución. Si hay varias evoluciones posibles, pregunta cuál.",
@@ -43,6 +47,6 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
     }, {
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
-      parameters: { type: "object", properties: { body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["body"], additionalProperties: false },
+      parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
     }], liveNavigationFunctions, liveUiFunctions);
 }

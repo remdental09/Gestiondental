@@ -70,7 +70,7 @@ export function EvolutionRail({ actions }: { actions: RailActions; latest?: bool
       return <div key={tool.key} className="group/tip relative">
         {tool.href
           ? <a href={tool.href} target="_blank" rel="noopener noreferrer" className={TOOL} aria-label={`${help.title}: ${help.text}`} data-testid={`rail-${tool.key}`}>{inner}</a>
-          : <button type="button" className={TOOL} onClick={tool.run} aria-label={`${help.title}: ${help.text}`} data-testid={`rail-${tool.key}`}>{inner}</button>}
+          : <button type="button" className={TOOL} onClick={tool.run} data-live-human-only={["presupuestar", "realizado", "cobrar"].includes(tool.key) ? true : undefined} aria-label={`${help.title}: ${help.text}`} data-testid={`rail-${tool.key}`}>{inner}</button>}
         <Tip id={tool.key} />
       </div>;
     })}

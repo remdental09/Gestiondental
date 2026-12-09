@@ -32,7 +32,7 @@ export function BudgetPrintDialog({ open, onOpenChange, budget, patientName }: {
   clinicName?: string;
 }) {
   return <Dialog open={open && Boolean(budget)} onOpenChange={onOpenChange}>
-    <DialogContent data-budget-print-dialog className="max-h-[92vh] w-[calc(100vw-2rem)] max-w-6xl overflow-x-hidden overflow-y-auto sm:max-w-6xl">
+    <DialogContent data-live-human-only data-budget-print-dialog className="max-h-[92vh] w-[calc(100vw-2rem)] max-w-6xl overflow-x-hidden overflow-y-auto sm:max-w-6xl">
       {budget && <BudgetPrintBody key={budget.id} budget={budget} patientName={patientName} onClose={() => onOpenChange(false)}/>}
     </DialogContent>
   </Dialog>;
