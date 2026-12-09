@@ -1,35 +1,26 @@
 import { spokenRut } from "./live-patient-intake.ts";
+import { normalizeLabel, pickButton, type ButtonInfo } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
+import { cleanLabel, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
+import { spokenDate, spokenTime } from "./spoken-datetime.ts";
+
+export { normalizeLabel, pickButton, type ButtonInfo };
 
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
-export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen"]);
+export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "fill_form"]);
 
-export const normalizeLabel = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
 /** Botones destructivos o financieros: Niza pregunta en voz alta antes de pulsarlos. Guardar y enviar no lo piden. */
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
 
-export type ButtonInfo = { label: string; index: number; context?: string };
 const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carrito de prestaciones)\b/;
 export const isHumanBudgetControl = (label: string) => HUMAN_BUDGET.test(normalizeLabel(label));
 const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
 const HUMAN_MESSAGE = "Los presupuestos los revisa una persona. Puedo abrir la sección para que la revises.";
 
-/** Elige el botón que pide el profesional: exacto, luego «empieza con», luego «contiene». Varios empates → ambiguo. */
-export function pickButton(wanted: string, buttons: ButtonInfo[]): { match?: ButtonInfo; ambiguous?: string[] } {
-  const target = normalizeLabel(wanted);
-  if (!target) return {};
-  const norm = buttons.map(button => ({ button, key: normalizeLabel(button.label) }));
-  for (const test of [(key: string) => key === target, (key: string) => key.startsWith(target), (key: string) => key.includes(target)]) {
-    const hits = norm.filter(item => item.key && test(item.key));
-    if (hits.length === 1) return { match: hits[0].button };
-    if (hits.length > 1) return { ambiguous: hits.slice(0, 6).map(({button}, i) => button.label + (button.context ? " (" + button.context + ")" : hits.some(({button: other}, j) => i !== j && other.label === button.label) ? " (" + (i + 1) + ")" : "")) };
-  }
-  return {};
-}
 
 export const liveUiFunctions = [
   {
@@ -65,9 +56,10 @@ export const liveUiFunctions = [
     description: "Escribe un texto en un campo visible de la pantalla (cuadro de texto, fecha o área de texto) identificado por su nombre. Úsala cuando las funciones automáticas no cubran lo pedido; después pulsa el botón que corresponda con press_button.",
     parameters: { type: "object", properties: { label: { type: "string", description: "Nombre del campo tal como se ve" }, text: { type: "string", description: "Texto a escribir" } }, required: ["label", "text"], additionalProperties: false },
   },
+  ...liveFormFunctions,
 ];
 
-type UiResult = { pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="checkbox"], input[type="radio"], summary';
 const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -121,7 +113,22 @@ function controlLabel(element: Control): string {
   if (own) return own;
   const wrapping = ownLabelText(element.closest("label"));
   if (wrapping) return wrapping.replace(/\s+/g, " ").trim().slice(0, 80);
-  return (element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("name") || "").trim();
+  return (nearbyTitle(element) || element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("name") || "").trim();
+}
+
+// Título escrito justo encima de la caja pero sin <label> que la nombre (un <span>, <p> o <h3> hermano anterior):
+// sigue siendo su título para el profesional, que lo dice para llenarla («en indicaciones pon…»).
+function nearbyTitle(element: Element): string {
+  let node: Element | null = element;
+  for (let level = 0; node && level < 3; level++, node = node.parentElement) {
+    const previous = node.previousElementSibling;
+    if (previous && /^(LABEL|LEGEND|SPAN|P|H[1-6]|DT|STRONG|B|DIV)$/.test(previous.tagName) && !previous.querySelector("input, textarea, select, button")) {
+      const text = (previous.textContent || "").replace(/\s+/g, " ").trim();
+      if (text && text.length <= 60) return text;
+    }
+    if (node.parentElement?.querySelectorAll("input, textarea, select").length !== 1) break;
+  }
+  return "";
 }
 
 function visibleControls(): { label: string; element: Control }[] {
@@ -143,17 +150,17 @@ function setNativeValue(element: Control, value: string) {
   if (!(element instanceof HTMLSelectElement)) element.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-/** Ajusta el formato a lo que el campo acepta: fecha → AAAA-MM-DD; RUN/RUT dictado → 12.345.678-5. */
-export function fieldValue(target: { type?: string } | null, label: string, text: string): string | null {
+const santiagoToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date());
+
+/** Ajusta el formato a lo que el campo acepta: fecha dicha → AAAA-MM-DD; hora dicha → HH:MM; RUN/RUT dictado → 12.345.678-5. */
+export function fieldValue(target: { type?: string } | null, label: string, text: string, today = santiagoToday()): string | null {
   if (target?.type === "date") {
     const trimmed = text.trim();
-    if (!trimmed) return "";
-    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
-    const local = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(trimmed);
-    const [year, month, day] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : local ? [Number(local[3]), Number(local[2]), Number(local[1])] : [0, 0, 0];
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (!year || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return trimmed ? spokenDate(trimmed, today) : "";
+  }
+  if (target?.type === "time") {
+    const trimmed = text.trim();
+    return trimmed ? spokenTime(trimmed) : "";
   }
   if (/\b(rut|run)\b/.test(normalizeLabel(label))) {
     const rut = spokenRut(text);
@@ -216,6 +223,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     return { buttons: labels, selects, fields, message: labels.length + " botones, " + selects.length + " listas y " + fields.length + " campos visibles." };
   }
   if (name === "select_option" || name === "fill_field") return runControlAction(name, args);
+  if (name === "fill_form") return runFillForm(args);
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (isHumanBudgetControl(wanted)) return { pressed: false, message: HUMAN_MESSAGE };
   const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index })).filter(button => matchesFilter("", button.context || "", args.context));
@@ -263,6 +271,77 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
 
 const ASKS = /\b(enviar|reenviar|correo|pdf|imprimir|emitir|elimin\w*|borr\w*|quitar|anular|descartar|limpiar|desconectar|cancelar|cerrar|rechazar|aprobar|vaciar|restaurar|revocar|marcar como realizado|establecer)\b/;
 const likelyAsks = (label: string) => ASKS.test(normalizeLabel(label));
+
+// ——— Dictado guiado (fill_form): las cajas del formulario abierto, en orden, con su título. ———
+// Fuera de la guía: buscadores y las cajas de dictado libre (la anamnesis tiene su propio dictado que ordena la IA).
+const SEARCH_BOX = /^(buscar|busca|filtrar|filtro|search)\b|\bbuscar por\b|\btexto dictado\b|\btranscripcion\b/;
+let formGuide: FormGuide = newGuide("");
+// El diálogo donde empezó la guía: otro diálogo (otra ficha, aunque tenga el mismo título y las mismas cajas) empieza de cero,
+// para que nada pendiente de un paciente termine en el formulario de otro.
+let formScope: WeakRef<Element> | null = null;
+
+function formBoxes(): Array<{ box: FormBox; element: Control }> {
+  return visibleControls().filter(({ label, element }) => (element as HTMLInputElement).type !== "search" && !element.closest("[data-live-form-skip]") && !SEARCH_BOX.test(normalizeLabel(label)) && !SEARCH_BOX.test(normalizeLabel(element.getAttribute("placeholder") || ""))).slice(0, 40).map(({ label, element }) => {
+    const type = (element as HTMLInputElement).type;
+    const select = element instanceof HTMLSelectElement ? element : null;
+    const kind: FormBox["kind"] = select ? "lista" : type === "date" ? "fecha" : type === "time" ? "hora" : type === "number" ? "numero" : "texto";
+    const value = select ? (select.value ? select.selectedOptions[0]?.textContent?.trim() || select.value : "") : String(element.value ?? "");
+    const required = !isOptionalLabel(label) && (element.hasAttribute("required") || element.getAttribute("aria-required") === "true" || /\*\s*$/.test(label));
+    return { box: { label, value, kind, ...(required ? { required: true } : {}), ...(select ? { options: Array.from(select.options).map(option => option.textContent?.trim() || option.value).slice(0, 12) } : {}) }, element };
+  });
+}
+
+async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
+  const entries = formBoxes();
+  if (!entries.length) return { done: false, message: "No veo cajas para llenar en esta pantalla. Abre antes el formulario (por ejemplo la anamnesis o la cita)." };
+  const dialog = activeDialog();
+  const title = dialog ? (dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent || "") : "";
+  const description = dialog ? ((dialog.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || "").join(" ") || dialog.querySelector("[data-slot='dialog-description']")?.textContent || "") : "";
+  const key = formKey(title + " " + description.slice(0, 120), entries.map(entry => entry.box));
+  const scope = dialog ?? document.body;
+  if (formGuide.form !== key || formScope?.deref() !== scope) { formGuide = newGuide(key); formScope = scope ? new WeakRef(scope) : null; }
+  const plan = planForm(entries.map(entry => entry.box), args, formGuide);
+  const written: string[] = [];
+  const problems = [...plan.problems];
+  for (const item of plan.writes) {
+    const entry = entries.find(candidate => candidate.box.label === item.label);
+    if (!entry || !entry.element.isConnected) { problems.push(`La caja «${cleanLabel(item.label)}» ya no está en pantalla.`); continue; }
+    const name = cleanLabel(item.label);
+    if (entry.element instanceof HTMLSelectElement) {
+      const options = Array.from(entry.element.options);
+      const optionItems = options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index }));
+      let picked = pickButton(item.text, optionItems);
+      if (!picked.match && !picked.ambiguous) picked = pickButton(spokenOption(item.text), optionItems);
+      if (!picked.match) { problems.push(picked.ambiguous ? `En «${name}» hay varias opciones parecidas: ${picked.ambiguous.join(", ")}. Pregunta cuál.` : `«${item.text}» no está entre las opciones de «${name}»: ${options.map(option => option.textContent?.trim()).filter(Boolean).slice(0, 10).join(", ")}.`); continue; }
+      setNativeValue(entry.element as Control, options[picked.match.index].value);
+      written.push(name);
+      continue;
+    }
+    const value = fieldValue(entry.element as unknown as { type?: string }, entry.box.label, item.text);
+    if (value === null) { problems.push(`No entendí «${item.text}» para «${name}». Pregunta ${entry.box.kind === "hora" ? "la hora (por ejemplo «diez y media»)" : "la fecha (día, mes y año)"}.`); continue; }
+    const previous = String(entry.element.value ?? "").trim();
+    setNativeValue(entry.element, item.append && previous && value ? previous + (/[.!?]$/.test(previous) ? " " : ". ") + value.charAt(0).toLocaleUpperCase("es-CL") + value.slice(1) : value);
+    written.push(value ? name : `${name}: vacía`);
+  }
+  if (plan.writes.length) await new Promise(resolve => setTimeout(resolve, 150));
+  const after = formBoxes().map(entry => entry.box);
+  const progress = formProgress(after, plan.guide, args.finish === true);
+  formGuide = { ...progress.guide, ...(plan.guide.pending ? { pending: plan.guide.pending } : {}) };
+  if (plan.askTarget) formGuide.asked = undefined;
+  const first = entries.find(entry => entry.box.label === (written.length ? plan.writes[0]?.label : progress.asked));
+  first?.element.scrollIntoView({ block: "center", behavior: "smooth" });
+  const message = plan.askTarget ? `¿En qué caja lo pongo? ${plan.askTarget.options.join(", ")}.`
+    : problems.length ? problems[0]
+    : progress.done ? "Listo. " + progress.summary
+    : (written.length ? "Escribí " + written.join(", ") + ". " : "") + progress.nextQuestion;
+  return {
+    // done=true solo con el formulario completo: recién ahí Niza lee summary y ofrece guardar.
+    done: !problems.length && !plan.askTarget && progress.done, written, ...(problems.length ? { problems } : {}), ...(plan.askTarget ? { askTarget: plan.askTarget } : {}),
+    ...(progress.nextQuestion && !plan.askTarget ? { nextQuestion: progress.nextQuestion } : {}),
+    ...(progress.done || args.finish === true ? { summary: progress.summary } : {}),
+    boxes: progress.boxes, message,
+  };
+}
 
 export type ScreenDetails = { dialog?: string; pendingFields: string[]; alerts: string[] };
 
