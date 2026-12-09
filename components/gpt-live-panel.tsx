@@ -443,7 +443,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   }
 
   return (
-    <section className={floating ? "fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 max-h-[70vh] w-[min(calc(100vw-2rem),380px)] space-y-3 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-4 shadow-xl print:hidden" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
+    <section className={floating ? "fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+52px)] right-3 z-30 max-h-[min(46dvh,420px)] w-[min(calc(100vw-5.5rem),300px)] space-y-2.5 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-3 shadow-xl print:hidden sm:bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] sm:right-4 sm:max-h-[70vh] sm:w-[min(calc(100vw-2rem),380px)] sm:space-y-3 sm:p-4" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
       {floating ? <h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">GPT-Live 1.1 · consumo</h2>

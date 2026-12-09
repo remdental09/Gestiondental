@@ -155,12 +155,13 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
   header.fx-glass > div:first-child > div:first-child { gap: 2px; flex-shrink: 0; }
   header.fx-glass [data-testid="open-profile"] { padding-inline: 10px; }
   header.fx-glass [data-testid="open-profile"] span { display: none; }
-  [data-testid="ficha-dictar-bar"] { flex-direction: column; align-items: stretch; }
-  [data-testid="ficha-dictar-bar"] > div:first-child { width: 100%; }
+  [data-testid="ficha-dictar-bar"] { flex-direction: row; align-items: center; gap: 8px; padding-block: 6px; }
+  [data-testid="ficha-dictar-bar"] > div:first-child { flex: 1 1 auto; width: auto; min-width: 0; }
   [data-testid="ficha-dictar-bar"] [data-testid="sticky-patient-name"] {
-    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+    max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; font-size: 14px;
   }
-  [data-testid="ficha-dictar-bar"] [data-testid="dictation-open"] { width: 100%; min-width: 0; }
+  [data-testid="ficha-dictar-bar"] [data-testid="alert-chip-none"] { display: none; }
+  [data-testid="ficha-dictar-bar"] [data-testid="dictation-open"] { flex: 0 0 44px; width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
 }
 
 /* Navegación clínica: prismas reales con seis caras que giran desde el vacío, como los voxeles de portada. */
