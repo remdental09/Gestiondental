@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, lt, lte, ne, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { evolutions, patients } from "@/db/schema";
+import { cleanStoredNoteBody } from "@/lib/rich-text";
 
 // Lectura completa de evoluciones para la voz y el conector: lista paginada (todas, no solo las 10 últimas)
 // y el texto íntegro de una evolución. Solo lectura y siempre limitada a la cuenta autenticada.
@@ -53,7 +54,7 @@ export async function listPatientEvolutions(ownerId: string, input: Record<strin
   const last = page[page.length - 1];
   return {
     patient,
-    evolutions: page.map(row => ({ id: row.id, clinicalDate: row.clinicalDate, title: row.title, preview: row.body.length > PREVIEW ? row.body.slice(0, PREVIEW) + "…" : row.body })),
+    evolutions: page.map(row => { const body = cleanStoredNoteBody(row.body); return { id: row.id, clinicalDate: row.clinicalDate, title: row.title, preview: body.length > PREVIEW ? body.slice(0, PREVIEW) + "…" : body }; }),
     nextCursor: rows.length > PAGE && last ? `${last.clinicalDate}|${last.id}` : null,
   };
 }
@@ -63,5 +64,5 @@ export async function getEvolution(ownerId: string, input: Record<string, unknow
   if (!patientId || !evolutionId) return { error: "Ficha o evolución inválida." };
   const [row] = await getDb().select({ id: evolutions.id, patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate, recordedAt: evolutions.recordedAt, title: evolutions.title, body: evolutions.body, status: evolutions.status })
     .from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
-  return row ? { found: true, evolution: row } : { found: false, error: "No encontré esa evolución en la ficha." };
+  return row ? { found: true, evolution: { ...row, body: cleanStoredNoteBody(row.body) } } : { found: false, error: "No encontré esa evolución en la ficha." };
 }

@@ -20,6 +20,7 @@ import { chileDay } from "@/lib/chile-day";
 import { emptyProfile, normalizeProfile, profilePhonesValid } from "@/lib/patient-profile";
 import { displayName } from "@/lib/clinician-profile";
 import { ClinicalImportError, runDriveRecordImport } from "@/app/clinical-import";
+import { repairImportedNotes } from "@/app/imported-notes-repair";
 import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { cementedCrownFromEvolution } from "@/app/crown-evidence";
 import { hasMinimumPatientName, minimumNameRequiredMessage } from "@/app/patient-identity";
@@ -285,6 +286,8 @@ export async function GET() {
       const authorId = evolutionAuthor(row?.author_id, ownerId);
       return { authorName: row?.author_name || "", authorEmail: row?.author_email || "", mine: authorId === personalId };
     };
+    // Evoluciones importadas con el JSON del editor de otra plataforma: se limpian en la base antes de leerlas (si falla, la ficha carga igual).
+    await repairImportedNotes(ownerId).catch(() => 0);
     const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
       db.select().from(patients).where(eq(patients.ownerId, ownerId)).orderBy(patients.name),
       db.select().from(evolutions).where(eq(evolutions.ownerId, ownerId)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),

@@ -34,6 +34,7 @@ const imports = {
   '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
   '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
   '@/lib/agenda-box': { blocksOn: () => [] },
+  '@/lib/rich-text': { cleanStoredNoteBody: body => body },
   '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
   '@/db/schema': { patients: patientColumns, evolutions: {} },
 };

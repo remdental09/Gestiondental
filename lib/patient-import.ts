@@ -4,6 +4,7 @@
  * Nada se guarda aquí; la pantalla muestra la vista previa y el servidor guarda solo al confirmar.
  */
 import { cleanRutValue, isValidChileanRut } from "./patient-document.ts";
+import { richTextToPlain } from "./rich-text.ts";
 
 export type Cell = string | number | boolean | null | undefined;
 export type FieldKey =
@@ -281,12 +282,12 @@ export function buildPatientRows(rows: Cell[][], mapping: Array<FieldKey | "">, 
     if (email && !validEmail(email)) { warnings.push(`Correo no válido (${email})`); email = ""; }
     const { insurance, insurer } = normalizeInsurance(get("prevision"));
     const ficha = tidy(get("ficha"), 40);
-    const observaciones = longText(get("observaciones"), 2500);
+    const observaciones = richTextToPlain(longText(get("observaciones"), 2500));
     const data: PatientDraft = {
       name, rut: rut.valid ? rut.value : "", birthDate, gender: normalizeGender(get("sexo")), phone, email,
       street: tidy(get("direccion"), 160), commune: tidy(get("comuna"), 80), insurance, insurer,
       history: [observaciones, ficha ? `N° de ficha en el sistema anterior: ${ficha}` : ""].filter(Boolean).join("\n").slice(0, 3000),
-      allergies: longText(get("alertas"), 1000), ficha,
+      allergies: richTextToPlain(longText(get("alertas"), 1000)), ficha,
     };
     let status: RowStatus = errors.length ? "error" : "nuevo", duplicateOf: number | undefined;
     if (status !== "error" && data.rut) {
@@ -314,14 +315,16 @@ export function buildNoteRows(rows: Cell[][], mapping: Array<FieldKey | "">, kno
     const get = (field: FieldKey) => pick(row, mapping, field), errors: string[] = [];
     const rut = normalizeRut(get("rut"), get("dv"));
     const date = parseDateAny(get("fechaAtencion"), today) ?? "";
-    const text = longText(get("evolucion"), 20000);
+    // Otras plataformas exportan la evolución como JSON de su editor ({"ops":[…]}): se guarda solo el texto.
+    // El identificador se calcula con el texto original, así repetir una importación antigua no la duplica.
+    const rawText = longText(get("evolucion"), 20000), text = richTextToPlain(rawText);
     if (!rut.valid) errors.push(rut.empty ? "Sin RUT para vincular al paciente" : "RUT inválido");
     else if (!knownRuts.has(rut.value)) errors.push("No hay ficha con ese RUT");
     if (!date) errors.push("Fecha de atención no reconocida");
     else if (date > todayIso) errors.push("Fecha de atención futura");
     if (!text) errors.push("Evolución vacía");
     const professional = tidy(get("profesional"), 120), pieza = tidy(get("pieza"), 40);
-    return { line: firstLine + offset, rut: rut.valid ? rut.value : "", date, text, professional, pieza, requestId: `impx:${stableKey(`${rut.value}|${date}|${text}`)}`, errors };
+    return { line: firstLine + offset, rut: rut.valid ? rut.value : "", date, text, professional, pieza, requestId: `impx:${stableKey(`${rut.value}|${date}|${rawText}`)}`, errors };
   });
 }
 
