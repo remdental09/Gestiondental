@@ -19,12 +19,12 @@ test('voz: si dos botones calzan, pregunta cuál en vez de adivinar', () => {
   assert.deepEqual(pickButton('inexistente', buttons), {});
 });
 
-test('voz: comprimir, expandir, filtrar y cambiar de pestaña no piden confirmación', () => {
-  for (const label of ['Comprimir todo', 'Expandir todo', 'Ver anuladas (2)', 'Odontograma', 'Semana', 'Pieza o zona', 'Hoy']) assert.equal(isMutatingButton(label), false, label);
+test('voz: comprimir, expandir, filtrar, guardar y enviar no piden confirmación', () => {
+  for (const label of ['Comprimir todo', 'Expandir todo', 'Ver anuladas (2)', 'Odontograma', 'Semana', 'Pieza o zona', 'Hoy', 'Guardar evolución', 'Aceptar y guardar', 'Enviar correo', 'Reenviar código']) assert.equal(isMutatingButton(label), false, label);
 });
 
-test('voz: guardar, eliminar, anular, enviar y similares sí piden confirmación', () => {
-  for (const label of ['Guardar evolución', 'Aceptar y guardar', 'Sí, eliminar', 'Anular evolución', 'Enviar correo', 'Cerrar sesión', 'Cancelar cita', 'Descartar', 'Marcar como pagado']) assert.equal(isMutatingButton(label), true, label);
+test('voz: eliminar, anular, descartar, cobrar, firmar y cerrar sesión sí piden confirmación', () => {
+  for (const label of ['Sí, eliminar', 'Anular evolución', 'Cerrar sesión', 'Cancelar cita', 'Descartar', 'Cobrar', 'Firmar']) assert.equal(isMutatingButton(label), true, label);
 });
 
 test('las funciones de pantalla están declaradas y conectadas al asistente', () => {

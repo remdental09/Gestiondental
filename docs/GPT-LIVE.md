@@ -22,7 +22,7 @@ Fuera de Configuración el asistente aparece como un botón «Asistente de voz»
 
 ### Pulsar botones
 
-La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`press_button`; `list_buttons` muestra los que hay) sin decirle al profesional que lo haga él. Solo los botones que guardan, eliminan, anulan, envían, pagan o cierran sesión piden confirmación en pantalla (`lib/live-ui.ts`).
+La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`press_button`; `list_buttons` muestra los que hay) sin decirle al profesional que lo haga él. Guardar y enviar se pulsan sin preguntar; solo eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden confirmación en pantalla (`lib/live-ui.ts`).
 
 ## Claves y permisos
 

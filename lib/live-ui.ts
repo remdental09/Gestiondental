@@ -1,12 +1,12 @@
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
-// sus controles (comprimir todo, filtros, pestañas, etc.). Solo los botones que guardan, eliminan, anulan o envían
-// piden antes una confirmación en pantalla, igual que el resto de las acciones que modifican datos.
+// sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
+// descartan, cobran, firman o cierran sesión piden antes una confirmación en pantalla.
 export const liveUiNames = new Set(["press_button", "list_buttons"]);
 
 export const normalizeLabel = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-const MUTATING = /\b(guardar|guarda|elimin\w*|borr\w*|anular|anulacion|enviar|reenviar|envia\w*|pagar|cobrar|firmar|emitir|confirmar|aceptar|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|importar|aplicar|marcar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
-/** Botones que cambian o envían datos: la app pide confirmación antes de pulsarlos. */
+const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
+/** Botones destructivos o financieros: la app pide confirmación antes de pulsarlos. Guardar y enviar no la piden. */
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
 
 export type ButtonInfo = { label: string; index: number };
@@ -30,7 +30,7 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "press_button",
     strict: false,
-    description: "Pulsa un botón, pestaña, interruptor o filtro visible en la pantalla de SpeakDent, por su texto (por ejemplo «Comprimir todo», «Expandir todo», «Ver anuladas»). La aplicación es del profesional y te autoriza a pulsar sus botones: nunca le digas que lo pulse él. Si no sabes el nombre exacto, llama antes a list_buttons. Los botones que guardan, eliminan, anulan o envían piden confirmación en pantalla.",
+    description: "Pulsa un botón, pestaña, interruptor o filtro visible en la pantalla de SpeakDent, por su texto (por ejemplo «Comprimir todo», «Expandir todo», «Ver anuladas»). La aplicación es del profesional y te autoriza a pulsar sus botones: nunca le digas que lo pulse él. Si no sabes el nombre exacto, llama antes a list_buttons. Guardar y enviar los pulsas sin preguntar; eliminar, anular, descartar, cobrar o firmar piden confirmación en pantalla.",
     parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" } }, required: ["label"], additionalProperties: false },
   },
   {
