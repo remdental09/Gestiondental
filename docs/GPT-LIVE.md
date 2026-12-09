@@ -28,6 +28,10 @@ La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`p
 
 Para cambiar el odontograma la voz usa primero las funciones automáticas (`set_tooth_status`, `set_tooth_surface`) y relee la ficha para verificar. Si no cubren lo pedido, opera la pantalla: `press_button` (p. ej. «Seleccionar pieza FDI 1.6»), `select_option` (listas desplegables) y `fill_field` (campos de texto). Ante cualquier duda sobre lo que dijo el profesional, pregunta antes de actuar.
 
+### Saludo inicial
+
+Al activarse, la voz habla primero: saluda con el primer nombre de la cuenta y el saludo de la hora de Chile, y pregunta en qué puede ayudar, con una frase distinta cada sesión (`lib/live-greeting.ts`). Se llama **Niza** (pedido del usuario) y se presenta así en algunas aperturas. El servidor devuelve la instrucción en `greeting` y el panel la envía con `session.instructions.append` al recibir `session.started`.
+
 ## Claves y permisos
 
 - `OPENAI_API_KEY`: clave de proyecto que permite crear sesiones GPT-Live. Permanece como secreto del Worker.

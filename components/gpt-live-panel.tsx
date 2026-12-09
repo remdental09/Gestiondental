@@ -96,6 +96,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const channelRef = useRef<RTCDataChannel | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const sessionIdRef = useRef("");
+  const greetingRef = useRef("");
   const usageRef = useRef<LiveUsageSeconds | null>(null);
   const lastReportedRef = useRef("");
   const finalizedRef = useRef(false);
@@ -191,6 +192,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
     lastReportedRef.current = "";
     finalizedRef.current = false;
     sessionIdRef.current = "";
+    greetingRef.current = "";
     setVoiceStatus("starting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
@@ -269,7 +271,15 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
             })().catch(() => setError("Se interrumpió la respuesta clínica."));
           }
         }
-        if (message.type === "session.started") setVoiceStatus("connected");
+        if (message.type === "session.started") {
+          setVoiceStatus("connected");
+          // Habla primero para que se note que ya está activa (una sola vez por sesión).
+          const greeting = greetingRef.current;
+          greetingRef.current = "";
+          if (greeting && channel.readyState === "open") {
+            try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_greeting", delegation_id: null, content: greeting })); } catch { /* sin saludo; la sesión sigue */ }
+          }
+        }
         if (message.type === "error") {
           const detail = message.error && typeof message.error === "object" ? (message.error as Record<string, unknown>).message : null;
           setError(typeof detail === "string" ? detail : "GPT-Live informó un error.");
@@ -334,9 +344,10 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sdp: peer.localDescription?.sdp }),
       });
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string };
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string };
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       sessionIdRef.current = data.sessionId;
+      greetingRef.current = typeof data.greeting === "string" ? data.greeting : "";
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
     } catch (cause) {
       releaseMedia();
@@ -362,7 +373,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   if (floating && !sessionOpen && !draft && !error) {
     return (
       <button type="button" onClick={() => void startSession()} className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3b305c] print:hidden" data-testid="gpt-live-floating-start">
-        Asistente de voz
+        Niza · asistente de voz
         <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
       </button>
     );

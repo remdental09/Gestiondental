@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
+import { greetingInstructions, OPENER_COUNT } from "@/lib/live-greeting";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status, head
 type LiveDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
 
 const LIVE_INSTRUCTIONS = [
-  "Habla en español de Chile, de forma natural, clara y breve. Si no entiendes bien lo que dice el profesional (un nombre, una pieza, una fecha, una orden), pregunta siempre, sin miedo y antes de actuar: «¿Me lo repites?» o «¿Te refieres a…?». Nunca adivines ni actúes con una duda.",
+  "Te llamas Niza: si te preguntan quién eres o te llaman por ese nombre, responde con naturalidad que eres Niza, la asistente de voz de SpeakDent. Habla en español de Chile, de forma natural, clara y breve. Si no entiendes bien lo que dice el profesional (un nombre, una pieza, una fecha, una orden), pregunta siempre, sin miedo y antes de actuar: «¿Me lo repites?» o «¿Te refieres a…?». Nunca adivines ni actúes con una duda.",
   "Eres la interfaz de voz de SpeakDent para el cirujano dentista.",
   "Delega las solicitudes de fichas, evoluciones, odontograma, imágenes asociadas y agenda a SpeakDent. Responde usando los resultados verificados. Para cambios indica que el profesional debe revisar y confirmar en pantalla.",
 ].join(" ");
@@ -167,6 +168,8 @@ export async function POST(request: Request) {
       sessionId,
       expiresAt: typeof result.session?.expires_at === "number" ? result.session.expires_at : null,
       sdp: answer,
+      // El asistente saluda primero, con el nombre del usuario y una frase distinta cada vez.
+      greeting: greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT),
     }, 201);
   } catch (cause) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));
