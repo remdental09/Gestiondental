@@ -52,6 +52,8 @@ test('la voz cubre listas y campos, usa el código automático primero y pregunt
   assert.match(session, /pregunta siempre, sin miedo/);
   assert.match(session, /set_tooth_status, set_tooth_surface/);
   assert.match(session, /select_option/);
+  assert.match(ui, /\[tabindex\]:not\(\[tabindex="-1"\]\)/);
+  assert.match(ui, /input\[type="submit"\]/);
   const ui = readFileSync(new URL('../lib/live-ui.ts', import.meta.url), 'utf8');
   assert.match(ui, /runControlAction/);
 });
@@ -94,5 +96,33 @@ test("la interfaz pulsa el control visible correcto y omite los presupuestos", a
     assert.equal(marked.clicked,0);
   } finally {
     for (const [k, d] of Object.entries(restore)) if (d) Object.defineProperty(globalThis,k,d); else delete globalThis[k];
+  }
+});
+
+
+test("voz: pulsa una tarjeta interactiva enfocabile como un botón", async () => {
+  const card = {
+    tagName: "DIV", clicked: 0, isConnected: true, parentElement: null,
+    getAttribute: key => key === "aria-label" ? "Acceso rápido" : null,
+    textContent: "", title: "", getClientRects: () => [{}],
+    closest: () => null, matches: () => false, scrollIntoView() {}, dispatchEvent() {},
+    click() { this.clicked++; },
+  };
+  const doc = {
+    getElementById: () => null,
+    querySelectorAll: selector => selector.startsWith("button,") ? [card] : [],
+  };
+  const keys = ["document", "getComputedStyle", "window", "HTMLAnchorElement", "MouseEvent"];
+  const restore = Object.fromEntries(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  Object.assign(globalThis, {
+    document: doc, getComputedStyle: () => ({ visibility: "visible" }),
+    window: {}, HTMLAnchorElement: class {}, MouseEvent: class {},
+  });
+  try {
+    const result = await runLiveUi("press_button", { label: "Acceso rápido" });
+    assert.equal(result.pressed, true);
+    assert.equal(card.clicked, 1);
+  } finally {
+    for (const [key, descriptor] of Object.entries(restore)) if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
   }
 });
