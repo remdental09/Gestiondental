@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   BINANCE_URL, COINGECKO_URL, FINDIC_DOLAR_URL, FINDIC_UF_URL, MINDICADOR_URL,
-  chileTime, fetchIndicadores, formatBtc, formatDolar, formatUf, indicadoresVisible, isStale, mergeIndicadores,
+  chileTime, fetchIndicadores, isItemStale, readAt, formatBtc, formatDolar, formatUf, indicadoresVisible, isStale, mergeIndicadores,
   parseBinance, parseCoinGecko, parseFindic, parseMindicador,
 } from '../lib/indicadores.ts';
 
@@ -69,4 +69,22 @@ test('el endpoint exige sesión, cachea y no envía datos del espacio a las fuen
   assert.match(page, /<IndicadoresSetting\/>/);
   const ticker = readFileSync(new URL('../components/indicadores-ticker.tsx', import.meta.url), 'utf8');
   assert.match(ticker, /print:hidden/);
+});
+
+test('cada indicador conserva su propia hora: el que dejó de actualizarse se atenúa aunque otro siga al día', async () => {
+  const day1 = await fetchIndicadores(async (url) => (url === MINDICADOR_URL ? MINDICADOR : url === COINGECKO_URL ? GECKO : Promise.reject(new Error('x'))), new Date('2026-12-09T10:00:00Z'));
+  assert.equal(day1.uf.leido, '2026-12-09T10:00:00.000Z');
+  const onlyBtc = await fetchIndicadores(async (url) => (url === COINGECKO_URL ? GECKO : Promise.reject(new Error('x'))), new Date('2026-12-09T12:00:00Z'));
+  const merged = mergeIndicadores(day1, onlyBtc);
+  const now = Date.parse('2026-12-09T12:01:00Z');
+  assert.equal(merged.consultado, '2026-12-09T12:00:00.000Z');
+  assert.equal(isItemStale(merged.uf, merged, now), true, 'la UF retenida queda atenuada');
+  assert.equal(isItemStale(merged.btc, merged, now), false);
+  assert.equal(readAt(merged.uf, merged), '2026-12-09T10:00:00.000Z');
+  assert.equal(readAt({ valor: 1, fecha: null }, { consultado: 'C' }), 'C', 'copias antiguas sin hora propia');
+});
+
+test('el navegador une respuestas parciales con lo que ya tenía', () => {
+  const ticker = readFileSync(new URL('../components/indicadores-ticker.tsx', import.meta.url), 'utf8');
+  assert.match(ticker, /mergeIndicadores\(previous, next\)/);
 });

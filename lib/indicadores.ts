@@ -4,7 +4,8 @@
  * UF y dólar: mindicador.cl (respaldo findic.cl). Bitcoin: CoinGecko (respaldo Binance, solo en dólares).
  */
 
-export type Indicador = { valor: number; fecha: string | null };
+/** `leido`: cuándo se obtuvo este valor de su fuente (cada indicador lleva la suya, para atenuar solo el que quedó viejo). */
+export type Indicador = { valor: number; fecha: string | null; leido?: string };
 export type Indicadores = { uf: Indicador | null; dolar: Indicador | null; btc: Indicador | null; consultado: string; fuentes: string[] };
 
 export const MINDICADOR_URL = "https://mindicador.cl/api";
@@ -76,7 +77,9 @@ export async function fetchIndicadores(get: Fetcher, now = new Date()): Promise<
   let btc = parseCoinGecko(gecko);
   if (btc) fuentes.push("CoinGecko");
   else { btc = parseBinance(await safe(BINANCE_URL)); if (btc) fuentes.push("Binance"); }
-  return { uf, dolar, btc, consultado: now.toISOString(), fuentes };
+  const leido = now.toISOString();
+  const stamp = (item: Indicador | null) => (item ? { ...item, leido } : null);
+  return { uf: stamp(uf), dolar: stamp(dolar), btc: stamp(btc), consultado: leido, fuentes };
 }
 
 /** Une una lectura nueva con la anterior: si una fuente falla, se conserva su último valor bueno. */
@@ -99,6 +102,9 @@ export const formatBtc = (valor: number) => `US$${clp.format(valor)}`;
 export const chileTime = (iso: string) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
 
 export const isStale = (data: Pick<Indicadores, "consultado"> | null, now = Date.now()) => !data || now - Date.parse(data.consultado) > STALE_AFTER_MS;
+/** Hora en que se leyó este valor (las copias antiguas sin `leido` usan la hora de la consulta completa). */
+export const readAt = (item: Indicador, data: Pick<Indicadores, "consultado">) => item.leido ?? data.consultado;
+export const isItemStale = (item: Indicador, data: Pick<Indicadores, "consultado">, now = Date.now()) => now - Date.parse(readAt(item, data)) > STALE_AFTER_MS;
 
 /** Preferencia por navegador: mostrar (por defecto) u ocultar el indicador. */
 export const INDICADORES_KEY = "indicadores.visible";

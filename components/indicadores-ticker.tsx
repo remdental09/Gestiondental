@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { chileTime, CLIENT_REFRESH_MS, formatBtc, formatDolar, formatUf, INDICADORES_EVENT, INDICADORES_KEY, indicadoresVisible, isStale, type Indicadores } from "@/lib/indicadores";
+import { chileTime, CLIENT_REFRESH_MS, formatBtc, formatDolar, formatUf, INDICADORES_EVENT, INDICADORES_KEY, indicadoresVisible, isItemStale, mergeIndicadores, readAt, type Indicador, type Indicadores } from "@/lib/indicadores";
 
 const LAST_KEY = "indicadores.ultimo";
 
@@ -41,8 +41,12 @@ export function IndicadoresTicker() {
         if (!response.ok) return;
         const next = await response.json() as Indicadores;
         if (!alive || !next?.consultado) return;
-        setData(next);
-        try { window.localStorage.setItem(LAST_KEY, JSON.stringify(next)); } catch { /* sin almacenamiento */ }
+        // Si el servidor trae solo algunos valores, se conservan los anteriores de este navegador (con su propia hora).
+        setData(previous => {
+          const merged = mergeIndicadores(previous, next);
+          try { window.localStorage.setItem(LAST_KEY, JSON.stringify(merged)); } catch { /* sin almacenamiento */ }
+          return merged;
+        });
       } catch { /* sin conexión: queda el último valor, atenuado */ }
     };
     void load();
@@ -53,20 +57,18 @@ export function IndicadoresTicker() {
   }, [visible]);
 
   if (!visible || !data) return null;
-  const stale = isStale(data, now);
-  const items = [
-    data.uf && { label: "UF", value: formatUf(data.uf.valor) },
-    data.dolar && { label: "Dólar", value: formatDolar(data.dolar.valor) },
-    data.btc && { label: "BTC", value: formatBtc(data.btc.valor) },
-  ].filter(Boolean) as Array<{ label: string; value: string }>;
+  const entries: Array<[string, Indicador | null, (valor: number) => string]> = [["UF", data.uf, formatUf], ["Dólar", data.dolar, formatDolar], ["BTC", data.btc, formatBtc]];
+  const items = entries.filter((entry): entry is [string, Indicador, (valor: number) => string] => Boolean(entry[1]))
+    .map(([label, item, format]) => ({ label, value: format(item.valor), stale: isItemStale(item, data, now), at: readAt(item, data) }));
   if (!items.length) return null;
-  const time = chileTime(data.consultado);
+  const oldest = items.filter(item => item.stale).map(item => item.at).sort()[0];
+  const time = chileTime(oldest ?? data.consultado);
   const title = `UF y dólar observado del día; bitcoin en dólares. Actualizado ${time} (hora de Chile). Fuentes: ${data.fuentes.join(", ") || "—"}. Se puede ocultar en Configuración.`;
   return (
     <p data-testid="indicadores" title={title} aria-label={`Indicadores: ${items.map(item => `${item.label} ${item.value}`).join(", ")}. Actualizado ${time}.`}
-      className={`order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:flex-col md:items-end md:gap-0 xl:flex-row xl:items-center xl:gap-x-2 print:hidden ${stale ? "opacity-60" : ""}`}>
-      {items.map(item => <span key={item.label} className="whitespace-nowrap"><span className="font-semibold uppercase tracking-wide">{item.label}</span> {item.value}</span>)}
-      {stale && <span className="whitespace-nowrap italic" data-testid="indicadores-desactualizado">act. {time}</span>}
+      className={`order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:flex-col md:items-end md:gap-0 xl:flex-row xl:items-center xl:gap-x-2 print:hidden`}>
+      {items.map(item => <span key={item.label} className={`whitespace-nowrap ${item.stale ? "opacity-60" : ""}`}><span className="font-semibold uppercase tracking-wide">{item.label}</span> {item.value}</span>)}
+      {oldest && <span className="whitespace-nowrap italic opacity-60" data-testid="indicadores-desactualizado">act. {time}</span>}
     </p>
   );
 }
