@@ -43,3 +43,13 @@ test('el panel muestra la barra en Configuración y en la tarjeta flotante, y la
   assert.match(route, /managesSpace\(user\)\) return json\(\{ error: "Solo quien administra/);
   assert.match(route, /owner_prefs[^"]*owner_id = \?/);
 });
+
+test('el botón flotante de Niza es color nácar y se distingue del morado de Ayuda', () => {
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  const start = panel.match(/<button(?:(?!<button)[^])*?data-testid="gpt-live-floating-start"/)?.[0] ?? '';
+  assert.match(start, /from-\[#fbf7f2\]/);
+  assert.match(start, /text-\[#473a6d\]/);
+  assert.doesNotMatch(start, /bg-\[#473a6d\]|bg-\[#594775\]/);
+  const help = readFileSync(new URL('../components/help-panel.tsx', import.meta.url), 'utf8');
+  assert.match(help, /bg-\[#594775\][^"]*" data-testid="help-open"/);
+});
