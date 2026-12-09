@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { formatLiveMinutes, formatLiveUsd, liveCreditExhaustedMessage, liveCreditStatus, livePeriodStart, normalizeLiveMinutes, normalizeLivePeriod } from '../lib/live-credit.ts';
 
-test('Niza tiene 30 minutos al mes por defecto; el tope acepta enteros y rechaza valores inválidos', () => {
-  assert.equal(normalizeLiveMinutes(undefined), 30);
-  assert.equal(normalizeLiveMinutes(''), 30);
+test('Niza tiene 60 minutos al mes por defecto; el tope acepta enteros y rechaza valores inválidos', () => {
+  assert.equal(normalizeLiveMinutes(undefined), 60);
+  assert.equal(normalizeLiveMinutes(''), 60);
   assert.equal(normalizeLiveMinutes('45'), 45);
-  assert.equal(normalizeLiveMinutes(0), 30);
-  assert.equal(normalizeLiveMinutes('abc'), 30);
+  assert.equal(normalizeLiveMinutes(0), 60);
+  assert.equal(normalizeLiveMinutes('abc'), 60);
   assert.equal(normalizeLiveMinutes(99999), 6000);
   assert.equal(normalizeLivePeriod(undefined), 'mes');
   assert.equal(normalizeLivePeriod('dia'), 'dia');
@@ -52,7 +52,9 @@ test('el servidor no abre una sesión sin minutos y el panel corta a Niza al ago
   assert.match(panel, /data-testid="gpt-live-credit"/);
   assert.match(panel, /floating \? <><h2[^]*?\{creditBar\}/);
   const usage = readFileSync(new URL('../app/api/live/usage/route.ts', import.meta.url), 'utf8');
-  assert.match(usage, /export async function PUT[^]*?managesSpace\(user\)\) return json/);
+  assert.match(usage, /export async function PUT[^]*?if \(!isDeveloper\(user\.email\)\) return json\(\{ error: "Solo el desarrollador/);
+  assert.match(usage, /canEditCredit: isDeveloper\(user\.email\)/);
+  assert.match(panel, /summary\?\.canEditCredit \? <>[^]*?<form/);
   const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
   assert.match(db, /SUM\(billable_seconds\)[^"]*owner_id = \? AND day >= \?/);
 });
@@ -64,4 +66,17 @@ test('el botón flotante de Niza es color nácar y se distingue del morado de Ay
   assert.doesNotMatch(start, /bg-\[#473a6d\]|bg-\[#594775\]/);
   const help = readFileSync(new URL('../components/help-panel.tsx', import.meta.url), 'utf8');
   assert.match(help, /bg-\[#594775\][^"]*" data-testid="help-open"/);
+});
+
+test('los minutos se cuentan desde que se activó el crédito, sin descontar sesiones anteriores', () => {
+  const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
+  assert.match(db, /INSERT OR IGNORE INTO owner_prefs[^]*?LIVE_SINCE_PREF_KEY, now\.toISOString\(\)/);
+  assert.match(db, /AND created_at >= \?"\)\s*\.bind\(ownerId, since, countFrom\)/);
+});
+
+test('el tope lo fija el desarrollador para todas las cuentas; el inicio de conteo es de cada usuario', () => {
+  const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
+  assert.match(db, /bind\(LIVE_GLOBAL_OWNER, LIVE_MINUTES_PREF_KEY/);
+  assert.match(db, /bind\(LIVE_GLOBAL_OWNER, LIVE_PERIOD_PREF_KEY/);
+  assert.match(db, /export async function saveLiveCredit\(minutes/);
 });
