@@ -9,7 +9,10 @@ import { LoaderCircle, Mic, Sparkles, Square, Undo2 } from "lucide-react";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { canRewriteDocument, filledKeys, mergeRewrite, writtenDocumentText, type DictatableDocumentKind } from "@/lib/document-dictation";
 
-const FIELD_NAME: Record<string, string> = { motivo: "motivo", observaciones: "observaciones", vigencia: "vigencia" };
+const FIELD_NAME: Record<string, string> = {
+  motivo: "motivo", observaciones: "observaciones", vigencia: "vigencia",
+  medicamentos: "medicamentos", prescripcion: "prescripción libre", instrucciones: "instrucciones",
+};
 const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 
 export function DictateDocumentButton({ kind, label, onFill }: { kind: DictatableDocumentKind; label: string; onFill: (content: Record<string, string>) => void }) {
@@ -65,7 +68,9 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
       </button>
       {status === "recording" && <span role="timer" aria-live="off" className="font-mono text-sm tabular-nums text-[#594775]"><span className="mr-1 inline-block size-2 animate-pulse rounded-full bg-[#d62839]" />{clock(elapsed)} / {clock(MAX_DICTATION_MS)}</span>}
     </div>
-    <p className="mt-2 text-xs leading-5 text-[#646072]">Dicta con tus palabras para qué es el certificado y lo que quieras dejar consignado. La IA ordena los campos y tú los revisas; este dictado solo llena el certificado.</p>
+    <p className="mt-2 text-xs leading-5 text-[#646072]">{kind === "receta"
+      ? "Dicta cada medicamento y solo las dosis, frecuencias, duración, vía e instrucciones que indiques. La IA los ordena en las cajas; revisa cada dato antes de guardar."
+      : "Dicta con tus palabras para qué es el certificado y lo que quieras dejar consignado. La IA ordena los campos y tú los revisas; este dictado solo llena el certificado."}</p>
     {message && <p role="status" className="mt-2 text-xs font-medium text-[#1d6b4a]" data-testid="document-dictation-message">{message}</p>}
     {error && <p role="alert" className="mt-2 text-xs font-medium text-[#a43542]">{error}</p>}
   </div>;
