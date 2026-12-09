@@ -13,7 +13,7 @@ export const VOICE_CONFIRM_TTL_MS = 2 * 60_000;
 /** Tras una acción de Niza, la app puede preguntar algo después de una espera (por ejemplo al preparar un correo). */
 export const VOICE_DIALOG_GRACE_MS = 8_000;
 
-export const VOICE_CONFIRM_INSTRUCTION = "Sin ventanas emergentes; confirmar por voz: el profesional tiene guantes y nunca debe tocar la pantalla para aprobar. Si una función devuelve needsVoiceConfirmation, todavía no se hizo nada: lee en voz alta su question tal cual, breve, y espera. Solo con un «sí» claro (sí, dale, hazlo, confirmo) repite la misma llamada, con los mismos datos, agregando confirmationId; con «no», «espera» o silencio no la repitas y di que no lo hiciste. Nunca inventes un confirmationId ni lo uses para otra acción. Nunca le pidas que pulse «Aceptar», «Sí» o «Confirmar» en la pantalla. Si appNotice trae un aviso de la app, léelo.";
+export const VOICE_CONFIRM_INSTRUCTION = "Sin ventanas emergentes; confirmar por voz: el profesional tiene guantes y nunca debe tocar la pantalla para aprobar. Si una función devuelve needsVoiceConfirmation, todavía no se hizo nada: lee en voz alta su question tal cual, breve, y espera. Solo con un «sí» claro (sí, dale, hazlo, confirmo) repite la misma llamada, con los mismos datos, agregando confirmationId; con «no», «espera» o silencio no la repitas y di que no lo hiciste. Si la pregunta pide escribir algo (por ejemplo el motivo de un rechazo), repite la llamada con answer = lo que dictó. Nunca inventes un confirmationId ni lo uses para otra acción. Nunca le pidas que pulse «Aceptar», «Sí» o «Confirmar» en la pantalla. Si appNotice trae un aviso de la app, léelo.";
 
 export const VOICE_CONFIRM_PROPERTY = {
   confirmationId: { type: "string", description: "Solo tras leer en voz alta la pregunta de needsVoiceConfirmation y oír un «sí» del profesional: el confirmationId que devolvió esa misma llamada. Nunca lo inventes." },
@@ -22,10 +22,10 @@ export const VOICE_CONFIRM_PROPERTY = {
 type Pending = { key: string; question: string; expires: number };
 const pending = new Map<string, Pending>();
 
-/** Lo que identifica la acción: la función y sus datos, sin el propio confirmationId (orden de claves estable). */
+/** Lo que identifica la acción: la función y sus datos, sin el propio confirmationId ni la respuesta dictada a lo que pidió escribir la app (orden de claves estable). */
 export function voiceActionKey(name: string, args: Record<string, unknown>): string {
   const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
-    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value as object).filter(key => key !== "confirmationId" && key !== "confirmed").sort().map(key => [key, stable((value as Record<string, unknown>)[key])]))
+    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value as object).filter(key => key !== "confirmationId" && key !== "confirmed" && key !== "answer").sort().map(key => [key, stable((value as Record<string, unknown>)[key])]))
     : value;
   return name + ":" + JSON.stringify(stable(args ?? {}));
 }
@@ -100,6 +100,8 @@ type Mode = { approved: boolean; answer?: string; captured: CapturedDialog[] };
 
 let mode: Mode | null = null;
 let graceUntil = 0;
+// Con el «sí» ya oído, la primera pregunta que la app haga tarde (tras preparar un correo, por ejemplo) también se acepta.
+let graceApproval: { answer?: string } | null = null;
 let late: CapturedDialog[] = [];
 let originals: { confirm: Window["confirm"]; alert: Window["alert"]; prompt: Window["prompt"] } | null = null;
 let stopOnTouch: (() => void) | null = null;
@@ -114,29 +116,33 @@ function restore() {
   stopOnTouch = null;
 }
 
-function capture(kind: CapturedDialog["kind"], text: unknown): CapturedDialog | null {
-  const active = mode ?? (Date.now() < graceUntil ? { approved: false, captured: late } : null);
+function capture(kind: CapturedDialog["kind"], text: unknown): { item: CapturedDialog; answer?: string } | null {
+  let active: Mode | null = mode;
+  if (!active && Date.now() < graceUntil) {
+    const approval = kind === "alert" ? null : graceApproval;
+    if (approval) graceApproval = null;
+    active = { approved: !!approval, answer: approval?.answer, captured: late };
+  }
   if (!active) { restore(); return null; }
   const item: CapturedDialog = { kind, text: clean(text), answered: active.approved };
   active.captured.push(item);
-  return item;
+  return { item, answer: active.answer };
 }
 
 function install() {
   if (originals || typeof window === "undefined" || typeof window.confirm !== "function") return;
   originals = { confirm: window.confirm, alert: window.alert, prompt: window.prompt };
   const saved = originals;
-  window.confirm = (message?: string) => { const item = capture("confirm", message); return item ? item.answered : saved.confirm.call(window, message); };
+  window.confirm = (message?: string) => { const got = capture("confirm", message); return got ? got.item.answered : saved.confirm.call(window, message); };
   window.alert = (message?: unknown) => { if (!capture("alert", message)) saved.alert.call(window, message as string); };
   window.prompt = (message?: string, value?: string) => {
-    const answer = mode?.answer;
-    const item = capture("prompt", message);
-    if (!item) return saved.prompt.call(window, message, value);
-    return item.answered && typeof answer === "string" && answer.trim() ? answer.trim().slice(0, 500) : null;
+    const got = capture("prompt", message);
+    if (!got) return saved.prompt.call(window, message, value);
+    return got.item.answered && typeof got.answer === "string" && got.answer.trim() ? got.answer.trim().slice(0, 500) : null;
   };
   // Un toque real del profesional termina el modo voz: sus propios clics vuelven a mostrar los cuadros de siempre.
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    const touched = (event: Event) => { if (event.isTrusted && !mode) { graceUntil = 0; restore(); } };
+    const touched = (event: Event) => { if (event.isTrusted && !mode) { graceUntil = 0; graceApproval = null; restore(); } };
     document.addEventListener("pointerdown", touched, true);
     document.addEventListener("keydown", touched, true);
     stopOnTouch = () => { document.removeEventListener("pointerdown", touched, true); document.removeEventListener("keydown", touched, true); };
@@ -157,7 +163,11 @@ export async function withVoiceDialogs<T>(approved: boolean, run: () => Promise<
     return { result, dialogs: current.captured };
   } finally {
     mode = previous;
-    if (!previous) graceUntil = Date.now() + VOICE_DIALOG_GRACE_MS;
+    if (!previous) {
+      graceUntil = Date.now() + VOICE_DIALOG_GRACE_MS;
+      // Si con el «sí» la app aún no alcanzó a preguntar (respuesta lenta de la red), esa pregunta tardía queda aceptada.
+      graceApproval = approved && !current.captured.some(item => item.kind !== "alert") ? { answer } : null;
+    }
   }
 }
 

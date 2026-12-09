@@ -45,6 +45,9 @@ test('el «sí» hablado: la primera llamada solo pregunta; el confirmationId si
   assert.equal(takeVoiceConfirmation('cancel_app_appointment', { appointmentId: 3, confirmationId: old.confirmationId }), false, 'vence a los dos minutos');
   assert.equal(voiceActionKey('x', { a: 1, confirmationId: 'z', confirmed: true }), voiceActionKey('x', { a: 1 }));
   assert.deepEqual(withoutVoiceConfirmation({ a: 1, confirmationId: 'z' }), { a: 1 });
+  // Lo que la app pidió escribir (prompt) se dicta después de la pregunta: el sí sigue valiendo con answer.
+  const reject = askVoiceConfirmation('press_button', { label: 'Rechazar' }, 'Motivo del rechazo');
+  assert.equal(takeVoiceConfirmation('press_button', { label: 'Rechazar', answer: 'Documento ilegible', confirmationId: reject.confirmationId }), true);
 });
 
 test('los cambios clínicos de Niza se preguntan en voz alta, en palabras y con FDI con punto', () => {
@@ -76,6 +79,11 @@ test('mientras actúa Niza, los confirm, alert y prompt de la app no abren venta
     // Lo que la app pide escribir se dicta.
     const typed = await withVoiceDialogs(true, async () => window.prompt('Motivo del rechazo'), 'Documento ilegible');
     assert.equal(typed.result, 'Documento ilegible');
+    // Con el «sí», si la app pregunta tarde (red lenta), esa primera pregunta tardía se acepta; la siguiente ya no.
+    await withVoiceDialogs(true, async () => 'pulsado');
+    assert.equal(window.confirm('¿Enviar el PDF a Paciente Prueba?'), true, 'el sí vale para la pregunta tardía de esa acción');
+    assert.equal(window.confirm('¿Otra cosa?'), false, 'pero solo una vez');
+    takeLateVoiceDialogs();
     // Si la app pregunta después de que la función respondió, tampoco hay ventana: queda para avisar.
     window.confirm('¿Cerrar sin guardar lo escrito?');
     assert.match(voiceDialogOutcome(takeLateVoiceDialogs()).question, /Cerrar sin guardar/);
