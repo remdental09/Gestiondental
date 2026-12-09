@@ -24,7 +24,7 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
     .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}): LiveFunction => ({
       type: "function", name: tool.name, strict: false,
       description: tool.name === "get_drive_backup_snapshot" ? "Lee la ficha completa por páginas, incluido su historial. Usa offset para continuar." : tool.name === "append_clinical_evolution" ? "Prepara el borrador escrito de la entrevista para revisión y edición por el profesional. Identifica primero al paciente. El profesional lo acepta en pantalla." : tool.description,
-      parameters: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...(liveReads.includes(tool.name) ? { offset: { type: "integer", minimum: 0, description: "Continuación de una respuesta extensa" } } : {}) } },
+      parameters: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...(liveReads.includes(tool.name) && tool.name !== "list_agenda" ? { offset: { type: "integer", minimum: 0, description: "Continuación de una respuesta extensa" } } : {}) } },
     })).concat([{
       type: "function",
       name: "save_reviewed_evolution",
