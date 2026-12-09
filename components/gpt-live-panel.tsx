@@ -640,7 +640,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
         {creditBar}
         <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void saveCredit(); }}>
           <label className="text-xs text-[#6b6a7c]" htmlFor="gpt-live-credit-input">Minutos de Niza</label>
-          <input id="gpt-live-credit-input" inputMode="numeric" placeholder={String(credit?.limitMinutes ?? 30)} value={creditMinutes} onChange={event => setCreditMinutes(event.target.value.replace(/[^0-9]/g, ""))} className="h-9 w-20 rounded-lg border border-[#d9d5e4] px-2 text-sm" />
+          <input id="gpt-live-credit-input" inputMode="numeric" placeholder={String(credit?.limitMinutes ?? 60)} value={creditMinutes} onChange={event => setCreditMinutes(event.target.value.replace(/[^0-9]/g, ""))} className="h-9 w-20 rounded-lg border border-[#d9d5e4] px-2 text-sm" />
           <select aria-label="Cada cuánto se renuevan" value={creditPeriod || credit?.period || "mes"} onChange={event => setCreditPeriod(event.target.value as LiveCreditPeriod)} className="h-9 rounded-lg border border-[#d9d5e4] px-2 text-sm">
             <option value="mes">al mes</option><option value="dia">al día</option><option value="conversacion">por conversación</option>
           </select>

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { formatLiveMinutes, formatLiveUsd, liveCreditExhaustedMessage, liveCreditStatus, livePeriodStart, normalizeLiveMinutes, normalizeLivePeriod } from '../lib/live-credit.ts';
 
-test('Niza tiene 30 minutos al mes por defecto; el tope acepta enteros y rechaza valores inválidos', () => {
-  assert.equal(normalizeLiveMinutes(undefined), 30);
-  assert.equal(normalizeLiveMinutes(''), 30);
+test('Niza tiene 60 minutos al mes por defecto; el tope acepta enteros y rechaza valores inválidos', () => {
+  assert.equal(normalizeLiveMinutes(undefined), 60);
+  assert.equal(normalizeLiveMinutes(''), 60);
   assert.equal(normalizeLiveMinutes('45'), 45);
-  assert.equal(normalizeLiveMinutes(0), 30);
-  assert.equal(normalizeLiveMinutes('abc'), 30);
+  assert.equal(normalizeLiveMinutes(0), 60);
+  assert.equal(normalizeLiveMinutes('abc'), 60);
   assert.equal(normalizeLiveMinutes(99999), 6000);
   assert.equal(normalizeLivePeriod(undefined), 'mes');
   assert.equal(normalizeLivePeriod('dia'), 'dia');
@@ -64,4 +64,10 @@ test('el botón flotante de Niza es color nácar y se distingue del morado de Ay
   assert.doesNotMatch(start, /bg-\[#473a6d\]|bg-\[#594775\]/);
   const help = readFileSync(new URL('../components/help-panel.tsx', import.meta.url), 'utf8');
   assert.match(help, /bg-\[#594775\][^"]*" data-testid="help-open"/);
+});
+
+test('los minutos se cuentan desde que se activó el crédito, sin descontar sesiones anteriores', () => {
+  const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
+  assert.match(db, /INSERT OR IGNORE INTO owner_prefs[^]*?LIVE_SINCE_PREF_KEY, now\.toISOString\(\)/);
+  assert.match(db, /AND created_at >= \?"\)\s*\.bind\(ownerId, since, countFrom\)/);
 });

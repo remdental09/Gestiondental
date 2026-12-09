@@ -1,10 +1,12 @@
 /**
- * Crédito de minutos de Niza (GPT-Live). Por defecto 30 minutos al mes por usuario: al agotarse,
+ * Crédito de minutos de Niza (GPT-Live). Por defecto 60 minutos al mes por usuario, contados desde que se activó el crédito: al agotarse,
  * Niza se corta sola y no vuelve a activarse hasta que se renueve el periodo (pedido del usuario, 9-dic-2026).
  */
 export const LIVE_MINUTES_PREF_KEY = "liveCreditMinutes";
 export const LIVE_PERIOD_PREF_KEY = "liveCreditPeriod";
-export const DEFAULT_LIVE_CREDIT_MINUTES = 30;
+export const DEFAULT_LIVE_CREDIT_MINUTES = 60;
+/** Desde cuándo se cuentan los minutos (ISO); se fija la primera vez que se consulta el crédito, para no cobrar el uso anterior. */
+export const LIVE_SINCE_PREF_KEY = "liveCreditSince";
 export const MAX_LIVE_CREDIT_MINUTES = 6000;
 /** Avisos antes del corte, en segundos restantes. */
 export const LIVE_CREDIT_WARNINGS = [5 * 60, 60] as const;

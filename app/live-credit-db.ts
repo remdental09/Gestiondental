@@ -1,6 +1,6 @@
 import { ensureFollowup } from "@/app/followup-db";
 import {
-  LIVE_MINUTES_PREF_KEY, LIVE_PERIOD_PREF_KEY, livePeriodStart, liveCreditStatus, normalizeLiveMinutes, normalizeLivePeriod,
+  LIVE_MINUTES_PREF_KEY, LIVE_PERIOD_PREF_KEY, LIVE_SINCE_PREF_KEY, livePeriodStart, liveCreditStatus, normalizeLiveMinutes, normalizeLivePeriod,
   type LiveCreditPeriod, type LiveCreditStatus,
 } from "@/lib/live-credit";
 
@@ -13,16 +13,20 @@ const todayInSantiago = (now: Date) => new Intl.DateTimeFormat("en-CA", {
 
 export async function readLiveCredit(ownerId: string, now = new Date()): Promise<LiveCredit> {
   const db = await ensureFollowup();
-  const { results } = await db.prepare("SELECT key, value FROM owner_prefs WHERE owner_id = ? AND key IN (?, ?)")
-    .bind(ownerId, LIVE_MINUTES_PREF_KEY, LIVE_PERIOD_PREF_KEY).all<{ key: string; value: string }>();
+  // El crédito cuenta desde que se activó: las sesiones anteriores no descuentan minutos.
+  await db.prepare("INSERT OR IGNORE INTO owner_prefs (owner_id, key, value, updated_at) VALUES (?, ?, ?, ?)")
+    .bind(ownerId, LIVE_SINCE_PREF_KEY, now.toISOString(), now.toISOString()).run();
+  const { results } = await db.prepare("SELECT key, value FROM owner_prefs WHERE owner_id = ? AND key IN (?, ?, ?)")
+    .bind(ownerId, LIVE_MINUTES_PREF_KEY, LIVE_PERIOD_PREF_KEY, LIVE_SINCE_PREF_KEY).all<{ key: string; value: string }>();
   const pref = (key: string) => results.find(row => row.key === key)?.value;
   const limitMinutes = normalizeLiveMinutes(pref(LIVE_MINUTES_PREF_KEY));
   const period = normalizeLivePeriod(pref(LIVE_PERIOD_PREF_KEY));
   const since = livePeriodStart(period, todayInSantiago(now));
+  const countFrom = pref(LIVE_SINCE_PREF_KEY) ?? now.toISOString();
   let used = 0;
   if (since) {
-    const row = await db.prepare("SELECT SUM(billable_seconds) AS seconds FROM live_session_usage WHERE owner_id = ? AND day >= ?")
-      .bind(ownerId, since).first<{ seconds: number | null }>();
+    const row = await db.prepare("SELECT SUM(billable_seconds) AS seconds FROM live_session_usage WHERE owner_id = ? AND day >= ? AND created_at >= ?")
+      .bind(ownerId, since, countFrom).first<{ seconds: number | null }>();
     used = Number(row?.seconds) || 0;
   }
   return { ...liveCreditStatus(limitMinutes, used), period, since };
