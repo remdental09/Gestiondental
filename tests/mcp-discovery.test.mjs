@@ -17,7 +17,7 @@ const imports = {
   'drizzle-orm': {},
   '@/app/mcp-chart-read': { readDentalChart: async (owner, patientId) => ({ owner, patientId, found: true }) },
   '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
-  '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
+  '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, agendaAvailabilityTool: { name: 'search_agenda_availability', annotations: { readOnlyHint: true } }, listAgenda() {}, searchAgendaAvailability() {} },
   '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
   '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam: async (owner, args, verify) => ({ owner, patientId: args.patientId, hasIdentityCheck: typeof verify === 'function' }) },
   '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
@@ -71,6 +71,7 @@ test('permite descubrir herramientas sin identidad de paciente', async () => {
   const list = await call('tools/list');
   assert.ok(list.result.tools.some(tool => tool.name === 'append_clinical_evolution'));
   assert.ok(list.result.tools.some(tool => tool.name === 'get_dental_chart' && tool.annotations.readOnlyHint));
+  assert.ok(list.result.tools.some(tool => tool.name === 'search_agenda_availability' && tool.annotations.readOnlyHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'save_periodontal_exam' && !tool.annotations.readOnlyHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'set_tooth_surface' && !tool.annotations.readOnlyHint));
   const contact = list.result.tools.find(tool => tool.name === 'update_patient_contact');
