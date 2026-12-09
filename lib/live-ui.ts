@@ -200,6 +200,25 @@ export async function runLiveUi(name: string, args: Record<string, unknown>): Pr
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window }));
   target.element.click();
+  // Un clic solo inicia el flujo asíncrono: espera el resultado que muestra la aplicación.
+  if (/^(reenviar|enviar) (correo|confirmacion|a )/.test(normalizeLabel(target.label))) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const dialog = document.querySelector('[data-testid="appointment-mail-dialog"]');
+      const error = dialog?.querySelector('[data-testid="appointment-mail-error"]')?.textContent?.trim();
+      if (error) return { pressed: true, done: false, message: error };
+      const sent = dialog?.querySelector('[data-testid="appointment-mail-sent"]')?.textContent?.trim();
+      if (sent) return { pressed: true, done: true, message: sent };
+      const recipient = dialog?.querySelector('[data-testid="appointment-mail-recipient"]')?.textContent?.trim();
+      if (recipient && !/\b(enviar|reenviar) a\b/.test(normalizeLabel(target.label))) {
+        const email = dialog?.querySelector('[data-testid="appointment-mail-email"]')?.textContent?.trim() ?? "";
+        const date = dialog?.querySelector('[data-testid="appointment-mail-date"]')?.textContent?.trim() ?? "";
+        const previous = dialog?.querySelector('[data-testid="appointment-mail-previous"]')?.textContent?.trim();
+        return { pressed: true, done: false, message: `Vista previa: ${recipient}, ${email}, ${date}. ${previous || "No consta envío anterior."} Todavía no se ha enviado este correo.` };
+      }
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    return { pressed: true, done: false, message: "Pulsé el botón, pero no pude comprobar el resultado del correo. Revisa el estado de la cita antes de reenviar." };
+  }
   await new Promise(resolve => setTimeout(resolve, 200));
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };

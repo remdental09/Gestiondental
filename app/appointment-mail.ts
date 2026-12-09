@@ -160,20 +160,20 @@ export async function previewReminder(ownerId: string, eventId: number) {
 
 /** Envía ya el correo de una cita (de cualquier día) con enlaces reales: al responder, la cita queda marcada en la agenda.
  * toSelf: llega al correo de envío del clínico (prueba) en vez del paciente. */
-export async function sendReminderNow(ownerId: string, eventId: number, toSelf = false): Promise<string> {
+export async function sendReminderNow(ownerId: string, eventId: number, toSelf = false, resend?: { previousSentAt: string }): Promise<string> {
   const { sender, event, patient, email, profile } = await manualTarget(ownerId, eventId);
+  const previous = await mailDb()?.prepare("SELECT sent_at FROM appointment_reminders WHERE owner_id = ? AND event_id = ? AND start_at = ?").bind(ownerId, event.id, event.startAt).first<{ sent_at: string }>();
+  if (!toSelf && previous && (!resend || resend.previousSentAt !== previous.sent_at)) throw new Error("Ya se envió un correo para esta cita. Revisa el destinatario y autoriza expresamente el reenvío.");
+  if (!toSelf && !previous && resend) throw new Error("El estado del correo cambió. Vuelve a abrir la vista previa.");
   const to = toSelf ? sender.google_email : email;
   const token = newToken();
   const hash = await hashToken(token);
-  await replaceReminder(ownerId, event.id, event.startAt, hash, to);
-  try {
-    const link = (answer: "si" | "no") => `${sender.base_url}/api/confirmar?t=${token}&a=${answer}`;
-    const mail = reminderEmail({ patientName: patient.name, startAt: event.startAt, clinicName: profile?.clinicName, confirmUrl: link("si"), declineUrl: link("no"), message: sender.custom_message ?? undefined });
-    await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: profile?.clinicName || undefined, to, replyTo: sender.google_email, ...mail, subject: (toSelf ? "[Prueba] " : "") + mail.subject }));
-  } catch (error) {
-    await deleteReminder(ownerId, event.id, event.startAt);
-    throw error;
-  }
+  const link = (answer: "si" | "no") => `${sender.base_url}/api/confirmar?t=${token}&a=${answer}`;
+  const mail = reminderEmail({ patientName: patient.name, startAt: event.startAt, clinicName: profile?.clinicName, confirmUrl: link("si"), declineUrl: link("no"), message: sender.custom_message ?? undefined });
+  await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: profile?.clinicName || undefined, to, replyTo: sender.google_email, ...mail, subject: (toSelf ? "[Prueba] " : "") + mail.subject }));
+  // Gmail aceptó el mensaje. Ahora registramos el enlace sin borrar el anterior si Gmail falló.
+  try { await replaceReminder(ownerId, event.id, event.startAt, hash, to); }
+  catch { throw new Error("Gmail aceptó el mensaje, pero no se pudo registrar el envío. Revisa la cita antes de volver a enviar."); }
   return toSelf ? `Prueba con la cita real de ${patient.name} (sus botones sí la confirman)` : `Correo enviado a ${patient.name} (${to})`;
 }
 
