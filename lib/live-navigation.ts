@@ -60,7 +60,7 @@ export function parseLiveNavigation(name: string, args: unknown): LiveNavigation
     if (ids.length) target.evolutionIds = ids;
     if (expandAll) target.expandAll = true;
     if (imageId !== undefined) target.imageId = imageId;
-    if (tooth !== undefined) target.tooth = tooth;
+    if (tooth !== undefined && tooth !== null) target.tooth = tooth;
     return target;
   }
   return null;
