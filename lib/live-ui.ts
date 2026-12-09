@@ -1,7 +1,7 @@
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes una confirmación en pantalla.
-export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field"]);
+export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen"]);
 
 export const normalizeLabel = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -9,7 +9,11 @@ const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emit
 /** Botones destructivos o financieros: la app pide confirmación antes de pulsarlos. Guardar y enviar no la piden. */
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
 
-export type ButtonInfo = { label: string; index: number };
+export type ButtonInfo = { label: string; index: number; context?: string };
+const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carrito de prestaciones)\b/;
+export const isHumanBudgetControl = (label: string) => HUMAN_BUDGET.test(normalizeLabel(label));
+const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
+const HUMAN_MESSAGE = "Los presupuestos los revisa una persona. Puedo abrir la sección para que la revises.";
 
 /** Elige el botón que pide el profesional: exacto, luego «empieza con», luego «contiene». Varios empates → ambiguo. */
 export function pickButton(wanted: string, buttons: ButtonInfo[]): { match?: ButtonInfo; ambiguous?: string[] } {
@@ -18,9 +22,8 @@ export function pickButton(wanted: string, buttons: ButtonInfo[]): { match?: But
   const norm = buttons.map(button => ({ button, key: normalizeLabel(button.label) }));
   for (const test of [(key: string) => key === target, (key: string) => key.startsWith(target), (key: string) => key.includes(target)]) {
     const hits = norm.filter(item => item.key && test(item.key));
-    const distinct = [...new Set(hits.map(item => item.key))];
-    if (distinct.length === 1) return { match: hits[0].button };
-    if (distinct.length > 1) return { ambiguous: [...new Set(hits.map(item => item.button.label))].slice(0, 6) };
+    if (hits.length === 1) return { match: hits[0].button };
+    if (hits.length > 1) return { ambiguous: hits.slice(0, 6).map(({button}, i) => button.label + (button.context ? " (" + button.context + ")" : hits.some(({button: other}, j) => i !== j && other.label === button.label) ? " (" + (i + 1) + ")" : "")) };
   }
   return {};
 }
@@ -30,15 +33,20 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "press_button",
     strict: false,
-    description: "Pulsa un botón, pestaña, interruptor o filtro visible en la pantalla de SpeakDent, por su texto (por ejemplo «Comprimir todo», «Expandir todo», «Ver anuladas»). La aplicación es del profesional y te autoriza a pulsar sus botones: nunca le digas que lo pulse él. Si no sabes el nombre exacto, llama antes a list_buttons. Guardar y enviar los pulsas sin preguntar; eliminar, anular, descartar, cobrar o firmar piden confirmación en pantalla.",
-    parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" } }, required: ["label"], additionalProperties: false },
+    description: "Pulsa un control visible de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Los presupuestos son de revisión humana: para mostrarlos solo usa open_section u open_patient_record. Las acciones delicadas conservan las confirmaciones de la aplicación.",
+    parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" } }, required: ["label"], additionalProperties: false },
   },
   {
     type: "function" as const,
     name: "list_buttons",
     strict: false,
-    description: "Lista los botones y controles que están visibles ahora en la pantalla, para elegir el que hay que pulsar con press_button.",
-    parameters: { type: "object", properties: {}, additionalProperties: false },
+    description: "Lista controles visibles, sin incluir presupuestos. Usa query para acotar por nombre o contexto y localizar controles que no aparecen en la primera lista.",
+    parameters: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "scroll_screen", strict: false,
+    description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, al inicio o al final. Si hay un diálogo activo, mueve el diálogo.",
+    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom"] } }, required: ["direction"], additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -58,16 +66,36 @@ export const liveUiFunctions = [
 
 type UiResult = { pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
-const SELECTOR = 'button, [role="tab"], [role="button"], [role="switch"], [role="radio"], summary';
+const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="checkbox"], input[type="radio"], summary';
+const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
+const activeDialog = () => Array.from(document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"], [role="dialog"][aria-modal="true"], [role="alertdialog"]')).filter(visible).at(-1);
+const contextLabel = (element: HTMLElement) => {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const label = labelledBy(parent) || parent.getAttribute("aria-label");
+    if (label) return label.trim().slice(0, 90);
+  }
+  return "";
+};
+function labelledBy(el: Element) {
+  return (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || "").join(" ").trim();
+}
+const protectedControl = (el: HTMLElement, label: string) => !!el.closest(HUMAN_ONLY) || isHumanBudgetControl(label);
+function allowedLink(el: HTMLElement): boolean {
+  if (!(el instanceof HTMLAnchorElement)) return true;
+  return el.origin === location.origin && ["http:", "https:"].includes(el.protocol) && !el.hasAttribute("download") && (!el.target || el.target === "_self");
+}
+function matchesFilter(label: string, context: string, filter: unknown) {
+  return typeof filter !== "string" || normalizeLabel(label + " " + context).includes(normalizeLabel(filter.slice(0, 120)));
+}
 const own = (element: Element) => !!element.closest('[data-testid^="gpt-live"]');
 
-function visibleButtons(): { label: string; element: HTMLElement }[] {
-  const found: { label: string; element: HTMLElement }[] = [];
-  for (const element of Array.from(document.querySelectorAll<HTMLElement>(SELECTOR))) {
-    if (own(element) || (element as HTMLButtonElement).disabled || element.getAttribute("aria-disabled") === "true") continue;
-    if (!element.getClientRects().length || getComputedStyle(element).visibility === "hidden") continue;
-    const label = (element.getAttribute("aria-label") || element.textContent || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
-    if (label) found.push({ label, element });
+function visibleButtons(): { label: string; context: string; element: HTMLElement }[] {
+  const found: { label: string; context: string; element: HTMLElement }[] = [];
+  const scope = activeDialog() ?? document;
+  for (const element of Array.from(scope.querySelectorAll<HTMLElement>(SELECTOR))) {
+    if (own(element) || !visible(element) || element.matches(":disabled") || element.closest('[aria-disabled="true"]') || !allowedLink(element)) continue;
+    const label = (element.getAttribute("aria-label") || labelledBy(element) || (element as HTMLInputElement).labels?.[0]?.textContent || element.textContent?.trim() || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+    if (label && !protectedControl(element, label)) found.push({ label, context: contextLabel(element), element });
   }
   return found;
 }
@@ -76,7 +104,7 @@ type Control = HTMLElement & { disabled: boolean; value: string; labels: NodeLis
 const CONTROL = 'select, textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="password"]):not([type="button"]):not([type="submit"])';
 
 function controlLabel(element: Control): string {
-  const aria = element.getAttribute("aria-label");
+  const aria = element.getAttribute("aria-label") || labelledBy(element);
   if (aria) return aria.trim();
   const own = element.labels?.[0]?.textContent;
   if (own) return own.replace(/\s+/g, " ").trim();
@@ -87,11 +115,11 @@ function controlLabel(element: Control): string {
 
 function visibleControls(): { label: string; element: Control }[] {
   const found: { label: string; element: Control }[] = [];
-  for (const element of Array.from(document.querySelectorAll<Control>(CONTROL))) {
-    if (own(element) || element.disabled || (element as HTMLInputElement).readOnly) continue;
-    if (!element.getClientRects().length || getComputedStyle(element).visibility === "hidden") continue;
+  const scope = activeDialog() ?? document;
+  for (const element of Array.from(scope.querySelectorAll<Control>(CONTROL))) {
+    if (own(element) || !visible(element) || element.matches(":disabled") || element.closest('[aria-disabled="true"]') || (element as HTMLInputElement).readOnly) continue;
     const label = controlLabel(element);
-    if (label) found.push({ label, element });
+    if (label && !protectedControl(element, label)) found.push({ label, element });
   }
   return found;
 }
@@ -106,7 +134,8 @@ function setNativeValue(element: Control, value: string) {
 
 async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
-  const controls = visibleControls();
+  if (isHumanBudgetControl(wanted)) return { done: false, message: HUMAN_MESSAGE };
+  const controls = visibleControls().filter(control => matchesFilter("", contextLabel(control.element), args.context));
   const { match, ambiguous } = pickButton(wanted, controls.map((control, index) => ({ label: control.label, index })));
   if (ambiguous) return { done: false, buttons: ambiguous, message: "Hay varios controles parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
   if (!match) return { done: false, message: "No veo un control «" + wanted + "» en esta pantalla. Usa list_buttons o abre antes la sección." };
@@ -132,24 +161,40 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 
 export async function runLiveUi(name: string, args: Record<string, unknown>): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
+  const dialog = activeDialog();
+  if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
+  if (name === "scroll_screen") {
+    const target = dialog ?? document.scrollingElement;
+    if (!target || !["up", "down", "top", "bottom"].includes(String(args.direction))) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
+    const before = target.scrollTop;
+    const step = Math.max(160, target.clientHeight * 0.8);
+    target.scrollTop = args.direction === "top" ? 0 : args.direction === "bottom" ? target.scrollHeight : before + (args.direction === "down" ? step : -step);
+    return { done: target.scrollTop !== before, message: target.scrollTop !== before ? "Moví la pantalla." : "La pantalla ya está en ese extremo." };
+  }
   const buttons = visibleButtons();
   if (name === "list_buttons") {
-    const labels = [...new Set(buttons.map(button => button.label))].slice(0, 80);
-    const selects = visibleControls().filter(control => control.element instanceof HTMLSelectElement).slice(0, 20).map(control => {
+    const labels = buttons.filter(button => matchesFilter(button.label, button.context, args.query)).slice(0, 80).map(button => button.context ? button.label + " (" + button.context + ")" : button.label);
+    const controls = visibleControls().filter(control => matchesFilter(control.label, contextLabel(control.element), args.query));
+    const selects = controls.filter(control => control.element instanceof HTMLSelectElement).slice(0, 20).map(control => {
       const select = control.element as unknown as HTMLSelectElement;
       return { label: control.label, value: select.selectedOptions[0]?.textContent?.trim() ?? "", options: Array.from(select.options).map(option => option.textContent?.trim() || option.value).slice(0, 40) };
     });
-    const fields = [...new Set(visibleControls().filter(control => !(control.element instanceof HTMLSelectElement)).map(control => control.label))].slice(0, 30);
+    const fields = [...new Set(controls.filter(control => !(control.element instanceof HTMLSelectElement)).map(control => control.label))].slice(0, 30);
     return { buttons: labels, selects, fields, message: labels.length + " botones, " + selects.length + " listas y " + fields.length + " campos visibles." };
   }
   if (name === "select_option" || name === "fill_field") return runControlAction(name, args);
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
-  const { match, ambiguous } = pickButton(wanted, buttons.map((button, index) => ({ label: button.label, index })));
+  if (isHumanBudgetControl(wanted)) return { pressed: false, message: HUMAN_MESSAGE };
+  const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index })).filter(button => matchesFilter("", button.context || "", args.context));
+  const { match, ambiguous } = pickButton(wanted, candidates);
   if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
   if (!match) return { pressed: false, message: "No veo un botón «" + wanted + "» en esta pantalla. Usa list_buttons o abre antes la sección." };
   const target = buttons[match.index];
   if (isMutatingButton(target.label) && !window.confirm("El asistente quiere pulsar «" + target.label + "». ¿Lo autorizas?")) {
     return { pressed: false, cancelled: true, message: "El profesional no autorizó pulsar «" + target.label + "»." };
+  }
+  if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
+    return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
   target.element.scrollIntoView({ block: "center", behavior: "smooth" });
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
