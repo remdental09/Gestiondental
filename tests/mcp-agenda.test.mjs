@@ -14,7 +14,10 @@ const agenda = [
   row({ source: 'cal', id: 91, patientId: null, patientName: 'Sin paciente – asignar', day: '2026-12-12', start: '12:00', reason: '' }),
 ];
 const calls = [];
+let googleLive = null;
 const imports = {
+  '@/app/drive-oauth': {readLiveGoogleAgenda: async () => googleLive},
+  '@/lib/calendar-two-way': {chileDayTime: iso => { const d=new Date(Date.parse(iso)-3*3600*1000); return { day:d.toISOString().slice(0,10), time:d.toISOString().slice(11,16) }; }},
   '@/app/agenda-box-db': { loadBoxAppointments: async (owner, from, to) => { calls.push([owner, from, to]); return agenda.filter(r => r.day >= from && r.day <= to); } },
   '@/app/patient-identity': { normalizePatientName: v => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() },
 };
@@ -83,4 +86,25 @@ test('la voz tiene list_agenda y sabe que debe buscar antes de negar una cita', 
   assert.match(readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8'), /"list_agenda"/);
   const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
   assert.match(session, /No digas que una cita no existe sin revisar el rango relevante completo/);
+});
+
+test("consulta las dos fuentes, no duplica una copia y conserva otra cita del mismo paciente", async () => {
+  const event = (eventId, title, hour) => ({calendarKey:"g:account:calendar",eventId,title,start:"2026-12-10T"+hour+":00-03:00",end:"2026-12-10T"+hour+":30-03:00"});
+  googleLive = [event("twin","Juan Pérez · Control","10"), event("other","Juan Pérez · Control","11"), event("only","Matías Soto","12")];
+  try {
+    const result = await exported.listAgenda("owner",{from:"2026-12-10",to:"2026-12-10"});
+    assert.equal(result.sources.googleCheck,"live_enabled_calendars");
+    assert.equal(result.sources.speakDent,1);
+    assert.equal(result.sources.googleOnly,2);
+    assert.deepEqual(result.appointments.map(a=>a.time),["10:00","11:00","12:00"]);
+    assert.equal(result.appointments[0].appointmentId,1);
+  } finally { googleLive=null; }
+});
+test("si no hay lectura directa, declara la cobertura importada", async () => {
+  const result = await exported.listAgenda("owner",{from:"2026-12-09",to:"2026-12-15"});
+  assert.equal(result.sources.googleCheck,"imported_only");
+});
+test("respeta el cache vigente en eventos de otras procedencias y omite copias Google obsoletas", () => {
+  const base = [row({source:"cal",id:100,googleCalendarKey:"g:account:calendar",googleEventKey:"stale"}),row({source:"cal",id:101,googleCalendarKey:"ics:test",googleEventKey:"on"})];
+  assert.deepEqual(exported.combineLiveAgenda(base, [], "2026-12-09","2026-12-15").map(a=>a.id),[101]);
 });
