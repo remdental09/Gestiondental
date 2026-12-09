@@ -16,6 +16,7 @@ const imports = {
   'drizzle-orm': {},
   '@/app/mcp-chart-read': { readDentalChart: async (owner, patientId) => ({ owner, patientId, found: true }) },
   '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
+  '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
   '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam: async (owner, args, verify) => ({ owner, patientId: args.patientId, hasIdentityCheck: typeof verify === 'function' }) },
   '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
   '@/lib/tooth-status': { ALL_TOOTH_STATUSES: ['Sin hallazgos', 'Implante', 'Implante con pilar', 'Corona', 'Ausente', 'Indicación de exodoncia', 'Resto radicular con endodoncia'] },
