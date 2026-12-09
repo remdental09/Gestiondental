@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
@@ -22,7 +23,17 @@ const duration = (seconds: number) => {
 
 type EvolutionDraft = { args: Record<string,unknown>; body: string; title: string; date: string; report: (message:string) => void };
 
-export function GptLivePanel() {
+type NavigationResult = { shown: boolean; message: string };
+
+/**
+ * Asistente de voz GPT-Live. Vive montado en toda la aplicación (solo titular y administradores):
+ * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
+ * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
+ */
+export function GptLivePanel({ floating = false, onNavigate }: { floating?: boolean; onNavigate?: (target: LiveNavigation) => NavigationResult } = {}) {
+  const navigateRef = useRef(onNavigate);
+  useEffect(() => { navigateRef.current = onNavigate; }, [onNavigate]);
+  const [navigationMessage, setNavigationMessage] = useState("");
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
   const saving = useRef(false);
@@ -125,7 +136,7 @@ export function GptLivePanel() {
     if (audioRef.current) audioRef.current.srcObject = null;
   }, []);
 
-  useEffect(() => { void refreshSummary(); }, [refreshSummary]);
+  useEffect(() => { if (!floating) void refreshSummary(); }, [floating, refreshSummary]);
 
   useEffect(() => () => {
     const sessionId = sessionIdRef.current;
@@ -212,7 +223,16 @@ export function GptLivePanel() {
             void (async () => {
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               try {
-                if (item.name === "save_reviewed_evolution") {
+                if (liveNavigationNames.has(item.name)) {
+                  let target: LiveNavigation | null = null;
+                  try { target = parseLiveNavigation(item.name, JSON.parse(item.arguments || "{}")); } catch { target = null; }
+                  const navigate = navigateRef.current;
+                  const result: NavigationResult = !target
+                    ? { shown: false, message: "Esa pantalla no existe en SpeakDent." }
+                    : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
+                  setNavigationMessage(result.message);
+                  output = JSON.stringify(result);
+                } else if (item.name === "save_reviewed_evolution") {
                   const saved = await acceptDraft(false);
                   output = JSON.stringify(saved);
                 } else {
@@ -331,9 +351,19 @@ export function GptLivePanel() {
     error: "No se pudo iniciar la sesión",
   };
 
+  const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
+  if (floating && !sessionOpen && !draft && !error) {
+    return (
+      <button type="button" onClick={() => void startSession()} className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3b305c] print:hidden" data-testid="gpt-live-floating-start">
+        Asistente de voz
+        <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
+      </button>
+    );
+  }
+
   return (
-    <section className="space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5" aria-labelledby="gpt-live-title" data-testid="gpt-live-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section className={floating ? "fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-4 z-30 max-h-[70vh] w-[min(calc(100vw-2rem),380px)] space-y-3 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-4 shadow-xl print:hidden" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
+      {floating ? <h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">GPT-Live 1.1 · consumo</h2>
           <p className="mt-1 text-sm text-[#6b6a7c]">Consulta fichas, historial clínico y agenda por voz. Revisa y confirma en pantalla antes de guardar cambios.</p>
@@ -364,6 +394,8 @@ export function GptLivePanel() {
         </div>
       </div>
 
+      </>}
+
       <div className="flex flex-wrap items-center gap-3">
         {voiceStatus === "connected" || voiceStatus === "closing"
           ? <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="rounded-lg bg-[#b42332] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Finalizar conversación</button>
@@ -382,9 +414,10 @@ export function GptLivePanel() {
         <button type="button" disabled={!draft.body.trim() || !draft.date} onClick={()=>void acceptDraft()} className="rounded bg-[#473a6d] px-4 py-2 text-white">{busy ? "Guardando…" : "Aceptar y guardar evolución"}</button>
         <button type="button" className="ml-3" onClick={()=>{replaceDraft(null);setReviewMessage("Borrador descartado.");}}>Descartar</button>
       </fieldset>}
+      {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
-      {summary && <p className="text-xs leading-5 text-[#6b6a7c]">Tarifa publicada: US$0,05/min activa y US$0,02/min en espera. La estimación de SpeakDent usa el evento de uso final de la sesión; el costo oficial puede tardar en aparecer. El uso de herramientas o de un modelo backend se factura aparte.</p>}
+      {summary && !floating && <p className="text-xs leading-5 text-[#6b6a7c]">Tarifa publicada: US$0,05/min activa y US$0,02/min en espera. La estimación de SpeakDent usa el evento de uso final de la sesión; el costo oficial puede tardar en aparecer. El uso de herramientas o de un modelo backend se factura aparte.</p>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
   );
