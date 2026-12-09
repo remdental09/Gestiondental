@@ -14,6 +14,7 @@ const agenda = [
   row({ source: 'cal', id: 91, patientId: null, patientName: 'Sin paciente – asignar', day: '2026-12-12', start: '12:00', reason: '' }),
 ];
 const calls = [];
+const plain = value => JSON.parse(JSON.stringify(value));
 let googleLive = null;
 let schedules = [];
 let agendaBlocks = [];
@@ -54,7 +55,7 @@ runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name
 
 test('la agenda incluye las citas de Google Calendar, no solo las de la app', async () => {
   const result = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15' });
-  assert.deepEqual(result.appointments.map(a => [a.source, a.patientName]), [['google', 'María Soto'], ['app', 'Juan Carlos Pérez'], ['google', 'Sin paciente – asignar']]);
+  assert.deepEqual(plain(result.appointments.map(a => [a.source, a.patientName])), [['google', 'María Soto'], ['app', 'Juan Carlos Pérez'], ['google', 'Sin paciente – asignar']]);
   assert.equal(result.appointments[0].appointmentId, null);
   assert.equal(result.appointments[1].appointmentId, 1);
   assert.equal(result.appointments[0].movableOrCancellableByVoice, false);
@@ -68,16 +69,16 @@ test('no muestra canceladas salvo que se pidan', async () => {
 
 test('filtra por paciente o por texto del nombre y del motivo, sin tildes', async () => {
   const byId = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15', patientId: 2 });
-  assert.deepEqual(byId.appointments.map(a => a.patientName), ['María Soto']);
+  assert.deepEqual(plain(byId.appointments.map(a => a.patientName)), ['María Soto']);
   const byText = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15', query: 'perez' });
-  assert.deepEqual(byText.appointments.map(a => a.patientName), ['Juan Carlos Pérez']);
+  assert.deepEqual(plain(byText.appointments.map(a => a.patientName)), ['Juan Carlos Pérez']);
   const byReason = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15', query: 'evaluacion' });
   assert.equal(byReason.count, 1);
 });
 
 test('combina ficha y nombre para encontrar eventos de Google sin ficha vinculada', async () => {
   const result = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15', patientId: 2, query: 'perez' });
-  assert.deepEqual(result.appointments.map(a => a.patientName), ['María Soto', 'Juan Carlos Pérez']);
+  assert.deepEqual(plain(result.appointments.map(a => a.patientName)), ['María Soto', 'Juan Carlos Pérez']);
 });
 
 test('continúa después de la primera página sin perder las siguientes citas', async () => {
@@ -133,7 +134,7 @@ test('busca cupos en un rango de varias fechas, bloquea citas de app y Google y 
   agenda.push(monday, google);
   try {
     const result = await exported.searchAgendaAvailability('owner', { from: '2027-01-04', to: '2027-01-05' }, '2026-12-09');
-    assert.deepEqual(result.slots.map(s => [s.day, s.start]), [
+    assert.deepEqual(plain(result.slots.map(s => [s.day, s.start])), [
       ['2027-01-04', '09:30'], ['2027-01-04', '10:00'], ['2027-01-05', '09:00'], ['2027-01-05', '10:00'],
     ]);
     assert.equal(result.sources.googleCheck, 'imported_only');
@@ -146,7 +147,7 @@ test('search_agenda_availability excluye días pasados y horas que ya pasaron ho
   schedules = [{ id: 1, boxId: 1, professional: 'Luis', professionalId: 1, weekdays: [3], start: '09:00', end: '10:00', validFrom: null, validTo: null, blockMinutes: 30 }];
   try {
     const result = await exported.searchAgendaAvailability('owner', { from: '2026-12-09', to: '2026-12-09' }, '2026-12-09');
-    assert.deepEqual(result.slots.map(s => s.start), ['09:30']);
+    assert.deepEqual(plain(result.slots.map(s => s.start)), ['09:30']);
   } finally { schedules = []; }
 });
 
@@ -168,7 +169,7 @@ test("consulta las dos fuentes, no duplica una copia y conserva otra cita del mi
     assert.equal(result.sources.googleCheck,"live_enabled_calendars");
     assert.equal(result.sources.speakDent,1);
     assert.equal(result.sources.googleOnly,2);
-    assert.deepEqual(result.appointments.map(a=>a.time),["10:00","11:00","12:00"]);
+    assert.deepEqual(plain(result.appointments.map(a=>a.time)),["10:00","11:00","12:00"]);
     assert.equal(result.appointments[0].appointmentId,1);
   } finally { googleLive=null; }
 });
@@ -178,5 +179,5 @@ test("si no hay lectura directa, declara la cobertura importada", async () => {
 });
 test("respeta el cache vigente en eventos de otras procedencias y omite copias Google obsoletas", () => {
   const base = [row({source:"cal",id:100,googleCalendarKey:"g:account:calendar",googleEventKey:"stale"}),row({source:"cal",id:101,googleCalendarKey:"ics:test",googleEventKey:"on"})];
-  assert.deepEqual(exported.combineLiveAgenda(base, [], "2026-12-09","2026-12-15").map(a=>a.id),[101]);
+  assert.deepEqual(plain(exported.combineLiveAgenda(base, [], "2026-12-09","2026-12-15").map(a=>a.id)),[101]);
 });
