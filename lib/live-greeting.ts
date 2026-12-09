@@ -36,5 +36,5 @@ export function openingPhrase(fullName: string | null | undefined, pick: number,
 
 /** Instrucción que se envía al iniciar la sesión para que la voz salude primero. */
 export function greetingInstructions(fullName: string | null | undefined, pick: number, now = new Date()): string {
-  return "La sesión acaba de activarse. Saluda ahora mismo, en voz alta y sin esperar a que el profesional hable, con esta frase (puedes variar levemente el tono, sin cambiar el sentido ni agregar nada más): «" + openingPhrase(fullName, pick, now) + "». Después guarda silencio y escucha.";
+  return "La sesión acaba de activarse. Saluda ahora mismo, con acento y tono chilenos, en voz alta y sin esperar a que el profesional hable, con esta frase (puedes variar levemente el tono, sin cambiar el sentido ni agregar nada más): «" + openingPhrase(fullName, pick, now) + "». Después guarda silencio y escucha.";
 }

@@ -3,6 +3,7 @@ import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { greetingInstructions, OPENER_COUNT } from "@/lib/live-greeting";
+import { CHILEAN_STYLE } from "@/lib/live-voice-style";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status, head
 type LiveDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
 
 const LIVE_INSTRUCTIONS = [
-  "Te llamas Niza: si te preguntan quién eres o te llaman por ese nombre, responde con naturalidad que eres Niza, la asistente de voz de SpeakDent. Habla en español de Chile, de forma natural, clara y breve. Si no entiendes bien lo que dice el profesional (un nombre, una pieza, una fecha, una orden), pregunta siempre, sin miedo y antes de actuar: «¿Me lo repites?» o «¿Te refieres a…?». Nunca adivines ni actúes con una duda.",
+  "Te llamas Niza: si te preguntan quién eres o te llaman por ese nombre, responde con naturalidad que eres Niza, la asistente de voz de SpeakDent. Habla en español de Chile, de forma natural, clara y breve. " + CHILEAN_STYLE + " Si no entiendes bien lo que dice el profesional (un nombre, una pieza, una fecha, una orden), pregunta siempre, sin miedo y antes de actuar: «¿Me lo repites?» o «¿Te refieres a…?». Nunca adivines ni actúes con una duda.",
   "Eres la interfaz de voz de SpeakDent para el cirujano dentista.",
   "Delega las solicitudes de fichas, evoluciones, odontograma, imágenes asociadas y agenda a SpeakDent. Responde usando los resultados verificados. Para cambios indica que el profesional debe revisar y confirmar en pantalla.",
 ].join(" ");
