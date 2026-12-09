@@ -20,6 +20,10 @@ Fuera de Configuración el asistente aparece como un botón «Asistente de voz»
 
 `find_patient` ahora tolera nombres dichos en voz alta (`lib/patient-fuzzy.ts`): un solo apellido, nombres del medio omitidos, tildes y letras que suenan igual (b/v, s/z/c, ll/y). Si no hay coincidencia, devuelve `didYouMean` y cuántos pacientes revisó. La voz va directo a lo pedido (p. ej. «radiografías de Juan Pérez» abre la pestaña Imagenología sin leer toda la ficha) y, si el pedido es ambiguo, hace una contrapregunta corta.
 
+### Pulsar botones
+
+La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`press_button`; `list_buttons` muestra los que hay) sin decirle al profesional que lo haga él. Solo los botones que guardan, eliminan, anulan, envían, pagan o cierran sesión piden confirmación en pantalla (`lib/live-ui.ts`).
+
 ## Claves y permisos
 
 - `OPENAI_API_KEY`: clave de proyecto que permite crear sesiones GPT-Live. Permanece como secreto del Worker.

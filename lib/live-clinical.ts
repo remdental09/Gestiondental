@@ -1,5 +1,6 @@
 import { POST as handleMcp } from "@/app/mcp/route";
 import { liveNavigationFunctions } from "@/lib/live-navigation";
+import { liveUiFunctions } from "@/lib/live-ui";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment"];
 const liveReads = ["list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "get_drive_backup_snapshot", "list_received_imaging", "list_patient_images", "get_appointment_availability", "list_app_appointments"];
@@ -30,5 +31,5 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
       strict: false,
       description: "Guarda el borrador de evolución que ya está visible en SpeakDent cuando el profesional ordena explícitamente guardarlo por voz. Usa el texto y la fecha que estén actualmente en el editor. No pide pulsar un botón.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
-    }], liveNavigationFunctions);
+    }], liveNavigationFunctions, liveUiFunctions);
 }

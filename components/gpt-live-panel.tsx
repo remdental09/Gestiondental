@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { liveUiNames, runLiveUi } from "@/lib/live-ui";
 import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
@@ -223,7 +224,13 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
             void (async () => {
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               try {
-                if (liveNavigationNames.has(item.name)) {
+                if (liveUiNames.has(item.name)) {
+                  let uiArgs: Record<string, unknown> = {};
+                  try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
+                  const result = await runLiveUi(item.name, uiArgs);
+                  setNavigationMessage(result.message);
+                  output = JSON.stringify(result);
+                } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
                   try { target = parseLiveNavigation(item.name, JSON.parse(item.arguments || "{}")); } catch { target = null; }
                   const navigate = navigateRef.current;
