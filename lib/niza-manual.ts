@@ -14,6 +14,7 @@
  * Sin nombres, RUT ni datos de pacientes reales: usa nombres inventados («Ana Prueba», «Juan Pérez»).
  */
 import { HELP_TOPICS } from "./help-guide.ts";
+import { SPEAKDENT_MAP_INSTRUCTION, SPEAKDENT_PATIENT_TABS, SPEAKDENT_SECTIONS, speakdentMapMarkdown } from "./speakdent-map.ts";
 
 export type NizaTopic = {
   id: string;
@@ -45,10 +46,11 @@ export type NizaExample = {
 export const NIZA_TOPICS: NizaTopic[] = [
   {
     id: "mapa", title: "Mapa de SpeakDent: menú y pestañas de la ficha",
-    keywords: "menu seccion donde esta pantalla inicio pacientes agenda controles presupuestos caja pagos imagenologia examenes pases aranceles configuracion documentacion inventario ficha pestana",
+    keywords: "menu seccion donde esta pantalla estoy llevame ir inicio pacientes agenda controles presupuestos caja pagos imagenologia examenes pases aranceles configuracion documentacion inventario ficha pestana " + SPEAKDENT_SECTIONS.flatMap(item => item.aliases).join(" "),
     rules: [
-      "Menú: Inicio (citas del día), Resumen, Dashboard, Pacientes (buscar y abrir fichas, «Nuevo paciente», «Preingreso»), Agenda, Controles, Presupuestos, Caja, Pagos, Imagenología recibida, Exámenes y pases, Aranceles, Configuración, Documentación e Inventario. Ábrelas con open_section.",
-      "Cada paciente tiene UNA ficha clínica con pestañas: Evoluciones, Historial, Odontograma, Periodontograma, Imagenología, CAD/CAM, Productos, Endodoncia, Implantología, Ortodoncia, Presupuestos, Pagos y Aranceles. Ábrelas con open_patient_record y su tab; sin pestaña indicada, Evoluciones.",
+      "Menú (open_section): " + SPEAKDENT_SECTIONS.map(item => `${item.id} (${item.purpose})`).join("; ") + ". Solo existen esas secciones.",
+      "Cada paciente tiene UNA ficha clínica con pestañas (open_patient_record y tab): " + SPEAKDENT_PATIENT_TABS.map(item => `${item.label} = ${item.id}`).join(", ") + ". Sin pestaña indicada, evoluciones.",
+      "Cada acción de pantalla devuelve state (sección, pestaña, ficha, diálogo, pendingFields y alerts): revísalo antes de decir que quedó hecho; si no sabes dónde está el profesional, usa get_screen_state.",
       "Arriba de la ficha: «Dictar» (evolución por voz), «Editar datos» (RUT, teléfono, correo, dirección), «Anamnesis» y «Documentación».",
       "Lo que pide ver el profesional se muestra en pantalla, además de contestarlo.",
     ],
@@ -191,6 +193,8 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5", topic: "nuevo-ingreso", patient: "nuevo", action: "fill_new_patient_form con el RUT tal como se dijo; si avisa alreadyRegistered, preguntar si es la misma persona.", call: { name: "fill_new_patient_form", args: { name: "Ana Prueba", rut: "12.345.678 raya 5" } }, before: "No lograba escribir el RUT dictado con «raya»." },
   { phrase: "Ingresa a Juan Pérez, su RUT es doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco, y guárdalo", topic: "nuevo-ingreso", patient: "nuevo", action: "fill_new_patient_form con save=true; «ficha creada» solo si created=true.", call: { name: "fill_new_patient_form", args: { name: "Juan Pérez", rut: "doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco", save: true } } },
   { phrase: "Paciente nuevo, solo nombre, apellido, RUT y teléfono", topic: "nuevo-ingreso", patient: "nuevo", action: "Pedir esos cuatro datos y nada más; el resto queda pendiente para después." },
+  { phrase: "Llévame a los ajustes", topic: "mapa", action: "«Ajustes» es otro nombre de Configuración: open_section Configuración. Si pide una pantalla que no está en el mapa, preguntar a cuál se refiere.", call: { name: "open_section", args: { section: "Configuración" } } },
+  { phrase: "¿En qué pantalla estoy?", topic: "mapa", action: "get_screen_state y decir en una frase la sección, la pestaña y, si hay, lo que falta llenar.", call: { name: "get_screen_state" } },
   { phrase: "Ingresa a la agenda", topic: "agenda", action: "Es navegación: open_section Agenda. No es un paciente nuevo.", call: { name: "open_section", args: { section: "Agenda" } } },
   { phrase: "Agrégale el RUT 12.345.678 raya 5 a Ana Prueba", topic: "datos-de-contacto", patient: "existente", action: "find_patient y update_patient_contact con el RUT dictado; no abrir un ingreso nuevo.", call: { name: "find_patient", args: { query: "Ana Prueba" } }, before: "Confundía «agregar RUT» con crear la ficha." },
   { phrase: "Busca al 12.345.678 raya 5", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient con el RUT tal como se dijo.", call: { name: "find_patient", args: { query: "12.345.678 raya 5" } } },
@@ -281,7 +285,7 @@ export const liveManualFunctions = [{
 }];
 
 /** Lo único del manual que va en cada sesión: el mapa corto y la regla que más fallaba. El resto se consulta. */
-export const NIZA_MANUAL_INSTRUCTION = "Cómo funciona SpeakDent: el menú tiene Inicio (citas del día), Pacientes (buscar y abrir fichas, «Nuevo paciente»), Agenda, Controles, Presupuestos, Caja, Pagos, Imagenología recibida, Exámenes y pases, Aranceles, Documentación, Inventario y Configuración; cada paciente tiene UNA ficha con pestañas (Evoluciones, Historial, Odontograma, Periodontograma, Imagenología, Presupuestos, Pagos…) y «Editar datos». Paciente existente o nuevo: nombrar a un paciente para verlo, atenderlo, evolucionarlo, agendarlo o cambiarle un dato es buscarlo con find_patient y abrir su ficha; solo «nuevo paciente», «nuevo ingreso», «ingresa a…», «registra a…» o «crea la ficha» crean una ficha (o si no aparece tras reintentar y el profesional confirma que es nuevo). Manual: cuando dudes de cómo se hace algo en SpeakDent, qué botón usar o cómo interpretar una frase, llama consult_speakdent_manual con la frase tal como la oíste antes de actuar; trae las reglas, ejemplos y la pantalla abierta. No lo leas en voz alta.";
+export const NIZA_MANUAL_INSTRUCTION = SPEAKDENT_MAP_INSTRUCTION + " Las acciones de pantalla devuelven state (sección, pestaña, ficha, pendingFields, alerts): revísalo antes de decir «listo» y pide lo que falte. Si un destino no existe, elige de validDestinations. ¿Dónde está el profesional? get_screen_state." + " Cada ficha tiene además «Editar datos». Paciente existente o nuevo: nombrar a un paciente para verlo, atenderlo, evolucionarlo, agendarlo o cambiarle un dato es buscarlo con find_patient y abrir su ficha; solo «nuevo paciente», «nuevo ingreso», «ingresa a…», «registra a…» o «crea la ficha» crean una ficha (o si no aparece tras reintentar y el profesional confirma que es nuevo). Manual: cuando dudes de cómo se hace algo en SpeakDent, qué botón usar o cómo interpretar una frase, llama consult_speakdent_manual con la frase tal como la oíste antes de actuar; trae las reglas, ejemplos y la pantalla abierta. No lo leas en voz alta.";
 
 /** Versión legible del manual (docs/NIZA-MANUAL.md), generada desde este archivo para que no se desalineen. */
 export function nizaManualMarkdown(): string {
@@ -302,6 +306,7 @@ export function nizaManualMarkdown(): string {
     const help = (topic.help ?? []).map(id => HELP_TOPICS.find(item => item.id === id)?.title).filter(Boolean);
     if (help.length) lines.push(`- Botones y recorridos de pantalla: guía de «Ayuda» → ${help.join("; ")}.`);
   }
+  lines.push("", ...speakdentMapMarkdown());
   lines.push("", "## Ejemplos de frases", "", "| Frase | Tema | Qué hace Niza | Antes fallaba |", "| --- | --- | --- | --- |");
   const cell = (text = "") => text.replace(/\|/g, "\\|");
   for (const example of NIZA_EXAMPLES) lines.push(`| «${cell(example.phrase)}» | ${example.topic} | ${cell(example.action)} | ${cell(example.before)} |`);

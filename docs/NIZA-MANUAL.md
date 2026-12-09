@@ -12,8 +12,9 @@ Niza no recibe este manual completo en cada conversación: sus instrucciones bas
 
 Tema `mapa`
 
-- Menú: Inicio (citas del día), Resumen, Dashboard, Pacientes (buscar y abrir fichas, «Nuevo paciente», «Preingreso»), Agenda, Controles, Presupuestos, Caja, Pagos, Imagenología recibida, Exámenes y pases, Aranceles, Configuración, Documentación e Inventario. Ábrelas con open_section.
-- Cada paciente tiene UNA ficha clínica con pestañas: Evoluciones, Historial, Odontograma, Periodontograma, Imagenología, CAD/CAM, Productos, Endodoncia, Implantología, Ortodoncia, Presupuestos, Pagos y Aranceles. Ábrelas con open_patient_record y su tab; sin pestaña indicada, Evoluciones.
+- Menú (open_section): Inicio (citas del día, dictado rápido y avisos); Resumen (cifras rápidas de la sesión: pacientes, citas y evoluciones); Dashboard (gráficos de producción, confirmaciones y citas); Pacientes (buscar y abrir fichas, «Nuevo paciente» y «Preingreso»); Agenda (citas por día y box o por semana; agendar, mover y confirmar); Controles (controles y seguimientos programados de pacientes); Presupuestos (presupuestos de todos los pacientes (revisión humana)); Caja (apertura, cierre, arqueo y gastos del día); Pagos (abonos y pagos registrados; enlaces de cobro); Imagenología recibida (radiografías e informes recibidos por correo, pendientes de asignar); Exámenes y pases (exámenes médicos y pases recibidos, pendientes de asignar); Aranceles (precios y prestaciones propias); Configuración (clínica, equipo, perfil, conexiones y consumo de Niza); Documentación (recetas, órdenes, certificados y consentimientos); Inventario (insumos y stock de la clínica). Solo existen esas secciones.
+- Cada paciente tiene UNA ficha clínica con pestañas (open_patient_record y tab): Evoluciones = evoluciones, Historial = historial, Odontograma = odontograma, Periodontograma = periodontograma, Imagenología = imagenes, CAD/CAM = cadcam, Productos = productos, Endodoncia = endodoncia, Implantología = implantologia, Ortodoncia = ortodoncia, Presupuestos = presupuestos, Pagos = pagos, Aranceles = aranceles. Sin pestaña indicada, evoluciones.
+- Cada acción de pantalla devuelve state (sección, pestaña, ficha, diálogo, pendingFields y alerts): revísalo antes de decir que quedó hecho; si no sabes dónde está el profesional, usa get_screen_state.
 - Arriba de la ficha: «Dictar» (evolución por voz), «Editar datos» (RUT, teléfono, correo, dirección), «Anamnesis» y «Documentación».
 - Lo que pide ver el profesional se muestra en pantalla, además de contestarlo.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Moverme por la aplicación y buscar un paciente.
@@ -122,6 +123,48 @@ Tema `dudas`
 - Haz UNA pregunta concreta: «¿Qué paciente?», «¿Qué fecha?», «¿Cuál abro?». No adivines ni actúes con duda.
 - Si te corrige, toma su última instrucción y conserva lo que no cambió.
 
+## Mapa de pantallas
+
+Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «—» = sin ruta propia en la barra del navegador (se abre desde el menú).
+
+### Menú (`open_section`)
+
+| Sección | Ruta | Para qué sirve | También se pide como |
+| --- | --- | --- | --- |
+| Inicio | `/` | citas del día, dictado rápido y avisos | portada, principal, home, pantalla principal |
+| Resumen | `/?seccion=resumen` | cifras rápidas de la sesión: pacientes, citas y evoluciones |  |
+| Dashboard | `/?seccion=dashboard` | gráficos de producción, confirmaciones y citas | estadisticas, graficos, panel |
+| Pacientes | `/?seccion=pacientes` | buscar y abrir fichas, «Nuevo paciente» y «Preingreso» | lista de pacientes, fichas, buscador |
+| Agenda | `/?seccion=agenda` | citas por día y box o por semana; agendar, mover y confirmar | calendario, citas, horas |
+| Controles | `/?seccion=controles` | controles y seguimientos programados de pacientes | seguimientos, reevaluaciones |
+| Presupuestos | `/?seccion=presupuestos` | presupuestos de todos los pacientes (revisión humana) | planes de tratamiento, cotizaciones |
+| Caja | `/?seccion=caja` | apertura, cierre, arqueo y gastos del día | arqueo |
+| Pagos | `—` | abonos y pagos registrados; enlaces de cobro | abonos, cobros |
+| Imagenología recibida | `—` | radiografías e informes recibidos por correo, pendientes de asignar | imagenes recibidas, radiografias recibidas, bandeja de imagenes |
+| Exámenes y pases | `—` | exámenes médicos y pases recibidos, pendientes de asignar | examenes, pases, interconsultas, examenes medicos |
+| Aranceles | `—` | precios y prestaciones propias | precios, prestaciones, valores |
+| Configuración | `—` | clínica, equipo, perfil, conexiones y consumo de Niza | ajustes, configuracion, perfil |
+| Documentación | `/?seccion=documentos` | recetas, órdenes, certificados y consentimientos | documentos, recetas, certificados, consentimientos |
+| Inventario | `—` | insumos y stock de la clínica | stock, insumos |
+
+### Pestañas de la ficha (`open_patient_record`, `tab`)
+
+| tab | Se ve como | Ruta | Para qué sirve | También se pide como |
+| --- | --- | --- | --- | --- |
+| `evoluciones` | Evoluciones | `/?paciente=ID` | notas de cada atención; dictar y comprimir/expandir | evolucion, notas, atenciones |
+| `historial` | Historial | `/?paciente=ID&seccion=historial` | línea de tiempo de la ficha | linea de tiempo, historia |
+| `odontograma` | Odontograma | `/?paciente=ID&seccion=odontograma` | estado de cada pieza y sus caras | dientes, piezas |
+| `periodontograma` | Periodontograma | `/?paciente=ID&seccion=periodontograma` | sondaje, sangrado, movilidad y EPB | periodontal, perio, sondaje |
+| `imagenes` | Imagenología | `/?paciente=ID&seccion=imagenes` | radiografías, fotos, tomografías y exámenes asociados | imagenologia, radiografias, rx, fotos, tomografias, imagenes |
+| `cadcam` | CAD/CAM | `—` | escaneos 3D y diseños | cad cam, escaneos, stl |
+| `productos` | Productos | `—` | trazabilidad de implantes, injertos y materiales | trazabilidad, lotes |
+| `endodoncia` | Endodoncia | `—` | casos de endodoncia y endograma | endo, conductos |
+| `implantologia` | Implantología | `—` | implantes del paciente | implantes |
+| `ortodoncia` | Ortodoncia | `—` | controles y arcos de ortodoncia | orto, brackets |
+| `presupuestos` | Presupuestos | `/?paciente=ID&seccion=presupuesto` | presupuestos del paciente (revisión humana) | presupuesto, plan de tratamiento |
+| `pagos` | Pagos | `—` | abonos del paciente | abonos, pago |
+| `aranceles` | Aranceles | `—` | precios aplicados a este paciente | arancel |
+
 ## Ejemplos de frases
 
 | Frase | Tema | Qué hace Niza | Antes fallaba |
@@ -132,6 +175,8 @@ Tema `dudas`
 | «Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5» | nuevo-ingreso | fill_new_patient_form con el RUT tal como se dijo; si avisa alreadyRegistered, preguntar si es la misma persona. | No lograba escribir el RUT dictado con «raya». |
 | «Ingresa a Juan Pérez, su RUT es doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco, y guárdalo» | nuevo-ingreso | fill_new_patient_form con save=true; «ficha creada» solo si created=true. |  |
 | «Paciente nuevo, solo nombre, apellido, RUT y teléfono» | nuevo-ingreso | Pedir esos cuatro datos y nada más; el resto queda pendiente para después. |  |
+| «Llévame a los ajustes» | mapa | «Ajustes» es otro nombre de Configuración: open_section Configuración. Si pide una pantalla que no está en el mapa, preguntar a cuál se refiere. |  |
+| «¿En qué pantalla estoy?» | mapa | get_screen_state y decir en una frase la sección, la pestaña y, si hay, lo que falta llenar. |  |
 | «Ingresa a la agenda» | agenda | Es navegación: open_section Agenda. No es un paciente nuevo. |  |
 | «Agrégale el RUT 12.345.678 raya 5 a Ana Prueba» | datos-de-contacto | find_patient y update_patient_contact con el RUT dictado; no abrir un ingreso nuevo. | Confundía «agregar RUT» con crear la ficha. |
 | «Busca al 12.345.678 raya 5» | paciente-existente-o-nuevo | find_patient con el RUT tal como se dijo. |  |

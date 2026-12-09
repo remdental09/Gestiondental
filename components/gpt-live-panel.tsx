@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { liveDraftRevisionError } from "@/lib/live-draft";
-import { liveUiNames, runLiveUi } from "@/lib/live-ui";
+import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
+import { describeScreen, liveScreenNames, liveScreenState, type LiveScreen } from "@/lib/live-screen";
+import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { santiagoToday } from "@/lib/dictation/spoken";
-import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
+import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
@@ -33,18 +35,28 @@ const duration = (seconds: number) => {
 type EvolutionDraft = { args: Record<string,unknown>; body: string; title: string; date: string; report: (message:string) => void };
 
 type NavigationResult = { shown: boolean; message: string };
+// Tras una acción de pantalla, React necesita un momento para dibujar la sección nueva antes de leer su estado.
+const settle = () => new Promise(resolve => setTimeout(resolve, 300));
 
 /**
  * Asistente de voz GPT-Live. Vive montado en toda la aplicación (solo titular y administradores):
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place }: { floating?: boolean; place?: string; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>> } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>> } = {}) {
   const navigateRef = useRef(onNavigate);
   useEffect(() => { navigateRef.current = onNavigate; }, [onNavigate]);
   // Pantalla abierta: el manual de Niza la usa para traer lo que sirve ahí.
   const placeRef = useRef(place);
   useEffect(() => { placeRef.current = place; }, [place]);
+  // Pantalla exacta (sección, pestaña y ficha) para devolverle a Niza dónde quedó tras cada acción.
+  const screenRef = useRef(screen);
+  useEffect(() => { screenRef.current = screen; }, [screen]);
+  const screenState = () => liveScreenState(screenRef.current, readScreenDetails());
+  // Fallos de Niza (sin datos de pacientes), visibles en Configuración para convertirlos en ejemplos.
+  const [failures, setFailures] = useState<NizaFailure[]>([]);
+  const [failuresCopied, setFailuresCopied] = useState(false);
+  useEffect(() => { if (!floating) setFailures(readLiveFailures()); }, [floating]);
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
@@ -365,7 +377,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
                   const result = await runLiveUi(item.name, uiArgs);
                   setNavigationMessage(result.message);
-                  output = JSON.stringify(result);
+                  if (item.name !== "list_buttons") await settle();
+                  output = JSON.stringify({ ...result, state: screenState() });
+                } else if (liveScreenNames.has(item.name)) {
+                  output = JSON.stringify(screenState());
                 } else if (liveManualNames.has(item.name)) {
                   let manualArgs: Record<string, unknown> = {};
                   try { manualArgs = JSON.parse(item.arguments || "{}"); } catch { manualArgs = {}; }
@@ -381,13 +396,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place
                   output = JSON.stringify(result);
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
-                  try { target = parseLiveNavigation(item.name, JSON.parse(item.arguments || "{}")); } catch { target = null; }
+                  let navArgs: unknown = {};
+                  try { navArgs = JSON.parse(item.arguments || "{}"); target = parseLiveNavigation(item.name, navArgs); } catch { target = null; }
                   const navigate = navigateRef.current;
-                  const result: NavigationResult = !target
-                    ? { shown: false, message: "Esa pantalla no existe en SpeakDent." }
+                  // Destino fuera del mapa: se rechaza con la lista válida para que Niza se corrija sola.
+                  const result: NavigationResult & { validDestinations?: string[] } = !target
+                    ? { shown: false, ...liveNavigationProblem(item.name, navArgs) }
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
                   setNavigationMessage(result.message);
-                  output = JSON.stringify(result);
+                  if (result.shown) await settle();
+                  output = JSON.stringify({ ...result, state: screenState() });
                 } else if (item.name === "get_current_evolution_draft") {
                   const current = draftRef.current;
                   output = JSON.stringify(current ? { found: true, revision: draftRevision.current, patientId: current.args.patientId, fullName: current.args.fullName, clinicalDate: current.date, title: current.title, body: current.body } : { found: false });
@@ -453,6 +471,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place
                 }
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
+              const failure = liveFailureMessage(output);
+              if (failure) {
+                const current = screenRef.current;
+                const list = recordLiveFailure({ tool: item.name, screen: describeScreen(current), message: failure, names: current?.patient ? [current.patient] : [] });
+                setFailures(list);
+              }
               if (channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                 awaitingToolReplyRef.current = true;
@@ -701,6 +725,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
       {summary && !floating && <p className="text-xs leading-5 text-[#6b6a7c]">Tarifa publicada: US$0,05/min activa y US$0,02/min en espera. La estimación de SpeakDent usa el evento de uso final de la sesión; el costo oficial puede tardar en aparecer. El uso de herramientas o de un modelo backend se factura aparte.</p>}
+      {!floating && <details className="rounded-lg border border-[#e2dfea] p-3 text-sm" data-testid="niza-failures">
+        <summary className="cursor-pointer font-medium text-[#2b2540]">Fallos recientes de Niza ({failures.length})</summary>
+        <p className="mt-2 text-xs leading-5 text-[#6b6a7c]">Cuando Niza no logra algo (pantalla que no existe, botón que no encuentra, formulario incompleto), queda anotado aquí, solo en este navegador y sin nombres, RUT ni datos clínicos. Cópialo y compártelo para convertir cada caso en un ejemplo que Niza aprenda.</p>
+        {failures.length ? <ol className="mt-2 space-y-1.5">{failures.slice().reverse().slice(0, 20).map((item, index) => <li key={item.at + item.tool + index} className="break-words text-xs text-[#4f4e62]"><span className="font-medium text-[#473a6d]">{new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"short",timeStyle:"short"}).format(new Date(item.at))} · {item.tool}</span> · {item.screen} · {item.reason}</li>)}</ol> : <p className="mt-2 text-xs text-[#6b6a7c]">Sin fallos registrados.</p>}
+        {failures.length > 0 && <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className="rounded-lg border border-[#d9d4e4] px-3 py-1.5 text-xs font-medium text-[#473a6d]" onClick={() => { void navigator.clipboard?.writeText(liveFailuresReport(failures)).then(() => setFailuresCopied(true), () => setFailuresCopied(false)); }}>{failuresCopied ? "Copiado" : "Copiar fallos"}</button>
+          <button type="button" className="rounded-lg border border-[#d9d4e4] px-3 py-1.5 text-xs font-medium text-[#6b6a7c]" onClick={() => { clearLiveFailures(); setFailures([]); setFailuresCopied(false); }}>Vaciar lista</button>
+        </div>}
+      </details>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
   );
