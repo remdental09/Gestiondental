@@ -20,6 +20,18 @@ Fuera de Configuración el asistente aparece como un botón «Asistente de voz»
 
 `find_patient` ahora tolera nombres dichos en voz alta (`lib/patient-fuzzy.ts`): un solo apellido, nombres del medio omitidos, tildes y letras que suenan igual (b/v, s/z/c, ll/y). Si no hay coincidencia, devuelve `didYouMean` y cuántos pacientes revisó. La voz va directo a lo pedido (p. ej. «radiografías de Juan Pérez» abre la pestaña Imagenología sin leer toda la ficha) y, si el pedido es ambiguo, hace una contrapregunta corta.
 
+### Pulsar botones
+
+La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`press_button`; `list_buttons` muestra los que hay) sin decirle al profesional que lo haga él. Guardar y enviar se pulsan sin preguntar; solo eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden confirmación en pantalla (`lib/live-ui.ts`).
+
+### Odontograma y campos
+
+Para cambiar el odontograma la voz usa primero las funciones automáticas (`set_tooth_status`, `set_tooth_surface`) y relee la ficha para verificar. Si no cubren lo pedido, opera la pantalla: `press_button` (p. ej. «Seleccionar pieza FDI 1.6»), `select_option` (listas desplegables) y `fill_field` (campos de texto). Ante cualquier duda sobre lo que dijo el profesional, pregunta antes de actuar.
+
+### Saludo inicial
+
+Al activarse, la voz habla primero: saluda con el primer nombre de la cuenta y el saludo de la hora de Chile, y pregunta en qué puede ayudar, con una frase distinta cada sesión (`lib/live-greeting.ts`). Se llama **Niza** (pedido del usuario) y se presenta así en algunas aperturas. El servidor devuelve la instrucción en `greeting` y el panel la envía con `session.instructions.append` al recibir `session.started`.
+
 ## Claves y permisos
 
 - `OPENAI_API_KEY`: clave de proyecto que permite crear sesiones GPT-Live. Permanece como secreto del Worker.
