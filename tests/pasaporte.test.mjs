@@ -55,7 +55,14 @@ test("los datos adicionales guardan el tipo de documento y el país, compatibles
 test("Niza: pasaporte deletreado, sin validarlo como RUT", () => {
   assert.deepEqual(spokenDocument("pe ce uno dos tres cuatro cinco seis"), { status: "ok", document: "PC123456" });
   assert.deepEqual(spokenDocument("pasaporte número AB 123 456"), { status: "ok", document: "AB123456" });
-  assert.deepEqual(spokenDocument("a be guion 1234567"), { status: "ok", document: "AB1234567" });
+  assert.deepEqual(spokenDocument("a be uno dos tres cuatro"), { status: "ok", document: "AB1234" });
+  assert.deepEqual(spokenDocument("AB123456"), { status: "ok", document: "AB123456" });
+  // «BE 123456» con cifras escritas puede ser B123456 o BE123456: se pregunta, no se elige en silencio.
+  assert.deepEqual(spokenDocument("BE 123456"), { status: "confirm", document: "B123456", literal: "BE123456" });
+  assert.deepEqual(spokenDocument("pe ce 123456"), { status: "confirm", document: "PC123456", literal: "PECE123456" });
+  const ambiguous = prepareLivePatientIntake({ name: "Ana Prueba", rut: "BE 123456", documentType: "pasaporte" }, "2026-12-09");
+  assert.equal(ambiguous.fields.rut, undefined);
+  assert.match(ambiguous.problems[0].message, /BE123456 o B123456/);
   assert.deepEqual(spokenDocument("doble ve equis nueve ocho siete seis"), { status: "ok", document: "WX9876" });
   assert.equal(spokenDocument("ciento veinte mil").status, "unclear");
   assert.equal(mentionsPassport("su pasaporte es AB123456"), true);

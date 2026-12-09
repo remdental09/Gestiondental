@@ -85,30 +85,41 @@ const LETTER_NAMES: Record<string, string> = {
 };
 const DOCUMENT_DIGITS: Record<string, string> = { cero: "0", uno: "1", una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9" };
 
-export type SpokenDocument = { status: "ok"; document: string } | { status: "unclear"; heard: string };
+export type SpokenDocument = { status: "ok"; document: string } | { status: "confirm"; document: string; literal: string } | { status: "unclear"; heard: string };
 
 /**
  * Pasaporte o documento extranjero dictado: «pasaporte AB 123 456», «pe ce uno dos tres cuatro cinco seis»,
  * «a be guion 1234567». Se arma letra por letra y cifra por cifra, sin corregir nada (no tiene dígito verificador).
  * Si una palabra no es letra ni cifra («ciento veinte»), no se adivina: se pide que lo deletree.
+ * «BE 123456» con cifras escritas es ambiguo («be» puede ser la B o las letras BE): se devuelven las dos lecturas
+ * para preguntar, nunca se elige una en silencio.
  */
 export function spokenDocument(value: string): SpokenDocument {
   let text = fold(value.normalize("NFC")).replace(/[.,;:#°]/g, " ").replace(/\s+/g, " ").trim();
   text = text.replace(/^(?:(?:el|su)\s+)?(?:pasaporte|passport|documento(?: extranjero)?|dni|cedula(?: de identidad)?)(?:\s+(?:numero|nro|n|es))*\s*/u, "").trim();
   const tokens = text.split(" ").filter(token => token && token !== "guion" && token !== "-" && token !== "letra" && token !== "numero" && token !== "y");
-  let result = "";
+  let result = "", literal = "", ambiguous = false;
+  const writtenDigits = tokens.some(token => /\d/.test(token));
   for (let index = 0; index < tokens.length; index += 1) {
     const pair = index + 1 < tokens.length ? `${tokens[index]} ${tokens[index + 1]}` : "";
     const triple = index + 2 < tokens.length ? `${pair} ${tokens[index + 2]}` : "";
-    if (triple && LETTER_NAMES[triple]) { result += LETTER_NAMES[triple]; index += 2; continue; }
-    if (pair && LETTER_NAMES[pair]) { result += LETTER_NAMES[pair]; index += 1; continue; }
+    if (triple && LETTER_NAMES[triple]) { result += LETTER_NAMES[triple]; literal += LETTER_NAMES[triple]; index += 2; continue; }
+    if (pair && LETTER_NAMES[pair]) { result += LETTER_NAMES[pair]; literal += LETTER_NAMES[pair]; index += 1; continue; }
     const token = tokens[index];
-    if (DOCUMENT_DIGITS[token]) { result += DOCUMENT_DIGITS[token]; continue; }
-    if (LETTER_NAMES[token]) { result += LETTER_NAMES[token]; continue; }
-    if (/^[a-z0-9-]+$/u.test(token) && /\d/.test(token)) { result += cleanForeignDocument(token); continue; }
-    if (/^[a-z]{1,3}$/u.test(token)) { result += token.toUpperCase(); continue; }
+    if (DOCUMENT_DIGITS[token]) { result += DOCUMENT_DIGITS[token]; literal += DOCUMENT_DIGITS[token]; continue; }
+    if (LETTER_NAMES[token]) {
+      result += LETTER_NAMES[token];
+      // Con cifras escritas, un grupo de letras como «be» o «pe» puede venir tal cual del pasaporte.
+      const asWritten = cleanForeignDocument(token);
+      literal += asWritten.length > 1 && writtenDigits ? asWritten : LETTER_NAMES[token];
+      if (asWritten.length > 1 && writtenDigits) ambiguous = true;
+      continue;
+    }
+    if (/^[a-z0-9-]+$/u.test(token) && /\d/.test(token)) { result += cleanForeignDocument(token); literal += cleanForeignDocument(token); continue; }
+    if (/^[a-z]{1,3}$/u.test(token)) { result += token.toUpperCase(); literal += token.toUpperCase(); continue; }
     return { status: "unclear", heard: value.trim() };
   }
+  if (ambiguous && literal !== result && isValidForeignDocument(literal)) return { status: "confirm", document: result, literal };
   return isValidForeignDocument(result) ? { status: "ok", document: result } : { status: "unclear", heard: result || value.trim() };
 }
 
@@ -193,6 +204,7 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
       const document = spokenDocument(rawRut);
       const label = type === "pasaporte" ? "Pasaporte" : "Documento";
       if (document.status === "ok") { fields.rut = document.document; fields.docType = type; }
+      else if (document.status === "confirm") problems.push({ field: label, heard: rawRut, candidate: document.document, message: `No sé si el ${type === "pasaporte" ? "pasaporte" : "documento"} es ${document.literal} o ${document.document}. Pregunta cuál es, o pide que deletree las letras una por una; no elijas tú.` });
       else problems.push({ field: label, heard: document.heard, message: `No entendí el ${type === "pasaporte" ? "pasaporte" : "documento"} (${document.heard}). Pide que lo deletree letra por letra y cifra por cifra; debe tener de 4 a 20 letras o números. No lo valides como RUT.` });
       const country = text(args.documentCountry, 60);
       if (country) fields.documentCountry = cleanSpokenName(country);
