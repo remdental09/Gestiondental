@@ -37,3 +37,21 @@ test('las funciones de pantalla están declaradas y conectadas al asistente', ()
   const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
   assert.match(session, /press_button/);
 });
+
+test('voz: elige la opción de una lista por su texto y pregunta si hay varias parecidas', () => {
+  const states = ['Sin hallazgos', 'Caries', 'Corona', 'Corona provisoria', 'Ausente'].map((label, index) => ({ label, index }));
+  assert.equal(pickButton('sin hallazgos', states).match.label, 'Sin hallazgos');
+  assert.equal(pickButton('ausente', states).match.label, 'Ausente');
+  assert.equal(pickButton('corona', states).match.label, 'Corona');
+  assert.deepEqual(pickButton('coro', states).ambiguous, ['Corona', 'Corona provisoria']);
+});
+
+test('la voz cubre listas y campos, usa el código automático primero y pregunta cuando duda', () => {
+  assert.ok(liveUiNames.has('select_option') && liveUiNames.has('fill_field'));
+  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(session, /pregunta siempre, sin miedo/);
+  assert.match(session, /set_tooth_status, set_tooth_surface/);
+  assert.match(session, /select_option/);
+  const ui = readFileSync(new URL('../lib/live-ui.ts', import.meta.url), 'utf8');
+  assert.match(ui, /runControlAction/);
+});

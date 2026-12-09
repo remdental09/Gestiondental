@@ -1,7 +1,7 @@
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes una confirmación en pantalla.
-export const liveUiNames = new Set(["press_button", "list_buttons"]);
+export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field"]);
 
 export const normalizeLabel = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -40,9 +40,23 @@ export const liveUiFunctions = [
     description: "Lista los botones y controles que están visibles ahora en la pantalla, para elegir el que hay que pulsar con press_button.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
+  {
+    type: "function" as const,
+    name: "select_option",
+    strict: false,
+    description: "Elige una opción en una lista desplegable visible de la pantalla (por ejemplo el estado de una pieza en el odontograma). Indica el nombre de la lista y el texto de la opción; list_buttons muestra las listas con sus opciones. Úsala cuando las funciones automáticas no cubran lo pedido.",
+    parameters: { type: "object", properties: { label: { type: "string", description: "Nombre de la lista tal como se ve" }, option: { type: "string", description: "Texto de la opción a elegir" } }, required: ["label", "option"], additionalProperties: false },
+  },
+  {
+    type: "function" as const,
+    name: "fill_field",
+    strict: false,
+    description: "Escribe un texto en un campo visible de la pantalla (cuadro de texto, fecha o área de texto) identificado por su nombre. Úsala cuando las funciones automáticas no cubran lo pedido; después pulsa el botón que corresponda con press_button.",
+    parameters: { type: "object", properties: { label: { type: "string", description: "Nombre del campo tal como se ve" }, text: { type: "string", description: "Texto a escribir" } }, required: ["label", "text"], additionalProperties: false },
+  },
 ];
 
-type UiResult = { pressed?: boolean; cancelled?: boolean; buttons?: string[]; message: string; state?: string };
+type UiResult = { pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 const SELECTOR = 'button, [role="tab"], [role="button"], [role="switch"], [role="radio"], summary';
 const own = (element: Element) => !!element.closest('[data-testid^="gpt-live"]');
@@ -58,13 +72,77 @@ function visibleButtons(): { label: string; element: HTMLElement }[] {
   return found;
 }
 
+type Control = HTMLElement & { disabled: boolean; value: string; labels: NodeListOf<HTMLLabelElement> | null };
+const CONTROL = 'select, textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="password"]):not([type="button"]):not([type="submit"])';
+
+function controlLabel(element: Control): string {
+  const aria = element.getAttribute("aria-label");
+  if (aria) return aria.trim();
+  const own = element.labels?.[0]?.textContent;
+  if (own) return own.replace(/\s+/g, " ").trim();
+  const wrapping = element.closest("label")?.textContent;
+  if (wrapping) return wrapping.replace(/\s+/g, " ").trim().slice(0, 80);
+  return (element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("name") || "").trim();
+}
+
+function visibleControls(): { label: string; element: Control }[] {
+  const found: { label: string; element: Control }[] = [];
+  for (const element of Array.from(document.querySelectorAll<Control>(CONTROL))) {
+    if (own(element) || element.disabled || (element as HTMLInputElement).readOnly) continue;
+    if (!element.getClientRects().length || getComputedStyle(element).visibility === "hidden") continue;
+    const label = controlLabel(element);
+    if (label) found.push({ label, element });
+  }
+  return found;
+}
+
+// React sigue el valor con su propio «setter»: hay que usar el nativo y avisar con un evento.
+function setNativeValue(element: Control, value: string) {
+  const proto = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(element, value);
+  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  if (!(element instanceof HTMLSelectElement)) element.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
+  const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
+  const controls = visibleControls();
+  const { match, ambiguous } = pickButton(wanted, controls.map((control, index) => ({ label: control.label, index })));
+  if (ambiguous) return { done: false, buttons: ambiguous, message: "Hay varios controles parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
+  if (!match) return { done: false, message: "No veo un control «" + wanted + "» en esta pantalla. Usa list_buttons o abre antes la sección." };
+  const target = controls[match.index].element;
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (name === "select_option") {
+    if (!(target instanceof HTMLSelectElement)) return { done: false, message: "«" + controls[match.index].label + "» no es una lista desplegable; usa fill_field." };
+    const wantedOption = typeof args.option === "string" ? args.option.slice(0, 120) : "";
+    const options = Array.from(target.options);
+    const picked = pickButton(wantedOption, options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index })));
+    if (picked.ambiguous) return { done: false, buttons: picked.ambiguous, message: "Hay varias opciones parecidas: " + picked.ambiguous.join(", ") + ". Pregunta cuál." };
+    if (!picked.match) return { done: false, buttons: options.map(option => option.textContent?.trim() || option.value).slice(0, 60), message: "Esa opción no existe en la lista. Estas son las que hay." };
+    setNativeValue(target, options[picked.match.index].value);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return { done: true, message: "Elegí «" + picked.match.label + "» en «" + controls[match.index].label + "»." };
+  }
+  if (target instanceof HTMLSelectElement) return { done: false, message: "«" + controls[match.index].label + "» es una lista; usa select_option." };
+  const text = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
+  setNativeValue(target, text);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." };
+}
+
 export async function runLiveUi(name: string, args: Record<string, unknown>): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
   const buttons = visibleButtons();
   if (name === "list_buttons") {
     const labels = [...new Set(buttons.map(button => button.label))].slice(0, 80);
-    return { buttons: labels, message: labels.length + " controles visibles." };
+    const selects = visibleControls().filter(control => control.element instanceof HTMLSelectElement).slice(0, 20).map(control => {
+      const select = control.element as unknown as HTMLSelectElement;
+      return { label: control.label, value: select.selectedOptions[0]?.textContent?.trim() ?? "", options: Array.from(select.options).map(option => option.textContent?.trim() || option.value).slice(0, 40) };
+    });
+    const fields = [...new Set(visibleControls().filter(control => !(control.element instanceof HTMLSelectElement)).map(control => control.label))].slice(0, 30);
+    return { buttons: labels, selects, fields, message: labels.length + " botones, " + selects.length + " listas y " + fields.length + " campos visibles." };
   }
+  if (name === "select_option" || name === "fill_field") return runControlAction(name, args);
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   const { match, ambiguous } = pickButton(wanted, buttons.map((button, index) => ({ label: button.label, index })));
   if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
