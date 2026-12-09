@@ -668,6 +668,7 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 ## 2026-12-05 — Exámenes y pases recibidos por correo
 
 - Mismo buzón (informes@speakdent.cl) y mismos remitentes que «Imagenología recibida». La IA clasifica cada adjunto; `examen` y `pase` aparecen en la sección «Exámenes y pases», con contador propio. Cambiar el tipo mueve el archivo de bandeja (`PATCH /api/inbox/[id]`).
+- Logos de la firma del correo (9-dic-2026, pedido del usuario: «descarta logos»): al recibir un correo se descartan las imágenes PNG/JPG que miden menos de 200 px de lado corto o 500 px de lado largo, y las incrustadas en el cuerpo (inline/cid) de menos de 700 px (`isSignatureImage` en `lib/inbound-mail.ts`). No gastan los 5 cupos por correo. Los PDF y lo subido desde el equipo nunca se filtran. Al abrir la bandeja se quitan solos los logos que entraron antes (imágenes de correo de hasta 300 KB).
 - Lee además el RUT (para sugerir la ficha; si contradice al nombre no se preselecciona) y, solo en exámenes y pases, copia la conclusión o indicaciones, que el cirujano dentista revisa. Migración `0054_report_inbox_medical.sql`.
 - Al asignar queda en `clinical_images` como «Examen médico» o «Pase médico», rama «Exámenes y pases» de la pestaña Imagenología.
 - Límite: se necesita un adjunto PDF, JPG o PNG; un pase escrito solo en el cuerpo del correo se rechaza, igual que antes. El pase recibido no genera alertas ni cambia la anamnesis.

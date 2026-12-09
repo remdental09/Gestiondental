@@ -29,7 +29,7 @@ export async function handleInboundEmail(message: ForwardableEmailMessage, env: 
   if (!known) { reject("owner_without_patients", "Esta cuenta aún no tiene pacientes en SpeakDent."); return; }
   if (message.rawSize > INBOX_MAX_RAW_BYTES) { reject("raw_message_too_large", "El correo es demasiado grande."); return; }
   const parsed = await PostalMime.parse(await new Response(message.raw).arrayBuffer());
-  const files = pickInboxFiles(parsed.attachments);
+  const files = pickInboxFiles(parsed.attachments, { skipSignatureImages: true });
   if (!files.length) { reject("no_supported_attachments", "No encontré un informe adjunto en PDF, JPG o PNG de hasta 10 MB."); return; }
   const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM report_inbox WHERE owner_id = ?").bind(ownerId).first<{ n: number }>();
   if ((pending?.n ?? 0) + files.length > INBOX_MAX_PENDING) { reject("pending_limit", "Tienes muchos informes sin asignar. Asigna o descarta algunos desde la ficha."); return; }
