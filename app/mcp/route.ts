@@ -69,6 +69,7 @@ async function verifyWriteIdentity(ownerId: string, patientId: number, storedNam
 const patientFields = { id: patients.id, name: patients.name, birthDate: patients.birthDate, rut: patients.rut, phone: patients.phone, email: patients.email, reason: patients.reason, status: patients.status, driveFolderId: patients.driveFolderId };
 
 const tools = [
+  { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
     name: "find_patient",
     title: "Buscar paciente",
@@ -561,6 +562,10 @@ async function appendEvolution(ownerId: string, args: JsonRecord) {
   const requestId = requestIdInput ? `mcp:${requestIdInput}` : `mcp:${patientId}:${clinicalDate}:${await noteDigest(body)}`;
   const [existing] = await db.select({ id: evolutions.id, patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate, title: evolutions.title, sourceDocumentId: evolutions.sourceDocumentId, backupStatus: evolutions.backupStatus }).from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.requestId, requestId))).limit(1);
   if (existing) {
+    if (existing.patientId === patientId && !sourceDocumentId) {
+      const [stored] = await db.select({body:evolutions.body,title:evolutions.title,clinicalDate:evolutions.clinicalDate}).from(evolutions).where(and(eq(evolutions.id,existing.id),eq(evolutions.ownerId,ownerId))).limit(1);
+      if (!stored || stored.body !== body || stored.title !== title || stored.clinicalDate !== clinicalDate) return {saved:false,error:"La versión anterior de esta solicitud ya está registrada. Revisa la evolución guardada en la ficha."};
+    }
     if (existing.patientId !== patientId) return { saved: false, error: "Esta solicitud ya está asociada a otra ficha." };
     const savedEvolution = sourceDocumentId ? await db.update(evolutions).set({ sourceDocumentId, backupStatus: "source_in_drive" }).where(and(eq(evolutions.id, existing.id), eq(evolutions.ownerId, ownerId))).returning({ id: evolutions.id, patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate, title: evolutions.title, sourceDocumentId: evolutions.sourceDocumentId, backupStatus: evolutions.backupStatus }) : [existing];
     const note = savedEvolution[0];
@@ -721,6 +726,18 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
 async function callTool(ownerId: string, name: unknown, args: unknown) {
   const input = safeArgs(args);
   if (!input) throw new Error("Los argumentos de la herramienta deben ser un objeto.");
+  if (name === "find_evolutions_by_date") {
+    const date = input.clinicalDate;
+    const after = input.afterId ?? 0;
+    if (typeof date !== "string" || !validDate(date) || typeof after !== "number" || !Number.isSafeInteger(after) || after < 0) return { error: "Fecha o página inválida." };
+    const id = input.patientId;
+    if (id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)) return {error:"Ficha inválida."};
+    const rows = await getDb().select({evolutionId:evolutions.id,patientId:patients.id,name:patients.name,clinicalDate:evolutions.clinicalDate,title:evolutions.title,body:evolutions.body})
+      .from(evolutions).innerJoin(patients,eq(patients.id,evolutions.patientId))
+      .where(and(eq(evolutions.ownerId,ownerId),eq(patients.ownerId,ownerId),eq(evolutions.clinicalDate,date),ne(evolutions.status,"anulada"),gt(evolutions.id,after),typeof id === "number" ? eq(patients.id,id) : undefined))
+      .orderBy(evolutions.id).limit(11);
+    return {evolutions:rows.slice(0,10),nextAfterId:rows.length > 10 ? rows[9].evolutionId : null};
+  }
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "get_dental_chart") return readDentalChart(ownerId, input.patientId);
