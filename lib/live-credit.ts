@@ -1,43 +1,71 @@
-import { GPT_LIVE_ACTIVE_USD_PER_MINUTE } from "./live-usage.ts";
+/**
+ * Crédito de minutos de Niza (GPT-Live). Por defecto 30 minutos al mes por usuario: al agotarse,
+ * Niza se corta sola y no vuelve a activarse hasta que se renueve el periodo (pedido del usuario, 9-dic-2026).
+ */
+export const LIVE_MINUTES_PREF_KEY = "liveCreditMinutes";
+export const LIVE_PERIOD_PREF_KEY = "liveCreditPeriod";
+export const DEFAULT_LIVE_CREDIT_MINUTES = 30;
+export const MAX_LIVE_CREDIT_MINUTES = 6000;
+/** Avisos antes del corte, en segundos restantes. */
+export const LIVE_CREDIT_WARNINGS = [5 * 60, 60] as const;
 
-/** Tope mensual de créditos para Niza (GPT-Live), en dólares. 0 significa «sin tope definido». */
-export const LIVE_CREDIT_PREF_KEY = "liveMonthlyCreditUsd";
-export const MAX_LIVE_CREDIT_USD = 10_000;
+export type LiveCreditPeriod = "mes" | "dia" | "conversacion";
+export const DEFAULT_LIVE_CREDIT_PERIOD: LiveCreditPeriod = "mes";
+export const LIVE_PERIOD_LABEL: Record<LiveCreditPeriod, string> = { mes: "al mes", dia: "al día", conversacion: "por conversación" };
 
-export function normalizeLiveCredit(value: unknown): number {
-  const text = typeof value === "string" ? value.trim().replace(/\s|US\$|\$/gi, "").replace(",", ".") : value;
-  const number = Number(text);
-  if (!Number.isFinite(number) || number <= 0) return 0;
-  return Math.min(MAX_LIVE_CREDIT_USD, Math.round(number * 100) / 100);
+export function normalizeLiveMinutes(value: unknown): number {
+  if (value === undefined || value === null || value === "") return DEFAULT_LIVE_CREDIT_MINUTES;
+  const number = Number(typeof value === "string" ? value.trim().replace(",", ".") : value);
+  if (!Number.isFinite(number) || number < 1) return DEFAULT_LIVE_CREDIT_MINUTES;
+  return Math.min(MAX_LIVE_CREDIT_MINUTES, Math.floor(number));
 }
 
-export type LiveCreditLevel = "sin-tope" | "ok" | "atencion" | "agotado";
+export function normalizeLivePeriod(value: unknown): LiveCreditPeriod {
+  return value === "dia" || value === "conversacion" || value === "mes" ? value : DEFAULT_LIVE_CREDIT_PERIOD;
+}
+
+/** Desde qué día (YYYY-MM-DD, hora de Chile) cuenta el periodo; null si el crédito es por conversación. */
+export function livePeriodStart(period: LiveCreditPeriod, today: string): string | null {
+  if (period === "conversacion") return null;
+  return period === "dia" ? today : today.slice(0, 7) + "-01";
+}
+
+export type LiveCreditLevel = "ok" | "atencion" | "agotado";
 export type LiveCreditStatus = {
-  limitUsd: number;
-  usedUsd: number;
-  remainingUsd: number;
+  limitMinutes: number;
+  usedSeconds: number;
+  remainingSeconds: number;
   /** 0–100, para el ancho de la barra. */
   percent: number;
   level: LiveCreditLevel;
-  /** Minutos de conversación activa que quedan con la tarifa publicada. */
-  minutesLeft: number;
 };
 
-/** Calcula la barra de créditos: lo usado en el mes contra el tope que fijó el profesional. */
-export function liveCreditStatus(limitUsd: number, usedUsd: number): LiveCreditStatus {
-  const limit = normalizeLiveCredit(limitUsd);
-  const used = Math.max(0, Number.isFinite(usedUsd) ? usedUsd : 0);
-  if (!limit) return { limitUsd: 0, usedUsd: used, remainingUsd: 0, percent: 0, level: "sin-tope", minutesLeft: 0 };
-  const remaining = Math.max(0, limit - used);
-  const ratio = used / limit;
+export function liveCreditStatus(limitMinutes: number, usedSeconds: number): LiveCreditStatus {
+  const limit = normalizeLiveMinutes(limitMinutes);
+  const used = Math.max(0, Math.floor(Number.isFinite(usedSeconds) ? usedSeconds : 0));
+  const total = limit * 60;
+  const remaining = Math.max(0, total - used);
+  const ratio = used / total;
   return {
-    limitUsd: limit,
-    usedUsd: used,
-    remainingUsd: remaining,
+    limitMinutes: limit,
+    usedSeconds: used,
+    remainingSeconds: remaining,
     percent: Math.min(100, Math.round(ratio * 1000) / 10),
-    level: ratio >= 1 ? "agotado" : ratio >= 0.8 ? "atencion" : "ok",
-    minutesLeft: Math.floor(remaining / GPT_LIVE_ACTIVE_USD_PER_MINUTE),
+    level: remaining <= 0 ? "agotado" : ratio >= 0.8 ? "atencion" : "ok",
   };
+}
+
+/** «12 min», «45 s» o «1 min 30 s». */
+export function formatLiveMinutes(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(total / 60), rest = total % 60;
+  if (!minutes) return rest + " s";
+  return rest && minutes < 5 ? minutes + " min " + rest + " s" : minutes + " min";
+}
+
+export function liveCreditExhaustedMessage(limitMinutes: number, period: LiveCreditPeriod): string {
+  const when = period === "mes" ? " Se renueva el próximo mes." : period === "dia" ? " Se renueva mañana." : " Puedes iniciar otra conversación.";
+  return "Niza se desactivó: se usaron los " + limitMinutes + " minutos de conversación " + LIVE_PERIOD_LABEL[period] + "." + when;
 }
 
 /** Montos legibles: dos decimales; solo los montos menores a un centavo muestran más precisión. */

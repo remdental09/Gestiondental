@@ -6,7 +6,7 @@ import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, runLiveUi } from "@/lib/live-ui";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
-import { formatLiveUsd, liveCreditStatus, normalizeLiveCredit } from "@/lib/live-credit";
+import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
@@ -15,8 +15,9 @@ type CostSummary = {
   appEstimate: { sessions: number; finalized: number; seconds: number; activeSeconds: number; standbySeconds: number; amountUsd: number };
   officialOrganizationCost: { amountUsd: number; currency: string } | null;
   officialCostConfigured: boolean;
-  creditLimitUsd?: number;
+  credit?: LiveCredit | null;
 };
+type LiveCredit = { limitMinutes: number; usedSeconds: number; remainingSeconds: number; period: LiveCreditPeriod };
 type VoiceStatus = "idle" | "starting" | "connected" | "closing" | "closed" | "unconfirmed" | "error";
 
 const money = formatLiveUsd;
@@ -143,6 +144,8 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   }, []);
 
   const releaseMedia = useCallback(() => {
+    if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
+    creditTimerRef.current = null;
     if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
     idleAfterWorkTimerRef.current = null;
     pausedWhileWorkingRef.current = false;
@@ -163,9 +166,10 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   }, []);
 
   useEffect(() => { if (!floating) void refreshSummary(); }, [floating, refreshSummary]);
-  // En la tarjeta flotante la barra de créditos se carga al conectar, sin estorbar si falla.
-  useEffect(() => { if (floating && voiceStatus === "connected") void refreshSummary(true); }, [floating, voiceStatus, refreshSummary]);
-  const [creditInput, setCreditInput] = useState("");
+  const [credit, setCredit] = useState<LiveCredit | null>(null);
+  useEffect(() => { if (summary?.credit) setCredit(summary.credit); }, [summary]);
+  const [creditMinutes, setCreditMinutes] = useState("");
+  const [creditPeriod, setCreditPeriod] = useState<LiveCreditPeriod | "">("");
   const [creditMessage, setCreditMessage] = useState("");
   const [savingCredit, setSavingCredit] = useState(false);
   const saveCredit = async () => {
@@ -176,19 +180,56 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ creditLimitUsd: normalizeLiveCredit(creditInput) }),
+        body: JSON.stringify({ minutes: normalizeLiveMinutes(creditMinutes || credit?.limitMinutes), period: creditPeriod || credit?.period || "mes" }),
       });
-      const data = await response.json() as { creditLimitUsd?: number; error?: string };
-      if (!response.ok) throw new Error(data.error || "No se pudieron guardar los créditos.");
-      setSummary(current => current ? { ...current, creditLimitUsd: data.creditLimitUsd ?? 0 } : current);
-      setCreditInput("");
-      setCreditMessage(data.creditLimitUsd ? "Créditos del mes guardados." : "Se quitó el tope de créditos.");
+      const data = await response.json() as { credit?: LiveCredit; error?: string };
+      if (!response.ok || !data.credit) throw new Error(data.error || "No se pudieron guardar los minutos de Niza.");
+      setCredit(data.credit);
+      setCreditMinutes("");
+      setCreditPeriod("");
+      setCreditMessage("Guardado: " + data.credit.limitMinutes + " min " + LIVE_PERIOD_LABEL[data.credit.period] + ".");
     } catch (cause) {
-      setCreditMessage(cause instanceof Error ? cause.message : "No se pudieron guardar los créditos.");
+      setCreditMessage(cause instanceof Error ? cause.message : "No se pudieron guardar los minutos de Niza.");
     } finally {
       setSavingCredit(false);
     }
   };
+  // Cronómetro del crédito: corta a Niza al agotarse los minutos y avisa a los 5 y a 1 minuto del corte.
+  const [elapsed, setElapsed] = useState(0);
+  const [creditNotice, setCreditNotice] = useState("");
+  const creditTimerRef = useRef<number | null>(null);
+  const finishRef = useRef<() => void>(() => undefined);
+  const stopCreditTimer = useCallback(() => {
+    if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
+    creditTimerRef.current = null;
+  }, []);
+  const startCreditTimer = (base: LiveCredit) => {
+    stopCreditTimer();
+    const startedAt = Date.now();
+    const warned = new Set<number>();
+    setElapsed(0);
+    setCreditNotice("");
+    creditTimerRef.current = window.setInterval(() => {
+      const seconds = Math.floor((Date.now() - startedAt) / 1000);
+      setElapsed(seconds);
+      const left = base.remainingSeconds - seconds;
+      if (left <= 0) {
+        stopCreditTimer();
+        setCreditNotice("");
+        setIdleNotice(liveCreditExhaustedMessage(base.limitMinutes, base.period));
+        finishRef.current();
+        return;
+      }
+      for (const mark of LIVE_CREDIT_WARNINGS) {
+        if (left <= mark && !warned.has(mark) && base.remainingSeconds > mark) {
+          warned.add(mark);
+          setCreditNotice("Quedan " + formatLiveMinutes(left) + " de Niza " + (base.period === "conversacion" ? "en esta conversación" : base.period === "dia" ? "por hoy" : "este mes") + "; se cortará sola al llegar al límite.");
+        }
+      }
+    }, 1000);
+  };
+  useEffect(() => stopCreditTimer, [stopCreditTimer]);
+
 
   useEffect(() => () => {
     const sessionId = sessionIdRef.current;
@@ -210,6 +251,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   }, [releaseMedia]);
 
   const finishSession = () => {
+    stopCreditTimer();
     const channel = channelRef.current;
     const sessionId = sessionIdRef.current;
     if (!channel || channel.readyState !== "open" || !sessionId) {
@@ -234,6 +276,8 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
       setVoiceStatus("unconfirmed");
     }, 7000);
   };
+
+  finishRef.current = finishSession;
 
   const scheduleCloseAfterWork = () => {
     if (!pausedWhileWorkingRef.current || !activityRef.current || voiceStatusRef.current !== "connected" ||
@@ -504,8 +548,10 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sdp: peer.localDescription?.sdp }),
       });
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string };
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit };
+      if (data.credit) setCredit(data.credit);
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
+      if (data.credit) startCreditTimer(data.credit);
       sessionIdRef.current = data.sessionId;
       greetingRef.current = typeof data.greeting === "string" ? data.greeting : "";
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
@@ -530,21 +576,19 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   };
 
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
-  const monthUsed = (summary?.officialOrganizationCost?.amountUsd ?? summary?.appEstimate.amountUsd ?? 0) + (sessionOpen ? liveEstimate : 0);
-  const credit = liveCreditStatus(summary?.creditLimitUsd ?? 0, monthUsed);
-  const creditBar = summary && <div className="space-y-1.5" data-testid="gpt-live-credit">
+  const creditView = credit ? liveCreditStatus(credit.limitMinutes, credit.usedSeconds + (sessionOpen ? Math.max(elapsed, usage?.seconds ?? 0) : 0)) : null;
+  const periodText = credit?.period === "dia" ? "hoy" : credit?.period === "conversacion" ? "esta conversación" : "este mes";
+  const creditBar = credit && creditView && <div className="space-y-1.5" data-testid="gpt-live-credit">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
-      <span className="font-semibold uppercase tracking-wide text-[#6b6a7c]">Créditos de Niza · {summary.month}</span>
-      <span className="font-medium text-[#2b2540]">{credit.level === "sin-tope" ? "Usado " + money(credit.usedUsd) : money(credit.usedUsd) + " de " + money(credit.limitUsd)}</span>
+      <span className="font-semibold uppercase tracking-wide text-[#6b6a7c]">Minutos de Niza · {periodText}</span>
+      <span className="font-medium text-[#2b2540]">{formatLiveMinutes(creditView.usedSeconds)} de {creditView.limitMinutes} min</span>
     </div>
-    {credit.level !== "sin-tope" && <>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#ece8f3]" role="progressbar" aria-label="Créditos de Niza usados este mes" aria-valuemin={0} aria-valuemax={100} aria-valuenow={credit.percent} aria-valuetext={credit.percent + "% usado"}>
-        <div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none " + (credit.level === "agotado" ? "bg-[#b42332]" : credit.level === "atencion" ? "bg-amber-500" : "bg-[#3f8f6b]")} style={{ width: credit.percent + "%" }} />
-      </div>
-      <p className={"text-xs " + (credit.level === "agotado" ? "font-semibold text-[#b42332]" : "text-[#6b6a7c]")}>
-        {credit.level === "agotado" ? "Se usaron los créditos del mes." : "Quedan " + money(credit.remainingUsd) + " · unos " + credit.minutesLeft + " min de conversación"}
-      </p>
-    </>}
+    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#ece8f3]" role="progressbar" aria-label={"Minutos de Niza usados " + periodText} aria-valuemin={0} aria-valuemax={creditView.limitMinutes} aria-valuenow={Math.floor(creditView.usedSeconds / 60)} aria-valuetext={formatLiveMinutes(creditView.usedSeconds) + " de " + creditView.limitMinutes + " minutos"}>
+      <div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none " + (creditView.level === "agotado" ? "bg-[#b42332]" : creditView.level === "atencion" ? "bg-amber-500" : "bg-[#3f8f6b]")} style={{ width: creditView.percent + "%" }} />
+    </div>
+    <p className={"text-xs " + (creditView.level === "agotado" ? "font-semibold text-[#b42332]" : "text-[#6b6a7c]")}>
+      {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveMinutes(creditView.remainingSeconds) + " de conversación"}
+    </p>
   </div>;
   if (floating && !sessionOpen && !draft && !error) {
     return (
@@ -595,12 +639,15 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
       <div className="space-y-2 rounded-lg border border-[#e2dfea] p-4">
         {creditBar}
         <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void saveCredit(); }}>
-          <label className="text-xs text-[#6b6a7c]" htmlFor="gpt-live-credit-input">Créditos del mes (US$)</label>
-          <input id="gpt-live-credit-input" inputMode="decimal" placeholder={summary?.creditLimitUsd ? String(summary.creditLimitUsd).replace(".", ",") : "Ej.: 10"} value={creditInput} onChange={event => setCreditInput(event.target.value)} className="h-9 w-24 rounded-lg border border-[#d9d5e4] px-2 text-sm" />
-          <button type="submit" disabled={savingCredit || !creditInput.trim()} className="h-9 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white disabled:opacity-50">{savingCredit ? "Guardando…" : "Guardar"}</button>
+          <label className="text-xs text-[#6b6a7c]" htmlFor="gpt-live-credit-input">Minutos de Niza</label>
+          <input id="gpt-live-credit-input" inputMode="numeric" placeholder={String(credit?.limitMinutes ?? 30)} value={creditMinutes} onChange={event => setCreditMinutes(event.target.value.replace(/[^0-9]/g, ""))} className="h-9 w-20 rounded-lg border border-[#d9d5e4] px-2 text-sm" />
+          <select aria-label="Cada cuánto se renuevan" value={creditPeriod || credit?.period || "mes"} onChange={event => setCreditPeriod(event.target.value as LiveCreditPeriod)} className="h-9 rounded-lg border border-[#d9d5e4] px-2 text-sm">
+            <option value="mes">al mes</option><option value="dia">al día</option><option value="conversacion">por conversación</option>
+          </select>
+          <button type="submit" disabled={savingCredit || (!creditMinutes && !creditPeriod)} className="h-9 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white disabled:opacity-50">{savingCredit ? "Guardando…" : "Guardar"}</button>
           {creditMessage && <span role="status" className="text-xs text-[#473a6d]">{creditMessage}</span>}
         </form>
-        <p className="text-xs text-[#6b6a7c]">Escribe 0 para quitar el tope. La barra usa el gasto oficial de OpenAI cuando está conectado y, si no, la estimación de SpeakDent.</p>
+        <p className="text-xs text-[#6b6a7c]">Cada usuario tiene sus minutos. Al agotarse, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
       </div>
 
       </>}
@@ -624,6 +671,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
         <button type="button" className="ml-3" disabled={busy} onClick={()=>{replaceDraft(null);setReviewMessage("Borrador descartado.");}}>Descartar</button>
       </fieldset>}
       {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
+      {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}

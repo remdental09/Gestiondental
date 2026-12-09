@@ -2,6 +2,8 @@ import { env } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
+import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
+import { liveCreditExhaustedMessage } from "@/lib/live-credit";
 import { greetingInstructions, OPENER_COUNT } from "@/lib/live-greeting";
 import { NIZA_SPANISH_STYLE } from "@/lib/live-voice-style";
 import { LIVE_IDLE_SECONDS } from "@/lib/live-idle";
@@ -79,6 +81,11 @@ export async function POST(request: Request) {
   }
   const db = (env as unknown as { DB?: LiveDb }).DB;
   if (!db) return json({ error: "La base de datos no está disponible para registrar el consumo." }, 503);
+  // Crédito de minutos: sin minutos disponibles no se abre una sesión nueva (se cobra por minuto en OpenAI).
+  let credit: LiveCredit;
+  try { credit = await readLiveCredit(user.userId); }
+  catch { return json({ error: "No se pudo revisar el crédito de minutos de Niza. Vuelve a intentar." }, 503); }
+  if (credit.remainingSeconds <= 0) return json({ error: liveCreditExhaustedMessage(credit.limitMinutes, credit.period), credit }, 429);
 
   try {
     const upstream = await fetch("https://api.openai.com/v1/live/sessions", {
@@ -171,6 +178,7 @@ export async function POST(request: Request) {
       sessionId,
       expiresAt: typeof result.session?.expires_at === "number" ? result.session.expires_at : null,
       sdp: answer,
+      credit,
       // El asistente saluda primero, con el nombre del usuario y una frase distinta cada vez.
       greeting: greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT),
     }, 201);
