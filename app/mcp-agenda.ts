@@ -13,7 +13,11 @@ const CHUNK_DAYS = 31;
 const MAX_SLOT_RESULTS = 30;
 // Mantener cada respuesta bajo el límite de transporte de /api/live/action (6000 caracteres).
 const MAX_ROWS = 10;
-const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
+const isDay = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = Date.parse(value + "T00:00:00Z");
+  return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+};
 const toDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 function dateChunks(from: string, to: string) {
   const last = Date.parse(to + "T00:00:00Z");
@@ -43,7 +47,7 @@ export const agendaReadTool = {
 export const agendaAvailabilityTool = {
   name: "search_agenda_availability",
   title: "Buscar horas disponibles",
-  description: "Busca cupos en un rango de fechas de hasta 366 días usando horarios vigentes, citas activas y bloqueos de cada box; incorpora los eventos de Google habilitados cuando se pueden consultar. Devuelve los primeros horarios libres en orden, sin reservar. La duración omitida usa la configurada para cada horario.",
+  description: "Busca cupos futuros en un rango de hasta 366 días usando horarios vigentes, citas activas y bloqueos de cada box; excluye las horas que ya pasaron hoy e incorpora eventos de Google habilitados cuando se pueden consultar. Devuelve los horarios libres en orden, sin reservar. La duración omitida usa la configurada para cada horario.",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD, hoy o una fecha futura" },
     to: { type: "string", description: "Hasta AAAA-MM-DD, máximo 366 días desde from" },
