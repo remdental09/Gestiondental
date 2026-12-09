@@ -5,6 +5,8 @@ import { Mic } from "lucide-react";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, runLiveUi } from "@/lib/live-ui";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
+import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
+import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -36,9 +38,11 @@ type NavigationResult = { shown: boolean; message: string };
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate }: { floating?: boolean; onNavigate?: (target: LiveNavigation) => NavigationResult } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient }: { floating?: boolean; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>> } = {}) {
   const navigateRef = useRef(onNavigate);
   useEffect(() => { navigateRef.current = onNavigate; }, [onNavigate]);
+  const newPatientRef = useRef(onNewPatient);
+  useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
@@ -357,6 +361,15 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
                   const result = await runLiveUi(item.name, uiArgs);
                   setNavigationMessage(result.message);
+                  output = JSON.stringify(result);
+                } else if (livePatientNames.has(item.name)) {
+                  let patientArgs: Record<string, unknown> = {};
+                  try { patientArgs = JSON.parse(item.arguments || "{}"); } catch { patientArgs = {}; }
+                  const fill = newPatientRef.current;
+                  const result = fill
+                    ? await fill(prepareLivePatientIntake(patientArgs, santiagoToday()), patientArgs.save === true)
+                    : { filled: false, created: false, message: "El ingreso de pacientes no está disponible en esta pantalla." };
+                  if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify(result);
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
