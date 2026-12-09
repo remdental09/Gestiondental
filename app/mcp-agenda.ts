@@ -134,9 +134,9 @@ export async function searchAgendaAvailability(ownerId: string, input: Record<st
     const day = toDay(cursor);
     for (const schedule of schedules) {
       if (!enabledBoxes.has(schedule.boxId) || (boxId !== null && schedule.boxId !== boxId) || (professionalId !== null && schedule.professionalId !== professionalId)) continue;
-      const scheduleBusy = busyRows.filter(row => row.boxId === schedule.boxId || row.boxId === null
+      const scheduleBusy = busyRows.filter(row => row.day === day && (row.boxId === schedule.boxId || row.boxId === null
         || (schedule.professionalId !== null && row.professionalId === schedule.professionalId)
-        || Boolean(schedule.professional && row.professional && normalizePatientName(schedule.professional) === normalizePatientName(row.professional)))
+        || Boolean(schedule.professional && row.professional && normalizePatientName(schedule.professional) === normalizePatientName(row.professional))))
         .map(row => ({ boxId: schedule.boxId, start: row.start, minutes: row.minutes }));
       for (const slot of freeSlots([schedule], schedule.boxId, day, scheduleBusy, blocks, requestedMinutes ?? undefined)) {
         if (!isFutureChileAppointment(day, slot.start)) continue;
