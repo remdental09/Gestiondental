@@ -70,12 +70,13 @@ export const NIZA_TOPICS: NizaTopic[] = [
     help: ["moverse", "paciente-nuevo"],
   },
   {
-    id: "nuevo-ingreso", title: "Nuevo ingreso por voz y RUT dictado",
-    keywords: "nuevo ingreso rut run raya guion digito verificador ka telefono fecha nacimiento formulario datos basicos crear ficha",
+    id: "nuevo-ingreso", title: "Nuevo ingreso por voz, RUT o pasaporte dictado",
+    keywords: "nuevo ingreso rut run raya guion digito verificador ka pasaporte extranjero sin rut documento pais telefono fecha nacimiento formulario datos basicos crear ficha",
     screens: ["Pacientes", "Inicio"],
     rules: [
       "Usa fill_new_patient_form, nunca fill_field. Basta nombre y un apellido; RUT, fecha de nacimiento y teléfono si los dictó. Lo demás se completa después: no lo pidas uno por uno.",
       "Pasa el RUT tal como lo oíste: «8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka». La app lo convierte y valida el dígito verificador; no cambies ni corrijas cifras.",
+      "Paciente extranjero sin RUT: si dice «pasaporte», usa documentType=pasaporte, pon el número en rut tal como se deletreó («pe ce uno dos tres cuatro cinco seis» o «PC123456») y el país en documentCountry si lo dijo. El pasaporte no tiene dígito verificador: nunca lo valides ni lo leas como RUT. Si no se entiende, pide que lo deletree letra por letra.",
       "Si devuelve problems, pregunta solo ese dato con su message. Si el dígito verificador no calza, repítele lo que oíste agrupado y pregunta.",
       "Con «ingrésalo», «guárdalo» o «créale la ficha» llama con save=true y di «ficha creada» solo si created=true; menciona en una frase lo pendiente.",
     ],
@@ -192,6 +193,9 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "Evoluciona a Pérez", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient con el apellido; si hay varios Pérez, preguntar cuál.", call: { name: "find_patient", args: { query: "Pérez" } } },
   { phrase: "Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5", topic: "nuevo-ingreso", patient: "nuevo", action: "fill_new_patient_form con el RUT tal como se dijo; si avisa alreadyRegistered, preguntar si es la misma persona.", call: { name: "fill_new_patient_form", args: { name: "Ana Prueba", rut: "12.345.678 raya 5" } }, before: "No lograba escribir el RUT dictado con «raya»." },
   { phrase: "Ingresa a Juan Pérez, su RUT es doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco, y guárdalo", topic: "nuevo-ingreso", patient: "nuevo", action: "fill_new_patient_form con save=true; «ficha creada» solo si created=true.", call: { name: "fill_new_patient_form", args: { name: "Juan Pérez", rut: "doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco", save: true } } },
+  { phrase: "Nuevo ingreso: Ana Prueba, es peruana, pasaporte pe ce uno dos tres cuatro cinco seis", topic: "nuevo-ingreso", patient: "nuevo", action: "fill_new_patient_form con documentType pasaporte, el número tal como se deletreó y documentCountry Perú; no validarlo como RUT.", call: { name: "fill_new_patient_form", args: { name: "Ana Prueba", rut: "pe ce uno dos tres cuatro cinco seis", documentType: "pasaporte", documentCountry: "Perú" } }, before: "Solo aceptaba RUT chileno o «documento extranjero» genérico." },
+  { phrase: "Agrégale a Juan Pérez el pasaporte AB123456", topic: "datos-de-contacto", patient: "existente", action: "find_patient y update_patient_contact con rut AB123456 y documentType pasaporte; no abrir un ingreso nuevo.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
+  { phrase: "Busca el pasaporte AB123456", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient con «pasaporte AB123456»: busca el documento exacto.", call: { name: "find_patient", args: { query: "pasaporte AB123456" } } },
   { phrase: "Paciente nuevo, solo nombre, apellido, RUT y teléfono", topic: "nuevo-ingreso", patient: "nuevo", action: "Pedir esos cuatro datos y nada más; el resto queda pendiente para después." },
   { phrase: "Llévame a los ajustes", topic: "mapa", action: "«Ajustes» es otro nombre de Configuración: open_section Configuración. Si pide una pantalla que no está en el mapa, preguntar a cuál se refiere.", call: { name: "open_section", args: { section: "Configuración" } } },
   { phrase: "¿En qué pantalla estoy?", topic: "mapa", action: "get_screen_state y decir en una frase la sección, la pestaña y, si hay, lo que falta llenar.", call: { name: "get_screen_state" } },
@@ -227,7 +231,7 @@ const root = (word: string) => word.slice(0, Math.max(4, word.length - 3));
 export function patientIntent(phrase: string): "nuevo" | "existente" | null {
   const text = " " + plain(phrase).replace(/[^a-z0-9]+/g, " ") + " ";
   if (/ (nuevo paciente|paciente nuev[oa]|nuev[oa] ingreso|ficha nueva|nueva ficha|crea(r|le)? (la |una )?ficha|registra(r|la|lo)? a|ingres(a|ar|ala|alo) (a |al )(?!la |el |los |las |mi |tu |su |seccion|agenda|ficha|pestana|configuracion|caja|pagos|inicio))/.test(text)) return "nuevo";
-  if (/ (agrega(le)?|cambia(le)?|corrige(le)?|actualiza(le)?|pon(le)?) (el |la |su )?(rut|run|telefono|celular|correo|mail|direccion) /.test(text)) return "existente";
+  if (/ (agrega(le)?|cambia(le)?|corrige(le)?|actualiza(le)?|pon(le)?) ([a-z0-9]+ ){0,4}?(el |la |su )?(rut|run|pasaporte|documento|telefono|celular|correo|mail|direccion) /.test(text)) return "existente";
   if (/ (ficha|muestra(me)?|abre|ver|veamos|atender|atiendo|evoluciona(r)?|agenda(r|le)?|busca(r)?|cita|citas|viene|radiografia\w*|odontograma|examen\w*|presupuesto\w*|pago\w*|pagado|hice|ingresad[oa]) /.test(text)) return "existente";
   return null;
 }

@@ -30,12 +30,13 @@ Tema `paciente-existente-o-nuevo` · pantallas: Inicio, Pacientes
 - Si find_patient no lo encuentra a la primera: reintenta con solo el apellido o con el RUT y revisa didYouMean («¿Te refieres a…?»). Nunca digas «no existe» sin esos intentos.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Moverme por la aplicación y buscar un paciente; Ingresar un paciente nuevo o corregir sus datos.
 
-### Nuevo ingreso por voz y RUT dictado
+### Nuevo ingreso por voz, RUT o pasaporte dictado
 
 Tema `nuevo-ingreso` · pantallas: Pacientes, Inicio
 
 - Usa fill_new_patient_form, nunca fill_field. Basta nombre y un apellido; RUT, fecha de nacimiento y teléfono si los dictó. Lo demás se completa después: no lo pidas uno por uno.
 - Pasa el RUT tal como lo oíste: «8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka». La app lo convierte y valida el dígito verificador; no cambies ni corrijas cifras.
+- Paciente extranjero sin RUT: si dice «pasaporte», usa documentType=pasaporte, pon el número en rut tal como se deletreó («pe ce uno dos tres cuatro cinco seis» o «PC123456») y el país en documentCountry si lo dijo. El pasaporte no tiene dígito verificador: nunca lo valides ni lo leas como RUT. Si no se entiende, pide que lo deletree letra por letra.
 - Si devuelve problems, pregunta solo ese dato con su message. Si el dígito verificador no calza, repítele lo que oíste agrupado y pregunta.
 - Con «ingrésalo», «guárdalo» o «créale la ficha» llama con save=true y di «ficha creada» solo si created=true; menciona en una frase lo pendiente.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Ingresar un paciente nuevo o corregir sus datos.
@@ -174,6 +175,9 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Evoluciona a Pérez» | paciente-existente-o-nuevo | find_patient con el apellido; si hay varios Pérez, preguntar cuál. |  |
 | «Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5» | nuevo-ingreso | fill_new_patient_form con el RUT tal como se dijo; si avisa alreadyRegistered, preguntar si es la misma persona. | No lograba escribir el RUT dictado con «raya». |
 | «Ingresa a Juan Pérez, su RUT es doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco, y guárdalo» | nuevo-ingreso | fill_new_patient_form con save=true; «ficha creada» solo si created=true. |  |
+| «Nuevo ingreso: Ana Prueba, es peruana, pasaporte pe ce uno dos tres cuatro cinco seis» | nuevo-ingreso | fill_new_patient_form con documentType pasaporte, el número tal como se deletreó y documentCountry Perú; no validarlo como RUT. | Solo aceptaba RUT chileno o «documento extranjero» genérico. |
+| «Agrégale a Juan Pérez el pasaporte AB123456» | datos-de-contacto | find_patient y update_patient_contact con rut AB123456 y documentType pasaporte; no abrir un ingreso nuevo. |  |
+| «Busca el pasaporte AB123456» | paciente-existente-o-nuevo | find_patient con «pasaporte AB123456»: busca el documento exacto. |  |
 | «Paciente nuevo, solo nombre, apellido, RUT y teléfono» | nuevo-ingreso | Pedir esos cuatro datos y nada más; el resto queda pendiente para después. |  |
 | «Llévame a los ajustes» | mapa | «Ajustes» es otro nombre de Configuración: open_section Configuración. Si pide una pantalla que no está en el mapa, preguntar a cuál se refiere. |  |
 | «¿En qué pantalla estoy?» | mapa | get_screen_state y decir en una frase la sección, la pestaña y, si hay, lo que falta llenar. |  |

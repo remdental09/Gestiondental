@@ -5,7 +5,7 @@ import { appointments, evolutions, patients } from "@/db/schema";
 import { loadAddresses, saveAddress } from "@/app/patient-address-db";
 import { loadProfiles, saveProfile } from "@/app/patient-profile-db";
 import { emptyProfile } from "@/lib/patient-profile";
-import { foldHeader, importedEvolutionBody, normalizeRut, parseDateAny, parseTimeAny, validEmail, type FieldKey, type PatientDraft } from "@/lib/patient-import";
+import { foldHeader, importedEvolutionBody, normalizePassport, normalizeRut, parseDateAny, parseTimeAny, validEmail, type FieldKey, type PatientDraft } from "@/lib/patient-import";
 
 /**
  * Importación de pacientes (Dentalsoft u otro sistema). Todo filtrado por owner_id.
@@ -39,13 +39,14 @@ function cleanDraft(input: unknown): (PatientDraft & { rutOk: boolean }) | null 
   const d = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const name = str(d.name, 180);
   if (!name) return null;
-  const rut = normalizeRut(str(d.rut, 20));
+  // Un pasaporte (o documento extranjero) se revalida como tal: no tiene dígito verificador.
+  const rut = d.docKind === "pasaporte" || d.docKind === "extranjero" ? { ...normalizePassport(str(d.rut, 30)), kind: d.docKind as "pasaporte" | "extranjero" } : normalizeRut(str(d.rut, 20));
   if (!rut.empty && !rut.valid) return null;
   const today = new Date().toISOString().slice(0, 10);
   const birthDate = iso(d.birthDate);
   const phone = str(d.phone, 24), email = str(d.email, 254).toLowerCase();
   return {
-    name, rut: rut.valid ? rut.value : "", rutOk: rut.valid, birthDate: birthDate && birthDate <= today ? birthDate : "",
+    name, rut: rut.valid ? rut.value : "", docKind: rut.valid ? rut.kind : "", rutOk: rut.valid, birthDate: birthDate && birthDate <= today ? birthDate : "",
     gender: str(d.gender, 20), phone: phoneOk(phone) ? phone : "", email: validEmail(email) ? email : "",
     street: str(d.street, 160), commune: str(d.commune, 80), insurance: str(d.insurance, 40), insurer: str(d.insurer, 80),
     history: long(d.history, 3000), allergies: long(d.allergies, 1000), ficha: str(d.ficha, 40),
@@ -60,7 +61,7 @@ export async function importPatients(ownerId: string, rows: unknown[], mode: "om
   for (const item of rows) {
     const line = Number((item as { line?: unknown })?.line) || 0;
     const draft = cleanDraft((item as { data?: unknown })?.data);
-    if (!draft) { out.push({ line, outcome: "error", detail: "Fila sin nombre o con RUT inválido" }); continue; }
+    if (!draft) { out.push({ line, outcome: "error", detail: "Fila sin nombre o con RUT o pasaporte inválido" }); continue; }
     try {
       let found: typeof patients.$inferSelect | undefined;
       if (draft.rut) [found] = await db.select().from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.rut, draft.rut))).limit(1);
@@ -94,7 +95,7 @@ export async function importPatients(ownerId: string, rows: unknown[], mode: "om
         reason: IMPORT_REASON_GENERIC, status: "Evaluación", allergies: draft.allergies || "Sin registrar", history: draft.history || "Sin registrar",
         createdAt: now, updatedAt: now,
       }).returning({ id: patients.id });
-      if (draft.gender || draft.insurance) await saveProfile(ownerId, created.id, { ...emptyProfile(), gender: draft.gender, insurance: draft.insurance, insurer: draft.insurer }).catch(() => null);
+      if (draft.gender || draft.insurance || draft.docKind) await saveProfile(ownerId, created.id, { ...emptyProfile(), gender: draft.gender, insurance: draft.insurance, insurer: draft.insurer, documentType: draft.docKind ?? "" }).catch(() => null);
       if (draft.street || draft.commune) await saveAddress(ownerId, created.id, { street: draft.street, commune: draft.commune, country: "Chile" }).catch(() => null);
       out.push({ line, outcome: "creado" });
     } catch { out.push({ line, outcome: "error", detail: "No se pudo guardar esta ficha" }); }
@@ -116,10 +117,10 @@ async function patientIdsByRut(ownerId: string, ruts: string[]): Promise<Map<str
 export async function importNotes(ownerId: string, rows: unknown[]): Promise<Outcome[]> {
   const db = getDb(), now = new Date().toISOString(), today = now.slice(0, 10);
   const list = rows.map(item => (item && typeof item === "object" ? item : {}) as Record<string, unknown>);
-  const ids = await patientIdsByRut(ownerId, list.map(r => normalizeRut(str(r.rut, 20)).value));
+  const ids = await patientIdsByRut(ownerId, list.map(r => normalizeRut(str(r.rut, 30)).value));
   const out: Outcome[] = [];
   for (const r of list) {
-    const line = Number(r.line) || 0, rut = normalizeRut(str(r.rut, 20)).value, date = iso(r.date), text = long(r.text, 20000);
+    const line = Number(r.line) || 0, rut = normalizeRut(str(r.rut, 30)).value, date = iso(r.date), text = long(r.text, 20000);
     const requestId = /^impx:[0-9a-z]{1,16}$/.test(String(r.requestId)) ? String(r.requestId) : "";
     const patientId = ids.get(rut);
     if (!patientId) { out.push({ line, outcome: "error", detail: "No hay ficha con ese RUT" }); continue; }
@@ -141,10 +142,10 @@ export async function importNotes(ownerId: string, rows: unknown[]): Promise<Out
 export async function importAppointments(ownerId: string, rows: unknown[]): Promise<Outcome[]> {
   const db = getDb(), now = new Date().toISOString();
   const list = rows.map(item => (item && typeof item === "object" ? item : {}) as Record<string, unknown>);
-  const ids = await patientIdsByRut(ownerId, list.map(r => normalizeRut(str(r.rut, 20)).value));
+  const ids = await patientIdsByRut(ownerId, list.map(r => normalizeRut(str(r.rut, 30)).value));
   const out: Outcome[] = [];
   for (const r of list) {
-    const line = Number(r.line) || 0, rut = normalizeRut(str(r.rut, 20)).value, day = iso(r.day), time = parseTimeAny(str(r.time, 8)) ?? "";
+    const line = Number(r.line) || 0, rut = normalizeRut(str(r.rut, 30)).value, day = iso(r.day), time = parseTimeAny(str(r.time, 8)) ?? "";
     const patientId = ids.get(rut);
     if (!patientId) { out.push({ line, outcome: "error", detail: "No hay ficha con ese RUT" }); continue; }
     if (!day || !time) { out.push({ line, outcome: "error", detail: "Fecha u hora no válidas" }); continue; }

@@ -46,7 +46,9 @@ test('manual de Niza: los RUT dictados de los ejemplos se convierten sin corregi
   for (const example of NIZA_EXAMPLES.filter(item => item.call?.name === 'fill_new_patient_form')) {
     const intake = prepareLivePatientIntake(example.call.args, '2026-12-09');
     assert.deepEqual(intake.problems, [], example.phrase);
-    assert.equal(intake.fields.rut, '12.345.678-5', example.phrase);
+    // El pasaporte se arma letra por letra y no se valida como RUT; los RUT, sin corregir cifras.
+    if (example.call.args.documentType === 'pasaporte') { assert.equal(intake.fields.rut, 'PC123456', example.phrase); assert.equal(intake.fields.docType, 'pasaporte'); assert.equal(intake.fields.documentCountry, 'Perú'); }
+    else assert.equal(intake.fields.rut, '12.345.678-5', example.phrase);
   }
   // La forma en que el profesional dicta su RUT («8.111.466 raya 8») también se entiende.
   assert.deepEqual(spokenRut('8.111.466 raya 8'), { status: 'ok', rut: '8.111.466-8' });

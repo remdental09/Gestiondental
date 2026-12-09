@@ -59,7 +59,7 @@ test("el servidor MCP también acepta documentType al crear y actualizar", () =>
   const mcp = read("app/mcp/route.ts");
   assert.equal((mcp.match(/asDocumentType\(args\.documentType\)/g) ?? []).length, 2);
   assert.match(mcp, /storedDocument\(rutRaw, documentType\)/);
-  assert.match(mcp, /enum: \["rut", "extranjero"\]/);
+  assert.match(mcp, /enum: \["rut", "pasaporte", "extranjero"\]/);
 });
 
 test("la inscripción, la edición y el dictado usan el selector de documento", () => {
@@ -70,5 +70,6 @@ test("la inscripción, la edición y el dictado usan el selector de documento", 
   const field = read("components/patient-document-field.tsx");
   assert.match(field, /DOCUMENT_LABEL\.extranjero/);
   assert.match(field, /Costa Rica/);
-  assert.match(read("lib/patient-document.ts"), /Documento extranjero \(DNI, cédula, DPI, pasaporte/);
+  assert.match(field, /DOCUMENT_LABEL\.pasaporte/);
+  assert.match(read("lib/patient-document.ts"), /Otro documento extranjero \(DNI, cédula, DPI/);
 });

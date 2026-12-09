@@ -27,6 +27,10 @@ export type PatientProfile = {
   referral: string;
   companions: PatientContact[];
   responsibles: PatientContact[];
+  /** Tipo del documento de la columna `rut` cuando no es RUT: «pasaporte» o «extranjero»; vacío = se deduce del número. */
+  documentType: "" | "pasaporte" | "extranjero";
+  /** País que emitió el pasaporte o documento extranjero, si se informó. */
+  documentCountry: string;
 };
 
 export const MARITAL_STATUS = ["Soltero/a", "Casado/a", "Conviviente civil", "Separado/a", "Divorciado/a", "Viudo/a"] as const;
@@ -44,7 +48,7 @@ const oneOf = (value: unknown, options: readonly string[]) => { const v = clean(
 export const emptyProfile = (): PatientProfile => ({
   socialName: "", maritalStatus: "", education: "", taxId: "", gender: "", otherPhone: "", homePhone: "", officePhone: "",
   address2: "", city: "", holderType: "titular", patientType: "", institution: "", agreement: "", insurance: "", insurer: "",
-  branch: "", attendingDentist: "", referral: "", companions: [], responsibles: [],
+  branch: "", attendingDentist: "", referral: "", companions: [], responsibles: [], documentType: "", documentCountry: "",
 });
 
 export function normalizeContacts(input: unknown): PatientContact[] {
@@ -82,6 +86,8 @@ export function normalizeProfile(input: unknown): PatientProfile {
     referral: oneOf(raw.referral, REFERRALS),
     companions: normalizeContacts(raw.companions),
     responsibles: normalizeContacts(raw.responsibles),
+    documentType: raw.documentType === "pasaporte" || raw.documentType === "extranjero" ? raw.documentType : "",
+    documentCountry: raw.documentType === "pasaporte" || raw.documentType === "extranjero" ? clean(raw.documentCountry, 60) : "",
   };
 }
 

@@ -1,6 +1,6 @@
 /**
  * Búsqueda de pacientes del buscador fijo de la cabecera: por nombre (sin importar tildes ni mayúsculas),
- * documento (con o sin puntos y guion) o teléfono. Solo mira las fichas que la cuenta ya cargó.
+ * documento (RUT o pasaporte, con o sin puntos, guion o espacios) o teléfono. Solo mira las fichas que la cuenta ya cargó.
  */
 export type SearchablePatient = { id: number; name: string; rut?: string; phone?: string };
 
@@ -22,7 +22,10 @@ export function searchPatients<P extends SearchablePatient>(patients: readonly P
     const nameWords = name.split(" ");
     const document = compact(patient.rut ?? "");
     const phone = (patient.phone ?? "").replace(/\D/g, "");
-    const matches = words.every(word => {
+    // Un pasaporte escrito con espacios («AB 123 456») se compara también como una sola cadena.
+    const whole = compact(typed);
+    const byWholeDocument = !numeric && words.length > 1 && /\d/.test(whole) && whole.length >= 4 && document.includes(whole);
+    const matches = byWholeDocument || words.every(word => {
       const bare = compact(word);
       if (name.includes(word)) return true;
       if (!/\d/.test(bare)) return false;
