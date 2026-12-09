@@ -55,13 +55,19 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
   if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
-  const body = await request.json().catch(() => ({})) as { eventId?: unknown };
+  const body = await request.json().catch(() => ({})) as { eventId?: unknown; resend?: unknown; previousSentAt?: unknown };
   // eventId negativo = cita creada en la aplicación (sin evento de Google).
   // {eventId}: envía ya el correo de esa cita al paciente. Sin eventId: correo de prueba al propio clínico.
   if (body?.eventId !== undefined) {
     const eventId = Number(body.eventId);
     if (!Number.isSafeInteger(eventId) || eventId === 0) return json({ error: "Cita inválida." }, 400);
-    try { return json({ ok: true, detail: await sendReminderNow(user.userId, eventId) }); }
+    try {
+      const resend = body.resend === true && typeof body.previousSentAt === "string" ? { previousSentAt: body.previousSentAt } : undefined;
+      const detail = await sendReminderNow(user.userId, eventId, false, resend);
+      const preview = await previewReminder(user.userId, eventId);
+      if (!preview.previousSentAt) return json({ error: "Gmail aceptó el mensaje, pero no se pudo comprobar el registro del envío. Revisa la cita antes de reenviar." }, 502);
+      return json({ ok: true, detail, preview, delivery: "gmail_accepted", patientResponse: preview.previousResponse ?? "pending" });
+    }
     catch (error) { return json({ error: error instanceof Error ? error.message : "No se pudo enviar el correo." }, 502); }
   }
   try { return json({ ok: true, detail: await sendTestMail(user.userId) }); }

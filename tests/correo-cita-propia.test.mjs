@@ -36,7 +36,7 @@ test('con base real: envío automático, confirmación del paciente y aislamient
   nodeModule.registerHooks({
     resolve(specifier, context, next) {
       if (specifier === 'cloudflare:workers') return { url: 'data:text/javascript,export const env = globalThis.__gdTestEnv;', shortCircuit: true };
-      if (specifier === '@/app/drive-oauth') return { url: 'data:text/javascript,export const sendMailWithSender = async (sender, raw) => { globalThis.__gdSentMails.push(raw); };', shortCircuit: true };
+      if (specifier === '@/app/drive-oauth') return { url: 'data:text/javascript,export const sendMailWithSender = async (sender, raw) => { if (globalThis.__gdFailMail) throw new Error("Gmail no aceptó el envío"); globalThis.__gdSentMails.push(raw); };', shortCircuit: true };
       if (specifier.startsWith('@/')) { const base = path.join(root, specifier.slice(2)); return next(pathToFileURL(existsSync(base + '.ts') ? base + '.ts' : existsSync(base + '.tsx') ? base + '.tsx' : path.join(base, 'index.ts')).href, context); }
       if (specifier.startsWith('.') && !/\.[cm]?[jt]sx?$/.test(specifier) && context.parentURL?.startsWith('file:')) {
         const base = path.join(path.dirname(new URL(context.parentURL).pathname), specifier);
@@ -80,6 +80,12 @@ test('con base real: envío automático, confirmación del paciente y aislamient
   assert.ok((await db.sentReminders('A'))[-1]);
   assert.deepEqual(await db.sentReminders('B'), {}, 'aislamiento');
   assert.equal((await mail.previewReminder('A', -1)).email, 'ana@example.com');
+  const firstSentAt = (await mail.previewReminder('A', -1)).previousSentAt;
+  await assert.rejects(mail.sendReminderNow('A', -1), /Ya se envió/, 'no reenvía sin orden explícita');
+  globalThis.__gdFailMail = true;
+  await assert.rejects(mail.sendReminderNow('A', -1, false, { previousSentAt: firstSentAt }), /Gmail no aceptó/);
+  globalThis.__gdFailMail = false;
+  assert.equal((await mail.previewReminder('A', -1)).previousSentAt, firstSentAt, 'un fallo de Gmail conserva el envío previo y su enlace');
   await assert.rejects(mail.previewReminder('B', -1), /Primero conecta|No encontré/);
   await assert.rejects(mail.previewReminder('A', -3), /no tiene correo/);
 
