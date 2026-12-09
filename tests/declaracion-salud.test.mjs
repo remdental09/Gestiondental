@@ -15,7 +15,12 @@ test("exige responder todas las preguntas, embarazo, firma y aceptación", () =>
   assert.equal(parseHealthDeclaration(base(allNo(), { pregnancy: "" }), NOW).ok, false);
   assert.equal(parseHealthDeclaration(base(allNo(), { accepted: false }), NOW).ok, false);
   assert.equal(parseHealthDeclaration(base(allNo(), { signer: " " }), NOW).ok, false);
-  assert.equal(parseHealthDeclaration(base(), NOW).ok, true);
+  const ok = parseHealthDeclaration(base(), NOW);
+  assert.equal(ok.ok, true);
+  // Queda guardado el texto exacto aceptado, con el consentimiento para que lo vea el personal de la clínica.
+  assert.match(ok.value.accepted, /Declaro que la información entregada es verdadera/);
+  assert.match(ok.value.accepted, /personal de la clínica/);
+  assert.match(ok.value.accepted, /Ley 19\.628/);
 });
 
 test("el detalle solo se guarda cuando la respuesta es sí y se recorta", () => {
@@ -71,6 +76,7 @@ test("una declaración dañada no se inventa", () => {
 test("el formulario público pide la declaración y el servidor la valida y guarda", () => {
   const src = readFileSync(new URL("../app/api/ingreso-paciente/route.ts", import.meta.url), "utf8");
   assert.match(src, /healthSection\(input\)/);
+  assert.match(src, /esc\(HEALTH_CONSENT_TEXT\)/);
   assert.match(src, /parseHealthDeclaration\(body\.health\)/);
   assert.equal((src.match(/submittedHealth,/g) || []).length, 2);
   const clinical = readFileSync(new URL("../app/api/clinical/route.ts", import.meta.url), "utf8");

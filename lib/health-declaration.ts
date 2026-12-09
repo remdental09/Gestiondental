@@ -13,6 +13,8 @@ export type HealthDeclaration = {
   signer: string;
   /** Instante de la aceptación (ISO). */
   declaredAt: string;
+  /** Texto exacto que el paciente aceptó (declaración + consentimiento), para saber qué firmó si el texto cambia. */
+  accepted?: string;
   version: 1;
 };
 
@@ -48,6 +50,8 @@ export const PREGNANCY_OPTIONS: ReadonlyArray<[HealthDeclaration["pregnancy"], s
 ];
 
 export const HEALTH_DECLARATION_TEXT = "Declaro que la información entregada es verdadera y completa según mi conocimiento, y que avisaré a la clínica si cambia.";
+/** Consentimiento para tratar datos sensibles de salud (decidido por Luis el 9-dic-2026: lo ve todo el personal de la clínica y se guarda siempre en la ficha). Pendiente de revisión legal. */
+export const HEALTH_CONSENT_TEXT = "Autorizo a la clínica a registrar estos datos de salud, que son datos sensibles, en mi ficha clínica y a usarlos solo para mi atención. Entiendo que puede verlos el personal de la clínica (cirujanos dentistas, asistentes y recepción), que debe mantenerlos en reserva, y que se conservan como parte de mi ficha clínica, de acuerdo con la Ley 19.628 sobre protección de la vida privada y la Ley 20.584 sobre derechos y deberes de los pacientes.";
 
 const DETAIL_MAX = 300;
 const clean = (v: unknown, max: number) => typeof v === "string" ? v.normalize("NFC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -67,10 +71,10 @@ export function parseHealthDeclaration(input: unknown, now = new Date()): { ok: 
   }
   const pregnancy = PREGNANCY_OPTIONS.some(([v]) => v === r.pregnancy) ? r.pregnancy as HealthDeclaration["pregnancy"] : "";
   if (!pregnancy) return { ok: false, error: "Responde la pregunta sobre embarazo o lactancia (puedes marcar «No aplica»)." };
-  if (r.accepted !== true) return { ok: false, error: "Para enviar, confirma que la información de salud es verdadera." };
+  if (r.accepted !== true) return { ok: false, error: "Para enviar, confirma que la información de salud es verdadera y autoriza su registro en tu ficha." };
   const signer = clean(r.signer, 120);
   if (signer.length < 3) return { ok: false, error: "Escribe tu nombre para firmar la declaración de salud." };
-  return { ok: true, value: { answers, pregnancy, signer, declaredAt: now.toISOString(), version: 1 } };
+  return { ok: true, value: { answers, pregnancy, signer, declaredAt: now.toISOString(), accepted: `${HEALTH_DECLARATION_TEXT} ${HEALTH_CONSENT_TEXT}`, version: 1 } };
 }
 
 /** Lee una declaración guardada (JSON). Lo dañado o ausente devuelve null: nunca inventa respuestas. */
