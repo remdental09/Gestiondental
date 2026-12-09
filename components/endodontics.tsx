@@ -10,8 +10,9 @@ import { thumbUrl } from "@/lib/image-compress";
 import {
   CANAL_NAMES, CASE_TYPES, CORONAL_SEALS, DIFFICULTY, IRRIGANTS, MEDICATIONS, OBTURATION_TECHNIQUES, OUTCOMES, PAI, PERIAPICAL_DX, PULPAL_DX, REFERENCE_POINTS, RX_STAGES, SEALERS, SESSION_STEPS, TESTS,
   canalLine, caseStatus, followUpEvolutionText, missingDocumentation, newCase, sessionEvolutionText, suggestedNextControl,
-  type EndoCanal, type EndoCase, type EndoData, type EndoFollowUp, type EndoSession, type EndoStatus,
+  type EndoCanal, type EndoCase, type EndoData, type EndoFollowUp, type EndoSession,
 } from "@/lib/endodontics";
+import { EndoArch, EndoCanalList, EndoCaseVisual, EndoLegend, EndoToothDrawing, statusChipStyle } from "@/components/endo-visual";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const fdate = (iso: string) => iso ? iso.split("-").reverse().join("-") : "—";
@@ -23,32 +24,9 @@ const PRIMARY = [55, 54, 53, 52, 51, 61, 62, 63, 64, 65, 85, 84, 83, 82, 81, 71,
 const SECTIONS = ["Diagnóstico", "Conductos", "Sesiones", "Obturación", "RX", "Controles", "Informe"] as const;
 type Section = typeof SECTIONS[number];
 const CLOSE_REASONS = ["Derivado a especialista", "Exodoncia indicada", "Paciente no continuó", "Otro"];
-const statusStyle: Record<EndoStatus, string> = { "Diagnóstico": "bg-slate-100 text-slate-700", "En curso": "bg-teal-50 text-teal-800 border border-teal-300", "Obturado": "bg-[#0f766e] text-white", "Control atrasado": "bg-rose-50 text-rose-800", "Cerrado": "bg-slate-200 text-slate-600" };
 const field = "mt-1 block h-10 w-full rounded-lg border border-[#e9e0d8] bg-white px-3 text-base sm:text-sm";
 const emptySession = (): EndoSession & { toChart: boolean } => ({ id: "", date: today(), steps: [], irrigants: [], medication: "", temporary: "", notes: "", toChart: true });
 const emptyFollow = (): EndoFollowUp & { next: string; toChart: boolean } => ({ id: "", date: today(), pai: 0, symptoms: "", outcome: "", notes: "", next: "", toChart: true });
-
-/** Dibujo esquemático de los conductos: longitud aparente, longitud de trabajo y distancia al ápice. */
-function CanalDiagram({ canals }: { canals: EndoCanal[] }) {
-  if (!canals.length) return null;
-  const max = Math.max(25, ...canals.map(k => Math.max(k.apparentLength, k.workingLength, k.apexLocator)));
-  const height = 210, top = 34, scale = (height - top - 20) / max, gap = 78, width = Math.max(260, canals.length * gap + 40);
-  return <svg viewBox={`0 0 ${width} ${height}`} className="h-56 w-full max-w-xl" role="img" aria-label="Esquema de conductos con longitud de trabajo">
-    <rect x={10} y={8} width={width - 20} height={22} rx={8} fill="#efe9e3" />
-    <text x={width / 2} y={23} textAnchor="middle" fontSize={10} fill="#594775">Punto de referencia (corona)</text>
-    {canals.map((k, i) => {
-      const x = 40 + i * gap, total = (k.apparentLength || k.workingLength || k.apexLocator || 0) * scale, wl = k.workingLength * scale;
-      return <g key={k.id}>
-        <line x1={x} y1={top} x2={x} y2={top + Math.max(total, 4)} stroke="#dbd3cc" strokeWidth={8} strokeLinecap="round" />
-        {wl > 0 && <line x1={x} y1={top} x2={x} y2={top + wl} stroke="#0f766e" strokeWidth={4} strokeLinecap="round" />}
-        {total > 0 && <circle cx={x} cy={top + total} r={4} fill="#ef895f" />}
-        <text x={x} y={height - 6} textAnchor="middle" fontSize={11} fontWeight={700} fill="#38304a">{k.name || `C${i + 1}`}</text>
-        {k.workingLength > 0 && <text x={x + 9} y={top + wl - 2} fontSize={10} fill="#0f766e">LT {mmText(k.workingLength)}</text>}
-        {k.apexDistance > 0 && <text x={x + 9} y={top + wl + 11} fontSize={9} fill="#9a4f37">−{mmText(k.apexDistance)} ápice</text>}
-      </g>;
-    })}
-  </svg>;
-}
 
 export function EndodonticsPanel({ data: saved, onSave, focusTooth, patientName, images, onUploadImage, onRemoveImage, onAddNote }: {
   data: EndoData;
@@ -83,6 +61,7 @@ export function EndodonticsPanel({ data: saved, onSave, focusTooth, patientName,
   useEffect(() => {
     if (!focusTooth) return;
     setNewTooth(focusTooth);
+    setShowPrimary(focusTooth > 50);
     const existing = [...dataRef.current.cases].reverse().find(c => c.tooth === focusTooth);
     if (existing) { setSelectedId(existing.id); setSection("Diagnóstico"); }
   }, [focusTooth]);
@@ -90,6 +69,19 @@ export function EndodonticsPanel({ data: saved, onSave, focusTooth, patientName,
   const imageById = useMemo(() => new Map(images.map(image => [image.id, image])), [images]);
   const current = data.cases.find(c => c.id === selectedId) ?? null;
   const day = today();
+
+  const [showPrimary, setShowPrimary] = useState(() => saved.cases.length > 0 && saved.cases.every(c => c.tooth > 50));
+  const openCase = (id: string, to: Section = "Diagnóstico") => {
+    if (id !== selectedId && dirty && !window.confirm("Hay cambios sin guardar. ¿Cambiar de ficha y descartarlos?")) return;
+    if (id !== selectedId) { setData(saved); setDirty(false); }
+    setSelectedId(id); setSection(to); setMessage(""); setError("");
+  };
+  /** Toque en el mapa: abre la ficha más reciente de la pieza o la deja lista para crear. */
+  const pickTooth = (tooth: number, caseId: string | null) => {
+    if (caseId) { openCase(caseId); return; }
+    setNewTooth(tooth); setError("");
+    setMessage(`La pieza ${fdi(tooth)} no tiene ficha endodóntica. Elige el tipo y pulsa «Nueva ficha».`);
+  };
 
   const persist = async (next: EndoData, note = "Guardado.") => {
     setSaving(true); setError("");
@@ -138,7 +130,7 @@ export function EndodonticsPanel({ data: saved, onSave, focusTooth, patientName,
   const num = (value: string) => { const n = Number(value.replace(",", ".")); return Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : 0; };
   const renderCanals = (c: EndoCase) => <div className="space-y-4" data-testid="endo-canals">
     <p className="text-sm text-[#646072]">Medidas en milímetros. LT = longitud de trabajo; distancia al ápice = cuánto queda la LT corta del ápice radiográfico.</p>
-    <CanalDiagram canals={c.canals} />
+    <div className="flex flex-col items-center gap-2 sm:flex-row sm:items-start"><EndoToothDrawing c={c} size="lg" /><div className="min-w-0 flex-1 space-y-2 text-sm text-[#646072]"><p>El dibujo se actualiza con lo que registras: cada conducto cambia de color según su avance.</p><EndoCanalList c={c} /><EndoLegend compact /></div></div>
     {c.canals.map((k, i) => <div key={k.id} className="rounded-xl border border-[#efe9e3] p-3" data-testid={`endo-canal-${i}`}>
       <div className="flex items-center justify-between"><strong className="text-sm">Conducto {i + 1}</strong><button type="button" aria-label={`Quitar conducto ${k.name || i + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => editCase({ canals: c.canals.filter(x => x.id !== k.id) })}><Trash2 className="size-4" /></button></div>
       <div className="mt-2 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -326,13 +318,14 @@ export function EndodonticsPanel({ data: saved, onSave, focusTooth, patientName,
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {message && !error && <p role="status" className="text-sm font-medium text-[#0f766e]">{message}</p>}
 
+    <EndoArch cases={data.cases} today={day} selectedTooth={current?.tooth ?? newTooth} showPrimary={showPrimary} onTogglePrimary={() => setShowPrimary(v => !v)} onPick={pickTooth} />
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="flex flex-wrap gap-2 pb-1" role="list" aria-label="Fichas endodónticas">
+      <div className="grid grid-cols-2 gap-2 pb-1 sm:flex sm:flex-wrap" role="list" aria-label="Fichas endodónticas">
         {casesSorted.length === 0 && <p className="text-sm text-[#6e6b7b]">Este paciente aún no tiene fichas endodónticas.</p>}
-        {casesSorted.map(c => { const status = caseStatus(c, day); const missing = missingDocumentation(c).length; return <div key={c.id} role="listitem" className="relative min-w-0"><button type="button" aria-label={`Abrir ficha FDI ${fdi(c.tooth)}`} onClick={() => { if (dirty && !window.confirm("Hay cambios sin guardar. ¿Cambiar de ficha y descartarlos?")) return; setData(saved); setDirty(false); setSelectedId(c.id); setSection("Diagnóstico"); setMessage(""); setError(""); }} className={`rounded-xl border py-2 pl-3 pr-9 text-left ${c.id === selectedId ? "border-[#0f766e] bg-teal-50/60 ring-1 ring-[#0f766e]" : "border-[#efe9e3] bg-white hover:bg-[#fcfaf8]"}`} data-testid={`endo-case-${c.tooth}`}>
+        {casesSorted.map(c => { const status = caseStatus(c, day); const missing = missingDocumentation(c).length; return <div key={c.id} role="listitem" className="relative min-w-0"><button type="button" aria-label={`Abrir ficha FDI ${fdi(c.tooth)}`} onClick={() => openCase(c.id)} className={`w-full rounded-xl border py-2 pl-3 pr-9 text-left ${c.id === selectedId ? "border-[#0f766e] bg-teal-50/60 ring-1 ring-[#0f766e]" : "border-[#efe9e3] bg-white hover:bg-[#fcfaf8]"}`} data-testid={`endo-case-${c.tooth}`}>
           <span className="block text-base font-semibold">FDI {fdi(c.tooth)}</span>
           <span className="block text-xs text-[#646072]">{c.type}</span>
-          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusStyle[status]}`}>{status}</span>
+          <span className="mt-1 inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold" style={statusChipStyle(c, day)}>{status}</span>
           {missing > 0 && <span className="ml-1 text-[11px] text-amber-800">{missing} pendientes</span>}
         </button><button type="button" aria-label={`Eliminar pieza ${fdi(c.tooth)} del endograma`} title="Eliminar este diente" disabled={saving} onClick={() => deleteCase(c)} className="absolute right-1.5 top-1.5 rounded-md p-1.5 text-[#8c4a51] hover:bg-rose-50 disabled:opacity-40" data-testid={`endo-delete-${c.tooth}`}><Trash2 className="size-4" /></button></div>; })}
       </div>
@@ -344,9 +337,10 @@ export function EndodonticsPanel({ data: saved, onSave, focusTooth, patientName,
     </div>
 
     {current ? <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3"><h4 className="text-lg font-semibold">Pieza {fdi(current.tooth)} · {current.type}</h4><span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle[caseStatus(current, day)]}`}>{caseStatus(current, day)}</span>
+      <div className="flex flex-wrap items-center gap-3"><h4 className="text-lg font-semibold">Pieza {fdi(current.tooth)} · {current.type}</h4><span className="rounded-full border px-3 py-1 text-xs font-semibold" style={statusChipStyle(current, day)}>{caseStatus(current, day)}</span>
         {current.nextControlDate && <span className="text-sm text-[#646072]">Próximo control: {fdate(current.nextControlDate)}</span>}<Button variant="outline" size="sm" className="ml-auto border-rose-200 text-[#a43542] hover:bg-rose-50" disabled={saving} onClick={() => deleteCase(current)} data-testid="endo-delete-current"><Trash2 className="mr-1 size-4" />Eliminar diente</Button></div>
       {(() => { const missing = missingDocumentation(current); return missing.length > 0 && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="endo-missing">Para que el caso quede bien documentado falta: {missing.join(", ")}.</p>; })()}
+      <EndoCaseVisual c={current} today={day} onOpen={to => openCase(current.id, to)} />
       <div role="tablist" aria-label="Secciones del endograma" className="flex flex-wrap gap-1 rounded-xl border border-[#e9e0d8] bg-[#f4fbfa] p-1">{SECTIONS.map(name => <button key={name} type="button" role="tab" aria-selected={section === name} onClick={() => setSection(name)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${section === name ? "bg-white text-[#0f766e] shadow-sm" : "text-[#646072]"}`}>{name}{name === "RX" && current.rx.length ? ` (${current.rx.length})` : ""}</button>)}</div>
       {section === "Diagnóstico" && renderDiagnosis(current)}
       {section === "Conductos" && renderCanals(current)}
