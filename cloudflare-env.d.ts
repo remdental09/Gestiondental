@@ -17,6 +17,10 @@ declare namespace Cloudflare {
     OPENAI_TRANSCRIPTION_MODEL?: string;
     /** Modelo de OpenAI de respaldo para estructurar el dictado; por defecto gpt-4o-mini. */
     OPENAI_STRUCTURE_MODEL?: string;
+    /** Modelo que «piensa» por Niza (delegación de GPT-Live); por defecto gpt-6-luna. */
+    NIZA_DELEGATION_MODEL?: string;
+    /** Esfuerzo de razonamiento de Niza: none, minimal, low, medium, high o xhigh; por defecto high. */
+    NIZA_REASONING_EFFORT?: string;
     /** Correos (separados por coma) que usan el agente de dictado con herramientas; vacío = nadie. */
     DICTATION_AGENT_EMAILS?: string;
     /** Correos (separados por coma) con tope diario de IA más alto (desarrollo y lotes); vacío = nadie. */
