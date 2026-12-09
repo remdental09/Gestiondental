@@ -52,9 +52,9 @@ test('la voz cubre listas y campos, usa el código automático primero y pregunt
   assert.match(session, /pregunta siempre, sin miedo/);
   assert.match(session, /set_tooth_status, set_tooth_surface/);
   assert.match(session, /select_option/);
+  const ui = readFileSync(new URL('../lib/live-ui.ts', import.meta.url), 'utf8');
   assert.match(ui, /\[tabindex\]:not\(\[tabindex="-1"\]\)/);
   assert.match(ui, /input\[type="submit"\]/);
-  const ui = readFileSync(new URL('../lib/live-ui.ts', import.meta.url), 'utf8');
   assert.match(ui, /runControlAction/);
 });
 
