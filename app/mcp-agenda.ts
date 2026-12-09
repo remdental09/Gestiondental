@@ -1,4 +1,6 @@
-import { loadBoxAppointments } from "@/app/agenda-box-db";
+import { loadBoxAppointments, type BoxAppointment } from "@/app/agenda-box-db";
+import { readLiveGoogleAgenda, type LiveGoogleAgendaRow } from "@/app/drive-oauth";
+import { chileDayTime } from "@/lib/calendar-two-way";
 import { normalizePatientName } from "@/app/patient-identity";
 
 // Lectura de la agenda completa para la voz y el conector: citas de la app Y eventos de Google Calendar, en un rango de
@@ -13,7 +15,7 @@ export const todayInChile = (now = new Date()) => new Intl.DateTimeFormat("en-CA
 export const agendaReadTool = {
   name: "list_agenda",
   title: "Recorrer la agenda",
-  description: "Lista citas de SpeakDent y eventos importados de Google Calendar en un rango de hasta 62 días (hora de Chile). Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Solo citas source «app» se pueden mover o cancelar por voz.",
+  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 62 días (hora de Chile). Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Solo citas source «app» se pueden mover o cancelar por voz.",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD; por defecto hoy" },
     to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 62 días desde from); por defecto from + 6 días" },
@@ -24,6 +26,41 @@ export const agendaReadTool = {
   }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
+
+const isReleased = (status: string) => status === "cancelada" || status === "reagendada";
+const googleKey = (cal: string, ev: string) => JSON.stringify([cal, ev]);
+
+function matchesPatientName(title: string, name: string) {
+  const parts = normalizePatientName(title.split(/[·/]/, 1)[0]).split(/\s+/).filter(Boolean);
+  const native = new Set(normalizePatientName(name).split(/\s+/).filter(Boolean));
+  return parts.length >= 2 && new Set(parts).size === parts.length && parts.every(part => native.has(part));
+}
+
+export function combineLiveAgenda(base: BoxAppointment[], live: LiveGoogleAgendaRow[] | null, from: string, to: string): BoxAppointment[] {
+  if (live === null) return base;
+  const native = base.filter(row => row.source === "app");
+  const out = base.filter(row => row.source === "app" || !row.googleCalendarKey?.startsWith("g:"));
+  const cached = new Map(base.flatMap(row => row.source === "cal" && row.googleCalendarKey && row.googleEventKey
+    ? [[googleKey(row.googleCalendarKey, row.googleEventKey), row] as const] : []));
+  for (const g of live) {
+    const when = chileDayTime(g.start);
+    const minutes = Math.round((Date.parse(g.end) - Date.parse(g.start)) / 60000);
+    if (!when || when.day < from || when.day > to || !Number.isFinite(minutes) || minutes <= 0) continue;
+    const key = googleKey(g.calendarKey, g.eventId);
+    const old = cached.get(key);
+    const twins = native.filter(row => !isReleased(row.status) && row.day === when.day && row.start === when.time && row.minutes === minutes
+      && row.patientId !== null && (old?.patientId != null ? old.patientId === row.patientId : matchesPatientName(g.title, row.patientName)));
+    if (twins.length === 1) continue;
+    if (old) {
+      out.push({ ...old, patientName: old.patientId === null ? g.title : old.patientName, reason: old.patientId === null ? "" : g.title, day: when.day, start: when.time, minutes });
+    } else {
+      out.push({ key, source: "cal", id: 0, patientId: null, patientName: g.title, phone: "", day: when.day, start: when.time, minutes,
+        reason: "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: "agendada", google: true, needsPatient: true,
+        arrivedAt: null, inBoxAt: null, doneAt: null, googleCalendarKey: g.calendarKey, googleEventKey: g.eventId });
+    }
+  }
+  return out;
+}
 
 export async function listAgenda(ownerId: string, input: Record<string, unknown>) {
   const from = input.from === undefined ? todayInChile() : input.from;
@@ -40,13 +77,15 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
   const query = typeof input.query === "string" ? normalizePatientName(input.query.slice(0, 80)) : "";
   const parts = query.split(/\s+/).filter(Boolean);
   const released = new Set(["cancelada", "reagendada"]);
-  const rows = (await loadBoxAppointments(ownerId, from, to))
+  const [base, live] = await Promise.all([loadBoxAppointments(ownerId, from, to), input.includeCancelled === true ? Promise.resolve(null) : readLiveGoogleAgenda(ownerId, from, to)]);
+  const rows = combineLiveAgenda(base, live, from, to)
     .filter(row => (input.includeCancelled === true || !released.has(row.status))
       && (patientId === null && !parts.length || patientId !== null && row.patientId === patientId || parts.length > 0 && parts.every(part => normalizePatientName(row.patientName + " " + row.reason).includes(part))))
     .sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start));
   const page = rows.slice(offset, offset + MAX_ROWS);
   return {
     from, to, count: rows.length, offset, truncated: offset + MAX_ROWS < rows.length, nextOffset: offset + MAX_ROWS < rows.length ? offset + MAX_ROWS : null,
+    sources: { speakDent: rows.filter(row => row.source === "app").length, googleOnly: rows.filter(row => row.source === "cal").length, googleCheck: live === null ? "imported_only" : "live_enabled_calendars" },
     appointments: page.map(row => ({
       source: row.source === "app" ? "app" : "google",
       appointmentId: row.source === "app" ? row.id : null,
