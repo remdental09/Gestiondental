@@ -230,7 +230,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «¿Qué citas tengo mañana?» | agenda | list_agenda de mañana y open_agenda_date con view=day; separar citas clínicas de reuniones. |  |
 | «Muéstrame la semana que viene» | agenda | open_agenda_date con view=week en el lunes siguiente; abre directamente la fecha futura sin tener que avanzar semana por semana. |  |
 | «¿Qué horas libres hay en enero?» | agenda | search_agenda_availability con el mes completo (2027-01-01 a 2027-01-31); recorre nextOffset si truncated, informa el estado de Google y no reserva. |  |
-| «¿Cuándo viene Juan Pérez?» | agenda | find_patient y list_agenda con patientId y query «Pérez» en ~60 días, recorriendo todas las páginas. | Negaba citas que estaban en Google Calendar o en otro día. |
+| «¿Cuándo viene Juan Pérez?» | agenda | find_patient y list_agenda con patientId y query «Pérez» en el rango pertinente (hasta 366 días), recorriendo todas las páginas. | Negaba citas que estaban en Google Calendar o en otro día. |
 | «Abre el odontograma de Ana Prueba en la 14» | odontograma | find_patient y open_patient_record tab odontograma tooth «14» (numeración chilena = FDI 2.6). |  |
 | «Muéstrame la dos punto seis» | odontograma | FDI 2.6: open_patient_record tab odontograma tooth «2.6». |  |
 | «Ponle corona de zirconio en la 3.6» | odontograma | set_tooth_status corona en FDI 3.6; el material se elige en pantalla («Seleccionar pieza FDI 3.6», select_option). |  |
