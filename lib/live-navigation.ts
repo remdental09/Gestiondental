@@ -1,4 +1,4 @@
-import { chileToFdiTooth, isFdiTooth } from "@/lib/tooth-numbering";
+import { chileToFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
 
 // Navegación por voz de GPT-Live: funciones que se ejecutan en el navegador, sin leer ni cambiar datos.
 // La aplicación solo cambia de pantalla; los datos que se muestran siguen sujetos a los permisos de siempre.
