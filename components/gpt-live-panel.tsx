@@ -32,21 +32,47 @@ export function GptLivePanel() {
     draftRef.current = next;
     setDraft(next);
   }
-  async function acceptDraft() {
+  async function acceptDraft(announce = true): Promise<{ saved: boolean; message: string }> {
     const note = draftRef.current;
-    if (!note || saving.current || !note.body.trim()) return;
+    if (!note) return { saved: false, message: "No hay una evolución preparada para guardar." };
+    if (saving.current) return { saved: false, message: "La evolución ya se está guardando." };
+    if (!note.body.trim() || !note.date) return { saved: false, message: "Completa el texto y la fecha antes de guardar." };
     saving.current = true;
     setBusy(true);
     try {
-      const response = await fetch("/api/live/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"append_clinical_evolution",approved:true,args:{...note.args,title:note.title,body:note.body,clinicalDate:note.date}})});
-      const result = await response.json() as {saved?:boolean;message?:string;error?:string;nextQuestion?:string};
-      if (!response.ok || result.saved !== true) throw new Error(result.message || result.error || result.nextQuestion || "Revisa la identidad del paciente y la fecha antes de aceptar.");
+      const response = await fetch("/api/live/action", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "append_clinical_evolution",
+          approved: true,
+          args: { ...note.args, title: note.title, body: note.body, clinicalDate: note.date },
+        }),
+      });
+      const result = await response.json() as {
+        saved?: boolean;
+        evolution?: { id?: number };
+        message?: string;
+        error?: string;
+        nextQuestion?: string;
+      };
+      if (!response.ok || result.saved !== true || !result.evolution?.id) {
+        throw new Error(result.message || result.error || result.nextQuestion || "Revisa la identidad del paciente y la fecha antes de guardar.");
+      }
       replaceDraft(null);
-      setReviewMessage("Evolución aceptada y guardada en la ficha.");
-      note.report("Evolución aceptada y guardada. Texto final: " + note.body.slice(0,5000));
+      const message = "Evolución guardada en la ficha. Registro " + result.evolution.id + ".";
+      setReviewMessage(message);
+      if (announce) note.report(message);
+      return { saved: true, message };
     } catch (cause) {
-      setReviewMessage(cause instanceof Error ? cause.message : "No se pudo confirmar el guardado.");
-    } finally { saving.current = false; setBusy(false); }
+      const message = cause instanceof Error ? cause.message : "No se pudo confirmar el guardado.";
+      setReviewMessage(message);
+      return { saved: false, message };
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
   const [summary, setSummary] = useState<CostSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
@@ -186,7 +212,11 @@ export function GptLivePanel() {
             void (async () => {
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               try {
-                const args = JSON.parse(item.arguments);
+                if (item.name === "save_reviewed_evolution") {
+                  const saved = await acceptDraft(false);
+                  output = JSON.stringify(saved);
+                } else {
+                  const args = JSON.parse(item.arguments);
                 if (item.name === "append_clinical_evolution" && !draftRef.current) {
                   const report = (content:string) => {
                     if (channel.readyState === "open") channel.send(JSON.stringify({type:"session.commentary.append", delegation_id:null, event_id:crypto.randomUUID(),content}));
@@ -202,6 +232,7 @@ export function GptLivePanel() {
                 else {
                   const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args,approved})});
                   if (response.ok) output = JSON.stringify(await response.json());
+                }
                 }
               } catch { /* report unconfirmed result */ }
               if (channel.readyState === "open") {
