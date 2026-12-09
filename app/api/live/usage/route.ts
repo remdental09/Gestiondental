@@ -2,8 +2,7 @@ import { env } from "cloudflare:workers";
 import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { trackAi } from "@/app/ai-guard";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, normalizeLiveUsage } from "@/lib/live-usage";
-import { LIVE_CREDIT_PREF_KEY, normalizeLiveCredit } from "@/lib/live-credit";
-import { ensureFollowup } from "@/app/followup-db";
+import { readLiveCredit, saveLiveCredit } from "@/app/live-credit-db";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -93,9 +92,9 @@ export async function GET() {
     const adminKey = (env as unknown as { OPENAI_ADMIN_KEY?: string }).OPENAI_ADMIN_KEY?.trim();
     let official: { amountUsd: number; currency: string } | null = null;
     if (adminKey && managesSpace(user)) official = await officialOrganizationCost(adminKey, month, now).catch(() => null);
-    const creditLimitUsd = await readCreditLimit(user.userId);
+    const credit = await readLiveCredit(user.userId, now).catch(() => null);
     return json({
-      creditLimitUsd,
+      credit,
       model: GPT_LIVE_MODEL,
       month,
       rates: { activeUsdPerMinute: 0.05, standbyUsdPerMinute: 0.02 },
@@ -125,33 +124,21 @@ export async function GET() {
   }
 }
 
-async function readCreditLimit(ownerId: string): Promise<number> {
-  try {
-    const db = await ensureFollowup();
-    const row = await db.prepare("SELECT value FROM owner_prefs WHERE owner_id = ? AND key = ?").bind(ownerId, LIVE_CREDIT_PREF_KEY).first<{ value: string }>();
-    return normalizeLiveCredit(row?.value);
-  } catch {
-    return 0;
-  }
-}
-
-/** Fija el tope mensual de créditos de Niza (0 lo quita). Solo quien administra el espacio. */
+/** Fija el crédito de minutos de Niza (por defecto 30 al mes). Solo quien administra el espacio. */
 export async function PUT(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
-  if (!managesSpace(user)) return json({ error: "Solo quien administra el espacio fija los créditos." }, 403);
+  if (!managesSpace(user)) return json({ error: "Solo quien administra el espacio fija los minutos de Niza." }, 403);
   if (request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Origen no permitido." }, 403);
   let body: unknown;
   try { body = await request.json(); } catch { return json({ error: "Solicitud JSON inválida." }, 400); }
-  const raw = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).creditLimitUsd : undefined;
-  if (raw === undefined || raw === null) return json({ error: "Indica el monto de créditos." }, 400);
-  const value = normalizeLiveCredit(raw);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Solicitud inválida." }, 400);
+  const input = body as Record<string, unknown>;
   try {
-    const db = await ensureFollowup();
-    await db.prepare("INSERT INTO owner_prefs (owner_id, key, value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(owner_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(user.userId, LIVE_CREDIT_PREF_KEY, String(value), new Date().toISOString()).run();
-    return json({ saved: true, creditLimitUsd: value });
+    await saveLiveCredit(user.userId, input.minutes, input.period);
+    return json({ saved: true, credit: await readLiveCredit(user.userId) });
   } catch {
-    return json({ error: "No se pudieron guardar los créditos." }, 500);
+    return json({ error: "No se pudieron guardar los minutos de Niza." }, 500);
   }
 }
 

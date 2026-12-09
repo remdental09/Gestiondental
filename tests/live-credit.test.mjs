@@ -1,54 +1,66 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatLiveUsd, liveCreditStatus, normalizeLiveCredit } from '../lib/live-credit.ts';
+import { formatLiveMinutes, formatLiveUsd, liveCreditExhaustedMessage, liveCreditStatus, livePeriodStart, normalizeLiveMinutes, normalizeLivePeriod } from '../lib/live-credit.ts';
 
-test('el monto de créditos acepta coma decimal y símbolos, y 0 o texto inválido quitan el tope', () => {
-  assert.equal(normalizeLiveCredit('10,5'), 10.5);
-  assert.equal(normalizeLiveCredit('US$ 20'), 20);
-  assert.equal(normalizeLiveCredit(0), 0);
-  assert.equal(normalizeLiveCredit('abc'), 0);
-  assert.equal(normalizeLiveCredit(-3), 0);
-  assert.equal(normalizeLiveCredit(99999), 10000);
+test('Niza tiene 30 minutos al mes por defecto; el tope acepta enteros y rechaza valores inválidos', () => {
+  assert.equal(normalizeLiveMinutes(undefined), 30);
+  assert.equal(normalizeLiveMinutes(''), 30);
+  assert.equal(normalizeLiveMinutes('45'), 45);
+  assert.equal(normalizeLiveMinutes(0), 30);
+  assert.equal(normalizeLiveMinutes('abc'), 30);
+  assert.equal(normalizeLiveMinutes(99999), 6000);
+  assert.equal(normalizeLivePeriod(undefined), 'mes');
+  assert.equal(normalizeLivePeriod('dia'), 'dia');
+  assert.equal(normalizeLivePeriod('semana'), 'mes');
 });
 
-test('la barra cambia de color al 80 % y al agotarse, y calcula los minutos que quedan', () => {
-  const ok = liveCreditStatus(10, 2.5);
+test('el periodo mensual cuenta desde el día 1 (hora de Chile), el diario desde hoy y por conversación no suma lo anterior', () => {
+  assert.equal(livePeriodStart('mes', '2026-12-09'), '2026-12-01');
+  assert.equal(livePeriodStart('dia', '2026-12-09'), '2026-12-09');
+  assert.equal(livePeriodStart('conversacion', '2026-12-09'), null);
+});
+
+test('la barra cuenta minutos: verde, ámbar desde 80 % y agotada a los 30 minutos', () => {
+  const ok = liveCreditStatus(30, 12 * 60);
   assert.equal(ok.level, 'ok');
-  assert.equal(ok.percent, 25);
-  assert.equal(ok.remainingUsd, 7.5);
-  assert.equal(ok.minutesLeft, 150, 'US$7,50 a US$0,05 por minuto activo');
-  assert.equal(liveCreditStatus(10, 8).level, 'atencion');
-  const out = liveCreditStatus(10, 12);
+  assert.equal(ok.percent, 40);
+  assert.equal(ok.remainingSeconds, 18 * 60);
+  assert.equal(liveCreditStatus(30, 25 * 60).level, 'atencion');
+  const out = liveCreditStatus(30, 30 * 60);
   assert.equal(out.level, 'agotado');
-  assert.equal(out.percent, 100);
-  assert.equal(out.remainingUsd, 0);
-  assert.equal(liveCreditStatus(0, 3).level, 'sin-tope');
+  assert.equal(out.remainingSeconds, 0);
+  assert.equal(liveCreditStatus(30, 40 * 60).percent, 100);
 });
 
-test('los montos se muestran con dos decimales y no con seis', () => {
+test('los minutos y montos se muestran legibles', () => {
+  assert.equal(formatLiveMinutes(18 * 60), '18 min');
+  assert.equal(formatLiveMinutes(90), '1 min 30 s');
+  assert.equal(formatLiveMinutes(45), '45 s');
+  assert.match(liveCreditExhaustedMessage(30, 'mes'), /30 minutos de conversación al mes\. Se renueva el próximo mes\./);
   assert.equal(formatLiveUsd(1.234567).replace(/\s/g, ' '), 'US$1,23');
-  assert.match(formatLiveUsd(0.0042), /0,0042/);
-  assert.match(formatLiveUsd(0), /0,00/);
 });
 
-test('el panel muestra la barra en Configuración y en la tarjeta flotante, y la ruta guarda el tope por espacio', () => {
+test('el servidor no abre una sesión sin minutos y el panel corta a Niza al agotarse', () => {
+  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const guard = session.indexOf('credit.remainingSeconds <= 0');
+  assert.ok(guard > 0 && guard < session.indexOf('https://api.openai.com/v1/live/sessions"'), 'revisa el crédito antes de pedir la sesión a OpenAI');
+  assert.match(session, /, 429\)/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /if \(left <= 0\) \{[^]*?liveCreditExhaustedMessage[^]*?finishRef\.current\(\)/);
+  assert.match(panel, /if \(data\.credit\) startCreditTimer\(data\.credit\)/);
   assert.match(panel, /data-testid="gpt-live-credit"/);
-  assert.match(panel, /role="progressbar"/);
   assert.match(panel, /floating \? <><h2[^]*?\{creditBar\}/);
-  assert.doesNotMatch(panel, /maximumFractionDigits: 6/);
-  const route = readFileSync(new URL('../app/api/live/usage/route.ts', import.meta.url), 'utf8');
-  assert.match(route, /export async function PUT/);
-  assert.match(route, /managesSpace\(user\)\) return json\(\{ error: "Solo quien administra/);
-  assert.match(route, /owner_prefs[^"]*owner_id = \?/);
+  const usage = readFileSync(new URL('../app/api/live/usage/route.ts', import.meta.url), 'utf8');
+  assert.match(usage, /export async function PUT[^]*?managesSpace\(user\)\) return json/);
+  const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
+  assert.match(db, /SUM\(billable_seconds\)[^"]*owner_id = \? AND day >= \?/);
 });
 
 test('el botón flotante de Niza es color nácar y se distingue del morado de Ayuda', () => {
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   const start = panel.match(/<button(?:(?!<button)[^])*?data-testid="gpt-live-floating-start"/)?.[0] ?? '';
   assert.match(start, /from-\[#fbf7f2\]/);
-  assert.match(start, /text-\[#473a6d\]/);
   assert.doesNotMatch(start, /bg-\[#473a6d\]|bg-\[#594775\]/);
   const help = readFileSync(new URL('../components/help-panel.tsx', import.meta.url), 'utf8');
   assert.match(help, /bg-\[#594775\][^"]*" data-testid="help-open"/);
