@@ -32,6 +32,13 @@ Para cambiar el odontograma la voz usa primero las funciones automáticas (`set_
 
 Al activarse, la voz habla primero: saluda con el primer nombre de la cuenta y el saludo de la hora de Chile, y pregunta en qué puede ayudar, con una frase distinta cada sesión (`lib/live-greeting.ts`). Se llama **Niza** (pedido del usuario) y se presenta así en algunas aperturas. El servidor devuelve la instrucción en `greeting` y el panel la envía con `session.instructions.append` al recibir `session.started`.
 
+### Tono chileno
+
+OpenAI no ofrece un ajuste de acento ni una voz chilena para GPT-Live, por lo que Niza recibe en sus instrucciones el estilo de `lib/live-voice-style.ts`: acento y ritmo de Chile, tuteo chileno, «ll/y» como «y» simple y prohibición de voseo y giros rioplatenses. Si aun así suena rioplatense, se puede probar otra voz (`audio.output.voice` en `app/api/live/session/route.ts`) o una voz personalizada autorizada por OpenAI.
+### Agenda
+
+`list_agenda` recorre un rango de hasta 62 días con las citas de SpeakDent y los eventos de Google Calendar (`app/mcp-agenda.ts`). Antes solo se usaba `list_app_appointments` (un día, solo citas nativas), por lo que la voz negaba citas que sí existían. Niza no debe decir que una cita no existe sin buscarla en un rango amplio; mover o cancelar por voz sigue limitado a las citas de la app.
+
 ## Claves y permisos
 
 - `OPENAI_API_KEY`: clave de proyecto que permite crear sesiones GPT-Live. Permanece como secreto del Worker.

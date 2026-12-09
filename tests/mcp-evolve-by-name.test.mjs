@@ -47,6 +47,7 @@ runInNewContext(compiled, {
     'drizzle-orm': { eq: (column, value) => [{ op: 'eq', column, value }], gt: (column, value) => [{ op: 'gt', column, value }], and: (...parts) => parts.flat(), desc: value => value, inArray: () => [] },
     '@/app/mcp-chart-read': { readDentalChart() {} },
     '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
+    '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
     '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
