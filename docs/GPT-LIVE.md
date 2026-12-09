@@ -45,6 +45,10 @@ OpenAI no ofrece un ajuste de acento ni una voz chilena para GPT-Live, por lo qu
 
 La sesión usa `idle_timeout_s: 8` (`lib/live-idle.ts`). OpenAI no la cierra al cumplirse: la deja en espera (`session.paused`) y la espera se factura a tarifa reducida. Por eso el panel, al recibir `session.paused` después de haber conversado y sin consultas en curso, envía `session.close` y muestra «Niza se desactivó tras 8 segundos de silencio». Si nadie habla en los primeros 30 segundos, también se apaga. Un borrador de evolución pendiente se conserva en pantalla.
 
+### Inteligencia (razonamiento)
+
+La voz `gpt-live-1.1` no tiene nivel de razonamiento propio. Lo que Niza «piensa» (buscar fichas, revisar la agenda, decidir qué botón pulsar) lo hace el modelo de delegación de Responses, configurado en `lib/live-intelligence.ts`: `gpt-6-luna` con `reasoning.effort: "high"` (antes `gpt-4.1-mini`, que no razona). Se ajusta sin tocar código con las variables del Worker `NIZA_REASONING_EFFORT` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) y `NIZA_DELEGATION_MODEL`. Más esfuerzo da mejores decisiones pero agrega segundos cuando Niza usa funciones; si se siente lenta, bajar a `medium` o `low`. Si OpenAI rechaza el modelo para el proyecto, la sesión se reintenta una vez con `gpt-4.1-mini` sin razonamiento.
+
 ## Claves y permisos
 
 - `OPENAI_API_KEY`: clave de proyecto que permite crear sesiones GPT-Live. Permanece como secreto del Worker.

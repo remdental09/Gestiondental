@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence } from '../lib/live-intelligence.ts';
+
+test('Niza razona en high por defecto con el modelo de delegación nuevo', () => {
+  assert.deepEqual(liveIntelligence(), { model: 'gpt-6-luna', reasoning: { effort: 'high' } });
+});
+
+test('el esfuerzo y el modelo se pueden ajustar desde el Worker sin tocar código', () => {
+  assert.deepEqual(liveIntelligence({ NIZA_REASONING_EFFORT: 'Medium' }).reasoning, { effort: 'medium' });
+  assert.deepEqual(liveIntelligence({ NIZA_REASONING_EFFORT: 'altísimo' }).reasoning, { effort: 'high' });
+  assert.equal(liveIntelligence({ NIZA_DELEGATION_MODEL: 'gpt-6-sol' }).model, 'gpt-6-sol');
+  assert.equal(liveIntelligence({ NIZA_DELEGATION_MODEL: 'gpt-4.1-mini' }).reasoning, null);
+});
+
+test('si OpenAI rechaza el modelo, se reintenta con la configuración anterior', () => {
+  assert.deepEqual(fallbackIntelligence(), { model: 'gpt-4.1-mini', reasoning: null });
+  assert.ok(isDelegationConfigRejection(400, '', 'session.delegation.responses.model'));
+  assert.ok(isDelegationConfigRejection(403, 'model_not_found', ''));
+  assert.ok(!isDelegationConfigRejection(401, 'invalid_api_key', ''));
+  assert.ok(!isDelegationConfigRejection(400, '', 'session.idle_timeout_s'));
+});
+
+test('la ruta de sesión usa el ajuste de inteligencia', () => {
+  const route = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /liveIntelligence\(/);
+  assert.doesNotMatch(route, /model: "gpt-4\.1-mini"/);
+});
