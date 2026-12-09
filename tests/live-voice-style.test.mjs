@@ -1,20 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CHILEAN_STYLE } from '../lib/live-voice-style.ts';
+import { NIZA_SPANISH_STYLE } from '../lib/live-voice-style.ts';
 import { greetingInstructions, OPENER_COUNT, openingPhrase } from '../lib/live-greeting.ts';
 
-test('Niza habla con tono chileno y se prohíbe el voseo y el acento rioplatense', () => {
-  assert.match(CHILEAN_STYLE, /acento, entonación y ritmo de Chile/);
-  assert.match(CHILEAN_STYLE, /nunca con acento argentino, uruguayo ni rioplatense/);
-  assert.match(CHILEAN_STYLE, /Nunca uses voseo/);
-  assert.match(CHILEAN_STYLE, /«ll» y la «y» como una «y» simple/);
+test('Niza usa pronunciación neutra y conserva el vocabulario chileno', () => {
+  assert.match(NIZA_SPANISH_STYLE, /pronunciación y entonación latinoamericanas neutras/);
+  assert.match(NIZA_SPANISH_STYLE, /No imites rasgos fonéticos chilenos marcados/);
+  assert.match(NIZA_SPANISH_STYLE, /Conserva las palabras y expresiones chilenas/);
+  assert.match(NIZA_SPANISH_STYLE, /formas chilenas normales/);
+  assert.match(NIZA_SPANISH_STYLE, /Nunca uses voseo/);
 });
 
-test('las instrucciones de la sesión incluyen el estilo chileno', () => {
+test('la sesión y el saludo combinan pronunciación neutra con vocabulario chileno', () => {
   const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
-  assert.match(session, /\+ CHILEAN_STYLE \+/);
-  assert.match(greetingInstructions('Luis', 0), /acento y tono chilenos/);
+  assert.match(session, /\+ NIZA_SPANISH_STYLE \+/);
+  assert.match(session, /español latinoamericano neutro/);
+  assert.match(session, /conserva las palabras y expresiones chilenas/);
+  assert.match(greetingInstructions('Luis', 0), /pronunciación y entonación latinoamericanas neutras/);
+  assert.match(greetingInstructions('Luis', 0), /vocabulario chileno habitual de Niza/);
 });
 
 test('ninguna frase de apertura usa voseo ni giros rioplatenses', () => {
