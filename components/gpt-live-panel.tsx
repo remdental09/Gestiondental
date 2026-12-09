@@ -8,6 +8,8 @@ import { describeScreen, liveScreenNames, liveScreenState, type LiveScreen } fro
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
+import { liveDocumentNames } from "@/lib/live-document";
+import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -43,7 +45,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 300));
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>> } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string } } = {}) {
+  const openDocumentsRef = useRef(onOpenDocuments);
+  useEffect(() => { openDocumentsRef.current = onOpenDocuments; }, [onOpenDocuments]);
   const navigateRef = useRef(onNavigate);
   useEffect(() => { navigateRef.current = onNavigate; }, [onNavigate]);
   // Pantalla abierta: el manual de Niza la usa para traer lo que sirve ahí.
@@ -394,6 +398,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place
                     : { filled: false, created: false, message: "El ingreso de pacientes no está disponible en esta pantalla." };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify(result);
+                } else if (liveDocumentNames.has(item.name)) {
+                  // Receta o certificado por voz: abre «Documentación» de la ficha abierta y deja que el formulario escriba y guarde.
+                  let docArgs: Record<string, unknown> = {};
+                  try { docArgs = JSON.parse(item.arguments || "{}"); } catch { docArgs = {}; }
+                  const opened = openDocumentsRef.current?.() ?? { opened: false, message: "Los documentos no están disponibles en esta pantalla." };
+                  const handler = opened.opened ? await waitLiveDocumentHandler(opened.patientId) : null;
+                  const result = handler ? await handler.run(docArgs) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
+                  if (typeof result.message === "string") setNavigationMessage(result.message);
+                  await settle();
+                  output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
                   let navArgs: unknown = {};

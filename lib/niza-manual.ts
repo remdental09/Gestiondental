@@ -176,6 +176,20 @@ export const NIZA_TOPICS: NizaTopic[] = [
     ],
   },
   {
+    id: "receta-y-certificado", title: "Receta, orden, certificado y consentimiento por voz (con guantes)",
+    keywords: "receta recetale recetar medicamento remedio antibiotico analgesico amoxicilina ibuprofeno paracetamol clorhexidina dosis posologia cada horas dias via oral comprimido capsula magistral formula orden examen examenes radiografia panoramica certificado motivo observaciones vigencia reposo consentimiento documento imprimir",
+    screens: ["Documentación", "Evoluciones"],
+    rules: [
+      "Tiene guantes: todo por voz, nunca le pidas tocar la pantalla. Con la ficha abierta usa fill_clinical_document (receta o certificado); sin ficha, find_patient y open_patient_record antes.",
+      "Pasa lo dictado tal cual en medications[].dictado; cada medicamento es un elemento. Para completar o corregir uno usa numero.",
+      "Pregunta SOLO nextQuestion, una cosa a la vez (medicamento, cuánto por toma, cada cuánto, cuántos días, vía). No repitas lo que ya dijo.",
+      "Orden, receta magistral, certificado y consentimiento: lo mismo, campo por campo (certificado: motivo, observaciones, vigencia). Lo opcional que no lleva va en skip.",
+      "Si patientAlerts trae alertas (alergias, anticoagulantes…), menciónalas antes de la confirmación, sin consejo clínico. Nunca elijas tú medicamento, dosis ni duración.",
+      "Con ready=true lee summary completo y pregunta «¿lo guardo?». Con su sí llama save=true y expectedRevision; di «guardada» solo si saved=true.",
+      "Luego «¿la emito con QR y la imprimo?» (emitir la bloquea). Con su sí: emit=true, print=true y documentId; «emitida» solo si emitted=true.",
+    ],
+  },
+  {
     id: "dudas", title: "Cuando no entiendes o falta un dato",
     keywords: "no entiendo repite duda cual que paciente que fecha",
     rules: [
@@ -217,6 +231,14 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "Cambia en la evolución de hoy que fue la pieza 2.5, no la 2.4", topic: "evolucion-por-voz", action: "Si es el borrador visible: revise_current_draft. Si ya está guardada: get_evolution y revise_existing_evolution con el texto íntegro.", call: { name: "get_current_evolution_draft" } },
   { phrase: "Muéstrame el presupuesto de Juan Pérez", topic: "presupuestos-y-pagos", patient: "existente", action: "find_patient y abrir la pestaña Presupuestos para revisión humana; no leerlo ni calcularlo.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
   { phrase: "¿Cuánto ha pagado Ana Prueba?", topic: "presupuestos-y-pagos", patient: "existente", action: "find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo.", call: { name: "find_patient", args: { query: "Ana Prueba" } } },
+  { phrase: "Recétale amoxicilina 500 cada 8 horas por 7 días", topic: "receta-y-certificado", patient: "existente", action: "Con la ficha abierta: fill_clinical_document kind receta con el dictado tal cual; preguntar solo nextQuestion (cuánto por toma, vía).", call: { name: "fill_clinical_document", args: { kind: "receta", medications: [{ dictado: "amoxicilina 500 cada 8 horas por 7 días" }] } } },
+  { phrase: "Agrega ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor", topic: "receta-y-certificado", action: "fill_clinical_document kind receta con un medicamento nuevo (sin numero); se suma al anterior.", call: { name: "fill_clinical_document", args: { kind: "receta", medications: [{ dictado: "ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor" }] } } },
+  { phrase: "Vía oral", topic: "receta-y-certificado", action: "Responde la pregunta pendiente: fill_clinical_document con medications [{ numero: el de la pregunta, via: oral }].", call: { name: "fill_clinical_document", args: { kind: "receta", medications: [{ numero: 1, via: "oral" }] } } },
+  { phrase: "Sí, guárdala", topic: "receta-y-certificado", action: "Después de leer summary completo: fill_clinical_document con save=true y la revision recibida; confirmar solo con saved=true.", call: { name: "fill_clinical_document", args: { kind: "receta", save: true, expectedRevision: 3 } } },
+  { phrase: "Hazle un certificado", topic: "receta-y-certificado", patient: "existente", action: "fill_clinical_document kind certificado y preguntar primero el motivo, luego observaciones y luego vigencia.", call: { name: "fill_clinical_document", args: { kind: "certificado" } } },
+  { phrase: "Sí, emítela y imprímela", topic: "receta-y-certificado", action: "Tras guardar: fill_clinical_document con emit=true, print=true y el documentId; la impresora se elige en el diálogo del dispositivo.", call: { name: "fill_clinical_document", args: { kind: "receta", emit: true, print: true, documentId: 101 } } },
+  { phrase: "Hazle una orden para una panorámica", topic: "receta-y-certificado", action: "fill_clinical_document kind orden con examenes «Radiografía panorámica»; preguntar diagnóstico y observaciones.", call: { name: "fill_clinical_document", args: { kind: "orden", examenes: "Radiografía panorámica" } } },
+  { phrase: "Sin observaciones", topic: "receta-y-certificado", action: "En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia.", call: { name: "fill_clinical_document", args: { kind: "certificado", skip: ["observaciones"] } } },
 ];
 
 const plain = (text: string) => text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -232,7 +254,7 @@ export function patientIntent(phrase: string): "nuevo" | "existente" | null {
   const text = " " + plain(phrase).replace(/[^a-z0-9]+/g, " ") + " ";
   if (/ (nuevo paciente|paciente nuev[oa]|nuev[oa] ingreso|ficha nueva|nueva ficha|crea(r|le)? (la |una )?ficha|registra(r|la|lo)? a|ingres(a|ar|ala|alo) (a |al )(?!la |el |los |las |mi |tu |su |seccion|agenda|ficha|pestana|configuracion|caja|pagos|inicio))/.test(text)) return "nuevo";
   if (/ (agrega(le)?|cambia(le)?|corrige(le)?|actualiza(le)?|pon(le)?) ([a-z0-9]+ ){0,4}?(el |la |su )?(rut|run|pasaporte|documento|telefono|celular|correo|mail|direccion) /.test(text)) return "existente";
-  if (/ (ficha|muestra(me)?|abre|ver|veamos|atender|atiendo|evoluciona(r)?|agenda(r|le)?|busca(r)?|cita|citas|viene|radiografia\w*|odontograma|examen\w*|presupuesto\w*|pago\w*|pagado|hice|ingresad[oa]) /.test(text)) return "existente";
+  if (/ (ficha|muestra(me)?|abre|ver|veamos|atender|atiendo|evoluciona(r)?|receta(le|r)?|certificado|agenda(r|le)?|busca(r)?|cita|citas|viene|radiografia\w*|odontograma|examen\w*|presupuesto\w*|pago\w*|pagado|hice|ingresad[oa]) /.test(text)) return "existente";
   return null;
 }
 
