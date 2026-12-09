@@ -28,6 +28,8 @@ La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`p
 
 Para cambiar el odontograma la voz usa primero las funciones automáticas (`set_tooth_status`, `set_tooth_surface`) y relee la ficha para verificar. Si no cubren lo pedido, opera la pantalla: `press_button` (p. ej. «Seleccionar pieza FDI 1.6»), `select_option` (listas desplegables) y `fill_field` (campos de texto). Ante cualquier duda sobre lo que dijo el profesional, pregunta antes de actuar.
 
+Para un paciente nuevo («nuevo ingreso») la voz usa `fill_new_patient_form` (`lib/live-patient-intake.ts`) en vez de `fill_field`: abre «Nuevo paciente», escribe solo lo dictado y, con `save=true`, crea la ficha con nombre y un apellido como mínimo. El RUT se pasa tal como se dijo (por ejemplo «12.345.678 raya 5» o en palabras); la app lo formatea y comprueba el dígito verificador sin corregirlo. Si un dato no calza (dígito verificador, fecha, teléfono), devuelve `problems` y Niza pregunta ese dato.
+
 ### Saludo inicial
 
 Al activarse, la voz habla primero: saluda con el primer nombre de la cuenta y el saludo de la hora de Chile, y pregunta en qué puede ayudar, con una frase distinta cada sesión (`lib/live-greeting.ts`). Se llama **Niza** (pedido del usuario) y se presenta así en algunas aperturas. El servidor devuelve la instrucción en `greeting` y el panel la envía con `session.instructions.append` al recibir `session.started`.

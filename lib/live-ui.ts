@@ -1,3 +1,5 @@
+import { spokenRut } from "./live-patient-intake.ts";
+
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes una confirmación en pantalla.
@@ -103,12 +105,20 @@ function visibleButtons(): { label: string; context: string; element: HTMLElemen
 type Control = HTMLElement & { disabled: boolean; value: string; labels: NodeListOf<HTMLLabelElement> | null };
 const CONTROL = 'select, textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="password"]):not([type="button"]):not([type="submit"])';
 
+// Texto de una etiqueta sin el de los controles que envuelve (las opciones de una lista no son parte del nombre).
+function ownLabelText(label: Element | null | undefined): string {
+  if (!label) return "";
+  const copy = label.cloneNode(true) as Element;
+  copy.querySelectorAll("select, option, textarea, input, [role=alert]").forEach(node => node.remove());
+  return (copy.textContent || "").replace(/\s+/g, " ").trim();
+}
+
 function controlLabel(element: Control): string {
   const aria = element.getAttribute("aria-label") || labelledBy(element);
   if (aria) return aria.trim();
-  const own = element.labels?.[0]?.textContent;
-  if (own) return own.replace(/\s+/g, " ").trim();
-  const wrapping = element.closest("label")?.textContent;
+  const own = ownLabelText(element.labels?.[0]);
+  if (own) return own;
+  const wrapping = ownLabelText(element.closest("label"));
   if (wrapping) return wrapping.replace(/\s+/g, " ").trim().slice(0, 80);
   return (element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("name") || "").trim();
 }
@@ -132,6 +142,25 @@ function setNativeValue(element: Control, value: string) {
   if (!(element instanceof HTMLSelectElement)) element.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/** Ajusta el formato a lo que el campo acepta: fecha → AAAA-MM-DD; RUN/RUT dictado → 12.345.678-5. */
+export function fieldValue(target: { type?: string } | null, label: string, text: string): string | null {
+  if (target?.type === "date") {
+    const trimmed = text.trim();
+    if (!trimmed) return "";
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    const local = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(trimmed);
+    const [year, month, day] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : local ? [Number(local[3]), Number(local[2]), Number(local[1])] : [0, 0, 0];
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (!year || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  if (/\b(rut|run)\b/.test(normalizeLabel(label))) {
+    const rut = spokenRut(text);
+    if (rut.status === "ok") return rut.rut;
+  }
+  return text;
+}
+
 async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (isHumanBudgetControl(wanted)) return { done: false, message: HUMAN_MESSAGE };
@@ -153,7 +182,9 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
     return { done: true, message: "Elegí «" + picked.match.label + "» en «" + controls[match.index].label + "»." };
   }
   if (target instanceof HTMLSelectElement) return { done: false, message: "«" + controls[match.index].label + "» es una lista; usa select_option." };
-  const text = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
+  const typed = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
+  const text = fieldValue(target as unknown as { type?: string }, controls[match.index].label, typed);
+  if (text === null) return { done: false, message: "«" + typed + "» no es una fecha válida para «" + controls[match.index].label + "». Pregunta la fecha (día, mes y año)." };
   setNativeValue(target, text);
   await new Promise(resolve => setTimeout(resolve, 150));
   return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." };
@@ -179,7 +210,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>): Pr
       const select = control.element as unknown as HTMLSelectElement;
       return { label: control.label, value: select.selectedOptions[0]?.textContent?.trim() ?? "", options: Array.from(select.options).map(option => option.textContent?.trim() || option.value).slice(0, 40) };
     });
-    const fields = [...new Set(controls.filter(control => !(control.element instanceof HTMLSelectElement)).map(control => control.label))].slice(0, 30);
+    const fields = [...new Set(controls.filter(control => !(control.element instanceof HTMLSelectElement)).map(control => control.label))].slice(0, 60);
     return { buttons: labels, selects, fields, message: labels.length + " botones, " + selects.length + " listas y " + fields.length + " campos visibles." };
   }
   if (name === "select_option" || name === "fill_field") return runControlAction(name, args);
