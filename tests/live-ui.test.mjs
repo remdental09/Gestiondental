@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isMutatingButton, liveUiFunctions, liveUiNames, normalizeLabel, pickButton } from '../lib/live-ui.ts';
+import { isHumanBudgetControl, runLiveUi, isMutatingButton, liveUiFunctions, liveUiNames, normalizeLabel, pickButton } from '../lib/live-ui.ts';
 
 const buttons = ['Comprimir todo', 'Expandir todo', 'Ver anuladas (2)', 'Guardar evolución', 'Odontograma', 'Pieza o zona'].map((label, index) => ({ label, index }));
 
@@ -54,4 +54,45 @@ test('la voz cubre listas y campos, usa el código automático primero y pregunt
   assert.match(session, /select_option/);
   const ui = readFileSync(new URL('../lib/live-ui.ts', import.meta.url), 'utf8');
   assert.match(ui, /runControlAction/);
+});
+
+test("dos controles iguales no se confunden con un único botón", () => {
+  const result = pickButton("Editar", [{label:"Editar",index:0,context:"Evolución del lunes"},{label:"Editar",index:1,context:"Evolución del martes"}]);
+  assert.equal(result.match, undefined);
+  assert.deepEqual(result.ambiguous, ["Editar (Evolución del lunes)", "Editar (Evolución del martes)"]);
+});
+
+test("presupuestos y planes de tratamiento tienen un límite propio", () => {
+  for (const label of ["Nuevo presupuesto", "Presupuestar", "Planes de tratamiento", "Imprime cotización"]) assert.equal(isHumanBudgetControl(label), true);
+  for (const label of ["Agenda", "Editar evolución", "Guardar odontograma"]) assert.equal(isHumanBudgetControl(label), false);
+  const clinical = readFileSync(new URL("../lib/live-clinical.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(clinical, /get_drive_backup_snapshot/);
+});
+
+test("la interfaz pulsa el control visible correcto y omite los presupuestos", async () => {
+  const button = (label, { human = false, context = "", disabled = false } = {}) => ({
+    clicked: 0, isConnected: true, parentElement: context ? {parentElement:null,getAttribute:k=>k==="aria-label"?context:null} : null,
+    getAttribute: k => k==="aria-label"?label:null,
+    getClientRects: () => [{}], closest: selector => human && selector.includes("[data-live-human-only]") ? {} : null,
+    matches: s => disabled && s===":disabled", scrollIntoView() {}, dispatchEvent() {}, click() { this.clicked++; },
+  });
+  const wrong = button("Editar", {context:"Primer registro"});
+  const right = button("Editar", {context:"Segundo registro"});
+  const marked = button("Imprimir", {human:true});
+  const disabled = button("Guardar", {disabled:true});
+  const doc = {getElementById:()=>null,querySelectorAll:s=>s.startsWith("[data-slot") ? [] : s.startsWith("select,") ? [] : [wrong,right,marked,disabled]};
+  const restore = Object.fromEntries(["document","getComputedStyle","window","HTMLAnchorElement","MouseEvent"].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+  Object.assign(globalThis,{document:doc,getComputedStyle:()=>({visibility:"visible"}),window:{},HTMLAnchorElement:class {},MouseEvent:class {}});
+  try {
+    assert.equal((await runLiveUi("press_button",{label:"Editar"})).pressed,false);
+    assert.equal((await runLiveUi("press_button",{label:"Editar",context:"segundo"})).pressed,true);
+    assert.equal((await runLiveUi("press_button",{label:"Imprimir"})).pressed,false);
+    assert.equal((await runLiveUi("press_button",{label:"Guardar"})).pressed,false);
+    assert.deepEqual((await runLiveUi("list_buttons",{query:"segundo"})).buttons,["Editar (Segundo registro)"]);
+    assert.equal(wrong.clicked,0);
+    assert.equal(right.clicked,1);
+    assert.equal(marked.clicked,0);
+  } finally {
+    for (const [k, d] of Object.entries(restore)) if (d) Object.defineProperty(globalThis,k,d); else delete globalThis[k];
+  }
 });
