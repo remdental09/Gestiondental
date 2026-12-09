@@ -32,11 +32,18 @@ type JsonRpcId = string | number | null;
 const now = () => new Date().toISOString();
 const string = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const cleanRut = (value: string) => value.toUpperCase().replace(/[^0-9K]/g, "");
-// Documento extranjero (DNI, cédula, DPI, pasaporte): misma regla que lib/patient-document.ts, copiada aquí porque las pruebas cargan este archivo sin alias.
+// Pasaporte o documento extranjero (DNI, cédula, DPI): misma regla que lib/patient-document.ts, copiada aquí porque las pruebas cargan este archivo sin alias.
 const cleanForeignDocument = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-const asDocumentType = (value: unknown) => (value === "extranjero" ? "extranjero" : "rut");
-const isValidDocument = (value: string, type: string) => type === "extranjero" ? (() => { const clean = cleanForeignDocument(value); return clean.length >= 4 && clean.length <= 20 && /\d/.test(clean); })() : validRut(value);
-const storedDocument = (value: string, type: string) => (type === "extranjero" ? cleanForeignDocument(value) : cleanRut(value));
+const asDocumentType = (value: unknown): "rut" | "pasaporte" | "extranjero" => (value === "pasaporte" ? "pasaporte" : value === "extranjero" ? "extranjero" : "rut");
+const isValidDocument = (value: string, type: string) => type !== "rut" ? (() => { const clean = cleanForeignDocument(value); return clean.length >= 4 && clean.length <= 20 && /\d/.test(clean); })() : validRut(value);
+const storedDocument = (value: string, type: string) => (type !== "rut" ? cleanForeignDocument(value) : cleanRut(value));
+/** Marca en los datos adicionales si el documento es pasaporte (o extranjero) y su país; si falla, el tipo se sigue deduciendo del número. */
+async function rememberDocumentKind(ownerId: string, patientId: number, kind: "" | "pasaporte" | "extranjero", country: string | undefined) {
+  try { const { saveDocumentKind } = await import("@/app/patient-profile-db"); await saveDocumentKind(ownerId, patientId, kind, country); } catch { /* sin datos adicionales */ }
+}
+const stripDocumentWords = (value: string) => value.replace(/^\s*(?:(?:el|su)\s+)?(?:pasaporte|passport|documento(?:\s+extranjero)?|dni|cedula|cédula)(?:\s+(?:n(?:u|ú)mero|nro\.?|n°|es))?\s*[:#]?\s*/iu, "");
+/** Un pasaporte tiene letras y números (o viene precedido de «pasaporte»); un nombre no tiene cifras. */
+const passportLike = (query: string) => { const clean = cleanForeignDocument(stripDocumentWords(query)); return clean.length >= 4 && clean.length <= 20 && /\d/.test(clean) && (/[A-Z]/.test(clean) || /^\s*(?:pasaporte|passport|documento|dni|c[eé]dula)/iu.test(query)); };
 const validPhone = (value: string) => !value || (/^[+\d()\s.-]{7,24}$/.test(value) && value.replace(/\D/g, "").length >= 8);
 const validEmail = (value: string) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const validRut = (value: string) => {
@@ -146,14 +153,14 @@ const tools = [
     name: "create_patient",
     title: "Crear ficha de paciente",
     description: "Crea una ficha en la base de Gestión Dental después de buscar primero en la app y Google Drive y solo tras la confirmación expresa del clínico. Al registrar pacientes nuevos, pide el nombre, los dos apellidos y la fecha de nacimiento; solo son obligatorios el nombre y un apellido: lo demás se advierte como pendiente y no bloquea. No inventes ni infieras nombres ni fechas. Si Drive ya tiene una carpeta de esa persona, vincúlala en vez de crear otra. Si el nombre ya existe y no hay RUT, aclara si es otra persona antes de usar confirmDifferentPatient=true.",
-    inputSchema: { type: "object", properties: { name: { type: "string", description: "Nombre completo" }, birthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD" }, rut: { type: "string", description: "RUT chileno o número de documento de identidad extranjero (DNI, cédula, DPI, pasaporte), si se conoce" }, documentType: { type: "string", enum: ["rut", "extranjero"], description: "rut (por defecto) para RUN/RUT chileno; extranjero para el documento de otro país" }, phone: { type: "string", description: "Teléfono, si se conoce" }, email: { type: "string", description: "Correo electrónico, si se conoce" }, reason: { type: "string", description: "Motivo de consulta, si se conoce" }, driveFolderId: { type: "string", description: "ID de la carpeta de Google Drive, si existe" }, driveSearchChecked: { type: "boolean", description: "true solo después de buscar y resolver si existe una ficha coincidente en Google Drive" }, confirmed: { type: "boolean", description: "true solo después de que el clínico confirme guardar" }, confirmDifferentPatient: { type: "boolean", description: "true solo después de aclarar que es otra persona con el mismo nombre" } }, required: ["name", "driveSearchChecked", "confirmed"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { name: { type: "string", description: "Nombre completo" }, birthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD" }, rut: { type: "string", description: "RUT chileno, número de pasaporte o de documento de identidad extranjero (DNI, cédula, DPI), si se conoce" }, documentType: { type: "string", enum: ["rut", "pasaporte", "extranjero"], description: "rut (por defecto) para RUN/RUT chileno; pasaporte para un pasaporte; extranjero para otro documento de otro país" }, documentCountry: { type: "string", description: "País que emitió el pasaporte o documento extranjero, si se conoce" }, phone: { type: "string", description: "Teléfono, si se conoce" }, email: { type: "string", description: "Correo electrónico, si se conoce" }, reason: { type: "string", description: "Motivo de consulta, si se conoce" }, driveFolderId: { type: "string", description: "ID de la carpeta de Google Drive, si existe" }, driveSearchChecked: { type: "boolean", description: "true solo después de buscar y resolver si existe una ficha coincidente en Google Drive" }, confirmed: { type: "boolean", description: "true solo después de que el clínico confirme guardar" }, confirmDifferentPatient: { type: "boolean", description: "true solo después de aclarar que es otra persona con el mismo nombre" } }, required: ["name", "driveSearchChecked", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: "update_patient_contact",
     title: "Actualizar contacto del paciente",
     description: "Actualiza únicamente campos confirmados de contacto. Envía el nombre dictado con todos los componentes que el clínico conozca y el ID verificado; una ficha antigua puede tener menos nombres. El servidor prioriza la coincidencia de más componentes y solicita RUT o fecha de nacimiento si hay empate. Los campos omitidos se conservan. Guarda solo después de la orden expresa del clínico y relee la ficha para verificar el cambio.",
-    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de la ficha encontrada" }, fullName: { type: "string", description: "Nombre registrado o nombre dictado con todos los componentes conocidos; la ficha puede tener menos componentes" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si hace falta" }, identityRut: { type: "string", description: "RUT vigente para distinguir homónimos, si hace falta" }, rut: { type: "string", description: "RUN / RUT chileno o documento de identidad extranjero que se desea guardar; omitir para conservarlo" }, documentType: { type: "string", enum: ["rut", "extranjero"], description: "rut (por defecto) o extranjero" }, phone: { type: "string", description: "Teléfono confirmado; omitir para conservarlo" }, email: { type: "string", description: "Correo confirmado; omitir para conservarlo" }, confirmed: { type: "boolean", description: "true solo después de la orden expresa del clínico" } }, required: ["patientId", "fullName", "confirmed"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de la ficha encontrada" }, fullName: { type: "string", description: "Nombre registrado o nombre dictado con todos los componentes conocidos; la ficha puede tener menos componentes" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si hace falta" }, identityRut: { type: "string", description: "RUT vigente para distinguir homónimos, si hace falta" }, rut: { type: "string", description: "RUN / RUT chileno o documento de identidad extranjero que se desea guardar; omitir para conservarlo" }, documentType: { type: "string", enum: ["rut", "pasaporte", "extranjero"], description: "rut (por defecto), pasaporte o extranjero (otro documento de otro país)" }, documentCountry: { type: "string", description: "País que emitió el pasaporte o documento extranjero, si se conoce" }, phone: { type: "string", description: "Teléfono confirmado; omitir para conservarlo" }, email: { type: "string", description: "Correo confirmado; omitir para conservarlo" }, confirmed: { type: "boolean", description: "true solo después de la orden expresa del clínico" } }, required: ["patientId", "fullName", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
@@ -351,7 +358,7 @@ function spokenRutText(value: string): string {
 }
 const documentArg = (value: unknown, type: unknown) => {
   const raw = typeof value === "string" ? value.trim().slice(0, 120) : "";
-  return (type === "extranjero" ? raw : spokenRutText(raw)).slice(0, 30);
+  return (type === "extranjero" || type === "pasaporte" ? raw : spokenRutText(raw)).slice(0, 30);
 };
 
 async function findPatient(ownerId: string, queryInput: unknown) {
@@ -368,6 +375,9 @@ async function findPatient(ownerId: string, queryInput: unknown) {
     if (rut.length < 7) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica el RUT completo para buscar con precisión." };
     if (!validRut(rut)) return { foundInApp: false, invalidQuery: "RUT", message: "El RUT no valida. Confírmalo antes de buscar en Drive o crear una ficha." };
     matches = await db.select(patientFields).from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.rut, rut))).limit(10);
+  } else if (passportLike(query)) {
+    // Pasaporte o documento extranjero («pasaporte AB123456»): se busca exacto, limpio de espacios y guiones.
+    matches = await db.select(patientFields).from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.rut, cleanForeignDocument(stripDocumentWords(query))))).limit(10);
   } else {
     const term = query.replace(/[%_\\]/g, " ").replace(/\s+/g, " ").trim();
     if (term.length < 3) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica un nombre más completo." };
@@ -572,7 +582,7 @@ async function createPatient(ownerId: string, args: JsonRecord) {
   const missingFields = hasMinimumPatientName(name) ? [] : ["nombre y un apellido"];
   if (missingFields.length) return { created: false, missingFields, nextQuestion: `Pregunta por ${missingFields[0].toLowerCase()}.` };
   if (birthDate && (!validDate(birthDate) || dateIsFuture(birthDate) || Number(birthDate.slice(0, 4)) < Number(dateInChile().slice(0, 4)) - 125)) return { created: false, invalidFields: ["Fecha de nacimiento"], message: "Revisa la fecha antes de guardar." };
-  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { created: false, invalidFields: ["RUT"], message: "El documento de identidad no es válido. Un RUT chileno debe tener dígito verificador; un documento extranjero, de 4 a 20 letras o números (usa documentType extranjero). El RUT o dígito verificador no es válido." };
+  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { created: false, invalidFields: ["RUT"], message: "El documento de identidad no es válido. Un RUT chileno debe tener dígito verificador; un pasaporte o documento extranjero, de 4 a 20 letras o números (usa documentType pasaporte o extranjero). El RUT o dígito verificador no es válido." };
   if (!validPhone(phone)) return { created: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };
   if (!validEmail(email)) return { created: false, invalidFields: ["Correo electrónico"], message: "Revisa el correo electrónico antes de guardar." };
   if (driveFolderId && !driveIdPattern.test(driveFolderId)) return { created: false, invalidFields: ["Carpeta de Drive"], message: "El ID de carpeta no tiene un formato válido." };
@@ -587,7 +597,8 @@ async function createPatient(ownerId: string, args: JsonRecord) {
   if (sameName.length && !rut && args.confirmDifferentPatient !== true) return { created: false, needsClarification: true, possibleDuplicates: sameName, message: "Ya hay una ficha con el mismo nombre. Confirma si se trata de otra persona antes de crear." };
   const timestamp = now();
   const [patient] = await db.insert(patients).values({ ownerId, name, birthDate, rut, phone, email, reason, status: "Evaluación", allergies: "Sin registrar", history: "Sin registrar", driveFolderId: driveFolderId || null, createdAt: timestamp, updatedAt: timestamp }).returning({ id: patients.id, name: patients.name, birthDate: patients.birthDate, rut: patients.rut, phone: patients.phone, email: patients.email, reason: patients.reason, status: patients.status, driveFolderId: patients.driveFolderId });
-  return { created: true, patient: { ...patient, rut: patient.rut || "" }, pendingFields: pendingPatientData(name, birthDate), nextStep: "Si corresponde, crea o vincula el respaldo de Drive. Después agrega la evolución de esta atención." };
+  if (rut && documentType !== "rut") await rememberDocumentKind(ownerId, patient.id, documentType, string(args.documentCountry, 60) || undefined);
+  return { created: true, patient: { ...patient, rut: patient.rut || "", documentType: rut ? documentType : "" }, pendingFields: pendingPatientData(name, birthDate), nextStep: "Si corresponde, crea o vincula el respaldo de Drive. Después agrega la evolución de esta atención." };
 }
 
 async function updatePatientContact(ownerId: string, args: JsonRecord) {
@@ -605,7 +616,7 @@ async function updatePatientContact(ownerId: string, args: JsonRecord) {
   const documentType = asDocumentType(args.documentType);
   const phone = hasPhone ? string(args.phone, 24) : undefined;
   const email = hasEmail ? string(args.email, 254) : undefined;
-  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
+  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType pasaporte o extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
   const rut = rutRaw ? storedDocument(rutRaw, documentType) : null;
   if (phone !== undefined && !validPhone(phone)) return { saved: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };
   if (email !== undefined && !validEmail(email)) return { saved: false, invalidFields: ["Correo electrónico"], message: "Revisa el correo electrónico antes de guardar." };
@@ -631,7 +642,8 @@ async function updatePatientContact(ownerId: string, args: JsonRecord) {
   if (!verified || (hasRut && verified.rut !== rut) || (phone !== undefined && verified.phone !== phone) || (email !== undefined && verified.email !== email)) {
     return { saved: false, verificationFailed: true, patient: { id: existing.id, name: existing.name }, message: "No pude confirmar el contacto al releer la ficha." };
   }
-  return { saved: true, verified: true, patient: verified, updatedFields: [hasRut ? "rut" : "", phone !== undefined ? "phone" : "", email !== undefined ? "email" : ""].filter(Boolean) };
+  if (hasRut) await rememberDocumentKind(ownerId, patientId, rut && documentType !== "rut" ? documentType : "", string(args.documentCountry, 60) || undefined);
+  return { saved: true, verified: true, patient: { ...verified, ...(hasRut ? { documentType: rut ? documentType : "" } : {}) }, updatedFields: [hasRut ? "rut" : "", phone !== undefined ? "phone" : "", email !== undefined ? "email" : ""].filter(Boolean) };
 }
 
 async function appendEvolution(ownerId: string, args: JsonRecord) {

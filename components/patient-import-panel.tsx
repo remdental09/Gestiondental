@@ -11,7 +11,7 @@ import {
   FIELD_GROUPS, KIND_LABEL, autoMap, buildApptRows, buildNoteRows, buildPatientRows, decodeText, detectSheetKind, findHeaderRow,
   foldHeader, parseDelimited, rejectedCsv, type Cell, type FieldKey, type PatientRow, type RejectedRow,
 } from "@/lib/patient-import";
-import { formatChileanRut } from "@/lib/patient-document";
+import { displayDocument } from "@/lib/patient-document";
 
 type Sheet = { id: string; file: string; sheet: string; header: Cell[]; rows: Cell[][]; firstLine: number; mapping: Array<FieldKey | ""> };
 type Outcome = { line: number; outcome: "creado" | "actualizado" | "omitido" | "error"; detail?: string };
@@ -216,11 +216,11 @@ export function PatientImportPanel() {
         {kind === "pacientes" && <>
           <div className="hidden overflow-hidden rounded-lg border border-[#efe9e3] 2xl:block">
             <table className="w-full table-fixed text-left text-sm" data-testid="importar-vista-previa">
-              <thead className="bg-[#fbf7f4] text-xs text-[#534f61]"><tr><th className="p-2">Fila</th><th className="p-2">Estado</th><th className="p-2">Nombre</th><th className="p-2">RUT</th><th className="p-2">Nacimiento</th><th className="p-2">Teléfono</th><th className="p-2">Correo</th><th className="p-2">Avisos</th></tr></thead>
+              <thead className="bg-[#fbf7f4] text-xs text-[#534f61]"><tr><th className="p-2">Fila</th><th className="p-2">Estado</th><th className="p-2">Nombre</th><th className="p-2">RUT / pasaporte</th><th className="p-2">Nacimiento</th><th className="p-2">Teléfono</th><th className="p-2">Correo</th><th className="p-2">Avisos</th></tr></thead>
               <tbody>{patientRows.slice(0, 8).map(row => <tr key={row.line} className="border-t border-[#f7f0ea] align-top">
                 <td className="break-words p-2 text-[#6e6b7b]">{row.line}</td>
                 <td className="break-words p-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></td>
-                <td className="break-words p-2">{row.data.name || "—"}</td><td className="break-words p-2">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</td>
+                <td className="break-words p-2">{row.data.name || "—"}</td><td className="break-words p-2">{row.data.rut ? `${row.data.docKind === "pasaporte" ? "Pasaporte " : ""}${displayDocument(row.data.rut, row.data.docKind || undefined)}` : "—"}</td>
                 <td className="break-words p-2">{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</td><td className="break-words p-2">{row.data.phone || "—"}</td><td className="break-words p-2">{row.data.email || "—"}</td>
                 <td className="break-words p-2 text-xs text-[#8a2f3c]">{[...row.errors, ...row.warnings, row.duplicateOf ? `Igual a la fila ${row.duplicateOf}` : ""].filter(Boolean).join(" · ")}</td>
               </tr>)}</tbody>
@@ -231,7 +231,7 @@ export function PatientImportPanel() {
               <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-[#6e6b7b]">Fila {row.line}</span><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[row.status].className}`}>{STATUS[row.status].label}</span></div>
               <h3 className="mt-1 break-words font-semibold">{row.data.name || "Sin nombre"}</h3>
               <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1 text-xs sm:grid-cols-2">
-                <div><dt className="text-[#6e6b7b]">RUT</dt><dd className="break-words">{row.data.rut ? formatChileanRut(row.data.rut) : "—"}</dd></div>
+                <div><dt className="text-[#6e6b7b]">RUT / pasaporte</dt><dd className="break-words">{row.data.rut ? `${row.data.docKind === "pasaporte" ? "Pasaporte " : ""}${displayDocument(row.data.rut, row.data.docKind || undefined)}` : "—"}</dd></div>
                 <div><dt className="text-[#6e6b7b]">Nacimiento</dt><dd>{row.data.birthDate ? row.data.birthDate.split("-").reverse().join("-") : "—"}</dd></div>
                 <div><dt className="text-[#6e6b7b]">Teléfono</dt><dd className="break-words">{row.data.phone || "—"}</dd></div>
                 <div><dt className="text-[#6e6b7b]">Correo</dt><dd className="break-words">{row.data.email || "—"}</dd></div>
@@ -241,7 +241,7 @@ export function PatientImportPanel() {
           </div>
         </>}
         {(kind === "evoluciones" || kind === "citas") && <ul className="space-y-1 text-sm text-[#534f61]">
-          {(kind === "evoluciones" ? notes : appts).slice(0, 5).map(row => <li key={row.line} className="rounded bg-[#fdfaf8] p-2"><span className="text-[#6e6b7b]">Fila {row.line}:</span> {row.rut ? formatChileanRut(row.rut) : "sin RUT"} · {"date" in row ? `${row.date.split("-").reverse().join("-")} · ${row.text.slice(0, 80)}` : `${row.day.split("-").reverse().join("-")} ${row.time} · ${row.reason}`}{row.errors.length > 0 && <span className="block text-xs text-[#8a2f3c]">{row.errors.join(" · ")}</span>}</li>)}
+          {(kind === "evoluciones" ? notes : appts).slice(0, 5).map(row => <li key={row.line} className="rounded bg-[#fdfaf8] p-2"><span className="text-[#6e6b7b]">Fila {row.line}:</span> {row.rut ? displayDocument(row.rut) : "sin RUT ni pasaporte"} · {"date" in row ? `${row.date.split("-").reverse().join("-")} · ${row.text.slice(0, 80)}` : `${row.day.split("-").reverse().join("-")} ${row.time} · ${row.reason}`}{row.errors.length > 0 && <span className="block text-xs text-[#8a2f3c]">{row.errors.join(" · ")}</span>}</li>)}
         </ul>}
       </div>;
     })}

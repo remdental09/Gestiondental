@@ -51,7 +51,7 @@ test("encabezados en español (Dentalsoft u otros) se reconocen con tildes, N°,
 });
 
 test("RUT: formatos, dígito verificador y DV en otra columna", () => {
-  assert.deepEqual(normalizeRut("12.345.678-5"), { value: "123456785", valid: true, empty: false });
+  assert.deepEqual(normalizeRut("12.345.678-5"), { value: "123456785", valid: true, empty: false, kind: "" });
   assert.equal(normalizeRut("12345678-k").valid, false);
   assert.equal(normalizeRut(12345678, "5").value, "123456785");
   assert.equal(normalizeRut("12345678", "5").valid, true);

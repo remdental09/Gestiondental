@@ -41,3 +41,15 @@ export async function saveProfile(ownerId: string, patientId: number, input: unk
   ).bind(ownerId, patientId, JSON.stringify(profile), new Date().toISOString()).run();
   return profile;
 }
+
+/**
+ * Guarda en los datos adicionales si el documento de la ficha es pasaporte u otro documento extranjero (y su país),
+ * conservando el resto del perfil. Con RUT o sin documento se borra la marca. `base` es el perfil que llegó en la
+ * misma solicitud; si no llegó, se usa el guardado.
+ */
+export async function saveDocumentKind(ownerId: string, patientId: number, kind: "" | "pasaporte" | "extranjero", country: string | undefined, base?: unknown): Promise<PatientProfile> {
+  const current = base === undefined ? (await loadProfiles(ownerId)).get(patientId) ?? emptyProfile() : normalizeProfile(base);
+  const next = { ...current, documentType: kind, documentCountry: kind ? (country ?? current.documentCountry) : "" };
+  if (base === undefined && next.documentType === current.documentType && next.documentCountry === current.documentCountry) return current;
+  return saveProfile(ownerId, patientId, next);
+}

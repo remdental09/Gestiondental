@@ -51,7 +51,7 @@ test('nuevo ingreso por voz: fecha, teléfono y correo dictados quedan en el for
 test('nuevo ingreso por voz: basta con nombre y apellido; lo demás queda pendiente sin bloquear', () => {
   const basic = prepareLivePatientIntake({ name: 'ana prueba', save: true }, today);
   assert.deepEqual(basic, { fields: { name: 'Ana Prueba' }, problems: [] });
-  assert.deepEqual(livePatientPending({ name: 'Ana Prueba', rut: '', birthDate: '', phone: '' }), ['segundo apellido', 'RUT', 'fecha de nacimiento', 'teléfono']);
+  assert.deepEqual(livePatientPending({ name: 'Ana Prueba', rut: '', birthDate: '', phone: '' }), ['segundo apellido', 'RUT o pasaporte', 'fecha de nacimiento', 'teléfono']);
   const full = prepareLivePatientIntake({ name: 'Ana Prueba Ficticia', rut: '12.345.678 raya 5', birthDate: '15/03/1980', phone: '9 1234 5678' }, today);
   assert.deepEqual(full, { fields: { name: 'Ana Prueba Ficticia', rut: '12.345.678-5', docType: 'rut', birthDate: '1980-03-15', phone: '+56912345678' }, problems: [] });
   assert.deepEqual(livePatientPending({ name: 'Ana Prueba Ficticia', rut: '12.345.678-5', birthDate: '1980-03-15', phone: '+56912345678' }), []);

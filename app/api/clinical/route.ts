@@ -17,7 +17,7 @@ import { loadAddresses, saveAddress } from "@/app/patient-address-db";
 import { emptyAddress } from "@/lib/patient-address";
 import { declarationHighlights, declarationToAnamnesis, readHealthDeclaration } from "@/lib/health-declaration";
 import { saveAnamnesis } from "@/app/anamnesis-db";
-import { loadProfiles, saveProfile } from "@/app/patient-profile-db";
+import { loadProfiles, saveDocumentKind, saveProfile } from "@/app/patient-profile-db";
 import { chileDay } from "@/lib/chile-day";
 import { emptyProfile, normalizeProfile, profilePhonesValid } from "@/lib/patient-profile";
 import { displayName } from "@/lib/clinician-profile";
@@ -47,7 +47,7 @@ import { CALENDAR_SYNC_STATE_SQL, agendaSyncedAt, type CalendarSyncState } from 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
 
-import { asDocumentType, isValidDocument, storedDocument } from "@/lib/patient-document";
+import { asDocumentType, documentInvalidMessage, isForeignType, isValidDocument, storedDocument, storedDocumentKind } from "@/lib/patient-document";
 
 const now = () => new Date().toISOString();
 const cleanRut = (value: string) => value.toUpperCase().replace(/[^0-9K]/g, "");
@@ -65,6 +65,12 @@ const ANNULLED_REQUEST = "La evolución anterior de este gesto fue anulada. Puls
 type ChartHistoryMetadata = { source: "manual" | "evolution"; sourceEvolutionId?: number; sourceActionId?: string; clinicalDate?: string; title: string; detail?: string };
 const error = (message: string, status = 400) => Response.json({ error: message }, { status });
 const string = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+/** País del pasaporte o documento extranjero: el que llega aparte o el de los datos adicionales; undefined = no cambia. */
+const documentCountryOf = (input: Record<string, unknown>): string | undefined => {
+  if (typeof input.documentCountry === "string") return string(input.documentCountry, 60);
+  const profile = input.profile as Record<string, unknown> | undefined;
+  return profile && typeof profile.documentCountry === "string" ? string(profile.documentCountry, 60) : undefined;
+};
 const normalizePatientName = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 // Fecha de atención opcional (registro retroactivo): válida, no futura y no anterior a 5 años.
 const attentionDateOk = (value: string) => !value || (validDate(value) && value <= dateInChile() && Number(value.slice(0, 4)) >= Number(dateInChile().slice(0, 4)) - 5);
@@ -485,11 +491,11 @@ async function handlePost(request: Request) {
         }
       }
       const address = await saveAddress(ownerId, p.id, input.address).catch(() => emptyAddress());
-      const profile = await saveProfile(ownerId, p.id, input.profile).catch(() => emptyProfile());
+      const profile = await saveDocumentKind(ownerId, p.id, storedDocumentKind(documentType, Boolean(rut)), documentCountryOf(input), input.profile ?? {}).catch(() => emptyProfile());
       // La declaración de salud del preingreso pasa a la anamnesis al confirmar la ficha (el profesional la revisó en el aviso del preingreso).
       // La declaración original queda intacta en patient_intake_links como respaldo de lo que firmó el paciente.
       const healthSaved = intakeHealth ? await saveAnamnesis(ownerId, p.id, declarationToAnamnesis(intakeHealth)).then(() => true, () => false) : false;
-      return Response.json({ patient: { ...p, rut: documentType === "extranjero" ? (rut ?? "") : rutRaw || "", intakeCompleted: intakeId !== null, address, profile }, healthDeclarationSaved: healthSaved }, { status: 201 });
+      return Response.json({ patient: { ...p, rut: isForeignType(documentType) ? (rut ?? "") : rutRaw || "", intakeCompleted: intakeId !== null, address, profile }, healthDeclarationSaved: healthSaved }, { status: 201 });
     }
     if (action === "previewDriveRecords" || action === "importDriveRecords") {
       const importer = await getChatGPTUser();
@@ -771,7 +777,7 @@ async function handlePost(request: Request) {
       const hasRut = rutSent !== null && rutSent !== (patient.rut ?? "").trim();
       const rutRaw = hasRut ? rutSent ?? "" : "";
       const documentType = asDocumentType(input.documentType);
-      if (hasRut && rutRaw && !isValidDocument(rutRaw, documentType)) return error(documentType === "extranjero" ? "Revisa el documento de identidad: de 4 a 20 letras o números, con al menos un número." : "Revisa el RUN / RUT y su dígito verificador.");
+      if (hasRut && rutRaw && !isValidDocument(rutRaw, documentType)) return error(isForeignType(documentType) ? `Revisa el documento de identidad. ${documentInvalidMessage(documentType)}` : "Revisa el RUN / RUT y su dígito verificador.");
       const rut = rutRaw ? storedDocument(rutRaw, documentType) : null;
       if (rut) {
         const [duplicate] = await db.select({ id: patients.id }).from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.rut, rut), ne(patients.id, patientId))).limit(1);
@@ -786,9 +792,13 @@ async function handlePost(request: Request) {
       const address = Object.prototype.hasOwnProperty.call(input, "address")
         ? await saveAddress(ownerId, patientId, input.address)
         : (await loadAddresses(ownerId)).get(patientId) ?? emptyAddress();
-      const profile = Object.prototype.hasOwnProperty.call(input, "profile")
-        ? await saveProfile(ownerId, patientId, input.profile)
-        : (await loadProfiles(ownerId)).get(patientId) ?? emptyProfile();
+      const hasProfile = Object.prototype.hasOwnProperty.call(input, "profile");
+      // El tipo de documento (pasaporte, extranjero o RUT) se guarda en los datos adicionales cuando llega documentType.
+      const profile = Object.prototype.hasOwnProperty.call(input, "documentType")
+        ? await saveDocumentKind(ownerId, patientId, storedDocumentKind(documentType, Boolean(updated.rut)), documentCountryOf(input), hasProfile ? input.profile : undefined)
+        : hasProfile
+          ? await saveProfile(ownerId, patientId, input.profile)
+          : (await loadProfiles(ownerId)).get(patientId) ?? emptyProfile();
       return Response.json({ patient: { ...updated, rut: updated.rut || "", address, profile } });
     }
     if (action === "addNote") {

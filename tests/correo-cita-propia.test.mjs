@@ -118,3 +118,12 @@ test('con base real: envío automático, confirmación del paciente y aislamient
   assert.equal((await db.sentReminders('A'))[-1], undefined);
   assert.ok(chileLocalToIso(day, '16:00'));
 });
+
+test('sin correo de envío, el diálogo explica dónde conectarlo y quién puede hacerlo', () => {
+  const route = src('app/api/appointment-mail/route.ts');
+  assert.match(route, /needsSender: true, canConnect: managesSpace\(user\)/);
+  const page = src('app/page.tsx');
+  assert.match(page, /data-testid="appointment-mail-needs-sender"/);
+  assert.match(page, /mailDialog\.canConnect\?[\s\S]*?href="\/api\/drive\/connect\?mail=1"/);
+  assert.match(page, /Pídele al titular o a un administrador/);
+});

@@ -3,19 +3,19 @@
  * Funciones puras: decodificar, separar columnas, reconocer encabezados en español, validar RUT y fechas.
  * Nada se guarda aquí; la pantalla muestra la vista previa y el servidor guarda solo al confirmar.
  */
-import { cleanRutValue, isValidChileanRut } from "./patient-document.ts";
+import { cleanForeignDocument, cleanRutValue, isValidChileanRut, isValidForeignDocument } from "./patient-document.ts";
 import { richTextToPlain } from "./rich-text.ts";
 
 export type Cell = string | number | boolean | null | undefined;
 export type FieldKey =
-  | "rut" | "dv" | "nombres" | "apellidoPaterno" | "apellidoMaterno" | "nombreCompleto" | "fechaNacimiento" | "sexo" | "telefono" | "celular"
+  | "rut" | "dv" | "pasaporte" | "nombres" | "apellidoPaterno" | "apellidoMaterno" | "nombreCompleto" | "fechaNacimiento" | "sexo" | "telefono" | "celular"
   | "email" | "direccion" | "comuna" | "prevision" | "observaciones" | "alertas" | "ficha"
   | "fechaAtencion" | "evolucion" | "profesional" | "pieza"
   | "fechaCita" | "horaCita" | "motivoCita";
 export type SheetKind = "pacientes" | "evoluciones" | "citas" | "presupuestos" | "pagos" | "desconocido";
 
 export const FIELD_GROUPS: Array<{ label: string; fields: Array<[FieldKey, string]> }> = [
-  { label: "Paciente", fields: [["rut", "RUT / RUN"], ["dv", "Dígito verificador (DV)"], ["nombreCompleto", "Nombre completo"], ["nombres", "Nombres"], ["apellidoPaterno", "Apellido paterno"], ["apellidoMaterno", "Apellido materno"], ["fechaNacimiento", "Fecha de nacimiento"], ["sexo", "Sexo"], ["celular", "Celular"], ["telefono", "Teléfono"], ["email", "Correo"], ["direccion", "Dirección"], ["comuna", "Comuna"], ["prevision", "Previsión (Fonasa / Isapre)"], ["observaciones", "Observaciones / antecedentes"], ["alertas", "Alertas / alergias"], ["ficha", "N° de ficha"]] },
+  { label: "Paciente", fields: [["rut", "RUT / RUN"], ["dv", "Dígito verificador (DV)"], ["pasaporte", "Pasaporte (extranjeros sin RUT)"], ["nombreCompleto", "Nombre completo"], ["nombres", "Nombres"], ["apellidoPaterno", "Apellido paterno"], ["apellidoMaterno", "Apellido materno"], ["fechaNacimiento", "Fecha de nacimiento"], ["sexo", "Sexo"], ["celular", "Celular"], ["telefono", "Teléfono"], ["email", "Correo"], ["direccion", "Dirección"], ["comuna", "Comuna"], ["prevision", "Previsión (Fonasa / Isapre)"], ["observaciones", "Observaciones / antecedentes"], ["alertas", "Alertas / alergias"], ["ficha", "N° de ficha"]] },
   { label: "Evolución", fields: [["fechaAtencion", "Fecha de la atención"], ["evolucion", "Texto de la evolución"], ["profesional", "Profesional"], ["pieza", "Pieza"]] },
   { label: "Cita", fields: [["fechaCita", "Fecha de la cita"], ["horaCita", "Hora de la cita"], ["motivoCita", "Motivo de la cita"]] },
 ];
@@ -24,6 +24,7 @@ export const FIELD_LABEL = Object.fromEntries(FIELD_GROUPS.flatMap(group => grou
 const SYNONYMS: Record<FieldKey, string[]> = {
   rut: ["rut", "run", "rut paciente", "rut del paciente", "run paciente", "documento", "n documento", "numero documento", "numero de documento", "cedula", "cedula identidad", "ci", "dni", "identificacion", "rut sin dv"],
   dv: ["dv", "digito verificador", "digito", "dig verificador"],
+  pasaporte: ["pasaporte", "n pasaporte", "nro pasaporte", "numero pasaporte", "numero de pasaporte", "passport", "passport number", "documento extranjero"],
   nombres: ["nombres", "nombre", "primer nombre", "nombres paciente"],
   apellidoPaterno: ["apellido paterno", "ap paterno", "apellido 1", "primer apellido", "paterno", "apellido", "apellidos"],
   apellidoMaterno: ["apellido materno", "ap materno", "apellido 2", "segundo apellido", "materno"],
@@ -164,16 +165,36 @@ export function parseDelimited(text: string, delimiter = detectDelimiter(text)):
 
 // ---------- Valores ----------
 
-/** RUT: acepta «12.345.678-5», «123456785», «12345678-k» o el cuerpo con el DV en otra columna. */
-export function normalizeRut(value: Cell, dv?: Cell): { value: string; valid: boolean; empty: boolean } {
+export type ImportedDocumentKind = "" | "pasaporte" | "extranjero";
+
+/**
+ * RUT: acepta «12.345.678-5», «123456785», «12345678-k» o el cuerpo con el DV en otra columna. Un valor con letras
+ * (fuera de la K final), como «AB123456», no es un RUT: se toma como documento extranjero (kind «extranjero»).
+ */
+export function normalizeRut(value: Cell, dv?: Cell): { value: string; valid: boolean; empty: boolean; kind: ImportedDocumentKind } {
   let raw = String(value ?? "").trim();
   if (typeof value === "number") raw = String(Math.trunc(value));
   const digit = String(dv ?? "").trim();
+  const foreign = cleanForeignDocument(raw);
+  if (!digit && /[A-Z]/.test(foreign.replace(/K$/, "")) && isValidForeignDocument(foreign)) return { value: foreign, valid: true, empty: false, kind: "extranjero" };
   if (digit) raw = `${raw.replace(/-.*$/, "")}-${digit}`;
   const clean = cleanRutValue(raw);
-  if (!clean) return { value: "", valid: false, empty: true };
-  return { value: clean, valid: clean.length >= 2 && isValidChileanRut(clean), empty: false };
+  if (!clean) return { value: "", valid: false, empty: true, kind: "" };
+  return { value: clean, valid: clean.length >= 2 && isValidChileanRut(clean), empty: false, kind: "" };
 }
+
+/** Pasaporte de una columna propia: de 4 a 20 letras o números, sin dígito verificador. */
+export function normalizePassport(value: Cell): { value: string; valid: boolean; empty: boolean; kind: ImportedDocumentKind } {
+  const clean = cleanForeignDocument(typeof value === "number" ? String(Math.trunc(value)) : String(value ?? ""));
+  if (!clean) return { value: "", valid: false, empty: true, kind: "" };
+  return { value: clean, valid: isValidForeignDocument(clean), empty: false, kind: "pasaporte" };
+}
+
+/** Documento de la fila: el RUT si viene; si no, el pasaporte. */
+const rowDocument = (get: (field: FieldKey) => Cell) => {
+  const rut = normalizeRut(get("rut"), get("dv"));
+  return rut.empty ? normalizePassport(get("pasaporte")) : rut;
+};
 
 const realDate = (y: number, m: number, d: number) => {
   const date = new Date(Date.UTC(y, m - 1, d));
@@ -255,7 +276,7 @@ const longText = (value: Cell, max: number) => String(value ?? "").replace(/\r\n
 // ---------- Filas ----------
 
 export type RowStatus = "nuevo" | "existe" | "duplicado" | "error";
-export type PatientDraft = { name: string; rut: string; birthDate: string; gender: string; phone: string; email: string; street: string; commune: string; insurance: string; insurer: string; history: string; allergies: string; ficha: string };
+export type PatientDraft = { name: string; rut: string; docKind?: ImportedDocumentKind; birthDate: string; gender: string; phone: string; email: string; street: string; commune: string; insurance: string; insurer: string; history: string; allergies: string; ficha: string };
 export type PatientRow = { line: number; status: RowStatus; data: PatientDraft; errors: string[]; warnings: string[]; duplicateOf?: number };
 
 const pick = (row: Cell[], mapping: Array<FieldKey | "">, field: FieldKey): Cell => { const i = mapping.indexOf(field); return i >= 0 ? row[i] : ""; };
@@ -269,9 +290,9 @@ export function buildPatientRows(rows: Cell[][], mapping: Array<FieldKey | "">, 
     const errors: string[] = [], warnings: string[] = [];
     const name = tidy(get("nombreCompleto"), 180) || [get("nombres"), get("apellidoPaterno"), get("apellidoMaterno")].map(v => tidy(v, 80)).filter(Boolean).join(" ");
     if (!name) errors.push("Sin nombre");
-    const rut = normalizeRut(get("rut"), get("dv"));
-    if (!rut.empty && !rut.valid) errors.push(`RUT inválido (${tidy(get("rut"), 20)}${tidy(get("dv"), 2) ? `-${tidy(get("dv"), 2)}` : ""}): dígito verificador no coincide`);
-    if (rut.empty) warnings.push("Sin RUT: no se puede detectar si ya existe");
+    const rut = rowDocument(get);
+    if (!rut.empty && !rut.valid) errors.push(rut.kind === "pasaporte" ? `Pasaporte inválido (${tidy(get("pasaporte"), 20)}): debe tener de 4 a 20 letras o números` : `RUT inválido (${tidy(get("rut"), 20)}${tidy(get("dv"), 2) ? `-${tidy(get("dv"), 2)}` : ""}): dígito verificador no coincide`);
+    if (rut.empty) warnings.push("Sin RUT ni pasaporte: no se puede detectar si ya existe");
     const birthRaw = get("fechaNacimiento");
     let birthDate = parseDateAny(birthRaw, today) ?? "";
     if (String(birthRaw ?? "").trim() && !birthDate) warnings.push(`Fecha de nacimiento no reconocida (${tidy(birthRaw, 20)})`);
@@ -284,7 +305,7 @@ export function buildPatientRows(rows: Cell[][], mapping: Array<FieldKey | "">, 
     const ficha = tidy(get("ficha"), 40);
     const observaciones = richTextToPlain(longText(get("observaciones"), 2500));
     const data: PatientDraft = {
-      name, rut: rut.valid ? rut.value : "", birthDate, gender: normalizeGender(get("sexo")), phone, email,
+      name, rut: rut.valid ? rut.value : "", ...(rut.valid && rut.kind ? { docKind: rut.kind } : {}), birthDate, gender: normalizeGender(get("sexo")), phone, email,
       street: tidy(get("direccion"), 160), commune: tidy(get("comuna"), 80), insurance, insurer,
       history: [observaciones, ficha ? `N° de ficha en el sistema anterior: ${ficha}` : ""].filter(Boolean).join("\n").slice(0, 3000),
       allergies: richTextToPlain(longText(get("alertas"), 1000)), ficha,
@@ -313,13 +334,13 @@ export function buildNoteRows(rows: Cell[][], mapping: Array<FieldKey | "">, kno
   const todayIso = today.toISOString().slice(0, 10);
   return rows.map((row, offset) => {
     const get = (field: FieldKey) => pick(row, mapping, field), errors: string[] = [];
-    const rut = normalizeRut(get("rut"), get("dv"));
+    const rut = rowDocument(get);
     const date = parseDateAny(get("fechaAtencion"), today) ?? "";
     // Otras plataformas exportan la evolución como JSON de su editor ({"ops":[…]}): se guarda solo el texto.
     // El identificador se calcula con el texto original, así repetir una importación antigua no la duplica.
     const rawText = longText(get("evolucion"), 20000), text = richTextToPlain(rawText);
-    if (!rut.valid) errors.push(rut.empty ? "Sin RUT para vincular al paciente" : "RUT inválido");
-    else if (!knownRuts.has(rut.value)) errors.push("No hay ficha con ese RUT");
+    if (!rut.valid) errors.push(rut.empty ? "Sin RUT ni pasaporte para vincular al paciente" : "RUT o pasaporte inválido");
+    else if (!knownRuts.has(rut.value)) errors.push("No hay ficha con ese RUT o pasaporte");
     if (!date) errors.push("Fecha de atención no reconocida");
     else if (date > todayIso) errors.push("Fecha de atención futura");
     if (!text) errors.push("Evolución vacía");
@@ -332,12 +353,12 @@ export function buildNoteRows(rows: Cell[][], mapping: Array<FieldKey | "">, kno
 export function buildApptRows(rows: Cell[][], mapping: Array<FieldKey | "">, knownRuts: ReadonlySet<string>, firstLine = 2, today = new Date()): ApptDraft[] {
   return rows.map((row, offset) => {
     const get = (field: FieldKey) => pick(row, mapping, field), errors: string[] = [];
-    const rut = normalizeRut(get("rut"), get("dv"));
+    const rut = rowDocument(get);
     const dateCell = get("fechaCita");
     const day = parseDateAny(dateCell, today) ?? "";
     const time = parseTimeAny(get("horaCita")) ?? (typeof dateCell === "number" ? parseTimeAny(dateCell) : parseTimeAny(String(dateCell ?? "").replace(/^\S+/, ""))) ?? "";
-    if (!rut.valid) errors.push(rut.empty ? "Sin RUT para vincular al paciente" : "RUT inválido");
-    else if (!knownRuts.has(rut.value)) errors.push("No hay ficha con ese RUT");
+    if (!rut.valid) errors.push(rut.empty ? "Sin RUT ni pasaporte para vincular al paciente" : "RUT o pasaporte inválido");
+    else if (!knownRuts.has(rut.value)) errors.push("No hay ficha con ese RUT o pasaporte");
     if (!day) errors.push("Fecha de la cita no reconocida");
     if (!time) errors.push("Hora de la cita no reconocida");
     return { line: firstLine + offset, rut: rut.valid ? rut.value : "", day, time, reason: tidy(get("motivoCita"), 150) || "Cita importada", errors };
