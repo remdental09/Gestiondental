@@ -1,0 +1,31 @@
+import type { ScreenDetails } from "./live-ui.ts";
+
+/**
+ * Estado de la pantalla para Niza: en qué sección quedó, qué pestaña y ficha están abiertas, si hay un diálogo y qué
+ * campos obligatorios faltan. Cada herramienta de pantalla lo devuelve en `state` y `get_screen_state` lo entrega a
+ * pedido, para que Niza confirme dónde quedó y se corrija sola en vez de suponer.
+ */
+export type LiveScreen = { section: string; tab?: string; patient?: string };
+export type LiveScreenState = LiveScreen & ScreenDetails;
+
+export const liveScreenNames = new Set(["get_screen_state"]);
+
+export const liveScreenFunctions = [{
+  type: "function" as const, name: "get_screen_state", strict: false,
+  description: "Dice qué hay en la pantalla de SpeakDent ahora: sección, pestaña y ficha abiertas, diálogo abierto, campos obligatorios vacíos o con error (pendingFields) y avisos (alerts). Úsala antes de actuar si no sabes dónde está el profesional, y después de llenar un formulario para ver qué falta. No cambia nada.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+}];
+
+/** Junta la pantalla que informa la app con lo que se ve en ella (diálogo, campos pendientes y avisos). */
+export function liveScreenState(screen: LiveScreen | undefined, details: ScreenDetails): LiveScreenState {
+  const base: LiveScreen = screen?.section ? { section: screen.section } : { section: "desconocida" };
+  if (screen?.tab) base.tab = screen.tab;
+  if (screen?.patient) base.patient = screen.patient;
+  return { ...base, ...(details.dialog ? { dialog: details.dialog } : {}), pendingFields: details.pendingFields, alerts: details.alerts };
+}
+
+/** Texto breve del estado (para el panel y para el registro de fallos, sin el nombre del paciente). */
+export function describeScreen(screen: LiveScreen | undefined, withPatient = false): string {
+  if (!screen?.section) return "pantalla desconocida";
+  return [screen.section, screen.tab, withPatient ? screen.patient : ""].filter(Boolean).join(" › ");
+}

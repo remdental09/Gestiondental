@@ -1,9 +1,11 @@
 import { chileToFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
+import { PATIENT_TAB_GUIDE, PATIENT_TAB_IDS, SECTION_GUIDE, SECTION_IDS, SPEAKDENT_PATIENT_TABS, SPEAKDENT_SECTIONS, resolvePatientTab, resolveSection } from "./speakdent-map.ts";
 
 // Navegación por voz de GPT-Live: funciones que se ejecutan en el navegador, sin leer ni cambiar datos.
 // La aplicación solo cambia de pantalla; los datos que se muestran siguen sujetos a los permisos de siempre.
-export const LIVE_SECTIONS = ["Inicio", "Resumen", "Dashboard", "Pacientes", "Agenda", "Controles", "Presupuestos", "Caja", "Pagos", "Imagenología recibida", "Exámenes y pases", "Aranceles", "Configuración", "Documentación", "Inventario"] as const;
-export const LIVE_PATIENT_TABS = ["evoluciones", "historial", "odontograma", "periodontograma", "imagenes", "cadcam", "productos", "endodoncia", "implantologia", "ortodoncia", "presupuestos", "pagos", "aranceles"] as const;
+// Los destinos salen del mapa de pantallas (lib/speakdent-map.ts): Niza no puede pedir uno que no esté allí.
+export const LIVE_SECTIONS = SECTION_IDS;
+export const LIVE_PATIENT_TABS = PATIENT_TAB_IDS;
 export const liveNavigationNames = new Set(["open_section", "open_patient_record", "open_agenda_date", "shift_agenda", "open_received_file"]);
 
 export type LiveNavigation = { kind: "section"; section: string } | { kind: "patient"; patientId: number; tab: string; evolutionIds?: number[]; expandAll?: boolean; imageId?: number; tooth?: number } | { kind: "agenda"; day: string; view: "day" | "week" } | { kind: "agenda_shift"; direction: "next" | "previous"; unit: "day" | "week" } | { kind: "received_file"; imageId: number; mode: "medico" | "imagen" };
@@ -27,7 +29,8 @@ export function parseLiveNavigation(name: string, args: unknown): LiveNavigation
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const value = args as Record<string, unknown>;
   if (name === "open_section") {
-    return typeof value.section === "string" && (LIVE_SECTIONS as readonly string[]).includes(value.section) ? { kind: "section", section: value.section } : null;
+    const section = resolveSection(value.section);
+    return section ? { kind: "section", section } : null;
   }
   if (name === "open_agenda_date") {
     if (typeof value.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) return null;
@@ -44,8 +47,8 @@ export function parseLiveNavigation(name: string, args: unknown): LiveNavigation
   }
   if (name === "open_patient_record") {
     const patientId = Number(value.patientId);
-    const tab = value.tab === undefined || value.tab === null || value.tab === "" ? "evoluciones" : value.tab;
-    if (!Number.isSafeInteger(patientId) || patientId <= 0 || typeof tab !== "string" || !(LIVE_PATIENT_TABS as readonly string[]).includes(tab)) return null;
+    const tab = value.tab === undefined || value.tab === null || value.tab === "" ? "evoluciones" : resolvePatientTab(value.tab);
+    if (!Number.isSafeInteger(patientId) || patientId <= 0 || !tab) return null;
     const ids = Array.isArray(value.evolutionIds) ? value.evolutionIds.map(Number).filter(id => Number.isSafeInteger(id) && id > 0).slice(0, 30) : [];
     const expandAll = value.expandAll === true;
     const imageId = value.imageId === undefined ? undefined : Number(value.imageId);
@@ -64,6 +67,35 @@ export function parseLiveNavigation(name: string, args: unknown): LiveNavigation
     return target;
   }
   return null;
+}
+
+/**
+ * Cuando parseLiveNavigation rechaza un destino, explica por qué y entrega la lista válida del mapa,
+ * para que Niza se corrija sola en el siguiente intento en vez de inventar otra ruta.
+ */
+export function liveNavigationProblem(name: string, args: unknown): { message: string; validDestinations?: string[] } {
+  const value = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
+  const sections = SPEAKDENT_SECTIONS.map(item => item.id);
+  const tabs = SPEAKDENT_PATIENT_TABS.map(item => `${item.id} (${item.label})`);
+  if (name === "open_section") {
+    if (resolvePatientTab(value.section)) return { message: `«${String(value.section).slice(0, 40)}» es una pestaña de la ficha, no una sección: identifica al paciente con find_patient y usa open_patient_record con tab.`, validDestinations: tabs };
+    return { message: `«${String(value.section ?? "").slice(0, 40)}» no es una sección de SpeakDent. Elige una de la lista.`, validDestinations: sections };
+  }
+  if (name === "open_patient_record") {
+    const patientId = Number(value.patientId);
+    if (!Number.isSafeInteger(patientId) || patientId <= 0) return { message: "Falta el ID de la ficha: búscala primero con find_patient." };
+    if (value.tab !== undefined && value.tab !== null && value.tab !== "" && !resolvePatientTab(value.tab)) {
+      if (resolveSection(value.tab)) return { message: `«${String(value.tab).slice(0, 40)}» es una sección del menú: usa open_section.`, validDestinations: sections };
+      return { message: `«${String(value.tab).slice(0, 40)}» no es una pestaña de la ficha. Elige una de la lista.`, validDestinations: tabs };
+    }
+    if (value.imageId !== undefined) return { message: "imageId va solo con tab imagenes y sin evoluciones ni pieza; usa el ID exacto de list_patient_images." };
+    if (value.tooth !== undefined) return { message: "tooth va solo con tab odontograma o periodontograma: número chileno (14) o FDI con punto (2.6)." };
+    return { message: "Los IDs de evoluciones no son válidos; consúltalos con list_patient_evolutions." };
+  }
+  if (name === "open_agenda_date") return { message: "Indica day como AAAA-MM-DD (fecha real) y view day o week." };
+  if (name === "shift_agenda") return { message: "Indica direction next o previous y unit day o week." };
+  if (name === "open_received_file") return { message: "Indica el imageId exacto de list_received_imaging o list_received_medical y mode imagen o medico." };
+  return { message: "Esa pantalla no existe en SpeakDent." };
 }
 
 export const liveNavigationFunctions = [
@@ -86,14 +118,14 @@ export const liveNavigationFunctions = [
     type: "function" as const,
     name: "open_section",
     strict: false,
-    description: "Muestra en la pantalla de SpeakDent una sección de la aplicación (por ejemplo Agenda, Pacientes o Presupuestos). Úsala cuando el profesional pida ver, abrir o ir a una sección.",
-    parameters: { type: "object", properties: { section: { type: "string", enum: [...LIVE_SECTIONS], description: "Sección que se mostrará" } }, required: ["section"], additionalProperties: false },
+    description: "Muestra en la pantalla de SpeakDent una sección del menú (por ejemplo Agenda, Pacientes o Presupuestos). Solo existen las de la lista; las pestañas de una ficha van con open_patient_record. Devuelve la pantalla en que quedó (state).",
+    parameters: { type: "object", properties: { section: { type: "string", enum: [...LIVE_SECTIONS], description: "Sección que se mostrará. " + SECTION_GUIDE } }, required: ["section"], additionalProperties: false },
   },
   {
     type: "function" as const,
     name: "open_patient_record",
     strict: false,
-    description: "Abre la ficha. Para una radiografía o tomografía, usa list_patient_images y imageId exacto con tab imagenes; si hay varias opciones, pregunta cuál abrir. Para enfocar una pieza usa tab odontograma o periodontograma y tooth. Los números sueltos se interpretan como numeración chilena (p. ej. 14); FDI se dicta con punto (p. ej. 2.6). Solo selecciona y muestra; no cambia datos. Para evoluciones usa evolutionIds o expandAll.",
-    parameters: { type: "object", properties: { patientId: { type: "integer", minimum: 1, description: "ID de la ficha devuelto por find_patient" }, tab: { type: "string", enum: [...LIVE_PATIENT_TABS], description: "Pestaña de la ficha; evoluciones si no se indica" }, evolutionIds: { type: "array", items: { type: "integer", minimum: 1 }, maxItems: 30, description: "Evoluciones que se mostrarán desplegadas" }, expandAll: { type: "boolean", description: "Desplegar todas las evoluciones" }, imageId: { type: "integer", minimum: 1, description: "ID exacto devuelto por list_patient_images, solo con tab imagenes" }, tooth: { type: "string", description: "Número chileno (14) o FDI explícito (2.6)" }, numbering: { type: "string", enum: ["chile", "fdi"], description: "Sistema para número sin punto; por defecto Chile" } }, required: ["patientId"], additionalProperties: false },
+    description: "Abre la ficha. Para una radiografía o tomografía, usa list_patient_images y imageId exacto con tab imagenes; si hay varias opciones, pregunta cuál abrir. Para enfocar una pieza usa tab odontograma o periodontograma y tooth. Los números sueltos se interpretan como numeración chilena (p. ej. 14); FDI se dicta con punto (p. ej. 2.6). Solo selecciona y muestra; no cambia datos. Para evoluciones usa evolutionIds o expandAll. Devuelve la pantalla en que quedó (state).",
+    parameters: { type: "object", properties: { patientId: { type: "integer", minimum: 1, description: "ID de la ficha devuelto por find_patient" }, tab: { type: "string", enum: [...LIVE_PATIENT_TABS], description: "Pestaña de la ficha; evoluciones si no se indica. " + PATIENT_TAB_GUIDE }, evolutionIds: { type: "array", items: { type: "integer", minimum: 1 }, maxItems: 30, description: "Evoluciones que se mostrarán desplegadas" }, expandAll: { type: "boolean", description: "Desplegar todas las evoluciones" }, imageId: { type: "integer", minimum: 1, description: "ID exacto devuelto por list_patient_images, solo con tab imagenes" }, tooth: { type: "string", description: "Número chileno (14) o FDI explícito (2.6)" }, numbering: { type: "string", enum: ["chile", "fdi"], description: "Sistema para número sin punto; por defecto Chile" } }, required: ["patientId"], additionalProperties: false },
   },
 ];

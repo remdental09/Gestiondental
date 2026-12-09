@@ -254,3 +254,24 @@ export async function runLiveUi(name: string, args: Record<string, unknown>): Pr
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
 }
+
+export type ScreenDetails = { dialog?: string; pendingFields: string[]; alerts: string[] };
+
+/**
+ * Lo que la pantalla le está pidiendo al profesional: el diálogo abierto, los campos obligatorios vacíos o marcados
+ * con error y los avisos visibles. Va en la respuesta de cada herramienta de pantalla para que Niza se corrija sola.
+ */
+export function readScreenDetails(): ScreenDetails {
+  if (typeof document === "undefined") return { pendingFields: [], alerts: [] };
+  const dialog = activeDialog();
+  const scope = dialog ?? document;
+  const dialogTitle = dialog ? (dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  const pendingFields = [...new Set(visibleControls().filter(({ element }) => {
+    const empty = !String(element.value ?? "").trim();
+    const required = element.hasAttribute("required") || element.getAttribute("aria-required") === "true";
+    return element.getAttribute("aria-invalid") === "true" || (required && empty);
+  }).map(control => control.label.slice(0, 60)))].slice(0, 12);
+  const alerts = [...new Set(Array.from(scope.querySelectorAll<HTMLElement>('[role="alert"]')).filter(element => !own(element) && visible(element))
+    .map(element => (element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160)).filter(Boolean))].slice(0, 5);
+  return { ...(dialogTitle ? { dialog: dialogTitle } : {}), pendingFields, alerts };
+}
