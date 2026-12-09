@@ -1,13 +1,13 @@
 import { fold } from "./dictation/spoken.ts";
 import { normalizeIdentityNumbers } from "./dictation/identity-numbers.ts";
 import { normalizePatientName, storedNameMatchScore } from "../app/patient-identity.ts";
-import { cleanForeignDocument, cleanRutValue, isValidChileanRut, isValidForeignDocument, type DocumentType } from "./patient-document.ts";
+import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut, isValidForeignDocument, type DocumentType } from "./patient-document.ts";
 
 // Ingreso de un paciente nuevo por voz (Niza). El modelo entrega lo que oyó; aquí se ordena el formato
 // (RUT, fecha, teléfono, correo) sin inventar ni corregir valores. Si un dato no calza, se devuelve como
 // problema para que Niza pregunte en vez de adivinar. Solo el nombre y un apellido son obligatorios.
 
-export type LivePatientFields = { name?: string; rut?: string; docType?: DocumentType; birthDate?: string; phone?: string; email?: string; reason?: string };
+export type LivePatientFields = { name?: string; rut?: string; docType?: DocumentType; documentCountry?: string; birthDate?: string; phone?: string; email?: string; reason?: string };
 export type LivePatientProblem = { field: string; heard: string; message: string; candidate?: string };
 export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean };
 
@@ -77,6 +77,43 @@ function rutResult(body: string, dv: string): SpokenRut {
   const rut = formatRutParts(body, dv);
   return isValidChileanRut(rut) ? { status: "ok", rut } : { status: "invalid", heard: rut };
 }
+
+const LETTER_NAMES: Record<string, string> = {
+  a: "A", be: "B", "b larga": "B", "be larga": "B", "be grande": "B", ce: "C", de: "D", e: "E", efe: "F", ge: "G", hache: "H", i: "I", "i latina": "I", jota: "J",
+  ka: "K", ca: "K", ele: "L", eme: "M", ene: "N", "ene con tilde": "Ñ", o: "O", pe: "P", cu: "Q", erre: "R", ere: "R", ese: "S", te: "T", u: "U",
+  ve: "V", uve: "V", "ve corta": "V", "be corta": "V", "doble ve": "W", "doble u": "W", "uve doble": "W", equis: "X", "i griega": "Y", ye: "Y", zeta: "Z", seta: "Z",
+};
+const DOCUMENT_DIGITS: Record<string, string> = { cero: "0", uno: "1", una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9" };
+
+export type SpokenDocument = { status: "ok"; document: string } | { status: "unclear"; heard: string };
+
+/**
+ * Pasaporte o documento extranjero dictado: «pasaporte AB 123 456», «pe ce uno dos tres cuatro cinco seis»,
+ * «a be guion 1234567». Se arma letra por letra y cifra por cifra, sin corregir nada (no tiene dígito verificador).
+ * Si una palabra no es letra ni cifra («ciento veinte»), no se adivina: se pide que lo deletree.
+ */
+export function spokenDocument(value: string): SpokenDocument {
+  let text = fold(value.normalize("NFC")).replace(/[.,;:#°]/g, " ").replace(/\s+/g, " ").trim();
+  text = text.replace(/^(?:(?:el|su)\s+)?(?:pasaporte|passport|documento(?: extranjero)?|dni|cedula(?: de identidad)?)(?:\s+(?:numero|nro|n|es))*\s*/u, "").trim();
+  const tokens = text.split(" ").filter(token => token && token !== "guion" && token !== "-" && token !== "letra" && token !== "numero" && token !== "y");
+  let result = "";
+  for (let index = 0; index < tokens.length; index += 1) {
+    const pair = index + 1 < tokens.length ? `${tokens[index]} ${tokens[index + 1]}` : "";
+    const triple = index + 2 < tokens.length ? `${pair} ${tokens[index + 2]}` : "";
+    if (triple && LETTER_NAMES[triple]) { result += LETTER_NAMES[triple]; index += 2; continue; }
+    if (pair && LETTER_NAMES[pair]) { result += LETTER_NAMES[pair]; index += 1; continue; }
+    const token = tokens[index];
+    if (DOCUMENT_DIGITS[token]) { result += DOCUMENT_DIGITS[token]; continue; }
+    if (LETTER_NAMES[token]) { result += LETTER_NAMES[token]; continue; }
+    if (/^[a-z0-9-]+$/u.test(token) && /\d/.test(token)) { result += cleanForeignDocument(token); continue; }
+    if (/^[a-z]{1,3}$/u.test(token)) { result += token.toUpperCase(); continue; }
+    return { status: "unclear", heard: value.trim() };
+  }
+  return isValidForeignDocument(result) ? { status: "ok", document: result } : { status: "unclear", heard: result || value.trim() };
+}
+
+/** ¿Dijo «pasaporte»? Entonces no es RUT aunque el modelo no lo haya marcado. */
+export const mentionsPassport = (value: string) => /\b(?:pasaporte|passport)\b/u.test(fold(value));
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -150,9 +187,15 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
   }
   const rawRut = text(args.rut, 120);
   if (rawRut) {
-    if (args.documentType === "extranjero") {
-      if (isValidForeignDocument(rawRut)) { fields.rut = cleanForeignDocument(rawRut); fields.docType = "extranjero"; }
-      else problems.push({ field: "Documento", heard: rawRut, message: "El documento extranjero debe tener de 4 a 20 letras o números. Pide que lo repita." });
+    const type: DocumentType = mentionsPassport(rawRut) ? "pasaporte" : asDocumentType(args.documentType);
+    if (type !== "rut") {
+      // Pasaporte u otro documento extranjero: no tiene dígito verificador ni se valida como RUT.
+      const document = spokenDocument(rawRut);
+      const label = type === "pasaporte" ? "Pasaporte" : "Documento";
+      if (document.status === "ok") { fields.rut = document.document; fields.docType = type; }
+      else problems.push({ field: label, heard: document.heard, message: `No entendí el ${type === "pasaporte" ? "pasaporte" : "documento"} (${document.heard}). Pide que lo deletree letra por letra y cifra por cifra; debe tener de 4 a 20 letras o números. No lo valides como RUT.` });
+      const country = text(args.documentCountry, 60);
+      if (country) fields.documentCountry = cleanSpokenName(country);
     } else {
       const rut = spokenRut(rawRut);
       if (rut.status === "ok") { fields.rut = rut.rut; fields.docType = "rut"; }
@@ -204,7 +247,7 @@ export function livePatientPending(fields: { name: string; rut: string; birthDat
   const parts = fields.name.trim().split(/\s+/).filter(Boolean);
   return [
     ...(parts.length === 2 ? ["segundo apellido"] : []),
-    ...(!fields.rut.trim() ? ["RUT"] : []),
+    ...(!fields.rut.trim() ? ["RUT o pasaporte"] : []),
     ...(!fields.birthDate.trim() ? ["fecha de nacimiento"] : []),
     ...(!fields.phone.trim() ? ["teléfono"] : []),
   ];
@@ -216,13 +259,14 @@ export const livePatientFunctions = [{
   type: "function" as const,
   name: "fill_new_patient_form",
   strict: false,
-  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Basta con nombre y un apellido; RUT, fecha de nacimiento, teléfono, correo y motivo son opcionales y se completan después en «Editar datos». No pidas datos que el profesional no dio ni los inventes. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
+  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Basta con nombre y un apellido; RUT, fecha de nacimiento, teléfono, correo y motivo son opcionales y se completan después en «Editar datos». No pidas datos que el profesional no dio ni los inventes. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si el paciente es extranjero sin RUT y da su pasaporte, usa documentType=pasaporte, pon el número en rut tal como se deletreó y, si lo dijo, el país en documentCountry: el pasaporte no tiene dígito verificador ni se valida como RUT. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
   parameters: {
     type: "object",
     properties: {
       name: { type: "string", description: "Nombres y apellidos tal como se dictaron" },
-      rut: { type: "string", description: "RUN/RUT tal como se dictó, con su dígito verificador (o el documento extranjero)" },
-      documentType: { type: "string", enum: ["rut", "extranjero"], description: "rut (por defecto) o extranjero" },
+      rut: { type: "string", description: "RUN/RUT tal como se dictó, con su dígito verificador; o el número de pasaporte / documento extranjero tal como se deletreó" },
+      documentType: { type: "string", enum: ["rut", "pasaporte", "extranjero"], description: "rut (por defecto); pasaporte si dice «pasaporte» o el paciente es extranjero sin RUT y da su pasaporte; extranjero para otro documento de su país (DNI, cédula)" },
+      documentCountry: { type: "string", description: "País que emitió el pasaporte o documento extranjero, si lo dijo" },
       birthDate: { type: "string", description: "Fecha de nacimiento: DD/MM/AAAA, AAAA-MM-DD o como se dictó" },
       phone: { type: "string", description: "Teléfono, si lo dictó" },
       email: { type: "string", description: "Correo, si lo dictó" },

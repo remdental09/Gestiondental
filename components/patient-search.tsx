@@ -77,9 +77,9 @@ export function PatientSearch({ patients, activeId, onOpen, onCreate }: Props) {
     <div className={`${panelOpen ? "absolute inset-x-0 top-[76px] z-30 border-b border-[#e9e0d8] bg-white p-3 shadow-lg" : "hidden"} xl:relative xl:inset-auto xl:block xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none`}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#8f8da1]" aria-hidden="true" />
-        <input ref={input} type="text" role="combobox" aria-label="Buscar paciente por nombre, RUT o teléfono" aria-expanded={listOpen} aria-controls="patient-search-list" aria-autocomplete="list"
+        <input ref={input} type="text" role="combobox" aria-label="Buscar paciente por nombre, RUT, pasaporte o teléfono" aria-expanded={listOpen} aria-controls="patient-search-list" aria-autocomplete="list"
           aria-activedescendant={listOpen && results[active] ? `patient-search-${results[active].id}` : undefined}
-          placeholder="Buscar paciente: nombre o RUT" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+          placeholder="Buscar paciente: nombre, RUT o pasaporte" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
           className="h-11 w-full rounded-xl border border-[#dfd8d2] bg-white pl-10 pr-16 text-base text-[#37353e] outline-none focus:border-[#594775] focus:ring-2 focus:ring-[#594775]/20 md:text-sm"
           value={query}
           onFocus={() => setListOpen(true)}
