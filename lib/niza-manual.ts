@@ -184,8 +184,9 @@ export const NIZA_TOPICS: NizaTopic[] = [
       "Pasa lo dictado tal cual en medications[].dictado; cada medicamento es un elemento. Para completar o corregir uno usa numero.",
       "Pregunta SOLO nextQuestion, una cosa a la vez (medicamento, cuánto por toma, cada cuánto, cuántos días, vía). No repitas lo que ya dijo.",
       "Orden, receta magistral, certificado y consentimiento: lo mismo, campo por campo (certificado: motivo, observaciones, vigencia). Lo opcional que no lleva va en skip.",
-      "Si patientAlerts trae alertas (alergias, anticoagulantes…), menciónalas en una frase antes de pedir la confirmación, sin dar consejo clínico ni cambiar lo recetado. Nunca elijas tú medicamento, dosis ni duración.",
-      "Con ready=true lee summary completo y pregunta «¿lo guardo?». Con su sí llama save=true y expectedRevision: queda el borrador y se abre la vista de impresión. Di «guardada» solo si saved=true. Emitir con QR e imprimir piden confirmación en pantalla.",
+      "Si patientAlerts trae alertas (alergias, anticoagulantes…), menciónalas antes de la confirmación, sin consejo clínico. Nunca elijas tú medicamento, dosis ni duración.",
+      "Con ready=true lee summary completo y pregunta «¿lo guardo?». Con su sí llama save=true y expectedRevision; di «guardada» solo si saved=true.",
+      "Luego «¿la emito con QR y la imprimo?» (emitir la bloquea). Con su sí: emit=true, print=true y documentId; «emitida» solo si emitted=true.",
     ],
   },
   {
@@ -235,6 +236,7 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "Vía oral", topic: "receta-y-certificado", action: "Responde la pregunta pendiente: fill_clinical_document con medications [{ numero: el de la pregunta, via: oral }].", call: { name: "fill_clinical_document", args: { kind: "receta", medications: [{ numero: 1, via: "oral" }] } } },
   { phrase: "Sí, guárdala", topic: "receta-y-certificado", action: "Después de leer summary completo: fill_clinical_document con save=true y la revision recibida; confirmar solo con saved=true.", call: { name: "fill_clinical_document", args: { kind: "receta", save: true, expectedRevision: 3 } } },
   { phrase: "Hazle un certificado", topic: "receta-y-certificado", patient: "existente", action: "fill_clinical_document kind certificado y preguntar primero el motivo, luego observaciones y luego vigencia.", call: { name: "fill_clinical_document", args: { kind: "certificado" } } },
+  { phrase: "Sí, emítela y imprímela", topic: "receta-y-certificado", action: "Tras guardar: fill_clinical_document con emit=true, print=true y el documentId; la impresora se elige en el diálogo del dispositivo.", call: { name: "fill_clinical_document", args: { kind: "receta", emit: true, print: true, documentId: 101 } } },
   { phrase: "Hazle una orden para una panorámica", topic: "receta-y-certificado", action: "fill_clinical_document kind orden con examenes «Radiografía panorámica»; preguntar diagnóstico y observaciones.", call: { name: "fill_clinical_document", args: { kind: "orden", examenes: "Radiografía panorámica" } } },
   { phrase: "Sin observaciones", topic: "receta-y-certificado", action: "En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia.", call: { name: "fill_clinical_document", args: { kind: "certificado", skip: ["observaciones"] } } },
 ];

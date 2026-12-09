@@ -314,7 +314,7 @@ export const liveDocumentFunctions = [{
   type: "function" as const,
   name: "fill_clinical_document",
   strict: false,
-  description: "Receta médica, receta magistral, orden de exámenes, certificado o consentimiento de la ficha ABIERTA, 100% por voz (el profesional tiene guantes: nunca le pidas tocar la pantalla). Abre el formulario, escribe lo dictado y devuelve nextQuestion (pregunta SOLO esa, una a la vez), patientAlerts, summary y revision. Receta: pasa cada medicamento en medications con dictado tal como lo dijo («amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días vía oral»); para completar o corregir uno usa numero. Los demás: escribe cada campo dictado (certificado: motivo, luego observaciones, luego vigencia); si dice que no lleva un campo opcional, pásalo en skip. Al quedar ready=true lee summary COMPLETO en voz alta y pregunta «¿lo guardo?»; solo con su sí llama save=true con expectedRevision: guarda el borrador y abre la vista de impresión. Nunca elijas tú medicamento, dosis ni duración.",
+  description: "Receta médica, receta magistral, orden de exámenes, certificado o consentimiento de la ficha ABIERTA, 100% por voz (el profesional tiene guantes: nunca le pidas tocar la pantalla). Abre el formulario, escribe lo dictado y devuelve nextQuestion (pregunta SOLO esa, una a la vez), patientAlerts, summary y revision. Receta: pasa cada medicamento en medications con dictado tal como lo dijo («amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días vía oral»); para completar o corregir uno usa numero. Los demás: escribe cada campo dictado (certificado: motivo, luego observaciones, luego vigencia); si dice que no lleva un campo opcional, pásalo en skip. Al quedar ready=true lee summary COMPLETO en voz alta y pregunta «¿lo guardo?»; solo con su sí llama save=true con expectedRevision: guarda el borrador y abre la vista previa. Después pregunta «¿la emito con QR y la imprimo?»; con su sí hablado llama emit=true (y print=true para imprimir) con documentId: emitir bloquea el documento y le pone QR; imprimir abre el diálogo de impresión del dispositivo. Nunca elijas tú medicamento, dosis ni duración.",
   parameters: {
     type: "object",
     properties: {
@@ -345,6 +345,9 @@ export const liveDocumentFunctions = [{
       skip: { type: "array", items: { type: "string" }, description: "Campos opcionales que el profesional dijo que no lleva (observaciones, vigencia, instrucciones, diagnostico, declaracion…)" },
       save: { type: "boolean", description: "true solo después de leer summary completo y oír su confirmación" },
       expectedRevision: { type: "integer", minimum: 1, description: "revision devuelta junto al summary que leíste" },
+      emit: { type: "boolean", description: "true solo con el sí hablado del profesional: emite con QR el borrador recién guardado (queda bloqueado)" },
+      print: { type: "boolean", description: "true con su sí hablado: abre el diálogo de impresión (si aún es borrador, va con emit=true)" },
+      documentId: { type: "integer", minimum: 1, description: "documentId devuelto al guardar" },
     },
     required: ["kind"],
     additionalProperties: false,

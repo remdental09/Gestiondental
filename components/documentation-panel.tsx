@@ -275,6 +275,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const contentHas = (k: ClinicalDocumentKind, c: ClinicalDocumentContent) => fields[k].some(field => c[field.key]?.trim()) || (k === "receta" && parseMedications(c.medicamentos).length > 0);
   const hasContent = contentHas(kind, content);
   const savingRef = useRef(false);
+  /** Último borrador guardado desde este formulario: Niza lo emite e imprime por voz sin que el profesional toque la pantalla. */
+  const savedByVoiceRef = useRef<SavedDocument | null>(null);
   /** Guarda el borrador y abre su vista de impresión. Niza pasa el contenido y el tipo que acaba de escribir (el estado aún no se dibuja). */
   const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }): Promise<{ document?: SavedDocument; error?: string }> => {
     const docKind = voice?.kind ?? kind, docContent = voice?.content ?? content;
@@ -292,6 +294,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         return { patientId: patient.id, documents: wasEditing ? others.map(item => item.id === saved.id ? saved : item) : [saved, ...others], error: "" };
       });
       setActiveDocumentId(saved.id);
+      savedByVoiceRef.current = saved;
       setContent(blankContent()); setReplacingId(null); setEditingDraftId(null); setComposing(false);
       window.setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
       setNotice(wasEditing ? "Borrador actualizado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo." : "Borrador guardado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo.");
@@ -311,6 +314,30 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
     const docKind = args.kind;
     const voice = voiceRef.current;
+    // Emitir con QR e imprimir por voz: solo el borrador recién guardado, con el «sí» hablado del profesional (reemplaza los cuadros de confirmación).
+    if (args.emit === true || args.print === true) {
+      const saved = savedByVoiceRef.current;
+      if (!saved || saved.patientId !== patient.id) return { done: false, emitted: false, message: "Primero guarda el borrador (save=true) y luego pide emitirlo." };
+      if (args.documentId !== undefined && Number(args.documentId) !== saved.id) return { done: false, emitted: false, message: `El documento guardado es el ${saved.id}, no el ${String(args.documentId)}. Confírmalo con el profesional.` };
+      let doc = saved;
+      if (doc.status === "borrador") {
+        if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
+        if (args.emit !== true) return { done: false, emitted: false, message: "Para imprimir, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
+        try {
+          const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
+          const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
+          if (!response.ok || !data.document) throw new Error(data.error || "No se pudo emitir el documento.");
+          doc = data.document; savedByVoiceRef.current = doc;
+          patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
+        } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
+      }
+      if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true." };
+      if (printBlocked(doc)) return { done: false, emitted: true, printed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.` };
+      setActiveDocumentId(doc.id);
+      await new Promise(resolve => window.setTimeout(resolve, 450));
+      printNode(document.getElementById("documentation-print"));
+      return { done: true, emitted: true, printed: true, documentId: doc.id, message: "Abrí el diálogo de impresión del dispositivo. Elegir la impresora o «Guardar como PDF» ahí lo decide el navegador." };
+    }
     let base = contentRef.current;
     const opening = !composingRef.current || kindRef.current !== docKind;
     if (opening) {
@@ -335,7 +362,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const result = await saveDraft({ kind: docKind, content: change.content });
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.revision = 0; voice.skipped = [];
-      return { ...info, saved: true, documentId: result.document.id, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado y abierto en la vista de impresión. Para imprimirla se emite con QR: eso pide confirmación en pantalla.` };
+      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado y abierto en la vista de impresión. Pregunta «¿la emito con QR y la imprimo?»; con su sí llama emit=true, print=true y documentId ${result.document.id}.`, documentId: result.document.id };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }

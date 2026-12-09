@@ -129,3 +129,16 @@ test('«lo mismo» para los demás documentos: orden, receta magistral y consent
   assert.deepEqual(DOCUMENT_FLOW.consentimiento.map(step => step.key), ['procedimiento', 'descripcion', 'riesgos', 'alternativas', 'declaracion']);
   assert.equal(liveDocumentNext('consentimiento', consent.content, consent.skipped).field, 'descripcion');
 });
+
+test('emitir con QR e imprimir también por voz: pide el sí hablado y no usa cuadros de confirmación', () => {
+  const [tool] = liveDocumentFunctions;
+  for (const key of ['emit', 'print', 'documentId']) assert.ok(tool.parameters.properties[key], key);
+  assert.match(tool.description, /emit=true/);
+  const panel = readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url), 'utf8');
+  const voice = panel.slice(panel.indexOf('const runVoice'), panel.indexOf('useEffect(() => { contentRef.current'));
+  assert.match(voice, /\/api\/documentos\/emitir/);
+  assert.match(voice, /printNode\(/);
+  assert.ok(!/window\.confirm/.test(voice), 'la voz no debe abrir cuadros de confirmación');
+  assert.match(voice, /requiresHabilitacionQr\(doc\.kind\) && !canIssueReceta/);
+  assert.match(voice, /Number\(args\.documentId\) !== saved\.id/);
+});
