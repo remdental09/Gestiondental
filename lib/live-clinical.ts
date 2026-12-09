@@ -3,7 +3,7 @@ import { liveNavigationFunctions } from "@/lib/live-navigation";
 import { liveUiFunctions } from "@/lib/live-ui";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment"];
-const liveReads = ["list_agenda", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "get_appointment_availability", "list_app_appointments"];
+const liveReads = ["list_agenda", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "get_appointment_availability", "list_app_appointments"];
 export const liveNames = new Set([...liveReads, ...liveWrites]);
 
 export async function clinicalRpc(ownerId: string, method: string, params: unknown) {
