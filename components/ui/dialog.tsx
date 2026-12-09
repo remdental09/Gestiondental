@@ -81,16 +81,18 @@ function DialogContent({
         )}
         {...props}
       >
-        {children}
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-current/5 opacity-70 ring-offset-background transition hover:bg-current/10 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            aria-label="Cerrar ventana"
+            title="Cerrar ventana"
+            className="sticky top-3 z-30 -mb-16 mr-[-0.75rem] inline-flex min-h-11 min-w-[6.25rem] items-center justify-center gap-2 justify-self-end rounded-full border-2 border-[#594775] bg-white px-3 text-sm font-bold text-[#4b3b62] shadow-lg transition hover:bg-[#f3edf7] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#594775]/30 focus-visible:ring-offset-2 disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:size-5"
           >
             <XIcon />
-            <span className="sr-only">Cerrar</span>
+            <span>Cerrar</span>
           </DialogPrimitive.Close>
         )}
+        {children}
       </DialogPrimitive.Content>
     </DialogPortal>
   )
