@@ -46,6 +46,7 @@ runInNewContext(compiled, {
   require: name => ({
     'drizzle-orm': { eq: (column, value) => [{ op: 'eq', column, value }], gt: (column, value) => [{ op: 'gt', column, value }], and: (...parts) => parts.flat(), desc: value => value, inArray: () => [] },
     '@/app/mcp-chart-read': { readDentalChart() {} },
+    '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
     '@/lib/tooth-status': { ALL_TOOTH_STATUSES: ['Sin hallazgos', 'Implante', 'Implante con pilar', 'Corona', 'Ausente', 'Indicación de exodoncia', 'Resto radicular con endodoncia'] },

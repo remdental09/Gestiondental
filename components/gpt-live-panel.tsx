@@ -354,7 +354,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   if (floating && !sessionOpen && !draft && !error) {
     return (
-      <button type="button" onClick={() => void startSession()} className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3b305c] print:hidden" data-testid="gpt-live-floating-start">
+      <button type="button" onClick={() => void startSession()} className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3b305c] print:hidden" data-testid="gpt-live-floating-start">
         Asistente de voz
         <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
       </button>
@@ -362,7 +362,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   }
 
   return (
-    <section className={floating ? "fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-4 z-30 max-h-[70vh] w-[min(calc(100vw-2rem),380px)] space-y-3 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-4 shadow-xl print:hidden" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
+    <section className={floating ? "fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 max-h-[70vh] w-[min(calc(100vw-2rem),380px)] space-y-3 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-4 shadow-xl print:hidden" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
       {floating ? <h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">GPT-Live 1.1 · consumo</h2>

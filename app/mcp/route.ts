@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
+import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
 import { persistMcpToothStatus } from "@/app/mcp-tooth-status";
 import { persistMcpToothSurface } from "@/app/mcp-tooth-surface";
@@ -69,6 +70,7 @@ async function verifyWriteIdentity(ownerId: string, patientId: number, storedNam
 const patientFields = { id: patients.id, name: patients.name, birthDate: patients.birthDate, rut: patients.rut, phone: patients.phone, email: patients.email, reason: patients.reason, status: patients.status, driveFolderId: patients.driveFolderId };
 
 const tools = [
+  ...evolutionReadTools,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
     name: "find_patient",
@@ -80,7 +82,7 @@ const tools = [
   {
     name: "get_patient_record",
     title: "Abrir ficha clínica",
-    description: "Lee la ficha de un paciente ya identificado. Úsala solo después de confirmar una coincidencia por RUT o de aclarar cuál paciente es. Devuelve datos básicos y hasta 10 evoluciones recientes.",
+    description: "Lee la ficha de un paciente ya identificado. Úsala solo después de confirmar una coincidencia por RUT o de aclarar cuál paciente es. Devuelve datos básicos y hasta 10 evoluciones recientes; para verlas todas usa list_patient_evolutions.",
     inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID entregado por find_patient" } }, required: ["patientId"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -740,6 +742,8 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   }
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
+  if (name === "list_patient_evolutions") return listPatientEvolutions(ownerId, input);
+  if (name === "get_evolution") return getEvolution(ownerId, input);
   if (name === "get_dental_chart") return readDentalChart(ownerId, input.patientId);
   if (name === "list_patient_images") return listPatientImages(ownerId, input);
   if (name === "get_patient_image") return getPatientImage(ownerId, input);

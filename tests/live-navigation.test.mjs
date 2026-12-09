@@ -29,3 +29,19 @@ test('el asistente de voz queda montado fuera de Configuración para poder naveg
   assert.match(page, /<GptLivePanel floating=\{section!=="Configuración"\} onNavigate=\{liveNavigate\}\/>/);
   assert.doesNotMatch(page, /<GptLivePanel\/>/);
 });
+
+test('voz: pedir evoluciones concretas o todas abre la pestaña Evoluciones desplegada', () => {
+  assert.deepEqual(parseLiveNavigation('open_patient_record', { patientId: 5, tab: 'odontograma', evolutionIds: [10, '11'] }), { kind: 'patient', patientId: 5, tab: 'evoluciones', evolutionIds: [10, 11] });
+  assert.deepEqual(parseLiveNavigation('open_patient_record', { patientId: 5, expandAll: true }), { kind: 'patient', patientId: 5, tab: 'evoluciones', expandAll: true });
+  assert.equal(parseLiveNavigation('open_patient_record', { patientId: 5, evolutionIds: ['x'] }), null);
+});
+
+test('la voz puede listar todas las evoluciones y leer una completa', async () => {
+  const clinical = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
+  assert.match(clinical, /"list_patient_evolutions", "get_evolution"/);
+  const mcp = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
+  assert.match(mcp, /name === "list_patient_evolutions"/);
+  assert.match(mcp, /name === "get_evolution"/);
+  const history = readFileSync(new URL('../components/evolution-history.tsx', import.meta.url), 'utf8');
+  assert.match(history, /data-evolution-id=\{note\.id\}/);
+});

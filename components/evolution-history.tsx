@@ -4,7 +4,7 @@ import { installedImplantTeeth } from "@/app/implant-evidence";
 import { groupEvolutionsByDay } from "@/lib/evolution-sessions";
 import { evolutionHeadline, zoneOfPiece } from "@/lib/evolution-headline";
 import { ChevronDown, ChevronRight, Pencil, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 export type EvolutionHistoryDiagnosis = {
   id?: number;
@@ -53,9 +53,11 @@ type Props = {
   rail?: (note: EvolutionHistoryNote, latest: boolean) => ReactNode;
   /** Contenido bajo una evolución (p. ej. el formulario de control abierto desde el riel). */
   below?: (note: EvolutionHistoryNote) => ReactNode;
+  /** Pedido del asistente de voz: evoluciones que se despliegan (o todas) y a las que baja la pantalla. */
+  focus?: { ids: number[]; all?: boolean; nonce: number } | null;
 };
 
-export function EvolutionHistory({ notes, allNotes, odontogram, onSyncOdontogram, onAnnul, onEdit, rail, below }: Props) {
+export function EvolutionHistory({ notes, allNotes, odontogram, onSyncOdontogram, onAnnul, onEdit, rail, below, focus }: Props) {
   const latestId = notes.find(note => note.status !== "anulada")?.id;
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftTitle, setDraftTitle] = useState(""), [draftBody, setDraftBody] = useState("");
@@ -63,6 +65,21 @@ export function EvolutionHistory({ notes, allNotes, odontogram, onSyncOdontogram
   // Cada evolución sale comprimida (una línea: qué se hizo ese día); se abre una a una o todas juntas.
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   const [zone, setZone] = useState("");
+  useEffect(() => {
+    if (!focus) return;
+    const ids = focus.all ? notes.map(note => note.id) : focus.ids.filter(id => notes.some(note => note.id === id));
+    if (!ids.length) return;
+    setZone("");
+    setExpanded(new Set(ids));
+    const first = focus.all ? null : ids[0];
+    const frame = requestAnimationFrame(() => {
+      const target = first ? document.querySelector(`[data-evolution-id="${first}"]`) : document.querySelector('[data-testid="evolution-history"]');
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+    // Solo reacciona a un pedido nuevo (nonce); las notas pueden cambiar sin volver a desplegar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.nonce]);
   const toggle = (id: number) => setExpanded(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const startEdit = (note: EvolutionHistoryNote) => { setEditingId(note.id); setDraftTitle(note.title); setDraftBody(note.body); setEditError(""); };
   const saveEdit = async (note: EvolutionHistoryNote) => {
@@ -103,7 +120,7 @@ export function EvolutionHistory({ notes, allNotes, odontogram, onSyncOdontogram
             const annulled = note.status === "anulada";
             const replacedNote = note.replacesId ? allNotes.find(item => item.id === note.replacesId) : undefined;
             const needsOdontogramSync = installedImplantTeeth(note.body).some(tooth => odontogram.teeth[tooth] !== "Implante");
-            return <article key={note.id} className={`${index ? "border-t border-[#f5ede6] pt-4" : ""} ${annulled ? "opacity-80" : ""}`} data-testid={annulled ? "note-annulled" : "evolution-record"}>
+            return <article key={note.id} data-evolution-id={note.id} className={`scroll-mt-40 ${index ? "border-t border-[#f5ede6] pt-4" : ""} ${annulled ? "opacity-80" : ""}`} data-testid={annulled ? "note-annulled" : "evolution-record"}>
               {(() => { const open = expanded.has(note.id) || editingId === note.id; const zones = zonesOf(note); const tags = (note.diagnoses ?? []).slice(0, 2); return <button type="button" aria-expanded={open} onClick={() => toggle(note.id)} className="flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-1 py-1 text-left hover:bg-[#fbf7f4] focus-visible:outline-2 focus-visible:outline-[#594775]" data-testid="evolution-row">
                 {open ? <ChevronDown className="size-4 shrink-0 text-[#594775]" aria-hidden="true" /> : <ChevronRight className="size-4 shrink-0 text-[#594775]" aria-hidden="true" />}
                 {timeOf(note.recordedAt) && <span className="shrink-0 rounded bg-[#f7f1eb] px-1.5 py-0.5 text-xs font-medium text-[#594775]">{timeOf(note.recordedAt)} h</span>}

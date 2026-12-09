@@ -27,6 +27,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
   const imports = {
     'drizzle-orm': { and: (...values) => values.flat(), eq: (column, value) => ({ column, value }) },
     '@/app/mcp-chart-read': { readDentalChart() {} },
+    '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
     '@/lib/tooth-status': { ALL_TOOTH_STATUSES: [] },
