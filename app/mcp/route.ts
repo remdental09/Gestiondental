@@ -19,6 +19,7 @@ import { ensureTwoWay } from "@/app/calendar-two-way";
 import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { blocksOn } from "@/lib/agenda-box";
+import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -99,8 +100,8 @@ const tools = [
   {
     name: "list_patient_images",
     title: "Listar imágenes de la ficha",
-    description: "Lista imágenes y radiografías ya asociadas a una ficha identificada. Devuelve fecha en que se guardaron en la ficha, tipo, pieza, nombre e ID para abrirlas con get_patient_image. No confundas esa fecha con la llegada del correo. Solo devuelve datos de la cuenta autenticada.",
-    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de ficha devuelto por find_patient" }, kind: { type: "string", description: "Filtro opcional por tipo exacto" }, limit: { type: "integer", description: "Máximo de resultados (1–30; por defecto 20)" } }, required: ["patientId"], additionalProperties: false },
+    description: "Lista radiografías, tomografías e imágenes de una ficha con displayType, pieza, nombre e imageId. Para abrir una en SpeakDent usa open_patient_record con tab imagenes e imageId. Si hay más páginas, sigue nextOffset. No confundas fecha de guardado con fecha de recepción.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de ficha devuelto por find_patient" }, kind: { type: "string", description: "Filtro opcional por tipo exacto" }, limit: { type: "integer", description: "Máximo de resultados (1–30; por defecto 20)" }, offset: { type: "integer", description: "Continuación desde nextOffset" } }, required: ["patientId"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
@@ -378,8 +379,10 @@ async function findPatient(ownerId: string, queryInput: unknown) {
 async function listPatientImages(ownerId: string, args: JsonRecord) {
   const patientId = Number(args.patientId);
   const limit = args.limit === undefined ? 20 : Number(args.limit);
+  const offset = args.offset === undefined ? 0 : Number(args.offset);
   if (!Number.isSafeInteger(patientId) || patientId <= 0) return { found: false, error: "Ficha inválida." };
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) return { found: false, error: "El límite debe estar entre 1 y 30." };
+  if (!Number.isSafeInteger(offset) || offset < 0) return { found: false, error: "La página de imágenes es inválida." };
   const db = getDb();
   const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) return { found: false, error: "No encontré esa ficha." };
@@ -388,8 +391,9 @@ async function listPatientImages(ownerId: string, args: JsonRecord) {
     ? and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId), eq(clinicalImages.kind, kind))
     : and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId));
   const rows = await db.select({ id: clinicalImages.id, name: clinicalImages.name, kind: clinicalImages.kind, tooth: clinicalImages.tooth, note: clinicalImages.note, size: clinicalImages.size, contentType: clinicalImages.contentType, addedAt: clinicalImages.addedAt })
-    .from(clinicalImages).where(where).orderBy(desc(clinicalImages.addedAt)).limit(limit);
-  return { found: true, patient: patient.name, count: rows.length, images: rows.map(image => ({ ...image, addedAt: new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(image.addedAt)), toothFDI: image.tooth ? `${String(image.tooth).slice(0, 1)}.${String(image.tooth).slice(1)}` : null, canViewInline: image.contentType.startsWith("image/"), imageId: image.id })) };
+    .from(clinicalImages).where(where).orderBy(desc(clinicalImages.addedAt), desc(clinicalImages.id)).limit(limit + 1).offset(offset);
+  const page = rows.slice(0, limit);
+  return { found: true, patient: patient.name, count: page.length, nextOffset: rows.length > limit ? offset + limit : null, images: page.map(image => ({ ...image, displayType: image.kind === "Radiografía" ? `Radiografía ${radiographLeaf(`${image.note} ${image.name}`)}` : image.kind === "Captura CBCT" ? `Tomografía ${cutLeaf(image.note)}` : image.kind, addedAt: new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(image.addedAt)), toothFDI: image.tooth ? `${String(image.tooth).slice(0, 1)}.${String(image.tooth).slice(1)}` : null, canViewInline: image.contentType.startsWith("image/"), imageId: image.id })) };
 }
 
 function bytesToBase64(bytes: Uint8Array) {

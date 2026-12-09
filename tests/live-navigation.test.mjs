@@ -36,6 +36,18 @@ test('voz: pedir evoluciones concretas o todas abre la pestaña Evoluciones desp
   assert.equal(parseLiveNavigation('open_patient_record', { patientId: 5, evolutionIds: ['x'] }), null);
 });
 
+test('voz: solo abre una imagen por su ID en la pestaña de imágenes', () => {
+  assert.deepEqual(parseLiveNavigation('open_patient_record', { patientId: 5, tab: 'imagenes', imageId: 42 }), { kind: 'patient', patientId: 5, tab: 'imagenes', imageId: 42 });
+  assert.equal(parseLiveNavigation('open_patient_record', { patientId: 5, tab: 'odontograma', imageId: 42 }), null);
+  assert.equal(parseLiveNavigation('open_patient_record', { patientId: 5, tab: 'imagenes', imageId: 0 }), null);
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /imageForVoice\(ownImages,target\.imageId\)/);
+  assert.match(page, /voiceFocus=\{voiceImageFocus\?\.patientId===selectedId/);
+  const live = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(live, /pregunta «¿Cuál abro\?»/);
+  assert.match(live, /open_patient_record tab imagenes e imageId/);
+});
+
 test('la voz puede listar todas las evoluciones y leer una completa', async () => {
   const clinical = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
   assert.match(clinical, /"list_patient_evolutions", "get_evolution"/);

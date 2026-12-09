@@ -60,3 +60,8 @@ export function buildImageTree(images: readonly ClinicalImage[]): ImageBranch[] 
 
 /** Imágenes en el mismo orden en que se ven en el árbol, para pasar a la anterior o siguiente. */
 export const flattenImageTree = (tree: readonly ImageBranch[]): ClinicalImage[] => tree.flatMap(branch => branch.leaves.flatMap(leaf => leaf.images));
+
+/** Solo abre archivos que ya pertenecen a la ficha visible; nunca interpreta un ID ajeno como imagen local. */
+export function imageForVoice(images: readonly ClinicalImage[], imageId: number): ClinicalImage | null {
+  return images.find(image => image.id === imageId) ?? null;
+}

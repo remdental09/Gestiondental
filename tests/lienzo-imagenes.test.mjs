@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildImageTree, flattenImageTree, radiographLeaf, cutLeaf } from "../lib/image-tree.ts";
+import { buildImageTree, flattenImageTree, radiographLeaf, cutLeaf, imageForVoice } from "../lib/image-tree.ts";
 
 const img = (id, kind, note, extra = {}) => ({ id, patientId: 1, tooth: null, url: `/i/${id}`, name: `a${id}.jpg`, kind, note, addedAt: "x", size: 1, contentType: "image/jpeg", ...extra });
 
@@ -36,6 +36,16 @@ test("Ver imágenes abre un lienzo en la misma pantalla, sin ventana emergente",
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /@keyframes lz-reveal/);
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.lz/);
+});
+
+test("la voz solo selecciona una imagen de la ficha correcta y la muestra en el lienzo", () => {
+  const own = [img(1, "Radiografía", "Radiografía panorámica"), img(2, "Radiografía", "Radiografía periapical")];
+  assert.equal(imageForVoice(own, 2)?.name, "a2.jpg");
+  assert.equal(imageForVoice(own, 3), null);
+  assert.equal(imageForVoice(own, 0), null);
+  const lienzo = readFileSync("components/image-lienzo.tsx", "utf8");
+  assert.match(lienzo, /initialSelectedId/);
+  assert.match(lienzo, /No se pudo cargar la imagen/);
 });
 
 test("los PDF (informes de tomografía) se pueden subir y pegar", () => {
