@@ -27,6 +27,9 @@ const formatRutParts = (body: string, dv: string) => `${body.replace(/^0+(?=\d)/
  */
 export function spokenRut(value: string): SpokenRut {
   let text = fold(value.normalize("NFC")).replace(/\s+/g, " ").trim();
+  // El reconocimiento de voz puede transcribir «RUT» como «root». Corrige solo
+  // cuando abre el campo y antes de una cifra, para no tocar el número dictado.
+  text = text.replace(/^(el\s+)?root(?=\s*(?:(?:es|numero)\s*)?[:,.-]?\s*\d)/u, "$1rut");
   text = text.replace(/^(?:el\s+)?(?:r\.?\s*u\.?\s*[tn]\.?)(?:\s+(?:es|numero))?\s*[:,]?\s*/u, "");
   if (!text) return { status: "unclear" };
   text = text
