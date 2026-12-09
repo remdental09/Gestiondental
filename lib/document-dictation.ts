@@ -1,7 +1,7 @@
 import { cleanMedications } from "./clinical-documents.ts";
 
 /**
- * Dictado de documentos (hoy: certificado médico). El clínico dicta, la IA ordena el texto en los campos del documento y
+ * Dictado de recetas y certificados médicos. El clínico dicta, la IA ordena el texto en los campos del documento y
  * él revisa y corrige antes de guardar el borrador. Este módulo solo normaliza y no depende de la IA ni del navegador.
  */
 export const DICTATABLE_DOCUMENT_KINDS = ["certificado", "receta"] as const;
