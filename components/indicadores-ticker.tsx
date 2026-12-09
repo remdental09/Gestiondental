@@ -1,0 +1,90 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { chileTime, CLIENT_REFRESH_MS, formatBtc, formatDolar, formatUf, INDICADORES_EVENT, INDICADORES_KEY, indicadoresVisible, isItemStale, mergeIndicadores, readAt, type Indicador, type Indicadores } from "@/lib/indicadores";
+
+const LAST_KEY = "indicadores.ultimo";
+
+const readVisible = () => { try { return indicadoresVisible(window.localStorage.getItem(INDICADORES_KEY)); } catch { return true; } };
+
+/** Muestra u oculta el indicador en este navegador y avisa al encabezado sin recargar. */
+export function setIndicadoresVisible(visible: boolean) {
+  try { window.localStorage.setItem(INDICADORES_KEY, visible ? "si" : "no"); } catch { /* sin almacenamiento: vale por esta vez */ }
+  window.dispatchEvent(new CustomEvent(INDICADORES_EVENT, { detail: visible }));
+}
+
+export function useIndicadoresVisible() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    setVisible(readVisible());
+    const onChange = (event: Event) => setVisible(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener(INDICADORES_EVENT, onChange);
+    return () => window.removeEventListener(INDICADORES_EVENT, onChange);
+  }, []);
+  return visible;
+}
+
+/** UF, dólar y bitcoin en pequeño, en la esquina del encabezado. Se refresca solo cada 5 minutos y al volver a la pestaña. */
+export function IndicadoresTicker() {
+  const visible = useIndicadoresVisible();
+  const [data, setData] = useState<Indicadores | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!visible) return;
+    try { const saved = JSON.parse(window.localStorage.getItem(LAST_KEY) || "null") as Indicadores | null; if (saved?.consultado) setData(saved); } catch { /* sin copia previa */ }
+    let alive = true;
+    const load = async () => {
+      setNow(Date.now());
+      try {
+        const response = await fetch("/api/indicadores", { cache: "no-store" });
+        if (!response.ok) return;
+        const next = await response.json() as Indicadores;
+        if (!alive || !next?.consultado) return;
+        // Si el servidor trae solo algunos valores, se conservan los anteriores de este navegador (con su propia hora).
+        setData(previous => {
+          const merged = mergeIndicadores(previous, next);
+          try { window.localStorage.setItem(LAST_KEY, JSON.stringify(merged)); } catch { /* sin almacenamiento */ }
+          return merged;
+        });
+      } catch { /* sin conexión: queda el último valor, atenuado */ }
+    };
+    void load();
+    const timer = window.setInterval(load, CLIENT_REFRESH_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { alive = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [visible]);
+
+  if (!visible || !data) return null;
+  const entries: Array<[string, Indicador | null, (valor: number) => string]> = [["UF", data.uf, formatUf], ["Dólar", data.dolar, formatDolar], ["BTC", data.btc, formatBtc]];
+  const items = entries.filter((entry): entry is [string, Indicador, (valor: number) => string] => Boolean(entry[1]))
+    .map(([label, item, format]) => ({ label, value: format(item.valor), stale: isItemStale(item, data, now), at: readAt(item, data) }));
+  if (!items.length) return null;
+  const oldest = items.filter(item => item.stale).map(item => item.at).sort()[0];
+  const time = chileTime(oldest ?? data.consultado);
+  const title = `UF y dólar observado del día; bitcoin en dólares. Actualizado ${time} (hora de Chile). Fuentes: ${data.fuentes.join(", ") || "—"}. Se puede ocultar en Configuración.`;
+  return (
+    <p data-testid="indicadores" title={title} aria-label={`Indicadores: ${items.map(item => `${item.label} ${item.value}`).join(", ")}. Actualizado ${time}.`}
+      className={`order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:flex-col md:items-end md:gap-0 xl:flex-row xl:items-center xl:gap-x-2 print:hidden`}>
+      {items.map(item => <span key={item.label} className={`whitespace-nowrap ${item.stale ? "opacity-60" : ""}`}><span className="font-semibold uppercase tracking-wide">{item.label}</span> {item.value}</span>)}
+      {oldest && <span className="whitespace-nowrap italic opacity-60" data-testid="indicadores-desactualizado">act. {time}</span>}
+    </p>
+  );
+}
+
+/** Configuración: interruptor para mostrar u ocultar los indicadores en este navegador. */
+export function IndicadoresSetting() {
+  const visible = useIndicadoresVisible();
+  return (
+    <section className="rounded-xl bg-white p-5" data-testid="indicadores-config">
+      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+        <span>
+          <span className="block text-sm font-semibold text-[#37353e]">Mostrar UF, dólar y bitcoin</span>
+          <span className="block text-xs text-[#6e6b7b]">En pequeño, arriba a la derecha. Se actualiza solo cada 5 minutos. Solo en este navegador.</span>
+        </span>
+        <input type="checkbox" className="size-5 shrink-0 accent-[#594775]" checked={visible} onChange={event => setIndicadoresVisible(event.target.checked)} data-testid="indicadores-toggle"/>
+      </label>
+    </section>
+  );
+}
