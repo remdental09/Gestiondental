@@ -20,7 +20,34 @@ const duration = (seconds: number) => {
   return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
 };
 
+type EvolutionDraft = { args: Record<string,unknown>; body: string; title: string; date: string; report: (message:string) => void };
+
 export function GptLivePanel() {
+  const [draft,setDraft] = useState<EvolutionDraft | null>(null);
+  const draftRef = useRef<EvolutionDraft | null>(null);
+  const saving = useRef(false);
+  const [busy,setBusy] = useState(false);
+  const [reviewMessage,setReviewMessage] = useState("");
+  function replaceDraft(next:EvolutionDraft | null) {
+    draftRef.current = next;
+    setDraft(next);
+  }
+  async function acceptDraft() {
+    const note = draftRef.current;
+    if (!note || saving.current || !note.body.trim()) return;
+    saving.current = true;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/live/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"append_clinical_evolution",approved:true,args:{...note.args,title:note.title,body:note.body,clinicalDate:note.date}})});
+      const result = await response.json();
+      if (!response.ok || result.saved !== true) throw new Error(result.message || result.error || result.nextQuestion || "Revisa la identidad del paciente y la fecha antes de aceptar.");
+      replaceDraft(null);
+      setReviewMessage("Evolución aceptada y guardada en la ficha.");
+      note.report("Evolución aceptada y guardada. Texto final: " + note.body.slice(0,5000));
+    } catch (cause) {
+      setReviewMessage(cause instanceof Error ? cause.message : "No se pudo confirmar el guardado.");
+    } finally { saving.current = false; setBusy(false); }
+  }
   const [summary, setSummary] = useState<CostSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
@@ -160,10 +187,18 @@ export function GptLivePanel() {
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               try {
                 const args = JSON.parse(item.arguments);
+                if (item.name === "append_clinical_evolution" && !draftRef.current) {
+                  const report = (content:string) => {
+                    if (channel.readyState === "open") channel.send(JSON.stringify({type:"session.commentary.append", delegation_id:null, event_id:crypto.randomUUID(),content}));
+                  };
+                  replaceDraft({args:{...args,requestId:crypto.randomUUID()},body:String(args.body ?? ""),title:String(args.title || "Evolución clínica"),date:String(args.clinicalDate || new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())),report});
+                  setReviewMessage("");
+                }
                 const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita"};
                 const label = writeLabels[item.name];
-                const approved = !!label && window.confirm(label + "\n\n" + JSON.stringify(args,null,2));
-                if (label && !approved) output = "El profesional canceló el cambio.";
+                const approved = item.name !== "append_clinical_evolution" && !!label && window.confirm(label + "\n\n" + JSON.stringify(args,null,2));
+                if (item.name === "append_clinical_evolution") output = "Hay un borrador pendiente en pantalla. El profesional puede editarlo y pulsar Aceptar y guardar, incluso después de terminar la conversación.";
+                else if (label && !approved) output = "El profesional canceló el cambio.";
                 else {
                   const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args,approved})});
                   if (response.ok) output = JSON.stringify(await response.json());
@@ -306,6 +341,17 @@ export function GptLivePanel() {
         {usage && <span className="text-sm font-medium text-[#473a6d]">{duration(usage.seconds)} · estimado {money(liveEstimate)}</span>}
       </div>
 
+      {draft && <fieldset disabled={busy} className="space-y-3 rounded-xl border p-4">
+        <legend>Revisar evolución</legend>
+        <p>{String(draft.args.fullName || "Paciente")} · Ficha {String(draft.args.patientId ?? "")}</p>
+        <label className="block">Fecha de atención<input type="date" className="block border" value={draft.date} onChange={e=>replaceDraft({...draft,date:e.target.value})}/></label>
+        <label className="block">Título<input className="block w-full border" maxLength={180} value={draft.title} onChange={e=>replaceDraft({...draft,title:e.target.value})}/></label>
+        <label className="block">Evolución<textarea className="block w-full rounded border p-2" rows={8} maxLength={30000} value={draft.body} onChange={e=>replaceDraft({...draft,body:e.target.value})}/></label>
+        <button type="button" className="mr-3" onClick={()=>{if (!window.speechSynthesis) {setReviewMessage("La lectura en voz alta no está disponible en este navegador.");return;} window.speechSynthesis.cancel(); const reading = new SpeechSynthesisUtterance(draft.body); reading.lang="es-CL"; window.speechSynthesis.speak(reading);}}>Releer en voz alta</button>
+        <button type="button" disabled={!draft.body.trim() || !draft.date} onClick={()=>void acceptDraft()} className="rounded bg-[#473a6d] px-4 py-2 text-white">{busy ? "Guardando…" : "Aceptar y guardar evolución"}</button>
+        <button type="button" className="ml-3" onClick={()=>{replaceDraft(null);setReviewMessage("Borrador descartado.");}}>Descartar</button>
+      </fieldset>}
+      {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
       {summary && <p className="text-xs leading-5 text-[#6b6a7c]">Tarifa publicada: US$0,05/min activa y US$0,02/min en espera. La estimación de SpeakDent usa el evento de uso final de la sesión; el costo oficial puede tardar en aparecer. El uso de herramientas o de un modelo backend se factura aparte.</p>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
