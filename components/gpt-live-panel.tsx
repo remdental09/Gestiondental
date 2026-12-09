@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { liveUiNames, runLiveUi } from "@/lib/live-ui";
+import { IDLE_NOTICE, isConversationActivity, LIVE_FIRST_WAKE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
@@ -89,6 +90,8 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const [summary, setSummary] = useState<CostSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
+  const voiceStatusRef = useRef<VoiceStatus>("idle");
+  useEffect(() => { voiceStatusRef.current = voiceStatus; }, [voiceStatus]);
   const [usage, setUsage] = useState<LiveUsageSeconds | null>(null);
   const [error, setError] = useState("");
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -97,6 +100,10 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const streamRef = useRef<MediaStream | null>(null);
   const sessionIdRef = useRef("");
   const greetingRef = useRef("");
+  const activityRef = useRef(false);
+  const pendingCallsRef = useRef(0);
+  const firstWakeTimerRef = useRef<number | null>(null);
+  const [idleNotice, setIdleNotice] = useState("");
   const usageRef = useRef<LiveUsageSeconds | null>(null);
   const lastReportedRef = useRef("");
   const finalizedRef = useRef(false);
@@ -129,6 +136,8 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const releaseMedia = useCallback(() => {
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
+    if (firstWakeTimerRef.current !== null) window.clearTimeout(firstWakeTimerRef.current);
+    firstWakeTimerRef.current = null;
     channelRef.current?.close();
     channelRef.current = null;
     peerRef.current?.close();
@@ -193,6 +202,9 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
     finalizedRef.current = false;
     sessionIdRef.current = "";
     greetingRef.current = "";
+    activityRef.current = false;
+    pendingCallsRef.current = 0;
+    setIdleNotice("");
     setVoiceStatus("starting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
@@ -223,6 +235,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
           const item = inner?.item;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
+            pendingCallsRef.current += 1;
             void (async () => {
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               try {
@@ -268,11 +281,21 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                 channel.send(JSON.stringify({type:"response.create"}));
               }
-            })().catch(() => setError("Se interrumpió la respuesta clínica."));
+            })().catch(() => setError("Se interrumpió la respuesta clínica.")).finally(() => { pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1); });
           }
+        }
+        if (isConversationActivity(message.type)) activityRef.current = true;
+        if (message.type === "session.paused" && voiceStatusRef.current === "connected" && shouldCloseOnPause({ activitySeen: activityRef.current, pendingCalls: pendingCallsRef.current })) {
+          // OpenAI deja la sesión en espera tras el silencio; la cerramos para que Niza quede apagada.
+          setIdleNotice(IDLE_NOTICE);
+          finishSession();
         }
         if (message.type === "session.started") {
           setVoiceStatus("connected");
+          if (firstWakeTimerRef.current !== null) window.clearTimeout(firstWakeTimerRef.current);
+          firstWakeTimerRef.current = window.setTimeout(() => {
+            if (!activityRef.current && voiceStatusRef.current === "connected") { setIdleNotice(NO_SPEECH_NOTICE); finishSession(); }
+          }, LIVE_FIRST_WAKE_SECONDS * 1000);
           // Habla primero para que se note que ya está activa (una sola vez por sesión).
           const greeting = greetingRef.current;
           greetingRef.current = "";
@@ -372,10 +395,13 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   if (floating && !sessionOpen && !draft && !error) {
     return (
-      <button type="button" onClick={() => void startSession()} className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3b305c] print:hidden" data-testid="gpt-live-floating-start">
-        Niza · asistente de voz
-        <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
-      </button>
+      <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">
+        {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
+        <button type="button" onClick={() => void startSession()} className="flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3b305c]" data-testid="gpt-live-floating-start">
+          Niza · asistente de voz
+          <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
+        </button>
+      </div>
     );
   }
 
@@ -432,6 +458,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
         <button type="button" disabled={!draft.body.trim() || !draft.date} onClick={()=>void acceptDraft()} className="rounded bg-[#473a6d] px-4 py-2 text-white">{busy ? "Guardando…" : "Aceptar y guardar evolución"}</button>
         <button type="button" className="ml-3" onClick={()=>{replaceDraft(null);setReviewMessage("Borrador descartado.");}}>Descartar</button>
       </fieldset>}
+      {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}

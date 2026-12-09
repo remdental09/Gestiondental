@@ -39,6 +39,10 @@ OpenAI no ofrece un ajuste de acento ni una voz chilena para GPT-Live, por lo qu
 
 `list_agenda` recorre un rango de hasta 62 días con las citas de SpeakDent y los eventos de Google Calendar (`app/mcp-agenda.ts`). Antes solo se usaba `list_app_appointments` (un día, solo citas nativas), por lo que la voz negaba citas que sí existían. Niza no debe decir que una cita no existe sin buscarla en un rango amplio; mover o cancelar por voz sigue limitado a las citas de la app.
 
+### Apagado por silencio
+
+La sesión usa `idle_timeout_s: 8` (`lib/live-idle.ts`). OpenAI no la cierra al cumplirse: la deja en espera (`session.paused`) y la espera se factura a tarifa reducida. Por eso el panel, al recibir `session.paused` después de haber conversado y sin consultas en curso, envía `session.close` y muestra «Niza se desactivó tras 8 segundos de silencio». Si nadie habla en los primeros 30 segundos, también se apaga. Un borrador de evolución pendiente se conserva en pantalla.
+
 ## Claves y permisos
 
 - `OPENAI_API_KEY`: clave de proyecto que permite crear sesiones GPT-Live. Permanece como secreto del Worker.
