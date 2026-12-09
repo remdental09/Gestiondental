@@ -550,7 +550,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
-        <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Niza · asistente de voz" className="flex size-12 items-center justify-center rounded-full bg-[#473a6d] text-white shadow-lg hover:bg-[#3b305c] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold" data-testid="gpt-live-floating-start">
+        <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Niza · asistente de voz" className="flex size-12 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold" data-testid="gpt-live-floating-start">
           <Mic className="size-6 sm:size-5" aria-hidden="true" />
           <span className="hidden sm:inline">Niza · asistente de voz</span>
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
