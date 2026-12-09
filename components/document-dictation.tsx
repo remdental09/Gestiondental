@@ -39,7 +39,7 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
       const data = await response.json() as { content?: Record<string, string>; warning?: string; error?: string };
       if (!response.ok || !data.content) throw new Error(data.error || "No se pudo ordenar el dictado.");
       const keys = filledKeys(data.content);
-      if (!keys.length) { setError("No se entendió el dictado. Intenta de nuevo o escribe el certificado a mano."); return; }
+      if (!keys.length) { setError(kind === "receta" ? "No se entendió el dictado. Intenta de nuevo o completa la receta a mano." : "No se entendió el dictado. Intenta de nuevo o escribe el certificado a mano."); return; }
       onFill(data.content);
       setMessage(data.warning ?? `Listo: la IA completó ${keys.map(key => FIELD_NAME[key] ?? key).join(", ")}. Revisa y corrige; nada se guarda hasta «Guardar borrador».`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo ordenar el dictado."); }
