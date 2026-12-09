@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { HEALTH_QUESTIONS, parseHealthDeclaration, declarationToAnamnesis, declarationHighlights, readHealthDeclaration } from "../lib/health-declaration.ts";
+import { anamnesisAlerts, normalizeAnamnesis } from "../lib/anamnesis.ts";
+
+// Datos ficticios: ninguna respuesta corresponde a un paciente real.
+const allNo = () => Object.fromEntries(HEALTH_QUESTIONS.map(q => [q.id, { a: "no", d: "" }]));
+const base = (answers = allNo(), extra = {}) => ({ answers, pregnancy: "no-aplica", signer: "Persona Ficticia", accepted: true, ...extra });
+const NOW = new Date("2026-12-09T15:00:00Z");
+
+test("exige responder todas las preguntas, embarazo, firma y aceptación", () => {
+  const partial = allNo(); delete partial.diabetes;
+  assert.equal(parseHealthDeclaration(base(partial), NOW).ok, false);
+  assert.equal(parseHealthDeclaration(base(allNo(), { pregnancy: "" }), NOW).ok, false);
+  assert.equal(parseHealthDeclaration(base(allNo(), { accepted: false }), NOW).ok, false);
+  assert.equal(parseHealthDeclaration(base(allNo(), { signer: " " }), NOW).ok, false);
+  assert.equal(parseHealthDeclaration(base(), NOW).ok, true);
+});
+
+test("el detalle solo se guarda cuando la respuesta es sí y se recorta", () => {
+  const answers = allNo();
+  answers.diabetes = { a: "no", d: "no debería guardarse" };
+  answers.alergias = { a: "si", d: "x".repeat(900) };
+  const r = parseHealthDeclaration(base(answers), NOW);
+  assert.ok(r.ok);
+  assert.equal(r.value.answers.diabetes.d, "");
+  assert.equal(r.value.answers.alergias.d.length, 300);
+});
+
+test("todo «No»: queda como «niega», sin alertas y sin enfermedades inventadas", () => {
+  const r = parseHealthDeclaration(base(), NOW); assert.ok(r.ok);
+  const a = normalizeAnamnesis(declarationToAnamnesis(r.value));
+  assert.match(a.allergies, /^Niega/);
+  assert.equal(a.anticoagulants, "no");
+  assert.deepEqual(a.conditions, []);
+  assert.equal(a.anesthesiaReactions, "");
+  assert.match(a.observations, /Niega: hipertensión, diabetes, enfermedad cardíaca/);
+  assert.match(a.observations, /Pendiente de confirmar/);
+  assert.deepEqual(anamnesisAlerts(a), []);
+  assert.deepEqual(declarationHighlights(r.value), []);
+});
+
+test("alergia y anticoagulante declarados generan las alertas destacadas de la ficha", () => {
+  const answers = allNo();
+  answers.alergias = { a: "si", d: "Penicilina, ronchas" };
+  answers.anticoagulantes = { a: "si", d: "Aspirina 100 mg" };
+  answers.diabetes = { a: "si", d: "Tipo 2" };
+  const r = parseHealthDeclaration(base(answers, { pregnancy: "embarazada" }), NOW); assert.ok(r.ok);
+  const a = normalizeAnamnesis(declarationToAnamnesis(r.value));
+  const alerts = anamnesisAlerts(a);
+  assert.ok(alerts.includes("Alergias: Penicilina, ronchas"));
+  assert.ok(alerts.includes("Usa anticoagulantes / antiagregantes"));
+  assert.ok(alerts.includes("Diabetes"));
+  assert.ok(alerts.includes("Embarazo"));
+  assert.match(a.medications, /Anticoagulante\/antiagregante: Aspirina 100 mg/);
+  const hl = declarationHighlights(r.value);
+  assert.ok(hl.includes("⚠ Alergia: Penicilina, ronchas"));
+  assert.ok(hl.includes("⚠ Anticoagulantes/antiagregantes: Aspirina 100 mg"));
+  assert.ok(hl.includes("Diabetes: Tipo 2"));
+  assert.ok(hl.includes("⚠ Embarazada"));
+});
+
+test("una declaración dañada no se inventa", () => {
+  assert.equal(readHealthDeclaration("{no es json"), null);
+  assert.equal(readHealthDeclaration(null), null);
+  const r = parseHealthDeclaration(base(), NOW); assert.ok(r.ok);
+  assert.deepEqual(readHealthDeclaration(JSON.stringify(r.value)), r.value);
+});
+
+test("el formulario público pide la declaración y el servidor la valida y guarda", () => {
+  const src = readFileSync(new URL("../app/api/ingreso-paciente/route.ts", import.meta.url), "utf8");
+  assert.match(src, /healthSection\(input\)/);
+  assert.match(src, /parseHealthDeclaration\(body\.health\)/);
+  assert.equal((src.match(/submittedHealth,/g) || []).length, 2);
+  const clinical = readFileSync(new URL("../app/api/clinical/route.ts", import.meta.url), "utf8");
+  assert.match(clinical, /saveAnamnesis\(ownerId, p\.id, declarationToAnamnesis\(intakeHealth\)\)/);
+  assert.match(readFileSync(new URL("../drizzle/0059_intake_health_declaration.sql", import.meta.url), "utf8"), /ADD COLUMN `submitted_health`/);
+});

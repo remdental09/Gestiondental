@@ -51,6 +51,8 @@ export const patientIntakeLinks = sqliteTable("patient_intake_links", {
   submittedRut: text("submitted_rut"),
   submittedPhone: text("submitted_phone"),
   submittedEmail: text("submitted_email"),
+  /** Declaración de salud del paciente (JSON de `lib/health-declaration.ts`); null si el formulario no la incluyó. */
+  submittedHealth: text("submitted_health"),
   /** Correo al que se envió el enlace personal (null si se compartió por QR o a mano). */
   sentTo: text("sent_to"),
   /** Resultado del envío del correo: "sent" o "failed" (null si no se pidió envío). */

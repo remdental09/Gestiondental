@@ -15,6 +15,8 @@ import { touchAppUser } from "@/app/app-users-db";
 import { isDeveloperEmail } from "@/lib/developer-dashboard";
 import { loadAddresses, saveAddress } from "@/app/patient-address-db";
 import { emptyAddress } from "@/lib/patient-address";
+import { declarationHighlights, declarationToAnamnesis, readHealthDeclaration } from "@/lib/health-declaration";
+import { saveAnamnesis } from "@/app/anamnesis-db";
 import { loadProfiles, saveProfile } from "@/app/patient-profile-db";
 import { chileDay } from "@/lib/chile-day";
 import { emptyProfile, normalizeProfile, profilePhonesValid } from "@/lib/patient-profile";
@@ -306,11 +308,11 @@ export async function GET() {
       db.select().from(paymentScheduleAllocations).where(eq(paymentScheduleAllocations.ownerId, ownerId)).orderBy(paymentScheduleAllocations.createdAt).catch(() => [] as (typeof paymentScheduleAllocations.$inferSelect)[]),
       profileP, touchP, authorsP, addressesP, profilesP, budgetAuthorsP, allocationRowsP, pieceRowsP, agendaSyncP,
       db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(() => [] as { patientId: number | null }[]),
-      db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, receivedAt: patientIntakeLinks.usedAt })
+      db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, health: patientIntakeLinks.submittedHealth, receivedAt: patientIntakeLinks.usedAt })
         .from(patientIntakeLinks)
         .where(and(eq(patientIntakeLinks.ownerId, ownerId), isNull(patientIntakeLinks.patientId), isNotNull(patientIntakeLinks.usedAt), isNotNull(patientIntakeLinks.submittedName)))
         .orderBy(desc(patientIntakeLinks.usedAt))
-        .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; receivedAt: string | null }[]),
+        .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; health: string | null; receivedAt: string | null }[]),
     ]);
     const intakePatientIds = new Set(intakeRows.flatMap(row => row.patientId === null ? [] : [row.patientId]));
     const installmentsBySchedule = new Map<string, typeof scheduleInstallmentRows>();
@@ -362,7 +364,7 @@ export async function GET() {
     }));
     return Response.json(filterClinicalLoad(spaceRole, {
       patients: ps.map(p => ({ ...p, rut: p.rut || "", intakeCompleted: intakePatientIds.has(p.id), address: addresses.get(p.id) ?? emptyAddress(), profile: profiles.get(p.id) ?? emptyProfile() })),
-      pendingPatientIntakes: pendingIntakes.map(row => ({ id: row.id, name: row.name || "", birthDate: row.birthDate || "", rut: row.rut || "", phone: row.phone || "", email: row.email || "", receivedAt: row.receivedAt || "" })),
+      pendingPatientIntakes: pendingIntakes.map(row => ({ id: row.id, name: row.name || "", birthDate: row.birthDate || "", rut: row.rut || "", phone: row.phone || "", email: row.email || "", receivedAt: row.receivedAt || "", health: (() => { const d = readHealthDeclaration(row.health); return d ? { declaredAt: d.declaredAt, signer: d.signer, highlights: declarationHighlights(d) } : null; })() })),
       notes: ns.map(n => ({ id: n.id, patientId: n.patientId, date: displayDate(n.clinicalDate), clinicalDate: n.clinicalDate, recordedAt: n.recordedAt, title: n.title, body: n.body, sourceDocumentId: n.sourceDocumentId, backupStatus: n.backupStatus, diagnoses: diagnosesByNote.get(n.id) ?? [], pieces: piecesByNote.get(n.id) ?? [], ...annulView(n), ...authorView(n.id) })),
       budgets: await (async () => {
         // Quién armó cada presupuesto (en una clínica, el colega que lo estableció); los antiguos, del titular.
@@ -464,10 +466,12 @@ async function handlePost(request: Request) {
       if (rut && (await db.select({ id: patients.id }).from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.rut, rut)))).length) return error("Ya existe un paciente con ese documento de identidad.", 409);
       const intakeId = input.intakeId === undefined || input.intakeId === null ? null : Number(input.intakeId);
       if (intakeId !== null && (!Number.isSafeInteger(intakeId) || intakeId <= 0)) return error("El preingreso seleccionado ya no está disponible.", 409);
+      let intakeHealth: ReturnType<typeof readHealthDeclaration> = null;
       if (intakeId !== null) {
-        const [pending] = await db.select({ id: patientIntakeLinks.id }).from(patientIntakeLinks)
+        const [pending] = await db.select({ id: patientIntakeLinks.id, health: patientIntakeLinks.submittedHealth }).from(patientIntakeLinks)
           .where(and(eq(patientIntakeLinks.id, intakeId), eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NULL`, sql`${patientIntakeLinks.usedAt} IS NOT NULL`, sql`${patientIntakeLinks.submittedName} IS NOT NULL`)).limit(1);
         if (!pending) return error("Este preingreso ya fue utilizado o no pertenece a tu clínica. Actualiza la lista y vuelve a elegirlo.", 409);
+        intakeHealth = readHealthDeclaration(pending.health);
       }
       const t = now();
       const [p] = await db.insert(patients).values({ ownerId, name, birthDate, rut, phone, email, reason: string(input.reason, 240) || "Evaluación", status: "Evaluación", allergies: "Sin registrar", history: "Sin registrar", createdAt: t, updatedAt: t }).returning();
@@ -482,7 +486,10 @@ async function handlePost(request: Request) {
       }
       const address = await saveAddress(ownerId, p.id, input.address).catch(() => emptyAddress());
       const profile = await saveProfile(ownerId, p.id, input.profile).catch(() => emptyProfile());
-      return Response.json({ patient: { ...p, rut: documentType === "extranjero" ? (rut ?? "") : rutRaw || "", intakeCompleted: intakeId !== null, address, profile } }, { status: 201 });
+      // La declaración de salud del preingreso pasa a la anamnesis al confirmar la ficha (el profesional la revisó en el aviso del preingreso).
+      // La declaración original queda intacta en patient_intake_links como respaldo de lo que firmó el paciente.
+      const healthSaved = intakeHealth ? await saveAnamnesis(ownerId, p.id, declarationToAnamnesis(intakeHealth)).then(() => true, () => false) : false;
+      return Response.json({ patient: { ...p, rut: documentType === "extranjero" ? (rut ?? "") : rutRaw || "", intakeCompleted: intakeId !== null, address, profile }, healthDeclarationSaved: healthSaved }, { status: 201 });
     }
     if (action === "previewDriveRecords" || action === "importDriveRecords") {
       const importer = await getChatGPTUser();
