@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
-import { INBOX_KEEP_DAYS, INBOX_MAX_BYTES, INBOX_MAX_PENDING, INBOX_UPLOAD_SUBJECT, pickInboxFiles } from "@/lib/inbound-mail";
+import { INBOX_KEEP_DAYS, INBOX_MAX_BYTES, INBOX_MAX_PENDING, INBOX_UPLOAD_SUBJECT, SIGNATURE_CHECK_MAX_BYTES, isSignatureImage, pickInboxFiles } from "@/lib/inbound-mail";
 import { checkUploadQuota, type QuotaDb } from "@/lib/space-quota";
 import { chileDay } from "@/lib/chile-day";
 
@@ -24,6 +24,14 @@ export async function GET(request: Request) {
     }
     const old = await env.DB.prepare("SELECT id, object_key FROM report_inbox WHERE owner_id = ? AND received_at < ?").bind(ownerId, limit).all<{ id: number; object_key: string }>();
     for (const row of old.results) {
+      await env.BUCKET!.delete(row.object_key);
+      await env.DB.prepare("DELETE FROM report_inbox WHERE id = ? AND owner_id = ?").bind(row.id, ownerId).run();
+    }
+    // Logos y firmas que llegaron antes de que el correo los filtrara: se quitan solos. Solo imágenes chicas recibidas por correo.
+    const small = await env.DB.prepare("SELECT id, object_key FROM report_inbox WHERE owner_id = ? AND from_email <> '' AND content_type IN ('image/png', 'image/jpeg') AND size <= ?").bind(ownerId, SIGNATURE_CHECK_MAX_BYTES).all<{ id: number; object_key: string }>();
+    for (const row of small.results) {
+      const object = await env.BUCKET!.get(row.object_key).catch(() => null);
+      if (!object || !isSignatureImage(new Uint8Array(await object.arrayBuffer()))) continue;
       await env.BUCKET!.delete(row.object_key);
       await env.DB.prepare("DELETE FROM report_inbox WHERE id = ? AND owner_id = ?").bind(row.id, ownerId).run();
     }

@@ -62,3 +62,41 @@ test("la ficha del paciente no ofrece la bandeja: se asigna desde «Imagenologí
   assert.doesNotMatch(page, /report-inbox|Usar en este paciente|\/api\/inbox/);
   assert.match(readFileSync("components/received-imaging.tsx", "utf8"), /Asignar/);
 });
+
+const png = (width, height, extra = 0) => {
+  const out = new Uint8Array(33 + extra);
+  out.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const view = new DataView(out.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return out;
+};
+const jpeg = (width, height) => bytes(0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 0, 0, 0, 0, 0);
+
+test("lee el tamaño de PNG y JPG desde su cabecera", async () => {
+  const { imageSize } = await import("../lib/inbound-mail.ts");
+  assert.deepEqual(imageSize(png(120, 80)), { width: 120, height: 80 });
+  assert.deepEqual(imageSize(jpeg(2900, 1400)), { width: 2900, height: 1400 });
+  assert.equal(imageSize(pdf), null);
+});
+
+test("en los correos descarta logos e imágenes de la firma, sin perder radiografías ni PDF", () => {
+  const files = pickInboxFiles([
+    { filename: "image.png", content: png(150, 150, 20000), disposition: "inline", contentId: "<logo@firma>" },
+    { filename: "image.png", content: png(600, 180, 20000) },
+    { filename: "banner.jpg", content: jpeg(640, 320), contentId: "<banner>" },
+    { filename: "informe.pdf", content: pdf },
+    { filename: "panoramica.jpg", content: jpeg(2900, 1400) },
+    { filename: "periapical.png", content: png(480, 640, 20000) },
+    { filename: "pegada.jpg", content: jpeg(1600, 1200), disposition: "inline", contentId: "<rx>" },
+  ], { skipSignatureImages: true });
+  assert.deepEqual(files.map(file => file.name), ["informe.pdf", "panoramica.jpg", "periapical.png", "pegada.jpg"]);
+  // Los logos no gastan los cinco cupos del correo.
+  const logos = Array.from({ length: 6 }, () => ({ filename: "image.png", content: png(90, 90), contentId: "<x>" }));
+  assert.equal(pickInboxFiles([...logos, { filename: "informe.pdf", content: pdf }], { skipSignatureImages: true }).length, 1);
+  // Lo que se sube desde el equipo no se filtra: lo eligió el profesional.
+  assert.equal(pickInboxFiles([{ filename: "logo.png", content: png(90, 90) }]).length, 1);
+  const inbound = readFileSync("app/inbound-mail.ts", "utf8");
+  assert.match(inbound, /pickInboxFiles\(parsed\.attachments, \{ skipSignatureImages: true \}\)/);
+  assert.match(readFileSync("app/api/inbox/route.ts", "utf8"), /isSignatureImage\(/);
+});
