@@ -30,6 +30,10 @@ Para cambiar el odontograma la voz usa primero las funciones automáticas (`set_
 
 Para un paciente nuevo («nuevo ingreso») la voz usa `fill_new_patient_form` (`lib/live-patient-intake.ts`) en vez de `fill_field`: abre «Nuevo paciente», escribe solo lo dictado y, con `save=true`, crea la ficha con nombre y un apellido como mínimo. El RUT se pasa tal como se dijo (por ejemplo «12.345.678 raya 5» o en palabras); la app lo formatea y comprueba el dígito verificador sin corregirlo. Si un dato no calza (dígito verificador, fecha, teléfono), devuelve `problems` y Niza pregunta ese dato.
 
+### Manual de SpeakDent para Niza
+
+`docs/NIZA-MANUAL.md` (generado desde `lib/niza-manual.ts`) reúne qué hace cada sección, las reglas de la dinámica de la clínica y ejemplos de frases con la acción correcta. Para no alargar cada sesión, Niza recibe solo el mapa corto y la regla de paciente existente o nuevo; cuando duda llama `consult_speakdent_manual` con la frase que oyó, y el navegador le devuelve el tema pertinente, ejemplos parecidos y lo que sirve en la pantalla abierta. Los ejemplos se prueban solos en `tests/niza-manual.test.mjs`.
+
 ### Saludo inicial
 
 Al activarse, la voz habla primero: saluda con el primer nombre de la cuenta y el saludo de la hora de Chile, y pregunta en qué puede ayudar, con una frase distinta cada sesión (`lib/live-greeting.ts`). Se llama **Niza** (pedido del usuario) y se presenta así en algunas aperturas. El servidor devuelve la instrucción en `greeting` y el panel la envía con `session.instructions.append` al recibir `session.started`.

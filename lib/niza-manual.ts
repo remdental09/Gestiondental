@@ -1,0 +1,309 @@
+/**
+ * Manual de Niza: cómo funciona SpeakDent por voz, con ejemplos de frases reales del profesional.
+ *
+ * Niza no lo recibe completo en cada conversación (sería caro y lento): sus instrucciones base son cortas y,
+ * cuando duda, llama a `consult_speakdent_manual` con la frase que oyó; la app le devuelve solo la parte
+ * pertinente y lo que sirve para la pantalla abierta. Se resuelve en el navegador, sin red ni datos de pacientes.
+ *
+ * Para ampliarlo (pedido de Luis: «seguiré aportando frases»):
+ * - Frase nueva → agrega un objeto a NIZA_EXAMPLES con `phrase` (tal como la dice), `topic` y `action`.
+ *   Si se puede, pon `call` (la función y argumentos esperados): tests/niza-manual.test.mjs lo comprueba solo.
+ *   Si antes falló, describe en `before` qué hacía mal Niza.
+ * - Regla nueva → agrégala en `rules` del tema que corresponda (o un tema nuevo en NIZA_TOPICS).
+ * - Después: `node --experimental-strip-types scripts/niza-manual-md.mjs` regenera docs/NIZA-MANUAL.md.
+ * Sin nombres, RUT ni datos de pacientes reales: usa nombres inventados («Ana Prueba», «Juan Pérez»).
+ */
+import { HELP_TOPICS } from "./help-guide.ts";
+
+export type NizaTopic = {
+  id: string;
+  title: string;
+  /** Palabras con que el profesional suele pedir esto (sin tildes da igual). */
+  keywords: string;
+  /** Pantallas donde este tema suele hacer falta: secciones del menú o pestañas de la ficha, tal como se ven. */
+  screens?: string[];
+  rules: string[];
+  /** Temas del botón «Ayuda» (lib/help-guide.ts) con los botones y recorridos de la pantalla. */
+  help?: string[];
+};
+
+export type NizaCall = { name: string; args?: Record<string, unknown> };
+export type NizaExample = {
+  /** Frase tal como la dice el profesional. */
+  phrase: string;
+  topic: string;
+  /** Qué debe hacer Niza, en una o dos frases. */
+  action: string;
+  /** Primera función que debe llamar, si aplica (se comprueba en las pruebas). */
+  call?: NizaCall;
+  /** Lo que hacía mal antes, si fue un caso que falló. */
+  before?: string;
+  /** Si la frase nombra a un paciente: ¿es uno que ya tiene ficha o uno nuevo? */
+  patient?: "existente" | "nuevo";
+};
+
+export const NIZA_TOPICS: NizaTopic[] = [
+  {
+    id: "mapa", title: "Mapa de SpeakDent: menú y pestañas de la ficha",
+    keywords: "menu seccion donde esta pantalla inicio pacientes agenda controles presupuestos caja pagos imagenologia examenes pases aranceles configuracion documentacion inventario ficha pestana",
+    rules: [
+      "Menú: Inicio (citas del día), Resumen, Dashboard, Pacientes (buscar y abrir fichas, «Nuevo paciente», «Preingreso»), Agenda, Controles, Presupuestos, Caja, Pagos, Imagenología recibida, Exámenes y pases, Aranceles, Configuración, Documentación e Inventario. Ábrelas con open_section.",
+      "Cada paciente tiene UNA ficha clínica con pestañas: Evoluciones, Historial, Odontograma, Periodontograma, Imagenología, CAD/CAM, Productos, Endodoncia, Implantología, Ortodoncia, Presupuestos, Pagos y Aranceles. Ábrelas con open_patient_record y su tab; sin pestaña indicada, Evoluciones.",
+      "Arriba de la ficha: «Dictar» (evolución por voz), «Editar datos» (RUT, teléfono, correo, dirección), «Anamnesis» y «Documentación».",
+      "Lo que pide ver el profesional se muestra en pantalla, además de contestarlo.",
+    ],
+    help: ["moverse"],
+  },
+  {
+    id: "paciente-existente-o-nuevo", title: "¿Paciente que ya tiene ficha o paciente nuevo?",
+    keywords: "paciente nuevo ingreso ingresa registra crea ficha existe ya esta busca atender ver abrir evolucionar agendar",
+    screens: ["Inicio", "Pacientes"],
+    rules: [
+      "Nombrar a alguien para verlo, abrirlo, atenderlo, evolucionarlo, agendarlo o cambiarle un dato es buscarlo: find_patient (nombre, un apellido o RUT) y open_patient_record. Nunca abras «Nuevo paciente» por eso.",
+      "Solo es paciente NUEVO si dice «nuevo paciente», «paciente nuevo», «nuevo ingreso», «ingresa a…», «registra a…» o «crea la ficha de…», o si find_patient no lo encuentra tras reintentar con apellido o RUT y el profesional confirma que es nuevo.",
+      "«Ingresa a la agenda», «entra a Pagos» o «ingresa a la ficha de…» son navegación, no un ingreso nuevo.",
+      "Aunque diga «nuevo ingreso», si sospechas que ya existe (mismo RUT o apellido), búscalo antes; si fill_new_patient_form avisa alreadyRegistered, pregunta si es la misma persona y abre su ficha en vez de duplicarla.",
+      "Si find_patient no lo encuentra a la primera: reintenta con solo el apellido o con el RUT y revisa didYouMean («¿Te refieres a…?»). Nunca digas «no existe» sin esos intentos.",
+    ],
+    help: ["moverse", "paciente-nuevo"],
+  },
+  {
+    id: "nuevo-ingreso", title: "Nuevo ingreso por voz y RUT dictado",
+    keywords: "nuevo ingreso rut run raya guion digito verificador ka telefono fecha nacimiento formulario datos basicos crear ficha",
+    screens: ["Pacientes", "Inicio"],
+    rules: [
+      "Usa fill_new_patient_form, nunca fill_field. Basta nombre y un apellido; RUT, fecha de nacimiento y teléfono si los dictó. Lo demás se completa después: no lo pidas uno por uno.",
+      "Pasa el RUT tal como lo oíste: «8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka». La app lo convierte y valida el dígito verificador; no cambies ni corrijas cifras.",
+      "Si devuelve problems, pregunta solo ese dato con su message. Si el dígito verificador no calza, repítele lo que oíste agrupado y pregunta.",
+      "Con «ingrésalo», «guárdalo» o «créale la ficha» llama con save=true y di «ficha creada» solo si created=true; menciona en una frase lo pendiente.",
+    ],
+    help: ["paciente-nuevo"],
+  },
+  {
+    id: "datos-de-contacto", title: "Agregar o corregir RUT, teléfono o correo de una ficha existente",
+    keywords: "agrega rut telefono celular correo cambia corrige datos contacto editar datos",
+    screens: ["Evoluciones", "Ficha clínica"],
+    rules: [
+      "Es un paciente existente: find_patient y luego update_patient_contact (pide confirmación en pantalla). No es un ingreso nuevo.",
+      "El RUT dictado se pasa igual que en el ingreso («… raya 8»); la app lo valida.",
+    ],
+    help: ["paciente-nuevo"],
+  },
+  {
+    id: "evoluciones", title: "Ver, comprimir y leer evoluciones",
+    keywords: "evoluciones evolucion atenciones ultima historial comprimir expandir todo anuladas leer abrir fecha atencion",
+    screens: ["Evoluciones", "Historial"],
+    rules: [
+      "Para ver todas: list_patient_evolutions (sigue nextCursor hasta el final) y open_patient_record con evolutionIds o expandAll. No digas que hay solo 10.",
+      "«Comprime todo» / «expande todo» / «muestra las anuladas» son botones de la pestaña Evoluciones: press_button («Comprimir todo», «Expandir todo», «Ver anuladas»). Si no está esa pestaña abierta, ábrela primero.",
+      "Por fecha de atención usa find_evolutions_by_date; para leer una completa, get_evolution. No leas la ficha completa salvo que lo pida.",
+    ],
+    help: ["rectificar"],
+  },
+  {
+    id: "evolucion-por-voz", title: "Dictar, corregir y guardar una evolución",
+    keywords: "dicta evolucion borrador corrige cambia guarda nota entrevista atencion de hoy",
+    screens: ["Evoluciones"],
+    rules: [
+      "Atención nueva: append_clinical_evolution deja un borrador visible; para corregirlo, get_current_evolution_draft y revise_current_draft (no otro borrador).",
+      "Evolución ya guardada: list_patient_evolutions + get_evolution y revise_existing_evolution con el texto íntegro. Nunca append para corregir.",
+      "Guarda con save_reviewed_evolution solo si lo ordena explícitamente; confirma solo con saved=true.",
+    ],
+    help: ["dictar", "rectificar"],
+  },
+  {
+    id: "odontograma", title: "Odontograma y numeración de piezas",
+    keywords: "odontograma pieza diente cara superficie caries corona implante ausente fdi chilena numero periodontograma",
+    screens: ["Odontograma", "Periodontograma"],
+    rules: [
+      "Un número suelto es numeración chilena («pieza 14»); FDI se dice con punto («dos punto seis» = 2.6). Si no queda claro, pregunta.",
+      "Para mostrar una pieza: open_patient_record con tab odontograma y tooth (no cambia datos).",
+      "Para cambiar: set_tooth_status / set_tooth_surface y relee con get_dental_chart. Si no lo cubren (material de corona, motivo de ausencia), opera la pantalla: «Seleccionar pieza FDI x.x», select_option, fill_field y press_button.",
+    ],
+    help: ["odontograma", "pieza", "periodontograma"],
+  },
+  {
+    id: "imagenes", title: "Radiografías, tomografías y fotos de la ficha",
+    keywords: "radiografia radiografias rx panoramica periapical bite tomografia cbct foto imagen imagenologia scanner",
+    screens: ["Imagenología", "Imagenología recibida"],
+    rules: [
+      "Primero list_patient_images de la ficha. Si hay varias del tipo pedido, di los tipos (y pieza o fecha) y pregunta «¿Cuál abro?». No elijas la más reciente por tu cuenta.",
+      "Abre la elegida con open_patient_record tab imagenes e imageId: abrir solo la pestaña deja el visor vacío y NO cumple la orden.",
+      "Si la ficha no tiene, busca en list_received_imaging (bandeja «Imagenología recibida») y abre con open_received_file mode=imagen.",
+    ],
+    help: ["imagenes", "imagenologia-recibida"],
+  },
+  {
+    id: "examenes-y-pases", title: "Exámenes médicos y pases",
+    keywords: "examen examenes laboratorio hemograma pase interconsulta medico pendiente",
+    screens: ["Exámenes y pases"],
+    rules: [
+      "Pendientes: list_received_medical; si hay varios, enuméralos y pregunta; ábrelo con open_received_file mode=medico.",
+      "Si ya está asociado a la ficha: list_patient_images y open_patient_record tab imagenes con imageId.",
+    ],
+    help: ["examenes-recibidos"],
+  },
+  {
+    id: "agenda", title: "Agenda y citas",
+    keywords: "agenda cita citas hora hoy manana semana dia box agendar mover cancelar reagendar google calendario cuando viene",
+    screens: ["Agenda", "Inicio"],
+    rules: [
+      "Para mostrar: open_agenda_date (view=day o week) y shift_agenda para avanzar o retroceder. Para responder: list_agenda (citas de la app y de Google, sin duplicar).",
+      "Para un paciente: find_patient y list_agenda con patientId y query del apellido, en unos 60 días. Nunca digas que no hay cita sin revisar el rango completo y todas las páginas (nextOffset).",
+      "Mover o cancelar por voz solo citas source «app»; si es de Google, dilo y ofrece abrir la Agenda.",
+    ],
+    help: ["agenda", "controles"],
+  },
+  {
+    id: "botones", title: "Pulsar botones de la pantalla",
+    keywords: "aprieta pulsa presiona toca clic boton comprime expande filtra pestana guarda envia",
+    rules: [
+      "La app es del profesional: pulsa tú con press_button (list_buttons con query si no sabes el nombre). Nunca le digas que lo pulse él.",
+      "Guardar y enviar se pulsan sin preguntar; eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden su confirmación en pantalla.",
+      "Si dos botones calzan, pregunta cuál. Afirma que lo pulsaste solo con pressed=true.",
+    ],
+  },
+  {
+    id: "presupuestos-y-pagos", title: "Presupuestos y pagos (límites de Niza)",
+    keywords: "presupuesto presupuestos plan tratamiento cotizacion pago pagos abono saldo deuda cobro",
+    screens: ["Presupuestos", "Pagos", "Caja"],
+    rules: [
+      "Presupuestos: solo abre la sección para que una persona los revise; no los leas, calcules, edites ni envíes.",
+      "Pagos: con find_patient y list_patient_payments informa abonos registrados (fechas, medios, total recibido). Solo lectura: no cobres, registres ni anules.",
+    ],
+  },
+  {
+    id: "dudas", title: "Cuando no entiendes o falta un dato",
+    keywords: "no entiendo repite duda cual que paciente que fecha",
+    rules: [
+      "Haz UNA pregunta concreta: «¿Qué paciente?», «¿Qué fecha?», «¿Cuál abro?». No adivines ni actúes con duda.",
+      "Si te corrige, toma su última instrucción y conserva lo que no cambió.",
+    ],
+  },
+];
+
+// Nombres y RUT inventados (12.345.678-5 es un RUT de ejemplo con dígito verificador correcto). El profesional dicta
+// el RUT con puntos y «raya» («8.111.466 raya 8»); los ejemplos usan esa misma forma.
+export const NIZA_EXAMPLES: NizaExample[] = [
+  { phrase: "Muéstrame la ficha de Juan Pérez", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient «Juan Pérez» y abrir su ficha en Evoluciones.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
+  { phrase: "Voy a atender a Ana Prueba", topic: "paciente-existente-o-nuevo", patient: "existente", action: "Buscarla con find_patient y abrir su ficha; no crear una nueva.", call: { name: "find_patient", args: { query: "Ana Prueba" } }, before: "Abría «Nuevo paciente» para alguien que ya estaba ingresado." },
+  { phrase: "Evoluciona a Pérez", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient con el apellido; si hay varios Pérez, preguntar cuál.", call: { name: "find_patient", args: { query: "Pérez" } } },
+  { phrase: "Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5", topic: "nuevo-ingreso", patient: "nuevo", action: "fill_new_patient_form con el RUT tal como se dijo; si avisa alreadyRegistered, preguntar si es la misma persona.", call: { name: "fill_new_patient_form", args: { name: "Ana Prueba", rut: "12.345.678 raya 5" } }, before: "No lograba escribir el RUT dictado con «raya»." },
+  { phrase: "Ingresa a Juan Pérez, su RUT es doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco, y guárdalo", topic: "nuevo-ingreso", patient: "nuevo", action: "fill_new_patient_form con save=true; «ficha creada» solo si created=true.", call: { name: "fill_new_patient_form", args: { name: "Juan Pérez", rut: "doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco", save: true } } },
+  { phrase: "Paciente nuevo, solo nombre, apellido, RUT y teléfono", topic: "nuevo-ingreso", patient: "nuevo", action: "Pedir esos cuatro datos y nada más; el resto queda pendiente para después." },
+  { phrase: "Ingresa a la agenda", topic: "agenda", action: "Es navegación: open_section Agenda. No es un paciente nuevo.", call: { name: "open_section", args: { section: "Agenda" } } },
+  { phrase: "Agrégale el RUT 12.345.678 raya 5 a Ana Prueba", topic: "datos-de-contacto", patient: "existente", action: "find_patient y update_patient_contact con el RUT dictado; no abrir un ingreso nuevo.", call: { name: "find_patient", args: { query: "Ana Prueba" } }, before: "Confundía «agregar RUT» con crear la ficha." },
+  { phrase: "Busca al 12.345.678 raya 5", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient con el RUT tal como se dijo.", call: { name: "find_patient", args: { query: "12.345.678 raya 5" } } },
+  { phrase: "Comprime todo", topic: "evoluciones", action: "press_button «Comprimir todo» en la pestaña Evoluciones (abrirla antes si hace falta).", call: { name: "press_button", args: { label: "Comprimir todo" } }, before: "Le decía al profesional que lo apretara él." },
+  { phrase: "Expande todas las evoluciones", topic: "evoluciones", action: "press_button «Expandir todo», o open_patient_record con expandAll si no está la ficha abierta.", call: { name: "press_button", args: { label: "Expandir todo" } } },
+  { phrase: "¿Qué le hice la última vez a Juan Pérez?", topic: "evoluciones", patient: "existente", action: "find_patient, list_patient_evolutions y get_evolution de la más reciente; resumir en una frase y abrirla en pantalla.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
+  { phrase: "Muéstrame las radiografías de Juan Pérez", topic: "imagenes", patient: "existente", action: "find_patient, list_patient_images; si hay varias, decir los tipos y preguntar «¿Cuál abro?»; abrir con imageId.", call: { name: "find_patient", args: { query: "Juan Pérez" } }, before: "Abría la pestaña Imagenología con el visor vacío." },
+  { phrase: "Abre la panorámica", topic: "imagenes", action: "Con la ficha ya identificada: list_patient_images y abrir la panorámica con open_patient_record tab imagenes e imageId; si hay dos, preguntar cuál.", call: { name: "list_patient_images" } },
+  { phrase: "¿Llegó el examen de sangre de Ana Prueba?", topic: "examenes-y-pases", patient: "existente", action: "list_received_medical (y list_patient_images si ya está asociado); enumerar y preguntar cuál abrir.", call: { name: "list_received_medical" } },
+  { phrase: "¿Qué citas tengo mañana?", topic: "agenda", action: "list_agenda de mañana y open_agenda_date con view=day; separar citas clínicas de reuniones.", call: { name: "list_agenda" } },
+  { phrase: "Muéstrame la semana que viene", topic: "agenda", action: "open_agenda_date con view=week en el lunes siguiente (o shift_agenda next week si ya está la semana abierta).", call: { name: "shift_agenda", args: { direction: "next", unit: "week" } } },
+  { phrase: "¿Cuándo viene Juan Pérez?", topic: "agenda", patient: "existente", action: "find_patient y list_agenda con patientId y query «Pérez» en ~60 días, recorriendo todas las páginas.", call: { name: "find_patient", args: { query: "Juan Pérez" } }, before: "Negaba citas que estaban en Google Calendar o en otro día." },
+  { phrase: "Abre el odontograma de Ana Prueba en la 14", topic: "odontograma", patient: "existente", action: "find_patient y open_patient_record tab odontograma tooth «14» (numeración chilena = FDI 2.6).", call: { name: "open_patient_record", args: { patientId: 1, tab: "odontograma", tooth: "14" } } },
+  { phrase: "Muéstrame la dos punto seis", topic: "odontograma", action: "FDI 2.6: open_patient_record tab odontograma tooth «2.6».", call: { name: "open_patient_record", args: { patientId: 1, tab: "odontograma", tooth: "2.6" } } },
+  { phrase: "Ponle corona de zirconio en la 3.6", topic: "odontograma", action: "set_tooth_status corona en FDI 3.6; el material se elige en pantalla («Seleccionar pieza FDI 3.6», select_option).", call: { name: "set_tooth_status" } },
+  { phrase: "Cambia en la evolución de hoy que fue la pieza 2.5, no la 2.4", topic: "evolucion-por-voz", action: "Si es el borrador visible: revise_current_draft. Si ya está guardada: get_evolution y revise_existing_evolution con el texto íntegro.", call: { name: "get_current_evolution_draft" } },
+  { phrase: "Muéstrame el presupuesto de Juan Pérez", topic: "presupuestos-y-pagos", patient: "existente", action: "find_patient y abrir la pestaña Presupuestos para revisión humana; no leerlo ni calcularlo.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
+  { phrase: "¿Cuánto ha pagado Ana Prueba?", topic: "presupuestos-y-pagos", patient: "existente", action: "find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo.", call: { name: "find_patient", args: { query: "Ana Prueba" } } },
+];
+
+const plain = (text: string) => text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const STOP = new Set("como donde para hago hacer puedo quiero esto aqui una uno los las del que por con mis me le lo la el su sus tu al es esta este muestrame".split(" "));
+const words = (text: string) => plain(text).split(/[^a-z0-9]+/).filter(word => word.length > 2 && !STOP.has(word));
+const root = (word: string) => word.slice(0, Math.max(4, word.length - 3));
+
+/**
+ * ¿La frase pide crear un paciente nuevo o se refiere a uno que ya tiene ficha?
+ * Ayuda a Niza con el error más repetido: abrir «Nuevo paciente» para alguien ya ingresado.
+ */
+export function patientIntent(phrase: string): "nuevo" | "existente" | null {
+  const text = " " + plain(phrase).replace(/[^a-z0-9]+/g, " ") + " ";
+  if (/ (nuevo paciente|paciente nuev[oa]|nuev[oa] ingreso|ficha nueva|nueva ficha|crea(r|le)? (la |una )?ficha|registra(r|la|lo)? a|ingres(a|ar|ala|alo) (a |al )(?!la |el |los |las |mi |tu |su |seccion|agenda|ficha|pestana|configuracion|caja|pagos|inicio))/.test(text)) return "nuevo";
+  if (/ (agrega(le)?|cambia(le)?|corrige(le)?|actualiza(le)?|pon(le)?) (el |la |su )?(rut|run|telefono|celular|correo|mail|direccion) /.test(text)) return "existente";
+  if (/ (ficha|muestra(me)?|abre|ver|veamos|atender|atiendo|evoluciona(r)?|agenda(r|le)?|busca(r)?|cita|citas|viene|radiografia\w*|odontograma|examen\w*|presupuesto\w*|pago\w*|pagado|hice|ingresad[oa]) /.test(text)) return "existente";
+  return null;
+}
+
+export type NizaManualAnswer = {
+  screen?: string;
+  patientIntent?: "nuevo" | "existente";
+  topics: { id: string; title: string; rules: string[]; screenHowTo?: string[] }[];
+  examples: { phrase: string; action: string; before?: string }[];
+  note: string;
+};
+
+/** Busca en el manual la parte que sirve para la frase y la pantalla actuales. Corto a propósito: va a la voz. */
+export function consultNizaManual(input: { query?: string; screen?: string }, limits = { topics: 2, examples: 3 }): NizaManualAnswer {
+  const query = (input.query ?? "").slice(0, 300);
+  const screen = (input.screen ?? "").trim().slice(0, 60);
+  const asked = words(query);
+  const phraseScore = (text: string) => {
+    const target = words(text);
+    return asked.reduce((sum, word) => sum + (target.some(other => other === word) ? 2 : target.some(other => root(other) === root(word)) ? 1 : 0), 0);
+  };
+  const examples = NIZA_EXAMPLES.map(example => ({ example, score: phraseScore(example.phrase) }))
+    .filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, limits.examples);
+  const exampleTopics = new Map<string, number>();
+  for (const { example, score } of examples) exampleTopics.set(example.topic, Math.max(exampleTopics.get(example.topic) ?? 0, score));
+  const screenKey = plain(screen);
+  const topics = NIZA_TOPICS.map(topic => {
+    const keys = plain(topic.keywords + " " + topic.title);
+    let score = asked.reduce((sum, word) => sum + (keys.includes(root(word)) ? 2 : 0), 0);
+    score += (exampleTopics.get(topic.id) ?? 0) * 2;
+    if (screenKey && topic.screens?.some(name => plain(name) === screenKey)) score += asked.length ? 1 : 3;
+    return { topic, score };
+  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, limits.topics);
+  const intent = query ? patientIntent(query) : null;
+  return {
+    ...(screen ? { screen } : {}),
+    ...(intent ? { patientIntent: intent } : {}),
+    topics: topics.map(({ topic }) => {
+      const howTo = (topic.help ?? []).flatMap(id => HELP_TOPICS.find(help => help.id === id)?.steps ?? []).slice(0, 3);
+      return { id: topic.id, title: topic.title, rules: topic.rules, ...(howTo.length ? { screenHowTo: howTo } : {}) };
+    }),
+    examples: examples.map(({ example }) => ({ phrase: example.phrase, action: example.action, ...(example.before ? { before: example.before } : {}) })),
+    note: topics.length || examples.length
+      ? "Guía interna: aplícala sin leerla en voz alta. Si aún hay duda, pregunta al profesional."
+      : "El manual no cubre esto: pregunta al profesional qué quiere exactamente.",
+  };
+}
+
+export const liveManualNames = new Set(["consult_speakdent_manual"]);
+
+export const liveManualFunctions = [{
+  type: "function" as const, name: "consult_speakdent_manual", strict: false,
+  description: "Manual de SpeakDent para Niza: qué hace cada sección y botón, reglas de la dinámica de la clínica y ejemplos de frases del profesional con la acción correcta. Consúltalo con la frase tal como la oíste cuando dudes de cómo hacer algo, qué botón usar o cómo interpretar la orden (paciente nuevo o ya ingresado, RUT dictado, piezas, radiografías, agenda). Incluye la pantalla abierta. Es interno: no lo leas en voz alta.",
+  parameters: { type: "object", properties: { query: { type: "string", description: "La frase del profesional o el tema que te genera duda" } }, additionalProperties: false },
+}];
+
+/** Lo único del manual que va en cada sesión: el mapa corto y la regla que más fallaba. El resto se consulta. */
+export const NIZA_MANUAL_INSTRUCTION = "Cómo funciona SpeakDent: el menú tiene Inicio (citas del día), Pacientes (buscar y abrir fichas, «Nuevo paciente»), Agenda, Controles, Presupuestos, Caja, Pagos, Imagenología recibida, Exámenes y pases, Aranceles, Documentación, Inventario y Configuración; cada paciente tiene UNA ficha con pestañas (Evoluciones, Historial, Odontograma, Periodontograma, Imagenología, Presupuestos, Pagos…) y «Editar datos». Paciente existente o nuevo: nombrar a un paciente para verlo, atenderlo, evolucionarlo, agendarlo o cambiarle un dato es buscarlo con find_patient y abrir su ficha; solo «nuevo paciente», «nuevo ingreso», «ingresa a…», «registra a…» o «crea la ficha» crean una ficha (o si no aparece tras reintentar y el profesional confirma que es nuevo). Manual: cuando dudes de cómo se hace algo en SpeakDent, qué botón usar o cómo interpretar una frase, llama consult_speakdent_manual con la frase tal como la oíste antes de actuar; trae las reglas, ejemplos y la pantalla abierta. No lo leas en voz alta.";
+
+/** Versión legible del manual (docs/NIZA-MANUAL.md), generada desde este archivo para que no se desalineen. */
+export function nizaManualMarkdown(): string {
+  const lines = [
+    "# Manual de Niza (asistente de voz de SpeakDent)",
+    "",
+    "<!-- Generado desde lib/niza-manual.ts con `node --experimental-strip-types scripts/niza-manual-md.mjs`. No editar a mano: edita lib/niza-manual.ts. -->",
+    "",
+    "Niza no recibe este manual completo en cada conversación: sus instrucciones base llevan solo el mapa corto y la regla de paciente existente o nuevo. Cuando duda, consulta `consult_speakdent_manual` con la frase que oyó y la app le entrega el tema pertinente, ejemplos parecidos y lo que sirve para la pantalla abierta (se resuelve en el navegador, sin red ni datos de pacientes).",
+    "",
+    "**Para agregar una frase:** súmala a `NIZA_EXAMPLES` en `lib/niza-manual.ts` (frase tal como se dice, tema, acción y, si se puede, la función esperada en `call`), regenera este archivo y corre `npm run check`: cada ejemplo se prueba solo.",
+    "",
+    "## Reglas por tema",
+  ];
+  for (const topic of NIZA_TOPICS) {
+    lines.push("", `### ${topic.title}`, "", `Tema \`${topic.id}\`${topic.screens?.length ? ` · pantallas: ${topic.screens.join(", ")}` : ""}`, "");
+    for (const rule of topic.rules) lines.push(`- ${rule}`);
+    const help = (topic.help ?? []).map(id => HELP_TOPICS.find(item => item.id === id)?.title).filter(Boolean);
+    if (help.length) lines.push(`- Botones y recorridos de pantalla: guía de «Ayuda» → ${help.join("; ")}.`);
+  }
+  lines.push("", "## Ejemplos de frases", "", "| Frase | Tema | Qué hace Niza | Antes fallaba |", "| --- | --- | --- | --- |");
+  const cell = (text = "") => text.replace(/\|/g, "\\|");
+  for (const example of NIZA_EXAMPLES) lines.push(`| «${cell(example.phrase)}» | ${example.topic} | ${cell(example.action)} | ${cell(example.before)} |`);
+  return lines.join("\n") + "\n";
+}
