@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gt, inArray, ne, sum } from "drizzle-orm";
+import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
 import { agendaReadTool, listAgenda } from "@/app/mcp-agenda";
@@ -511,7 +512,7 @@ async function getPatientRecord(ownerId: string, patientIdInput: unknown) {
   const [patient] = await db.select(patientFields).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) return { found: false, error: "No encontré esa ficha en Gestión Dental." };
   const history = await db.select({ id: evolutions.id, clinicalDate: evolutions.clinicalDate, recordedAt: evolutions.recordedAt, title: evolutions.title, body: evolutions.body, sourceDocumentId: evolutions.sourceDocumentId, backupStatus: evolutions.backupStatus }).from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId), ne(evolutions.status, "anulada"))).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)).limit(10);
-  return { found: true, patient: { ...patient, rut: patient.rut || "" }, evolutions: history };
+  return { found: true, patient: { ...patient, rut: patient.rut || "" }, evolutions: history.map(row => ({ ...row, body: cleanStoredNoteBody(row.body) })) };
 }
 
 async function listPatientPayments(ownerId: string, input: JsonRecord) {
@@ -812,7 +813,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       .from(evolutions).innerJoin(patients,eq(patients.id,evolutions.patientId))
       .where(and(eq(evolutions.ownerId,ownerId),eq(patients.ownerId,ownerId),eq(evolutions.clinicalDate,date),ne(evolutions.status,"anulada"),gt(evolutions.id,after),typeof id === "number" ? eq(patients.id,id) : undefined))
       .orderBy(evolutions.id).limit(11);
-    return {evolutions:rows.slice(0,10),nextAfterId:rows.length > 10 ? rows[9].evolutionId : null};
+    return {evolutions:rows.slice(0,10).map(row => ({ ...row, body: cleanStoredNoteBody(row.body) })),nextAfterId:rows.length > 10 ? rows[9].evolutionId : null};
   }
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "list_agenda") return listAgenda(ownerId, input);

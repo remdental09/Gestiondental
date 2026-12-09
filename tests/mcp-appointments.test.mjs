@@ -46,6 +46,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
     '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => refresh, pushAppointmentToGoogle: async () => calendarStatus, appointmentGoogleSyncState: async () => googleSync, cancelLinkedAppointmentInGoogle: async (owner, id) => { cancellations.push([owner, id]); return googleSync; } },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
     '@/lib/agenda-box': { blocksOn: items => items },
+    '@/lib/rich-text': { cleanStoredNoteBody: body => body },
     '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
   };
   const exported = {};
