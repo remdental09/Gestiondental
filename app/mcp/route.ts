@@ -21,6 +21,7 @@ import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppoin
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { blocksOn } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
+import { spokenRut } from "@/lib/live-patient-intake";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -53,7 +54,7 @@ const driveIdPattern = /^[A-Za-z0-9_-]{10,200}$/;
 async function verifyWriteIdentity(ownerId: string, patientId: number, storedName: string, args: JsonRecord, db: ReturnType<typeof getDb>) {
   const selectedNameScore = storedNameMatchScore(args.fullName, storedName);
   if (selectedNameScore === 0) return { identityMismatch: true, patientName: storedName, message: "El nombre dictado no coincide con los componentes registrados en esta ficha; no se escribió." };
-  const rut = string(args.identityRut, 20);
+  const rut = spokenRutText(string(args.identityRut, 120)).slice(0, 20);
   const birthDate = string(args.identityBirthDate, 10);
   if (rut && !validRut(rut)) return { identityMismatch: true, patientName: storedName, message: "El RUT adicional no valida; no se escribió." };
   if (birthDate && !validDate(birthDate)) return { identityMismatch: true, patientName: storedName, message: "La fecha de nacimiento adicional no es válida; no se escribió." };
@@ -343,8 +344,19 @@ function toolResult(value: unknown, isError = false) {
 
 const safeArgs = (value: unknown): JsonRecord | null => value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
 
+/** RUT dictado por voz → 12.345.678-5 cuando calza; cualquier otro texto queda igual. */
+function spokenRutText(value: string): string {
+  const rut = /\d|millon|mil\b/i.test(value) ? spokenRut(value) : null;
+  return rut?.status === "ok" ? rut.rut : value;
+}
+const documentArg = (value: unknown, type: unknown) => {
+  const raw = typeof value === "string" ? value.trim().slice(0, 120) : "";
+  return (type === "extranjero" ? raw : spokenRutText(raw)).slice(0, 30);
+};
+
 async function findPatient(ownerId: string, queryInput: unknown) {
-  const query = string(queryInput, 120);
+  // Un RUT dictado («8.111.466 raya 8», en palabras, «… guion ka») se busca ya convertido.
+  const query = spokenRutText(string(queryInput, 120));
   if (query.length < 3) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica el RUT o al menos tres caracteres del nombre." };
   const db = getDb();
   const rutLike = /[0-9]/.test(query) && /^[0-9kK.\-\s]+$/.test(query);
@@ -554,8 +566,8 @@ async function listPatientPayments(ownerId: string, input: JsonRecord) {
 async function createPatient(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { created: false, needsConfirmation: true, message: "Confirma verbalmente con el clínico antes de crear la ficha." };
   if (args.driveSearchChecked !== true) return { created: false, needsDriveCheck: true, message: "Busca primero el nombre o RUT en Google Drive y confirma si hay una ficha existente para vincularla." };
-  const name = string(args.name, 180), birthDate = string(args.birthDate, 10), rutRaw = string(args.rut, 30), documentType = asDocumentType(args.documentType), phone = string(args.phone, 24), email = string(args.email, 254), reason = string(args.reason, 240) || "Evaluación", driveFolderId = string(args.driveFolderId, 200);
-  const tooLongFields = [typeof args.name === "string" && args.name.trim().length > 180 ? "Nombre completo" : "", typeof args.birthDate === "string" && args.birthDate.trim().length > 10 ? "Fecha de nacimiento" : "", typeof args.rut === "string" && args.rut.trim().length > 30 ? "RUT o documento" : "", typeof args.phone === "string" && args.phone.trim().length > 24 ? "Teléfono" : "", typeof args.email === "string" && args.email.trim().length > 254 ? "Correo electrónico" : "", typeof args.reason === "string" && args.reason.trim().length > 240 ? "Motivo de consulta" : "", typeof args.driveFolderId === "string" && args.driveFolderId.trim().length > 200 ? "Carpeta de Drive" : ""].filter(Boolean);
+  const name = string(args.name, 180), birthDate = string(args.birthDate, 10), rutRaw = documentArg(args.rut, args.documentType), documentType = asDocumentType(args.documentType), phone = string(args.phone, 24), email = string(args.email, 254), reason = string(args.reason, 240) || "Evaluación", driveFolderId = string(args.driveFolderId, 200);
+  const tooLongFields = [typeof args.name === "string" && args.name.trim().length > 180 ? "Nombre completo" : "", typeof args.birthDate === "string" && args.birthDate.trim().length > 10 ? "Fecha de nacimiento" : "", typeof args.rut === "string" && rutRaw.length > 30 ? "RUT o documento" : "", typeof args.phone === "string" && args.phone.trim().length > 24 ? "Teléfono" : "", typeof args.email === "string" && args.email.trim().length > 254 ? "Correo electrónico" : "", typeof args.reason === "string" && args.reason.trim().length > 240 ? "Motivo de consulta" : "", typeof args.driveFolderId === "string" && args.driveFolderId.trim().length > 200 ? "Carpeta de Drive" : ""].filter(Boolean);
   if (tooLongFields.length) return { created: false, invalidFields: tooLongFields, message: "Uno de los datos excede el largo permitido." };
   const missingFields = hasMinimumPatientName(name) ? [] : ["nombre y un apellido"];
   if (missingFields.length) return { created: false, missingFields, nextQuestion: `Pregunta por ${missingFields[0].toLowerCase()}.` };
@@ -586,10 +598,10 @@ async function updatePatientContact(ownerId: string, args: JsonRecord) {
   const hasEmail = Object.prototype.hasOwnProperty.call(args, "email");
   if (!Number.isSafeInteger(patientId) || patientId <= 0) return { saved: false, missingFields: ["Paciente"] };
   if (!hasRut && !hasPhone && !hasEmail) return { saved: false, missingFields: ["RUN / RUT, teléfono o correo electrónico"] };
-  if (hasRut && (typeof args.rut !== "string" || args.rut.trim().length > 30)) return { saved: false, invalidFields: ["RUN / RUT"] };
+  if (hasRut && (typeof args.rut !== "string" || args.rut.trim().length > 120)) return { saved: false, invalidFields: ["RUN / RUT"] };
   if (hasPhone && (typeof args.phone !== "string" || args.phone.trim().length > 24)) return { saved: false, invalidFields: ["Teléfono"] };
   if (hasEmail && (typeof args.email !== "string" || args.email.trim().length > 254)) return { saved: false, invalidFields: ["Correo electrónico"] };
-  const rutRaw = hasRut ? string(args.rut, 30) : undefined;
+  const rutRaw = hasRut ? documentArg(args.rut, args.documentType) : undefined;
   const documentType = asDocumentType(args.documentType);
   const phone = hasPhone ? string(args.phone, 24) : undefined;
   const email = hasEmail ? string(args.email, 254) : undefined;
@@ -657,10 +669,10 @@ async function appendEvolution(ownerId: string, args: JsonRecord) {
 }
 
 async function evolvePatientByName(ownerId: string, args: JsonRecord) {
-  const name = string(args.name, 180), rutInput = string(args.rut, 20), birthDate = string(args.birthDate, 10);
+  const name = string(args.name, 180), rutInput = spokenRutText(string(args.rut, 120)).slice(0, 20), birthDate = string(args.birthDate, 10);
   if (typeof args.name !== "string" || args.name.trim().length > 180 || name.length < 3) return { saved: false, invalidFields: ["Nombre completo"] };
   if (normalizePatientName(name).split(/\s+/).filter(Boolean).length < 2) return { saved: false, needsIdentityCompletion: true, message: "Indica al menos dos componentes del nombre; si conoces nombre y apellidos completos, inclúyelos." };
-  if (rutInput && (!validRut(rutInput) || (typeof args.rut === "string" && args.rut.trim().length > 20))) return { saved: false, invalidFields: ["RUT"] };
+  if (rutInput && (!validRut(rutInput) || rutInput.length > 20)) return { saved: false, invalidFields: ["RUT"] };
   if (birthDate && (!validDate(birthDate) || (typeof args.birthDate === "string" && args.birthDate.trim().length > 10))) return { saved: false, invalidFields: ["Fecha de nacimiento"] };
   const db = getDb();
   const candidates: { id: number; name: string; rut: string | null; birthDate: string }[] = [];

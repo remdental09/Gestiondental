@@ -47,7 +47,7 @@ La sesión usa `idle_timeout_s: 8` (`lib/live-idle.ts`). OpenAI no la cierra al 
 
 ### Inteligencia (razonamiento)
 
-La voz `gpt-live-1.1` no tiene nivel de razonamiento propio. Lo que Niza «piensa» (buscar fichas, revisar la agenda, decidir qué botón pulsar) lo hace el modelo de delegación de Responses, configurado en `lib/live-intelligence.ts`: `gpt-6-luna` con `reasoning.effort: "high"` (antes `gpt-4.1-mini`, que no razona). Se ajusta sin tocar código con las variables del Worker `NIZA_REASONING_EFFORT` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) y `NIZA_DELEGATION_MODEL`. Más esfuerzo da mejores decisiones pero agrega segundos cuando Niza usa funciones; si se siente lenta, bajar a `medium` o `low`. Si OpenAI rechaza el modelo para el proyecto, la sesión se reintenta una vez con `gpt-4.1-mini` sin razonamiento.
+La voz `gpt-live-1.1` no tiene nivel de razonamiento propio. Lo que Niza «piensa» (buscar fichas, revisar la agenda, decidir qué botón pulsar) lo hace el modelo de delegación de Responses, configurado en `lib/live-intelligence.ts`: `gpt-6-luna` con `reasoning.effort: "medium"` (antes `gpt-4.1-mini`, que no razona; se probó «high» y Luis pidió bajarlo a «medium» para que suene fluida). Se ajusta sin tocar código con las variables del Worker `NIZA_REASONING_EFFORT` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) y `NIZA_DELEGATION_MODEL`. Más esfuerzo da mejores decisiones pero agrega segundos cuando Niza usa funciones; si se siente lenta, bajar a `medium` o `low`. Si OpenAI rechaza el modelo para el proyecto, la sesión se reintenta una vez con `gpt-4.1-mini` sin razonamiento.
 
 ## Claves y permisos
 

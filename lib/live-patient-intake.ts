@@ -1,6 +1,7 @@
 import { fold } from "./dictation/spoken.ts";
 import { normalizeIdentityNumbers } from "./dictation/identity-numbers.ts";
-import { cleanForeignDocument, isValidChileanRut, isValidForeignDocument, type DocumentType } from "./patient-document.ts";
+import { normalizePatientName, storedNameMatchScore } from "../app/patient-identity.ts";
+import { cleanForeignDocument, cleanRutValue, isValidChileanRut, isValidForeignDocument, type DocumentType } from "./patient-document.ts";
 
 // Ingreso de un paciente nuevo por voz (Niza). El modelo entrega lo que oyó; aquí se ordena el formato
 // (RUT, fecha, teléfono, correo) sin inventar ni corregir valores. Si un dato no calza, se devuelve como
@@ -8,7 +9,7 @@ import { cleanForeignDocument, isValidChileanRut, isValidForeignDocument, type D
 
 export type LivePatientFields = { name?: string; rut?: string; docType?: DocumentType; birthDate?: string; phone?: string; email?: string; reason?: string };
 export type LivePatientProblem = { field: string; heard: string; message: string; candidate?: string };
-export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[] };
+export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean };
 
 export type SpokenRut =
   | { status: "ok"; rut: string }
@@ -33,6 +34,8 @@ export function spokenRut(value: string): SpokenRut {
     .replace(/\b(?:raya|guion|menos)\b/gu, " guion ")
     .replace(/[‐-―−]/gu, "-")
     .replace(/\bpuntos?\b/gu, " ")
+    .replace(/(\d),(?=\d{3}\b)/gu, "$1.")
+    .replace(/[.,;:!?]+$/u, "")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -49,7 +52,12 @@ export function spokenRut(value: string): SpokenRut {
     if (/\.\d{3}$/u.test(text.replace(/\s/g, "")) && !clean.endsWith("k")) {
       return clean.length >= 6 && clean.length <= 8 ? { status: "missing_dv", heard: formatRutParts(clean, "?").slice(0, -2) } : { status: "unclear" };
     }
-    if (clean.length >= 7 && clean.length <= 9) return { status: "confirm", candidate: formatRutParts(clean.slice(0, -1), clean.slice(-1).toUpperCase()) };
+    // La transcripción a veces pierde el guion («8 111 466 8»): si el último carácter calza como dígito
+    // verificador (módulo 11) se acepta; si no, se pregunta dónde va el guion.
+    if (clean.length >= 7 && clean.length <= 9) {
+      const candidate = formatRutParts(clean.slice(0, -1), clean.slice(-1).toUpperCase());
+      return isValidChileanRut(candidate) ? { status: "ok", rut: candidate } : { status: "confirm", candidate };
+    }
     return { status: "unclear" };
   }
   // Palabras: se reutiliza el normalizador del dictado clínico.
@@ -150,7 +158,7 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
       if (rut.status === "ok") { fields.rut = rut.rut; fields.docType = "rut"; }
       else if (rut.status === "invalid") problems.push({ field: "RUN / RUT", heard: rut.heard, message: `El dígito verificador no calza con ${rut.heard}. Repite el RUT en voz alta como lo entendiste y pide que lo confirme o corrija; no lo cambies tú.` });
       else if (rut.status === "missing_dv") problems.push({ field: "RUN / RUT", heard: rut.heard, message: `Entendí ${rut.heard} pero falta el dígito verificador (lo que va después del guion). Pregúntalo.` });
-      else if (rut.status === "confirm") problems.push({ field: "RUN / RUT", heard: rawRut, candidate: rut.candidate, message: `No escuché el guion. Pregunta «¿El RUT es ${rut.candidate}?» y, si lo confirma, envíalo con guion.` });
+      else if (rut.status === "confirm") problems.push({ field: "RUN / RUT", heard: rawRut, candidate: rut.candidate, message: `No escuché el guion y, leído como ${rut.candidate}, el dígito verificador no calza. Pregunta cuál es el dígito verificador (lo que va después del guion) o pide repetir el RUT.` });
       else problems.push({ field: "RUN / RUT", heard: rawRut, message: "No entendí el RUT. Pide que lo repita cifra por cifra, con el dígito verificador al final." });
     }
   }
@@ -174,7 +182,21 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
   }
   const reason = text(args.reason, 240);
   if (reason) fields.reason = reason;
-  return { fields, problems };
+  return args.differentPerson === true ? { fields, problems, differentPerson: true } : { fields, problems };
+}
+
+export type RegisteredPatient = { id: number; name: string; rut?: string | null; birthDate?: string | null };
+
+/**
+ * ¿El paciente dictado ya tiene ficha? Mismo RUT, o el mismo nombre (también cuando uno de los dos tiene menos
+ * componentes, p. ej. «Ana Pérez» frente a «Ana Pérez Rojas»). Así Niza abre la ficha existente en vez de duplicarla.
+ */
+export function registeredMatches<T extends RegisteredPatient>(fields: LivePatientFields, patients: T[]): { byRut: T[]; byName: T[] } {
+  const rut = fields.rut && (fields.docType ?? "rut") === "rut" ? cleanRutValue(fields.rut) : fields.rut ? cleanForeignDocument(fields.rut) : "";
+  const byRut = rut ? patients.filter(patient => patient.rut && (cleanRutValue(patient.rut) === rut || cleanForeignDocument(patient.rut) === rut)) : [];
+  const name = fields.name ? normalizePatientName(fields.name) : "";
+  const byName = name ? patients.filter(patient => !byRut.includes(patient) && (normalizePatientName(patient.name) === name || storedNameMatchScore(fields.name, patient.name) > 0 || storedNameMatchScore(patient.name, fields.name) > 0)) : [];
+  return { byRut: byRut.slice(0, 5), byName: byName.slice(0, 5) };
 }
 
 /** Lo que conviene completar después; nunca bloquea el guardado. */
@@ -194,7 +216,7 @@ export const livePatientFunctions = [{
   type: "function" as const,
   name: "fill_new_patient_form",
   strict: false,
-  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Basta con nombre y un apellido; RUT, fecha de nacimiento, teléfono, correo y motivo son opcionales y se completan después en «Editar datos». No pidas datos que el profesional no dio ni los inventes. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true.",
+  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Basta con nombre y un apellido; RUT, fecha de nacimiento, teléfono, correo y motivo son opcionales y se completan después en «Editar datos». No pidas datos que el profesional no dio ni los inventes. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
   parameters: {
     type: "object",
     properties: {
@@ -206,6 +228,7 @@ export const livePatientFunctions = [{
       email: { type: "string", description: "Correo, si lo dictó" },
       reason: { type: "string", description: "Motivo de consulta, si lo dictó" },
       save: { type: "boolean", description: "true para crear la ficha ahora con lo que haya en el formulario" },
+      differentPerson: { type: "boolean", description: "true solo si la app avisó que ya hay una ficha con ese nombre y el profesional confirmó que es otra persona" },
     },
     additionalProperties: false,
   },
