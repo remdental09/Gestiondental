@@ -3,6 +3,9 @@ import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { trackAi } from "@/app/ai-guard";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, normalizeLiveUsage } from "@/lib/live-usage";
 import { readLiveCredit, saveLiveCredit } from "@/app/live-credit-db";
+import { isDeveloperEmail } from "@/lib/developer-dashboard";
+
+const isDeveloper = (email: string | null | undefined) => isDeveloperEmail(email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS);
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -95,6 +98,7 @@ export async function GET() {
     const credit = await readLiveCredit(user.userId, now).catch(() => null);
     return json({
       credit,
+      canEditCredit: isDeveloper(user.email),
       model: GPT_LIVE_MODEL,
       month,
       rates: { activeUsdPerMinute: 0.05, standbyUsdPerMinute: 0.02 },
@@ -124,18 +128,18 @@ export async function GET() {
   }
 }
 
-/** Fija el crédito de minutos de Niza (por defecto 30 al mes). Solo quien administra el espacio. */
+/** Fija el crédito de minutos de Niza para todas las cuentas (por defecto 60 al mes). Solo el desarrollador. */
 export async function PUT(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
-  if (!managesSpace(user)) return json({ error: "Solo quien administra el espacio fija los minutos de Niza." }, 403);
+  if (!isDeveloper(user.email)) return json({ error: "Solo el desarrollador fija los minutos de Niza." }, 403);
   if (request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Origen no permitido." }, 403);
   let body: unknown;
   try { body = await request.json(); } catch { return json({ error: "Solicitud JSON inválida." }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Solicitud inválida." }, 400);
   const input = body as Record<string, unknown>;
   try {
-    await saveLiveCredit(user.userId, input.minutes, input.period);
+    await saveLiveCredit(input.minutes, input.period);
     return json({ saved: true, credit: await readLiveCredit(user.userId) });
   } catch {
     return json({ error: "No se pudieron guardar los minutos de Niza." }, 500);

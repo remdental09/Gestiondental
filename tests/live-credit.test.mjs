@@ -52,7 +52,9 @@ test('el servidor no abre una sesión sin minutos y el panel corta a Niza al ago
   assert.match(panel, /data-testid="gpt-live-credit"/);
   assert.match(panel, /floating \? <><h2[^]*?\{creditBar\}/);
   const usage = readFileSync(new URL('../app/api/live/usage/route.ts', import.meta.url), 'utf8');
-  assert.match(usage, /export async function PUT[^]*?managesSpace\(user\)\) return json/);
+  assert.match(usage, /export async function PUT[^]*?if \(!isDeveloper\(user\.email\)\) return json\(\{ error: "Solo el desarrollador/);
+  assert.match(usage, /canEditCredit: isDeveloper\(user\.email\)/);
+  assert.match(panel, /summary\?\.canEditCredit \? <>[^]*?<form/);
   const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
   assert.match(db, /SUM\(billable_seconds\)[^"]*owner_id = \? AND day >= \?/);
 });
@@ -70,4 +72,11 @@ test('los minutos se cuentan desde que se activó el crédito, sin descontar ses
   const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
   assert.match(db, /INSERT OR IGNORE INTO owner_prefs[^]*?LIVE_SINCE_PREF_KEY, now\.toISOString\(\)/);
   assert.match(db, /AND created_at >= \?"\)\s*\.bind\(ownerId, since, countFrom\)/);
+});
+
+test('el tope lo fija el desarrollador para todas las cuentas; el inicio de conteo es de cada usuario', () => {
+  const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
+  assert.match(db, /bind\(LIVE_GLOBAL_OWNER, LIVE_MINUTES_PREF_KEY/);
+  assert.match(db, /bind\(LIVE_GLOBAL_OWNER, LIVE_PERIOD_PREF_KEY/);
+  assert.match(db, /export async function saveLiveCredit\(minutes/);
 });

@@ -16,6 +16,7 @@ type CostSummary = {
   officialOrganizationCost: { amountUsd: number; currency: string } | null;
   officialCostConfigured: boolean;
   credit?: LiveCredit | null;
+  canEditCredit?: boolean;
 };
 type LiveCredit = { limitMinutes: number; usedSeconds: number; remainingSeconds: number; period: LiveCreditPeriod };
 type VoiceStatus = "idle" | "starting" | "connected" | "closing" | "closed" | "unconfirmed" | "error";
@@ -638,6 +639,7 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
 
       <div className="space-y-2 rounded-lg border border-[#e2dfea] p-4">
         {creditBar}
+        {summary?.canEditCredit ? <>
         <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void saveCredit(); }}>
           <label className="text-xs text-[#6b6a7c]" htmlFor="gpt-live-credit-input">Minutos de Niza</label>
           <input id="gpt-live-credit-input" inputMode="numeric" placeholder={String(credit?.limitMinutes ?? 60)} value={creditMinutes} onChange={event => setCreditMinutes(event.target.value.replace(/[^0-9]/g, ""))} className="h-9 w-20 rounded-lg border border-[#d9d5e4] px-2 text-sm" />
@@ -647,7 +649,9 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
           <button type="submit" disabled={savingCredit || (!creditMinutes && !creditPeriod)} className="h-9 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white disabled:opacity-50">{savingCredit ? "Guardando…" : "Guardar"}</button>
           {creditMessage && <span role="status" className="text-xs text-[#473a6d]">{creditMessage}</span>}
         </form>
-        <p className="text-xs text-[#6b6a7c]">Cada usuario tiene sus minutos. Al agotarse, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
+        <p className="text-xs text-[#6b6a7c]">Solo tú, como desarrollador, ves este ajuste: el tope vale para todas las cuentas y cada usuario cuenta sus propios minutos.</p>
+        </> : null}
+        <p className="text-xs text-[#6b6a7c]">Al agotarse los minutos, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
       </div>
 
       </>}
