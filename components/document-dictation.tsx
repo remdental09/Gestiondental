@@ -1,6 +1,6 @@
 "use client";
 /**
- * Botón «Dictar certificado médico»: graba, la IA ordena el dictado en los campos del documento y el clínico revisa y corrige.
+ * Botón de dictado de documentos: graba, la IA ordena lo dictado en sus campos y el clínico revisa y corrige.
  * Es un dictado aparte del de evoluciones: solo llena este documento y no toca la ficha, el odontograma ni la evolución.
  */
 import { useKeepAwake } from "@/components/use-keep-awake";
