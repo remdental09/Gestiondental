@@ -39,7 +39,7 @@ export function GptLivePanel() {
     setBusy(true);
     try {
       const response = await fetch("/api/live/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"append_clinical_evolution",approved:true,args:{...note.args,title:note.title,body:note.body,clinicalDate:note.date}})});
-      const result = await response.json();
+      const result = await response.json() as {saved?:boolean;message?:string;error?:string;nextQuestion?:string};
       if (!response.ok || result.saved !== true) throw new Error(result.message || result.error || result.nextQuestion || "Revisa la identidad del paciente y la fecha antes de aceptar.");
       replaceDraft(null);
       setReviewMessage("Evolución aceptada y guardada en la ficha.");
