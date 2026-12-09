@@ -100,6 +100,7 @@ Tema `agenda` · pantallas: Agenda, Inicio
 - Abre open_agenda_date directamente en la fecha pedida (view=day/week); shift_agenda navega desde la vista abierta. Para citas, usa list_agenda: cruza SpeakDent y Google y admite rangos de hasta 366 días por tramos.
 - Para cupos futuros, search_agenda_availability consulta el rango completo (máx. 366 días); pagina si truncated, ordena las horas, aclara que no reserva y avisa si Google es imported_only.
 - Para pacientes, find_patient y list_agenda con patientId y apellido; revisa el rango pertinente y todas las páginas antes de decir que no hay cita.
+- Mover o cancelar por voz solo citas source «app»; si es de Google, dilo y ofrece abrir la Agenda.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Agendar, mover y confirmar citas; Programar controles.
 
 ### Pulsar botones de la pantalla
