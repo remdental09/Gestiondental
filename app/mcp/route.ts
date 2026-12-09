@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, ne, sum } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
 import { agendaReadTool, listAgenda } from "@/app/mcp-agenda";
@@ -12,7 +12,7 @@ import { confirmExternalSnapshot, getDriveSnapshot, listDriveBackupQueue } from 
 import { getDb } from "@/db";
 import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { bestStoredNameMatches, hasMinimumPatientName, normalizePatientName, pendingPatientData, storedNameMatchScore } from "@/app/patient-identity";
-import { calendarEvents, clinicalImages, evolutions, patients } from "@/db/schema";
+import { calendarEvents, clinicalImages, evolutions, patients, payments } from "@/db/schema";
 import { listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, validateAppointmentBooking } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
@@ -88,6 +88,13 @@ const tools = [
     title: "Abrir ficha clínica",
     description: "Lee la ficha de un paciente ya identificado. Úsala solo después de confirmar una coincidencia por RUT o de aclarar cuál paciente es. Devuelve datos básicos y hasta 10 evoluciones recientes; para verlas todas usa list_patient_evolutions.",
     inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID entregado por find_patient" } }, required: ["patientId"], additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "list_patient_payments",
+    title: "Revisar pagos registrados",
+    description: "Consulta de solo lectura los abonos ya registrados en una ficha identificada. Informa fecha, monto, medio, concepto y total recibido, con paginación. No crea cobros, no genera ni envía enlaces, no registra, edita ni anula pagos y no modifica cuotas o planes.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de ficha devuelto por find_patient" }, limit: { type: "integer", description: "Máximo de registros (1–30; por defecto 20)" }, offset: { type: "integer", description: "Continuación desde nextOffset" } }, required: ["patientId"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
@@ -507,6 +514,42 @@ async function getPatientRecord(ownerId: string, patientIdInput: unknown) {
   return { found: true, patient: { ...patient, rut: patient.rut || "" }, evolutions: history };
 }
 
+async function listPatientPayments(ownerId: string, input: JsonRecord) {
+  const patientId = input.patientId;
+  const limit = input.limit === undefined ? 20 : input.limit;
+  const offset = input.offset === undefined ? 0 : input.offset;
+  if (typeof patientId !== "number" || !Number.isSafeInteger(patientId) || patientId <= 0) return { found: false, error: "El ID de paciente no es válido." };
+  if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) return { found: false, error: "El límite debe estar entre 1 y 30." };
+  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return { found: false, error: "La página solicitada no es válida." };
+
+  const db = getDb();
+  const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients)
+    .where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
+  if (!patient) return { found: false, error: "No encontré esa ficha en Gestión Dental." };
+
+  const scope = and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId));
+  const [summary] = await db.select({ paymentCount: count(), receivedTotal: sum(payments.amount) })
+    .from(payments).where(scope);
+  const rows = await db.select({
+    id: payments.id,
+    paidOn: payments.paidOn,
+    amount: payments.amount,
+    method: payments.method,
+    concept: payments.concept,
+  }).from(payments).where(scope)
+    .orderBy(desc(payments.paidOn), desc(payments.id)).limit(limit + 1).offset(offset);
+
+  return {
+    found: true,
+    readOnly: true,
+    patient,
+    paymentCount: Number(summary?.paymentCount ?? 0),
+    receivedTotal: Number(summary?.receivedTotal ?? 0),
+    payments: rows.slice(0, limit),
+    nextOffset: rows.length > limit ? offset + limit : null,
+  };
+}
+
 async function createPatient(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { created: false, needsConfirmation: true, message: "Confirma verbalmente con el clínico antes de crear la ficha." };
   if (args.driveSearchChecked !== true) return { created: false, needsDriveCheck: true, message: "Busca primero el nombre o RUT en Google Drive y confirma si hay una ficha existente para vincularla." };
@@ -774,6 +817,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "list_agenda") return listAgenda(ownerId, input);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
+  if (name === "list_patient_payments") return listPatientPayments(ownerId, input);
   if (name === "list_patient_evolutions") return listPatientEvolutions(ownerId, input);
   if (name === "get_evolution") return getEvolution(ownerId, input);
   if (name === "get_dental_chart") return readDentalChart(ownerId, input.patientId);
