@@ -77,22 +77,19 @@ export function canalState(c: EndoCase, k: Pick<EndoCanal, "workingLength">): Ca
 
 /** Lesión periapical a dibujar: el último control manda sobre el diagnóstico inicial. 0 = sin lesión. */
 export function lesionSize(c: EndoCase): 0 | 1 | 2 | 3 {
-  const last = c.followUps[c.followUps.length - 1];
-  if (last && (last.pai || last.outcome)) {
-    if (last.outcome === "Sanado" || (last.pai && last.pai <= 2)) return 0;
-    if (last.pai >= 5) return 3;
-    if (last.pai >= 4) return 2;
-    return 1;
-  }
-  if (/Absceso/.test(c.periapical)) return 3;
-  if (/Periodontitis apical/.test(c.periapical)) return 2;
-  return 0;
+  const fromDx: 0 | 2 | 3 = /Absceso/.test(c.periapical) ? 3 : /Periodontitis apical/.test(c.periapical) ? 2 : 0;
+  const last = [...c.followUps].reverse().find(f => f.pai || f.outcome === "Sanado" || f.outcome === "No sanado");
+  if (!last) return fromDx;
+  if (last.pai) return last.pai <= 2 ? 0 : last.pai >= 5 ? 3 : last.pai >= 4 ? 2 : 1;
+  // Sin PAI, solo un resultado explícito cambia lo dibujado; «Incierto» o «En cicatrización» no inventan ni borran lesión.
+  return last.outcome === "Sanado" ? 0 : (fromDx || 2);
 }
 
 export type CoronalState = "abierta" | "provisorio" | "definitivo" | "";
 /** Lo que hay sobre la cámara: acceso abierto, provisorio o restauración definitiva. */
 export function coronalState(c: EndoCase): CoronalState {
   const seal = c.obturation.coronalSeal || lastSession(c)?.temporary || "";
+  if (/provisori/i.test(seal)) return "provisorio";
   if (/definitiva|Resina|Corona/.test(seal)) return "definitivo";
   if (seal) return "provisorio";
   if (c.sessions.length && did(c, "Acceso cameral")) return "abierta";

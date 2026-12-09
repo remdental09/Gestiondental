@@ -48,6 +48,7 @@ test("estado del conducto sigue el avance de la ficha", () => {
   assert.equal(canalState(base({ obturation: { date: "2026-10-09", technique: "", sealer: "", coronalSeal: "Resina compuesta", notes: "" } }), k), "obturado");
   assert.equal(coronalState(base({ obturation: { date: "2026-10-09", technique: "", sealer: "", coronalSeal: "Resina compuesta", notes: "" } })), "definitivo");
   assert.equal(canalState(base({ prior: true }), k), "obturado");
+  assert.equal(coronalState(base({ obturation: { date: "2026-10-09", technique: "", sealer: "", coronalSeal: "Corona provisoria", notes: "" } })), "provisorio");
 });
 
 test("lesión periapical: el último control manda sobre el diagnóstico", () => {
@@ -58,6 +59,8 @@ test("lesión periapical: el último control manda sobre el diagnóstico", () =>
   assert.equal(lesionSize(healed), 0);
   const worse = base({ followUps: [{ id: "f", date: "2026-11-01", pai: 5, symptoms: "", outcome: "No sanado", notes: "" }] });
   assert.equal(lesionSize(worse), 3);
+  const unsure = base({ periapical: "Tejidos apicales normales", followUps: [{ id: "f", date: "2026-11-01", pai: 0, symptoms: "", outcome: "Incierto", notes: "" }] });
+  assert.equal(lesionSize(unsure), 0, "un control incierto sin PAI no inventa lesión");
 });
 
 test("línea de avance: pasos, fechas y control atrasado", () => {
