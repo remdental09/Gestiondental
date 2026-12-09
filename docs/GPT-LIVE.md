@@ -14,7 +14,7 @@ La prueba actual es solo voz: no consulta ni cambia fichas, agenda o imágenes. 
 
 ## Navegación por voz
 
-Fuera de Configuración el asistente aparece como un botón «Asistente de voz» abajo a la izquierda; la conversación sigue al cambiar de sección. Se le puede pedir «muéstrame la agenda» o «abre el odontograma de Juan Pérez»: identifica la ficha con `find_patient` y la abre con `open_patient_record`, o abre una sección con `open_section`. Estas dos funciones se resuelven en el navegador (`lib/live-navigation.ts`), solo cambian la pantalla y respetan los permisos del menú.
+Fuera de Configuración el asistente aparece como un botón «Asistente de voz» abajo a la derecha, sobre «Ayuda»; la conversación sigue al cambiar de sección. Se le puede pedir «muéstrame la agenda» o «abre el odontograma de Juan Pérez»: identifica la ficha con `find_patient` y la abre con `open_patient_record`, o abre una sección con `open_section`. Estas dos funciones se resuelven en el navegador (`lib/live-navigation.ts`), solo cambian la pantalla y respetan los permisos del menú.
 
 ## Claves y permisos
 

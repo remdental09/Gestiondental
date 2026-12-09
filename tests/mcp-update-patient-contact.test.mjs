@@ -41,6 +41,7 @@ function createHandler(record, duplicates = []) {
   const imports = {
     'drizzle-orm': { and, desc: () => null, eq, ne, gt: () => null, inArray: () => null },
     '@/app/mcp-chart-read': { readDentalChart() {} },
+    '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
     '@/lib/tooth-status': { ALL_TOOTH_STATUSES: ['Sin hallazgos', 'Implante', 'Implante con pilar', 'Corona', 'Ausente', 'Indicación de exodoncia', 'Resto radicular con endodoncia'] },
