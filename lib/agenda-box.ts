@@ -109,7 +109,7 @@ export type FreeSlot = { boxId: number; start: string; minutes: number; professi
  * Cupos libres de un box ese día, a partir de sus horarios vigentes: bloques del largo configurado,
  * sin los que chocan con una cita (no cancelada) o un bloqueo de ese box (o de todos los box).
  */
-export function freeSlots(schedules: BoxSchedule[], boxId: number, day: string, busy: Busy[], blocks: AgendaBlock[]): FreeSlot[] {
+export function freeSlots(schedules: BoxSchedule[], boxId: number, day: string, busy: Busy[], blocks: AgendaBlock[], durationOverride?: number): FreeSlot[] {
   const weekday = weekdayOf(day);
   const taken = [
     ...busy.filter(b => b.boxId === boxId).map(b => [toMinutes(b.start), toMinutes(b.start) + b.minutes] as const),
@@ -121,10 +121,11 @@ export function freeSlots(schedules: BoxSchedule[], boxId: number, day: string, 
     if (s.boxId !== boxId || !s.weekdays.includes(weekday)) continue;
     if ((s.validFrom && day < s.validFrom) || (s.validTo && day > s.validTo)) continue;
     const end = toMinutes(s.end);
-    for (let t = toMinutes(s.start); t + s.blockMinutes <= end; t += s.blockMinutes) {
-      if (seen.has(t) || taken.some(([a, b]) => overlaps(t, t + s.blockMinutes, a, b))) continue;
+    const duration = durationOverride ?? s.blockMinutes;
+    for (let t = toMinutes(s.start); t + duration <= end; t += s.blockMinutes) {
+      if (seen.has(t) || taken.some(([a, b]) => overlaps(t, t + duration, a, b))) continue;
       seen.add(t);
-      out.push({ boxId, start: toClock(t), minutes: s.blockMinutes, professional: s.professional, professionalId: s.professionalId ?? null });
+      out.push({ boxId, start: toClock(t), minutes: duration, professional: s.professional, professionalId: s.professionalId ?? null });
     }
   }
   return out.sort((a, b) => a.start.localeCompare(b.start));
