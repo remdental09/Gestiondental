@@ -1323,6 +1323,62 @@ export async function removeCalendarConnection(ownerId: string, googleSub: strin
 
 type GoogleEvent = { id?: string; status?: string; summary?: string; description?: string; attendees?: Array<{ email?: string; self?: boolean; resource?: boolean }>; updated?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
 
+export type LiveGoogleAgendaRow = { calendarKey: string; eventId: string; calendarUid?: string; title: string; start: string; end: string };
+
+/** Solo lectura. No importa eventos ni modifica citas, calendarios o estados de asistencia. */
+export async function readLiveGoogleAgenda(ownerId: string, from: string, to: string): Promise<LiveGoogleAgendaRow[] | null> {
+  const config = configuration();
+  if (!config.configured) return null;
+  try {
+    const db = database();
+    const chosen = await db.prepare("SELECT google_sub, calendar_id FROM calendar_choices WHERE owner_id = ? AND enabled = 1 ORDER BY google_sub, calendar_id LIMIT 6")
+      .bind(ownerId).all<{ google_sub: string; calendar_id: string }>();
+    if (!chosen.results.length || chosen.results.length > 5) return null;
+    const connections = await db.prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ?").bind(ownerId).all<CalendarConnection>();
+    const bySub = new Map(connections.results.map(row => [row.google_sub, row]));
+    const links = await db.prepare("SELECT calendar_id, event_id FROM appointment_google_events WHERE owner_id = ?").bind(ownerId).all<{ calendar_id: string; event_id: string }>();
+    const linked = new Set(links.results.map(row => JSON.stringify([row.calendar_id, row.event_id])));
+    const { zonedToIso } = await import("@/app/calendar-ics");
+    const afterTo = new Date(Date.parse(to + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
+    const timeMin = zonedToIso(from), timeMax = zonedToIso(afterTo);
+    const tokens = new Map<string, Promise<string>>();
+    const rows = await Promise.all(chosen.results.map(async choice => {
+      const account = bySub.get(choice.google_sub);
+      if (!account) throw new Error("Calendario sin conexión");
+      let pending = tokens.get(choice.google_sub);
+      if (!pending) {
+        pending = getAccessToken({ userId: ownerId, displayName: "", email: account.google_email, fullName: null }, account as unknown as DriveConnection, config.clientSecret);
+        tokens.set(choice.google_sub, pending);
+      }
+      const token = await pending;
+      const calendarKey = "g:" + choice.google_sub + ":" + choice.calendar_id;
+      const events: LiveGoogleAgendaRow[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 2; page++) {
+        const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "500", showDeleted: "false", fields: "nextPageToken,items(id,iCalUID,summary,status,start(dateTime),end(dateTime))" });
+        if (cursor) params.set("pageToken", cursor);
+        const result = await googleApi<{ items?: Array<GoogleEvent & { iCalUID?: string }>; nextPageToken?: string }>(token,
+          "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(choice.calendar_id) + "/events?" + params, { signal: AbortSignal.timeout(3500) });
+        for (const item of result.items ?? []) {
+          if (!item.id || !item.start?.dateTime || !item.end?.dateTime || item.status === "cancelled" || linked.has(JSON.stringify([calendarKey, item.id]))) continue;
+          events.push({ calendarKey, eventId: item.id, calendarUid: item.iCalUID, title: (item.summary || "(sin título)").slice(0, 300), start: item.start.dateTime, end: item.end.dateTime });
+        }
+        cursor = result.nextPageToken;
+        if (!cursor) return events;
+      }
+      throw new Error("Google devolvió más páginas de las que admite una consulta de voz");
+    }));
+    const unique = new Map<string, LiveGoogleAgendaRow>();
+    for (const row of rows.flat()) {
+      const key = row.calendarUid ? JSON.stringify([row.calendarUid, Date.parse(row.start)]) : JSON.stringify([row.calendarKey, row.eventId]);
+      if (!unique.has(key)) unique.set(key, row);
+    }
+    return [...unique.values()];
+  } catch {
+    return null;
+  }
+}
+
 /** Lee los calendarios visibles de cada cuenta conectada y los copia a la agenda (ventana de 2 semanas). La escritura de citas está en pushAppointmentToGoogle. */
 export async function syncGoogleCalendars(ownerId?: string) {
   const config = configuration();
