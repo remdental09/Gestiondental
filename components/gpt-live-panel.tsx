@@ -222,10 +222,17 @@ export function GptLivePanel() {
       await peer.setLocalDescription(offer);
       if (peer.iceGatheringState !== "complete") {
         await new Promise<void>(resolve => {
-          const timer = window.setTimeout(resolve, 8000);
-          peer.addEventListener("icegatheringstatechange", () => {
-            if (peer.iceGatheringState === "complete") { window.clearTimeout(timer); resolve(); }
-          }, { once: true });
+          function finish() {
+            window.clearTimeout(timer);
+            peer.removeEventListener("icegatheringstatechange", checkGathering);
+            resolve();
+          }
+          function checkGathering() {
+            if (peer.iceGatheringState === "complete") finish();
+          }
+          const timer = window.setTimeout(finish, 8000);
+          peer.addEventListener("icegatheringstatechange", checkGathering);
+          checkGathering();
         });
       }
       const response = await fetch("/api/live/session", {
