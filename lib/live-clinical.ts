@@ -31,5 +31,18 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
       strict: false,
       description: "Guarda el borrador de evolución que ya está visible en SpeakDent cuando el profesional ordena explícitamente guardarlo por voz. Usa el texto y la fecha que estén actualmente en el editor. No pide pulsar un botón.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
+    }, {
+      type: "function", name: "revise_existing_evolution", strict: false,
+      description: "Corrige una evolución YA GUARDADA en su mismo registro. Usa find_patient y get_evolution para elegir el ID exacto y leer el texto íntegro. Envía todo el texto corregido y el texto anterior exacto; nunca llames append_clinical_evolution para una corrección. La orden explícita de editar del profesional autoriza la sustitución. Si hay varias evoluciones posibles, pregunta cuál.",
+      parameters: { type: "object", properties: {
+        patientId: { type: "integer", minimum: 1 }, evolutionId: { type: "integer", minimum: 1 },
+        expectedBody: { type: "string", description: "Texto íntegro anterior devuelto por get_evolution" },
+        body: { type: "string", description: "Texto íntegro corregido que sustituirá al anterior; conserva todo lo demás" },
+        title: { type: "string", description: "Título corregido, si también hay que cambiarlo" },
+      }, required: ["patientId", "evolutionId", "expectedBody", "body"], additionalProperties: false },
+    }, {
+      type: "function", name: "revise_current_draft", strict: false,
+      description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
+      parameters: { type: "object", properties: { body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["body"], additionalProperties: false },
     }], liveNavigationFunctions, liveUiFunctions);
 }

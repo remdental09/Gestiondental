@@ -483,7 +483,7 @@ export default function Home(){
   // La agenda semanal y la ficha comparten una lectura fresca de citas y eventos de Calendar.
   useEffect(()=>{if(section!=="Agenda")return;let alive=true;void fetch("/api/clinical",{cache:"no-store"}).then(async response=>{if(alive&&response.ok)applyClinicalLoad(await response.json() as ClinicalLoadResponse)}).catch(()=>undefined);return()=>{alive=false}},[section,refreshTick,applyClinicalLoad]);
   // Pacientes importados desde Configuración: se recarga la lista sin recargar la página.
-  useEffect(()=>{const onImported=()=>{void fetch("/api/clinical",{cache:"no-store"}).then(async response=>{if(response.ok)applyClinicalLoad(await response.json() as ClinicalLoadResponse)}).catch(()=>undefined)};window.addEventListener("gd-patients-imported",onImported);return()=>window.removeEventListener("gd-patients-imported",onImported)},[applyClinicalLoad]);
+  useEffect(()=>{const onImported=()=>{void fetch("/api/clinical",{cache:"no-store"}).then(async response=>{if(response.ok)applyClinicalLoad(await response.json() as ClinicalLoadResponse)}).catch(()=>undefined)};window.addEventListener("gd-patients-imported",onImported);window.addEventListener("gd-clinical-updated",onImported);return()=>{window.removeEventListener("gd-patients-imported",onImported);window.removeEventListener("gd-clinical-updated",onImported)}},[applyClinicalLoad]);
 
   const downloadClinicalRecords=useCallback(async(format:"json"|"md"="json")=>{
     setExporting(true);setExportError("");
