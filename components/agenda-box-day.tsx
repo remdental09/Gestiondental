@@ -10,7 +10,7 @@ import { NO_PRIORITY, PriorityField, sendPriority } from "@/components/priority"
 import { priorityText, type PriorityItem } from "@/lib/priority";
 import {
   BLOCK_COLOR, DURATIONS, LEGEND, QUICK_STATUS, STATUS_COLOR, WEEKDAY_SHORT, addDays, blocksOn, cardBox, clockAt, columnOf, columnsFor, dayRange,
-  freeSlots, freesSlot, textOn, toClock, toMinutes, weekOf, weekdayOf, whatsappNumber, type AgendaBlock, type BoxSchedule, type FreeSlot,
+  freeSlots, freesSlot, preferredBoxIndex, textOn, toClock, toMinutes, weekOf, weekdayOf, whatsappNumber, type AgendaBlock, type BoxSchedule, type FreeSlot,
 } from "@/lib/agenda-box";
 import { ATTENDANCE_LABEL, type AttendanceStatus } from "@/lib/dashboard";
 import type { Professional } from "@/lib/professionals";
@@ -60,10 +60,12 @@ function Sheet({ title, onClose, children, busy = false, dirty = false }: { titl
 }
 
 /** Agenda «Día por box» (como Dentalsoft): una columna por box, filas de 15 minutos, tarjetas del color de su estado. */
-export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, priorities, onStar }: { onOpenPatient?: (id: number) => void; onChanged?: () => void; spaceRole?: string; clinicName?: string; priorities?: PriorityItem[]; onStar?: (target: { eventId: number; title: string }) => void }) {
+export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, priorities, onStar, requestedDay, onDayChange }: { onOpenPatient?: (id: number) => void; onChanged?: () => void; spaceRole?: string; clinicName?: string; priorities?: PriorityItem[]; onStar?: (target: { eventId: number; title: string }) => void; requestedDay?: string; onDayChange?: (day: string) => void }) {
   /** Asistente: solo cambia estados (llegó / en box / atendida); no agenda, no mueve ni edita la lista de espera. */
   const assistant = spaceRole === "asistente";
   const [day, setDay] = useState(chileToday);
+  useEffect(() => { if (requestedDay) setDay(requestedDay); }, [requestedDay]);
+  const chooseDay = (value: string) => { setDay(value); onDayChange?.(value); };
   const week = useMemo(() => weekOf(day), [day]);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
@@ -125,6 +127,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   const visibleAppts = todays.filter(a => !hidden.has(a.status) && (proFilter === "" || proOf(a) === proFilter));
   const dayBlocks = useMemo(() => blocksOn(data?.blocks ?? [], day), [data, day]);
   const columns = columnsFor(boxes, todays);
+  useEffect(() => { if (mobile && data) setBoxIndex(preferredBoxIndex(columns, todays, boxIds)); }, [day, mobile, data?.appointments]);
   const range = dayRange(data?.schedules ?? [], day, [...todays, ...dayBlocks.map(b => ({ start: b.start, minutes: toMinutes(b.end) - toMinutes(b.start) }))]);
   const row = compact ? 16 : 26;
   const height = ((range.to - range.from) / 15) * row;
@@ -180,17 +183,17 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
 
   return <div data-testid="agenda-box-day">
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" aria-label="Semana anterior" className="grid size-11 place-items-center rounded-lg border border-[#e9e0d8] hover:bg-[#f7f1eb]" onClick={() => setDay(addDays(day, -7))}><ChevronLeft className="size-5" /></button>
+      <button type="button" aria-label="Semana anterior" className="grid size-11 place-items-center rounded-lg border border-[#e9e0d8] hover:bg-[#f7f1eb]" onClick={() => chooseDay(addDays(day, -7))}><ChevronLeft className="size-5" /></button>
       <div className="grid min-w-0 flex-1 grid-cols-7 gap-1" role="tablist" aria-label="Días de la semana">
-        {week.map(d => <button key={d} type="button" role="tab" aria-selected={d === day} onClick={() => setDay(d)} className={"min-h-11 min-w-0 rounded-lg border px-1 text-center text-xs font-medium " + (d === day ? "border-[#594775] bg-[#594775] text-white" : d === today ? "border-[#594775] text-[#594775]" : "border-[#e9e0d8] bg-white text-[#4b3f5e]")}>
+        {week.map(d => <button key={d} type="button" role="tab" aria-selected={d === day} onClick={() => chooseDay(d)} className={"min-h-11 min-w-0 rounded-lg border px-1 text-center text-xs font-medium " + (d === day ? "border-[#594775] bg-[#594775] text-white" : d === today ? "border-[#594775] text-[#594775]" : "border-[#e9e0d8] bg-white text-[#4b3f5e]")}>
           <span className="block">{WEEKDAY_SHORT[weekdayOf(d)]}</span><span className="block text-sm font-semibold">{Number(d.slice(8))}</span>
         </button>)}
       </div>
-      <button type="button" aria-label="Semana siguiente" className="grid size-11 place-items-center rounded-lg border border-[#e9e0d8] hover:bg-[#f7f1eb]" onClick={() => setDay(addDays(day, 7))}><ChevronRight className="size-5" /></button>
+      <button type="button" aria-label="Semana siguiente" className="grid size-11 place-items-center rounded-lg border border-[#e9e0d8] hover:bg-[#f7f1eb]" onClick={() => chooseDay(addDays(day, 7))}><ChevronRight className="size-5" /></button>
     </div>
     <div className="mt-2 flex flex-wrap items-center gap-2">
-      <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setDay(chileToday())}>Hoy</Button>
-      <label className="flex items-center gap-1 text-sm"><span className="sr-only">Fecha</span><input type="date" aria-label="Fecha" className="h-11 rounded-md border border-[#e6dcd3] px-2 text-base sm:h-9 sm:text-sm" value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} /></label>
+      <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => chooseDay(chileToday())}>Hoy</Button>
+      <label className="flex items-center gap-1 text-sm"><span className="sr-only">Fecha</span><input type="date" aria-label="Fecha" className="h-11 rounded-md border border-[#e6dcd3] px-2 text-base sm:h-9 sm:text-sm" value={day} onChange={event => { if (event.target.value) chooseDay(event.target.value); }} /></label>
       <p className="text-sm font-medium capitalize text-[#4b3f5e]">{longDay(day)}</p>
       <p className="text-sm text-[#646072]" data-testid="box-day-count">{scheduled} {scheduled === 1 ? "cita agendada" : "citas agendadas"}</p>
       {confirmation.total > 0 && <p className="inline-flex flex-wrap items-center gap-x-2 rounded-full bg-[#eef6ee] px-3 py-1 text-sm font-medium text-[#1f5a2c]" data-testid="confirm-rate" title="Confirmadas sobre las citas del día (sin canceladas ni inasistidas)">
@@ -217,7 +220,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
       {hidden.size > 0 && <button type="button" className="mt-2 text-sm font-medium text-[#594775] underline" onClick={() => setHidden(new Set())}>Mostrar todos</button>}
     </div>}
     {mobile && columns.length > 1 && <div className="mt-3 flex flex-wrap gap-1" role="tablist" aria-label="Box">
-      {columns.map((c, index) => <button key={c.id ?? "sin"} type="button" role="tab" aria-selected={index === boxIndex} onClick={() => setBoxIndex(index)} className={"min-h-11 rounded-full border px-4 text-sm font-medium " + (index === boxIndex ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white")}>{boxName(c.id)}</button>)}
+      {columns.map((c, index) => <button key={c.id ?? "sin"} type="button" role="tab" aria-selected={index === boxIndex} onClick={() => setBoxIndex(index)} className={"min-h-11 rounded-full border px-4 text-sm font-medium " + (index === boxIndex ? "border-[#594775] bg-[#594775] text-white" : "border-[#e9e0d8] bg-white")}>{boxName(c.id)}{todays.filter(a => columnOf(boxIds, a.boxId) === c.id).length ? ` (${todays.filter(a => columnOf(boxIds, a.boxId) === c.id).length})` : ""}</button>)}
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     {notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">{notice}</p>}

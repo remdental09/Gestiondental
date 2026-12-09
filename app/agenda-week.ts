@@ -7,15 +7,14 @@ export function santiagoDateISO(date: Date): string {
 
 /**
  * Monday that opens the agenda for a Santiago civil date.
- * Friday and earlier stay in the current Monday–Sunday week.
- * Saturday and Sunday open the following Monday.
+ * Every day, including Saturday and Sunday, stays in its own Monday–Sunday week.
  */
 export function mondayOfAgendaWeek(isoDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
   if (!match) throw new Error("Fecha inválida");
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   const weekday = date.getUTCDay();
-  const offset = weekday === 0 ? 1 : weekday === 6 ? 2 : 1 - weekday;
+  const offset = weekday === 0 ? -6 : 1 - weekday;
   date.setUTCDate(date.getUTCDate() + offset);
   return date.toISOString().slice(0, 10);
 }

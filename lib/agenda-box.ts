@@ -154,6 +154,11 @@ export function columnsFor<T extends { id: number; enabled: boolean }>(boxes: T[
   const orphan = items.some(item => item.boxId === null || !known.has(item.boxId));
   return [...enabled.map(b => ({ id: b.id as number | null })), ...(orphan ? [{ id: null }] : [])];
 }
+/** En móvil, abre primero una columna con citas en vez de un box vacío. */
+export function preferredBoxIndex(columns: { id: number | null }[], appointments: { boxId: number | null }[], enabledBoxIds: Set<number>): number {
+  const index = columns.findIndex(column => appointments.some(appt => columnOf(enabledBoxIds, appt.boxId) === column.id));
+  return index < 0 ? 0 : index;
+}
 /** Columna en que se muestra un ítem: su box si está habilitado; si no, «Sin box». */
 export const columnOf = (boxIds: Set<number>, boxId: number | null) => boxId !== null && boxIds.has(boxId) ? boxId : null;
 

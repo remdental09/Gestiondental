@@ -2,9 +2,9 @@
 // La aplicación solo cambia de pantalla; los datos que se muestran siguen sujetos a los permisos de siempre.
 export const LIVE_SECTIONS = ["Inicio", "Resumen", "Dashboard", "Pacientes", "Agenda", "Controles", "Presupuestos", "Caja", "Pagos", "Imagenología recibida", "Exámenes y pases", "Aranceles", "Configuración", "Documentación", "Inventario"] as const;
 export const LIVE_PATIENT_TABS = ["evoluciones", "historial", "odontograma", "periodontograma", "imagenes", "cadcam", "productos", "endodoncia", "implantologia", "ortodoncia", "presupuestos", "pagos", "aranceles"] as const;
-export const liveNavigationNames = new Set(["open_section", "open_patient_record"]);
+export const liveNavigationNames = new Set(["open_section", "open_patient_record", "open_agenda_date", "shift_agenda"]);
 
-export type LiveNavigation = { kind: "section"; section: string } | { kind: "patient"; patientId: number; tab: string; evolutionIds?: number[]; expandAll?: boolean };
+export type LiveNavigation = { kind: "section"; section: string } | { kind: "patient"; patientId: number; tab: string; evolutionIds?: number[]; expandAll?: boolean } | { kind: "agenda"; day: string; view: "day" | "week" } | { kind: "agenda_shift"; direction: "next" | "previous"; unit: "day" | "week" };
 
 /** Valida los argumentos que propone el modelo; devuelve null si no corresponden a una pantalla conocida. */
 export function parseLiveNavigation(name: string, args: unknown): LiveNavigation | null {
@@ -12,6 +12,15 @@ export function parseLiveNavigation(name: string, args: unknown): LiveNavigation
   const value = args as Record<string, unknown>;
   if (name === "open_section") {
     return typeof value.section === "string" && (LIVE_SECTIONS as readonly string[]).includes(value.section) ? { kind: "section", section: value.section } : null;
+  }
+  if (name === "open_agenda_date") {
+    if (typeof value.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) return null;
+    const date = new Date(value.day + "T12:00:00Z");
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value.day) return null;
+    return value.view === "day" || value.view === "week" ? { kind: "agenda", day: value.day, view: value.view } : null;
+  }
+  if (name === "shift_agenda") {
+    return (value.direction === "next" || value.direction === "previous") && (value.unit === "day" || value.unit === "week") ? { kind: "agenda_shift", direction: value.direction, unit: value.unit } : null;
   }
   if (name === "open_patient_record") {
     const patientId = Number(value.patientId);
@@ -30,6 +39,16 @@ export function parseLiveNavigation(name: string, args: unknown): LiveNavigation
 }
 
 export const liveNavigationFunctions = [
+  {
+    type: "function" as const, name: "open_agenda_date", strict: false,
+    description: "Abre la agenda de SpeakDent en un día o una semana concretos, incluida una cita de sábado o domingo. Si el profesional dice una fecha, usa esta función para mostrarla en pantalla, además de consultar list_agenda para responder sobre citas.",
+    parameters: { type: "object", properties: { day: { type: "string", description: "Fecha solicitada AAAA-MM-DD, hora de Chile" }, view: { type: "string", enum: ["day", "week"], description: "day para Día por box; week para Semana" } }, required: ["day", "view"], additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "shift_agenda", strict: false,
+    description: "Desplaza la agenda visible al día siguiente/anterior o a la semana siguiente/anterior. Respeta la vista elegida por el profesional y cambia la pantalla; después usa list_agenda para leer las citas si pregunta qué hay.",
+    parameters: { type: "object", properties: { direction: { type: "string", enum: ["next", "previous"] }, unit: { type: "string", enum: ["day", "week"] } }, required: ["direction", "unit"], additionalProperties: false },
+  },
   {
     type: "function" as const,
     name: "open_section",
