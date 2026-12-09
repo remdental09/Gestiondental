@@ -254,7 +254,7 @@ export function PatientPaymentsTab({
     </section>
     <PatientPaymentSummary payments={payments}/>
     <Dialog open={planningBudgetId !== null} onOpenChange={open => { if (!open && !planSaving) setPlanningBudgetId(null); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-xl">
+      <DialogContent data-live-human-only className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Planificar cuotas</DialogTitle>
           <DialogDescription>El plan se calcula sobre el saldo actual del presupuesto. Los pagos posteriores se imputan a las cuotas más antiguas y siempre se registran por separado como pagos recibidos.</DialogDescription>
