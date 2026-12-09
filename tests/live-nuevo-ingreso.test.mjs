@@ -8,8 +8,9 @@ import { fieldValue } from '../lib/live-ui.ts';
 const today = '2026-12-09';
 
 test('nuevo ingreso por voz: el RUT dictado con puntos y «raya» llega formateado', () => {
-  for (const said of ['12.345.678 raya 5', '12.345.678-5', '12345678-5', '12 345 678 guion 5', 'rut 12.345.678 raya 5', 'RUT 12.345.678 dígito verificador 5', '12.345.678 – 5'])
+  for (const said of ['12.345.678 raya 5', '12.345.678-5', '12345678-5', '12 345 678 guion 5', 'rut 12.345.678 raya 5', 'RUT 12.345.678 dígito verificador 5', 'root 12.345.678 raya 5', 'el root es 12.345.678 raya 5', '12.345.678 – 5'])
     assert.deepEqual(spokenRut(said), { status: 'ok', rut: '12.345.678-5' }, said);
+  assert.deepEqual(spokenRut('root 12.345.678 raya 4'), { status: 'invalid', heard: '12.345.678-4' }, 'corrige el rótulo oído, no el dígito verificador');
 });
 
 test('nuevo ingreso por voz: el RUT dicho en palabras, por cifras o con «punto» se convierte', () => {
@@ -71,6 +72,7 @@ test('fill_field: la fecha va en AAAA-MM-DD y el RUT dictado se formatea', () =>
   assert.equal(fieldValue({ type: 'date' }, 'Fecha de nacimiento', '1980-03-15'), '1980-03-15');
   assert.equal(fieldValue({ type: 'date' }, 'Fecha de nacimiento', 'ayer'), null);
   assert.equal(fieldValue({ type: 'text' }, 'RUN / RUT', '12.345.678 raya 5'), '12.345.678-5');
+  assert.equal(fieldValue({ type: 'text' }, 'RUN / RUT', 'root 12.345.678 raya 5'), '12.345.678-5');
   assert.equal(fieldValue({ type: 'text' }, 'Motivo de consulta', '12.345.678 raya 5'), '12.345.678 raya 5');
 });
 
