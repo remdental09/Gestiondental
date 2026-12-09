@@ -1,29 +1,62 @@
-import { loadBoxAppointments, type BoxAppointment } from "@/app/agenda-box-db";
+import { listBlocks, listSchedules, loadBoxAppointments, type BoxAppointment } from "@/app/agenda-box-db";
 import { readLiveGoogleAgenda, type LiveGoogleAgendaRow } from "@/app/drive-oauth";
 import { chileDayTime } from "@/lib/calendar-two-way";
 import { normalizePatientName } from "@/app/patient-identity";
+import { listBoxes } from "@/app/box-db";
+import { freeSlots, type AgendaBlock } from "@/lib/agenda-box";
+import { isFutureChileAppointment } from "@/lib/appointment-booking";
 
 // Lectura de la agenda completa para la voz y el conector: citas de la app Y eventos de Google Calendar, en un rango de
 // días. `list_app_appointments` solo ve un día y solo las citas nativas, por lo que negaba citas que sí están en la agenda.
-const MAX_DAYS = 62;
+const MAX_DAYS = 366;
+const CHUNK_DAYS = 31;
+const MAX_SLOT_RESULTS = 30;
 // Mantener cada respuesta bajo el límite de transporte de /api/live/action (6000 caracteres).
 const MAX_ROWS = 10;
-const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
+const isDay = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = Date.parse(value + "T00:00:00Z");
+  return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+};
 const toDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+function dateChunks(from: string, to: string) {
+  const last = Date.parse(to + "T00:00:00Z");
+  const chunks: { from: string; to: string }[] = [];
+  for (let cursor = Date.parse(from + "T00:00:00Z"); cursor <= last; cursor += CHUNK_DAYS * 86400000) {
+    chunks.push({ from: toDay(cursor), to: toDay(Math.min(last, cursor + (CHUNK_DAYS - 1) * 86400000)) });
+  }
+  return chunks;
+}
 export const todayInChile = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 
 export const agendaReadTool = {
   name: "list_agenda",
   title: "Recorrer la agenda",
-  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 62 días (hora de Chile). Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Solo citas source «app» se pueden mover o cancelar por voz.",
+  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Solo citas source «app» se pueden mover o cancelar por voz.",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD; por defecto hoy" },
-    to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 62 días desde from); por defecto from + 6 días" },
+    to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 366 días desde from); por defecto from + 6 días" },
     patientId: { type: "integer", description: "Solo las citas de esa ficha" },
     query: { type: "string", description: "Texto del nombre del paciente o del motivo" },
     offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si la respuesta está truncada" },
     includeCancelled: { type: "boolean", description: "Incluir canceladas y reagendadas (por defecto no)" },
   }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+};
+
+export const agendaAvailabilityTool = {
+  name: "search_agenda_availability",
+  title: "Buscar horas disponibles",
+  description: "Busca cupos futuros en un rango de hasta 366 días usando horarios vigentes, citas activas y bloqueos de cada box; excluye las horas que ya pasaron hoy e incorpora eventos de Google habilitados cuando se pueden consultar. Devuelve los horarios libres en orden, sin reservar. La duración omitida usa la configurada para cada horario.",
+  inputSchema: { type: "object", properties: {
+    from: { type: "string", description: "Desde AAAA-MM-DD, hoy o una fecha futura" },
+    to: { type: "string", description: "Hasta AAAA-MM-DD, máximo 366 días desde from" },
+    minutes: { type: "integer", minimum: 15, maximum: 240, description: "Duración deseada en minutos, múltiplo de 15; si se omite usa la duración configurada" },
+    boxId: { type: "integer", description: "Limita la búsqueda a este box, si lo especifica el profesional" },
+    professionalId: { type: "integer", description: "Limita la búsqueda a este profesional, si lo especifica el profesional" },
+    offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si hay más horarios" },
+    limit: { type: "integer", minimum: 1, maximum: 30, description: "Máximo de horarios a devolver (por defecto 20)" },
+  }, required: ["from", "to"], additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
 
@@ -62,6 +95,72 @@ export function combineLiveAgenda(base: BoxAppointment[], live: LiveGoogleAgenda
   return out;
 }
 
+export async function searchAgendaAvailability(ownerId: string, input: Record<string, unknown>, today = todayInChile()) {
+  const from = input.from, to = input.to;
+  if (!isDay(from) || !isDay(to) || to < from) return { error: "Indica desde y hasta como fechas AAAA-MM-DD, en ese orden." };
+  if (from < today) return { error: "La búsqueda de cupos debe empezar hoy o en una fecha futura." };
+  const span = Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000) + 1;
+  if (span > MAX_DAYS) return { error: `El rango máximo es de ${MAX_DAYS} días.` };
+  const requestedMinutes = input.minutes === undefined ? null : Number(input.minutes);
+  if (requestedMinutes !== null && (!Number.isSafeInteger(requestedMinutes) || requestedMinutes < 15 || requestedMinutes > 240 || requestedMinutes % 15 !== 0)) return { error: "La duración debe ser de 15 a 240 minutos, en módulos de 15." };
+  const boxId = input.boxId === undefined ? null : Number(input.boxId);
+  const professionalId = input.professionalId === undefined ? null : Number(input.professionalId);
+  if (boxId !== null && (!Number.isSafeInteger(boxId) || boxId <= 0)) return { error: "Box inválido." };
+  if (professionalId !== null && (!Number.isSafeInteger(professionalId) || professionalId <= 0)) return { error: "Profesional inválido." };
+  const offset = input.offset === undefined ? 0 : input.offset;
+  const limit = input.limit === undefined ? 20 : input.limit;
+  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 || typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SLOT_RESULTS) return { error: "Paginación de cupos inválida." };
+
+  const [schedules, boxes] = await Promise.all([listSchedules(ownerId), listBoxes(ownerId)]);
+  const enabledBoxes = new Set(boxes.filter(box => box.enabled).map(box => box.id));
+  const rows: BoxAppointment[] = [];
+  const blocks: AgendaBlock[] = [];
+  let googleChecked = true;
+  for (const chunk of dateChunks(from, to)) {
+    const [base, live, chunkBlocks] = await Promise.all([
+      loadBoxAppointments(ownerId, chunk.from, chunk.to),
+      readLiveGoogleAgenda(ownerId, chunk.from, chunk.to),
+      listBlocks(ownerId, chunk.from, chunk.to),
+    ]);
+    if (live === null) googleChecked = false;
+    rows.push(...combineLiveAgenda(base, live, chunk.from, chunk.to));
+    blocks.push(...chunkBlocks);
+  }
+  const busyRows = rows.filter(row => !isReleased(row.status));
+  const found: { day: string; start: string; minutes: number; boxId: number; professional: string; professionalId: number | null }[] = [];
+  const seen = new Set<string>();
+  const firstDay = Date.parse(from + "T00:00:00Z"), lastDay = Date.parse(to + "T00:00:00Z");
+  for (let cursor = firstDay; cursor <= lastDay; cursor += 86400000) {
+    const day = toDay(cursor);
+    for (const schedule of schedules) {
+      if (!enabledBoxes.has(schedule.boxId) || (boxId !== null && schedule.boxId !== boxId) || (professionalId !== null && schedule.professionalId !== professionalId)) continue;
+      const scheduleBusy = busyRows.filter(row => row.day === day && (row.boxId === schedule.boxId || row.boxId === null
+        || (schedule.professionalId !== null && row.professionalId === schedule.professionalId)
+        || Boolean(schedule.professional && row.professional && normalizePatientName(schedule.professional) === normalizePatientName(row.professional))))
+        .map(row => ({ boxId: schedule.boxId, start: row.start, minutes: row.minutes }));
+      for (const slot of freeSlots([schedule], schedule.boxId, day, scheduleBusy, blocks, requestedMinutes ?? undefined)) {
+        if (!isFutureChileAppointment(day, slot.start)) continue;
+        const key = [day, slot.boxId, slot.start, slot.minutes, slot.professionalId ?? normalizePatientName(slot.professional)].join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        found.push({ day, start: slot.start, minutes: slot.minutes, boxId: slot.boxId, professional: slot.professional, professionalId: slot.professionalId });
+      }
+    }
+  }
+  found.sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start) || a.boxId - b.boxId || a.professional.localeCompare(b.professional));
+  const page = found.slice(offset, offset + limit);
+  const googleCheck = googleChecked ? "live_enabled_calendars" : "imported_only";
+  const noSlotsNote = !schedules.length ? "No hay horarios por box o profesional configurados." : "No encontré cupos dentro de los horarios configurados para ese rango.";
+  return {
+    from, to, minutes: requestedMinutes, count: found.length, offset, limit,
+    truncated: offset + limit < found.length, nextOffset: offset + limit < found.length ? offset + limit : null,
+    sources: { googleCheck, speakDentAppointments: busyRows.filter(row => row.source === "app").length, googleOnly: busyRows.filter(row => row.source === "cal").length },
+    slots: page,
+    ...(found.length ? {} : { note: noSlotsNote }),
+    ...(googleCheck === "imported_only" ? { coverageNote: "Google en vivo no se pudo comprobar en todo el rango; los horarios se calcularon con las citas y eventos importados disponibles." } : {}),
+  };
+}
+
 export async function listAgenda(ownerId: string, input: Record<string, unknown>) {
   const from = input.from === undefined ? todayInChile() : input.from;
   if (!isDay(from)) return { error: "Usa la fecha desde en formato AAAA-MM-DD." };
@@ -77,15 +176,20 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
   const query = typeof input.query === "string" ? normalizePatientName(input.query.slice(0, 80)) : "";
   const parts = query.split(/\s+/).filter(Boolean);
   const released = new Set(["cancelada", "reagendada"]);
-  const [base, live] = await Promise.all([loadBoxAppointments(ownerId, from, to), input.includeCancelled === true ? Promise.resolve(null) : readLiveGoogleAgenda(ownerId, from, to)]);
-  const rows = combineLiveAgenda(base, live, from, to)
-    .filter(row => (input.includeCancelled === true || !released.has(row.status))
-      && (patientId === null && !parts.length || patientId !== null && row.patientId === patientId || parts.length > 0 && parts.every(part => normalizePatientName(row.patientName + " " + row.reason).includes(part))))
+  const rows: BoxAppointment[] = [];
+  let googleChecked = input.includeCancelled !== true;
+  for (const chunk of dateChunks(from, to)) {
+    const [base, live] = await Promise.all([loadBoxAppointments(ownerId, chunk.from, chunk.to), input.includeCancelled === true ? Promise.resolve(null) : readLiveGoogleAgenda(ownerId, chunk.from, chunk.to)]);
+    if (live === null) googleChecked = false;
+    rows.push(...combineLiveAgenda(base, live, chunk.from, chunk.to));
+  }
+  const matching = rows.filter(row => (input.includeCancelled === true || !released.has(row.status))
+    && (patientId === null && !parts.length || patientId !== null && row.patientId === patientId || parts.length > 0 && parts.every(part => normalizePatientName(row.patientName + " " + row.reason).includes(part))))
     .sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start));
-  const page = rows.slice(offset, offset + MAX_ROWS);
+  const page = matching.slice(offset, offset + MAX_ROWS);
   return {
-    from, to, count: rows.length, offset, truncated: offset + MAX_ROWS < rows.length, nextOffset: offset + MAX_ROWS < rows.length ? offset + MAX_ROWS : null,
-    sources: { speakDent: rows.filter(row => row.source === "app").length, googleOnly: rows.filter(row => row.source === "cal").length, googleCheck: live === null ? "imported_only" : "live_enabled_calendars" },
+    from, to, count: matching.length, offset, truncated: offset + MAX_ROWS < matching.length, nextOffset: offset + MAX_ROWS < matching.length ? offset + MAX_ROWS : null,
+    sources: { speakDent: rows.filter(row => row.source === "app").length, googleOnly: rows.filter(row => row.source === "cal").length, googleCheck: googleChecked ? "live_enabled_calendars" : "imported_only" },
     appointments: page.map(row => ({
       source: row.source === "app" ? "app" : "google",
       appointmentId: row.source === "app" ? row.id : null,
@@ -93,6 +197,6 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
       reason: row.reason.slice(0, 180), status: row.status, box: row.boxId, professional: row.professional.slice(0, 100) || null,
       movableOrCancellableByVoice: row.source === "app" && row.patientId !== null,
     })),
-    note: offset + MAX_ROWS < rows.length ? "Hay más citas: continúa con nextOffset." : rows.length ? undefined : "Ninguna cita en ese rango con esos filtros. Antes de decir que no existe, prueba un rango más amplio, otro nombre o solo el apellido.",
+    note: offset + MAX_ROWS < matching.length ? "Hay más citas: continúa con nextOffset." : matching.length ? undefined : "Ninguna cita en ese rango con esos filtros. Antes de decir que no existe, prueba un rango más amplio, otro nombre o solo el apellido.",
   };
 }

@@ -61,6 +61,9 @@ test('cupos libres desde horarios: sin choques con citas ni bloqueos, y con vige
   const blocks = [{ id: 1, boxId: null, day: '2026-11-20', start: '10:45', end: '11:00', repeat: 'none', until: null, reason: 'x', note: '' }];
   assert.deepEqual(freeSlots(schedules, 1, '2026-11-20', busy, blocks).map(s => s.start), ['09:00'], '09:30-10:15 cita; 10:30 choca con bloqueo de todos los box');
   assert.deepEqual(freeSlots(schedules, 1, '2026-11-19', [], []).map(s => s.start), ['09:00', '09:30', '10:00', '10:30']);
+  const oneHour = freeSlots(schedules, 1, '2026-11-19', [], [], 60);
+  assert.deepEqual(oneHour.map(s => s.start), ['09:00', '09:30', '10:00']);
+  assert.ok(oneHour.every(s => s.minutes === 60));
   assert.equal(freeSlots(schedules, 1, '2026-11-19', [], [])[0].professional, 'Dr. Luis');
   assert.deepEqual(freeSlots(schedules, 1, '2026-11-21', [], []), [], 'sábado no está en el horario');
   assert.deepEqual(freeSlots(schedules, 1, '2027-01-04', [], []), [], 'fuera de vigencia');
