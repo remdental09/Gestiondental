@@ -83,3 +83,21 @@ test("el formulario público pide la declaración y el servidor la valida y guar
   assert.match(clinical, /saveAnamnesis\(ownerId, p\.id, declarationToAnamnesis\(intakeHealth\)\)/);
   assert.match(readFileSync(new URL("../drizzle/0059_intake_health_declaration.sql", import.meta.url), "utf8"), /ADD COLUMN `submitted_health`/);
 });
+
+test("todo «Sí» con el detalle más largo cabe completo en la anamnesis (sin recortes)", () => {
+  const answers = Object.fromEntries(HEALTH_QUESTIONS.map(q => [q.id, { a: "si", d: `${q.id} ${"x".repeat(400)}` }]));
+  const r = parseHealthDeclaration(base(answers, { signer: "N".repeat(120) }), NOW); assert.ok(r.ok);
+  const proposed = declarationToAnamnesis(r.value);
+  const saved = normalizeAnamnesis(proposed);
+  for (const key of Object.keys(proposed)) assert.deepEqual(saved[key], proposed[key], `se recortó ${key}`);
+  assert.match(saved.otherConditions, /Cáncer \/ quimio o radioterapia: cancer x+/);
+  assert.match(saved.observations, /Pendiente de confirmar en la consulta\.$/);
+});
+
+test("si la anamnesis no se guarda, la ficha se deshace y el preingreso queda pendiente", () => {
+  const clinical = readFileSync(new URL("../app/api/clinical/route.ts", import.meta.url), "utf8");
+  const save = clinical.indexOf("saveAnamnesis(ownerId, p.id, declarationToAnamnesis(intakeHealth))");
+  const link = clinical.indexOf("db.update(patientIntakeLinks).set({ patientId: p.id })");
+  assert.ok(save > 0 && link > save, "la declaración se copia antes de asociar el preingreso");
+  assert.match(clinical.slice(save, link), /db\.delete\(patients\)[\s\S]*No se pudo copiar la declaración de salud/);
+});

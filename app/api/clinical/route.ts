@@ -481,6 +481,17 @@ async function handlePost(request: Request) {
       }
       const t = now();
       const [p] = await db.insert(patients).values({ ownerId, name, birthDate, rut, phone, email, reason: string(input.reason, 240) || "Evaluación", status: "Evaluación", allergies: "Sin registrar", history: "Sin registrar", createdAt: t, updatedAt: t }).returning();
+      // La declaración de salud del preingreso pasa a la anamnesis al confirmar la ficha (el profesional la revisó en el aviso del preingreso).
+      // Se copia ANTES de asociar el preingreso: si falla, se deshace la ficha y el preingreso sigue pendiente para reintentar,
+      // así nunca queda una ficha creada sin las alergias o anticoagulantes que el paciente declaró.
+      // La declaración original queda intacta en patient_intake_links como respaldo de lo que firmó el paciente.
+      if (intakeHealth) {
+        const copied = await saveAnamnesis(ownerId, p.id, declarationToAnamnesis(intakeHealth)).then(() => true, () => false);
+        if (!copied) {
+          await db.delete(patients).where(and(eq(patients.id, p.id), eq(patients.ownerId, ownerId))).catch(() => undefined);
+          return error("No se pudo copiar la declaración de salud a la anamnesis. La ficha no se creó y el preingreso sigue pendiente: intenta de nuevo.", 503);
+        }
+      }
       if (intakeId !== null) {
         const [linked] = await db.update(patientIntakeLinks).set({ patientId: p.id })
           .where(and(eq(patientIntakeLinks.id, intakeId), eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NULL`, sql`${patientIntakeLinks.usedAt} IS NOT NULL`))
@@ -492,10 +503,7 @@ async function handlePost(request: Request) {
       }
       const address = await saveAddress(ownerId, p.id, input.address).catch(() => emptyAddress());
       const profile = await saveDocumentKind(ownerId, p.id, storedDocumentKind(documentType, Boolean(rut)), documentCountryOf(input), input.profile ?? {}).catch(() => emptyProfile());
-      // La declaración de salud del preingreso pasa a la anamnesis al confirmar la ficha (el profesional la revisó en el aviso del preingreso).
-      // La declaración original queda intacta en patient_intake_links como respaldo de lo que firmó el paciente.
-      const healthSaved = intakeHealth ? await saveAnamnesis(ownerId, p.id, declarationToAnamnesis(intakeHealth)).then(() => true, () => false) : false;
-      return Response.json({ patient: { ...p, rut: isForeignType(documentType) ? (rut ?? "") : rutRaw || "", intakeCompleted: intakeId !== null, address, profile }, healthDeclarationSaved: healthSaved }, { status: 201 });
+      return Response.json({ patient: { ...p, rut: isForeignType(documentType) ? (rut ?? "") : rutRaw || "", intakeCompleted: intakeId !== null, address, profile }, healthDeclarationSaved: intakeHealth !== null }, { status: 201 });
     }
     if (action === "previewDriveRecords" || action === "importDriveRecords") {
       const importer = await getChatGPTUser();

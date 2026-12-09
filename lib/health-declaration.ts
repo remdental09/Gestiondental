@@ -54,6 +54,12 @@ export const HEALTH_DECLARATION_TEXT = "Declaro que la información entregada es
 export const HEALTH_CONSENT_TEXT = "Autorizo a la clínica a registrar estos datos de salud, que son datos sensibles, en mi ficha clínica y a usarlos solo para mi atención. Entiendo que puede verlos el personal de la clínica (cirujanos dentistas, asistentes y recepción), que debe mantenerlos en reserva, y que se conservan como parte de mi ficha clínica, de acuerdo con la Ley 19.628 sobre protección de la vida privada y la Ley 20.584 sobre derechos y deberes de los pacientes.";
 
 const DETAIL_MAX = 300;
+/** Las enfermedades comparten el campo «Otras enfermedades» de la anamnesis (2.000 caracteres): su detalle es más corto para que todo quepa sin recortes. */
+const CONDITION_DETAIL_MAX = 120;
+/** Tabaco y reacción a anestesia van a campos cortos de la anamnesis (300 caracteres). */
+const SHORT_FIELD_DETAIL_MAX = 200;
+export const detailMax = (q: { target: Target }) => q.target.kind === "condition" || q.target.kind === "otherConditions" ? CONDITION_DETAIL_MAX
+  : q.target.kind === "smoking" || q.target.kind === "anesthesia" ? SHORT_FIELD_DETAIL_MAX : DETAIL_MAX;
 const clean = (v: unknown, max: number) => typeof v === "string" ? v.normalize("NFC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 
 /**
@@ -67,7 +73,7 @@ export function parseHealthDeclaration(input: unknown, now = new Date()): { ok: 
   for (const q of HEALTH_QUESTIONS) {
     const item = (raw[q.id] && typeof raw[q.id] === "object" ? raw[q.id] : {}) as Record<string, unknown>;
     if (item.a !== "si" && item.a !== "no") return { ok: false, error: "Responde todas las preguntas de la declaración de salud." };
-    answers[q.id] = { a: item.a, d: item.a === "si" ? clean(item.d, DETAIL_MAX) : "" };
+    answers[q.id] = { a: item.a, d: item.a === "si" ? clean(item.d, detailMax(q)) : "" };
   }
   const pregnancy = PREGNANCY_OPTIONS.some(([v]) => v === r.pregnancy) ? r.pregnancy as HealthDeclaration["pregnancy"] : "";
   if (!pregnancy) return { ok: false, error: "Responde la pregunta sobre embarazo o lactancia (puedes marcar «No aplica»)." };
@@ -112,6 +118,7 @@ export function declarationToAnamnesis(d: HealthDeclaration): Anamnesis {
   const a = emptyAnamnesis();
   const denied: string[] = [];
   const details: string[] = [];
+  const conditionDetails: string[] = [];
   const NIEGA = "Niega (declaración del paciente)";
   for (const q of HEALTH_QUESTIONS) {
     const ans = d.answers[q.id];
@@ -125,10 +132,10 @@ export function declarationToAnamnesis(d: HealthDeclaration): Anamnesis {
         if (yes && detail) a.medications = a.medications && a.medications !== NIEGA ? `${a.medications}. Anticoagulante/antiagregante: ${detail}` : `Anticoagulante/antiagregante: ${detail}`;
         break;
       case "condition":
-        if (yes) { a.conditions.push(q.target.id); if (detail) details.push(`${SHORT_LABEL[q.id]}: ${detail}`); }
+        if (yes) { a.conditions.push(q.target.id); if (detail) conditionDetails.push(`${SHORT_LABEL[q.id]}: ${detail}`); }
         else denied.push(SHORT_LABEL[q.id].toLowerCase());
         break;
-      case "otherConditions": if (yes) a.otherConditions = detail || "Sí, sin detalle (confirmar)"; else denied.push("otras enfermedades"); break;
+      case "otherConditions": if (yes) conditionDetails.push(`Otra enfermedad: ${detail || "sí, sin detalle (confirmar)"}`); else denied.push("otras enfermedades"); break;
       case "anesthesia": if (yes) a.anesthesiaReactions = detail || "Sí, sin detalle (confirmar)"; else denied.push("reacción a anestesia"); break;
       case "surgeries": a.surgeries = yes ? (detail || "Sí, sin detalle (confirmar)") : NIEGA; break;
       case "smoking": a.smoking = yes ? (detail ? `Sí: ${detail}` : "Sí") : "No"; break;
@@ -137,10 +144,12 @@ export function declarationToAnamnesis(d: HealthDeclaration): Anamnesis {
     }
   }
   a.pregnancy = d.pregnancy;
+  // Detalle de cada enfermedad declarada, en su campo propio (no en Observaciones) para que quepa completo.
+  a.otherConditions = conditionDetails.join("; ");
   a.observations = [
     `Declaración de salud del paciente en el preingreso (${dateCl(d.declaredAt)}), firmada por ${d.signer}.`,
     denied.length ? `Niega: ${denied.join(", ")}.` : "",
-    details.length ? `Detalles declarados: ${details.join("; ")}.` : "",
+    details.length ? `${details.join("; ")}.` : "",
     "Pendiente de confirmar en la consulta.",
   ].filter(Boolean).join(" ");
   return a;
