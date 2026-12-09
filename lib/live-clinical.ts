@@ -14,10 +14,12 @@ export async function clinicalRpc(ownerId: string, method: string, params: unkno
   return payload.result;
 }
 
-export async function clinicalFunctions(ownerId: string) {
+type LiveFunction = { type: "function"; name: string; strict: boolean; description: string; parameters: Record<string, unknown> };
+
+export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]> {
   const catalog = await clinicalRpc(ownerId, "tools/list", {});
   return catalog.tools.filter((tool: {name:string}) => liveNames.has(tool.name))
-    .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}) => ({
+    .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}): LiveFunction => ({
       type: "function", name: tool.name, strict: false,
       description: tool.name === "get_drive_backup_snapshot" ? "Lee la ficha completa por páginas, incluido su historial. Usa offset para continuar." : tool.name === "append_clinical_evolution" ? "Prepara el borrador escrito de la entrevista para revisión y edición por el profesional. Identifica primero al paciente. El profesional lo acepta en pantalla." : tool.description,
       parameters: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...(liveReads.includes(tool.name) ? { offset: { type: "integer", minimum: 0, description: "Continuación de una respuesta extensa" } } : {}) } },
