@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, runLiveUi } from "@/lib/live-ui";
+import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { santiagoToday } from "@/lib/dictation/spoken";
@@ -38,9 +39,12 @@ type NavigationResult = { shown: boolean; message: string };
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient }: { floating?: boolean; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>> } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient, place }: { floating?: boolean; place?: string; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>> } = {}) {
   const navigateRef = useRef(onNavigate);
   useEffect(() => { navigateRef.current = onNavigate; }, [onNavigate]);
+  // Pantalla abierta: el manual de Niza la usa para traer lo que sirve ahí.
+  const placeRef = useRef(place);
+  useEffect(() => { placeRef.current = place; }, [place]);
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
@@ -362,6 +366,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient }: { f
                   const result = await runLiveUi(item.name, uiArgs);
                   setNavigationMessage(result.message);
                   output = JSON.stringify(result);
+                } else if (liveManualNames.has(item.name)) {
+                  let manualArgs: Record<string, unknown> = {};
+                  try { manualArgs = JSON.parse(item.arguments || "{}"); } catch { manualArgs = {}; }
+                  output = JSON.stringify(consultNizaManual({ query: typeof manualArgs.query === "string" ? manualArgs.query : "", screen: placeRef.current }));
                 } else if (livePatientNames.has(item.name)) {
                   let patientArgs: Record<string, unknown> = {};
                   try { patientArgs = JSON.parse(item.arguments || "{}"); } catch { patientArgs = {}; }

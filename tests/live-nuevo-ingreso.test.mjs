@@ -102,7 +102,10 @@ test('nuevo ingreso por voz: reconoce a un paciente que ya tiene ficha (mismo RU
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /alreadyRegistered:true/);
   const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
-  assert.match(session, /Paciente existente o nuevo/);
+  // La regla de paciente existente o nuevo va en cada sesión desde el manual de Niza (lib/niza-manual.ts).
+  assert.match(session, /NIZA_MANUAL_INSTRUCTION/);
+  const { NIZA_MANUAL_INSTRUCTION } = await import('../lib/niza-manual.ts');
+  assert.match(NIZA_MANUAL_INSTRUCTION, /Paciente existente o nuevo/);
   assert.match(session, /Suena fluida y natural/);
 });
 
