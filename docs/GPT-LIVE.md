@@ -22,7 +22,9 @@ Fuera de Configuración el asistente aparece como un botón «Asistente de voz»
 
 ### Pulsar botones
 
-La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`press_button`; `list_buttons` muestra los que hay) sin decirle al profesional que lo haga él. Guardar y enviar se pulsan sin preguntar; solo eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden confirmación en pantalla (`lib/live-ui.ts`).
+La voz puede pulsar botones, pestañas y filtros de la pantalla por su texto (`press_button`; `list_buttons` muestra los que hay) sin decirle al profesional que lo haga él. Guardar y enviar se pulsan sin preguntar; solo eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden el «sí» hablado (`lib/live-ui.ts`).
+
+**Sin ventanas emergentes; confirmar por voz** (`lib/live-voice-confirm.ts`). Cuando una acción la inicia Niza nunca aparece un cuadro que haya que tocar: la primera llamada a una acción delicada (pieza o cara del odontograma, contacto, crear/mover/cancelar cita, botones de eliminar/anular/descartar/cobrar/firmar/cerrar sesión) no hace nada y devuelve `needsVoiceConfirmation` con la pregunta («Voy a cancelar la cita de… ¿Lo hago?»); con el «sí» hablado Niza repite la llamada con `confirmationId` (de un solo uso, ligado a la misma acción y a los mismos datos, vence en 2 minutos). Mientras Niza actúa, los `window.confirm`/`alert`/`prompt` y los `AlertDialog` de la app se interceptan: su texto pasa a ser la pregunta hablada (o un `appNotice`) y la ventana no se muestra o se cierra sola. Un toque real en la pantalla devuelve los cuadros de siempre. Límite: lo que exige un gesto del propio dispositivo (diálogo de impresión, permiso de micrófono, iniciar sesión con Google) no se puede hacer por voz.
 
 ### Odontograma y campos
 

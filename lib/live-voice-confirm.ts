@@ -1,0 +1,214 @@
+// Regla de Niza: sin ventanas emergentes; confirmar por voz.
+//
+// El profesional trabaja con guantes y las manos ocupadas: cuando una acción la inicia Niza, nada puede quedar esperando
+// un toque en la pantalla. Lo que antes era un cuadro «¿Lo autorizas?» ahora es una pregunta hablada:
+//   1. Niza pide la acción sin confirmationId → no se hace nada y vuelve { needsVoiceConfirmation, question, confirmationId }.
+//   2. Niza lee la pregunta en voz alta y espera. Si oye «sí», repite la misma llamada con ese confirmationId.
+//   3. El confirmationId sirve una sola vez, solo para esa misma acción con los mismos datos, y vence en dos minutos.
+// Los cuadros propios de la app (window.confirm, alert, prompt y los AlertDialog) se interceptan mientras actúa Niza:
+// su texto pasa a ser la pregunta hablada y la ventana no se muestra (o se cierra sola). Cuando el profesional toca la
+// pantalla con el dedo, todo sigue igual que siempre.
+
+export const VOICE_CONFIRM_TTL_MS = 2 * 60_000;
+/** Tras una acción de Niza, la app puede preguntar algo después de una espera (por ejemplo al preparar un correo). */
+export const VOICE_DIALOG_GRACE_MS = 8_000;
+
+export const VOICE_CONFIRM_INSTRUCTION = "Sin ventanas emergentes; confirmar por voz: el profesional tiene guantes y nunca debe tocar la pantalla para aprobar. Si una función devuelve needsVoiceConfirmation, todavía no se hizo nada: lee en voz alta su question tal cual, breve, y espera. Solo con un «sí» claro (sí, dale, hazlo, confirmo) repite la misma llamada, con los mismos datos, agregando confirmationId; con «no», «espera» o silencio no la repitas y di que no lo hiciste. Si la pregunta pide escribir algo (por ejemplo el motivo de un rechazo), repite la llamada con answer = lo que dictó. Nunca inventes un confirmationId ni lo uses para otra acción. Nunca le pidas que pulse «Aceptar», «Sí» o «Confirmar» en la pantalla. Si appNotice trae un aviso de la app, léelo.";
+
+export const VOICE_CONFIRM_PROPERTY = {
+  confirmationId: { type: "string", description: "Solo tras leer en voz alta la pregunta de needsVoiceConfirmation y oír un «sí» del profesional: el confirmationId que devolvió esa misma llamada. Nunca lo inventes." },
+} as const;
+
+type Pending = { key: string; question: string; expires: number };
+const pending = new Map<string, Pending>();
+
+/** Lo que identifica la acción: la función y sus datos, sin el propio confirmationId ni la respuesta dictada a lo que pidió escribir la app (orden de claves estable). */
+export function voiceActionKey(name: string, args: Record<string, unknown>): string {
+  const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
+    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value as object).filter(key => key !== "confirmationId" && key !== "confirmed" && key !== "answer").sort().map(key => [key, stable((value as Record<string, unknown>)[key])]))
+    : value;
+  return name + ":" + JSON.stringify(stable(args ?? {}));
+}
+
+const newId = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 36);
+
+export type VoiceQuestion = { needsVoiceConfirmation: true; done: false; pressed?: false; confirmationId: string; question: string; message: string };
+
+/** Registra la pregunta hablada para esta acción y devuelve lo que Niza debe decir. No ejecuta nada. */
+export function askVoiceConfirmation(name: string, args: Record<string, unknown>, question: string, now = Date.now()): VoiceQuestion {
+  for (const [id, item] of pending) if (item.expires <= now) pending.delete(id);
+  const text = question.replace(/\s+/g, " ").trim().slice(0, 400) || "¿Lo hago?";
+  const id = newId();
+  pending.set(id, { key: voiceActionKey(name, args), question: text, expires: now + VOICE_CONFIRM_TTL_MS });
+  return {
+    needsVoiceConfirmation: true, done: false, ...(name === "press_button" ? { pressed: false as const } : {}), confirmationId: id, question: text,
+    message: "Todavía no lo hice. Pregunta en voz alta: «" + text + "» Si dice que sí, repite la misma llamada con confirmationId=" + id + ". Si dice que no, no lo hagas.",
+  };
+}
+
+/** true solo si el confirmationId existe, no venció y es de esta misma acción con los mismos datos. Se usa una vez. */
+export function takeVoiceConfirmation(name: string, args: Record<string, unknown>, now = Date.now()): boolean {
+  const id = typeof args?.confirmationId === "string" ? args.confirmationId : "";
+  if (!id) return false;
+  const item = pending.get(id);
+  if (!item) return false;
+  pending.delete(id);
+  return item.expires > now && item.key === voiceActionKey(name, args);
+}
+
+/** Datos para enviar al servidor: sin el confirmationId (es solo de la conversación). */
+export function withoutVoiceConfirmation<T extends Record<string, unknown>>(args: T): Omit<T, "confirmationId"> {
+  const copy = { ...args };
+  delete copy.confirmationId;
+  return copy;
+}
+
+const fdi = (value: unknown) => { const n = Number(value); return Number.isInteger(n) && n >= 11 && n <= 85 ? `${Math.floor(n / 10)}.${n % 10}` : String(value ?? "?"); };
+const who = (args: Record<string, unknown>) => typeof args.fullName === "string" && args.fullName.trim() ? " de " + args.fullName.trim() : "";
+const when = (args: Record<string, unknown>) => {
+  const day = typeof args.day === "string" ? args.day : "";
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  const date = iso ? new Intl.DateTimeFormat("es-CL", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3]))) : day;
+  return [date && "el " + date, typeof args.time === "string" && args.time ? "a las " + args.time : ""].filter(Boolean).join(" ");
+};
+const SURFACES: Record<string, string> = { V: "vestibular", P: "palatina o lingual", M: "mesial", D: "distal", O: "oclusal o incisal" };
+
+/** La pregunta hablada de cada cambio clínico que Niza hace por función (antes, un cuadro en pantalla con el JSON). */
+export function describeLiveWrite(name: string, args: Record<string, unknown>): string {
+  const status = typeof args.status === "string" ? args.status.replace(/_/g, " ") : "";
+  const finding = args.finding && typeof args.finding === "object" ? args.finding as Record<string, unknown> : {};
+  const condition = typeof finding.condition === "string" ? finding.condition.replace(/_/g, " ") : "";
+  const depth = typeof finding.depth === "string" ? " (" + finding.depth.replace(/_/g, " ") + ")" : "";
+  const contact = [typeof args.phone === "string" && "teléfono " + args.phone, typeof args.email === "string" && "correo " + args.email, typeof args.rut === "string" && (args.documentType === "pasaporte" ? "pasaporte " : "RUT ") + args.rut].filter(Boolean).join(", ");
+  const reason = typeof args.reason === "string" && args.reason.trim() ? ", motivo " + args.reason.trim() : "";
+  const minutes = Number.isInteger(args.minutes) ? ", " + args.minutes + " minutos" : "";
+  switch (name) {
+    case "set_tooth_status": return `Voy a dejar la pieza ${fdi(args.toothFDI)}${who(args)} como ${status || "el estado indicado"}. ¿Lo hago?`;
+    case "set_tooth_surface": return `Voy a marcar la cara ${SURFACES[String(args.surface)] ?? String(args.surface ?? "")} de la pieza ${fdi(args.toothFDI)}${who(args)} como ${condition || "el hallazgo indicado"}${depth}. ¿Lo hago?`;
+    case "update_patient_contact": return `Voy a actualizar${who(args) ? " la ficha" + who(args) : " la ficha"}: ${contact || "los datos dictados"}. ¿Lo hago?`;
+    case "create_appointment": return `Voy a agendar${who(args) ? " a " + String(args.fullName).trim() : ""} ${when(args)}${minutes}${reason}. ¿Lo hago?`.replace(/\s+/g, " ");
+    case "move_app_appointment": return `Voy a mover la cita${who(args)} al ${when(args).replace(/^el /, "")}${minutes}. ¿Lo hago?`.replace(/\s+/g, " ");
+    case "cancel_app_appointment": return `Voy a cancelar la cita${who(args)}. ¿Lo hago?`;
+    default: return "¿Lo hago?";
+  }
+}
+
+// ——— Cuadros de la app mientras actúa Niza ———
+
+export type CapturedDialog = { kind: "confirm" | "alert" | "prompt"; text: string; answered: boolean };
+type Mode = { approved: boolean; answer?: string; captured: CapturedDialog[] };
+
+let mode: Mode | null = null;
+let graceUntil = 0;
+// Con el «sí» ya oído, la primera pregunta que la app haga tarde (tras preparar un correo, por ejemplo) también se acepta.
+let graceApproval: { answer?: string } | null = null;
+let late: CapturedDialog[] = [];
+let originals: { confirm: Window["confirm"]; alert: Window["alert"]; prompt: Window["prompt"] } | null = null;
+let stopOnTouch: (() => void) | null = null;
+
+const clean = (text: unknown) => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
+
+function restore() {
+  if (!originals || typeof window === "undefined") return;
+  Object.assign(window, originals);
+  originals = null;
+  stopOnTouch?.();
+  stopOnTouch = null;
+}
+
+function capture(kind: CapturedDialog["kind"], text: unknown): { item: CapturedDialog; answer?: string } | null {
+  let active: Mode | null = mode;
+  if (!active && Date.now() < graceUntil) {
+    const approval = kind === "alert" ? null : graceApproval;
+    if (approval) graceApproval = null;
+    active = { approved: !!approval, answer: approval?.answer, captured: late };
+  }
+  if (!active) { restore(); return null; }
+  const item: CapturedDialog = { kind, text: clean(text), answered: active.approved };
+  active.captured.push(item);
+  return { item, answer: active.answer };
+}
+
+function install() {
+  if (originals || typeof window === "undefined" || typeof window.confirm !== "function") return;
+  originals = { confirm: window.confirm, alert: window.alert, prompt: window.prompt };
+  const saved = originals;
+  window.confirm = (message?: string) => { const got = capture("confirm", message); return got ? got.item.answered : saved.confirm.call(window, message); };
+  window.alert = (message?: unknown) => { if (!capture("alert", message)) saved.alert.call(window, message as string); };
+  window.prompt = (message?: string, value?: string) => {
+    const got = capture("prompt", message);
+    if (!got) return saved.prompt.call(window, message, value);
+    return got.item.answered && typeof got.answer === "string" && got.answer.trim() ? got.answer.trim().slice(0, 500) : null;
+  };
+  // Un toque real del profesional termina el modo voz: sus propios clics vuelven a mostrar los cuadros de siempre.
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    const touched = (event: Event) => { if (event.isTrusted && !mode) { graceUntil = 0; graceApproval = null; restore(); } };
+    document.addEventListener("pointerdown", touched, true);
+    document.addEventListener("keydown", touched, true);
+    stopOnTouch = () => { document.removeEventListener("pointerdown", touched, true); document.removeEventListener("keydown", touched, true); };
+  }
+}
+
+/**
+ * Ejecuta una acción de Niza sin dejar que la app muestre ventanas. approved=true solo con el «sí» hablado ya oído:
+ * entonces los confirm devuelven true; si no, devuelven false (la app no hace nada) y su texto queda para preguntar.
+ */
+export async function withVoiceDialogs<T>(approved: boolean, run: () => Promise<T>, answer?: string): Promise<{ result: T; dialogs: CapturedDialog[] }> {
+  const previous = mode;
+  const current: Mode = { approved, answer, captured: [] };
+  mode = current;
+  install();
+  try {
+    const result = await run();
+    return { result, dialogs: current.captured };
+  } finally {
+    mode = previous;
+    if (!previous) {
+      graceUntil = Date.now() + VOICE_DIALOG_GRACE_MS;
+      // Si con el «sí» la app aún no alcanzó a preguntar (respuesta lenta de la red), esa pregunta tardía queda aceptada.
+      graceApproval = approved && !current.captured.some(item => item.kind !== "alert") ? { answer } : null;
+    }
+  }
+}
+
+/** Preguntas o avisos que la app mostró después de que la función ya había respondido (se cancelaron sin ventana). */
+export function takeLateVoiceDialogs(): CapturedDialog[] {
+  const items = late;
+  late = [];
+  return items;
+}
+
+/** Lo que Niza debe saber de los cuadros que intentó abrir la app: la pregunta pendiente y los avisos. */
+export function voiceDialogOutcome(dialogs: CapturedDialog[]): { question?: string; notice?: string } {
+  const question = dialogs.find(item => item.kind !== "alert" && !item.answered)?.text;
+  const notice = dialogs.filter(item => item.kind === "alert").map(item => item.text).filter(Boolean).join(" ");
+  return { ...(question ? { question: /[?¿]/.test(question) ? question : question + " ¿Lo hago?" } : {}), ...(notice ? { notice } : {}) };
+}
+
+// AlertDialog (Radix): la app abre su propia ventana de advertencia, por ejemplo «Vas a eliminar una cita».
+const ALERT_DIALOG = '[role="alertdialog"], [data-slot="alert-dialog-content"]';
+export const openAlertDialogs = (): Element[] => typeof document === "undefined" ? [] : Array.from(document.querySelectorAll(ALERT_DIALOG));
+
+/**
+ * Si la acción de Niza abrió un AlertDialog nuevo: con el «sí» ya oído pulsa su acción; sin él lo cierra con «Cancelar»
+ * y devuelve su texto como pregunta hablada. Así la ventana no queda esperando un toque.
+ */
+export async function settleAlertDialog(before: Element[], approved: boolean, waitMs = 600): Promise<{ text: string; accepted: boolean } | null> {
+  if (typeof document === "undefined") return null;
+  for (let waited = 0; waited <= waitMs; waited += 100) {
+    const dialog = openAlertDialogs().find(element => !before.includes(element));
+    if (dialog) {
+      // El texto de la ventana sin el de sus botones («No, conservar», «Sí, eliminar»).
+      let text = clean(dialog.textContent);
+      for (const control of Array.from(dialog.querySelectorAll("button")).reverse()) {
+        const label = clean(control.textContent);
+        if (label && text.endsWith(label)) text = text.slice(0, -label.length).trim();
+      }
+      const button = dialog.querySelector<HTMLElement>(approved ? '[data-slot="alert-dialog-action"]' : '[data-slot="alert-dialog-cancel"]');
+      button?.click();
+      return { text, accepted: approved && !!button };
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return null;
+}

@@ -45,7 +45,7 @@ Tema `nuevo-ingreso` · pantallas: Pacientes, Inicio
 
 Tema `datos-de-contacto` · pantallas: Evoluciones, Ficha clínica
 
-- Es un paciente existente: find_patient y luego update_patient_contact (pide confirmación en pantalla). No es un ingreso nuevo.
+- Es un paciente existente: find_patient y luego update_patient_contact (pide su «sí» hablado). No es un ingreso nuevo.
 - El RUT dictado se pasa igual que en el ingreso («… raya 8»); la app lo valida.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Ingresar un paciente nuevo o corregir sus datos.
 
@@ -107,8 +107,19 @@ Tema `agenda` · pantallas: Agenda, Inicio
 Tema `botones`
 
 - La app es del profesional: pulsa tú con press_button (list_buttons con query si no sabes el nombre). Nunca le digas que lo pulse él.
-- Guardar y enviar se pulsan sin preguntar; eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden su confirmación en pantalla.
+- Guardar y enviar se pulsan sin preguntar; eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden su «sí» hablado, nunca una ventana en pantalla (tema sin-ventanas).
 - Si dos botones calzan, pregunta cuál. Afirma que lo pulsaste solo con pressed=true.
+
+### Sin ventanas emergentes; confirmar por voz
+
+Tema `sin-ventanas`
+
+- El profesional tiene guantes y las manos ocupadas: nunca le pidas tocar la pantalla para aprobar. Toda aprobación o rechazo es por voz.
+- Si una función devuelve needsVoiceConfirmation, todavía no se hizo nada: lee su question en voz alta («Voy a cancelar la cita de… ¿Lo hago?») y espera.
+- Con un «sí» claro repite la misma llamada, con los mismos datos, agregando confirmationId. Con «no», «espera» o silencio no la repitas y di que no lo hiciste.
+- Los cuadros propios de la app (por ejemplo «¿Enviar el PDF a…?» o «Vas a eliminar una cita») no se muestran cuando actúas tú: su texto llega como question; si llega appNotice, léelo.
+- Cambiar una pieza o una cara del odontograma, agendar, mover o cancelar una cita y corregir el contacto también se confirman así, por voz.
+- Si algo exige un gesto del propio dispositivo (elegir la impresora en el diálogo de impresión, permitir el micrófono, iniciar sesión con Google), dilo: eso no lo puedes hacer por voz.
 
 ### Presupuestos y pagos (límites de Niza)
 
@@ -192,6 +203,9 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 
 | Frase | Tema | Qué hace Niza | Antes fallaba |
 | --- | --- | --- | --- |
+| «Cancela la cita de Juan Pérez de mañana» | sin-ventanas | find_patient, list_app_appointments y cancel_app_appointment: la primera llamada devuelve la pregunta; decir «Voy a cancelar la cita de Juan Pérez. ¿Lo hago?» y, con su sí, repetir con confirmationId. | Abría un cuadro de confirmación en pantalla que había que tocar con guantes. |
+| «Sí, hazlo» | sin-ventanas | Si la última función devolvió needsVoiceConfirmation, repetir esa misma llamada con su confirmationId. Si no había nada pendiente, preguntar qué quiere que haga. |  |
+| «Elimina ese control» | sin-ventanas | press_button del botón de eliminar: devuelve la pregunta de la app; leerla en voz alta y, con su sí, repetir con confirmationId. Nunca pedir que toque «Aceptar». | Aparecía «¿Eliminar el control…?» en una ventana del navegador. |
 | «Muéstrame la ficha de Juan Pérez» | paciente-existente-o-nuevo | find_patient «Juan Pérez» y abrir su ficha en Evoluciones. |  |
 | «Voy a atender a Ana Prueba» | paciente-existente-o-nuevo | Buscarla con find_patient y abrir su ficha; no crear una nueva. | Abría «Nuevo paciente» para alguien que ya estaba ingresado. |
 | «Evoluciona a Pérez» | paciente-existente-o-nuevo | find_patient con el apellido; si hay varios Pérez, preguntar cuál. |  |

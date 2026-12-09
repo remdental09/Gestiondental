@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
+import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { describeScreen, liveScreenNames, liveScreenState, type LiveScreen } from "@/lib/live-screen";
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
@@ -375,11 +376,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             pendingCallsRef.current += 1;
             void (async () => {
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
+              // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
+              let callArgs: Record<string, unknown> = {};
+              try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) callArgs = parsed; } catch { callArgs = {}; }
+              const voiceApproved = takeVoiceConfirmation(item.name, callArgs);
+              const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               try {
+                const { dialogs } = await withVoiceDialogs(voiceApproved, async () => {
                 if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
-                  const result = await runLiveUi(item.name, uiArgs);
+                  const result = await runLiveUi(item.name, uiArgs, voiceApproved);
                   setNavigationMessage(result.message);
                   if (item.name !== "list_buttons") await settle();
                   output = JSON.stringify({ ...result, state: screenState() });
@@ -476,13 +483,24 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 }
                 const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita"};
                 const label = writeLabels[item.name];
-                const approved = item.name !== "append_clinical_evolution" && !!label && window.confirm(label + "\n\n" + JSON.stringify(args,null,2));
+                // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
+                const approved = item.name !== "append_clinical_evolution" && !!label && voiceApproved;
                 if (item.name === "append_clinical_evolution") output = JSON.stringify({draftPending:true, saved:false, message:"Hay un borrador en pantalla. Lee get_current_evolution_draft para comprobar cuál es; si ya había uno, no se reemplazó."});
-                else if (label && !approved) output = "El profesional canceló el cambio.";
+                else if (label && !approved) output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
                 else {
-                  const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args,approved})});
+                  const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(args),approved})});
                   if (response.ok) output = JSON.stringify(await response.json());
                 }
+                }
+                }, typeof callArgs.answer === "string" ? callArgs.answer : undefined);
+                // La app quiso preguntar algo (confirm, prompt): no se hizo y la pregunta pasa a Niza para hacerla en voz alta.
+                const asked = voiceDialogOutcome(dialogs);
+                if (asked.question && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, asked.question));
+                else if (asked.notice || missed.question || missed.notice) {
+                  let base: unknown = output;
+                  try { base = JSON.parse(output); } catch { base = { message: output }; }
+                  const notice = [asked.notice, missed.notice, missed.question && "La app preguntó «" + missed.question + "» y quedó sin hacer; si lo quiere, vuelve a pedirlo."].filter(Boolean).join(" ");
+                  output = JSON.stringify(base && typeof base === "object" && !Array.isArray(base) ? { ...base, appNotice: notice } : { result: base, appNotice: notice });
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               const failure = liveFailureMessage(output);
@@ -668,7 +686,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2>{creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">GPT-Live 1.1 · consumo</h2>
-          <p className="mt-1 text-sm text-[#6b6a7c]">Consulta fichas, historial clínico y agenda por voz. Revisa y confirma en pantalla antes de guardar cambios.</p>
+          <p className="mt-1 text-sm text-[#6b6a7c]">Consulta fichas, historial clínico y agenda por voz. Sin ventanas: Niza te dice qué hará y espera tu «sí» hablado.</p>
         </div>
         <button type="button" onClick={() => void refreshSummary()} disabled={loadingSummary} className="rounded-lg border border-[#d9d5e4] px-3 py-2 text-sm font-medium text-[#473a6d] disabled:opacity-50">
           {loadingSummary ? "Actualizando…" : "Actualizar gasto"}
