@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
   }
-  const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:args});
+  const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:data.name === "list_agenda" ? {...args,offset} : args});
   const value = result.structuredContent ?? result.content;
   const serialized = JSON.stringify(value);
   const output = serialized.length > 6000 ? { fragment: serialized.slice(offset,offset+6000), nextOffset: offset+6000 < serialized.length ? offset+6000 : null } : value;

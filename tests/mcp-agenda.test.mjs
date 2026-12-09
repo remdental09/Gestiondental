@@ -44,6 +44,27 @@ test('filtra por paciente o por texto del nombre y del motivo, sin tildes', asyn
   assert.equal(byReason.count, 1);
 });
 
+test('combina ficha y nombre para encontrar eventos de Google sin ficha vinculada', async () => {
+  const result = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15', patientId: 2, query: 'perez' });
+  assert.deepEqual(result.appointments.map(a => a.patientName), ['María Soto', 'Juan Carlos Pérez']);
+});
+
+test('continúa después de la primera página sin perder las siguientes citas', async () => {
+  const extra = Array.from({ length: 23 }, (_, i) => row({ id: 100 + i, patientId: 100 + i, patientName: `Paciente ${i}`, day: '2026-12-13', start: `${String(8 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}` }));
+  agenda.push(...extra);
+  try {
+    const base = { from: '2026-12-09', to: '2026-12-15' };
+    const first = await exported.listAgenda('owner', base);
+    const second = await exported.listAgenda('owner', { ...base, offset: first.nextOffset });
+    const third = await exported.listAgenda('owner', { ...base, offset: second.nextOffset });
+    assert.equal(first.count, 26);
+    assert.equal(first.appointments.length + second.appointments.length + third.appointments.length, 26);
+    assert.equal(third.nextOffset, null);
+    assert.equal(new Set([...first.appointments, ...second.appointments, ...third.appointments].map(a => `${a.source}:${a.appointmentId ?? a.patientName}`)).size, 26);
+  } finally { agenda.splice(-extra.length); }
+  assert.ok((await exported.listAgenda('owner', { offset: -1 })).error);
+});
+
 test('sin cita encontrada pide revisar un rango más amplio antes de negarla', async () => {
   const none = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15', query: 'inexistente' });
   assert.equal(none.count, 0);
@@ -61,5 +82,5 @@ test('valida fechas y limita el rango a 62 días', async () => {
 test('la voz tiene list_agenda y sabe que debe buscar antes de negar una cita', () => {
   assert.match(readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8'), /"list_agenda"/);
   const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
-  assert.match(session, /Nunca digas que una cita no existe sin haberla buscado con list_agenda/);
+  assert.match(session, /No digas que una cita no existe sin revisar el rango relevante completo/);
 });
