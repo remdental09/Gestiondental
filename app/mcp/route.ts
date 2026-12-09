@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
+import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
 import { persistMcpToothStatus } from "@/app/mcp-tooth-status";
@@ -330,6 +331,8 @@ async function findPatient(ownerId: string, queryInput: unknown) {
   const db = getDb();
   const rutLike = /[0-9]/.test(query) && /^[0-9kK.\-\s]+$/.test(query);
   let matches;
+  let patientCount: number | undefined;
+  let didYouMean: { id: number; name: string }[] = [];
   if (rutLike) {
     const rut = cleanRut(query);
     if (rut.length < 7) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica el RUT completo para buscar con precisión." };
@@ -342,8 +345,15 @@ async function findPatient(ownerId: string, queryInput: unknown) {
     const normalizedTerm = normalizePatientName(term);
     const bestMatches = bestStoredNameMatches(term, namedPatients);
     matches = (bestMatches.length ? bestMatches : namedPatients.filter(patient => normalizePatientName(patient.name).includes(normalizedTerm))).slice(0, 10);
+    patientCount = namedPatients.length;
+    if (!matches.length) {
+      // Un solo nombre o apellido, nombres del medio omitidos, tildes o mal oído: búsqueda tolerante.
+      const fuzzy = fuzzyPatientMatches(term, namedPatients);
+      matches = fuzzy.matches;
+      didYouMean = fuzzy.partial.map(patient => ({ id: patient.id, name: patient.name }));
+    }
   }
-  if (!matches.length) return { foundInApp: false, matchCount: 0, matches: [], nextStep: "Busca el nombre o RUT en Google Drive antes de crear una ficha nueva." };
+  if (!matches.length) return { foundInApp: false, matchCount: 0, matches: [], patientsSearched: patientCount, didYouMean, nextStep: didYouMean.length ? "No hay una coincidencia exacta, pero hay nombres parecidos en didYouMean: pregunta cuál es antes de decir que no existe. También prueba solo con el apellido o con el RUT." : "Prueba con solo el apellido o con el RUT. Si tampoco aparece, busca el nombre o RUT en Google Drive antes de crear una ficha nueva." };
   const ids = matches.map(patient => patient.id);
   const history = await db.select({ patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate }).from(evolutions).where(and(eq(evolutions.ownerId, ownerId), inArray(evolutions.patientId, ids), ne(evolutions.status, "anulada"))).orderBy(desc(evolutions.clinicalDate));
   const historyByPatient = new Map<number, { count: number; latestDate: string | null }>();
@@ -355,6 +365,7 @@ async function findPatient(ownerId: string, queryInput: unknown) {
   }
   return {
     foundInApp: true,
+    patientsSearched: patientCount,
     matchCount: matches.length,
     needsClarification: matches.length > 1,
     matches: matches.map(patient => ({ ...patient, rut: patient.rut || "", evolutionCount: historyByPatient.get(patient.id)?.count ?? 0, latestEvolutionDate: historyByPatient.get(patient.id)?.latestDate ?? null })),
