@@ -45,3 +45,13 @@ test('la voz puede listar todas las evoluciones y leer una completa', async () =
   const history = readFileSync(new URL('../components/evolution-history.tsx', import.meta.url), 'utf8');
   assert.match(history, /data-evolution-id=\{note\.id\}/);
 });
+
+test('voz: abre el sábado 12 de diciembre en día o semana y desplaza la agenda', () => {
+  assert.deepEqual(parseLiveNavigation('open_agenda_date', { day: '2026-12-12', view: 'day' }), { kind: 'agenda', day: '2026-12-12', view: 'day' });
+  assert.deepEqual(parseLiveNavigation('open_agenda_date', { day: '2026-12-12', view: 'week' }), { kind: 'agenda', day: '2026-12-12', view: 'week' });
+  assert.equal(parseLiveNavigation('open_agenda_date', { day: '2026-02-30', view: 'week' }), null);
+  assert.deepEqual(parseLiveNavigation('shift_agenda', { direction: 'next', unit: 'week' }), { kind: 'agenda_shift', direction: 'next', unit: 'week' });
+  assert.equal(parseLiveNavigation('shift_agenda', { direction: 'later', unit: 'day' }), null);
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /requestedDay=\{voiceAgendaDay\} onDayChange=\{day=>/);
+});
