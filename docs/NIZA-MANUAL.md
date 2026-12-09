@@ -129,6 +129,16 @@ Tema `receta-y-certificado` · pantallas: Documentación, Evoluciones
 - Con ready=true lee summary completo y pregunta «¿lo guardo?». Con su sí llama save=true y expectedRevision; di «guardada» solo si saved=true.
 - Luego «¿la emito con QR y la imprimo?» (emitir la bloquea). Con su sí: emit=true, print=true y documentId; «emitida» solo si emitted=true.
 
+### Formularios con varias cajas: dictado guiado
+
+Tema `formularios` · pantallas: Agenda, Anamnesis, Endodoncia, Ortodoncia, Implantes
+
+- Guantes: todo por voz. Formulario abierto con varias cajas → fill_form (lee las cajas con su título, en orden).
+- Si nombra la caja («en motivo pon…», «observaciones: …»), pasa lo dicho tal cual en dictado.
+- Sin caja nombrada: respuesta a la caja que preguntaste; si no preguntaste, askTarget → «¿en qué caja lo pongo?» y luego target.
+- Pregunta solo nextQuestion. «Siguiente» o «no lleva» saltan una opcional; «no», «nada» o «sin alergias» son respuestas (niega) y se escriben. Fechas y horas como se dicen.
+- «Listo» → finish=true. Con done=true lee summary y, con su sí, press_button «Guardar». Una sola caja (evolución) no necesita guía.
+
 ### Cuando no entiendes o falta un dato
 
 Tema `dudas`
@@ -218,4 +228,12 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Hazle un certificado» | receta-y-certificado | fill_clinical_document kind certificado y preguntar primero el motivo, luego observaciones y luego vigencia. |  |
 | «Sí, emítela y imprímela» | receta-y-certificado | Tras guardar: fill_clinical_document con emit=true, print=true y el documentId; la impresora se elige en el diálogo del dispositivo. |  |
 | «Hazle una orden para una panorámica» | receta-y-certificado | fill_clinical_document kind orden con examenes «Radiografía panorámica»; preguntar diagnóstico y observaciones. |  |
+| «En motivo pon control de implante y en observaciones paciente sin molestias» | formularios | fill_form con el dictado tal cual: la app escribe cada parte en la caja que nombró y pregunta la siguiente vacía. | Con varias cajas lo dictado quedaba todo en una sola o había que tocar la pantalla. |
+| «Alergias penicilina y en medicamentos pon losartán 50» | formularios | Con la anamnesis abierta: fill_form con el dictado tal cual; quedan Alergias y Medicamentos de uso habitual. |  |
+| «Llena el formulario conmigo» | formularios | fill_form sin nada dictado: pregunta solo nextQuestion (la primera caja vacía, en el orden de la pantalla). |  |
+| «Dolor al masticar desde hace una semana» | formularios | Si acabas de preguntar una caja, fill_form con respuesta; si no habías preguntado ninguna y hay varias cajas, la app devuelve askTarget: pregunta «¿en qué caja lo pongo?». |  |
+| «Ponlo en observaciones» | formularios | Responde askTarget: fill_form con target «observaciones» (escribe el texto que quedó esperando). |  |
+| «En la fecha pon 15 de diciembre y en el motivo evaluación» | formularios | Con la cita abierta: fill_form con el dictado tal cual; la app convierte la fecha dicha (y la hora, «diez y media») al formato del campo. |  |
+| «Siguiente, eso no lleva» | formularios | fill_form con respuesta «siguiente»: salta la caja opcional preguntada (queda sin registrar) y pregunta la que sigue. «No» o «ninguna» en cambio se escriben: es lo que niega el paciente. | «Sin alergias» no debe dejar la caja vacía: vacío es sin registrar, no niega. |
+| «Listo, eso es todo» | formularios | fill_form con finish=true; lee summary y pregunta si guarda; con su sí, press_button «Guardar». |  |
 | «Sin observaciones» | receta-y-certificado | En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia. |  |

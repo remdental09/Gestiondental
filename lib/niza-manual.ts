@@ -190,6 +190,18 @@ export const NIZA_TOPICS: NizaTopic[] = [
     ],
   },
   {
+    id: "formularios", title: "Formularios con varias cajas: dictado guiado",
+    keywords: "formulario cajas caja campo campos casilla llenar llena completar dictado guiado guia pon escribe anota motivo observaciones nota indicaciones anamnesis alergias medicamentos cirugias cita fecha hora endodoncia ortodoncia implante control siguiente listo",
+    screens: ["Agenda", "Anamnesis", "Endodoncia", "Ortodoncia", "Implantes"],
+    rules: [
+      "Guantes: todo por voz. Formulario abierto con varias cajas → fill_form (lee las cajas con su título, en orden).",
+      "Si nombra la caja («en motivo pon…», «observaciones: …»), pasa lo dicho tal cual en dictado.",
+      "Sin caja nombrada: respuesta a la caja que preguntaste; si no preguntaste, askTarget → «¿en qué caja lo pongo?» y luego target.",
+      "Pregunta solo nextQuestion. «Siguiente» o «no lleva» saltan una opcional; «no», «nada» o «sin alergias» son respuestas (niega) y se escriben. Fechas y horas como se dicen.",
+      "«Listo» → finish=true. Con done=true lee summary y, con su sí, press_button «Guardar». Una sola caja (evolución) no necesita guía.",
+    ],
+  },
+  {
     id: "dudas", title: "Cuando no entiendes o falta un dato",
     keywords: "no entiendo repite duda cual que paciente que fecha",
     rules: [
@@ -238,6 +250,14 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "Hazle un certificado", topic: "receta-y-certificado", patient: "existente", action: "fill_clinical_document kind certificado y preguntar primero el motivo, luego observaciones y luego vigencia.", call: { name: "fill_clinical_document", args: { kind: "certificado" } } },
   { phrase: "Sí, emítela y imprímela", topic: "receta-y-certificado", action: "Tras guardar: fill_clinical_document con emit=true, print=true y el documentId; la impresora se elige en el diálogo del dispositivo.", call: { name: "fill_clinical_document", args: { kind: "receta", emit: true, print: true, documentId: 101 } } },
   { phrase: "Hazle una orden para una panorámica", topic: "receta-y-certificado", action: "fill_clinical_document kind orden con examenes «Radiografía panorámica»; preguntar diagnóstico y observaciones.", call: { name: "fill_clinical_document", args: { kind: "orden", examenes: "Radiografía panorámica" } } },
+  { phrase: "En motivo pon control de implante y en observaciones paciente sin molestias", topic: "formularios", action: "fill_form con el dictado tal cual: la app escribe cada parte en la caja que nombró y pregunta la siguiente vacía.", call: { name: "fill_form", args: { dictado: "En motivo pon control de implante y en observaciones paciente sin molestias" } }, before: "Con varias cajas lo dictado quedaba todo en una sola o había que tocar la pantalla." },
+  { phrase: "Alergias penicilina y en medicamentos pon losartán 50", topic: "formularios", action: "Con la anamnesis abierta: fill_form con el dictado tal cual; quedan Alergias y Medicamentos de uso habitual.", call: { name: "fill_form", args: { dictado: "Alergias penicilina y en medicamentos pon losartán 50" } } },
+  { phrase: "Llena el formulario conmigo", topic: "formularios", action: "fill_form sin nada dictado: pregunta solo nextQuestion (la primera caja vacía, en el orden de la pantalla).", call: { name: "fill_form", args: {} } },
+  { phrase: "Dolor al masticar desde hace una semana", topic: "formularios", action: "Si acabas de preguntar una caja, fill_form con respuesta; si no habías preguntado ninguna y hay varias cajas, la app devuelve askTarget: pregunta «¿en qué caja lo pongo?».", call: { name: "fill_form", args: { respuesta: "Dolor al masticar desde hace una semana" } } },
+  { phrase: "Ponlo en observaciones", topic: "formularios", action: "Responde askTarget: fill_form con target «observaciones» (escribe el texto que quedó esperando).", call: { name: "fill_form", args: { target: "observaciones" } } },
+  { phrase: "En la fecha pon 15 de diciembre y en el motivo evaluación", topic: "formularios", action: "Con la cita abierta: fill_form con el dictado tal cual; la app convierte la fecha dicha (y la hora, «diez y media») al formato del campo.", call: { name: "fill_form", args: { dictado: "En la fecha pon 15 de diciembre y en el motivo evaluación" } } },
+  { phrase: "Siguiente, eso no lleva", topic: "formularios", action: "fill_form con respuesta «siguiente»: salta la caja opcional preguntada (queda sin registrar) y pregunta la que sigue. «No» o «ninguna» en cambio se escriben: es lo que niega el paciente.", before: "«Sin alergias» no debe dejar la caja vacía: vacío es sin registrar, no niega.", call: { name: "fill_form", args: { respuesta: "siguiente" } } },
+  { phrase: "Listo, eso es todo", topic: "formularios", action: "fill_form con finish=true; lee summary y pregunta si guarda; con su sí, press_button «Guardar».", call: { name: "fill_form", args: { finish: true } } },
   { phrase: "Sin observaciones", topic: "receta-y-certificado", action: "En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia.", call: { name: "fill_clinical_document", args: { kind: "certificado", skip: ["observaciones"] } } },
 ];
 
