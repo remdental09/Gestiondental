@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { bestStoredNameMatches, normalizePatientName, storedNameMatchScore } from '../app/patient-identity.ts';
+import * as livePatientIntake from '../lib/live-patient-intake.ts';
 
 const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -60,6 +61,7 @@ function createHandler(record, duplicates = []) {
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
     '@/lib/agenda-box': { blocksOn: () => [] },
     '@/lib/rich-text': { cleanStoredNoteBody: body => body },
+    '@/lib/live-patient-intake': livePatientIntake,
     '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
     '@/db/schema': { patients, evolutions: {}, toothStatuses: {} },
   };
@@ -145,4 +147,13 @@ test('no actualiza una ficha que pertenece a otro propietario', async () => {
 
   assert.equal(result.result.structuredContent.saved, false);
   assert.equal(patient.phone, '');
+});
+
+test('acepta el RUN / RUT tal como se dictó por voz («… raya 5», en palabras)', async () => {
+  for (const said of ['12.345.678 raya 5', 'doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco']) {
+    const patient = { id: 8, ownerId: 'owner-1', name: 'Paciente María de Prueba', birthDate: '1980-01-01', rut: '', phone: '', email: '', updatedAt: '' };
+    const result = await call(createHandler(patient), { patientId: 8, fullName: 'Paciente María de Prueba', identityBirthDate: '1980-01-01', rut: said, confirmed: true });
+    assert.equal(result.result.structuredContent.saved, true, said);
+    assert.equal(result.result.structuredContent.patient.rut, '123456785', said);
+  }
 });

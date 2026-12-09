@@ -162,7 +162,7 @@ import { AppointmentWeekMini } from "@/components/appointment-week-mini";
 import { NO_PRIORITY, PriorityDialog, PriorityEditField, PriorityField, PriorityList, sendPriority, usePriorities, type PriorityChoice, type PriorityTarget } from "@/components/priority";
 import { priorityChange, priorityDraft, priorityText, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 import type { LiveNavigation } from "@/lib/live-navigation";
-import { livePatientPending, type LivePatientIntake } from "@/lib/live-patient-intake";
+import { livePatientPending, registeredMatches, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { imageForVoice } from "@/lib/image-tree";
 
 type Patient = { id:number; name:string; birthDate:string; rut:string; phone:string; email:string; reason:string; status:string; allergies:string; history:string; intakeCompleted?:boolean; address?:PatientAddress; profile?:PatientProfile };
@@ -1231,6 +1231,11 @@ export default function Home(){
   const liveNewPatient=async(intake:LivePatientIntake,saveNow:boolean):Promise<Record<string,unknown>>=>{
     if(spaceRole==="asistente")return {filled:false,created:false,message:"Tu rol no permite crear fichas."};
     if(modalRef.current&&modalRef.current!=="patient")return {filled:false,created:false,message:"Hay otra ventana abierta. Pide cerrarla antes del nuevo ingreso."};
+    // ¿Ya está ingresado? Mismo RUT: nunca se duplica. Mismo nombre: se pregunta si es otra persona.
+    const found=registeredMatches(intake.fields,patients);
+    const describe=(item:Patient)=>({patientId:item.id,name:item.name,rut:item.rut||"",birthDate:item.birthDate||""});
+    if(found.byRut.length)return {filled:false,created:false,alreadyRegistered:true,matches:found.byRut.map(describe),message:`Ya está ingresado con ese RUT: ${found.byRut[0].name}. Abre su ficha con open_patient_record (patientId ${found.byRut[0].id}); no se crea otra.`};
+    if(found.byName.length&&!intake.differentPerson)return {filled:false,created:false,alreadyRegistered:true,matches:found.byName.map(describe),message:`Ya hay ficha con ese nombre: ${found.byName.map(item=>item.name+(item.rut?" (RUT "+item.rut+")":"")).join("; ")}. Pregunta si es esa persona y abre su ficha; solo si dice que es otra persona, repite con differentPerson=true.`};
     if(modalRef.current!=="patient")openNewPatientForm("");
     const f=intake.fields,draft:PatientDraft={...patientDraftRef.current},written:string[]=[];
     if(f.name!==undefined){setName(f.name);draft.name=f.name;written.push("nombre")}

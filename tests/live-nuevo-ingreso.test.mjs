@@ -24,7 +24,10 @@ test('nuevo ingreso por voz: un dígito verificador que no calza no se corrige: 
   assert.deepEqual(spokenRut('12.345.678 guion ka'), { status: 'invalid', heard: '12.345.678-K' });
   assert.deepEqual(spokenRut('12.345.678'), { status: 'missing_dv', heard: '12.345.678' });
   assert.deepEqual(spokenRut('doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho'), { status: 'missing_dv', heard: '12.345.678' });
-  assert.deepEqual(spokenRut('123456785'), { status: 'confirm', candidate: '12.345.678-5' });
+  assert.deepEqual(spokenRut('123456785'), { status: 'ok', rut: '12.345.678-5' });
+  assert.deepEqual(spokenRut('12 345 678 5'), { status: 'ok', rut: '12.345.678-5' });
+  assert.deepEqual(spokenRut('12,345,678-5.'), { status: 'ok', rut: '12.345.678-5' });
+  assert.deepEqual(spokenRut('123456784'), { status: 'confirm', candidate: '12.345.678-4' });
   assert.deepEqual(spokenRut('no me acuerdo'), { status: 'unclear' });
   const intake = prepareLivePatientIntake({ name: 'Ana Prueba Ficticia', rut: '12.345.678 raya 4' }, today);
   assert.equal(intake.fields.rut, undefined);
@@ -83,4 +86,28 @@ test('nuevo ingreso por voz: la herramienta está declarada, conectada y explica
   assert.match(session, /Basta con nombre y un apellido/);
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /onNewPatient=\{liveNewPatient\}/);
+});
+
+test('nuevo ingreso por voz: reconoce a un paciente que ya tiene ficha (mismo RUT o mismo nombre)', async () => {
+  const { registeredMatches } = await import('../lib/live-patient-intake.ts');
+  const patients = [
+    { id: 1, name: 'Ana Prueba Ficticia', rut: '123456785', birthDate: '1980-03-15' },
+    { id: 2, name: 'Bruno Ensayo', rut: '', birthDate: '' },
+  ];
+  assert.deepEqual(registeredMatches({ name: 'Otra Persona', rut: '12.345.678-5', docType: 'rut' }, patients).byRut.map(p => p.id), [1]);
+  assert.deepEqual(registeredMatches({ name: 'ana prueba' }, patients).byName.map(p => p.id), [1], 'nombre más corto que el guardado');
+  assert.deepEqual(registeredMatches({ name: 'Bruno Ensayo Simulado' }, patients).byName.map(p => p.id), [2], 'nombre más largo que el guardado');
+  assert.deepEqual(registeredMatches({ name: 'Carla Nueva' }, patients), { byRut: [], byName: [] });
+  assert.equal(prepareLivePatientIntake({ name: 'Ana Prueba', differentPerson: true }, today).differentPerson, true);
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /alreadyRegistered:true/);
+  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(session, /Paciente existente o nuevo/);
+  assert.match(session, /Suena fluida y natural/);
+});
+
+test('find_patient y las demás funciones de ficha entienden el RUT dictado', () => {
+  const mcp = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
+  assert.match(mcp, /const query = spokenRutText\(/);
+  assert.match(mcp, /rutRaw = documentArg\(args\.rut/);
 });

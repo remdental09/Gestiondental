@@ -1,9 +1,9 @@
 // Inteligencia de Niza: la voz (gpt-live-1.1) no tiene nivel de razonamiento propio; lo que «piensa»
 // (buscar fichas, agenda, pulsar botones) lo hace el modelo de delegación de Responses, y ese sí admite
-// `reasoning.effort`. Luis pidió «high» (9-dic-2026). Más esfuerzo = mejores decisiones pero más segundos
+// `reasoning.effort`. Luis pidió «high» y luego «medium» para que suene fluida (9-dic-2026). Más esfuerzo = mejores decisiones pero más segundos
 // antes de responder cuando hay que usar funciones; si se nota lenta, bajar con NIZA_REASONING_EFFORT.
 export const LIVE_DELEGATION_MODEL = "gpt-6-luna";
-export const LIVE_REASONING_EFFORT = "high";
+export const LIVE_REASONING_EFFORT = "medium";
 /** Configuración anterior (sin razonamiento), usada solo si OpenAI rechaza el modelo nuevo para el proyecto. */
 export const LIVE_FALLBACK_DELEGATION_MODEL = "gpt-4.1-mini";
 
