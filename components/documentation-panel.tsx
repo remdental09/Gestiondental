@@ -229,19 +229,22 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     finally { setBusy(false); }
   };
   /** Correo: el servidor arma el PDF y lo envía desde el correo conectado del profesional, previa confirmación. */
-  const emailDocumentPdf = async (doc: SavedDocument) => {
-    if (busy) return;
+  const emailDocumentPdf = async (doc: SavedDocument, confirmed = false): Promise<{ sent: boolean; to?: string; message: string }> => {
+    if (busy) return { sent: false, message: "La pantalla está ocupada; intenta de nuevo en un momento." };
     setBusy(true); setError(""); setNotice("");
     try {
       const preview = await fetch(`/api/documentos/enviar?id=${doc.id}`, { cache: "no-store" });
       const previewData = await preview.json().catch(() => null) as { preview?: { patientName: string; to: string; from: string }; error?: string } | null;
       if (!preview.ok || !previewData?.preview) throw new Error(previewData?.error || "No se pudo preparar el correo.");
-      if (!window.confirm(`¿Enviar el PDF a ${previewData.preview.patientName} (${previewData.preview.to}) desde ${previewData.preview.from}?`)) return;
+      // Por voz (Niza) el «sí» ya fue hablado: no aparece ninguna ventana que obligue a tocar la pantalla.
+      if (!confirmed && !window.confirm(`¿Enviar el PDF a ${previewData.preview.patientName} (${previewData.preview.to}) desde ${previewData.preview.from}?`)) return { sent: false, message: "Envío cancelado." };
       const response = await fetch("/api/documentos/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
       const data = await response.json().catch(() => null) as { to?: string; error?: string } | null;
       if (!response.ok) throw new Error(data?.error || "No se pudo enviar el correo.");
-      setNotice(`PDF enviado a ${data?.to ?? previewData.preview.to}.`);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "No se pudo enviar el correo."); }
+      const to = data?.to ?? previewData.preview.to;
+      setNotice(`PDF enviado a ${to}.`);
+      return { sent: true, to, message: `PDF enviado a ${to}.` };
+    } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo enviar el correo."; setError(message); return { sent: false, message }; }
     finally { setBusy(false); }
   };
   const issue = (doc: SavedDocument) => { if (window.confirm("¿Desea emitir este documento? Quedará bloqueado y con un QR de verificación. Para cambiarlo deberá crear una versión nueva.")) void act("/api/documentos/emitir", doc, "Documento emitido con QR de verificación. Ya puedes imprimirlo."); };
@@ -315,14 +318,14 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const docKind = args.kind;
     const voice = voiceRef.current;
     // Emitir con QR e imprimir por voz: solo el borrador recién guardado, con el «sí» hablado del profesional (reemplaza los cuadros de confirmación).
-    if (args.emit === true || args.print === true) {
+    if (args.emit === true || args.print === true || args.email === true) {
       const saved = savedByVoiceRef.current;
       if (!saved || saved.patientId !== patient.id) return { done: false, emitted: false, message: "Primero guarda el borrador (save=true) y luego pide emitirlo." };
       if (args.documentId !== undefined && Number(args.documentId) !== saved.id) return { done: false, emitted: false, message: `El documento guardado es el ${saved.id}, no el ${String(args.documentId)}. Confírmalo con el profesional.` };
       let doc = saved;
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
-        if (args.emit !== true) return { done: false, emitted: false, message: "Para imprimir, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
+        if (args.emit !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
         try {
           const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
@@ -331,7 +334,13 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
         } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
       }
-      if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true." };
+      if (args.email === true) {
+        if (!patient.email) return { done: false, emitted: doc.status === "emitido", emailed: false, documentId: doc.id, message: "El paciente no tiene correo registrado. Pregunta si se lo agregas (update_patient_contact) o si prefieres imprimirlo." };
+        if (printBlocked(doc)) return { done: false, emitted: true, emailed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede enviar sin el QR de habilitación de la Superintendencia de Salud.` };
+        const sent = await emailDocumentPdf(doc, true);
+        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, message: sent.message };
+      }
+      if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true o envíalo por correo con email=true." };
       if (printBlocked(doc)) return { done: false, emitted: true, printed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.` };
       setActiveDocumentId(doc.id);
       await new Promise(resolve => window.setTimeout(resolve, 450));
