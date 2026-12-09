@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { cleanSpokenName, livePatientFunctions, livePatientNames, livePatientPending, prepareLivePatientIntake, spokenBirthDate, spokenEmail, spokenPhone, spokenRut } from '../lib/live-patient-intake.ts';
+import { fieldValue } from '../lib/live-ui.ts';
+
+// Datos inventados. 12.345.678-5 y 11.111.111-1 son RUT de ejemplo con dígito verificador correcto.
+const today = '2026-12-09';
+
+test('nuevo ingreso por voz: el RUT dictado con puntos y «raya» llega formateado', () => {
+  for (const said of ['12.345.678 raya 5', '12.345.678-5', '12345678-5', '12 345 678 guion 5', 'rut 12.345.678 raya 5', 'RUT 12.345.678 dígito verificador 5', '12.345.678 – 5'])
+    assert.deepEqual(spokenRut(said), { status: 'ok', rut: '12.345.678-5' }, said);
+});
+
+test('nuevo ingreso por voz: el RUT dicho en palabras, por cifras o con «punto» se convierte', () => {
+  assert.deepEqual(spokenRut('doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco'), { status: 'ok', rut: '12.345.678-5' });
+  assert.deepEqual(spokenRut('once millones ciento once mil ciento once raya uno'), { status: 'ok', rut: '11.111.111-1' });
+  assert.deepEqual(spokenRut('doce punto trescientos cuarenta y cinco punto seiscientos setenta y ocho raya cinco'), { status: 'ok', rut: '12.345.678-5' });
+  assert.deepEqual(spokenRut('uno dos tres cuatro cinco seis siete ocho guion cinco'), { status: 'ok', rut: '12.345.678-5' });
+});
+
+test('nuevo ingreso por voz: un dígito verificador que no calza no se corrige: se pregunta', () => {
+  assert.deepEqual(spokenRut('12.345.678 raya 4'), { status: 'invalid', heard: '12.345.678-4' });
+  assert.deepEqual(spokenRut('12.345.678 guion ka'), { status: 'invalid', heard: '12.345.678-K' });
+  assert.deepEqual(spokenRut('12.345.678'), { status: 'missing_dv', heard: '12.345.678' });
+  assert.deepEqual(spokenRut('doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho'), { status: 'missing_dv', heard: '12.345.678' });
+  assert.deepEqual(spokenRut('123456785'), { status: 'confirm', candidate: '12.345.678-5' });
+  assert.deepEqual(spokenRut('no me acuerdo'), { status: 'unclear' });
+  const intake = prepareLivePatientIntake({ name: 'Ana Prueba Ficticia', rut: '12.345.678 raya 4' }, today);
+  assert.equal(intake.fields.rut, undefined);
+  assert.equal(intake.problems[0].field, 'RUN / RUT');
+  assert.match(intake.problems[0].message, /no lo cambies/);
+});
+
+test('nuevo ingreso por voz: fecha, teléfono y correo dictados quedan en el formato del formulario', () => {
+  assert.deepEqual(spokenBirthDate('15/03/1980', today), { date: '1980-03-15' });
+  assert.deepEqual(spokenBirthDate('quince de marzo de mil novecientos ochenta', today), { date: '1980-03-15' });
+  assert.ok('problem' in spokenBirthDate('15/03/80', today));
+  assert.ok('problem' in spokenBirthDate('31/02/1990', today));
+  assert.ok('problem' in spokenBirthDate('01/01/2030', today));
+  assert.deepEqual(spokenPhone('9 1234 5678'), { phone: '+56912345678' });
+  assert.deepEqual(spokenPhone('nueve uno dos tres cuatro cinco seis siete ocho'), { phone: '+56912345678' });
+  assert.deepEqual(spokenPhone('+56 9 1234 5678'), { phone: '+56912345678' });
+  assert.ok('problem' in spokenPhone('1234 5678'));
+  assert.deepEqual(spokenEmail('ana punto prueba arroba ejemplo punto cl'), { email: 'ana.prueba@ejemplo.cl' });
+});
+
+test('nuevo ingreso por voz: basta con nombre y apellido; lo demás queda pendiente sin bloquear', () => {
+  const basic = prepareLivePatientIntake({ name: 'ana prueba', save: true }, today);
+  assert.deepEqual(basic, { fields: { name: 'Ana Prueba' }, problems: [] });
+  assert.deepEqual(livePatientPending({ name: 'Ana Prueba', rut: '', birthDate: '', phone: '' }), ['segundo apellido', 'RUT', 'fecha de nacimiento', 'teléfono']);
+  const full = prepareLivePatientIntake({ name: 'Ana Prueba Ficticia', rut: '12.345.678 raya 5', birthDate: '15/03/1980', phone: '9 1234 5678' }, today);
+  assert.deepEqual(full, { fields: { name: 'Ana Prueba Ficticia', rut: '12.345.678-5', docType: 'rut', birthDate: '1980-03-15', phone: '+56912345678' }, problems: [] });
+  assert.deepEqual(livePatientPending({ name: 'Ana Prueba Ficticia', rut: '12.345.678-5', birthDate: '1980-03-15', phone: '+56912345678' }), []);
+  const onlyFirst = prepareLivePatientIntake({ name: 'Ana' }, today);
+  assert.equal(onlyFirst.fields.name, undefined);
+  assert.match(onlyFirst.problems[0].message, /apellido/);
+  assert.equal(cleanSpokenName('María José de la Fuente'), 'María José de la Fuente');
+  assert.equal(cleanSpokenName('maría josé de la fuente'), 'María José De La Fuente');
+});
+
+test('nuevo ingreso por voz: documento extranjero se acepta sin exigir dígito verificador', () => {
+  assert.deepEqual(prepareLivePatientIntake({ name: 'Ana Prueba', rut: 'AB 123456', documentType: 'extranjero' }, today).fields, { name: 'Ana Prueba', rut: 'AB123456', docType: 'extranjero' });
+});
+
+test('fill_field: la fecha va en AAAA-MM-DD y el RUT dictado se formatea', () => {
+  assert.equal(fieldValue({ type: 'date' }, 'Fecha de nacimiento', '15/03/1980'), '1980-03-15');
+  assert.equal(fieldValue({ type: 'date' }, 'Fecha de nacimiento', '1980-03-15'), '1980-03-15');
+  assert.equal(fieldValue({ type: 'date' }, 'Fecha de nacimiento', 'ayer'), null);
+  assert.equal(fieldValue({ type: 'text' }, 'RUN / RUT', '12.345.678 raya 5'), '12.345.678-5');
+  assert.equal(fieldValue({ type: 'text' }, 'Motivo de consulta', '12.345.678 raya 5'), '12.345.678 raya 5');
+});
+
+test('nuevo ingreso por voz: la herramienta está declarada, conectada y explicada a Niza', () => {
+  assert.deepEqual([...livePatientNames], livePatientFunctions.map(f => f.name));
+  assert.equal(livePatientFunctions[0].parameters.required, undefined, 'ningún dato es obligatorio en la llamada');
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /livePatientNames\.has\(item\.name\)/);
+  const clinical = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
+  assert.match(clinical, /livePatientFunctions/);
+  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(session, /fill_new_patient_form/);
+  assert.match(session, /Basta con nombre y un apellido/);
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /onNewPatient=\{liveNewPatient\}/);
+});
