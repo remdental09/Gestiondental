@@ -52,7 +52,7 @@ export function HelpPanel({ role, place, onGo }: { role: string; place: string; 
   const goButton = (topic: HelpTopic) => topic.go && <Button type="button" size="sm" variant="outline" className="mt-2 min-h-10 border-[#594775] bg-white text-[#594775]" onClick={() => go(topic.go!)} data-testid="help-go">Llévame a {"section" in topic.go ? topic.go.section : topic.go.label}<ArrowRight className="ml-2 size-4"/></Button>;
 
   return <>
-    <button type="button" onClick={() => setOpen(true)} className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#594775] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#4b3b62] print:hidden" data-testid="help-open"><CircleHelp className="size-5"/>Ayuda</button>
+    <button type="button" onClick={() => setOpen(true)} aria-label="Abrir Ayuda" title="Ayuda" className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] right-4 z-30 flex size-12 items-center justify-center rounded-full bg-[#594775] text-white shadow-lg hover:bg-[#4b3b62] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold print:hidden" data-testid="help-open"><CircleHelp className="size-6 sm:size-5" aria-hidden="true"/><span className="hidden sm:inline">Ayuda</span></button>
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent className="flex w-full flex-col gap-0 bg-[#fbf8f5] p-0 sm:max-w-md">
         <SheetHeader className="border-b border-[#e9e0d8] bg-white p-4 pr-12"><SheetTitle>Ayuda de SpeakDent</SheetTitle><SheetDescription>Pregunta cómo hacer algo. No escribas nombres ni datos de pacientes.</SheetDescription></SheetHeader>

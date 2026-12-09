@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Mic } from "lucide-react";
 import { liveUiNames, runLiveUi } from "@/lib/live-ui";
 import { IDLE_NOTICE, isConversationActivity, LIVE_FIRST_WAKE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -397,8 +398,9 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
-        <button type="button" onClick={() => void startSession()} className="flex min-h-12 items-center gap-2 rounded-full bg-[#473a6d] px-5 text-base font-semibold text-white shadow-lg hover:bg-[#3b305c]" data-testid="gpt-live-floating-start">
-          Niza · asistente de voz
+        <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Niza · asistente de voz" className="flex size-12 items-center justify-center rounded-full bg-[#473a6d] text-white shadow-lg hover:bg-[#3b305c] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold" data-testid="gpt-live-floating-start">
+          <Mic className="size-6 sm:size-5" aria-hidden="true" />
+          <span className="hidden sm:inline">Niza · asistente de voz</span>
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
       </div>
