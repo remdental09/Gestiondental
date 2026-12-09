@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, runLiveUi } from "@/lib/live-ui";
-import { IDLE_NOTICE, isConversationActivity, LIVE_FIRST_WAKE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
+import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { liveNavigationNames, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
@@ -106,6 +106,11 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   const greetingRef = useRef("");
   const activityRef = useRef(false);
   const pendingCallsRef = useRef(0);
+  const responseBusyRef = useRef(false);
+  const activeResponseIdsRef = useRef<Set<string>>(new Set());
+  const awaitingToolReplyRef = useRef(false);
+  const pausedWhileWorkingRef = useRef(false);
+  const idleAfterWorkTimerRef = useRef<number | null>(null);
   const firstWakeTimerRef = useRef<number | null>(null);
   const [idleNotice, setIdleNotice] = useState("");
   const usageRef = useRef<LiveUsageSeconds | null>(null);
@@ -138,6 +143,12 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
   }, []);
 
   const releaseMedia = useCallback(() => {
+    if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
+    idleAfterWorkTimerRef.current = null;
+    pausedWhileWorkingRef.current = false;
+    responseBusyRef.current = false;
+    activeResponseIdsRef.current.clear();
+    awaitingToolReplyRef.current = false;
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
     if (firstWakeTimerRef.current !== null) window.clearTimeout(firstWakeTimerRef.current);
@@ -198,6 +209,20 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
     }, 7000);
   };
 
+  const scheduleCloseAfterWork = () => {
+    if (!pausedWhileWorkingRef.current || !activityRef.current || voiceStatusRef.current !== "connected" ||
+        isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current }) || idleAfterWorkTimerRef.current !== null) return;
+    // El proveedor pudo pausar la escucha durante la búsqueda. Cuenta ocho segundos nuevos desde que Niza terminó.
+    idleAfterWorkTimerRef.current = window.setTimeout(() => {
+      idleAfterWorkTimerRef.current = null;
+      if (pausedWhileWorkingRef.current && voiceStatusRef.current === "connected" &&
+          !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
+        setIdleNotice(IDLE_NOTICE);
+        finishSession();
+      }
+    }, LIVE_IDLE_SECONDS * 1000);
+  };
+
   const startSession = async () => {
     setError("");
     setUsage(null);
@@ -208,6 +233,12 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
     greetingRef.current = "";
     activityRef.current = false;
     pendingCallsRef.current = 0;
+    responseBusyRef.current = false;
+    activeResponseIdsRef.current.clear();
+    awaitingToolReplyRef.current = false;
+    pausedWhileWorkingRef.current = false;
+    if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
+    idleAfterWorkTimerRef.current = null;
     setIdleNotice("");
     setVoiceStatus("starting");
     try {
@@ -235,7 +266,14 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
         } catch { return; }
 
         if (message.type === "response.event") {
-          const inner = message.event as {type?:string;item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
+          const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
+          if (inner?.type === "response.created") {
+            activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
+            awaitingToolReplyRef.current = false;
+            responseBusyRef.current = true;
+            if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
+            idleAfterWorkTimerRef.current = null;
+          }
           const item = inner?.item;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
@@ -325,22 +363,49 @@ export function GptLivePanel({ floating = false, onNavigate }: { floating?: bool
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               if (channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
+                awaitingToolReplyRef.current = true;
+                responseBusyRef.current = true; // esperando la respuesta final tras la función
                 channel.send(JSON.stringify({type:"response.create"}));
               }
-            })().catch(() => setError("Se interrumpió la respuesta clínica.")).finally(() => { pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1); });
+            })().catch(() => setError("Se interrumpió la respuesta clínica.")).finally(() => {
+              pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
+              scheduleCloseAfterWork();
+            });
+          }
+          if (inner?.type === "response.completed" || inner?.type === "response.failed" || inner?.type === "response.incomplete") {
+            activeResponseIdsRef.current.delete(inner.response?.id ?? "unknown");
+            responseBusyRef.current = activeResponseIdsRef.current.size > 0 || awaitingToolReplyRef.current;
+            scheduleCloseAfterWork();
           }
         }
         if (isConversationActivity(message.type)) activityRef.current = true;
-        if (message.type === "session.paused" && voiceStatusRef.current === "connected" && shouldCloseOnPause({ activitySeen: activityRef.current, pendingCalls: pendingCallsRef.current })) {
-          // OpenAI deja la sesión en espera tras el silencio; la cerramos para que Niza quede apagada.
-          setIdleNotice(IDLE_NOTICE);
-          finishSession();
+        if (pausedWhileWorkingRef.current && (message.type === "session.output_audio.delta" || message.type === "session.output_transcript.delta")) {
+          if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
+          idleAfterWorkTimerRef.current = null;
+          scheduleCloseAfterWork(); // los ocho segundos empiezan después del último audio emitido
+        }
+        if (message.type === "session.resumed" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) {
+          pausedWhileWorkingRef.current = false;
+          if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
+          idleAfterWorkTimerRef.current = null;
+        }
+        if (message.type === "session.paused" && voiceStatusRef.current === "connected") {
+          if (shouldCloseOnPause({ activitySeen: activityRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
+            // Si ya estaba libre, los ocho segundos de silencio transcurrieron en el proveedor.
+            setIdleNotice(IDLE_NOTICE);
+            finishSession();
+          } else if (activityRef.current) {
+            pausedWhileWorkingRef.current = true;
+          }
         }
         if (message.type === "session.started") {
           setVoiceStatus("connected");
           if (firstWakeTimerRef.current !== null) window.clearTimeout(firstWakeTimerRef.current);
           firstWakeTimerRef.current = window.setTimeout(() => {
-            if (!activityRef.current && voiceStatusRef.current === "connected") { setIdleNotice(NO_SPEECH_NOTICE); finishSession(); }
+            if (!activityRef.current && voiceStatusRef.current === "connected" &&
+                !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
+              setIdleNotice(NO_SPEECH_NOTICE); finishSession();
+            }
           }, LIVE_FIRST_WAKE_SECONDS * 1000);
           // Habla primero para que se note que ya está activa (una sola vez por sesión).
           const greeting = greetingRef.current;

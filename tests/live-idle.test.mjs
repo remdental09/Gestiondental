@@ -11,9 +11,10 @@ test('Niza se desactiva a los 8 segundos de silencio, dentro de lo que permite l
 });
 
 test('el silencio solo cierra si ya hubo conversación y no hay una consulta en curso', () => {
-  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 0 }), true);
-  assert.equal(shouldCloseOnPause({ activitySeen: false, pendingCalls: 0 }), false);
-  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 1 }), false);
+  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 0, responseBusy: false }), true);
+  assert.equal(shouldCloseOnPause({ activitySeen: false, pendingCalls: 0, responseBusy: false }), false);
+  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 1, responseBusy: false }), false);
+  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 0, responseBusy: true }), false, 'una búsqueda del modelo sigue siendo trabajo aunque aún no haya función');
 });
 
 test('transcripciones, respuestas y reanudación cuentan como actividad', () => {
@@ -28,5 +29,8 @@ test('la sesión se crea con ese silencio y el panel cierra de verdad al recibir
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /message\.type === "session\.paused"[\s\S]{0,520}finishSession\(\)/);
   assert.match(panel, /pendingCallsRef\.current \+= 1/);
+  assert.match(panel, /response\.completed/);
+  assert.match(panel, /scheduleCloseAfterWork\(\)/);
+  assert.match(panel, /LIVE_IDLE_SECONDS \* 1000/);
   assert.match(panel, /NO_SPEECH_NOTICE/);
 });
