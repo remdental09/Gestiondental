@@ -1,14 +1,15 @@
 import { spokenRut } from "./live-patient-intake.ts";
+import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
-// descartan, cobran, firman o cierran sesión piden antes una confirmación en pantalla.
+// descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
 export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen"]);
 
 export const normalizeLabel = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
-/** Botones destructivos o financieros: la app pide confirmación antes de pulsarlos. Guardar y enviar no la piden. */
+/** Botones destructivos o financieros: Niza pregunta en voz alta antes de pulsarlos. Guardar y enviar no lo piden. */
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
 
 export type ButtonInfo = { label: string; index: number; context?: string };
@@ -35,8 +36,8 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "press_button",
     strict: false,
-    description: "Pulsa un control visible de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Los presupuestos son de revisión humana: para mostrarlos solo usa open_section u open_patient_record. Las acciones delicadas conservan las confirmaciones de la aplicación.",
-    parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" } }, required: ["label"], additionalProperties: false },
+    description: "Pulsa un control visible de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Los presupuestos son de revisión humana: para mostrarlos solo usa open_section u open_patient_record. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
+    parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" }, answer: { type: "string", description: "Respuesta dictada cuando la app pide escribir algo (por ejemplo el motivo de un rechazo)" }, ...VOICE_CONFIRM_PROPERTY }, required: ["label"], additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -190,7 +191,8 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." };
 }
 
-export async function runLiveUi(name: string, args: Record<string, unknown>): Promise<UiResult> {
+/** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
+export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
   const dialog = activeDialog();
   if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
@@ -221,16 +223,19 @@ export async function runLiveUi(name: string, args: Record<string, unknown>): Pr
   if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
   if (!match) return { pressed: false, message: "No veo un botón «" + wanted + "» en esta pantalla. Usa list_buttons o abre antes la sección." };
   const target = buttons[match.index];
-  if (isMutatingButton(target.label) && !window.confirm("El asistente quiere pulsar «" + target.label + "». ¿Lo autorizas?")) {
-    return { pressed: false, cancelled: true, message: "El profesional no autorizó pulsar «" + target.label + "»." };
-  }
+  // Sin ventanas emergentes: lo delicado se pregunta en voz alta y se pulsa solo con el «sí» hablado.
+  if (isMutatingButton(target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
   target.element.scrollIntoView({ block: "center", behavior: "smooth" });
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window }));
+  const dialogsBefore = openAlertDialogs();
   target.element.click();
+  // Si la app abrió su propia ventana de advertencia, se resuelve por voz: con el «sí» se acepta, sin él se cierra y se pregunta.
+  const warning = await settleAlertDialog(dialogsBefore, approved, likelyAsks(target.label) ? 1200 : 300);
+  if (warning && !warning.accepted) return askVoiceConfirmation("press_button", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?"));
   // Un clic solo inicia el flujo asíncrono: espera el resultado que muestra la aplicación.
   if (/^(reenviar|enviar) (correo|confirmacion|a )/.test(normalizeLabel(target.label))) {
     for (let attempt = 0; attempt < 40; attempt++) {
@@ -250,10 +255,14 @@ export async function runLiveUi(name: string, args: Record<string, unknown>): Pr
     }
     return { pressed: true, done: false, message: "Pulsé el botón, pero no pude comprobar el resultado del correo. Revisa el estado de la cita antes de reenviar." };
   }
-  await new Promise(resolve => setTimeout(resolve, 200));
+  // Las acciones que suelen preguntar algo (enviar, emitir, eliminar…) a veces lo hacen tras una espera: se da tiempo a que pregunte.
+  await new Promise(resolve => setTimeout(resolve, likelyAsks(target.label) && !warning ? 1500 : 200));
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
 }
+
+const ASKS = /\b(enviar|reenviar|correo|pdf|imprimir|emitir|elimin\w*|borr\w*|quitar|anular|descartar|limpiar|desconectar|cancelar|cerrar|rechazar|aprobar|vaciar|restaurar|revocar|marcar como realizado|establecer)\b/;
+const likelyAsks = (label: string) => ASKS.test(normalizeLabel(label));
 
 export type ScreenDetails = { dialog?: string; pendingFields: string[]; alerts: string[] };
 

@@ -162,8 +162,20 @@ export const NIZA_TOPICS: NizaTopic[] = [
     keywords: "aprieta pulsa presiona toca clic boton comprime expande filtra pestana guarda envia",
     rules: [
       "La app es del profesional: pulsa tú con press_button (list_buttons con query si no sabes el nombre). Nunca le digas que lo pulse él.",
-      "Guardar y enviar se pulsan sin preguntar; eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden su confirmación en pantalla.",
+      "Guardar y enviar se pulsan sin preguntar; eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden su «sí» hablado, nunca una ventana en pantalla (tema sin-ventanas).",
       "Si dos botones calzan, pregunta cuál. Afirma que lo pulsaste solo con pressed=true.",
+    ],
+  },
+  {
+    id: "sin-ventanas", title: "Sin ventanas emergentes; confirmar por voz",
+    keywords: "si hazlo dale confirmo confirma no espera autoriza aprueba rechaza ventana emergente cuadro aceptar guantes elimina borra anula cancela la cita quita descarta",
+    rules: [
+      "El profesional tiene guantes y las manos ocupadas: nunca le pidas tocar la pantalla para aprobar. Toda aprobación o rechazo es por voz.",
+      "Si una función devuelve needsVoiceConfirmation, todavía no se hizo nada: lee su question en voz alta («Voy a cancelar la cita de… ¿Lo hago?») y espera.",
+      "Con un «sí» claro repite la misma llamada, con los mismos datos, agregando confirmationId. Con «no», «espera» o silencio no la repitas y di que no lo hiciste.",
+      "Los cuadros propios de la app (por ejemplo «¿Enviar el PDF a…?» o «Vas a eliminar una cita») no se muestran cuando actúas tú: su texto llega como question; si llega appNotice, léelo.",
+      "Cambiar una pieza o una cara del odontograma, agendar, mover o cancelar una cita y corregir el contacto también se confirman así, por voz.",
+      "Si algo exige un gesto del propio dispositivo (elegir la impresora en el diálogo de impresión, permitir el micrófono, iniciar sesión con Google), dilo: eso no lo puedes hacer por voz.",
     ],
   },
   {
@@ -202,6 +214,9 @@ export const NIZA_TOPICS: NizaTopic[] = [
 // Nombres y RUT inventados (12.345.678-5 es un RUT de ejemplo con dígito verificador correcto). El profesional dicta
 // el RUT con puntos y «raya» («8.111.466 raya 8»); los ejemplos usan esa misma forma.
 export const NIZA_EXAMPLES: NizaExample[] = [
+  { phrase: "Cancela la cita de Juan Pérez de mañana", topic: "sin-ventanas", patient: "existente", action: "find_patient, list_app_appointments y cancel_app_appointment: la primera llamada devuelve la pregunta; decir «Voy a cancelar la cita de Juan Pérez. ¿Lo hago?» y, con su sí, repetir con confirmationId.", call: { name: "find_patient", args: { query: "Juan Pérez" } }, before: "Abría un cuadro de confirmación en pantalla que había que tocar con guantes." },
+  { phrase: "Sí, hazlo", topic: "sin-ventanas", action: "Si la última función devolvió needsVoiceConfirmation, repetir esa misma llamada con su confirmationId. Si no había nada pendiente, preguntar qué quiere que haga." },
+  { phrase: "Elimina ese control", topic: "sin-ventanas", action: "press_button del botón de eliminar: devuelve la pregunta de la app; leerla en voz alta y, con su sí, repetir con confirmationId. Nunca pedir que toque «Aceptar».", before: "Aparecía «¿Eliminar el control…?» en una ventana del navegador." },
   { phrase: "Muéstrame la ficha de Juan Pérez", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient «Juan Pérez» y abrir su ficha en Evoluciones.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
   { phrase: "Voy a atender a Ana Prueba", topic: "paciente-existente-o-nuevo", patient: "existente", action: "Buscarla con find_patient y abrir su ficha; no crear una nueva.", call: { name: "find_patient", args: { query: "Ana Prueba" } }, before: "Abría «Nuevo paciente» para alguien que ya estaba ingresado." },
   { phrase: "Evoluciona a Pérez", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient con el apellido; si hay varios Pérez, preguntar cuál.", call: { name: "find_patient", args: { query: "Pérez" } } },
