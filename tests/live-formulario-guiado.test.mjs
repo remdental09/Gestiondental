@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { splitByBoxNames, planForm, formProgress, newGuide, pickBox, isSkipPhrase, cleanLabel, liveFormFunctions, spokenOption } from '../lib/live-form.ts';
 import { spokenDate, spokenTime } from '../lib/spoken-datetime.ts';
 import { fieldValue, liveUiNames, liveUiFunctions } from '../lib/live-ui.ts';
+import { liveDocumentFunctions } from '../lib/live-document.ts';
 import { NIZA_EXAMPLES, consultNizaManual } from '../lib/niza-manual.ts';
 
 // Cajas de ejemplo (títulos reales de los formularios de SpeakDent, sin datos de pacientes).
@@ -144,4 +145,15 @@ test('fill_form está conectada a Niza, al manual y a sus instrucciones', () => 
     assert.ok(splitByBoxNames(example.call.args.dictado, boxes).parts.length >= 2, example.phrase);
   }
   assert.equal(consultNizaManual({ query: 'llena las cajas del formulario' }).topics[0].id, 'formularios');
+});
+
+test('receta por voz: el envío por correo no abre ventana emergente (el sí es hablado)', () => {
+  const panel = readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /args\.email === true/);
+  assert.match(panel, /emailDocumentPdf\(doc, true\)/);
+  assert.match(panel, /!confirmed && !window\.confirm\(`¿Enviar el PDF/);
+  const tool = liveDocumentFunctions.find(f => f.name === 'fill_clinical_document');
+  assert.ok(tool.parameters.properties.email);
+  assert.match(tool.description, /email=true/);
+  assert.ok(NIZA_EXAMPLES.some(item => item.call?.args?.email === true));
 });
