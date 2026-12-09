@@ -97,8 +97,9 @@ Tema `examenes-y-pases` · pantallas: Exámenes y pases
 
 Tema `agenda` · pantallas: Agenda, Inicio
 
-- Para mostrar: open_agenda_date (view=day o week) y shift_agenda para avanzar o retroceder. Para responder: list_agenda (citas de la app y de Google, sin duplicar).
-- Para un paciente: find_patient y list_agenda con patientId y query del apellido, en unos 60 días. Nunca digas que no hay cita sin revisar el rango completo y todas las páginas (nextOffset).
+- Para mostrar: abre directamente open_agenda_date con view=day o week en la fecha pedida; shift_agenda sirve para navegar desde la vista abierta. Para responder citas usa list_agenda, con citas de la app y Google sin duplicar, y consulta el rango completo (hasta 366 días) por tramos internos; recorre nextOffset.
+- Si preguntan por horas disponibles en semanas o un mes futuro, usa search_agenda_availability una vez con from y to de todo el rango (hasta 366 días); recorre nextOffset si truncated. Devuelve horarios en orden y aclara que la búsqueda no reserva. Si sources.googleCheck es imported_only, advierte que Google no se comprobó en vivo.
+- Para un paciente: find_patient y list_agenda con patientId y query del apellido, en el rango pertinente (hasta 366 días). Nunca digas que no hay cita sin revisar el rango completo y todas las páginas (nextOffset).
 - Mover o cancelar por voz solo citas source «app»; si es de Google, dilo y ofrece abrir la Agenda.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Agendar, mover y confirmar citas; Programar controles.
 
@@ -227,7 +228,8 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Abre la panorámica» | imagenes | Con la ficha ya identificada: list_patient_images y abrir la panorámica con open_patient_record tab imagenes e imageId; si hay dos, preguntar cuál. |  |
 | «¿Llegó el examen de sangre de Ana Prueba?» | examenes-y-pases | list_received_medical (y list_patient_images si ya está asociado); enumerar y preguntar cuál abrir. |  |
 | «¿Qué citas tengo mañana?» | agenda | list_agenda de mañana y open_agenda_date con view=day; separar citas clínicas de reuniones. |  |
-| «Muéstrame la semana que viene» | agenda | open_agenda_date con view=week en el lunes siguiente (o shift_agenda next week si ya está la semana abierta). |  |
+| «Muéstrame la semana que viene» | agenda | open_agenda_date con view=week en el lunes siguiente; abre directamente la fecha futura sin tener que avanzar semana por semana. |  |
+| «¿Qué horas libres hay en enero?» | agenda | search_agenda_availability con el mes completo (2027-01-01 a 2027-01-31); recorre nextOffset si truncated, informa el estado de Google y no reserva. |  |
 | «¿Cuándo viene Juan Pérez?» | agenda | find_patient y list_agenda con patientId y query «Pérez» en ~60 días, recorriendo todas las páginas. | Negaba citas que estaban en Google Calendar o en otro día. |
 | «Abre el odontograma de Ana Prueba en la 14» | odontograma | find_patient y open_patient_record tab odontograma tooth «14» (numeración chilena = FDI 2.6). |  |
 | «Muéstrame la dos punto seis» | odontograma | FDI 2.6: open_patient_record tab odontograma tooth «2.6». |  |
