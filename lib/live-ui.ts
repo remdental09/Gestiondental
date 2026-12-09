@@ -267,6 +267,9 @@ export async function runLiveUi(name: string, args: Record<string, unknown>): Pr
 // Fuera de la guía: buscadores y las cajas de dictado libre (la anamnesis tiene su propio dictado que ordena la IA).
 const SEARCH_BOX = /^(buscar|busca|filtrar|filtro|search)\b|\bbuscar por\b|\btexto dictado\b|\btranscripcion\b/;
 let formGuide: FormGuide = newGuide("");
+// El diálogo donde empezó la guía: otro diálogo (otra ficha, aunque tenga el mismo título y las mismas cajas) empieza de cero,
+// para que nada pendiente de un paciente termine en el formulario de otro.
+let formScope: WeakRef<Element> | null = null;
 
 function formBoxes(): Array<{ box: FormBox; element: Control }> {
   return visibleControls().filter(({ label, element }) => (element as HTMLInputElement).type !== "search" && !element.closest("[data-live-form-skip]") && !SEARCH_BOX.test(normalizeLabel(label)) && !SEARCH_BOX.test(normalizeLabel(element.getAttribute("placeholder") || ""))).slice(0, 40).map(({ label, element }) => {
@@ -284,8 +287,10 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   if (!entries.length) return { done: false, message: "No veo cajas para llenar en esta pantalla. Abre antes el formulario (por ejemplo la anamnesis o la cita)." };
   const dialog = activeDialog();
   const title = dialog ? (dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent || "") : "";
-  const key = formKey(title, entries.map(entry => entry.box));
-  if (formGuide.form !== key) formGuide = newGuide(key);
+  const description = dialog ? ((dialog.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || "").join(" ") || dialog.querySelector("[data-slot='dialog-description']")?.textContent || "") : "";
+  const key = formKey(title + " " + description.slice(0, 120), entries.map(entry => entry.box));
+  const scope = dialog ?? document.body;
+  if (formGuide.form !== key || formScope?.deref() !== scope) { formGuide = newGuide(key); formScope = scope ? new WeakRef(scope) : null; }
   const plan = planForm(entries.map(entry => entry.box), args, formGuide);
   const written: string[] = [];
   const problems = [...plan.problems];
@@ -321,7 +326,8 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     : progress.done ? "Listo. " + progress.summary
     : (written.length ? "Escribí " + written.join(", ") + ". " : "") + progress.nextQuestion;
   return {
-    done: !problems.length && !plan.askTarget, written, ...(problems.length ? { problems } : {}), ...(plan.askTarget ? { askTarget: plan.askTarget } : {}),
+    // done=true solo con el formulario completo: recién ahí Niza lee summary y ofrece guardar.
+    done: !problems.length && !plan.askTarget && progress.done, written, ...(problems.length ? { problems } : {}), ...(plan.askTarget ? { askTarget: plan.askTarget } : {}),
     ...(progress.nextQuestion && !plan.askTarget ? { nextQuestion: progress.nextQuestion } : {}),
     ...(progress.done || args.finish === true ? { summary: progress.summary } : {}),
     boxes: progress.boxes, message,
