@@ -16,6 +16,8 @@ export async function GET(request: Request) {
   if (eventParam !== null) {
     const eventId = Number(eventParam);
     if (!Number.isSafeInteger(eventId) || eventId === 0) return json({ error: "Cita inválida." }, 400);
+    // Sin correo de envío conectado, el diálogo dice dónde se conecta y quién puede hacerlo (solo titular o administrador).
+    if (!(await getSender(user.userId).catch(() => null))) return json({ error: "Primero conecta el correo de envío.", needsSender: true, canConnect: managesSpace(user) }, 409);
     try { return json({ preview: await previewReminder(user.userId, eventId) }); }
     catch (error) { return json({ error: error instanceof Error ? error.message : "No se pudo preparar el correo." }, 409); }
   }
