@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
+import { agendaReadTool, listAgenda } from "@/app/mcp-agenda";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
@@ -71,6 +72,7 @@ async function verifyWriteIdentity(ownerId: string, patientId: number, storedNam
 const patientFields = { id: patients.id, name: patients.name, birthDate: patients.birthDate, rut: patients.rut, phone: patients.phone, email: patients.email, reason: patients.reason, status: patients.status, driveFolderId: patients.driveFolderId };
 
 const tools = [
+  agendaReadTool,
   ...evolutionReadTools,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
@@ -273,7 +275,7 @@ const tools = [
   {
     name: "list_app_appointments",
     title: "Buscar citas internas",
-    description: "Lista las citas nativas de SpeakDent de un día en hora de Chile, con ID, paciente, motivo, hora, duración y estado. Usa este ID antes de mover o cancelar una cita; no toma un evento externo de Google como cita interna.",
+    description: "Lista SOLO las citas nativas de SpeakDent de un día en hora de Chile, con ID, paciente, motivo, hora, duración y estado. Úsala para obtener el ID antes de mover o cancelar una cita. No ve los eventos de Google Calendar: para saber si una cita existe usa list_agenda.",
     inputSchema: { type: "object", properties: { day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, patientId: { type: "integer", description: "Filtro opcional por ID de ficha" } }, required: ["day"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -752,6 +754,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     return {evolutions:rows.slice(0,10),nextAfterId:rows.length > 10 ? rows[9].evolutionId : null};
   }
   if (name === "find_patient") return findPatient(ownerId, input.query);
+  if (name === "list_agenda") return listAgenda(ownerId, input);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_evolutions") return listPatientEvolutions(ownerId, input);
   if (name === "get_evolution") return getEvolution(ownerId, input);
