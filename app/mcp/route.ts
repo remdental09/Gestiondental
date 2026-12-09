@@ -115,7 +115,14 @@ const tools = [
     name: "list_received_imaging",
     title: "Buscar imagenología recibida",
     description: "Busca archivos que están en «Imagenología recibida» y todavía no se han asociado a una ficha. Puede buscar por nombre del paciente extraído del documento, RUT, archivo, examen o centro; devuelve la fecha y hora real de recepción en SpeakDent, que no es la fecha del informe. Los datos extraídos son sugerencias y no confirman una asignación clínica. Sin query, lista los archivos recientes de la cuenta autenticada.",
-    inputSchema: { type: "object", properties: { query: { type: "string", description: "Nombre, RUT, nombre de archivo, examen o centro; opcional" }, limit: { type: "integer", description: "Máximo de resultados (1–30; por defecto 20)" } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "Nombre, RUT, nombre de archivo, examen o centro; opcional" }, limit: { type: "integer", description: "Máximo de resultados (1–30; por defecto 20)" }, offset: { type: "integer", minimum: 0, description: "Continuación desde nextOffset" } }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "list_received_medical",
+    title: "Buscar exámenes y pases recibidos",
+    description: "Busca archivos pendientes en la sección «Exámenes y pases». Busca por paciente sugerido, RUT, nombre de archivo, examen o centro y devuelve el imageId exacto para abrirlo en pantalla con open_received_file. Los datos extraídos son sugerencias; el archivo no queda asignado hasta que el profesional lo haga.",
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "Paciente, RUT, archivo, examen o centro; opcional" }, limit: { type: "integer", description: "Resultados por página (1–30; por defecto 20)" }, offset: { type: "integer", minimum: 0, description: "Continuación desde nextOffset" } }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
@@ -412,28 +419,35 @@ function normalizeInboxSearch(value: unknown) {
   return string(value, 180).normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-async function listReceivedImaging(ownerId: string, args: JsonRecord) {
+async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = false) {
   const query = normalizeInboxSearch(args.query);
   const limit = args.limit === undefined ? 20 : Number(args.limit);
+  const offset = args.offset === undefined ? 0 : Number(args.offset);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) return { found: false, error: "El límite debe estar entre 1 y 30." };
+  if (!Number.isSafeInteger(offset) || offset < 0) return { found: false, error: "La página es inválida." };
   const { env } = await import("cloudflare:workers");
   if (!env.DB) return { found: false, error: "La bandeja no está disponible." };
   const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const rows = await env.DB.prepare("SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam, patient_rut, summary FROM report_inbox WHERE owner_id = ? AND received_at >= ? AND doc_kind NOT IN ('examen', 'pase') ORDER BY received_at DESC LIMIT 30")
-    .bind(ownerId, cutoff).all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string; patient_rut: string; summary: string }>();
+  const category = medical ? "doc_kind IN ('examen', 'pase')" : "doc_kind NOT IN ('examen', 'pase')";
+  const rows = await env.DB.prepare(`SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam, patient_rut, summary FROM report_inbox WHERE owner_id = ? AND received_at >= ? AND ${category} ORDER BY received_at DESC LIMIT ? OFFSET ?`)
+    .bind(ownerId, cutoff, limit, offset).all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string; patient_rut: string; summary: string }>();
   const terms = query.split(/\s+/).filter(Boolean);
   const matched = rows.results.filter(row => {
     const haystack = normalizeInboxSearch([row.patient_name, row.patient_rut, row.name, row.subject, row.exam, row.center, row.radiologist, row.summary].join(" "));
     return !terms.length || terms.every(term => haystack.includes(term));
-  }).slice(0, limit);
+  });
+  const page = matched;
   return {
     found: true,
     query: string(args.query, 180) || null,
-    count: matched.length,
-    items: matched.map(row => ({
+    count: page.length,
+    // Offseta los archivos revisados, no solo los que coincidieron: así una búsqueda
+    // puede recorrer páginas donde algunos documentos no cumplen todos los términos.
+    nextOffset: rows.results.length === limit ? offset + rows.results.length : null,
+    items: page.map(row => ({
       imageId: row.id, name: row.name, contentType: row.content_type, size: row.size, subject: row.subject,
       receivedAt: row.received_at, receivedOn: chileReceivedAt(row.received_at), readStatus: row.read_status,
-      docKind: row.doc_kind, patientName: row.patient_name || "", patientRut: row.patient_rut || "",
+      docKind: row.doc_kind, displayType: row.doc_kind === "examen" ? "Examen médico" : row.doc_kind === "pase" ? "Pase médico" : row.doc_kind === "tomografia" ? "Tomografía" : row.doc_kind === "radiografia" ? "Radiografía" : "Informe", patientName: row.patient_name || "", patientRut: row.patient_rut || "",
       center: row.center || "", radiologist: row.radiologist || "", reportDate: row.report_date || "",
       examDate: row.exam_date || "", exam: row.exam || "", summary: row.summary || "",
       assignedToPatient: false, note: "Archivo pendiente de asociar a una ficha; los datos extraídos son sugerencias."
@@ -766,6 +780,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_patient_images") return listPatientImages(ownerId, input);
   if (name === "get_patient_image") return getPatientImage(ownerId, input);
   if (name === "list_received_imaging") return listReceivedImaging(ownerId, input);
+  if (name === "list_received_medical") return listReceivedImaging(ownerId, input, true);
   if (name === "get_received_imaging_file") return getReceivedImagingFile(ownerId, input);
   if (name === "list_app_appointments" || name === "move_app_appointment" || name === "cancel_app_appointment") return internalAppointmentAction(ownerId, name, input);
   if (name === "get_appointment_availability" || name === "create_appointment") {

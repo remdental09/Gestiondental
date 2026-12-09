@@ -41,7 +41,7 @@ const MODES = {
 const inMode = (mode: InboxMode, item: InboxItem) => isMedicalKind(item.docKind) === (mode === "medico");
 
 /** Bandeja de lo que llegó por correo a informes@speakdent.cl o se subió desde el equipo, para asignar cada archivo a su paciente. */
-export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onOpenPatient, onInboxChanged }: { mode?: InboxMode; patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onInboxChanged: () => void }) {
+export function ReceivedImagingSection({ mode = "imagen", initialImageId = null, focusNonce, patients, onSaved, onOpenPatient, onInboxChanged }: { mode?: InboxMode; initialImageId?: number | null; focusNonce?: number; patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onInboxChanged: () => void }) {
   const [items, setItems] = useState<InboxItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [edits, setEdits] = useState<Record<number, Edit>>({});
@@ -50,6 +50,9 @@ export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onO
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "id", dir: -1 });
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const handledFocus = useRef("");
   const polls = useRef(0);
   const text = MODES[mode];
   const medical = mode === "medico";
@@ -65,6 +68,16 @@ export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onO
     finally { setLoaded(true); }
   }, [onInboxChanged]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (initialImageId === null || !loaded) return;
+    const focusKey = `${mode}:${initialImageId}:${focusNonce ?? ""}`;
+    if (handledFocus.current === focusKey) return;
+    handledFocus.current = focusKey;
+    const item = items.find(candidate => candidate.id === initialImageId && inMode(mode, candidate));
+    if (!item) { setNotice("Ese archivo ya no está en esta bandeja. Actualiza la sección y vuelve a buscarlo."); return; }
+    setPreviewId(item.id);
+    requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }, [initialImageId, focusNonce, loaded, items, mode]);
   // Mientras la IA lee archivos recién llegados, la tabla se refresca sola unas cuantas veces.
   const reading = items.some(item => item.readStatus === "pendiente");
   useEffect(() => {
@@ -207,6 +220,10 @@ export function ReceivedImagingSection({ mode = "imagen", patients, onSaved, onO
     {notice && <p role="status" className="text-sm font-medium text-[#1d6b3a]">{notice}</p>}
     {medical && reading && <p role="status" className="text-sm text-[#594775]">Hay archivos recién llegados que la IA todavía está leyendo.</p>}
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
+    {previewId !== null && items.find(item => item.id === previewId) && <div ref={previewRef} className="space-y-2 rounded-xl border-2 border-[#594775] bg-white p-3" data-testid="received-file-preview">
+      {(() => { const item = items.find(candidate => candidate.id === previewId)!; return <><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Archivo abierto · {KIND_LABEL[guessKind(item)]}</h3><p className="break-all text-sm text-[#646072]">{item.name}{item.exam ? ` · ${item.exam}` : ""}</p></div><button type="button" className={button + " border border-[#d8cec6] bg-white text-[#594775]"} onClick={() => setPreviewId(null)}>Cerrar vista</button></div>
+      {isPdf(item) ? <iframe src={"/api/inbox/" + item.id} title={item.name} className="h-[70vh] min-h-[420px] w-full rounded-lg border bg-white"/> : <img src={"/api/inbox/" + item.id} alt={item.exam || item.name} className="max-h-[75vh] w-full rounded-lg bg-black object-contain"/>}</>; })()}
+    </div>}
     {!loaded ? <p className="rounded-xl border border-dashed border-[#e9e0d8] p-5 text-center text-sm text-[#6e6b7b]" role="status">Cargando la bandeja…</p>
       : !items.some(item => inMode(mode, item)) ? <p className="rounded-xl border border-dashed border-[#e9e0d8] p-6 text-center text-sm text-[#6e6b7b]">{text.empty}</p>
       : <>

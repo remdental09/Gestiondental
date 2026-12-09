@@ -192,7 +192,7 @@ function ArchRow({ jaw, face, geo, view, images, gumOpacity, selected, teeth, on
           lastClick.current = double ? null : { tooth: slot.tooth, at: event.timeStamp };
           if (double || (event.detail === 0 && isSel)) onOpen?.(slot.tooth, event.currentTarget); else onSelect?.(slot.tooth);
         }}
-        aria-label={`Pieza FDI ${formatFdi(slot.tooth)}${label ? `, ${label}` : "; seis sitios periodontales"}. Doble clic para abrirla en grande`} aria-pressed={isSel}
+        aria-label={`Pieza FDI ${formatFdi(slot.tooth)}${label ? `, ${label}` : "; seis sitios periodontales"}. Doble clic para abrirla en grande`} aria-pressed={isSel} data-perio-tooth={slot.tooth}
         className={`absolute top-0 h-full rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#ef895f] ${isSel ? "bg-white/10 ring-1 ring-[#ef895f]/80" : "hover:bg-white/[.06]"}`}
         style={{ left: pctX(slot.cx - slot.width / 2), width: pctX(slot.width) }}>
         <span className={`pointer-events-none absolute inset-x-0 flex flex-col items-center text-[11px] font-semibold leading-tight text-white/85 ${flip ? "bottom-1" : "top-1"}`}>{formatFdi(slot.tooth)}{note && <span className="text-[9px] font-medium text-amber-300">{note}</span>}{label && <span className="text-[9px] font-medium text-white/50">{label}</span>}</span>

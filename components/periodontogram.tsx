@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PerioToothModal } from "@/components/perio-tooth-modal";
 import { Input } from "@/components/ui/input";
@@ -21,8 +21,9 @@ const isValid = (value:string,min:number,max:number)=>value===""?null:(Number.is
 const formatDate = (value:string)=>new Intl.DateTimeFormat("es-CL",{dateStyle:"medium",timeStyle:"short",timeZone:"America/Santiago"}).format(new Date(value));
 type Viewer = { tooth:number; origin:DOMRect; trigger:HTMLElement };
 
-export function Periodontogram({exams,onSave,onDeleteReading,onEditReading,toothStatuses:savedStatuses,toothHistory=[],clinicianName,onMarkAbsent}:{clinicianName?:string;onMarkAbsent?:(tooth:number)=>Promise<void>;exams:PerioExam[];onSave:(exam:PerioExam)=>Promise<void>;onDeleteReading?:(tooth:number,examId:number,day:string)=>Promise<void>;onEditReading?:(tooth:number,examId:number,reading:PerioTooth,clinicalDate:string)=>Promise<void>;toothStatuses:Record<number,string>;toothHistory?:ToothHistoryEvent[]}) {
+export function Periodontogram({exams,onSave,onDeleteReading,onEditReading,toothStatuses:savedStatuses,toothHistory=[],clinicianName,onMarkAbsent,focusTooth,focusNonce}:{clinicianName?:string;onMarkAbsent?:(tooth:number)=>Promise<void>;focusTooth?:number;focusNonce?:number;exams:PerioExam[];onSave:(exam:PerioExam)=>Promise<void>;onDeleteReading?:(tooth:number,examId:number,day:string)=>Promise<void>;onEditReading?:(tooth:number,examId:number,reading:PerioTooth,clinicalDate:string)=>Promise<void>;toothStatuses:Record<number,string>;toothHistory?:ToothHistoryEvent[]}) {
   const [tooth,setTooth]=useState(16);
+  useEffect(()=>{if(!focusTooth)return;setTooth(focusTooth);const frame=requestAnimationFrame(()=>document.querySelector(`[data-perio-tooth="${focusTooth}"]`)?.scrollIntoView({block:"center",behavior:"smooth"}));return()=>cancelAnimationFrame(frame)},[focusTooth,focusNonce]);
   // Piezas dichas «ausente» durante el dictado guiado: se muestran como reborde en este examen; el odontograma solo cambia si el profesional lo confirma.
   const [sessionAbsent,setSessionAbsent]=useState<number[]>([]);
   const toothStatuses=sessionAbsent.length?{...savedStatuses,...Object.fromEntries(sessionAbsent.map(t=>[t,"Ausente"]))}:savedStatuses;
