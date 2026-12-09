@@ -223,7 +223,7 @@ export function Tooth3DModal({
           <p id="tooth-3d-title" className="text-lg font-semibold text-[#38304a]">FDI {formatFdi(tooth)} · {chileLabel(tooth)}</p>
           <p className="mt-0.5 text-sm text-[#5d7579]">{toothKindLabel(toothKind(tooth))} · {periodontalSites ? "seis sitios periodontales · solo lectura" : onSetCrownDetails ? "odontograma editable" : "solo lectura"}</p>
         </div>
-        <button ref={closeRef} type="button" className="rounded-lg p-2 text-[#4b3f5e] hover:bg-[#e7f3f1]" onClick={onClose} aria-label="Cerrar"><X className="size-5" /></button>
+        <button ref={closeRef} type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border-2 border-[#594775] bg-white px-3 text-sm font-bold text-[#4b3b62] shadow-sm hover:bg-[#e7f3f1] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#594775]/30" onClick={onClose} aria-label="Cerrar ventana de la pieza" title="Cerrar ventana de la pieza"><X className="size-5" /><span>Cerrar</span></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
         {editor}

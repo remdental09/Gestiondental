@@ -117,7 +117,7 @@ function AnamnesisReveal({ patientName, saved, guidance, onAnswer, origin, onClo
       <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-[#d62839] to-[#8f1a27] px-5 pb-4 pt-5 text-white">
         <div style={idx()} className="anam-item"><p className="text-xs font-semibold uppercase tracking-widest text-white/75">Anamnesis</p>
           <h2 className="text-2xl font-semibold leading-tight">{critical ? `Lo que debes saber de ${first}` : `${first}: sin alertas críticas`}</h2></div>
-        <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-full bg-white/20 p-2"><X className="size-5" /></button>
+        <button type="button" onClick={onClose} aria-label="Cerrar resumen de anamnesis" title="Cerrar resumen de anamnesis" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border-2 border-white bg-white px-3 text-sm font-bold text-[#8f1a27] shadow-lg transition hover:bg-[#fff3f3] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70"><X className="size-5" /><span>Cerrar</span></button>
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
         {alerts.map(a => <div key={a} style={idx()} className="anam-item flex items-start gap-3 rounded-xl border border-[#f0b7bd] bg-[#fff0f1] p-4"><AlertTriangle className="mt-0.5 size-6 shrink-0 text-[#d62839]" /><p className="text-lg font-semibold leading-snug text-[#8f1a27]">{a}</p></div>)}

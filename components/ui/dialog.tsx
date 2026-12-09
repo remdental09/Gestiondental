@@ -101,7 +101,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="dialog-header"
       // Línea fina bajo el título, con un tramo corto en coral: el único adorno de la ventana.
-      className={cn("relative flex flex-col gap-1.5 border-b border-current/10 pb-4 pr-10 text-left after:absolute after:-bottom-px after:left-0 after:h-0.5 after:w-10 after:rounded-full after:bg-[#ef895f] print:border-0 print:after:hidden", className)}
+      className={cn("relative flex flex-col gap-1.5 border-b border-current/10 pb-4 pr-28 text-left after:absolute after:-bottom-px after:left-0 after:h-0.5 after:w-10 after:rounded-full after:bg-[#ef895f] print:border-0 print:after:hidden", className)}
       {...props}
     />
   )

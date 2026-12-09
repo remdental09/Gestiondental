@@ -52,7 +52,7 @@ export function PerioToothModal({ tooth, chile, status, data, exams, toothHistor
           <p id="perio-tooth-title" className="text-lg font-semibold text-[#38304a]">FDI {formatFdi(tooth)} · Chile {chile}</p>
           <p className="mt-0.5 text-sm text-[#646072]">{KIND[(tooth % 10) - 1]} · {live ? "dictado guiado en curso" : "análisis periodontal de la pieza · solo lectura"}</p>
         </div>
-        <button ref={closeRef} type="button" className="rounded-lg p-2 text-[#4b3f5e] hover:bg-[#f7f1eb]" onClick={onClose} aria-label="Cerrar"><X className="size-5" /></button>
+        <button ref={closeRef} type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border-2 border-[#594775] bg-white px-3 text-sm font-bold text-[#4b3b62] shadow-sm hover:bg-[#f7f1eb] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#594775]/30" onClick={onClose} aria-label="Cerrar ventana periodontal" title="Cerrar ventana periodontal"><X className="size-5" /><span>Cerrar</span></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
         <div className={`grid grid-cols-1 gap-4 ${live ? "md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]" : "lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"}`}>

@@ -282,7 +282,7 @@ export function ClinicalVoiceAssistant({
   return <section className="rounded-xl border border-[#a9d6d2] bg-[#fbf7f4] p-4" aria-label="Asistente de voz">
     <div className="flex items-start justify-between gap-3">
       <div><p className="flex items-center gap-2 text-sm font-semibold text-[#594775]"><Volume2 className="size-4"/>Asistente de voz</p><p className="mt-1 text-xs leading-5 text-[#5b5769]">Habla después de cada pregunta. El asistente detecta la pausa y continúa; di “pasar” para dejar un dato pendiente.</p></div>
-      <button type="button" className="rounded-md p-1 text-[#646072] hover:bg-white" onClick={onClose} aria-label="Cerrar asistente"><X className="size-4"/></button>
+      <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border-2 border-[#594775] bg-white px-3 text-sm font-bold text-[#4b3b62] shadow-sm hover:bg-[#f5eff8] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#594775]/30" onClick={onClose} aria-label="Cerrar asistente de voz" title="Cerrar asistente de voz"><X className="size-5"/><span>Cerrar</span></button>
     </div>
 
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
