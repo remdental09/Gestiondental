@@ -2,7 +2,7 @@ import { and, count, desc, eq, gt, inArray, ne, sum } from "drizzle-orm";
 import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
-import { agendaReadTool, listAgenda } from "@/app/mcp-agenda";
+import { agendaAvailabilityTool, agendaReadTool, listAgenda, searchAgendaAvailability } from "@/app/mcp-agenda";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
@@ -83,6 +83,7 @@ const patientFields = { id: patients.id, name: patients.name, birthDate: patient
 
 const tools = [
   agendaReadTool,
+  agendaAvailabilityTool,
   ...evolutionReadTools,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
@@ -841,6 +842,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   }
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "list_agenda") return listAgenda(ownerId, input);
+  if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);
   if (name === "list_patient_evolutions") return listPatientEvolutions(ownerId, input);
