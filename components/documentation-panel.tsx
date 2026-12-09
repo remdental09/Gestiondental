@@ -23,6 +23,8 @@ import { mountPrintCopy, printNode, PRINT_CLASS } from "@/lib/print-node";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind } from "@/lib/document-dictation";
+import { applyLiveDocument, isLiveDocumentKind, liveDocumentNext, liveDocumentReady, liveDocumentSummary } from "@/lib/live-document";
+import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
 type SavedDocument = { id: number; patientId: number; kind: ClinicalDocumentKind; title: string; content: string; status: string; createdBy: string; createdByName: string; authorTitle?: string | null; createdAt: string; documentMark: string; stampMark?: string; stampLayout?: PrintableStampLayout | null; verifyToken?: string | null; contentHash?: string; issuedAt?: string; revokedAt?: string; revokedReason?: string; replacesId?: number | null; registration?: PublicRegistration | null; signature?: SignatureView | null };
@@ -270,12 +272,17 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   };
   const annul = (doc: SavedDocument) => { if (window.confirm("¿Desea anular este documento? Nunca se borra, pero la verificación por QR lo mostrará como anulado y no podrá deshacerse.")) void act("/api/documentos/anular", doc, "Documento anulado. La verificación por QR lo muestra como anulado."); };
 
-  const hasContent = fields[kind].some(field => content[field.key]?.trim()) || (kind === "receta" && parseMedications(content.medicamentos).length > 0);
-  const saveDraft = async () => {
-    if (!patient || !hasContent || saving) return;
+  const contentHas = (k: ClinicalDocumentKind, c: ClinicalDocumentContent) => fields[k].some(field => c[field.key]?.trim()) || (k === "receta" && parseMedications(c.medicamentos).length > 0);
+  const hasContent = contentHas(kind, content);
+  const savingRef = useRef(false);
+  /** Guarda el borrador y abre su vista de impresión. Niza pasa el contenido y el tipo que acaba de escribir (el estado aún no se dibuja). */
+  const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }): Promise<{ document?: SavedDocument; error?: string }> => {
+    const docKind = voice?.kind ?? kind, docContent = voice?.content ?? content;
+    if (!patient || !contentHas(docKind, docContent) || savingRef.current) return { error: !patient ? "No hay paciente elegido." : savingRef.current ? "Ya se está guardando." : "El documento está vacío." };
+    savingRef.current = true;
     setSaving(true); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId: patient.id, kind, content, replacesId: replacingId, ...(editingDraftId ? { draftId: editingDraftId } : {}) }) });
+      const response = await fetch("/api/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId: patient.id, kind: docKind, content: docContent, replacesId: replacingId, ...(editingDraftId ? { draftId: editingDraftId } : {}) }) });
       const data = await response.json() as { document?: SavedDocument; error?: string };
       if (!response.ok || !data.document) throw new Error(data.error || "No se pudo guardar el borrador.");
       const saved = data.document;
@@ -288,9 +295,59 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       setContent(blankContent()); setReplacingId(null); setEditingDraftId(null); setComposing(false);
       window.setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
       setNotice(wasEditing ? "Borrador actualizado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo." : "Borrador guardado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo.");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo guardar el borrador."); }
-    finally { setSaving(false); }
+      return { document: saved };
+    } catch (reason) { const message = reason instanceof Error ? reason.message : "No se pudo guardar el borrador."; setError(message); return { error: message }; }
+    finally { savingRef.current = false; setSaving(false); }
   };
+
+  // Niza (voz, con guantes): abre la receta o el certificado de esta ficha, escribe lo dictado, dice qué falta y guarda.
+  const contentRef = useRef(content);
+  const kindRef = useRef(kind);
+  const composingRef = useRef(composing);
+  const voiceRef = useRef({ skipped: [] as string[], revision: 0, key: "" });
+  const runVoiceRef = useRef<LiveDocumentHandler["run"]>(async () => ({}));
+  const runVoice: LiveDocumentHandler["run"] = async args => {
+    if (!patient) return { done: false, message: "Abre primero la ficha del paciente (find_patient y open_patient_record)." };
+    if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
+    const docKind = args.kind;
+    const voice = voiceRef.current;
+    let base = contentRef.current;
+    const opening = !composingRef.current || kindRef.current !== docKind;
+    if (opening) {
+      base = blankContent(); voice.skipped = []; voice.revision = 0; voice.key = "";
+      setKind(docKind); setComposing(true); setReplacingId(null); setEditingDraftId(null); setActiveDocumentId(null); setError(""); setNotice("");
+      window.setTimeout(() => scrollBelowHeader(composeRef.current), 120);
+    }
+    const change = applyLiveDocument(docKind, base, args, voice.skipped);
+    voice.skipped = change.skipped;
+    contentRef.current = change.content; kindRef.current = docKind; composingRef.current = true;
+    setContent(change.content);
+    const key = JSON.stringify([docKind, change.content, change.skipped]);
+    if (key !== voice.key) { voice.key = key; voice.revision += 1; }
+    const next = liveDocumentNext(docKind, change.content, change.skipped);
+    const ready = liveDocumentReady(docKind, change.content, change.skipped);
+    const summary = liveDocumentSummary(docKind, change.content, patient.name);
+    const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready };
+    if (change.problems.length) return { ...info, saved: false, problems: change.problems, nextQuestion: change.problems[0], message: "Pregunta: " + change.problems[0] };
+    if (args.save === true) {
+      if (!ready) return { ...info, saved: false, nextQuestion: next?.question, message: "Aún falta: " + (next?.question ?? "completar el documento") + " No se guardó." };
+      if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
+      const result = await saveDraft({ kind: docKind, content: change.content });
+      if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
+      voice.key = ""; voice.revision = 0; voice.skipped = [];
+      return { ...info, saved: true, documentId: result.document.id, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado y abierto en la vista de impresión. Para imprimirla se emite con QR: eso pide confirmación en pantalla.` };
+    }
+    return next
+      ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }
+      : { ...info, summary, message: "Completo. Lee summary entero en voz alta y pregunta «¿lo guardo?». Si dice que sí, llama save=true con expectedRevision " + voice.revision + "." };
+  };
+  useEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
+  useEffect(() => {
+    if (!patient) return;
+    const handler: LiveDocumentHandler = { patientId: patient.id, run: args => runVoiceRef.current(args) };
+    setLiveDocumentHandler(handler);
+    return () => clearLiveDocumentHandler(handler);
+  }, [patient]);
 
   const activeContent = useMemo(() => {
     if (!activeDocument) return null;

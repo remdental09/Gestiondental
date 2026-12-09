@@ -1,0 +1,352 @@
+import { fold, numberRuns } from "./dictation/spoken.ts";
+import { DOSE_UNITS, DOSE_UNIT_KEYS, MEDICATION_MAX, TIME_UNITS, VIAS, autoQuantityText, medicationDosis, medicationLine, parseAmount, type ClinicalDocumentContent, type Medication } from "./clinical-documents.ts";
+
+// Documentos de la ficha guiados por voz (Niza): receta, receta magistral, orden, certificado y consentimiento. El dentista tiene los guantes puestos: Niza abre el documento de la
+// ficha abierta, escribe lo dictado, pregunta solo lo que falta (en orden), lee el documento completo y lo guarda
+// cuando el profesional lo confirma. Aquí está la parte pura (sin pantalla): entender lo dictado, mezclarlo con lo
+// que ya está escrito, decidir la próxima pregunta y armar la lectura final. Nada de esto receta por su cuenta:
+// el medicamento, la dosis y la duración los dice siempre el profesional.
+
+export const LIVE_DOCUMENT_KINDS = ["receta", "receta_magistral", "orden", "certificado", "consentimiento"] as const;
+export type LiveDocumentKind = typeof LIVE_DOCUMENT_KINDS[number];
+export const isLiveDocumentKind = (value: unknown): value is LiveDocumentKind => typeof value === "string" && (LIVE_DOCUMENT_KINDS as readonly string[]).includes(value);
+
+type FlowStep = { key: string; question: string; required?: boolean; label: string };
+/**
+ * Campos que Niza pregunta uno a uno, en este orden (los mismos del formulario). Los no obligatorios se pueden
+ * saltar («sin observaciones»). Certificado: motivo → observaciones → vigencia (pedido de Luis).
+ * La receta médica pregunta sus medicamentos (ver MEDICATION_ORDER); sus instrucciones se escriben solo si las dicta.
+ */
+export const DOCUMENT_FLOW: Record<LiveDocumentKind, FlowStep[]> = {
+  receta: [],
+  receta_magistral: [
+    { key: "prescripcion", label: "fórmula", required: true, question: "¿Cuál es la fórmula? Componentes, concentración, forma farmacéutica y cantidad total." },
+    { key: "instrucciones", label: "instrucciones", question: "¿Instrucciones al paciente (modo de uso, frecuencia y duración)? Si no hay, di «sin instrucciones»." },
+  ],
+  orden: [
+    { key: "diagnostico", label: "diagnóstico o justificación", question: "¿Cuál es el diagnóstico o la justificación clínica? Si no la pones, di «sin diagnóstico»." },
+    { key: "examenes", label: "exámenes", required: true, question: "¿Qué exámenes o procedimientos pides?" },
+    { key: "observaciones", label: "observaciones", question: "¿Alguna indicación para quien realiza el examen? Si no hay, di «sin observaciones»." },
+  ],
+  certificado: [
+    { key: "motivo", label: "motivo", required: true, question: "¿Cuál es el motivo del certificado?" },
+    { key: "observaciones", label: "observaciones", question: "¿Alguna observación que quieras dejar consignada? Si no hay, di «sin observaciones»." },
+    { key: "vigencia", label: "vigencia", question: "¿Qué fecha o vigencia lleva? Si no corresponde, di «sin vigencia»." },
+  ],
+  consentimiento: [
+    { key: "procedimiento", label: "procedimiento", required: true, question: "¿Qué procedimiento se propone?" },
+    { key: "descripcion", label: "descripción y alcance", question: "¿Qué se realizará y qué queda fuera?" },
+    { key: "riesgos", label: "riesgos", question: "¿Qué riesgos y posibles complicaciones anoto?" },
+    { key: "alternativas", label: "alternativas", question: "¿Qué alternativas y consecuencias de no tratar anoto?" },
+    { key: "declaracion", label: "declaraciones", question: "¿Algún acuerdo o declaración específica? Si no hay, di «sin declaraciones»." },
+  ],
+};
+/** Campos de texto que la herramienta acepta por tipo (los del flujo más las instrucciones de la receta). */
+const documentFields = (kind: LiveDocumentKind) => kind === "receta" ? ["instrucciones", "prescripcion"] : DOCUMENT_FLOW[kind].map(step => step.key);
+const KIND_TITLE: Record<LiveDocumentKind, string> = { receta: "Receta", receta_magistral: "Receta magistral", orden: "Orden médica", certificado: "Certificado", consentimiento: "Consentimiento informado" };
+const MEDICATION_QUESTION: Record<string, string> = {
+  nombre: "¿Qué medicamento y en qué concentración?",
+  dosis: "¿Cuánto por toma? (por ejemplo, 1 comprimido)",
+  cada: "¿Cada cuántas horas?",
+  duracion: "¿Por cuántos días?",
+  via: "¿Por qué vía? (oral, sublingual, tópica, enjuague bucal…)",
+};
+export const MEDICATION_ORDER = ["nombre", "dosis", "cada", "duracion", "via"] as const;
+const FIELD_LABEL: Record<string, string> = { ...Object.fromEntries(Object.values(DOCUMENT_FLOW).flat().map(step => [step.key, step.label])), instrucciones: "instrucciones al paciente", prescripcion: "prescripción" };
+
+/** Fila nueva dictada: sin la posología por defecto del formulario (1 comprimido), para que Niza la pregunte. */
+export const voiceMedication = (): Medication => ({ nombre: "", dosis: "", via: "", cantidad: "", posologia: "", unidad: "", cada: "", cadaUnidad: "hora", duracion: "", duracionUnidad: "día", indicaciones: "" });
+
+// Palabras dichas → unidad de posología del formulario.
+const UNIT_WORDS: Array<[RegExp, string]> = [
+  [/^(?:comprimidos?|comp|pastillas?|pildoras?)$/, "comprimido"],
+  [/^(?:capsulas?|caps)$/, "cápsula"],
+  [/^tabletas?$/, "tableta"],
+  [/^sobres?$/, "sobre"],
+  [/^gotas?$/, "gota"],
+  [/^(?:ml|mililitros?|cc|centimetros? cubicos?)$/, "ml"],
+  [/^(?:cucharaditas?)$/, "cucharadita"],
+  [/^(?:enjuagues?|buches?|colutorios?)$/, "enjuague"],
+  [/^(?:aplicaciones?|aplicacion)$/, "aplicación"],
+  [/^(?:puffs?|inhalaciones?)$/, "puff"],
+  [/^ampollas?$/, "ampolla"],
+  [/^parches?$/, "parche"],
+  [/^supositorios?$/, "supositorio"],
+  [/^unidad(?:es)?$/, "unidad"],
+];
+const UNIT_PATTERN = "comprimidos?|comp|pastillas?|pildoras?|capsulas?|caps|tabletas?|sobres?|gotas?|ml|mililitros?|cc|cucharaditas?|enjuagues?|buches?|colutorios?|aplicaciones?|aplicacion|puffs?|inhalaciones?|ampollas?|parches?|supositorios?|unidad(?:es)?";
+const unitKey = (word: string) => UNIT_WORDS.find(([pattern]) => pattern.test(word))?.[1] ?? "";
+const TIME_WORDS: Array<[RegExp, string]> = [[/^(?:horas?|hrs?|h)$/, "hora"], [/^dias?$/, "día"], [/^semanas?$/, "semana"], [/^mes(?:es)?$/, "mes"], [/^anos?$/, "año"]];
+const timeKey = (word: string) => TIME_WORDS.find(([pattern]) => pattern.test(word))?.[1] ?? "";
+const TIME_PATTERN = "horas?|hrs?|h|dias?|semanas?|mes(?:es)?|anos?";
+
+const FRACTIONS: Record<string, string> = { medio: "0.5", media: "0.5", "un cuarto": "0.25", "uno y medio": "1.5", "una y media": "1.5" };
+const VIA_BY_FOLD = new Map(VIAS.map(via => [fold(via), via]));
+
+/** Cifras dichas con palabras → con números («quinientos» → 500, «cada ocho horas» → cada 8 horas). Las fracciones van antes. */
+export function digitsFromWords(text: string): string {
+  let out = ` ${fold(text).replace(/\s+/g, " ").trim()} `;
+  for (const [words, value] of Object.entries(FRACTIONS).sort((a, b) => b[0].length - a[0].length)) out = out.replace(new RegExp(` ${words} `, "g"), ` ${value} `);
+  out = out.trim();
+  const runs = numberRuns(out).filter(run => run.spoken).reverse();
+  for (const run of runs) {
+    // «un comprimido», «una cápsula» = 1; «un» suelto delante de otra palabra también es cantidad en una pauta.
+    out = out.slice(0, run.start) + String(run.value) + out.slice(run.end);
+  }
+  return out.replace(/(\d),(\d)/g, "$1.$2");
+}
+
+export type SpokenMedication = Partial<Pick<Medication, "nombre" | "posologia" | "unidad" | "cada" | "cadaUnidad" | "duracion" | "duracionUnidad" | "via" | "indicaciones">>;
+
+const INDICATION_PHRASES: Array<[RegExp, string]> = [
+  [/\b(?:despues de (?:las |cada )?comidas?|con (?:las )?comidas?|con alimentos?)\b/, "Tomar después de las comidas"],
+  [/\ben ayunas\b/, "Tomar en ayunas"],
+  [/\b(?:si (?:hay |tiene |presenta )?dolor|en caso de dolor|sos)\b/, "Solo si hay dolor"],
+  [/\bantes de (?:las )?comidas?\b/, "Tomar antes de las comidas"],
+  [/\bsin tragar\b|\bno tragar\b/, "No tragar"],
+];
+
+/**
+ * Entiende una pauta dicha: «amoxicilina 500 mg, 1 cápsula cada 8 horas por 7 días vía oral». Devuelve solo lo que oyó;
+ * lo que no dijo queda sin llenar para que Niza lo pregunte. La concentración (500 mg) queda en el nombre.
+ */
+export function parseSpokenMedication(text: string): SpokenMedication {
+  const said = digitsFromWords(String(text ?? "").slice(0, 400)).replace(/[;:]/g, ",");
+  if (!said.trim()) return {};
+  const found: SpokenMedication = {};
+  const cuts: number[] = [];
+  const note = (index: number | undefined) => { if (index !== undefined && index >= 0) cuts.push(index); };
+
+  const every = new RegExp(`\\bcada (\\d+(?:\\.\\d+)?)?\\s*(${TIME_PATTERN})?\\b`).exec(said);
+  if (every && (every[1] || every[2])) {
+    found.cada = every[1] ?? "1";
+    found.cadaUnidad = every[2] ? timeKey(every[2]) : "hora";
+    note(every.index);
+  } else {
+    const times = /\b(\d+) veces? (?:al|por) dia\b/.exec(said);
+    if (times && Number(times[1]) > 0 && 24 % Number(times[1]) === 0) { found.cada = String(24 / Number(times[1])); found.cadaUnidad = "hora"; note(times.index); }
+    else {
+      const daily = /\b(?:una vez al dia|1 vez al dia|al dia|diari[oa])\b/.exec(said);
+      if (daily) { found.cada = "1"; found.cadaUnidad = "día"; note(daily.index); }
+    }
+  }
+  const length = new RegExp(`\\b(?:por|durante|x) (\\d+(?:\\.\\d+)?) (${TIME_PATTERN})\\b`).exec(said);
+  if (length) { found.duracion = length[1]; found.duracionUnidad = timeKey(length[2]); note(length.index); }
+  const dose = new RegExp(`\\b(\\d+(?:\\.\\d+)?) (${UNIT_PATTERN})\\b`).exec(said);
+  if (dose) { found.posologia = dose[1]; found.unidad = unitKey(dose[2]); note(dose.index); }
+  const route = /\b(?:via |por via )?(enjuague bucal|sublingual|topica|oral|bucal|intramuscular|intravenosa|subcutanea|nasal|ocular|otica|rectal|transdermica|inhalatoria)\b/.exec(said);
+  if (route) { found.via = VIA_BY_FOLD.get(route[1]) ?? route[1]; note(route.index); }
+  else if (/\bvia\b/.test(said)) note(/\bvia\b/.exec(said)?.index);
+  const indications = INDICATION_PHRASES.filter(([pattern]) => pattern.test(said));
+  if (indications.length) { found.indicaciones = indications.map(([, value]) => value).join(". "); for (const [pattern] of indications) note(pattern.exec(said)?.index); }
+
+  // Nombre: lo que va antes de la pauta, sin muletillas («receta», «tomar», «de»).
+  const end = cuts.length ? Math.min(...cuts) : said.length;
+  const name = said.slice(0, end)
+    .replace(/^(?:(?:agrega|anota|pon|receta(?:le)?|indica(?:le)?|prescribe(?:le)?|medicamento|tomar|toma|el|la|una?)\s+)+/g, "")
+    .replace(/[\s,.-]*(?:tomar|toma|de|,)?\s*$/g, "")
+    .trim();
+  if (name) found.nombre = capitalizeName(restoreAccents(name, text)).replace(/\bmiligramos?\b/gi, "mg").replace(/\bmicrogramos?\b/gi, "mcg").replace(/\bgramos?\b/gi, "g").replace(/(\d)\.(\d)/g, "$1,$2");
+  return found;
+}
+
+/** Recupera las tildes del texto original para el nombre («ibuprofeno» queda igual, «ácido» vuelve a llevar tilde). */
+function restoreAccents(folded: string, original: string): string {
+  const words = String(original ?? "").normalize("NFC").split(/\s+/);
+  return folded.split(" ").map(word => words.find(candidate => fold(candidate).replace(/,(?=\d)/g, ".").replace(/[^a-z0-9.%]/g, "") === word) ?? word).join(" ").replace(/[,;:]+$/g, "");
+}
+const capitalizeName = (name: string) => name.charAt(0).toLocaleUpperCase("es-CL") + name.slice(1);
+
+/** Mezcla lo dictado en una fila: escribe solo lo que vino y recalcula pauta y cantidad igual que el formulario. */
+export function mergeMedication(row: Medication, patch: SpokenMedication): Medication {
+  const next: Medication = { ...row };
+  for (const [key, value] of Object.entries(patch) as Array<[keyof SpokenMedication, string | undefined]>) {
+    if (typeof value !== "string" || !value.trim()) continue;
+    next[key] = value.trim();
+  }
+  if (next.unidad && !DOSE_UNITS[next.unidad]) next.unidad = "";
+  if (next.via) next.via = VIA_BY_FOLD.get(fold(next.via)) ?? next.via;
+  const previousAuto = autoQuantityText(row);
+  if (!row.cantidad || row.cantidad === previousAuto) next.cantidad = autoQuantityText(next);
+  next.dosis = next.unidad ? medicationDosis(next) : next.dosis;
+  return next;
+}
+
+/** Lo que falta de un medicamento, en el orden en que se pregunta. */
+export function medicationPending(m: Medication): string[] {
+  const out: string[] = [];
+  if (!m.nombre.trim()) out.push("nombre");
+  if (!parseAmount(m.posologia) || !m.unidad) out.push("dosis");
+  if (!parseAmount(m.cada)) out.push("cada");
+  if (!parseAmount(m.duracion)) out.push("duracion");
+  if (!m.via.trim()) out.push("via");
+  return out;
+}
+
+export type LiveDocumentArgs = {
+  kind?: unknown; medications?: unknown; removeMedication?: unknown; skip?: unknown; [field: string]: unknown;
+};
+export type LiveDocumentChange = { content: ClinicalDocumentContent; skipped: string[]; written: string[]; problems: string[] };
+
+const NONE = /^(?:no|nada|ninguna?s?|sin [a-z ]{3,30}|no (?:hay|corresponde|aplica)|no lleva)\.?$/;
+const text = (value: unknown, max: number) => typeof value === "string" ? value.normalize("NFC").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max) : undefined;
+
+/** Filas del formulario (JSON de `medicamentos`), quitando la fila vacía que trae el formulario al abrirse. */
+export function editableRows(value: string | undefined): Medication[] {
+  try {
+    const list = JSON.parse(value || "[]") as unknown;
+    if (Array.isArray(list)) return list.filter(item => item && typeof item === "object").map(item => ({ ...voiceMedication(), ...Object.fromEntries(Object.entries(item as Record<string, unknown>).map(([k, v]) => [k, String(v ?? "")])) }) as Medication).filter(row => row.nombre.trim() || row.indicaciones?.trim() || row.cada || row.duracion);
+  } catch { /* vacío */ }
+  return [];
+}
+
+/** Aplica lo dictado al contenido del documento (sin pantalla). `skipped` recuerda lo que el profesional dijo que no lleva. */
+export function applyLiveDocument(kind: LiveDocumentKind, content: ClinicalDocumentContent, args: LiveDocumentArgs, skipped: string[]): LiveDocumentChange {
+  const next: ClinicalDocumentContent = { ...content };
+  const skip = new Set(skipped);
+  const written: string[] = [];
+  const problems: string[] = [];
+  const fields = documentFields(kind);
+  const required = new Set(DOCUMENT_FLOW[kind].filter(step => step.required).map(step => step.key));
+  for (const key of fields) {
+    const value = text((args as Record<string, unknown>)[key], 4000);
+    if (value === undefined) continue;
+    if (!value || NONE.test(fold(value))) { if (required.has(key)) { problems.push(`El ${FIELD_LABEL[key]} es obligatorio. Pregúntalo.`); continue; } next[key] = ""; skip.add(key); written.push(`${FIELD_LABEL[key]}: no lleva`); continue; }
+    next[key] = value; skip.delete(key); written.push(FIELD_LABEL[key]);
+  }
+  if (Array.isArray(args.skip)) for (const key of args.skip) if (typeof key === "string" && fields.includes(key) && !required.has(key)) { skip.add(key); if (!next[key]?.trim()) written.push(`${FIELD_LABEL[key]}: no lleva`); }
+
+  if (kind === "receta") {
+    let rows = editableRows(next.medicamentos);
+    const remove = Number(args.removeMedication);
+    if (Number.isInteger(remove) && remove >= 1) {
+      if (remove <= rows.length) { rows = rows.filter((_, i) => i !== remove - 1); written.push(`quité el medicamento ${remove}`); }
+      else problems.push(`No hay medicamento ${remove}; hay ${rows.length}.`);
+    }
+    if (Array.isArray(args.medications)) for (const raw of args.medications.slice(0, MEDICATION_MAX)) {
+      if (!raw || typeof raw !== "object") continue;
+      const item = raw as Record<string, unknown>;
+      const heard = typeof item.dictado === "string" ? parseSpokenMedication(item.dictado) : {};
+      const explicit: SpokenMedication = {};
+      for (const key of ["nombre", "posologia", "unidad", "cada", "cadaUnidad", "duracion", "duracionUnidad", "via", "indicaciones"] as const) {
+        const value = item[key];
+        if (typeof value === "number" && Number.isFinite(value)) explicit[key] = String(value);
+        else if (typeof value === "string" && value.trim()) explicit[key] = value.trim().slice(0, key === "indicaciones" ? 400 : 160);
+      }
+      if (explicit.unidad && !DOSE_UNITS[explicit.unidad]) { const key = unitKey(fold(explicit.unidad)) || DOSE_UNIT_KEYS.find(unit => fold(unit) === fold(explicit.unidad!)); if (key) explicit.unidad = key; else { problems.push(`No conozco la unidad «${explicit.unidad}». Pregunta: comprimido, cápsula, ml, gotas, sobre, enjuague…`); delete explicit.unidad; } }
+      for (const key of ["cadaUnidad", "duracionUnidad"] as const) if (explicit[key] && !TIME_UNITS[explicit[key]!]) { const time = timeKey(fold(explicit[key]!)); if (time) explicit[key] = time; else delete explicit[key]; }
+      const patch = { ...heard, ...explicit };
+      const number = Number(item.numero);
+      if (Number.isInteger(number) && number >= 1) {
+        if (number > rows.length + 1) { problems.push(`No hay medicamento ${number}; hay ${rows.length}.`); continue; }
+        if (number === rows.length + 1) { if (rows.length >= MEDICATION_MAX) { problems.push(`La receta admite hasta ${MEDICATION_MAX} medicamentos.`); continue; } rows.push(mergeMedication(voiceMedication(), patch)); }
+        else rows[number - 1] = mergeMedication(rows[number - 1], patch);
+        written.push(`medicamento ${number}`);
+      } else {
+        if (rows.length >= MEDICATION_MAX) { problems.push(`La receta admite hasta ${MEDICATION_MAX} medicamentos.`); continue; }
+        if (!Object.keys(patch).length) { problems.push("No entendí el medicamento. Pregunta cuál es."); continue; }
+        rows.push(mergeMedication(voiceMedication(), patch));
+        written.push(`medicamento ${rows.length}`);
+      }
+    }
+    next.medicamentos = rows.length ? JSON.stringify(rows) : "";
+  }
+  return { content: next, skipped: [...skip], written, problems };
+}
+
+export type LiveDocumentQuestion = { field: string; question: string; medication?: number };
+
+/** Próxima pregunta, una sola. Receta: cada medicamento en orden (nombre, dosis, cada, duración, vía). Los demás: su DOCUMENT_FLOW. */
+export function liveDocumentNext(kind: LiveDocumentKind, content: ClinicalDocumentContent, skipped: string[]): LiveDocumentQuestion | null {
+  if (kind !== "receta") {
+    for (const step of DOCUMENT_FLOW[kind]) if (!content[step.key]?.trim() && !(skipped.includes(step.key) && !step.required)) return { field: step.key, question: step.question };
+    return null;
+  }
+  const rows = editableRows(content.medicamentos);
+  if (!rows.length && !content.prescripcion?.trim()) return { field: "nombre", medication: 1, question: MEDICATION_QUESTION.nombre };
+  for (const [index, row] of rows.entries()) {
+    const missing = medicationPending(row)[0];
+    if (missing) return { field: missing, medication: index + 1, question: (rows.length > 1 || missing !== "nombre" ? `Medicamento ${index + 1}${row.nombre ? ` (${row.nombre})` : ""}: ` : "") + MEDICATION_QUESTION[missing] };
+  }
+  return null;
+}
+
+/** Lectura completa antes de guardar: lo que se imprimirá, en frases cortas. */
+export function liveDocumentSummary(kind: LiveDocumentKind, content: ClinicalDocumentContent, patientName = ""): string {
+  const parts: string[] = [];
+  const who = patientName ? ` para ${patientName}` : "";
+  if (kind === "certificado") {
+    parts.push(`Certificado${who}.`);
+    parts.push(`Motivo: ${content.motivo?.trim() || "sin motivo"}.`);
+    parts.push(content.observaciones?.trim() ? `Observaciones: ${content.observaciones.trim()}.` : "Sin observaciones.");
+    parts.push(content.vigencia?.trim() ? `Vigencia: ${content.vigencia.trim()}.` : "Sin vigencia.");
+    return parts.join(" ").replace(/\.\./g, ".");
+  }
+  if (kind !== "receta") {
+    parts.push(`${KIND_TITLE[kind]}${who}.`);
+    for (const step of DOCUMENT_FLOW[kind]) {
+      const value = content[step.key]?.trim();
+      parts.push(value ? `${capitalizeName(step.label)}: ${value}.` : `Sin ${step.label}.`);
+    }
+    return parts.join(" ").replace(/\.\./g, ".").replace(/\s+/g, " ");
+  }
+  const rows = editableRows(content.medicamentos);
+  parts.push(`Receta${who}, ${rows.length === 1 ? "1 medicamento" : `${rows.length} medicamentos`}.`);
+  rows.forEach((row, index) => {
+    const line = medicationLine(row).replace(/\(\d+ [^)]+\)/, "").replace(/\s+\./g, ".").trim();
+    parts.push(`${index + 1}: ${row.nombre}${line ? `, ${line}` : ""}${row.indicaciones?.trim() ? `. ${row.indicaciones.trim()}` : ""}${row.cantidad ? `. Cantidad a dispensar: ${row.cantidad}` : ""}.`);
+  });
+  if (content.prescripcion?.trim()) parts.push(`Otras prescripciones: ${content.prescripcion.trim()}.`);
+  if (content.instrucciones?.trim()) parts.push(`Instrucciones: ${content.instrucciones.trim()}.`);
+  return parts.join(" ").replace(/\.\./g, ".").replace(/\s+/g, " ");
+}
+
+/** ¿Tiene lo mínimo para guardarse? Receta: al menos un medicamento completo y ninguno a medias. Los demás: sus campos obligatorios y nada pendiente sin saltar. */
+export function liveDocumentReady(kind: LiveDocumentKind, content: ClinicalDocumentContent, skipped: string[]): boolean {
+  if (liveDocumentNext(kind, content, skipped) !== null) return false;
+  if (kind === "receta") return editableRows(content.medicamentos).length > 0 || Boolean(content.prescripcion?.trim());
+  return DOCUMENT_FLOW[kind].filter(step => step.required).every(step => Boolean(content[step.key]?.trim()));
+}
+
+export const liveDocumentNames = new Set(["fill_clinical_document"]);
+
+export const liveDocumentFunctions = [{
+  type: "function" as const,
+  name: "fill_clinical_document",
+  strict: false,
+  description: "Receta médica, receta magistral, orden de exámenes, certificado o consentimiento de la ficha ABIERTA, 100% por voz (el profesional tiene guantes: nunca le pidas tocar la pantalla). Abre el formulario, escribe lo dictado y devuelve nextQuestion (pregunta SOLO esa, una a la vez), patientAlerts, summary y revision. Receta: pasa cada medicamento en medications con dictado tal como lo dijo («amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días vía oral»); para completar o corregir uno usa numero. Los demás: escribe cada campo dictado (certificado: motivo, luego observaciones, luego vigencia); si dice que no lleva un campo opcional, pásalo en skip. Al quedar ready=true lee summary COMPLETO en voz alta y pregunta «¿lo guardo?»; solo con su sí llama save=true con expectedRevision: guarda el borrador y abre la vista de impresión. Nunca elijas tú medicamento, dosis ni duración.",
+  parameters: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: [...LIVE_DOCUMENT_KINDS], description: "receta (receta médica), receta_magistral, orden (orden de exámenes o procedimientos), certificado (certificado médico) o consentimiento (consentimiento informado)" },
+      medications: { type: "array", maxItems: MEDICATION_MAX, items: { type: "object", properties: {
+        numero: { type: "integer", minimum: 1, description: "Medicamento a completar o corregir (1, 2…). Sin numero se agrega uno nuevo." },
+        dictado: { type: "string", description: "Lo que dijo del medicamento, tal cual" },
+        nombre: { type: "string", description: "Nombre y concentración (Amoxicilina 500 mg)" },
+        posologia: { type: "string", description: "Cantidad por toma (1, 0.5)" },
+        unidad: { type: "string", description: "comprimido, cápsula, tableta, sobre, gota, ml, cucharadita, enjuague, aplicación…" },
+        cada: { type: "string" }, cadaUnidad: { type: "string", enum: ["hora", "día", "semana", "mes"] },
+        duracion: { type: "string" }, duracionUnidad: { type: "string", enum: ["día", "semana", "mes", "año"] },
+        via: { type: "string" }, indicaciones: { type: "string", description: "Por ejemplo «después de las comidas»" },
+      }, additionalProperties: false } },
+      removeMedication: { type: "integer", minimum: 1, description: "Quita ese medicamento de la receta" },
+      instrucciones: { type: "string", description: "Receta o receta magistral: instrucciones al paciente" },
+      prescripcion: { type: "string", description: "Receta magistral: fórmula. Receta: otras prescripciones en texto libre" },
+      diagnostico: { type: "string", description: "Orden: diagnóstico o justificación clínica" },
+      examenes: { type: "string", description: "Orden: exámenes o procedimientos, uno por línea" },
+      motivo: { type: "string", description: "Certificado: motivo" },
+      observaciones: { type: "string", description: "Certificado u orden: observaciones" },
+      vigencia: { type: "string", description: "Certificado: fecha o vigencia" },
+      procedimiento: { type: "string", description: "Consentimiento: procedimiento propuesto" },
+      descripcion: { type: "string", description: "Consentimiento: descripción y alcance" },
+      riesgos: { type: "string", description: "Consentimiento: riesgos y posibles complicaciones" },
+      alternativas: { type: "string", description: "Consentimiento: alternativas y consecuencias de no tratar" },
+      declaracion: { type: "string", description: "Consentimiento: declaraciones o acuerdos específicos" },
+      skip: { type: "array", items: { type: "string" }, description: "Campos opcionales que el profesional dijo que no lleva (observaciones, vigencia, instrucciones, diagnostico, declaracion…)" },
+      save: { type: "boolean", description: "true solo después de leer summary completo y oír su confirmación" },
+      expectedRevision: { type: "integer", minimum: 1, description: "revision devuelta junto al summary que leíste" },
+    },
+    required: ["kind"],
+    additionalProperties: false,
+  },
+}];

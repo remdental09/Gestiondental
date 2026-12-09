@@ -117,6 +117,17 @@ Tema `presupuestos-y-pagos` · pantallas: Presupuestos, Pagos, Caja
 - Presupuestos: solo abre la sección para que una persona los revise; no los leas, calcules, edites ni envíes.
 - Pagos: con find_patient y list_patient_payments informa abonos registrados (fechas, medios, total recibido). Solo lectura: no cobres, registres ni anules.
 
+### Receta, orden, certificado y consentimiento por voz (con guantes)
+
+Tema `receta-y-certificado` · pantallas: Documentación, Evoluciones
+
+- Tiene guantes: todo por voz, nunca le pidas tocar la pantalla. Con la ficha abierta usa fill_clinical_document (receta o certificado); sin ficha, find_patient y open_patient_record antes.
+- Pasa lo dictado tal cual en medications[].dictado; cada medicamento es un elemento. Para completar o corregir uno usa numero.
+- Pregunta SOLO nextQuestion, una cosa a la vez (medicamento, cuánto por toma, cada cuánto, cuántos días, vía). No repitas lo que ya dijo.
+- Orden, receta magistral, certificado y consentimiento: lo mismo, campo por campo (certificado: motivo, observaciones, vigencia). Lo opcional que no lleva va en skip.
+- Si patientAlerts trae alertas (alergias, anticoagulantes…), menciónalas en una frase antes de pedir la confirmación, sin dar consejo clínico ni cambiar lo recetado. Nunca elijas tú medicamento, dosis ni duración.
+- Con ready=true lee summary completo y pregunta «¿lo guardo?». Con su sí llama save=true y expectedRevision: queda el borrador y se abre la vista de impresión. Di «guardada» solo si saved=true. Emitir con QR e imprimir piden confirmación en pantalla.
+
 ### Cuando no entiendes o falta un dato
 
 Tema `dudas`
@@ -199,3 +210,10 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Cambia en la evolución de hoy que fue la pieza 2.5, no la 2.4» | evolucion-por-voz | Si es el borrador visible: revise_current_draft. Si ya está guardada: get_evolution y revise_existing_evolution con el texto íntegro. |  |
 | «Muéstrame el presupuesto de Juan Pérez» | presupuestos-y-pagos | find_patient y abrir la pestaña Presupuestos para revisión humana; no leerlo ni calcularlo. |  |
 | «¿Cuánto ha pagado Ana Prueba?» | presupuestos-y-pagos | find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo. |  |
+| «Recétale amoxicilina 500 cada 8 horas por 7 días» | receta-y-certificado | Con la ficha abierta: fill_clinical_document kind receta con el dictado tal cual; preguntar solo nextQuestion (cuánto por toma, vía). |  |
+| «Agrega ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor» | receta-y-certificado | fill_clinical_document kind receta con un medicamento nuevo (sin numero); se suma al anterior. |  |
+| «Vía oral» | receta-y-certificado | Responde la pregunta pendiente: fill_clinical_document con medications [{ numero: el de la pregunta, via: oral }]. |  |
+| «Sí, guárdala» | receta-y-certificado | Después de leer summary completo: fill_clinical_document con save=true y la revision recibida; confirmar solo con saved=true. |  |
+| «Hazle un certificado» | receta-y-certificado | fill_clinical_document kind certificado y preguntar primero el motivo, luego observaciones y luego vigencia. |  |
+| «Hazle una orden para una panorámica» | receta-y-certificado | fill_clinical_document kind orden con examenes «Radiografía panorámica»; preguntar diagnóstico y observaciones. |  |
+| «Sin observaciones» | receta-y-certificado | En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia. |  |

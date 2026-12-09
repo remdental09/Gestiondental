@@ -26,7 +26,7 @@ test('las funciones de navegación coinciden con las secciones y pestañas de la
 
 test('el asistente de voz queda montado fuera de Configuración para poder navegar', () => {
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /<GptLivePanel floating=\{section!=="Configuración"\} place=\{[^}]+\} screen=\{liveScreen\} onNavigate=\{liveNavigate\} onNewPatient=\{liveNewPatient\}\/>/);
+  assert.match(page, /<GptLivePanel floating=\{section!=="Configuración"\} place=\{[^}]+\} screen=\{liveScreen\} onNavigate=\{liveNavigate\} onNewPatient=\{liveNewPatient\} onOpenDocuments=\{liveOpenDocuments\}\/>/);
   assert.doesNotMatch(page, /<GptLivePanel\/>/);
 });
 
