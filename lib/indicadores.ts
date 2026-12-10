@@ -1,12 +1,13 @@
 /**
  * Indicadores económicos para la esquina de la app: UF, dólar observado y bitcoin.
  * Solo se consultan fuentes públicas sin clave; nunca se envía nada del espacio ni de pacientes.
- * UF y dólar: mindicador.cl (respaldo findic.cl). Bitcoin: CoinGecko (respaldo Binance, solo en dólares).
+ * UF: mindicador.cl → findic.cl → SII. Dólar: mindicador.cl → findic.cl → open.er-api.com → Coinbase.
+ * Bitcoin (US$): Coinbase → CoinGecko → Kraken → Binance.
  */
 
 /** `leido`: cuándo se obtuvo este valor de su fuente (cada indicador lleva la suya, para atenuar solo el que quedó viejo). */
 export type Indicador = { valor: number; fecha: string | null; leido?: string };
-export type Indicadores = { uf: Indicador | null; dolar: Indicador | null; btc: Indicador | null; consultado: string; fuentes: string[] };
+export type Indicadores = { uf: Indicador | null; dolar: Indicador | null; btc: Indicador | null; consultado: string; fuentes: string[]; errores?: string[] };
 
 export const MINDICADOR_URL = "https://mindicador.cl/api";
 export const FINDIC_UF_URL = "https://findic.cl/api/uf";
@@ -59,27 +60,75 @@ export function parseBinance(data: unknown): Indicador | null {
   return valor ? { valor, fecha: null } : null;
 }
 
-type Fetcher = (url: string) => Promise<unknown>;
+/** Valor del día en la tabla anual de UF del SII (respaldo si las API no responden). */
+export const siiUfUrl = (now: Date) => `https://www.sii.cl/valores_y_fechas/uf/uf${chileParts(now).year}.htm`;
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+function chileParts(now: Date) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).map(part => [part.type, part.value]));
+  return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day) };
+}
+/** Busca en el HTML del SII la sección del mes (id="mes_diciembre" o su título) y, dentro, el día de hoy: «<strong>9</strong></th><td>41.500,12</td>». */
+export function parseSiiUf(html: unknown, now: Date): Indicador | null {
+  if (typeof html !== "string") return null;
+  const { year, month, day } = chileParts(now);
+  const name = MONTHS[month - 1];
+  const lower = html.toLowerCase();
+  let from = lower.indexOf(`id="mes_${name}"`);
+  if (from < 0) from = lower.search(new RegExp(`>\\s*${name}\\s*<`));
+  if (from < 0) return null;
+  const nextMonth = MONTHS.slice(month).map(other => lower.indexOf(`id="mes_${other}"`, from + 1)).find(index => index > 0);
+  const section = html.slice(from, nextMonth ?? from + 20000);
+  const match = new RegExp(`<strong>\\s*${day}\\s*</strong>\\s*</th>\\s*<td[^>]*>\\s*([\\d.]+,\\d{1,2})\\s*<`, "i").exec(section);
+  const valor = match ? positive(match[1].replace(/\./g, "").replace(",", ".")) : null;
+  return valor ? { valor, fecha: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T12:00:00.000Z` } : null;
+}
 
-/** Pide cada fuente con su respaldo; una fuente caída no tumba a las demás. */
+/** Coinbase (exchange-rates?currency=BTC) → { data: { rates: { USD, CLP } } }: bitcoin en US$ y, de paso, el dólar de mercado (CLP por USD). */
+export const COINBASE_URL = "https://api.coinbase.com/v2/exchange-rates?currency=BTC";
+export function parseCoinbase(data: unknown): { btc: Indicador | null; dolar: Indicador | null } {
+  const rates = record(record(record(data)?.data)?.rates);
+  const usd = positive(rates?.USD), clpPerBtc = positive(rates?.CLP);
+  return { btc: usd ? { valor: usd, fecha: null } : null, dolar: usd && clpPerBtc ? { valor: clpPerBtc / usd, fecha: null } : null };
+}
+/** open.er-api.com (tipo de cambio diario, sin clave) → { result: "success", rates: { CLP } } */
+export const ER_API_URL = "https://open.er-api.com/v6/latest/USD";
+export function parseErApi(data: unknown): Indicador | null {
+  const root = record(data);
+  const valor = root?.result === "success" ? positive(record(root.rates)?.CLP) : null;
+  const seconds = positive(root?.time_last_update_unix);
+  return valor ? { valor, fecha: seconds ? new Date(seconds * 1000).toISOString() : null } : null;
+}
+/** Kraken → { error: [], result: { XXBTZUSD: { c: ["97000.1", "0.01"] } } } */
+export const KRAKEN_URL = "https://api.kraken.com/0/public/Ticker?pair=XBTUSD";
+export function parseKraken(data: unknown): Indicador | null {
+  const result = record(record(data)?.result);
+  const pair = result ? record(Object.values(result)[0]) : null;
+  const last = Array.isArray(pair?.c) ? positive(pair!.c[0]) : null;
+  return last ? { valor: last, fecha: null } : null;
+}
+
+type Fetcher = (url: string, as?: "json" | "text") => Promise<unknown>;
+
+/**
+ * Pide todas las fuentes a la vez y toma, para cada indicador, la primera que responda bien (en orden de preferencia).
+ * Una fuente caída no tumba a las demás; `errores` dice cuál falló y por qué (sin datos del espacio).
+ */
 export async function fetchIndicadores(get: Fetcher, now = new Date()): Promise<Indicadores> {
-  const safe = (url: string) => get(url).catch(() => null);
+  const errores: string[] = [];
+  const safe = (name: string, url: string, as: "json" | "text" = "json") => get(url, as).catch((error: unknown) => { errores.push(`${name}: ${error instanceof Error ? error.message : "error"}`); return null; });
+  const [mindicador, findicUf, findicDolar, sii, coinbase, gecko, kraken, binance, erApi] = await Promise.all([
+    safe("mindicador.cl", MINDICADOR_URL), safe("findic.cl UF", FINDIC_UF_URL), safe("findic.cl dólar", FINDIC_DOLAR_URL), safe("SII", siiUfUrl(now), "text"),
+    safe("Coinbase", COINBASE_URL), safe("CoinGecko", COINGECKO_URL), safe("Kraken", KRAKEN_URL), safe("Binance", BINANCE_URL), safe("open.er-api.com", ER_API_URL),
+  ]);
   const fuentes: string[] = [];
-  const [mindicador, gecko] = await Promise.all([safe(MINDICADOR_URL), safe(COINGECKO_URL)]);
-  let { uf, dolar } = parseMindicador(mindicador);
-  if (uf || dolar) fuentes.push("mindicador.cl");
-  if (!uf || !dolar) {
-    const [findicUf, findicDolar] = await Promise.all([uf ? null : safe(FINDIC_UF_URL), dolar ? null : safe(FINDIC_DOLAR_URL)]);
-    const backupUf = uf ? null : parseFindic(findicUf), backupDolar = dolar ? null : parseFindic(findicDolar);
-    if (backupUf || backupDolar) fuentes.push("findic.cl");
-    uf = uf ?? backupUf; dolar = dolar ?? backupDolar;
-  }
-  let btc = parseCoinGecko(gecko);
-  if (btc) fuentes.push("CoinGecko");
-  else { btc = parseBinance(await safe(BINANCE_URL)); if (btc) fuentes.push("Binance"); }
+  const first = (options: Array<[string, Indicador | null]>) => { const hit = options.find(([, value]) => value); if (hit) fuentes.push(hit[0]); return hit?.[1] ?? null; };
+  const fromMindicador = parseMindicador(mindicador), fromCoinbase = parseCoinbase(coinbase);
+  const uf = first([["mindicador.cl", fromMindicador.uf], ["findic.cl", parseFindic(findicUf)], ["SII", parseSiiUf(sii, now)]]);
+  const dolar = first([["mindicador.cl", fromMindicador.dolar], ["findic.cl", parseFindic(findicDolar)], ["open.er-api.com", parseErApi(erApi)], ["Coinbase", fromCoinbase.dolar]]);
+  const btc = first([["Coinbase", fromCoinbase.btc], ["CoinGecko", parseCoinGecko(gecko)], ["Kraken", parseKraken(kraken)], ["Binance", parseBinance(binance)]]);
   const leido = now.toISOString();
   const stamp = (item: Indicador | null) => (item ? { ...item, leido } : null);
-  return { uf: stamp(uf), dolar: stamp(dolar), btc: stamp(btc), consultado: leido, fuentes };
+  return { uf: stamp(uf), dolar: stamp(dolar), btc: stamp(btc), consultado: leido, fuentes: [...new Set(fuentes)], errores };
 }
 
 /** Une una lectura nueva con la anterior: si una fuente falla, se conserva su último valor bueno. */

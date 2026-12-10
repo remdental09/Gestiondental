@@ -29,6 +29,9 @@ export function IndicadoresTicker() {
   const visible = useIndicadoresVisible();
   const [data, setData] = useState<Indicadores | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // Por qué no hay valores (se muestra al pasar el mouse), para que el indicador nunca desaparezca sin explicación.
+  const [problem, setProblem] = useState("");
+  const [showProblem, setShowProblem] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -38,8 +41,11 @@ export function IndicadoresTicker() {
       setNow(Date.now());
       try {
         const response = await fetch("/api/indicadores", { cache: "no-store" });
-        if (!response.ok) return;
-        const next = await response.json() as Indicadores;
+        const body = await response.json().catch(() => null) as (Indicadores & { error?: string }) | null;
+        if (!alive) return;
+        if (!response.ok || !body?.consultado) { setProblem(response.status === 401 ? "" : `${body?.error ?? `Error ${response.status}`}${body?.errores?.length ? ` (${body.errores.join("; ")})` : ""}`); return; }
+        setProblem("");
+        const next = body;
         if (!alive || !next?.consultado) return;
         // Si el servidor trae solo algunos valores, se conservan los anteriores de este navegador (con su propia hora).
         setData(previous => {
@@ -47,7 +53,7 @@ export function IndicadoresTicker() {
           try { window.localStorage.setItem(LAST_KEY, JSON.stringify(merged)); } catch { /* sin almacenamiento */ }
           return merged;
         });
-      } catch { /* sin conexión: queda el último valor, atenuado */ }
+      } catch { if (alive) setProblem("Sin conexión."); /* queda el último valor, atenuado */ }
     };
     void load();
     const timer = window.setInterval(load, CLIENT_REFRESH_MS);
@@ -56,14 +62,23 @@ export function IndicadoresTicker() {
     return () => { alive = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [visible]);
 
-  if (!visible || !data) return null;
+  if (!visible) return null;
+  if (!data) return problem ? (
+    <p data-testid="indicadores" data-estado="sin-datos" title={`UF, dólar y bitcoin no disponibles por ahora: ${problem} Se reintenta solo.`} onClick={() => setShowProblem(open => !open)}
+      className="order-last flex w-full cursor-help flex-wrap justify-end gap-x-2 text-[11px] leading-tight text-[#6e6b7b] opacity-60 md:order-none md:w-auto print:hidden">
+      <span className="whitespace-nowrap"><span className="font-semibold uppercase tracking-wide">UF</span> —</span>
+      <span className="whitespace-nowrap"><span className="font-semibold uppercase tracking-wide">Dólar</span> —</span>
+      <span className="whitespace-nowrap"><span className="font-semibold uppercase tracking-wide">BTC</span> —</span>
+      {showProblem && <span className="basis-full text-right" data-testid="indicadores-problema">No disponibles: {problem}</span>}
+    </p>
+  ) : null;
   const entries: Array<[string, Indicador | null, (valor: number) => string]> = [["UF", data.uf, formatUf], ["Dólar", data.dolar, formatDolar], ["BTC", data.btc, formatBtc]];
   const items = entries.filter((entry): entry is [string, Indicador, (valor: number) => string] => Boolean(entry[1]))
     .map(([label, item, format]) => ({ label, value: format(item.valor), stale: isItemStale(item, data, now), at: readAt(item, data) }));
   if (!items.length) return null;
   const oldest = items.filter(item => item.stale).map(item => item.at).sort()[0];
   const time = chileTime(oldest ?? data.consultado);
-  const title = `UF y dólar observado del día; bitcoin en dólares. Actualizado ${time} (hora de Chile). Fuentes: ${data.fuentes.join(", ") || "—"}. Se puede ocultar en Configuración.`;
+  const title = `UF y dólar del día; bitcoin en dólares. Actualizado ${time} (hora de Chile). Fuentes: ${data.fuentes.join(", ") || "—"}.${problem ? ` Último intento: ${problem}` : ""} Se puede ocultar en Configuración.`;
   return (
     <p data-testid="indicadores" title={title} aria-label={`Indicadores: ${items.map(item => `${item.label} ${item.value}`).join(", ")}. Actualizado ${time}.`}
       className={`order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:flex-col md:items-end md:gap-0 xl:flex-row xl:items-center xl:gap-x-2 print:hidden`}>
