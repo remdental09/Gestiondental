@@ -19,7 +19,8 @@ let googleLive = null;
 let schedules = [];
 let agendaBlocks = [];
 let boxes = [{ id: 1, enabled: true }];
-let signals = { confirmed: {}, sent: {}, priorities: [] };
+const noSignals = () => ({ confirmed: {}, sent: {}, priorities: [], unavailable: [] });
+let signals = noSignals();
 const clockMinutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 const clockText = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 const imports = {
@@ -204,6 +205,7 @@ test('Niza ve la confirmación por correo, el correo sin respuesta y las priorit
   signals = {
     confirmed: { 9700: '2026-12-09T22:00:00Z', 9702: '2026-12-09T12:00:00Z' },
     sent: { [-701]: '2026-12-08T15:00:00Z', [-700]: '2026-12-08T15:00:00Z' },
+    unavailable: [],
     priorities: [{ eventId: -700, eventIds: [-700, 9700], day, time: '18:00', who: 'Paciente Confirma', patientId: 700, reason: 'Control', note: 'Llevar provisorio', remindDays: 2, repeatEvery: 0, readyAt: null }],
   };
   try {
@@ -232,14 +234,14 @@ test('Niza ve la confirmación por correo, el correo sin respuesta y las priorit
     const byName = await exported.listAgenda('owner', { from: '2026-12-07', to: '2026-12-13', query: 'confirma' });
     assert.equal(byName.appointments[0].confirmation, 'confirmada');
     assert.ok((await exported.listAgenda('owner', { confirmation: 'quizas' })).error);
-  } finally { agenda.splice(-extra.length); signals = { confirmed: {}, sent: {}, priorities: [] }; }
+  } finally { agenda.splice(-extra.length); signals = noSignals(); }
 });
 
 test('una página con muchos datos se acorta bajo el límite de la voz sin perder citas', async () => {
   const long = 'x'.repeat(170);
   const extra = Array.from({ length: 12 }, (_, i) => row({ id: 800 + i, patientId: 800 + i, patientName: `Paciente Largo ${i} ${long}`, reason: long, day: '2026-12-14', start: `${String(8 + i).padStart(2, '0')}:00`, professional: long }));
   agenda.push(...extra);
-  signals = { confirmed: {}, sent: Object.fromEntries(extra.map(r => [-r.id, '2026-12-08T15:00:00Z'])), priorities: extra.map(r => ({ eventId: -r.id, eventIds: [-r.id], note: long, readyAt: null })) };
+  signals = { unavailable: [], confirmed: {}, sent: Object.fromEntries(extra.map(r => [-r.id, '2026-12-08T15:00:00Z'])), priorities: extra.map(r => ({ eventId: -r.id, eventIds: [-r.id], note: long, readyAt: null })) };
   try {
     const seen = [];
     let offset = 0, pages = 0;
@@ -250,5 +252,31 @@ test('una página con muchos datos se acorta bajo el límite de la voz sin perde
       offset = page.nextOffset; pages++;
     } while (offset !== null && pages < 20);
     assert.equal(new Set(seen).size, 12);
-  } finally { agenda.splice(-extra.length); signals = { confirmed: {}, sent: {}, priorities: [] }; }
+  } finally { agenda.splice(-extra.length); signals = noSignals(); }
+});
+
+test('una cita de Google movida en vivo no hereda la confirmación de la hora anterior; la estrella sí la sigue', async () => {
+  const cached = row({ source: 'cal', id: 9900, patientId: null, patientName: 'Evento Movido', reason: '', day: '2026-12-10', start: '10:00', googleCalendarKey: 'g:account:calendar', googleEventKey: 'moved', declined: true });
+  agenda.push(cached);
+  googleLive = [{ calendarKey: 'g:account:calendar', eventId: 'moved', title: 'Evento Movido', start: '2026-12-10T15:00:00-03:00', end: '2026-12-10T15:30:00-03:00' }];
+  signals = { ...noSignals(), confirmed: { 9900: '2026-12-09T10:00:00Z' }, sent: { 9900: '2026-12-08T10:00:00Z' }, priorities: [{ eventId: 9900, eventIds: [9900], note: '', readyAt: null }] };
+  try {
+    const result = await exported.listAgenda('owner', { from: '2026-12-10', to: '2026-12-10', query: 'movido' });
+    assert.equal(result.appointments[0].time, '15:00');
+    assert.equal(result.appointments[0].confirmation, 'sin_confirmar');
+    assert.equal(result.appointments[0].confirmedAt, undefined);
+    assert.equal(result.appointments[0].mailSentAt, undefined);
+    assert.ok(result.appointments[0].priority);
+  } finally { agenda.splice(agenda.indexOf(cached), 1); googleLive = null; signals = noSignals(); }
+});
+
+test('si una fuente de confirmaciones o prioritarias falla, lo dice en vez de darlas por ausentes', async () => {
+  signals = { ...noSignals(), unavailable: ['prioritarias'] };
+  try {
+    const result = await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15', priorityOnly: true });
+    assert.equal(result.signalsCheck, 'partial');
+    assert.deepEqual(plain(result.unavailableSignals), ['prioritarias']);
+    assert.match(result.signalsNote, /no afirmes/);
+  } finally { signals = noSignals(); }
+  assert.equal((await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15' })).signalsCheck, 'complete');
 });

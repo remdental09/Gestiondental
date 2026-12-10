@@ -35,7 +35,7 @@ export const todayInChile = (now = new Date()) => new Intl.DateTimeFormat("en-CA
 export const agendaReadTool = {
   name: "list_agenda",
   title: "Recorrer la agenda",
-  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó) y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Solo citas source «app» se pueden mover o cancelar por voz.",
+  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó) y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Solo citas source «app» se pueden mover o cancelar por voz.",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD; por defecto hoy" },
     to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 366 días desde from); por defecto from + 6 días" },
@@ -90,7 +90,8 @@ export function combineLiveAgenda(base: BoxAppointment[], live: LiveGoogleAgenda
       && row.patientId !== null && (old?.patientId != null ? old.patientId === row.patientId : matchesPatientName(g.title, row.patientName)));
     if (twins.length === 1) continue;
     if (old) {
-      out.push({ ...old, patientName: old.patientId === null ? g.title : old.patientName, reason: old.patientId === null ? "" : g.title, day: when.day, start: when.time, minutes });
+      out.push({ ...old, patientName: old.patientId === null ? g.title : old.patientName, reason: old.patientId === null ? "" : g.title, day: when.day, start: when.time, minutes,
+        ...(old.day !== when.day || old.start !== when.time ? { movedSinceImport: true, declined: false } : {}) });
     } else {
       out.push({ key, source: "cal", id: 0, patientId: null, patientName: g.title, phone: "", day: when.day, start: when.time, minutes,
         reason: "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: "agendada", google: true, needsPatient: true,
@@ -175,8 +176,10 @@ const eventIdsOf = (row: BoxAppointment) => row.source === "app" ? [-row.id, ...
 /** Lo mismo que la agenda semanal pinta en la tarjeta: «✓ Confirmada», «Correo enviado…», «✗ Avisó que no asistirá» y la estrella. */
 export function agendaSignalsFor(row: BoxAppointment, signals: AgendaSignals) {
   const ids = eventIdsOf(row);
-  const confirmedAt = ids.map(id => signals.confirmed[id]).find(Boolean) ?? null;
-  const mailSentAt = ids.map(id => signals.sent[id]).find(Boolean) ?? null;
+  // La respuesta y el correo valen para la hora a la que se enviaron; si Google ya la movió, quedan sin efecto (la estrella sigue a la cita).
+  const timed = row.movedSinceImport ? [] : ids;
+  const confirmedAt = timed.map(id => signals.confirmed[id]).find(Boolean) ?? null;
+  const mailSentAt = timed.map(id => signals.sent[id]).find(Boolean) ?? null;
   const star = signals.priorities.find(item => item.eventIds.some(id => ids.includes(id)));
   const confirmation: Confirmation = PAST_CONFIRMATION.has(row.status) ? "no_aplica"
     : row.declined && !confirmedAt ? "no_asistira"
@@ -245,7 +248,9 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
       from, to, count: matching.length, offset, truncated: more, nextOffset: more ? end : null,
       sources: { speakDent: rows.filter(row => row.source === "app").length, googleOnly: rows.filter(row => row.source === "cal").length, googleCheck: googleChecked ? "live_enabled_calendars" : "imported_only" },
       summary,
+      ...(signals.unavailable.length ? { signalsCheck: "partial", unavailableSignals: signals.unavailable } : { signalsCheck: "complete" }),
       appointments: matching.slice(offset, end).map(item),
+      ...(signals.unavailable.length ? { signalsNote: "No se pudo leer " + signals.unavailable.join(", ") + ": una cita «sin_confirmar» o sin estrella puede no estar al día. Dilo y no afirmes que no confirmó o que no es prioritaria." } : {}),
       note: more ? "Hay más citas: continúa con nextOffset." : matching.length ? undefined
         : confirmationFilter !== null || input.priorityOnly === true ? "Ninguna cita del rango cumple ese filtro de confirmación o prioridad; summary cuenta todas las del rango."
         : "Ninguna cita en ese rango con esos filtros. Antes de decir que no existe, prueba un rango más amplio, otro nombre o solo el apellido.",

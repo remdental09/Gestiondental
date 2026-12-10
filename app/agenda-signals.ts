@@ -10,15 +10,23 @@ import type { PriorityItem } from "@/lib/priority";
  * negativo = cita de la ficha (-appointments.id), positivo = evento de Google Calendar (calendar_events.id).
  * Cada fuente falla por separado: si una tabla no existe, las demás se siguen leyendo.
  */
-export type AgendaSignals = { confirmed: Record<number, string>; sent: Record<number, string>; priorities: PriorityItem[] };
+export type AgendaSignals = {
+  confirmed: Record<number, string>; sent: Record<number, string>; priorities: PriorityItem[];
+  /** Fuentes que no se pudieron leer: sus citas no se pueden dar por «sin confirmar» ni «sin estrella». */
+  unavailable: ("confirmaciones" | "correos" | "whatsapp" | "prioritarias")[];
+};
 
 export async function loadAgendaSignals(ownerId: string, today: string): Promise<AgendaSignals> {
+  const unavailable: AgendaSignals["unavailable"] = [];
+  const read = <T>(source: AgendaSignals["unavailable"][number], promise: Promise<T>, empty: T) =>
+    promise.catch(() => { if (!unavailable.includes(source)) unavailable.push(source); return empty; });
   const [byCalendar, ownByMail, whatsapp, sent, priorities] = await Promise.all([
-    loadConfirmations(ownerId).catch(() => ({} as Record<number, string>)),
-    confirmedOwnByMail(ownerId).catch(() => ({} as Record<number, string>)),
-    loadWhatsAppAnswers(ownerId).then(answers => answers.confirmed).catch(() => ({} as Record<number, string>)),
-    sentReminders(ownerId).catch(() => ({} as Record<number, string>)),
-    listPriorities(ownerId, today).catch(() => [] as PriorityItem[]),
+    read("confirmaciones", loadConfirmations(ownerId), {} as Record<number, string>),
+    read("correos", confirmedOwnByMail(ownerId), {} as Record<number, string>),
+    read("whatsapp", loadWhatsAppAnswers(ownerId).then(answers => answers.confirmed), {} as Record<number, string>),
+    read("correos", sentReminders(ownerId), {} as Record<number, string>),
+    read("prioritarias", listPriorities(ownerId, today), [] as PriorityItem[]),
   ]);
-  return { confirmed: { ...byCalendar, ...ownByMail, ...whatsapp }, sent, priorities };
+  if (unavailable.length) console.warn("agenda de Niza: fuentes sin leer", unavailable.join(", "));
+  return { confirmed: { ...byCalendar, ...ownByMail, ...whatsapp }, sent, priorities, unavailable };
 }

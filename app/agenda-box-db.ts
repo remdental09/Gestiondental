@@ -147,6 +147,8 @@ export type BoxAppointment = {
   googleEventKey?: string;
   /** Cita de la app enlazada a un evento de Google: id de ese evento (las confirmaciones y estrellas pueden estar en él). */
   calendarEventId?: number | null;
+  /** Evento de Google que en vivo tiene otra hora que la importada: lo registrado para la hora anterior (respuesta, correo) no vale. */
+  movedSinceImport?: boolean;
   /** Horas del ciclo (ISO): llegó a la sala de espera, pasó a box, terminó. */
   arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null;
 };
