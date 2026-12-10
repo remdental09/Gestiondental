@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { IDLE_NOTICE, isConversationActivity, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, shouldCloseOnPause } from '../lib/live-idle.ts';
 
-test('Niza se desactiva a los 8 segundos de silencio, dentro de lo que permite la API (5 a 60)', () => {
-  assert.equal(LIVE_IDLE_SECONDS, 8);
+test('Niza se desactiva a los 15 segundos de silencio, dentro de lo que permite la API (5 a 60)', () => {
+  assert.equal(LIVE_IDLE_SECONDS, 15);
   assert.ok(LIVE_IDLE_SECONDS >= 5 && LIVE_IDLE_SECONDS <= 60);
-  assert.match(IDLE_NOTICE, /8 segundos de silencio/);
+  assert.match(IDLE_NOTICE, /15 segundos de silencio/);
   assert.ok(LIVE_FIRST_WAKE_SECONDS > LIVE_IDLE_SECONDS);
 });
 

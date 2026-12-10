@@ -6,9 +6,9 @@ import { LIVE_IDLE_SECONDS } from "../lib/live-idle.ts";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("mostrando un resultado Niza espera un minuto, no los 8 segundos de siempre", () => {
+test("mostrando un resultado Niza espera un minuto, no los 15 segundos de siempre", () => {
   assert.equal(LIVE_SHOW_IDLE_SECONDS, 60);
-  assert.equal(LIVE_IDLE_SECONDS, 8);
+  assert.equal(LIVE_IDLE_SECONDS, 15);
   assert.match(VIEW_IDLE_NOTICE, /60 segundos/);
 });
 
