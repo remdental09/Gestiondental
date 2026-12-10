@@ -1,5 +1,5 @@
 import { chileDay } from "@/lib/chile-day";
-import { buildRawMessage, isSendWindow, reminderEmail, selectReminders, whenParts } from "@/lib/appointment-mail";
+import { answerNoticeEmail, buildRawMessage, isSendWindow, reminderEmail, selectReminders, whenParts } from "@/lib/appointment-mail";
 import { nextDay, patientForEvent, type TodayEvent, type TodayPatient } from "@/lib/today-agenda";
 import { isValidEmail } from "@/lib/appointment-mail";
 import { loadHints } from "@/app/calendar-hints-db";
@@ -7,7 +7,7 @@ import { loadAttendance } from "@/app/attendance-db";
 import { appointmentsAsEvents } from "@/lib/appointment-events";
 import { canMarkConfirmed } from "@/lib/confirmacion-whatsapp";
 import { loadProfile } from "@/app/clinician-profile-db";
-import { deleteReminder, ensureMailTables, getSender, insertReminder, replaceReminder, listEnabledSenders, mailDb, recordRun, sentKeys, type MailSender } from "@/app/appointment-mail-db";
+import { deleteReminder, markNotice, pendingNotices, ensureMailTables, getSender, insertReminder, replaceReminder, listEnabledSenders, mailDb, recordRun, sentKeys, type MailSender } from "@/app/appointment-mail-db";
 import { sendMailWithSender } from "@/app/drive-oauth";
 
 const MAX_PER_RUN = 30;
@@ -196,4 +196,41 @@ export async function sendTestMail(ownerId: string) {
   });
   await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: profile?.clinicName || undefined, to: sender.google_email, ...mail, subject: "[Prueba] " + mail.subject }));
   return "Prueba con datos de ejemplo (mañana no hay citas pendientes con correo en la ficha)";
+}
+
+/** Nombre que se ve en la agenda para la cita del correo: ficha de la cita propia o del evento de Google, o el título del evento. */
+async function patientNameOf(ownerId: string, eventId: number): Promise<string> {
+  const db = mailDb();
+  if (!db) return "";
+  const row = eventId < 0
+    ? await db.prepare("SELECT p.name AS name FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id WHERE a.owner_id = ? AND a.id = ?").bind(ownerId, -eventId).first<{ name: string | null }>()
+    : await db.prepare("SELECT COALESCE(p.name, e.title) AS name FROM calendar_events e LEFT JOIN patients p ON p.id = e.patient_id AND p.owner_id = e.owner_id WHERE e.owner_id = ? AND e.id = ?").bind(ownerId, eventId).first<{ name: string | null }>();
+  return row?.name ?? "";
+}
+
+/** Avisa al clínico, en su propio correo de envío (el mismo que mandó la confirmación), las respuestas de pacientes pendientes.
+ * Una sola vez por respuesta: si Gmail falla, el aviso sigue pendiente, se reintenta cada hora y el error queda en el estado
+ * del correo de envío (Configuración). Con tokenHash, solo la respuesta recién recibida. */
+export async function sendAnswerNotices(ownerId: string | null = null, tokenHash?: string) {
+  const out = { sent: 0, failed: 0 };
+  const senders = new Map<string, MailSender | null>();
+  for (const notice of await pendingNotices(ownerId, tokenHash)) {
+    if (!senders.has(notice.owner_id)) senders.set(notice.owner_id, await getSender(notice.owner_id).catch(() => null));
+    const sender = senders.get(notice.owner_id);
+    if (!sender || !isValidEmail(sender.google_email)) continue; // sin correo de envío no hay a dónde avisar; queda pendiente
+    const answer = notice.response === "declined" ? "declined" : "confirmed";
+    try {
+      const patientName = await patientNameOf(notice.owner_id, notice.event_id).catch(() => "");
+      const mail = answerNoticeEmail({ patientName, startAt: notice.start_at, answer, respondedAt: notice.responded_at ?? new Date().toISOString(), patientEmail: notice.to_email });
+      await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: "SpeakDent", to: sender.google_email, ...mail }));
+      await markNotice(notice.token_hash, answer, null);
+      out.sent++;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "error";
+      out.failed++;
+      await markNotice(notice.token_hash, answer, detail).catch(() => undefined);
+      await recordRun(notice.owner_id, "Error al avisarte una respuesta de paciente (se reintenta cada hora): " + detail.slice(0, 160)).catch(() => undefined);
+    }
+  }
+  return out;
 }

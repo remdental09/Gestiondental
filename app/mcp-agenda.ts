@@ -35,7 +35,7 @@ export const todayInChile = (now = new Date()) => new Intl.DateTimeFormat("en-CA
 export const agendaReadTool = {
   name: "list_agenda",
   title: "Recorrer la agenda",
-  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó) y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Solo citas source «app» se pueden mover o cancelar por voz.",
+  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó), confirmedVia (correo, whatsapp o a_mano) si confirmó, mailSentAt si se le mandó el correo, whatsappSent si se le mandó WhatsApp, y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Solo citas source «app» se pueden mover o cancelar por voz.",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD; por defecto hoy" },
     to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 366 días desde from); por defecto from + 6 días" },
@@ -187,7 +187,10 @@ export function agendaSignalsFor(row: BoxAppointment, signals: AgendaSignals) {
     : mailSentAt ? "correo_sin_respuesta"
     : row.status === "notificada_email" || row.status === "notificada_whatsapp" ? "notificada_sin_respuesta"
     : "sin_confirmar";
-  return { confirmation, confirmedAt, mailSentAt, priority: star ? { ready: Boolean(star.readyAt), note: star.note.slice(0, 150) } : null };
+  const confirmedVia = confirmation !== "confirmada" ? null
+    : timed.some(id => signals.byWhatsApp[id]) || row.status === "confirmada_whatsapp" ? "whatsapp"
+    : timed.some(id => signals.byMail[id]) || row.status === "confirmada_email" ? "correo" : "a_mano";
+  return { confirmation, confirmedVia, confirmedAt, mailSentAt, whatsappSent: row.status === "notificada_whatsapp", priority: star ? { ready: Boolean(star.readyAt), note: star.note.slice(0, 150) } : null };
 }
 const PENDING = new Set<Confirmation>(["correo_sin_respuesta", "notificada_sin_respuesta", "sin_confirmar"]);
 
@@ -237,7 +240,9 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
     appointmentId: row.source === "app" ? row.id : null,
     patientId: row.patientId, patientName: row.patientName.slice(0, 120), day: row.day, time: row.start, minutes: row.minutes,
     reason: row.reason.slice(0, 180), status: row.status, confirmation: signal.confirmation,
+    ...(signal.confirmedVia ? { confirmedVia: signal.confirmedVia } : {}),
     ...(signal.confirmedAt ? { confirmedAt: signal.confirmedAt } : {}), ...(signal.mailSentAt ? { mailSentAt: signal.mailSentAt } : {}),
+    ...(signal.whatsappSent ? { whatsappSent: true } : {}),
     ...(signal.priority ? { priority: signal.priority } : {}),
     box: row.boxId, professional: row.professional.slice(0, 100) || null,
     movableOrCancellableByVoice: row.source === "app" && row.patientId !== null,
