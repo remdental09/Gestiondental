@@ -34,7 +34,7 @@ Tema `paciente-existente-o-nuevo` · pantallas: Inicio, Pacientes
 
 Tema `nuevo-ingreso` · pantallas: Pacientes, Inicio
 
-- Usa fill_new_patient_form, nunca fill_field. Ingreso GUIADO: pregunta solo nextQuestion (nombre y apellido, RUT, teléfono, fecha de nacimiento, profesión u ocupación, correo, motivo), una caja por vez, hasta que diga «está bien», «ok» o «con eso basta» (save=true). «Siguiente»/«no lleva» → skip de esa caja.
+- Usa fill_new_patient_form, nunca fill_field. Ingreso GUIADO: pregunta solo nextQuestion (nombre y apellido, RUT, teléfono, fecha de nacimiento, profesión u ocupación, correo, motivo), una caja por vez, hasta que diga «está bien», «ok» o «con eso basta». La ficha se crea con nombre y apellido y cada dato queda guardado al instante. «Siguiente»/«no lleva» → skip.
 - Solo esas cajas, sin inventar otras. Profesión u ocupación: texto libre.
 - Pasa el RUT tal como lo oíste: «8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka». La app lo convierte y valida el dígito verificador; no cambies ni corrijas cifras.
 - Extranjero sin RUT: documentType=pasaporte, número tal como se deletreó en rut y país en documentCountry. No tiene dígito verificador ni se valida como RUT; si no se entiende, que lo deletree.

@@ -277,6 +277,15 @@ export function newPatientGuide(draft: { name?: string; rut?: string; phone?: st
   return { remaining: [], canSave, message: "Ya están todos los datos del formulario; no preguntes nada más (ni datos que el formulario no tiene). Pregunta «¿Lo guardo?» y, con su sí, llama con save=true." };
 }
 
+/** ¿Es la misma persona del ingreso en curso? Cada palabra de uno está en el otro (sin tildes ni mayúsculas): «Ana Prueba» = «Ana Pérez Prueba». */
+export function namesMatch(stored: string, spoken: string): boolean {
+  const words = (value: string) => fold(value).split(/\s+/).filter(Boolean);
+  const left = words(stored), right = words(spoken);
+  if (!left.length || !right.length) return false;
+  const [short, long] = left.length <= right.length ? [left, right] : [right, left];
+  return short.every(word => long.includes(word));
+}
+
 export type RegisteredPatient = { id: number; name: string; rut?: string | null; birthDate?: string | null };
 
 /**

@@ -796,7 +796,8 @@ async function handlePost(request: Request) {
       const hasHistory = Object.prototype.hasOwnProperty.call(input, "history");
       const allergies = hasAllergies ? string(input.allergies, 2000) || "Sin registrar" : patient.allergies;
       const history = hasHistory ? string(input.history, 10000) || "Sin registrar" : patient.history;
-      const changes = { name: nameInput, birthDate, phone, email, allergies, history, updatedAt: now(), ...(hasRut ? { rut } : {}) };
+      const reasonText = typeof input.reason === "string" ? string(input.reason, 240) : "";
+      const changes = { name: nameInput, birthDate, phone, email, allergies, history, updatedAt: now(), ...(hasRut ? { rut } : {}), ...(reasonText ? { reason: reasonText } : {}) };
       const [updated] = await db.update(patients).set(changes).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).returning();
       const address = Object.prototype.hasOwnProperty.call(input, "address")
         ? await saveAddress(ownerId, patientId, input.address)
