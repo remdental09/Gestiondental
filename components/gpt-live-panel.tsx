@@ -428,6 +428,30 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   setNavigationMessage(result.message);
                   if (result.shown) await settle();
                   output = JSON.stringify({ ...result, state: screenState() });
+                } else if (item.name === "structure_clinical_evolution") {
+                  const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown};
+                  const patientId = Number(args.patientId);
+                  const transcript = typeof args.transcript === "string" ? args.transcript.trim() : "";
+                  if (draftRef.current) {
+                    output = JSON.stringify({prepared:false,message:"Ya hay un borrador visible. Lee get_current_evolution_draft antes de reemplazarlo."});
+                  } else if (!Number.isSafeInteger(patientId) || patientId <= 0 || typeof args.fullName !== "string" || !args.fullName.trim() || !transcript || transcript.length > 30000) {
+                    output = JSON.stringify({prepared:false,message:"Identifica la ficha y dicta el relato antes de estructurarlo."});
+                  } else {
+                    const response = await fetch("/api/dictation/structure", {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({transcript})});
+                    const result = await response.json() as {error?:string;aiError?:string;proposal?:{evolution?:{title?:string;body?:string};clarifications?:string[];odontogram?:unknown[];diagnoses?:unknown[];perio?:unknown[]}};
+                    if (!response.ok || !result.proposal?.evolution?.body?.trim() || result.aiError) {
+                      output = JSON.stringify({prepared:false,motor:"dictado clínico",message:result.error || result.aiError || "El motor no devolvió una evolución; puedes preparar el borrador directamente con append_clinical_evolution, conservando solo lo dictado."});
+                    } else {
+                      const report = (content:string) => {
+                        if (channel.readyState === "open") channel.send(JSON.stringify({type:"session.commentary.append",delegation_id:null,event_id:crypto.randomUUID(),content}));
+                      };
+                      const date = typeof args.clinicalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.clinicalDate) ? args.clinicalDate : santiagoToday();
+                      const note = result.proposal.evolution;
+                      replaceDraft({args:{patientId,fullName:args.fullName,requestId:crypto.randomUUID()},body:note.body!,title:note.title || "Evolución clínica",date,report});
+                      setReviewMessage("Evolución preparada por el motor de dictado. Revisa el texto y sus dudas antes de guardarla.");
+                      output = JSON.stringify({prepared:true,motor:"dictado clínico",revision:draftRevision.current,clinicalDate:date,clarifications:result.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:result.proposal.odontogram?.length ?? 0,diagnoses:result.proposal.diagnoses?.length ?? 0,perio:result.proposal.perio?.length ?? 0},message:"Borrador visible para revisar. Los cambios estructurados no se aplicaron automáticamente; lee get_current_evolution_draft para comprobar el texto y la ficha."});
+                    }
+                  }
                 } else if (item.name === "get_current_evolution_draft") {
                   const current = draftRef.current;
                   output = JSON.stringify(current ? { found: true, revision: draftRevision.current, patientId: current.args.patientId, fullName: current.args.fullName, clinicalDate: current.date, title: current.title, body: current.body } : { found: false });
