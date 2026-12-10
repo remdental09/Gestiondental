@@ -77,7 +77,8 @@ Tema `odontograma` · pantallas: Odontograma, Periodontograma
 
 - Un número suelto es numeración chilena («pieza 14»); FDI se dice con punto («dos punto seis» = 2.6). Si no queda claro, pregunta.
 - Para mostrar una pieza: open_patient_record con tab odontograma y tooth (no cambia datos).
-- Para cambiar: set_tooth_status / set_tooth_surface y relee con get_dental_chart. Si no lo cubren (material de corona, motivo de ausencia), opera la pantalla: «Seleccionar pieza FDI x.x», select_option, fill_field y press_button.
+- Al entrar pregunta «¿Qué piezas quieres marcar y qué les hago?»; nunca recorras pieza por pieza. Varias piezas van juntas en mark_teeth, con un solo «sí».
+- Para una sola pieza también sirve set_tooth_status / set_tooth_surface; relee con get_dental_chart. Si no lo cubren (material de corona, motivo de ausencia), opera la pantalla: «Seleccionar pieza FDI x.x», select_option, fill_field y press_button.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Completar el odontograma; Dictar, escribir o ver el historial de una pieza; Llenar el periodontograma.
 
 ### Radiografías, tomografías y fotos de la ficha
@@ -290,6 +291,9 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «¿Cuándo viene Juan Pérez?» | agenda | find_patient y list_agenda con patientId y «Pérez», rango pertinente y todas las páginas. | Negaba citas que estaban en Google Calendar o en otro día. |
 | «Abre el odontograma de Ana Prueba en la 14» | odontograma | find_patient y open_patient_record tab odontograma tooth «14» (numeración chilena = FDI 2.6). |  |
 | «Muéstrame la dos punto seis» | odontograma | FDI 2.6: open_patient_record tab odontograma tooth «2.6». |  |
+| «Entra al odontograma de Ana Prueba» | odontograma | open_patient_record tab odontograma y preguntar «¿Qué piezas quieres marcar y qué les hago?». | Recorría diente por diente. |
+| «Pieza 1, 2, 4, 5, 7 y 8 sanas» | odontograma | mark_teeth: un cambio con teeth y status «Sin hallazgos»; con su sí, «Marcadas.». |  |
+| «Marca la 14 con caries oclusal en dentina superficial, la 3.6 corona y la 19 ausente» | odontograma | mark_teeth: tres cambios, una llamada, un sí. |  |
 | «Ponle corona de zirconio en la 3.6» | odontograma | set_tooth_status corona en FDI 3.6; el material se elige en pantalla («Seleccionar pieza FDI 3.6», select_option). |  |
 | «Cambia en la evolución de hoy que fue la pieza 2.5, no la 2.4» | evolucion-por-voz | Si es el borrador visible: revise_current_draft. Si ya está guardada: get_evolution y revise_existing_evolution con el texto íntegro. |  |
 | «Muéstrame el presupuesto de Juan Pérez» | presupuestos-y-pagos | find_patient y abrir la pestaña Presupuestos para revisión humana; no leerlo ni calcularlo. |  |
