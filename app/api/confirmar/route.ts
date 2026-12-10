@@ -1,6 +1,6 @@
 // Página PÚBLICA a la que llega el paciente desde su correo («t») o desde el mensaje de WhatsApp («w»). No usa la sesión del clínico: solo un enlace secreto por cita.
 // En Cloudflare Access debe haber una política «Bypass» para esta ruta (/api/confirmar).
-import { hashToken } from "@/app/appointment-mail";
+import { hashToken, notifyClinicianOfAnswer } from "@/app/appointment-mail";
 import { reminderByHash, setResponse } from "@/app/appointment-mail-db";
 import { setConfirmation } from "@/app/appointment-confirmations-db";
 import { loadProfile } from "@/app/clinician-profile-db";
@@ -114,5 +114,8 @@ export async function POST(request: Request) {
       await closeAnswers(owner, null, found.reminder.event_id).catch(() => undefined);
     }
   } catch { return page("Error", "<p>No pudimos registrar tu respuesta. Intenta de nuevo o comunícate con la clínica.</p>", 500); }
+  // Aviso al clínico en su correo de envío. Si Gmail falla, la respuesta ya quedó registrada y se ve igual en la agenda.
+  await notifyClinicianOfAnswer(found.reminder, answer === "si" ? "confirmed" : "declined")
+    .catch(error => console.warn("aviso de respuesta por correo no enviado", error instanceof Error ? error.message.slice(0, 120) : "error"));
   return thanks(answer, found.clinic);
 }

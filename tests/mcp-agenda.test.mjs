@@ -19,7 +19,7 @@ let googleLive = null;
 let schedules = [];
 let agendaBlocks = [];
 let boxes = [{ id: 1, enabled: true }];
-const noSignals = () => ({ confirmed: {}, sent: {}, priorities: [], unavailable: [] });
+const noSignals = () => ({ confirmed: {}, byMail: {}, byWhatsApp: {}, sent: {}, priorities: [], unavailable: [] });
 let signals = noSignals();
 const clockMinutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 const clockText = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
@@ -205,7 +205,7 @@ test('Niza ve la confirmación por correo, el correo sin respuesta y las priorit
   signals = {
     confirmed: { 9700: '2026-12-09T22:00:00Z', 9702: '2026-12-09T12:00:00Z' },
     sent: { [-701]: '2026-12-08T15:00:00Z', [-700]: '2026-12-08T15:00:00Z' },
-    unavailable: [],
+    unavailable: [], byMail: { 9700: '2026-12-09T22:00:00Z' }, byWhatsApp: {},
     priorities: [{ eventId: -700, eventIds: [-700, 9700], day, time: '18:00', who: 'Paciente Confirma', patientId: 700, reason: 'Control', note: 'Llevar provisorio', remindDays: 2, repeatEvery: 0, readyAt: null }],
   };
   try {
@@ -213,6 +213,11 @@ test('Niza ve la confirmación por correo, el correo sin respuesta y las priorit
     const by = Object.fromEntries(all.appointments.map(a => [a.patientName, a]));
     assert.equal(by['Paciente Confirma'].confirmation, 'confirmada');
     assert.equal(by['Paciente Confirma'].confirmedAt, '2026-12-09T22:00:00Z');
+    assert.equal(by['Paciente Confirma'].confirmedVia, 'correo');
+    assert.equal(by['Paciente Confirma'].mailSentAt, '2026-12-08T15:00:00Z');
+    assert.equal(by['Paciente Google'].confirmedVia, 'a_mano');
+    assert.equal(by['Paciente Whatsapp'].confirmedVia, 'whatsapp');
+    assert.equal(by['Paciente Espera'].confirmedVia, undefined);
     assert.deepEqual(plain(by['Paciente Confirma'].priority), { ready: false, note: 'Llevar provisorio' });
     assert.equal(by['Paciente Espera'].confirmation, 'correo_sin_respuesta');
     assert.equal(by['Paciente Google'].confirmation, 'confirmada');
@@ -241,7 +246,7 @@ test('una página con muchos datos se acorta bajo el límite de la voz sin perde
   const long = 'x'.repeat(170);
   const extra = Array.from({ length: 12 }, (_, i) => row({ id: 800 + i, patientId: 800 + i, patientName: `Paciente Largo ${i} ${long}`, reason: long, day: '2026-12-14', start: `${String(8 + i).padStart(2, '0')}:00`, professional: long }));
   agenda.push(...extra);
-  signals = { unavailable: [], confirmed: {}, sent: Object.fromEntries(extra.map(r => [-r.id, '2026-12-08T15:00:00Z'])), priorities: extra.map(r => ({ eventId: -r.id, eventIds: [-r.id], note: long, readyAt: null })) };
+  signals = { ...noSignals(), sent: Object.fromEntries(extra.map(r => [-r.id, '2026-12-08T15:00:00Z'])), priorities: extra.map(r => ({ eventId: -r.id, eventIds: [-r.id], note: long, readyAt: null })) };
   try {
     const seen = [];
     let offset = 0, pages = 0;

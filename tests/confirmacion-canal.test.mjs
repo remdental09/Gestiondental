@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { confirmationVia } from '../lib/confirmation-channel.ts';
+import { answerNoticeEmail } from '../lib/appointment-mail.ts';
+
+test('la agenda distingue si confirmó por correo, por WhatsApp o se marcó a mano', () => {
+  const via = confirmationVia({
+    confirmed: { 10: 'a', 11: 'b', 12: 'c', [-5]: 'd', [-6]: 'e', 13: 'f' },
+    byMail: { 10: 'a', [-5]: 'd', 13: 'f' },
+    byWhatsApp: { 11: 'b' },
+    attendance: { 'app:6': 'confirmada_whatsapp' },
+  });
+  assert.deepEqual(via, { 10: 'correo', 11: 'whatsapp', 12: 'manual', [-5]: 'correo', [-6]: 'whatsapp', 13: 'correo' });
+});
+
+test('WhatsApp manda sobre el correo cuando hay las dos respuestas', () => {
+  assert.equal(confirmationVia({ confirmed: { 1: 'x' }, byMail: { 1: 'x' }, byWhatsApp: { 1: 'y' }, attendance: {} })[1], 'whatsapp');
+  assert.equal(confirmationVia({ confirmed: { 2: 'x' }, byMail: {}, byWhatsApp: {}, attendance: { 'cal:2': 'confirmada_email' } })[2], 'correo');
+});
+
+test('aviso al clínico cuando el paciente responde el correo: nombre, fecha y hora, sin datos clínicos', () => {
+  const yes = answerNoticeEmail({ patientName: 'Ana Prueba', startAt: '2026-12-10T21:00:00Z', answer: 'confirmed', respondedAt: '2026-12-09T17:30:00Z', patientEmail: 'ana@example.com' });
+  assert.match(yes.subject, /Ana Prueba confirmó por correo su cita del jueves 10 de diciembre a las 18:00/);
+  assert.match(yes.text, /Respondió el \S+ 14:30 desde ana@example.com/);
+  assert.match(yes.text, /Confirmó por correo/);
+  const no = answerNoticeEmail({ patientName: 'Ana <b>Prueba', startAt: '2026-12-10T21:00:00Z', answer: 'declined', respondedAt: '2026-12-09T17:30:00Z', patientEmail: 'ana@example.com' });
+  assert.match(no.subject, /avisó por correo que no asistirá/);
+  assert.ok(!no.html.includes('<b>Prueba'));
+});
+
+test('la respuesta del correo avisa al clínico en su propio correo, una vez por respuesta, sin romper la confirmación si Gmail falla', () => {
+  const route = readFileSync(new URL('../app/api/confirmar/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /notifyClinicianOfAnswer\(found\.reminder[^)]*\)\s*\n?\s*\.catch/);
+  const mail = readFileSync(new URL('../app/appointment-mail.ts', import.meta.url), 'utf8');
+  assert.match(mail, /if \(reminder\.response === answer\) return false;/);
+  assert.match(mail, /to: sender\.google_email/);
+});
+
+test('la agenda semanal muestra el canal y la voz lo recibe', () => {
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /✓ Confirmó por correo/);
+  assert.match(page, /✓ Confirmó por WhatsApp/);
+  assert.match(page, /Correo enviado \{sentLabel\(marks\.sent\[event\.id\]\)\} · sin respuesta/);
+  const route = readFileSync(new URL('../app/api/appointment-confirmations/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /via, hints/);
+  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(session, /confirmedVia/);
+});

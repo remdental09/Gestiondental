@@ -48,6 +48,30 @@ ${note ? `<p style="margin:0 0 20px;font-size:14px;line-height:1.5">${esc(note).
   return { subject, text, html };
 }
 
+export type AnswerNoticeInput = { patientName: string; startAt: string; answer: "confirmed" | "declined"; respondedAt: string; patientEmail: string };
+/** Aviso al clínico, a su propio correo de envío, cuando el paciente responde el correo de confirmación. Solo nombre, fecha y hora. */
+export function answerNoticeEmail(input: AnswerNoticeInput): { subject: string; text: string; html: string } {
+  const name = header(input.patientName) || "Paciente";
+  const { day, time } = whenParts(input.startAt);
+  const at = new Intl.DateTimeFormat("es-CL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Santiago" }).format(new Date(input.respondedAt)).replace(",", "");
+  const yes = input.answer === "confirmed";
+  const subject = yes ? `✓ ${name} confirmó por correo su cita del ${day} a las ${time}` : `✗ ${name} avisó por correo que no asistirá el ${day} a las ${time}`;
+  const line = yes
+    ? `${name} confirmó por correo su cita del ${day} a las ${time}.`
+    : `${name} avisó por correo que no podrá asistir a su cita del ${day} a las ${time}. La hora sigue en la agenda hasta que decidas qué hacer.`;
+  const agenda = yes ? "En la agenda quedó «✓ Confirmó por correo»." : "En la agenda quedó «✗ Avisó que no asistirá (por correo)».";
+  const text = [line, "", `Respondió el ${at} desde ${header(input.patientEmail)}.`, agenda, "", "Aviso automático de SpeakDent; no contiene información clínica."].join("\n");
+  const html = `<!doctype html><html lang="es"><body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f">
+<div style="max-width:520px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e4ee">
+<p style="margin:0 0 12px;font-size:18px;font-weight:bold;color:${yes ? "#166534" : "#a43542"}">${yes ? "✓ Cita confirmada por correo" : "✗ No asistirá (aviso por correo)"}</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5">${esc(line)}</p>
+<p style="margin:0 0 8px;font-size:14px;color:#6b6a7c">Respondió el ${esc(at)} desde ${esc(header(input.patientEmail))}.</p>
+<p style="margin:0 0 16px;font-size:14px;color:#6b6a7c">${esc(agenda)}</p>
+<p style="margin:0;font-size:12px;color:#6b6a7c">Aviso automático de SpeakDent; no contiene información clínica.</p>
+</div></div></body></html>`;
+  return { subject, text, html };
+}
+
 const b64 = (text: string) => { const bytes = new TextEncoder().encode(text); let bin = ""; for (const byte of bytes) bin += String.fromCharCode(byte); return btoa(bin); };
 const wrap76 = (value: string) => value.replace(/(.{76})/g, "$1\r\n");
 const base64Url = (text: string) => b64(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

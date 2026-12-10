@@ -106,6 +106,15 @@ export async function confirmedOwnByMail(ownerId: string): Promise<Record<number
   return Object.fromEntries(rows.map(row => [row.event_id, row.responded_at ?? row.sent_at]));
 }
 
+/** Citas cuyo paciente confirmó con el botón del correo (eventos de Google a la misma hora y citas propias): eventId → fecha de respuesta. */
+export async function confirmedByMail(ownerId: string): Promise<Record<number, string>> {
+  const db = need(); await ensureMailTables(db);
+  const { results } = await db.prepare(
+    "SELECT r.event_id AS event_id, COALESCE(r.responded_at, r.sent_at) AS at FROM appointment_reminders r JOIN calendar_events e ON e.id = r.event_id AND e.owner_id = r.owner_id AND e.start_at = r.start_at WHERE r.owner_id = ? AND r.response = 'confirmed' AND e.status = 'confirmed'"
+  ).bind(ownerId).all<{ event_id: number; at: string }>();
+  return { ...Object.fromEntries(results.map(row => [row.event_id, row.at])), ...await confirmedOwnByMail(ownerId) };
+}
+
 /** Correos de citas propias que siguen a la misma hora, con el estado vigente de la cita. */
 async function ownReplies(db: MailDb, ownerId: string) {
   type Row = { event_id: number; start_at: string; sent_at: string; response: string | null; responded_at: string | null; day: string; time: string };

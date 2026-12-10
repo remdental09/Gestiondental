@@ -1,5 +1,5 @@
 import { chileDay } from "@/lib/chile-day";
-import { buildRawMessage, isSendWindow, reminderEmail, selectReminders, whenParts } from "@/lib/appointment-mail";
+import { answerNoticeEmail, buildRawMessage, isSendWindow, reminderEmail, selectReminders, whenParts } from "@/lib/appointment-mail";
 import { nextDay, patientForEvent, type TodayEvent, type TodayPatient } from "@/lib/today-agenda";
 import { isValidEmail } from "@/lib/appointment-mail";
 import { loadHints } from "@/app/calendar-hints-db";
@@ -7,7 +7,7 @@ import { loadAttendance } from "@/app/attendance-db";
 import { appointmentsAsEvents } from "@/lib/appointment-events";
 import { canMarkConfirmed } from "@/lib/confirmacion-whatsapp";
 import { loadProfile } from "@/app/clinician-profile-db";
-import { deleteReminder, ensureMailTables, getSender, insertReminder, replaceReminder, listEnabledSenders, mailDb, recordRun, sentKeys, type MailSender } from "@/app/appointment-mail-db";
+import { type Reminder, deleteReminder, ensureMailTables, getSender, insertReminder, replaceReminder, listEnabledSenders, mailDb, recordRun, sentKeys, type MailSender } from "@/app/appointment-mail-db";
 import { sendMailWithSender } from "@/app/drive-oauth";
 
 const MAX_PER_RUN = 30;
@@ -196,4 +196,26 @@ export async function sendTestMail(ownerId: string) {
   });
   await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: profile?.clinicName || undefined, to: sender.google_email, ...mail, subject: "[Prueba] " + mail.subject }));
   return "Prueba con datos de ejemplo (mañana no hay citas pendientes con correo en la ficha)";
+}
+
+/** Nombre que se ve en la agenda para la cita del correo: ficha de la cita propia o del evento de Google, o el título del evento. */
+async function patientNameOf(ownerId: string, eventId: number): Promise<string> {
+  const db = mailDb();
+  if (!db) return "";
+  const row = eventId < 0
+    ? await db.prepare("SELECT p.name AS name FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id WHERE a.owner_id = ? AND a.id = ?").bind(ownerId, -eventId).first<{ name: string | null }>()
+    : await db.prepare("SELECT COALESCE(p.name, e.title) AS name FROM calendar_events e LEFT JOIN patients p ON p.id = e.patient_id AND p.owner_id = e.owner_id WHERE e.owner_id = ? AND e.id = ?").bind(ownerId, eventId).first<{ name: string | null }>();
+  return row?.name ?? "";
+}
+
+/** El paciente respondió el correo: avisa al clínico en su propio correo de envío (el mismo que mandó la confirmación).
+ * Solo si la respuesta cambió, para no repetir el aviso si el paciente toca el botón dos veces. Lanza si Gmail falla. */
+export async function notifyClinicianOfAnswer(reminder: Reminder, answer: "confirmed" | "declined"): Promise<boolean> {
+  if (reminder.response === answer) return false;
+  const sender = await getSender(reminder.owner_id);
+  if (!sender || !isValidEmail(sender.google_email)) return false;
+  const patientName = await patientNameOf(reminder.owner_id, reminder.event_id).catch(() => "");
+  const mail = answerNoticeEmail({ patientName, startAt: reminder.start_at, answer, respondedAt: new Date().toISOString(), patientEmail: reminder.to_email });
+  await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: "SpeakDent", to: sender.google_email, ...mail }));
+  return true;
 }

@@ -246,6 +246,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Muéstrame la semana que viene» | agenda | open_agenda_date view=week en el lunes siguiente; abre directamente la fecha futura. |  |
 | «¿Qué horas libres hay en enero?» | agenda | search_agenda_availability del 1 al 31 de enero de 2027; pagina si hace falta, informa Google y no reserva. |  |
 | «¿Quiénes están confirmados hoy?» | agenda | list_agenda de hoy con confirmation=confirmadas; nombrar a cada uno y decir cuántos faltan según summary. | No veía la confirmación por correo: decía que nadie había confirmado aunque la agenda semanal mostraba «✓ Confirmada». |
+| «¿Por dónde confirmó Ana Prueba su cita?» | agenda | list_agenda con su apellido; decir confirmedVia y confirmedAt. mailSentAt solo = correo enviado sin respuesta. |  |
 | «¿Quién falta por confirmar esta semana?» | agenda | list_agenda de lunes a domingo con confirmation=por_confirmar; distinguir correo enviado sin respuesta de sin correo. |  |
 | «¿Ana Prueba confirmó su cita?» | agenda | find_patient y list_agenda con patientId y «Prueba»; leer confirmation y confirmedAt de su cita. | Respondía que no estaba confirmada aunque había confirmado por correo. |
 | «¿Qué prioritarias tengo?» | agenda | list_agenda con priorityOnly=true en los próximos días; decir cuáles faltan por preparar (ready=false) y su nota. |  |
