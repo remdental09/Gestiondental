@@ -165,7 +165,7 @@ import { AppointmentWeekMini } from "@/components/appointment-week-mini";
 import { NO_PRIORITY, PriorityDialog, PriorityEditField, PriorityField, PriorityList, sendPriority, usePriorities, type PriorityChoice, type PriorityTarget } from "@/components/priority";
 import { priorityChange, priorityDraft, priorityText, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 import type { LiveNavigation } from "@/lib/live-navigation";
-import { livePatientPending, registeredMatches, type LivePatientIntake } from "@/lib/live-patient-intake";
+import { livePatientPending, newPatientGuide, registeredMatches, type LivePatientIntake, type NewPatientStepKey } from "@/lib/live-patient-intake";
 import { imageForVoice } from "@/lib/image-tree";
 import { INSTALLED_APP_COOKIE_VALUE, isInstalledDisplay, NIZA_LAUNCHER_KEY } from "@/lib/install-app";
 
@@ -336,6 +336,7 @@ export default function Home(){
   const [saving,setSaving]=useState(false),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState("");
   const [exporting,setExporting]=useState(false),[exportError,setExportError]=useState("");
   const savingRef=useRef(false);
+  const newPatientSkippedRef=useRef<NewPatientStepKey[]>([]);
   const requestIdRef=useRef("");
   const [clinicalReview,setClinicalReview]=useState<ClinicalReview|null>(null);
   const reviewResolver=useRef<((confirmed:boolean)=>void)|null>(null);
@@ -727,7 +728,7 @@ export default function Home(){
   };
   // «Crear paciente» dictado: abre el formulario vacío; los datos sensibles se escriben a mano. Si el dictado traía la atención, se lleva a la ficha nueva al guardar.
   const pendingDictationRef=useRef("");
-  const openNewPatientForm=(text:string)=>{resetModal();pendingDictationRef.current=text;patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};modalRef.current="patient";setPatientAttemptedSave(false);setPatientError("");setModal("patient");setMobileNav(false);window.setTimeout(()=>nameRef.current?.focus(),50)};
+  const openNewPatientForm=(text:string)=>{newPatientSkippedRef.current=[];resetModal();pendingDictationRef.current=text;patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};modalRef.current="patient";setPatientAttemptedSave(false);setPatientError("");setModal("patient");setMobileNav(false);window.setTimeout(()=>nameRef.current?.focus(),50)};
   const choosePendingPatientIntake=(intakeId:number,intakeOverride?:PendingPatientIntake)=>{
     const intake=intakeOverride??pendingPatientIntakes.find(item=>item.id===intakeId);
     if(!intake)return;
@@ -1271,6 +1272,7 @@ export default function Home(){
     if(found.byRut.length)return {filled:false,created:false,alreadyRegistered:true,matches:found.byRut.map(describe),message:`Ya está ingresado con ese documento: ${found.byRut[0].name}. Abre su ficha con open_patient_record (patientId ${found.byRut[0].id}); no se crea otra.`};
     if(found.byName.length&&!intake.differentPerson)return {filled:false,created:false,alreadyRegistered:true,matches:found.byName.map(describe),message:`Ya hay ficha con ese nombre: ${found.byName.map(item=>item.name+(item.rut?" (RUT "+item.rut+")":"")).join("; ")}. Pregunta si es esa persona y abre su ficha; solo si dice que es otra persona, repite con differentPerson=true.`};
     if(modalRef.current!=="patient")openNewPatientForm("");
+    if(intake.skip?.length)newPatientSkippedRef.current=[...new Set([...newPatientSkippedRef.current,...intake.skip])];
     const f=intake.fields,draft:PatientDraft={...patientDraftRef.current},written:string[]=[];
     if(f.name!==undefined){setName(f.name);draft.name=f.name;written.push("nombre")}
     if(f.rut!==undefined){const type=f.docType??"rut";setRut(f.rut);setDocType(type);draft.rut=f.rut;draft.docType=type;written.push(type==="rut"?"RUT":type==="pasaporte"?"pasaporte":"documento")}
@@ -1283,14 +1285,19 @@ export default function Home(){
     const shown={name:draft.name,rut:draft.rut,birthDate:draft.birthDate,phone:draft.phone,email:draft.email};
     const pending=livePatientPending(draft);
     if(intake.problems.length)return {filled:written.length>0,written,created:false,form:shown,problems:intake.problems,message:"Antes de guardar, pregunta: "+intake.problems[0].message};
-    if(!saveNow)return {filled:true,written,created:false,form:shown,pending,message:"Escribí "+(written.join(", ")||"nada nuevo")+" en «Nuevo paciente». Aún no se guarda."};
+    if(!saveNow){
+      // Ingreso guiado: se pregunta una caja a la vez hasta que el profesional diga «está bien» (save=true).
+      const guide=newPatientGuide(draft,newPatientSkippedRef.current);
+      return {filled:true,written,created:false,inProgress:true,form:shown,pending,nextQuestion:guide.nextQuestion,remaining:guide.remaining,canSave:guide.canSave,message:"Escribí "+(written.join(", ")||"nada nuevo")+" en «Nuevo paciente». Aún no se guarda. "+guide.message};
+    }
+    if(!draft.name||draft.name.trim().split(/\s+/).filter(Boolean).length<2)return {filled:written.length>0,written,created:false,inProgress:true,form:shown,nextQuestion:newPatientGuide(draft,newPatientSkippedRef.current).nextQuestion,message:"Para guardar falta el nombre y al menos un apellido. Pregúntalo: ¿Nombre y apellido del paciente?"};
     if(savingRef.current)return {filled:true,created:false,message:"Ya se está guardando la ficha. Espera el resultado."};
     savingRef.current=true;setSaving(true);
     try{
       const intakeId=selectedPatientIntakeId??undefined;
       const created=await savePatientDraft(draft,intakeId);
       if(intakeId)setPendingPatientIntakes(previous=>previous.filter(item=>item.id!==intakeId));
-      resetModal();
+      resetModal();newPatientSkippedRef.current=[];
       return {filled:true,created:true,patientId:created.id,name:created.name,rut:created.rut||"",pending,message:"Ficha creada"+(pending.length?". Queda pendiente: "+pending.join(", ")+"; se completa después en «Editar datos».":".")};
     }catch(e){return {filled:true,created:false,form:shown,message:e instanceof Error?e.message:"No se pudo crear la ficha."}}
     finally{savingRef.current=false;setSaving(false)}

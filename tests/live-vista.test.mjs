@@ -56,8 +56,9 @@ test("con un borrador de evolución abierto no se dice que se volvió al micróf
 test("el panel espera un minuto mientras muestra y vuelve solo al micrófono al terminar", () => {
   const panel = read("../components/gpt-live-panel.tsx");
   assert.match(panel, /liveViewNames\.has\(item\.name\)/);
-  assert.match(panel, /Math\.max\(LIVE_IDLE_SECONDS \* 1000, viewingRef\.current \? LIVE_SHOW_IDLE_SECONDS \* 1000 : 0\)/);
-  assert.match(panel, /const holdWhileShowing = \(\) => \{[\s\S]{0,700}VIEW_IDLE_NOTICE[\s\S]{0,120}\}, LIVE_SHOW_IDLE_SECONDS \* 1000\)/);
+  assert.match(panel, /Math\.max\(LIVE_IDLE_SECONDS \* 1000, holdSecondsNow\(\) \* 1000\)/);
+  assert.match(panel, /viewingRef\.current \? LIVE_SHOW_IDLE_SECONDS : taskIsActive/);
+  assert.match(panel, /const holdWhileShowing = \(\) => \{[\s\S]{0,700}idleNoticeNow\(\)[\s\S]{0,120}\}, hold \* 1000\)/);
   assert.match(panel, /if \(!holdWhileShowing\(\)\) \{\s*setIdleNotice\(IDLE_NOTICE\);\s*finishSession\(\);/);
   assert.match(panel, /!sessionOpen && returnToMicRef\.current && launcherUsedRef\.current\) \{ returnToMicRef\.current = false; setLauncher\(true\)/);
   assert.match(panel, /session\.resumed[\s\S]{0,400}viewHoldTimerRef\.current/);
