@@ -55,3 +55,14 @@ test('la pantalla guía el ingreso y solo guarda con save=true', () => {
   assert.match(page, /falta el nombre y al menos un apellido/);
   assert.match(read('../lib/niza-manual.ts'), /Está bien, con eso es suficiente/);
 });
+
+test('con solo el nombre pregunta el apellido y no ofrece guardar (revisión de Codex)', () => {
+  const guide = newPatientGuide({ ...empty, name: 'Ana' }, ['rut', 'phone', 'birthDate', 'email', 'reason']);
+  assert.equal(guide.asking, 'name');
+  assert.match(guide.nextQuestion, /apellido/);
+  assert.equal(guide.canSave, false);
+  assert.doesNotMatch(guide.message, /¿Lo guardo\?/);
+  assert.equal(newPatientGuide({ ...empty, name: 'Ana Prueba' }, ['rut', 'phone', 'birthDate', 'email', 'reason']).nextQuestion, undefined);
+  // Las cajas saltadas se limpian en la ruta común de apertura del formulario.
+  assert.match(read('../app/page.tsx'), /const openNewPatientForm=\(text:string\)=>\{newPatientSkippedRef\.current=\[\];/);
+});

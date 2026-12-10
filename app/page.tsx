@@ -728,7 +728,7 @@ export default function Home(){
   };
   // «Crear paciente» dictado: abre el formulario vacío; los datos sensibles se escriben a mano. Si el dictado traía la atención, se lleva a la ficha nueva al guardar.
   const pendingDictationRef=useRef("");
-  const openNewPatientForm=(text:string)=>{resetModal();pendingDictationRef.current=text;patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};modalRef.current="patient";setPatientAttemptedSave(false);setPatientError("");setModal("patient");setMobileNav(false);window.setTimeout(()=>nameRef.current?.focus(),50)};
+  const openNewPatientForm=(text:string)=>{newPatientSkippedRef.current=[];resetModal();pendingDictationRef.current=text;patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};modalRef.current="patient";setPatientAttemptedSave(false);setPatientError("");setModal("patient");setMobileNav(false);window.setTimeout(()=>nameRef.current?.focus(),50)};
   const choosePendingPatientIntake=(intakeId:number,intakeOverride?:PendingPatientIntake)=>{
     const intake=intakeOverride??pendingPatientIntakes.find(item=>item.id===intakeId);
     if(!intake)return;
@@ -1271,7 +1271,7 @@ export default function Home(){
     const describe=(item:Patient)=>({patientId:item.id,name:item.name,rut:item.rut||"",birthDate:item.birthDate||""});
     if(found.byRut.length)return {filled:false,created:false,alreadyRegistered:true,matches:found.byRut.map(describe),message:`Ya está ingresado con ese documento: ${found.byRut[0].name}. Abre su ficha con open_patient_record (patientId ${found.byRut[0].id}); no se crea otra.`};
     if(found.byName.length&&!intake.differentPerson)return {filled:false,created:false,alreadyRegistered:true,matches:found.byName.map(describe),message:`Ya hay ficha con ese nombre: ${found.byName.map(item=>item.name+(item.rut?" (RUT "+item.rut+")":"")).join("; ")}. Pregunta si es esa persona y abre su ficha; solo si dice que es otra persona, repite con differentPerson=true.`};
-    if(modalRef.current!=="patient"){openNewPatientForm("");newPatientSkippedRef.current=[]}
+    if(modalRef.current!=="patient")openNewPatientForm("");
     if(intake.skip?.length)newPatientSkippedRef.current=[...new Set([...newPatientSkippedRef.current,...intake.skip])];
     const f=intake.fields,draft:PatientDraft={...patientDraftRef.current},written:string[]=[];
     if(f.name!==undefined){setName(f.name);draft.name=f.name;written.push("nombre")}

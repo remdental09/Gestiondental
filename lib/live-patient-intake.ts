@@ -265,9 +265,11 @@ export type NewPatientGuide = { asking?: NewPatientStepKey; nextQuestion?: strin
  */
 export function newPatientGuide(draft: { name?: string; rut?: string; phone?: string; birthDate?: string; email?: string; reason?: string }, skipped: NewPatientStepKey[] = []): NewPatientGuide {
   const canSave = (draft.name ?? "").trim().split(/\s+/).filter(Boolean).length >= 2;
-  const empty = (key: NewPatientStepKey) => !String(draft[key] ?? "").trim() && (key === "name" || !skipped.includes(key));
+  // El nombre cuenta como completo solo con nombre y al menos un apellido (una ficha abierta desde el buscador puede traer solo el nombre).
+  const empty = (key: NewPatientStepKey) => (key === "name" ? !canSave : !String(draft[key] ?? "").trim() && !skipped.includes(key));
   const next = NEW_PATIENT_STEPS.find(step => empty(step.key));
   const remaining = NEW_PATIENT_STEPS.filter(step => empty(step.key)).map(step => step.label);
+  if (next?.key === "name" && (draft.name ?? "").trim()) return { asking: "name", nextQuestion: "¿Cuál es el apellido del paciente?", remaining, canSave, message: "Falta al menos un apellido: pregunta «¿Cuál es el apellido del paciente?». Sin él no se puede guardar." };
   if (next) return { asking: next.key, nextQuestion: next.ask, remaining, canSave, message: `Pregunta solo esto: ${next.ask} Si el profesional dice «está bien», «ok» o «con eso basta», guarda con save=true${canSave ? "" : " (cuando tenga nombre y apellido)"}.` };
   return { remaining: [], canSave, message: "Ya están todos los datos. Pregunta «¿Lo guardo?» y, con su sí, llama con save=true." };
 }
