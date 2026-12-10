@@ -13,6 +13,7 @@ import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFail
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
 import { liveDocumentNames } from "@/lib/live-document";
+import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks } from "@/lib/live-chart";
 import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
@@ -478,6 +479,26 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
                   output = JSON.stringify({ ...result, state: screenState() });
+                } else if (liveChartNames.has(item.name)) {
+                  // Odontograma por piezas: solo las que nombró, todo junto y con un solo «sí» hablado.
+                  const missingId = callArgs.patientId === undefined || callArgs.patientId === null || callArgs.patientId === "";
+                  const openPatient = screenRef.current;
+                  const chartArgs = missingId && openPatient?.patientId ? { ...callArgs, patientId: openPatient.patientId, ...(typeof callArgs.fullName === "string" && callArgs.fullName.trim() ? {} : { fullName: openPatient.patient ?? "" }) } : callArgs;
+                  const plan = planToothMarks(chartArgs);
+                  if (!Number.isSafeInteger(Number(chartArgs.patientId)) || Number(chartArgs.patientId) <= 0) output = JSON.stringify({ saved: false, message: "Falta el paciente: identifícalo con find_patient o abre su ficha." });
+                  else if (plan.questions.length) output = JSON.stringify({ saved: false, questions: plan.questions, ready: plan.lines, message: "Pregunta solo esto y vuelve a llamar con todas las piezas: " + plan.questions.join(" ") });
+                  else if (!voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, describeToothMarks(plan, typeof chartArgs.fullName === "string" ? chartArgs.fullName : "")));
+                  else {
+                    const results: unknown[] = [];
+                    for (const action of plan.actions) {
+                      const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:action.name,args:action.args,approved:true})});
+                      results.push(response.ok ? await response.json().catch(() => null) : null);
+                    }
+                    window.dispatchEvent(new Event("gd-clinical-updated"));
+                    const summary = summarizeToothMarks(plan.actions, results);
+                    setNavigationMessage(summary.failed.length ? "Algunas piezas no se guardaron." : "Odontograma actualizado.");
+                    output = JSON.stringify({ ...summary, marked: plan.lines });
+                  }
                 } else if (liveViewNames.has(item.name)) {
                   // Retirar o devolver la pantalla del micrófono (solo cambia qué se ve; no toca datos).
                   const showing = item.name === "show_app";

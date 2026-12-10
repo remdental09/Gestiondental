@@ -7,6 +7,7 @@ import { liveScreenFunctions } from "@/lib/live-screen";
 import { liveViewFunctions } from "@/lib/live-view";
 import { liveSpecialistFunctions } from "@/lib/live-specialists";
 import { liveDocumentFunctions } from "@/lib/live-document";
+import { liveChartFunctions } from "@/lib/live-chart";
 import { VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment"];
@@ -64,13 +65,13 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveManualFunctions, liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions).map(withVoiceConfirmation);
+    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
 function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const parameters = fn.parameters as { properties?: Record<string, unknown> };
-  const asks = liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution";
+  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution") || fn.name === "mark_teeth";
   return {
     ...fn,
     description: asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
