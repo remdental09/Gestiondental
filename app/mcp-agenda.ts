@@ -5,14 +5,17 @@ import { normalizePatientName } from "@/app/patient-identity";
 import { listBoxes } from "@/app/box-db";
 import { freeSlots, type AgendaBlock } from "@/lib/agenda-box";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
+import { loadAgendaSignals, type AgendaSignals } from "@/app/agenda-signals";
 
 // Lectura de la agenda completa para la voz y el conector: citas de la app Y eventos de Google Calendar, en un rango de
 // días. `list_app_appointments` solo ve un día y solo las citas nativas, por lo que negaba citas que sí están en la agenda.
 const MAX_DAYS = 366;
 const CHUNK_DAYS = 31;
 const MAX_SLOT_RESULTS = 30;
-// Mantener cada respuesta bajo el límite de transporte de /api/live/action (6000 caracteres).
+// Mantener cada respuesta bajo el límite de transporte de /api/live/action (6000 caracteres): si una página pasa de
+// MAX_CHARS se acorta y nextOffset sigue desde la primera cita que no cupo.
 const MAX_ROWS = 10;
+const MAX_CHARS = 5600;
 const isDay = (value: unknown): value is string => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = Date.parse(value + "T00:00:00Z");
@@ -32,7 +35,7 @@ export const todayInChile = (now = new Date()) => new Intl.DateTimeFormat("en-CA
 export const agendaReadTool = {
   name: "list_agenda",
   title: "Recorrer la agenda",
-  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Solo citas source «app» se pueden mover o cancelar por voz.",
+  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó) y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Solo citas source «app» se pueden mover o cancelar por voz.",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD; por defecto hoy" },
     to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 366 días desde from); por defecto from + 6 días" },
@@ -40,6 +43,8 @@ export const agendaReadTool = {
     query: { type: "string", description: "Texto del nombre del paciente o del motivo" },
     offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si la respuesta está truncada" },
     includeCancelled: { type: "boolean", description: "Incluir canceladas y reagendadas (por defecto no)" },
+    confirmation: { type: "string", enum: ["confirmadas", "por_confirmar", "no_asistiran"], description: "Solo las confirmadas, las que faltan por confirmar (sin respuesta, con o sin correo enviado) o las que avisaron que no vienen" },
+    priorityOnly: { type: "boolean", description: "Solo las citas prioritarias (con estrella)" },
   }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
@@ -85,7 +90,8 @@ export function combineLiveAgenda(base: BoxAppointment[], live: LiveGoogleAgenda
       && row.patientId !== null && (old?.patientId != null ? old.patientId === row.patientId : matchesPatientName(g.title, row.patientName)));
     if (twins.length === 1) continue;
     if (old) {
-      out.push({ ...old, patientName: old.patientId === null ? g.title : old.patientName, reason: old.patientId === null ? "" : g.title, day: when.day, start: when.time, minutes });
+      out.push({ ...old, patientName: old.patientId === null ? g.title : old.patientName, reason: old.patientId === null ? "" : g.title, day: when.day, start: when.time, minutes,
+        ...(old.day !== when.day || old.start !== when.time ? { movedSinceImport: true, declined: false } : {}) });
     } else {
       out.push({ key, source: "cal", id: 0, patientId: null, patientName: g.title, phone: "", day: when.day, start: when.time, minutes,
         reason: "", boxId: null, professional: "", professionalId: null, professionalColor: null, status: "agendada", google: true, needsPatient: true,
@@ -161,6 +167,30 @@ export async function searchAgendaAvailability(ownerId: string, input: Record<st
   };
 }
 
+export type Confirmation = "confirmada" | "correo_sin_respuesta" | "notificada_sin_respuesta" | "sin_confirmar" | "no_asistira" | "no_aplica";
+const CONFIRMED_STATUSES = new Set(["confirmada", "confirmada_email", "confirmada_whatsapp"]);
+const PAST_CONFIRMATION = new Set(["atendida", "inasistida", "en_espera", "ingresada"]);
+/** Ids con que la agenda semanal muestra esta cita: -id de la ficha y el evento de Google enlazado, o el evento de Google. */
+const eventIdsOf = (row: BoxAppointment) => row.source === "app" ? [-row.id, ...(row.calendarEventId ? [row.calendarEventId] : [])] : row.id > 0 ? [row.id] : [];
+
+/** Lo mismo que la agenda semanal pinta en la tarjeta: «✓ Confirmada», «Correo enviado…», «✗ Avisó que no asistirá» y la estrella. */
+export function agendaSignalsFor(row: BoxAppointment, signals: AgendaSignals) {
+  const ids = eventIdsOf(row);
+  // La respuesta y el correo valen para la hora a la que se enviaron; si Google ya la movió, quedan sin efecto (la estrella sigue a la cita).
+  const timed = row.movedSinceImport ? [] : ids;
+  const confirmedAt = timed.map(id => signals.confirmed[id]).find(Boolean) ?? null;
+  const mailSentAt = timed.map(id => signals.sent[id]).find(Boolean) ?? null;
+  const star = signals.priorities.find(item => item.eventIds.some(id => ids.includes(id)));
+  const confirmation: Confirmation = PAST_CONFIRMATION.has(row.status) ? "no_aplica"
+    : row.declined && !confirmedAt ? "no_asistira"
+    : confirmedAt || CONFIRMED_STATUSES.has(row.status) ? "confirmada"
+    : mailSentAt ? "correo_sin_respuesta"
+    : row.status === "notificada_email" || row.status === "notificada_whatsapp" ? "notificada_sin_respuesta"
+    : "sin_confirmar";
+  return { confirmation, confirmedAt, mailSentAt, priority: star ? { ready: Boolean(star.readyAt), note: star.note.slice(0, 150) } : null };
+}
+const PENDING = new Set<Confirmation>(["correo_sin_respuesta", "notificada_sin_respuesta", "sin_confirmar"]);
+
 export async function listAgenda(ownerId: string, input: Record<string, unknown>) {
   const from = input.from === undefined ? todayInChile() : input.from;
   if (!isDay(from)) return { error: "Usa la fecha desde en formato AAAA-MM-DD." };
@@ -173,6 +203,8 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
   if (patientId !== null && (!Number.isSafeInteger(patientId) || patientId <= 0)) return { error: "Ficha inválida." };
   const offset = input.offset === undefined ? 0 : input.offset;
   if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) return { error: "Continuación de agenda inválida." };
+  const confirmationFilter = input.confirmation === undefined ? null : input.confirmation;
+  if (confirmationFilter !== null && confirmationFilter !== "confirmadas" && confirmationFilter !== "por_confirmar" && confirmationFilter !== "no_asistiran") return { error: "confirmation debe ser confirmadas, por_confirmar o no_asistiran." };
   const query = typeof input.query === "string" ? normalizePatientName(input.query.slice(0, 80)) : "";
   const parts = query.split(/\s+/).filter(Boolean);
   const released = new Set(["cancelada", "reagendada"]);
@@ -183,20 +215,48 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
     if (live === null) googleChecked = false;
     rows.push(...combineLiveAgenda(base, live, chunk.from, chunk.to));
   }
-  const matching = rows.filter(row => (input.includeCancelled === true || !released.has(row.status))
+  const signals = await loadAgendaSignals(ownerId, todayInChile());
+  const inRange = rows.filter(row => (input.includeCancelled === true || !released.has(row.status))
     && (patientId === null && !parts.length || patientId !== null && row.patientId === patientId || parts.length > 0 && parts.every(part => normalizePatientName(row.patientName + " " + row.reason).includes(part))))
-    .sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start));
-  const page = matching.slice(offset, offset + MAX_ROWS);
-  return {
-    from, to, count: matching.length, offset, truncated: offset + MAX_ROWS < matching.length, nextOffset: offset + MAX_ROWS < matching.length ? offset + MAX_ROWS : null,
-    sources: { speakDent: rows.filter(row => row.source === "app").length, googleOnly: rows.filter(row => row.source === "cal").length, googleCheck: googleChecked ? "live_enabled_calendars" : "imported_only" },
-    appointments: page.map(row => ({
-      source: row.source === "app" ? "app" : "google",
-      appointmentId: row.source === "app" ? row.id : null,
-      patientId: row.patientId, patientName: row.patientName.slice(0, 120), day: row.day, time: row.start, minutes: row.minutes,
-      reason: row.reason.slice(0, 180), status: row.status, box: row.boxId, professional: row.professional.slice(0, 100) || null,
-      movableOrCancellableByVoice: row.source === "app" && row.patientId !== null,
-    })),
-    note: offset + MAX_ROWS < matching.length ? "Hay más citas: continúa con nextOffset." : matching.length ? undefined : "Ninguna cita en ese rango con esos filtros. Antes de decir que no existe, prueba un rango más amplio, otro nombre o solo el apellido.",
+    .sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start))
+    .map(row => ({ row, signal: agendaSignalsFor(row, signals) }));
+  const active = inRange.filter(({ row }) => !released.has(row.status));
+  const summary = {
+    confirmed: active.filter(({ signal }) => signal.confirmation === "confirmada").length,
+    pending: active.filter(({ signal }) => PENDING.has(signal.confirmation)).length,
+    mailWithoutReply: active.filter(({ signal }) => signal.confirmation === "correo_sin_respuesta").length,
+    declined: active.filter(({ signal }) => signal.confirmation === "no_asistira").length,
+    priority: active.filter(({ signal }) => signal.priority).length,
+    priorityNotReady: active.filter(({ signal }) => signal.priority && !signal.priority.ready).length,
   };
+  const matching = inRange.filter(({ signal }) => (input.priorityOnly !== true || signal.priority)
+    && (confirmationFilter === null || confirmationFilter === "confirmadas" && signal.confirmation === "confirmada"
+      || confirmationFilter === "por_confirmar" && PENDING.has(signal.confirmation) || confirmationFilter === "no_asistiran" && signal.confirmation === "no_asistira"));
+  const item = ({ row, signal }: (typeof matching)[number]) => ({
+    source: row.source === "app" ? "app" : "google",
+    appointmentId: row.source === "app" ? row.id : null,
+    patientId: row.patientId, patientName: row.patientName.slice(0, 120), day: row.day, time: row.start, minutes: row.minutes,
+    reason: row.reason.slice(0, 180), status: row.status, confirmation: signal.confirmation,
+    ...(signal.confirmedAt ? { confirmedAt: signal.confirmedAt } : {}), ...(signal.mailSentAt ? { mailSentAt: signal.mailSentAt } : {}),
+    ...(signal.priority ? { priority: signal.priority } : {}),
+    box: row.boxId, professional: row.professional.slice(0, 100) || null,
+    movableOrCancellableByVoice: row.source === "app" && row.patientId !== null,
+  });
+  const build = (size: number) => {
+    const end = offset + size, more = end < matching.length;
+    return {
+      from, to, count: matching.length, offset, truncated: more, nextOffset: more ? end : null,
+      sources: { speakDent: rows.filter(row => row.source === "app").length, googleOnly: rows.filter(row => row.source === "cal").length, googleCheck: googleChecked ? "live_enabled_calendars" : "imported_only" },
+      summary,
+      ...(signals.unavailable.length ? { signalsCheck: "partial", unavailableSignals: signals.unavailable } : { signalsCheck: "complete" }),
+      appointments: matching.slice(offset, end).map(item),
+      ...(signals.unavailable.length ? { signalsNote: "No se pudo leer " + signals.unavailable.join(", ") + ": una cita «sin_confirmar» o sin estrella puede no estar al día. Dilo y no afirmes que no confirmó o que no es prioritaria." } : {}),
+      note: more ? "Hay más citas: continúa con nextOffset." : matching.length ? undefined
+        : confirmationFilter !== null || input.priorityOnly === true ? "Ninguna cita del rango cumple ese filtro de confirmación o prioridad; summary cuenta todas las del rango."
+        : "Ninguna cita en ese rango con esos filtros. Antes de decir que no existe, prueba un rango más amplio, otro nombre o solo el apellido.",
+    };
+  };
+  let size = MAX_ROWS, result = build(size);
+  while (size > 1 && JSON.stringify(result).length > MAX_CHARS) result = build(--size);
+  return result;
 }

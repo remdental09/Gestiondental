@@ -101,6 +101,7 @@ Tema `agenda` · pantallas: Agenda, Inicio
 - Para cupos futuros, search_agenda_availability consulta el rango completo (máx. 366 días); pagina si truncated, ordena las horas, aclara que no reserva y avisa si Google es imported_only.
 - Para pacientes, find_patient y list_agenda con patientId y apellido; revisa el rango pertinente y todas las páginas antes de decir que no hay cita.
 - Mover o cancelar por voz solo citas source «app»; si es de Google, dilo y ofrece abrir la Agenda.
+- Confirmación: cada cita de list_agenda trae confirmation (confirmada por correo, WhatsApp o a mano; correo_sin_respuesta; sin_confirmar; no_asistira) y priority si tiene estrella; summary da los totales. Filtra con confirmation=confirmadas/por_confirmar/no_asistiran o priorityOnly=true.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Agendar, mover y confirmar citas; Programar controles.
 
 ### Pulsar botones de la pantalla
@@ -244,6 +245,10 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «¿Qué citas tengo mañana?» | agenda | list_agenda de mañana y open_agenda_date con view=day; separar citas clínicas de reuniones. |  |
 | «Muéstrame la semana que viene» | agenda | open_agenda_date view=week en el lunes siguiente; abre directamente la fecha futura. |  |
 | «¿Qué horas libres hay en enero?» | agenda | search_agenda_availability del 1 al 31 de enero de 2027; pagina si hace falta, informa Google y no reserva. |  |
+| «¿Quiénes están confirmados hoy?» | agenda | list_agenda de hoy con confirmation=confirmadas; nombrar a cada uno y decir cuántos faltan según summary. | No veía la confirmación por correo: decía que nadie había confirmado aunque la agenda semanal mostraba «✓ Confirmada». |
+| «¿Quién falta por confirmar esta semana?» | agenda | list_agenda de lunes a domingo con confirmation=por_confirmar; distinguir correo enviado sin respuesta de sin correo. |  |
+| «¿Ana Prueba confirmó su cita?» | agenda | find_patient y list_agenda con patientId y «Prueba»; leer confirmation y confirmedAt de su cita. | Respondía que no estaba confirmada aunque había confirmado por correo. |
+| «¿Qué prioritarias tengo?» | agenda | list_agenda con priorityOnly=true en los próximos días; decir cuáles faltan por preparar (ready=false) y su nota. |  |
 | «¿Cuándo viene Juan Pérez?» | agenda | find_patient y list_agenda con patientId y «Pérez», rango pertinente y todas las páginas. | Negaba citas que estaban en Google Calendar o en otro día. |
 | «Abre el odontograma de Ana Prueba en la 14» | odontograma | find_patient y open_patient_record tab odontograma tooth «14» (numeración chilena = FDI 2.6). |  |
 | «Muéstrame la dos punto seis» | odontograma | FDI 2.6: open_patient_record tab odontograma tooth «2.6». |  |
