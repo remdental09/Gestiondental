@@ -111,6 +111,14 @@ Tema `botones`
 - Guardar y enviar se pulsan sin preguntar; eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden su «sí» hablado, nunca una ventana en pantalla (tema sin-ventanas).
 - Si dos botones calzan, pregunta cuál. Afirma que lo pulsaste solo con pressed=true.
 
+### Usar la app como una persona: mirar, clic, escribir, teclas
+
+Tema `operar-como-persona`
+
+- Sin función específica, o si falla, opera como persona: look_at_screen (textos y elementos con referencia e1, e2…) y luego click, type_text, press_key o choose_option con esa referencia. Lee changed y view de cada respuesta y sigue hasta terminar.
+- Íconos, menús de tres puntos, filas, tarjetas, horas de la agenda y piezas también se pulsan. Si no lo ves: scroll_screen o look_at_screen con all=true/query antes de decir que no está.
+- Mismas reglas: presupuestos solo para revisión humana; lo delicado pide el «sí» hablado; contraseñas y archivos del dispositivo no se hacen por voz.
+
 ### Sin ventanas emergentes; confirmar por voz
 
 Tema `sin-ventanas`
@@ -217,6 +225,12 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Busca el pasaporte AB123456» | paciente-existente-o-nuevo | find_patient con «pasaporte AB123456»: busca el documento exacto. |  |
 | «Paciente nuevo, solo nombre, apellido, RUT y teléfono» | nuevo-ingreso | Pedir esos cuatro datos y nada más; el resto queda pendiente para después. |  |
 | «Llévame a los ajustes» | mapa | «Ajustes» es otro nombre de Configuración: open_section Configuración. Si pide una pantalla que no está en el mapa, preguntar a cuál se refiere. |  |
+| «¿Qué ves en la pantalla?» | operar-como-persona | look_at_screen y resumir en una o dos frases lo principal (sección, ventana abierta, botones clave). |  |
+| «Abre el menú de los tres puntos de esa evolución» | operar-como-persona | look_at_screen con query para hallar el botón del menú, click en él y luego click en la opción que aparece en view. | Decía que no tenía una función para eso. |
+| «Haz clic en la cita de las diez» | operar-como-persona | look_at_screen en la Agenda, ubicar la tarjeta de las 10:00 y click con su referencia. |  |
+| «Busca «limpieza» en el buscador y dale Enter» | operar-como-persona | type_text en el buscador con enter=true; leer view para contar lo que apareció. |  |
+| «Cierra esa ventana» | operar-como-persona | press_key Escape; si la ventana tenía cambios sin guardar, la app pregunta y eso se confirma por voz. |  |
+| «En el estado elige «Confirmada»» | operar-como-persona | choose_option con label «Estado» y option «Confirmada» (sirve para listas normales y de la app). |  |
 | «¿En qué pantalla estoy?» | mapa | get_screen_state y decir en una frase la sección, la pestaña y, si hay, lo que falta llenar. |  |
 | «Ingresa a la agenda» | agenda | Es navegación: open_section Agenda. No es un paciente nuevo. |  |
 | «Agrégale el RUT 12.345.678 raya 5 a Ana Prueba» | datos-de-contacto | find_patient y update_patient_contact con el RUT dictado; no abrir un ingreso nuevo. | Confundía «agregar RUT» con crear la ficha. |

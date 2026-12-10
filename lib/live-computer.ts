@@ -1,0 +1,525 @@
+import { normalizeLabel, pickButton } from "./live-labels.ts";
+import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
+import {
+  activeDialog, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl,
+  isMutatingButton, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
+} from "./live-ui.ts";
+import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
+import { elementForRef, refFor } from "./live-refs.ts";
+
+export { liveComputerFunctions, liveComputerNames, LIVE_COMPUTER_INSTRUCTION } from "./live-computer-tools.ts";
+
+/**
+ * Niza opera la pantalla como una persona (ver live-computer-tools.ts). Todo pasa en el navegador del profesional:
+ * lee el DOM (no una imagen), así que ve exactamente los textos y estados que la app muestra, sin costo de visión.
+ */
+
+export type ComputerResult = {
+  done?: boolean; pressed?: boolean; message: string; view?: string[]; more?: string; changed?: string[];
+  options?: string[]; candidates?: string[]; needsVoiceConfirmation?: boolean; confirmationId?: string; question?: string;
+};
+
+// ——— Qué es interactivo ———
+const EXTRA = '[contenteditable="true"], [contenteditable=""], [role="combobox"], [role="textbox"], [role="slider"], [role="spinbutton"], [role="treeitem"], [role="gridcell"][tabindex], [data-tooth-cell]';
+const INTERACTIVE = SELECTOR + ", " + CONTROL + ", " + EXTRA;
+const pointer = (el: Element) => { try { return getComputedStyle(el).cursor === "pointer"; } catch { return false; } };
+
+const NATIVE = 'button, a[href], select, textarea, input, summary, [role="tab"], [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="textbox"], [role="slider"], [contenteditable="true"]';
+
+const CONTAINER_ROLES = new Set(["tablist", "tabpanel", "menu", "menubar", "listbox", "dialog", "alertdialog", "group", "toolbar", "radiogroup", "grid", "region", "list", "tree", "navigation", "main", "form", "table", "rowgroup"]);
+
+function isInteractive(el: HTMLElement): boolean {
+  if (el.matches('label[for]')) return false; // su control ya aparece
+  if (CONTAINER_ROLES.has(el.getAttribute("role") ?? "")) return false; // contenedores: se recorre lo de adentro
+  // Un contenedor grande enfocable (panel con scroll) no es «un botón»: se recorre su contenido.
+  if (!el.matches(NATIVE) && el.querySelector(INTERACTIVE) && (el.innerText ?? el.textContent ?? "").length > 200) return false;
+  if (el.matches(INTERACTIVE)) return true;
+  // Filas, tarjetas, días de la agenda e íconos con onClick de React: la manito del mouse los delata.
+  return pointer(el) && !(el.parentElement && pointer(el.parentElement)) && !el.closest("button, a[href], [role=button]");
+}
+
+const clean = (text: string | null | undefined, max = 120) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+function elementLabel(el: HTMLElement): string {
+  if (el.matches(CONTROL)) return clean(controlLabel(el as Control), 80);
+  const aria = el.getAttribute("aria-label") || labelledBy(el);
+  if (aria) return clean(aria, 90);
+  const own = (el as HTMLInputElement).labels?.[0]?.textContent;
+  if (own) return clean(own, 90);
+  if (el.tagName === "INPUT") return clean((el as HTMLInputElement).value, 90);
+  const text = clean(el.innerText ?? el.textContent, 90);
+  if (text) return text;
+  const inner = el.querySelector("img[alt], svg title, [aria-label]");
+  return clean(el.getAttribute("title") || inner?.getAttribute("alt") || inner?.getAttribute("aria-label") || inner?.textContent || el.getAttribute("data-tooth-cell") && "Pieza " + el.getAttribute("data-tooth-cell"), 90);
+}
+
+function kindOf(el: HTMLElement): string {
+  const role = el.getAttribute("role");
+  const tag = el.tagName;
+  const type = (el as HTMLInputElement).type;
+  if (tag === "SELECT" || role === "combobox" || el.getAttribute("aria-haspopup") === "listbox") return "lista";
+  if (el.getAttribute("aria-haspopup") === "menu" || el.getAttribute("aria-haspopup") === "true") return "menú";
+  if (tag === "TEXTAREA" || el.isContentEditable || role === "textbox") return "caja";
+  if (tag === "INPUT") {
+    if (type === "checkbox") return "casilla";
+    if (type === "radio") return "opción";
+    if (type === "date") return "fecha";
+    if (type === "time") return "hora";
+    if (type === "search") return "buscador";
+    if (type === "button" || type === "submit") return "botón";
+    return "caja";
+  }
+  if (role === "tab") return "pestaña";
+  if (role === "checkbox") return "casilla";
+  if (role === "switch") return "interruptor";
+  if (role === "radio") return "opción";
+  if (role === "menuitem" || role === "menuitemcheckbox" || role === "menuitemradio") return "opción de menú";
+  if (role === "option") return "opción";
+  if (role === "slider") return "deslizador";
+  if (tag === "A") return "enlace";
+  if (tag === "BUTTON" || role === "button" || tag === "SUMMARY") return "botón";
+  if (el.hasAttribute("data-tooth-cell")) return "pieza";
+  if (tag === "TR" || role === "row") return "fila";
+  return "elemento";
+}
+
+function stateOf(el: HTMLElement): string[] {
+  const states: string[] = [];
+  const attr = (name: string) => el.getAttribute(name);
+  if (el.matches(":disabled") || attr("aria-disabled") === "true") states.push("desactivado");
+  if (attr("aria-selected") === "true" || attr("data-state") === "active" && attr("role") === "tab") states.push("seleccionada");
+  if ((el as HTMLInputElement).checked || attr("aria-checked") === "true" || attr("data-state") === "checked") states.push("marcada");
+  else if (["checkbox", "radio"].includes((el as HTMLInputElement).type) || ["checkbox", "switch", "radio", "menuitemcheckbox"].includes(attr("role") ?? "")) states.push("sin marcar");
+  if (attr("aria-expanded") === "true") states.push("abierto");
+  if (attr("aria-pressed") === "true") states.push("activado");
+  if (attr("aria-current") && attr("aria-current") !== "false") states.push("actual");
+  if (attr("aria-invalid") === "true") states.push("con error");
+  if (el.hasAttribute("required") || attr("aria-required") === "true") states.push("obligatoria");
+  return states;
+}
+
+function valueOf(el: HTMLElement): string | null {
+  if (el instanceof HTMLSelectElement) return clean(el.selectedOptions[0]?.textContent || el.value, 80);
+  if (el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(el.type)) return el.type === "password" ? "••••" : clean(el.value, 120);
+  if (el instanceof HTMLTextAreaElement) return clean(el.value, 160);
+  if (el.isContentEditable) return clean(el.innerText, 160);
+  if (el.getAttribute("role") === "combobox") return clean(el.innerText || el.getAttribute("aria-valuetext") || (el as HTMLInputElement).value, 80);
+  if (el.getAttribute("role") === "slider") return el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow");
+  return null;
+}
+
+function describe(el: HTMLElement): string {
+  const ref = refFor(el);
+  const kind = kindOf(el);
+  const label = elementLabel(el);
+  const value = valueOf(el);
+  const states = stateOf(el);
+  let line = `${ref} ${kind} «${label || "sin nombre"}»`;
+  if (value !== null) line += value ? ` = «${value}»` : " (vacía)";
+  if (el instanceof HTMLSelectElement) line += ` [opciones: ${Array.from(el.options).map(option => clean(option.textContent, 30)).filter(Boolean).slice(0, 12).join(", ")}${el.options.length > 12 ? "…" : ""}]`;
+  if (states.length) line += ` (${states.join(", ")})`;
+  const context = contextLabel(el);
+  if (context && normalizeLabel(context) !== normalizeLabel(label)) line += ` — en ${clean(context, 50)}`;
+  return line;
+}
+
+// ——— Lo que se ve ———
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "svg", "SVG", "OPTION", "HEAD"]);
+const POPUPS = '[data-radix-popper-content-wrapper], [role="menu"], [role="listbox"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]';
+
+function scopes(): HTMLElement[] {
+  const dialog = activeDialog();
+  const base = dialog ?? document.body;
+  // Menús y listas abiertas viven fuera (en un portal): también se ven.
+  const popups = Array.from(document.querySelectorAll<HTMLElement>(POPUPS)).filter(el => visible(el) && !base.contains(el) && !own(el) && !el.parentElement?.closest(POPUPS));
+  return [...popups, base];
+}
+
+function inView(el: Element): -1 | 0 | 1 {
+  const rect = el.getBoundingClientRect();
+  if (rect.bottom <= 0) return -1;
+  if (rect.top >= (window.innerHeight || document.documentElement.clientHeight)) return 1;
+  return 0;
+}
+
+type Snapshot = { lines: string[]; elements: HTMLElement[]; above: number; below: number; truncated: boolean };
+
+export function snapshot(options: { all?: boolean; query?: string; maxLines?: number } = {}): Snapshot {
+  const lines: string[] = [];
+  const elements: HTMLElement[] = [];
+  const max = options.maxLines ?? 160;
+  let above = 0, below = 0, chars = 0, truncated = false, budgetNoted = false;
+  const filter = options.query ? normalizeLabel(options.query.slice(0, 120)) : "";
+  const push = (line: string, el?: HTMLElement) => {
+    if (filter && !normalizeLabel(line).includes(filter)) return;
+    if (lines.length >= max || chars > 9000) { truncated = true; return; }
+    if (!el && lines.at(-1) === line) return;
+    lines.push(line); chars += line.length;
+    if (el) elements.push(el);
+  };
+  const where = (el: Element) => {
+    if (options.all) return true;
+    const pos = inView(el);
+    if (pos < 0) above++; else if (pos > 0) below++;
+    return pos === 0;
+  };
+  const walk = (el: HTMLElement, textAllowed: boolean) => {
+    if (SKIP_TAGS.has(el.tagName) && !el.hasAttribute("data-tooth-cell")) {
+      // Un dibujo con nombre (odontograma, gráfico) se menciona, sin su detalle.
+      const name = el.getAttribute("aria-label");
+      if (name && where(el)) push("dibujo: " + clean(name, 80));
+      return;
+    }
+    if (own(el) || el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return;
+    if (!el.getClientRects().length) {
+      let style: CSSStyleDeclaration | null = null;
+      try { style = getComputedStyle(el); } catch { /* sin estilos */ }
+      if (style?.display !== "contents") return;
+    }
+    if (el.matches(HUMAN_ONLY)) {
+      if (!budgetNoted && where(el)) { push("[presupuestos: los revisa una persona]"); budgetNoted = true; }
+      return;
+    }
+    if (isInteractive(el)) {
+      const label = elementLabel(el);
+      if (protectedControl(el, label)) return;
+      if (el instanceof HTMLAnchorElement && !allowedLink(el)) return;
+      if (where(el)) push(describe(el), el);
+      // Una fila o tarjeta clicable puede tener botones adentro: también se ven.
+      if (!el.matches(NATIVE)) for (const child of Array.from(el.children)) walk(child as HTMLElement, false);
+      return;
+    }
+    const tag = el.tagName;
+    if (/^H[1-6]$/.test(tag) || el.getAttribute("role") === "heading") {
+      const text = clean(el.textContent, 120);
+      if (text && where(el)) push("# " + text);
+      for (const child of Array.from(el.children)) walk(child as HTMLElement, false);
+      return;
+    }
+    if (tag === "TR" && textAllowed) {
+      const cells = Array.from(el.children).map(cell => clean((cell as HTMLElement).innerText ?? cell.textContent, 60)).filter(Boolean);
+      if (cells.length && where(el)) push((el.parentElement?.tagName === "THEAD" ? "columnas: " : "fila: ") + cells.join(" | "));
+      for (const child of Array.from(el.children)) walk(child as HTMLElement, false);
+      return;
+    }
+    if (textAllowed) {
+      const own = Array.from(el.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent ?? "").join(" ");
+      const text = clean(own, 160);
+      if (text.length > 1 && where(el)) push((el.getAttribute("role") === "alert" || el.getAttribute("role") === "status" ? "aviso: " : "") + text);
+    }
+    for (const child of Array.from(el.children)) walk(child as HTMLElement, textAllowed);
+  };
+  for (const scope of scopes()) walk(scope, true);
+  return { lines, elements, above, below, truncated };
+}
+
+function screenTitle(): string {
+  const dialog = activeDialog();
+  if (dialog) return "Ventana abierta: «" + clean(dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent, 80) + "»";
+  return "Página: " + clean(document.title, 60);
+}
+
+function moreHint(shot: Snapshot): string | undefined {
+  const parts: string[] = [];
+  if (shot.above) parts.push("hay más arriba");
+  if (shot.below) parts.push("hay más abajo (scroll_screen down o look_at_screen all=true)");
+  if (shot.truncated) parts.push("lista recortada: usa query para acotar");
+  return parts.length ? parts.join("; ") : undefined;
+}
+
+function look(args: Record<string, unknown>): ComputerResult {
+  const shot = snapshot({ all: args.all === true, query: typeof args.query === "string" ? args.query : undefined });
+  const view = [screenTitle(), ...shot.lines];
+  return { done: true, view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
+}
+
+// ——— Encontrar el elemento pedido ———
+type Found = { element?: HTMLElement; error?: ComputerResult };
+function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => boolean = () => true): Found {
+  if (typeof args.ref === "string" && args.ref.trim()) {
+    const element = elementForRef(args.ref);
+    if (!element || !visible(element)) return { error: { done: false, message: `«${args.ref}» ya no está en pantalla (la pantalla cambió). Usa look_at_screen otra vez.` } };
+    return { element };
+  }
+  const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
+  if (!wanted) return { error: { done: false, message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
+  if (isHumanBudgetControl(wanted)) return { error: { done: false, message: HUMAN_MESSAGE } };
+  const shot = snapshot({ all: true, maxLines: 600 });
+  const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el) + " " + elementLabel(el)).includes(normalizeLabel(args.context))));
+  const { match, ambiguous } = pickButton(wanted, candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index })));
+  if (ambiguous) return { error: { done: false, candidates: ambiguous, message: "Hay varios parecidos: " + ambiguous.join(", ") + ". Usa look_at_screen y elige por referencia, o pregunta cuál." } };
+  if (!match) return { error: { done: false, message: `No veo «${wanted}» en esta pantalla. Usa look_at_screen (all=true) o desplázate.` } };
+  return { element: candidates[match.index] };
+}
+
+// ——— Lo que cambió tras actuar ———
+type Fingerprint = { url: string; dialog: string; text: number; refs: Set<string>; focus: string };
+function fingerprint(): Fingerprint {
+  const shot = snapshot({ maxLines: 400 });
+  const dialog = activeDialog();
+  const focused = document.activeElement as HTMLElement | null;
+  return { url: location.pathname + location.search, dialog: dialog ? screenTitle() : "", text: (document.body.innerText ?? "").length, refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "" };
+}
+function changes(before: Fingerprint, after: Fingerprint): string[] {
+  const out: string[] = [];
+  if (before.url !== after.url) out.push("cambió de pantalla");
+  if (before.dialog !== after.dialog) out.push(after.dialog ? "se abrió: " + after.dialog.replace(/^Ventana abierta: /, "") : "se cerró la ventana");
+  const added = [...after.refs].filter(ref => !before.refs.has(ref)).length;
+  const removed = [...before.refs].filter(ref => !after.refs.has(ref)).length;
+  if (added) out.push(`aparecieron ${added} elementos`);
+  if (removed) out.push(`desaparecieron ${removed} elementos`);
+  if (!out.length && before.text !== after.text) out.push("cambió el contenido");
+  if (before.focus !== after.focus && after.focus) out.push("foco en " + after.focus);
+  return out.length ? out : ["no se ve ningún cambio"];
+}
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function afterAction(before: Fingerprint, message: string, extra: Partial<ComputerResult> = {}): Promise<ComputerResult> {
+  // Espera a que la pantalla se asiente (animaciones, datos que llegan) antes de contar lo que cambió.
+  await wait(150);
+  let after = fingerprint();
+  for (let i = 0; i < 10; i++) {
+    await wait(120);
+    const next = fingerprint();
+    const closing = document.querySelector('[data-state="closed"]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])');
+    const stable = !closing && next.text === after.text && next.dialog === after.dialog && next.url === after.url && next.refs.size === after.refs.size;
+    after = next;
+    if (stable) break;
+  }
+  const shot = snapshot({ maxLines: 70 });
+  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...shot.lines], ...(moreHint(shot) ? { more: moreHint(shot) } : {}) };
+}
+
+// ——— Mouse como persona ———
+function mouse(type: string, target: Element, x: number, y: number, extra: MouseEventInit = {}) {
+  const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, buttons: type.endsWith("down") ? 1 : 0, view: window, ...extra };
+  const Pointer = typeof PointerEvent === "function" ? PointerEvent : null;
+  const event = type.startsWith("pointer") && Pointer ? new Pointer(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true }) : new MouseEvent(type, init);
+  return target.dispatchEvent(event);
+}
+
+export async function humanClick(el: HTMLElement, options: { double?: boolean; hover?: boolean } = {}) {
+  el.scrollIntoView?.({ block: "center", inline: "nearest" });
+  const rect = el.getBoundingClientRect();
+  const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+  // Lo que está justo bajo el puntero (un ícono dentro del botón), siempre que sea parte del elemento.
+  const hit = document.elementFromPoint?.(x, y);
+  const target = hit && el.contains(hit) ? hit : el;
+  for (const type of ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"]) mouse(type, target, x, y);
+  if (options.hover) return;
+  const times = options.double ? 2 : 1;
+  for (let i = 0; i < times; i++) {
+    mouse("pointerdown", target, x, y);
+    mouse("mousedown", target, x, y);
+    if (el.matches(CONTROL + ', [contenteditable="true"], [tabindex], button, a[href]')) el.focus?.({ preventScroll: true });
+    mouse("pointerup", target, x, y);
+    mouse("mouseup", target, x, y);
+    // click() hace además lo propio del navegador (seguir enlace, marcar casilla).
+    if (target === el) el.click(); else mouse("click", target, x, y, { detail: i + 1 });
+  }
+  if (options.double) mouse("dblclick", target, x, y, { detail: 2 });
+}
+
+function blockedReason(el: HTMLElement, label: string): string | null {
+  if (protectedControl(el, label) || el.closest(HUMAN_ONLY)) return HUMAN_MESSAGE;
+  if (el instanceof HTMLAnchorElement && !allowedLink(el)) return "Ese enlace sale de SpeakDent o descarga un archivo; no lo abro por voz.";
+  if (el.matches('input[type="file"]')) return "Elegir un archivo del dispositivo requiere tocar la pantalla; puedo abrir la sección para que lo hagas cuando puedas.";
+  if (el.matches(":disabled") || el.closest('[aria-disabled="true"]')) return `«${label}» está desactivado: probablemente falta llenar algo antes. Revisa con look_at_screen.`;
+  return null;
+}
+
+async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
+  const found = findTarget(args);
+  if (!found.element) return found.error!;
+  const el = found.element;
+  const label = elementLabel(el);
+  const blocked = blockedReason(el, label);
+  if (blocked) return { done: false, pressed: false, message: blocked };
+  if (!args.hover && isMutatingButton(label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
+  const before = fingerprint();
+  const dialogs = openAlertDialogs();
+  await humanClick(el, { double: args.double === true, hover: args.hover === true });
+  if (!args.hover) {
+    const warning = await settleAlertDialog(dialogs, approved, likelyAsks(label) ? 1200 : 300);
+    if (warning && !warning.accepted) return askVoiceConfirmation("click", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?"));
+  }
+  return afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
+}
+
+// ——— Escribir ———
+const isTextTarget = (el: HTMLElement) => el.isContentEditable || el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "file", "hidden", "range", "color"].includes(el.type)) || el.getAttribute("role") === "textbox";
+
+function typeIntoEditable(el: HTMLElement, text: string, mode: string) {
+  el.focus();
+  const selection = document.getSelection();
+  if (selection) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    if (mode === "append") range.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  // execCommand mantiene informados a los editores (Quill, ProseMirror) como si se tecleara.
+  const insert = mode === "clear" ? "" : (mode === "append" && clean(el.innerText) ? " " : "") + text;
+  const ok = insert ? document.execCommand?.("insertText", false, insert) : document.execCommand?.("delete", false);
+  if (!ok) {
+    el.textContent = mode === "append" ? (el.textContent ?? "") + insert : insert;
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: insert }));
+  }
+}
+
+async function typeText(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
+  let found: Found;
+  if (!args.ref && !args.label) {
+    const focused = document.activeElement as HTMLElement | null;
+    found = focused && focused !== document.body && isTextTarget(focused) ? { element: focused } : { error: { done: false, message: "¿En qué caja escribo? Usa look_at_screen y pasa su referencia." } };
+  } else found = findTarget(args, isTextTarget);
+  if (!found.element) return found.error!;
+  let el = found.element;
+  // Si apuntó a la etiqueta o al contenedor, la caja de adentro.
+  if (!isTextTarget(el)) el = el.querySelector<HTMLElement>('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable="true"]') ?? el;
+  const label = elementLabel(el);
+  if (!isTextTarget(el)) return { done: false, message: `«${label}» no es una caja para escribir. Si es una lista usa choose_option; si es un botón, click.` };
+  const blocked = blockedReason(el, label);
+  if (blocked) return { done: false, message: blocked };
+  if (el instanceof HTMLInputElement && el.type === "password") return { done: false, message: "Las contraseñas no se dictan en voz alta; que la escriba el profesional cuando pueda." };
+  if ((el as HTMLInputElement).readOnly) return { done: false, message: `«${label}» es solo de lectura.` };
+  const mode = args.mode === "append" || args.mode === "clear" ? args.mode : "replace";
+  const raw = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
+  if (!raw && mode !== "clear") return { done: false, message: "¿Qué escribo?" };
+  const before = fingerprint();
+  el.scrollIntoView?.({ block: "center" });
+  if (el.isContentEditable || el.getAttribute("role") === "textbox" && !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) typeIntoEditable(el, raw, mode);
+  else {
+    const control = el as Control;
+    const converted = mode === "clear" ? "" : fieldValue(el as unknown as { type?: string }, label, raw);
+    if (converted === null) return { done: false, message: `«${raw}» no es ${(el as HTMLInputElement).type === "time" ? "una hora" : "una fecha"} válida para «${label}». Pregúntala de nuevo.` };
+    const previous = String(control.value ?? "");
+    control.focus?.({ preventScroll: true });
+    setNativeValue(control, mode === "append" && previous ? previous + (/\s$/.test(previous) ? "" : " ") + converted : converted);
+  }
+  if (args.enter === true) {
+    const pressed = await pressKey({ key: "Enter", ref: refFor(el), confirmationId: args.confirmationId }, approved, "type_text", args);
+    if (pressed.needsVoiceConfirmation) return pressed;
+  }
+  return afterAction(before, mode === "clear" ? `Vacié «${label}».` : `Escribí en «${label}»${args.enter === true ? " y pulsé Enter" : ""}.`);
+}
+
+// ——— Teclas ———
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+const KEY_CODES: Record<string, string> = { Enter: "Enter", Escape: "Escape", Tab: "Tab", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Backspace: "Backspace", Space: "Space" };
+
+function key(type: string, target: Element, keyName: string, shift: boolean) {
+  const value = keyName === "Space" ? " " : keyName;
+  return target.dispatchEvent(new KeyboardEvent(type, { key: value, code: KEY_CODES[keyName] ?? keyName, bubbles: true, cancelable: true, composed: true, shiftKey: shift, view: window } as KeyboardEventInit));
+}
+
+async function pressKey(args: Record<string, unknown>, approved: boolean, askAs = "press_key", askArgs: Record<string, unknown> = args): Promise<ComputerResult> {
+  const raw = String(args.key ?? "");
+  if (!(LIVE_COMPUTER_KEYS as readonly string[]).includes(raw)) return { done: false, message: "Tecla no disponible. Usa: " + LIVE_COMPUTER_KEYS.join(", ") + "." };
+  const shift = raw === "Shift+Tab";
+  const name = shift ? "Tab" : raw;
+  let target: HTMLElement = (document.activeElement as HTMLElement) ?? document.body;
+  if (typeof args.ref === "string" && args.ref) {
+    const element = elementForRef(args.ref);
+    if (!element || !visible(element)) return { done: false, message: `«${args.ref}» ya no está en pantalla. Usa look_at_screen otra vez.` };
+    target = element;
+    target.focus?.({ preventScroll: true });
+  }
+  if (own(target)) target = document.body;
+  const label = elementLabel(target);
+  if (target.closest(HUMAN_ONLY)) return { done: false, message: HUMAN_MESSAGE };
+  // Enter/Space activan el botón con foco o envían el formulario: lo delicado igual pide el «sí».
+  const form = target.closest("form");
+  const submitter = name === "Enter" && form && target instanceof HTMLInputElement ? form.querySelector<HTMLElement>('button[type=submit], button:not([type]), input[type=submit]') : null;
+  const activates = (name === "Enter" || name === "Space") && target.matches('button, a[href], [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="switch"], summary, input[type=checkbox], input[type=radio]');
+  const acting = activates ? label : submitter ? elementLabel(submitter) : "";
+  if (acting && isMutatingButton(acting) && !approved) return askVoiceConfirmation(askAs, askArgs, `Voy a pulsar «${acting}». ¿Lo hago?`);
+  const before = fingerprint();
+  const dialogs = openAlertDialogs();
+  const allowed = key("keydown", target, name, shift);
+  if (allowed) {
+    if (activates && !target.matches("a[href]") || activates && name === "Enter") target.click();
+    else if (submitter && form) form.requestSubmit(submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement ? submitter : undefined);
+    else if (name === "Tab") {
+      const scope = activeDialog() ?? document.body;
+      const list = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => visible(el) && !own(el));
+      const index = list.indexOf(target);
+      const next = list[(index + (shift ? -1 : 1) + list.length) % list.length];
+      next?.focus();
+    } else if (name === "Backspace" && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) setNativeValue(target as unknown as Control, target.value.slice(0, -1));
+    else if (["PageUp", "PageDown", "Home", "End"].includes(name) && !target.matches(CONTROL)) {
+      const scroller = activeDialog() ?? document.scrollingElement;
+      if (scroller) scroller.scrollTop = name === "Home" ? 0 : name === "End" ? scroller.scrollHeight : scroller.scrollTop + (name === "PageDown" ? 1 : -1) * scroller.clientHeight * 0.85;
+    }
+  }
+  key("keyup", target, name, shift);
+  if (acting) {
+    const warning = await settleAlertDialog(dialogs, approved, likelyAsks(acting) ? 1200 : 300);
+    if (warning && !warning.accepted) return askVoiceConfirmation(askAs, askArgs, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?"));
+  }
+  return afterAction(before, `Pulsé ${raw}${label ? " en «" + label + "»" : ""}.`);
+}
+
+// ——— Listas ———
+const OPTION = '[role="option"], [role="menuitemradio"], [role="menuitem"], [data-slot="select-item"], [data-slot="combobox-item"]';
+const isListTarget = (el: HTMLElement) => el instanceof HTMLSelectElement || el.matches('[role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="menu"], [role="radiogroup"], [data-slot="select-trigger"], [data-slot="combobox-trigger"]') || (el instanceof HTMLInputElement && el.getAttribute("list") !== null);
+
+async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
+  const wantedOption = typeof args.option === "string" ? args.option.slice(0, 120) : "";
+  if (!wantedOption) return { done: false, message: "¿Qué opción elijo?" };
+  const found = findTarget(args, el => isListTarget(el) || kindOf(el) === "lista");
+  if (!found.element) return found.error!;
+  let el = found.element;
+  if (!isListTarget(el)) el = el.querySelector<HTMLElement>('select, [role="combobox"], [role="radiogroup"]') ?? el;
+  const label = elementLabel(el);
+  const blocked = blockedReason(el, label);
+  if (blocked) return { done: false, message: blocked };
+  const before = fingerprint();
+  if (el instanceof HTMLSelectElement) {
+    const options = Array.from(el.options);
+    const picked = pickButton(wantedOption, options.map((option, index) => ({ label: clean(option.textContent) || option.value, index })));
+    if (picked.ambiguous) return { done: false, options: picked.ambiguous, message: "Hay varias opciones parecidas: " + picked.ambiguous.join(", ") + ". Pregunta cuál." };
+    if (!picked.match) return { done: false, options: options.map(option => clean(option.textContent)).filter(Boolean).slice(0, 40), message: `«${wantedOption}» no está en «${label}». Estas son las opciones.` };
+    setNativeValue(el as unknown as Control, options[picked.match.index].value);
+    return afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+  }
+  if (el.getAttribute("role") === "radiogroup") {
+    const radios = Array.from(el.querySelectorAll<HTMLElement>('[role="radio"], input[type="radio"]')).filter(visible);
+    const picked = pickButton(wantedOption, radios.map((radio, index) => ({ label: elementLabel(radio), index })));
+    if (!picked.match) return { done: false, options: picked.ambiguous ?? radios.map(elementLabel), message: picked.ambiguous ? "Hay varias parecidas; pregunta cuál." : `«${wantedOption}» no está en «${label}».` };
+    await humanClick(radios[picked.match.index]);
+    return afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+  }
+  // Lista de la app (Radix/Base UI): se abre con un clic, se busca la opción en el menú que aparece y se pulsa.
+  if (el instanceof HTMLInputElement) { el.focus(); setNativeValue(el as unknown as Control, wantedOption); }
+  else if (el.getAttribute("aria-expanded") !== "true") await humanClick(el);
+  let options: HTMLElement[] = [];
+  for (let waited = 0; waited < 1500 && !options.length; waited += 100) {
+    await wait(100);
+    options = Array.from(document.querySelectorAll<HTMLElement>(OPTION)).filter(option => visible(option) && !own(option) && !option.closest(HUMAN_ONLY));
+  }
+  if (!options.length) return { done: false, message: `Abrí «${label}» pero no apareció ninguna lista. Usa look_at_screen para ver qué pasó.` };
+  const picked = pickButton(wantedOption, options.map((option, index) => ({ label: elementLabel(option), index })));
+  if (!picked.match) {
+    if (!(el instanceof HTMLInputElement)) key("keydown", document.activeElement ?? el, "Escape", false);
+    return { done: false, options: picked.ambiguous ?? options.map(elementLabel).slice(0, 40), message: picked.ambiguous ? "Hay varias opciones parecidas: " + picked.ambiguous.join(", ") + ". Pregunta cuál." : `«${wantedOption}» no está en «${label}». Estas son las opciones.` };
+  }
+  await humanClick(options[picked.match.index]);
+  return afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+}
+
+/** approved=true solo con el «sí» hablado vigente para esta misma llamada (confirmationId). */
+export async function runLiveComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {
+  if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
+  const dialog = activeDialog();
+  if (dialog?.closest(HUMAN_ONLY)) return { done: false, message: HUMAN_MESSAGE };
+  switch (name) {
+    case "look_at_screen": return look(args);
+    case "click": return click(args, approved);
+    case "type_text": return typeText(args, approved);
+    case "press_key": return pressKey(args, approved);
+    case "choose_option": return choose(args);
+    default: return { done: false, message: "Acción de pantalla desconocida." };
+  }
+}
