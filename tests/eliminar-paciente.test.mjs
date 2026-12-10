@@ -45,7 +45,8 @@ test("profesión u ocupación: caja libre en la ficha y Niza la pregunta", async
 
 test("Niza usa la voz original de GPT Live, sin instrucciones de acento ni estilo agregadas", () => {
   const session = read("app/api/live/session/route.ts");
-  assert.doesNotMatch(session, /live-voice-style|NIZA_SPANISH_STYLE|acento chileno|voseo|pronunciaci/i);
+  assert.doesNotMatch(session, /live-voice-style|NIZA_SPANISH_STYLE|acento chileno|pronunciaci/i);
+  assert.match(session, /español neutro[^.]*sin chilenismos/);
   assert.match(session, /voice: "marin"/);
 });
 

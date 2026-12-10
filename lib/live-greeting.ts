@@ -19,7 +19,7 @@ export function timeOfDayGreeting(now = new Date()): string {
 const OPENERS: Array<(greeting: string, comma: string, name: string) => string> = [
   (g, c) => `${g}${c}. ¿En qué te puedo ayudar?`,
   (_g, c) => `Hola${c}. ¿En qué te puedo ayudar?`,
-  (g, c) => `${g}${c}, ya estoy activa. ¿Qué necesitas?`,
+  (g, c) => `${g}${c}, estoy activa. ¿Qué necesitas?`,
   (_g, c) => `Hola${c}, soy ${ASSISTANT_NAME}, aquí estoy. ¿En qué te ayudo?`,
   (g, _c, n) => `${g}. ¿En qué te puedo ayudar${n ? ", " + n : ""}?`,
   (g, c) => `${g}${c}, habla ${ASSISTANT_NAME}. ¿En qué te puedo ayudar?`,
