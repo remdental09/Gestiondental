@@ -12,7 +12,7 @@ export type EvolutionRef = { id: number; clinicalDate?: string | null; recordedA
 
 const LABELS: Record<string, string> = {
   // Ficha ampliada
-  socialName: "Nombre social", maritalStatus: "Estado civil", education: "Escolaridad", taxId: "Identificación tributaria", gender: "Género", otherPhone: "Otro teléfono",
+  socialName: "Nombre social", maritalStatus: "Estado civil", education: "Escolaridad", occupation: "Profesión u ocupación", taxId: "Identificación tributaria", gender: "Género", otherPhone: "Otro teléfono",
   homePhone: "Teléfono de casa", officePhone: "Teléfono de trabajo", address2: "Dirección complementaria", city: "Ciudad", holderType: "Tipo", patientType: "Tipo de paciente",
   institution: "Institución", agreement: "Convenio", insurance: "Previsión", insurer: "Aseguradora", branch: "Sucursal", attendingDentist: "Cirujano dentista tratante",
   referral: "Cómo llegó", companions: "Acompañantes", responsibles: "Responsables", name: "Nombre", relationship: "Parentesco", phone: "Teléfono",

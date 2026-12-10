@@ -31,6 +31,7 @@ export function IdentityExtras({ profile, onChange }: { profile: PatientProfile;
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Género"><Select value={profile.gender} options={GENDERS} onChange={gender => onChange({ gender })} testId="patient-gender" /></Field>
       <Field label="Estado civil"><Select value={profile.maritalStatus} options={MARITAL_STATUS} onChange={maritalStatus => onChange({ maritalStatus })} testId="patient-marital-status" /></Field>
+      <Field label="Profesión u ocupación"><Input value={profile.occupation} maxLength={80} onChange={event => onChange({ occupation: event.target.value })} placeholder="Ej.: profesora, ingeniero, estudiante" data-testid="patient-occupation" /></Field>
       <Field label="Nivel educacional"><Select value={profile.education} options={EDUCATION_LEVELS} onChange={education => onChange({ education })} testId="patient-education" /></Field>
       <Field label="Identificador tributario"><Input value={profile.taxId} maxLength={30} onChange={event => onChange({ taxId: event.target.value })} placeholder="Si factura a otro RUT" data-testid="patient-tax-id" /></Field>
     </div>

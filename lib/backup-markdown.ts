@@ -13,7 +13,7 @@ import { extrasMarkdown, type MarkdownExtras } from "./backup-markdown-extras.ts
 type Item = { label?: string; amount?: number; phase?: string; teeth?: number[]; discountPercent?: number; code?: string; doneOn?: string };
 export type MarkdownRecord = {
   patient: { id: number; name: string; birthDate?: string | null; rut?: string | null; phone?: string | null; email?: string | null; reason?: string | null; status?: string | null; allergies?: string | null; history?: string | null; createdAt?: string | null };
-  address?: { street: string; commune: string; country: string } | null;
+  address?: { street: string; unit?: string; commune: string; country: string } | null;
   anamnesis?: Record<string, unknown> | null;
   evolutions: Array<{ id: number; clinicalDate?: string | null; recordedAt?: string | null; title: string; body: string; status?: string; annulledAt?: string | null; annulledBy?: string | null; annulReason?: string | null }>;
   budgets: Array<{ id: number; title: string; items: Item[]; status?: string | null; createdAt?: string | null; isAlternative?: boolean }>;
@@ -51,7 +51,7 @@ export function fichaMarkdown(record: MarkdownRecord, generatedAt = ""): string 
 
   out.push("## Datos del paciente", "",
     `- **RUT:** ${clean(p.rut)}`, `- **Fecha de nacimiento:** ${clean(p.birthDate)}`, `- **Teléfono:** ${clean(p.phone)}`, `- **Correo:** ${clean(p.email)}`,
-    `- **Dirección:** ${record.address && (record.address.street || record.address.commune) ? [record.address.street, record.address.commune, record.address.country].filter(Boolean).join(", ") : "Sin registrar"}`,
+    `- **Dirección:** ${record.address && (record.address.street || record.address.commune) ? [record.address.street, record.address.unit, record.address.commune, record.address.country].filter(Boolean).join(", ") : "Sin registrar"}`,
     `- **Motivo de consulta:** ${clean(p.reason)}`, `- **Estado:** ${clean(p.status)}`, `- **Alergias (ficha):** ${clean(p.allergies)}`, `- **Antecedentes (ficha):** ${clean(p.history)}`, "");
 
   const a = record.anamnesis;

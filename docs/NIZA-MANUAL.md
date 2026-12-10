@@ -34,7 +34,8 @@ Tema `paciente-existente-o-nuevo` · pantallas: Inicio, Pacientes
 
 Tema `nuevo-ingreso` · pantallas: Pacientes, Inicio
 
-- Usa fill_new_patient_form, nunca fill_field. Ingreso GUIADO: pregunta solo nextQuestion (nombre y apellido, RUT, teléfono, fecha de nacimiento, correo, motivo), una caja por vez, hasta que diga «está bien», «ok» o «con eso basta» (save=true). «Siguiente»/«no lleva» → skip de esa caja.
+- Usa fill_new_patient_form, nunca fill_field. Ingreso GUIADO: pregunta solo nextQuestion (nombre y apellido, RUT, teléfono, fecha de nacimiento, profesión u ocupación, correo, motivo), una caja por vez, hasta que diga «está bien», «ok» o «con eso basta» (save=true). «Siguiente»/«no lleva» → skip de esa caja.
+- Solo esas cajas, sin inventar otras. Profesión u ocupación: texto libre.
 - Pasa el RUT tal como lo oíste: «8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka». La app lo convierte y valida el dígito verificador; no cambies ni corrijas cifras.
 - Extranjero sin RUT: documentType=pasaporte, número tal como se deletreó en rut y país en documentCountry. No tiene dígito verificador ni se valida como RUT; si no se entiende, que lo deletree.
 - Si devuelve problems, pregunta solo ese dato con su message; si el dígito verificador no calza, repite lo que oíste y pregunta.
@@ -234,6 +235,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Muéstrame la ficha de Juan Pérez» | paciente-existente-o-nuevo | find_patient «Juan Pérez» y abrir su ficha en Evoluciones. |  |
 | «Voy a atender a Ana Prueba» | paciente-existente-o-nuevo | Buscarla con find_patient y abrir su ficha; no crear una nueva. | Abría «Nuevo paciente» para alguien que ya estaba ingresado. |
 | «Evoluciona a Pérez» | paciente-existente-o-nuevo | find_patient con el apellido; si hay varios Pérez, preguntar cuál. |  |
+| «Ingresa a Ana Prueba, 12.345.678 raya 5, profesora» | nuevo-ingreso | fill_new_patient_form con occupation en texto libre. |  |
 | «Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5» | nuevo-ingreso | fill_new_patient_form con el RUT tal como se dijo; si avisa alreadyRegistered, preguntar si es la misma persona. | No lograba escribir el RUT dictado con «raya». |
 | «Ingresa a Juan Pérez, su RUT es doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco, y guárdalo» | nuevo-ingreso | fill_new_patient_form con save=true; «ficha creada» solo si created=true. |  |
 | «Nuevo ingreso: Ana Prueba, es peruana, pasaporte pe ce uno dos tres cuatro cinco seis» | nuevo-ingreso | fill_new_patient_form con documentType pasaporte, el número tal como se deletreó y documentCountry Perú; no validarlo como RUT. | Solo aceptaba RUT chileno o «documento extranjero» genérico. |
@@ -302,4 +304,5 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Su fecha de nacimiento es el 3 de marzo de 1980» | formularios | Con «Editar datos» abierto y esa caja preguntada: fill_form con respuesta. La pregunta siguiente («RUN / RUT: ¿qué escribo?», inProgress) es el paso normal: hacerla tal cual, una caja a la vez. | La caja se leía «Fecha de nacimientoPendiente de completar.» y cada pregunta guiada quedaba como fallo. |
 | «Su correo es victoria punto retamal arroba gmail punto com» | datos-de-contacto | Con «Editar datos» abierto: fill_form con el dictado tal cual (la app escribe victoria.retamal@gmail.com). Sin formulario: update_patient_contact con email tal como lo dijo. Leer de vuelta y esperar su sí. | Dejaba escrito «Victoria Retamal Sepúlveda arroba gmail» en la caja del correo. |
 | «El mail es ana arroba jotmail» | datos-de-contacto | «jotmail» es hotmail: la app arma ana@hotmail.com. Leerla de vuelta («ana arroba hotmail punto com») y preguntar si está bien. |  |
+| «Vive en Escandinavia 372, departamento 56, Las Condes» | datos-de-contacto | Con «Editar datos» abierto: fill_form con el dictado; la calle va en «Calle y número», el departamento o block en su propia caja «Block, departamento u oficina» y la comuna en «Comuna». |  |
 | «Sin observaciones» | receta-y-certificado | En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia. |  |
