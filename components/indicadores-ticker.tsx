@@ -25,8 +25,10 @@ export function useIndicadoresVisible() {
 }
 
 /** UF, dólar y bitcoin en pequeño, en la esquina del encabezado. Se refresca solo cada 5 minutos y al volver a la pestaña. */
-export function IndicadoresTicker() {
-  const visible = useIndicadoresVisible();
+export function IndicadoresTicker({ portada = false }: { portada?: boolean } = {}) {
+  const configured = useIndicadoresVisible();
+  // En la pantalla del micrófono se muestran siempre; en el encabezado, según el interruptor de Configuración.
+  const visible = portada || configured;
   const [data, setData] = useState<Indicadores | null>(null);
   const [now, setNow] = useState(() => Date.now());
   // Por qué no hay valores (se muestra al pasar el mouse), para que el indicador nunca desaparezca sin explicación.
@@ -81,11 +83,31 @@ export function IndicadoresTicker() {
   const title = `UF y dólar del día; bitcoin en dólares. Actualizado ${time} (hora de Chile). Fuentes: ${data.fuentes.join(", ") || "—"}.${problem ? ` Último intento: ${problem}` : ""} Se puede ocultar en Configuración.`;
   return (
     <p data-testid="indicadores" title={title} aria-label={`Indicadores: ${items.map(item => `${item.label} ${item.value}`).join(", ")}. Actualizado ${time}.`}
-      className={`order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:flex-col md:items-end md:gap-0 xl:flex-row xl:items-center xl:gap-x-2 print:hidden`}>
+      className={portada ? "flex w-full flex-wrap justify-center gap-x-3 text-sm leading-tight tabular-nums text-[#5d5a6e] print:hidden" : `order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:flex-col md:items-end md:gap-0 xl:flex-row xl:items-center xl:gap-x-2 print:hidden`}>
       {items.map(item => <span key={item.label} className={`whitespace-nowrap ${item.stale ? "opacity-60" : ""}`}><span className="font-semibold uppercase tracking-wide">{item.label}</span> {item.value}</span>)}
       {oldest && <span className="whitespace-nowrap italic opacity-60" data-testid="indicadores-desactualizado">act. {time}</span>}
     </p>
   );
+}
+
+/** Temperatura actual de la ciudad de la clínica, para la pantalla del micrófono. Se refresca cada 10 minutos. */
+export function ClimaChip() {
+  const [clima, setClima] = useState<{ city: string; text: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const response = await fetch("/api/clima", { cache: "no-store" });
+        const body = await response.json().catch(() => null) as { city?: string; text?: string } | null;
+        if (alive && response.ok && body?.city && body.text) setClima({ city: body.city, text: body.text });
+      } catch { /* sin conexión: queda lo último */ }
+    };
+    void load();
+    const timer = window.setInterval(load, 10 * 60_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+  if (!clima) return null;
+  return <p className="text-sm text-[#5d5a6e]" data-testid="niza-clima" title="Temperatura actual de la ciudad de la clínica (Configuración → Clínica)"><span className="font-semibold">{clima.city}</span> {clima.text}</p>;
 }
 
 /** Configuración: interruptor para mostrar u ocultar los indicadores en este navegador. */
