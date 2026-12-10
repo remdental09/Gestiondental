@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { LIVE_SHOW_IDLE_SECONDS, LIVE_VIEW_INSTRUCTION, liveViewFunctions, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE } from "../lib/live-view.ts";
+import { LIVE_IDLE_SECONDS } from "../lib/live-idle.ts";
+
+const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("mostrando un resultado Niza espera un minuto, no los 8 segundos de siempre", () => {
+  assert.equal(LIVE_SHOW_IDLE_SECONDS, 60);
+  assert.equal(LIVE_IDLE_SECONDS, 8);
+  assert.match(VIEW_IDLE_NOTICE, /60 segundos/);
+});
+
+test("las dos órdenes existen, no piden datos y están en las herramientas de Niza", () => {
+  assert.deepEqual([...liveViewNames].sort(), ["show_app", "show_microphone"]);
+  assert.deepEqual(liveViewFunctions.map(fn => fn.name).sort(), ["show_app", "show_microphone"]);
+  for (const fn of liveViewFunctions) assert.deepEqual(fn.parameters.required ?? [], []);
+  assert.match(read("../lib/live-clinical.ts"), /liveScreenFunctions, liveViewFunctions, liveNavigationFunctions/);
+  assert.match(read("../app/api/live/session/route.ts"), /LIVE_VIEW_INSTRUCTION/);
+  assert.match(LIVE_VIEW_INSTRUCTION, /show_app/);
+  assert.match(LIVE_VIEW_INSTRUCTION, /No llames show_app por tu cuenta/);
+});
+
+test("«muéstrame» y «vuelve al micrófono» solo actúan si hay pantalla del micrófono", () => {
+  assert.equal(liveViewResult("show_app", true).shown, true);
+  assert.equal(liveViewResult("show_microphone", true).shown, true);
+  assert.equal(liveViewResult("show_app", false).shown, false);
+  assert.equal(liveViewResult("show_microphone", false).shown, false);
+});
+
+test("el panel espera un minuto mientras muestra y vuelve solo al micrófono al terminar", () => {
+  const panel = read("../components/gpt-live-panel.tsx");
+  assert.match(panel, /liveViewNames\.has\(item\.name\)/);
+  assert.match(panel, /Math\.max\(LIVE_IDLE_SECONDS \* 1000, viewingRef\.current \? LIVE_SHOW_IDLE_SECONDS \* 1000 : 0\)/);
+  assert.match(panel, /const holdWhileShowing = \(\) => \{[\s\S]{0,700}VIEW_IDLE_NOTICE[\s\S]{0,120}\}, LIVE_SHOW_IDLE_SECONDS \* 1000\)/);
+  assert.match(panel, /if \(!holdWhileShowing\(\)\) \{\s*setIdleNotice\(IDLE_NOTICE\);\s*finishSession\(\);/);
+  assert.match(panel, /!sessionOpen && returnToMicRef\.current && launcherUsedRef\.current\) \{ returnToMicRef\.current = false; setLauncher\(true\)/);
+  assert.match(panel, /session\.resumed[\s\S]{0,400}viewHoldTimerRef\.current/);
+});

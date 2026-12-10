@@ -4,6 +4,7 @@ import { liveUiFunctions } from "@/lib/live-ui";
 import { livePatientFunctions } from "@/lib/live-patient-intake";
 import { liveManualFunctions } from "@/lib/niza-manual";
 import { liveScreenFunctions } from "@/lib/live-screen";
+import { liveViewFunctions } from "@/lib/live-view";
 import { liveSpecialistFunctions } from "@/lib/live-specialists";
 import { liveDocumentFunctions } from "@/lib/live-document";
 import { VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
@@ -63,7 +64,7 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveManualFunctions, liveScreenFunctions, liveNavigationFunctions, liveUiFunctions).map(withVoiceConfirmation);
+    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveManualFunctions, liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
