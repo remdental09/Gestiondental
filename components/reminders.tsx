@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Check, Mic, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
+import { BellRing, Check, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
+import { parseSpokenReminder } from "@/lib/reminder-dictation";
 import { Input } from "@/components/ui/input";
 import { playIntakeChime } from "@/lib/intake-alert";
 import { REMINDERS_UPDATED_EVENT } from "@/lib/live-reminders";
@@ -210,6 +212,29 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [showDone, setShowDone] = useState(false);
+  // Dictar el recordatorio: usa el motor de dictado de SpeakDent y separa lo dicho (texto, día, días antes, hora, frecuencia).
+  const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
+  const [listening, setListening] = useState(false), [transcribing, setTranscribing] = useState(false);
+  const [dictated, setDictated] = useState("");
+  useEffect(() => () => { engine.current?.abort(); }, []);
+  const startDictation = () => {
+    if (!draft) return;
+    setFailure(""); setDictated("");
+    engine.current ??= createAudioTranscription();
+    if (!engine.current.isSupported()) { setFailure(engine.current.unsupportedMessage()); return; }
+    setListening(true);
+    engine.current.start("", {
+      onStatus: status => { setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); },
+      onTranscript: value => {
+        const spoken = parseSpokenReminder(value, today);
+        setDictated(value.trim());
+        setDraft(current => current && ({ ...current, text: spoken.text || value.trim(), ...(spoken.eventDay ? { eventDay: spoken.eventDay } : {}), ...(spoken.time ? { time: spoken.time } : {}), ...(spoken.remindDays !== null ? { remindDays: spoken.remindDays } : {}), ...(spoken.repeatEvery !== null ? { repeatEvery: spoken.repeatEvery } : {}) }));
+      },
+      onError: message => { setFailure(message); setListening(false); setTranscribing(false); },
+      onEnd: () => { setListening(false); setTranscribing(false); },
+    });
+  };
+  const stopDictation = () => { setTranscribing(true); setListening(false); engine.current?.stop(); };
   const pending = items.filter(item => reminderState(item, now) !== "terminado");
   const finished = items.filter(item => reminderState(item, now) === "terminado");
   const run = async (body: Record<string, unknown>) => {
@@ -251,9 +276,16 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
     {(error || failure) && <p role="alert" className="mt-2 text-sm font-medium text-[#a43542]">{failure || error}</p>}
     {draft && <div className="mt-3 space-y-3 rounded-xl border border-[#e8ded5] bg-[#fbf9f7] p-3" data-testid="reminder-form">
       <div className="flex items-center justify-between"><p className="font-semibold">{draft.id ? "Editar recordatorio" : "Nuevo recordatorio"}</p><button type="button" aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg hover:bg-[#f1ebe5]" onClick={() => setDraft(null)}><X className="size-4" /></button></div>
-      <label className="block space-y-1 text-sm font-medium">¿Qué hay que recordar?
-        <Input value={draft.text} maxLength={MAX_REMINDER_TEXT} placeholder="Revisar los insumos para la cirugía" onChange={event => setDraft({ ...draft, text: event.target.value })} data-testid="reminder-text" />
-      </label>
+      <div className="space-y-1">
+        <label className="block space-y-1 text-sm font-medium">¿Qué hay que recordar?
+          <Input value={draft.text} maxLength={MAX_REMINDER_TEXT} placeholder="Revisar los insumos para la cirugía" onChange={event => setDraft({ ...draft, text: event.target.value })} data-testid="reminder-text" />
+        </label>
+        <Button type="button" variant="outline" className={"min-h-11 w-full " + (listening ? "fx-mic-live border-[#a43542] text-[#a43542]" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d]")} disabled={transcribing || busy} onClick={listening ? stopDictation : startDictation} data-testid="reminder-dictate">
+          {listening ? <MicOff className="mr-2 size-4" /> : <Mic className="mr-2 size-4" />}{listening ? "Detener" : transcribing ? "Transcribiendo…" : "Dictar el recordatorio"}
+        </Button>
+        {dictated && !listening && <p className="text-xs text-[#6e6b7b]" data-testid="reminder-dictated">Escuché: «{dictated}». Revisa el día, los días antes y la frecuencia abajo.</p>}
+        {!dictated && <p className="text-xs text-[#6e6b7b]">Puedes decirlo todo junto: «recuérdame 3 días antes que revise los insumos de la cirugía de Ana el 18 de diciembre, cada día».</p>}
+      </div>
       {draft.patientName && <p className="text-xs text-[#6e6b7b]">Paciente: {draft.patientName} <button type="button" className="underline" onClick={() => setDraft({ ...draft, patientId: null, patientName: "" })}>quitar</button></p>}
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[#594775]" checked={!draft.eventDay} onChange={event => setDraft({ ...draft, eventDay: event.target.checked ? "" : today })} data-testid="reminder-note" />Solo nota, sin fecha ni aviso</label>
       {draft.eventDay !== "" && <><div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">

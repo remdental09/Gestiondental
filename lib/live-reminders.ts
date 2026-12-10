@@ -5,6 +5,7 @@
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { prepLine } from "./upcoming-prep.ts";
 import { readUpcoming } from "./upcoming-bridge.ts";
+import { parseSpokenReminder } from "./reminder-dictation.ts";
 import { cleanReminderInput, countdown, daysBeforeLabel, repeatFromWords, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
 
 export const liveReminderNames = new Set(["create_reminder", "list_reminders", "update_reminder", "delete_reminder", "list_upcoming_prep"]);
@@ -52,7 +53,14 @@ export const liveReminderFunctions = [{
 type Raw = Record<string, unknown>;
 
 /** Argumentos de Niza → cuerpo para /api/recordatorios. `base` = el recordatorio que se cambia (update). */
-export function reminderBody(args: Raw, today: string, base?: Reminder): { body: Raw | null; problem: string } {
+export function reminderBody(rawArgs: Raw, today: string, base?: Reminder): { body: Raw | null; problem: string } {
+  let args = rawArgs;
+  // Si Niza pasó la frase entera en text (con día, «3 días antes» o frecuencia), se separa con el mismo analizador del dictado.
+  if (!base && typeof args.text === "string" && args.note !== true) {
+    const spoken = parseSpokenReminder(args.text, today);
+    const missing = (key: string) => args[key] === undefined || args[key] === null || args[key] === "";
+    args = { ...args, ...(spoken.text ? { text: spoken.text } : {}), ...(missing("eventDate") && spoken.eventDay ? { eventDate: spoken.eventDay } : {}), ...(missing("daysBefore") && spoken.remindDays !== null ? { daysBefore: spoken.remindDays } : {}), ...(missing("time") && spoken.time ? { time: spoken.time } : {}), ...(missing("frequency") && missing("everyHours") && missing("everyDays") && spoken.repeatEvery !== null ? { frequency: spoken.repeatEvery } : {}) };
+  }
   const has = (key: string) => args[key] !== undefined && args[key] !== null && args[key] !== "";
   let eventDay = base?.eventDay ?? "";
   if (has("eventDate")) {
