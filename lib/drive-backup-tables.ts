@@ -108,6 +108,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   appointment_google_events: SYNC, google_pending_writes: SYNC, google_calendar_sync: SYNC, google_calendar_cursor: SYNC, calendar_choices: SYNC,
   calendar_event_hints: "teléfonos y correos leídos de Google Calendar para reconocer al paciente",
   appointment_confirmations: AGENDA, appointment_reminders: AGENDA, appointment_whatsapp_links: AGENDA,
+  intake_receipt_mails: "acuses de recibo por correo de los preingresos; sin datos clínicos",
   waitlist_entries: "lista de espera de la agenda",
   budget_trash: "presupuestos eliminados: se pueden restaurar 30 días y después se borran",
   call_contacts: "marcas de «a quién llamar», sin datos clínicos",

@@ -6,6 +6,7 @@ import { isValidChileanRut, storedDocument } from "@/lib/patient-document";
 import { isValidEmail } from "@/lib/appointment-mail";
 import { newVerifyToken } from "@/lib/document-verification";
 import { PHONE_COUNTRIES } from "@/lib/phone-countries";
+import { queueIntakeReceipt } from "@/app/intake-receipt-mail";
 import { HEALTH_CONSENT_TEXT, HEALTH_DECLARATION_TEXT, HEALTH_QUESTIONS, detailMax, PREGNANCY_OPTIONS, parseHealthDeclaration } from "@/lib/health-declaration";
 
 export const runtime = "edge";
@@ -122,7 +123,7 @@ var values={t:token,c:publicToken,names:capitalizeWords(document.getElementById(
 values.name=[values.names,values.firstSurname,values.secondSurname].filter(Boolean).join(' ');
 if(!values.names||!values.firstSurname||!values.secondSurname){show('Completa nombres, primer apellido y segundo apellido.');return;}
  button.disabled=true;button.textContent='Enviando…';
-fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}).then(function(response){return response.json().then(function(data){return{ok:response.ok,data:data};});}).then(function(result){if(!result.ok){show(result.data.error||'No pudimos guardar tus datos. Revisa el formulario e intenta de nuevo.');button.textContent='Enviar mis datos';emailsMatch();return;}document.getElementById('card').innerHTML='<h1 style="font-size:21px;margin:0 0 8px">Datos recibidos</h1><p style="margin:0;line-height:1.5">Gracias. Tus datos y tu declaración de salud quedaron guardados como preingreso pendiente. La clínica los revisará y los agregará a tu ficha; en la consulta el cirujano dentista confirmará contigo tus antecedentes.</p>';}).catch(function(){show('No hay conexión. Intenta de nuevo.');button.textContent='Enviar mis datos';emailsMatch();});
+fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)}).then(function(response){return response.json().then(function(data){return{ok:response.ok,data:data};});}).then(function(result){if(!result.ok){show(result.data.error||'No pudimos guardar tus datos. Revisa el formulario e intenta de nuevo.');button.textContent='Enviar mis datos';emailsMatch();return;}var card=document.getElementById('card');card.innerHTML='<h1 style="font-size:21px;margin:0 0 8px">Datos recibidos</h1><p style="margin:0;line-height:1.5">Gracias. Tus datos y tu declaración de salud quedaron guardados como preingreso pendiente. La clínica los revisará y los agregará a tu ficha; en la consulta el cirujano dentista confirmará contigo tus antecedentes.</p><p id="mailNote" style="margin:12px 0 0;font-size:14px;line-height:1.5;color:#6e6b7b"></p>';if(result.data.mailed)document.getElementById('mailNote').textContent='Te enviamos un correo a '+values.email.trim().toLowerCase()+' confirmando la recepción. Si no lo ves, revisa la carpeta de spam.';}).catch(function(){show('No hay conexión. Intenta de nuevo.');button.textContent='Enviar mis datos';emailsMatch();});
 });})();`;
 
 export async function GET(request: Request) {
@@ -227,5 +228,7 @@ export async function POST(request: Request) {
   if (!claimed && found) return fail("Este enlace ya fue utilizado. Solicita uno nuevo en la clínica.", 409);
   // El paciente solo deja un preingreso pendiente. La ficha clínica se crea después,
   // cuando el equipo lo selecciona y completa el ingreso desde «Nuevo paciente».
-  return json({ ok: true });
+  // Acuse de recibo por correo (sin datos clínicos). Ya quedó guardado: si el correo falla, se reintenta solo y no afecta al preingreso.
+  const mailed = claimed ? await queueIntakeReceipt({ intakeId: claimed.id, ownerId, email, patientName: name, receivedAt: usedAt }) : false;
+  return json({ ok: true, mailed });
 }

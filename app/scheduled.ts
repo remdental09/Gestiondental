@@ -48,6 +48,9 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
       // Avisos al clínico de respuestas de pacientes que Gmail no aceptó al momento.
       const { sendAnswerNotices } = await import("./appointment-mail");
       console.log("appointment-answer-notices", JSON.stringify(await job("appointment-answer-notices", () => sendAnswerNotices())));
+      // Acuses de recibo de preingresos que Gmail no aceptó al momento (o enviados antes de conectar el correo de envío).
+      const { sendIntakeReceipts } = await import("./intake-receipt-mail");
+      console.log("intake-receipts", JSON.stringify(await job("intake-receipts", () => sendIntakeReceipts())));
     }
     // Citas prioritarias: correo al profesional según el ritmo que eligió en cada cita.
     if (cron === HOURLY_BACKUP_CRON) {

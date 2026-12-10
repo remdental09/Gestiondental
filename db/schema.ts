@@ -63,6 +63,20 @@ export const patientIntakeLinks = sqliteTable("patient_intake_links", {
   index("patient_intake_links_patient_idx").on(table.patientId),
 ]);
 
+/** Acuse de recibo por correo de cada preingreso (solo nombre, clínica y fecha). Se reintenta cada hora durante 48 h. */
+export const intakeReceiptMails = sqliteTable("intake_receipt_mails", {
+  intakeId: integer("intake_id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  toEmail: text("to_email").notNull(),
+  patientName: text("patient_name").notNull(),
+  receivedAt: text("received_at").notNull(),
+  sentAt: text("sent_at"),
+  /** Envío en curso (evita que el envío inmediato y la revisión horaria manden dos correos). */
+  claimedAt: text("claimed_at"),
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("last_error"),
+}, table => [index("intake_receipt_mails_pending_idx").on(table.sentAt, table.receivedAt)]);
+
 /** QR público reutilizable por espacio: solo permite enviar preingresos, nunca consultarlos. */
 export const patientIntakePublicLinks = sqliteTable("patient_intake_public_links", {
   ownerId: text("owner_id").primaryKey(),
