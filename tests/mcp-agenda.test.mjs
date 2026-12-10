@@ -285,3 +285,14 @@ test('si una fuente de confirmaciones o prioritarias falla, lo dice en vez de da
   } finally { signals = noSignals(); }
   assert.equal((await exported.listAgenda('owner', { from: '2026-12-09', to: '2026-12-15' })).signalsCheck, 'complete');
 });
+
+test('Niza: con correo y WhatsApp vale el canal más reciente', async () => {
+  const mixed = row({ id: 950, patientId: 950, patientName: 'Paciente Mixto', day: '2026-12-10', start: '14:00', status: 'confirmada_whatsapp' });
+  agenda.push(mixed);
+  signals = { ...noSignals(), confirmed: { [-950]: 'x' }, byMail: { [-950]: '2026-12-10T12:00:00Z' }, byWhatsApp: {} };
+  try {
+    assert.equal((await exported.listAgenda('owner', { from: '2026-12-10', to: '2026-12-10', query: 'mixto' })).appointments[0].confirmedVia, 'correo');
+    signals = { ...noSignals(), confirmed: { [-950]: 'x' }, byMail: { [-950]: '2026-12-10T12:00:00Z' }, byWhatsApp: { [-950]: '2026-12-10T13:00:00Z' } };
+    assert.equal((await exported.listAgenda('owner', { from: '2026-12-10', to: '2026-12-10', query: 'mixto' })).appointments[0].confirmedVia, 'whatsapp');
+  } finally { agenda.splice(agenda.indexOf(mixed), 1); signals = noSignals(); }
+});

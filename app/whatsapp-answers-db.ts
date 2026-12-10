@@ -111,7 +111,11 @@ export async function recordAnswer(found: NonNullable<Awaited<ReturnType<typeof 
   }
   // Si antes había avisado por correo que no venía y ahora confirma, esa alerta deja de valer.
   if (yes) for (const id of [appointment.eventId, appointment.appId && -appointment.appId]) {
-    if (id) await db.prepare("UPDATE appointment_reminders SET response = 'confirmed', responded_at = ? WHERE owner_id = ? AND event_id = ? AND response = 'declined'").bind(new Date().toISOString(), owner, id).run().catch(() => undefined);
+    if (id) {
+      // El «no» del correo queda reemplazado: su aviso pendiente al clínico ya no corresponde (diría que confirmó por correo).
+      await (await import("@/app/appointment-mail-db")).ensureMailTables(db as never).catch(() => undefined);
+      await db.prepare("UPDATE appointment_reminders SET response = 'confirmed', responded_at = ?, notify_pending = 0 WHERE owner_id = ? AND event_id = ? AND response = 'declined'").bind(new Date().toISOString(), owner, id).run().catch(() => undefined);
+    }
   }
   await closeAnswers(owner, appointment.appId, appointment.eventId);
   await db.prepare("UPDATE appointment_whatsapp_links SET response = ?, responded_at = ?, handled_at = NULL, app_id = ?, event_id = ? WHERE token_hash = ? AND owner_id = ?")
