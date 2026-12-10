@@ -79,7 +79,7 @@ export function ProfessionalRegistration({ email, onSaved }: { email: string; on
         </label>
         <label className="mt-3 flex items-start gap-3 rounded-lg border border-[#dfd8d2] bg-[#fbf8f5] p-3 text-sm text-[#37353e]">
           <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#594775]" checked={connectCalendar} onChange={(e) => setConnectCalendar(e.target.checked)} data-testid="registro-calendario" />
-          <span><strong>Ver mis citas de Google Calendar en la agenda</strong><span className="mt-1 block text-[#646072]">La app solo mira tus citas, no cambia nada, y se actualizan solas cada hora.{!CALENDAR_ON_BY_DEFAULT && " Mientras Google revisa la app, al marcarla verás un aviso de Google; puedes conectarla después desde Agenda."}</span></span>
+          <span><strong>Usar mi Google Calendar en la agenda</strong><span className="mt-1 block text-[#646072]">La app muestra tus citas de Google (se actualizan solas cada hora) y, cuando agendas, cambias o borras una cita en la app, hace lo mismo en tu calendario.{!CALENDAR_ON_BY_DEFAULT && " Mientras Google revisa la app, al marcarla verás un aviso de Google; puedes conectarla después desde Agenda."}</span></span>
         </label>
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         <button type="submit" disabled={saving} className="mt-5 min-h-11 w-full rounded-lg bg-[#594775] px-4 text-base font-semibold text-white hover:bg-[#066d71] disabled:opacity-60">{saving ? "Guardando…" : "Guardar y entrar"}</button>
