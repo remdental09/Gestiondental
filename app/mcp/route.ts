@@ -21,7 +21,7 @@ import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppoin
 import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
 import { blocksOn } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
-import { spokenRut } from "@/lib/live-patient-intake";
+import { emailFromInput, spokenRut } from "@/lib/live-patient-intake";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -577,7 +577,7 @@ async function listPatientPayments(ownerId: string, input: JsonRecord) {
 async function createPatient(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { created: false, needsConfirmation: true, message: "Confirma verbalmente con el clínico antes de crear la ficha." };
   if (args.driveSearchChecked !== true) return { created: false, needsDriveCheck: true, message: "Busca primero el nombre o RUT en Google Drive y confirma si hay una ficha existente para vincularla." };
-  const name = string(args.name, 180), birthDate = string(args.birthDate, 10), rutRaw = documentArg(args.rut, args.documentType), documentType = asDocumentType(args.documentType), phone = string(args.phone, 24), email = string(args.email, 254), reason = string(args.reason, 240) || "Evaluación", driveFolderId = string(args.driveFolderId, 200);
+  const name = string(args.name, 180), birthDate = string(args.birthDate, 10), rutRaw = documentArg(args.rut, args.documentType), documentType = asDocumentType(args.documentType), phone = string(args.phone, 24), email = emailFromInput(string(args.email, 254)), reason = string(args.reason, 240) || "Evaluación", driveFolderId = string(args.driveFolderId, 200);
   const tooLongFields = [typeof args.name === "string" && args.name.trim().length > 180 ? "Nombre completo" : "", typeof args.birthDate === "string" && args.birthDate.trim().length > 10 ? "Fecha de nacimiento" : "", typeof args.rut === "string" && rutRaw.length > 30 ? "RUT o documento" : "", typeof args.phone === "string" && args.phone.trim().length > 24 ? "Teléfono" : "", typeof args.email === "string" && args.email.trim().length > 254 ? "Correo electrónico" : "", typeof args.reason === "string" && args.reason.trim().length > 240 ? "Motivo de consulta" : "", typeof args.driveFolderId === "string" && args.driveFolderId.trim().length > 200 ? "Carpeta de Drive" : ""].filter(Boolean);
   if (tooLongFields.length) return { created: false, invalidFields: tooLongFields, message: "Uno de los datos excede el largo permitido." };
   const missingFields = hasMinimumPatientName(name) ? [] : ["nombre y un apellido"];
@@ -616,7 +616,7 @@ async function updatePatientContact(ownerId: string, args: JsonRecord) {
   const rutRaw = hasRut ? documentArg(args.rut, args.documentType) : undefined;
   const documentType = asDocumentType(args.documentType);
   const phone = hasPhone ? string(args.phone, 24) : undefined;
-  const email = hasEmail ? string(args.email, 254) : undefined;
+  const email = hasEmail ? emailFromInput(string(args.email, 254)) : undefined;
   if (rutRaw && !isValidDocument(rutRaw, documentType)) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType pasaporte o extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
   const rut = rutRaw ? storedDocument(rutRaw, documentType) : null;
   if (phone !== undefined && !validPhone(phone)) return { saved: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };

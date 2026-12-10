@@ -1,3 +1,4 @@
+import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
@@ -218,6 +219,8 @@ export function setNativeValue(element: Control, value: string) {
 
 const santiagoToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date());
 
+export const isEmailField = (target: { type?: string } | null, label: string) => target?.type === "email" || /\b(correo|e ?mail|mail)\b/.test(normalizeLabel(label));
+
 /** Ajusta el formato a lo que el campo acepta: fecha dicha → AAAA-MM-DD; hora dicha → HH:MM; RUN/RUT dictado → 12.345.678-5. */
 export function fieldValue(target: { type?: string } | null, label: string, text: string, today = santiagoToday()): string | null {
   if (target?.type === "date") {
@@ -227,6 +230,13 @@ export function fieldValue(target: { type?: string } | null, label: string, text
   if (target?.type === "time") {
     const trimmed = text.trim();
     return trimmed ? spokenTime(trimmed) : "";
+  }
+  // Correo dictado («luis punto rodriguez arroba gmail punto com», «arroba jotmail») → dirección armada.
+  // Si no se entiende, null: nunca se deja escrito «nombre apellido arroba gmail» en la caja (captura de Luis, 10-dic-2026).
+  if (isEmailField(target, label)) {
+    if (!text.trim()) return "";
+    const email = spokenEmail(text);
+    return "email" in email ? email.email : null;
   }
   if (/\b(rut|run)\b/.test(normalizeLabel(label))) {
     const rut = spokenRut(text);
@@ -258,10 +268,10 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   if (target instanceof HTMLSelectElement) return { done: false, message: "«" + controls[match.index].label + "» es una lista; usa select_option." };
   const typed = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
   const text = fieldValue(target as unknown as { type?: string }, controls[match.index].label, typed);
-  if (text === null) return { done: false, message: "«" + typed + "» no es una fecha válida para «" + controls[match.index].label + "». Pregunta la fecha (día, mes y año)." };
+  if (text === null) return { done: false, message: isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? "No entendí el correo «" + typed + "». " + EMAIL_SPELL_HINT : "«" + typed + "» no es una fecha válida para «" + controls[match.index].label + "». Pregunta la fecha (día, mes y año)." };
   setNativeValue(target, text);
   await new Promise(resolve => setTimeout(resolve, 150));
-  return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." };
+  return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." + (text && isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? " " + emailConfirmHint(text) : "") };
 }
 
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
@@ -400,6 +410,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   if (formGuide.form !== key || formScope?.deref() !== scope) { formGuide = newGuide(key); formScope = scope ? new WeakRef(scope) : null; }
   const plan = planForm(entries.map(entry => entry.box), args, formGuide);
   const written: string[] = [];
+  let emailWritten = "";
   const problems = [...plan.problems];
   for (const item of plan.writes) {
     const entry = entries.find(candidate => candidate.box.label === item.label);
@@ -416,7 +427,8 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
       continue;
     }
     const value = fieldValue(entry.element as unknown as { type?: string }, entry.box.label, item.text);
-    if (value === null) { problems.push(`No entendí «${item.text}» para «${name}». Pregunta ${entry.box.kind === "hora" ? "la hora (por ejemplo «diez y media»)" : "la fecha (día, mes y año)"}.`); continue; }
+    if (value === null) { problems.push(isEmailField(entry.element as unknown as { type?: string }, entry.box.label) ? `No entendí el correo «${item.text}». ${EMAIL_SPELL_HINT}` : `No entendí «${item.text}» para «${name}». Pregunta ${entry.box.kind === "hora" ? "la hora (por ejemplo «diez y media»)" : "la fecha (día, mes y año)"}.`); continue; }
+    if (value && isEmailField(entry.element as unknown as { type?: string }, entry.box.label)) emailWritten = value;
     const previous = String(entry.element.value ?? "").trim();
     setNativeValue(entry.element, item.append && previous && value ? previous + (/[.!?]$/.test(previous) ? " " : ". ") + value.charAt(0).toLocaleUpperCase("es-CL") + value.slice(1) : value);
     written.push(value ? name : `${name}: vacía`);
@@ -430,8 +442,8 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   first?.element.scrollIntoView({ block: "center", behavior: "smooth" });
   const message = plan.askTarget ? `¿En qué caja lo pongo? ${plan.askTarget.options.join(", ")}.`
     : problems.length ? problems[0]
-    : progress.done ? "Listo. " + progress.summary
-    : (written.length ? "Escribí " + written.join(", ") + ". " : "") + progress.nextQuestion;
+    : progress.done ? "Listo. " + (emailWritten ? emailConfirmHint(emailWritten) + " " : "") + progress.summary
+    : (written.length ? "Escribí " + written.join(", ") + ". " : "") + (emailWritten ? emailConfirmHint(emailWritten) + " " : "") + progress.nextQuestion;
   return {
     // done=true solo con el formulario completo: recién ahí Niza lee summary y ofrece guardar.
     done: !problems.length && !plan.askTarget && progress.done,

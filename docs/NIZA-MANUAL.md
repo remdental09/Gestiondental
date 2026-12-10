@@ -47,6 +47,7 @@ Tema `datos-de-contacto` · pantallas: Evoluciones, Ficha clínica
 
 - Es un paciente existente: find_patient y luego update_patient_contact (pide su «sí» hablado). No es un ingreso nuevo.
 - El RUT dictado se pasa igual que en el ingreso («… raya 8»); la app lo valida.
+- Correo: pásalo como lo dijo («ana punto perez arroba gmail»); la app arma la dirección (gmail, hotmail, outlook, yahoo; «.com» si no dijo la terminación). Léela de vuelta («… arroba gmail punto com») y espera su sí.
 - «Editar datos» está arriba de la ficha, en cualquier pestaña. Si una ventana (anamnesis, borrador…) está encima, primero termínala o ciérrala; con «Editar datos» abierto, fill_form guía caja por caja.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Ingresar un paciente nuevo o corregir sus datos.
 
@@ -296,4 +297,6 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «¿Qué radiografías tiene?» | imagenes | list_patient_images con la ficha abierta; decir los tipos y preguntar «¿Cuál abro?». | Respondía «Ficha inválida» al listar sin el número de ficha. |
 | «Muéstramelo en la pantalla grande» | mostrar | Abrir antes lo pedido y llamar show_app una vez; con changed=false la app ya se ve: decir qué está viendo y no repetir show_app. | Repetía show_app en Imagenología y respondía «Ya está a la vista la aplicación» cuatro veces. |
 | «Su fecha de nacimiento es el 3 de marzo de 1980» | formularios | Con «Editar datos» abierto y esa caja preguntada: fill_form con respuesta. La pregunta siguiente («RUN / RUT: ¿qué escribo?», inProgress) es el paso normal: hacerla tal cual, una caja a la vez. | La caja se leía «Fecha de nacimientoPendiente de completar.» y cada pregunta guiada quedaba como fallo. |
+| «Su correo es victoria punto retamal arroba gmail punto com» | datos-de-contacto | Con «Editar datos» abierto: fill_form con el dictado tal cual (la app escribe victoria.retamal@gmail.com). Sin formulario: update_patient_contact con email tal como lo dijo. Leer de vuelta y esperar su sí. | Dejaba escrito «Victoria Retamal Sepúlveda arroba gmail» en la caja del correo. |
+| «El mail es ana arroba jotmail» | datos-de-contacto | «jotmail» es hotmail: la app arma ana@hotmail.com. Leerla de vuelta («ana arroba hotmail punto com») y preguntar si está bien. |  |
 | «Sin observaciones» | receta-y-certificado | En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia. |  |

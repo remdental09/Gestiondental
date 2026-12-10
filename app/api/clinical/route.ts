@@ -1,4 +1,5 @@
 import { validMinutes } from "@/lib/tramo";
+import { emailFromInput } from "@/lib/spoken-email";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
@@ -464,7 +465,7 @@ async function handlePost(request: Request) {
       return Response.json({ discarded: intakeId });
     }
     if (action === "createPatient") {
-      const name = string(input.name, 180), birthDateInput = typeof input.birthDate === "string" ? input.birthDate.trim() : "", birthDate = string(birthDateInput, 10), rutRaw = string(input.rut, 30), documentType = asDocumentType(input.documentType), phone = string(input.phone, 24), email = string(input.email, 254);
+      const name = string(input.name, 180), birthDateInput = typeof input.birthDate === "string" ? input.birthDate.trim() : "", birthDate = string(birthDateInput, 10), rutRaw = string(input.rut, 30), documentType = asDocumentType(input.documentType), phone = string(input.phone, 24), email = emailFromInput(string(input.email, 254));
       if (!validPhone(phone) || !validEmail(email) || !profilePhonesValid(normalizeProfile(input.profile))) return error("Revisa el teléfono y el correo electrónico.");
       if (!hasMinimumPatientName(name)) return error(minimumNameRequiredMessage());
       if ((birthDateInput && (birthDateInput.length > 10 || !validDate(birthDate) || birthDate > dateInChile() || Number(birthDate.slice(0, 4)) < Number(dateInChile().slice(0, 4)) - 125)) || (rutRaw && !isValidDocument(rutRaw, documentType))) return error("Revisa el nombre, fecha de nacimiento y documento de identidad.");
@@ -774,7 +775,7 @@ async function handlePost(request: Request) {
       const hasPhone = Object.prototype.hasOwnProperty.call(input, "phone");
       const hasEmail = Object.prototype.hasOwnProperty.call(input, "email");
       const phone = hasPhone && typeof input.phone === "string" ? string(input.phone, 24) : patient.phone;
-      const email = hasEmail && typeof input.email === "string" ? string(input.email, 254) : patient.email;
+      const email = hasEmail && typeof input.email === "string" ? emailFromInput(string(input.email, 254)) : patient.email;
       const hasBirthDate = Object.prototype.hasOwnProperty.call(input, "birthDate");
       const birthDateCandidate = typeof input.birthDate === "string" ? input.birthDate.trim() : "";
       const birthDate = birthDateCandidate ? string(birthDateCandidate, 10) : patient.birthDate;

@@ -1,3 +1,4 @@
+import { emailFromInput, spokenEmail } from "./spoken-email.ts";
 import { fold } from "./dictation/spoken.ts";
 import { normalizeIdentityNumbers } from "./dictation/identity-numbers.ts";
 import { normalizePatientName, storedNameMatchScore } from "../app/patient-identity.ts";
@@ -170,16 +171,8 @@ export function spokenPhone(value: string): { phone: string } | { problem: strin
   return { problem: "No entendí el teléfono completo." };
 }
 
-/** Correo dictado: «ana punto perez arroba correo punto cl». */
-export function spokenEmail(value: string): { email: string } | { problem: string } {
-  const email = value.trim().toLowerCase()
-    .replace(/\s*\b(?:arroba)\b\s*/gu, "@")
-    .replace(/\s*\b(?:punto)\b\s*/gu, ".")
-    .replace(/\s*\b(?:guion bajo)\b\s*/gu, "_")
-    .replace(/\s*\b(?:guion)\b\s*/gu, "-")
-    .replace(/\s+/g, "");
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u.test(email) ? { email } : { problem: "No entendí el correo electrónico." };
-}
+/** Correo dictado («ana punto perez arroba jotmail» → ana.perez@hotmail.com): ver lib/spoken-email.ts. */
+export { emailFromInput, spokenEmail };
 
 /** Nombre tal como se dictó, sin agregar ni quitar partes; solo espacios y mayúscula inicial si llegó todo en minúsculas. */
 export function cleanSpokenName(value: string): string {
