@@ -557,7 +557,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       motorTriedRef.current.add(patientId);
                       const structuredCount = (result.proposal.odontogram?.length ?? 0) + (result.proposal.perio?.length ?? 0) + ((result.proposal as {prestaciones?:unknown[]}).prestaciones?.length ?? 0) + ((result.proposal as {budget?:unknown[]}).budget?.length ?? 0);
                       if (structuredCount > 0 && screenRef.current?.patientId === patientId) {
-                        window.dispatchEvent(new CustomEvent("gd-dictation-load",{detail:{patientId,transcript}}));
+                        window.dispatchEvent(new CustomEvent("gd-dictation-load",{detail:{patientId,transcript,clinicalDate:typeof args.clinicalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.clinicalDate) ? args.clinicalDate : undefined}}));
                         output = JSON.stringify({prepared:true,handedToFicha:true,message:"El relato trae cambios de odontograma, prestaciones o periodonto, así que lo pasé al revisor de la ficha (el mismo motor y revisión de siempre). Usa look_at_screen para leer la propuesta de la hoja, resúmesela en voz alta (diagnósticos, piezas, prestaciones, dudas) y, solo cuando diga «sí», pulsa con click el botón de guardar de esa hoja; si pide revisión del odontograma o hay dudas, resuélvelas con él antes. Verifica el resultado en pantalla."});
                       } else {
                       const draftDiagnoses = (result.proposal.diagnoses ?? []) as DraftDiagnosis[];
