@@ -58,3 +58,10 @@ test('la tarea se guarda sin datos de pacientes y sobrevive a recargar la págin
   assert.equal(readLiveTask(storage), null);
   assert.equal(readLiveTask(memory()), null);
 });
+
+test('el celular no apaga la pantalla mientras hay conversación con Niza', () => {
+  const panel = read('../components/gpt-live-panel.tsx');
+  assert.match(panel, /import \{ useKeepAwake \} from "@\/components\/use-keep-awake"/);
+  assert.match(panel, /useKeepAwake\(sessionOpen\)/);
+  assert.match(read('../components/use-keep-awake.ts'), /wakeLock\.request\("screen"\)/);
+});
