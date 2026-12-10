@@ -23,18 +23,27 @@ export const liveViewFunctions = [{
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }];
 
-export type ViewResult = { shown: boolean; message: string };
+/** `changed` = hay que retirar o devolver la pantalla del micrófono; `shown` = lo pedido ya se ve (aunque no cambie nada). */
+export type ViewResult = { shown: boolean; changed?: boolean; message: string };
 
-/** Resultado de una orden de pantalla: `microphoneScreen` dice si hoy hay una pantalla del micrófono que retirar o devolver. */
-export function liveViewResult(name: string, microphoneScreen: boolean, pendingDraft = false): ViewResult {
+/**
+ * Resultado de una orden de pantalla: `microphoneScreen` dice si hoy hay una pantalla del micrófono que retirar o devolver;
+ * `showingWithStrip` = ya se está mostrando la app con la franja delgada abajo (se retiró antes la pantalla del micrófono).
+ */
+export function liveViewResult(name: string, microphoneScreen: boolean, pendingDraft = false, showingWithStrip = false): ViewResult {
   // Con un borrador de evolución abierto la pantalla del micrófono no puede mostrarse: primero hay que guardarlo o descartarlo.
   if (name === "show_microphone" && pendingDraft) {
     return { shown: false, message: "Hay un borrador de evolución abierto: no se puede volver a la pantalla del micrófono hasta guardarlo o descartarlo. Pregunta al profesional qué prefiere." };
   }
-  if (!microphoneScreen) {
-    return { shown: false, message: name === "show_app" ? "Ya está a la vista la aplicación: no hay pantalla del micrófono que retirar." : "Esta pantalla no usa la pantalla del micrófono; el micrófono sigue disponible abajo a la derecha." };
+  // «Muéstrame» con la app ya a la vista (pantalla grande del computador, o ya mostrando con la franja) no es un fallo:
+  // lo pedido ya se ve. Antes respondía shown=false y Niza repetía show_app una y otra vez (registro del 10-dic-2026).
+  if (!microphoneScreen && name === "show_app") {
+    return showingWithStrip
+      ? { shown: true, changed: false, message: "Ya se está mostrando la aplicación (franja abajo). No vuelvas a llamar show_app: si quiere ver otra cosa, ábrela (open_patient_record, open_section…); recuérdale que puede decir «vuelve al micrófono»." }
+      : { shown: true, changed: false, message: "La aplicación ya está a la vista (esta pantalla no tiene pantalla del micrófono). No vuelvas a llamar show_app: abre lo que pidió ver (open_patient_record, open_section…) y dile en una frase qué está viendo." };
   }
+  if (!microphoneScreen) return { shown: false, message: "Esta pantalla no usa la pantalla del micrófono; el micrófono sigue disponible abajo a la derecha." };
   return name === "show_app"
-    ? { shown: true, message: "Se retiró la pantalla del micrófono: ya se ve la aplicación. Recuérdale al profesional, en una frase, que puede decir «vuelve al micrófono»." }
-    : { shown: true, message: "Se volvió a la pantalla del micrófono." };
+    ? { shown: true, changed: true, message: "Se retiró la pantalla del micrófono: ya se ve la aplicación. Recuérdale al profesional, en una frase, que puede decir «vuelve al micrófono»." }
+    : { shown: true, changed: true, message: "Se volvió a la pantalla del micrófono." };
 }

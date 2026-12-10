@@ -25,8 +25,23 @@ test("las dos órdenes existen, no piden datos y están en las herramientas de N
 test("«muéstrame» y «vuelve al micrófono» solo actúan si hay pantalla del micrófono", () => {
   assert.equal(liveViewResult("show_app", true).shown, true);
   assert.equal(liveViewResult("show_microphone", true).shown, true);
-  assert.equal(liveViewResult("show_app", false).shown, false);
+  assert.equal(liveViewResult("show_app", true).changed, true);
   assert.equal(liveViewResult("show_microphone", false).shown, false);
+});
+
+test("«muéstrame» con la app ya a la vista no es un fallo ni se repite (registro del 10-dic-2026)", () => {
+  // Pantalla grande del computador: no hay pantalla del micrófono, pero lo pedido ya se ve.
+  const desktop = liveViewResult("show_app", false);
+  assert.equal(desktop.shown, true);
+  assert.equal(desktop.changed, false);
+  assert.match(desktop.message, /No vuelvas a llamar show_app/);
+  // Ya mostrando con la franja: tampoco cambia nada y recuerda cómo volver.
+  const strip = liveViewResult("show_app", false, false, true);
+  assert.equal(strip.shown, true);
+  assert.equal(strip.changed, false);
+  assert.match(strip.message, /franja[\s\S]*vuelve al micrófono/);
+  // El panel solo cambia la pantalla cuando changed=true.
+  assert.match(read("../components/gpt-live-panel.tsx"), /if \(result\.changed\) \{/);
 });
 
 test("con un borrador de evolución abierto no se dice que se volvió al micrófono", () => {
@@ -35,7 +50,7 @@ test("con un borrador de evolución abierto no se dice que se volvió al micróf
   assert.match(result.message, /borrador/);
   assert.equal(liveViewResult("show_microphone", true, false).shown, true);
   assert.equal(liveViewResult("show_app", true, true).shown, true);
-  assert.match(read("../components/gpt-live-panel.tsx"), /launcherUsedRef\.current, !!draftRef\.current\)/);
+  assert.match(read("../components/gpt-live-panel.tsx"), /launcherUsedRef\.current, !!draftRef\.current,/);
 });
 
 test("el panel espera un minuto mientras muestra y vuelve solo al micrófono al terminar", () => {

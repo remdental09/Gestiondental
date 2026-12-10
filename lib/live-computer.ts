@@ -1,7 +1,8 @@
+import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
-  activeDialog, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl,
+  activeDialog, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl,
   isMutatingButton, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
@@ -388,21 +389,25 @@ async function typeText(args: Record<string, unknown>, approved: boolean): Promi
   const raw = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
   if (!raw && mode !== "clear") return { done: false, message: "¿Qué escribo?" };
   const before = fingerprint();
+  let emailHint = "";
   el.scrollIntoView?.({ block: "center" });
   if (el.isContentEditable || el.getAttribute("role") === "textbox" && !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) typeIntoEditable(el, raw, mode);
   else {
     const control = el as Control;
+    const email = isEmailField(el as unknown as { type?: string }, label);
     const converted = mode === "clear" ? "" : fieldValue(el as unknown as { type?: string }, label, raw);
-    if (converted === null) return { done: false, message: `«${raw}» no es ${(el as HTMLInputElement).type === "time" ? "una hora" : "una fecha"} válida para «${label}». Pregúntala de nuevo.` };
+    if (converted === null) return { done: false, message: email ? `No entendí el correo «${raw}». ${EMAIL_SPELL_HINT}` : `«${raw}» no es ${(el as HTMLInputElement).type === "time" ? "una hora" : "una fecha"} válida para «${label}». Pregúntala de nuevo.` };
     const previous = String(control.value ?? "");
     control.focus?.({ preventScroll: true });
-    setNativeValue(control, mode === "append" && previous ? previous + (/\s$/.test(previous) ? "" : " ") + converted : converted);
+    // Un correo no se agrega al texto anterior: la caja queda con la dirección armada.
+    setNativeValue(control, mode === "append" && previous && !email ? previous + (/\s$/.test(previous) ? "" : " ") + converted : converted);
+    if (email && converted) emailHint = " " + emailConfirmHint(converted);
   }
   if (args.enter === true) {
     const pressed = await pressKey({ key: "Enter", ref: refFor(el), confirmationId: args.confirmationId }, approved, "type_text", args);
     if (pressed.needsVoiceConfirmation) return pressed;
   }
-  return afterAction(before, mode === "clear" ? `Vacié «${label}».` : `Escribí en «${label}»${args.enter === true ? " y pulsé Enter" : ""}.`);
+  return afterAction(before, mode === "clear" ? `Vacié «${label}».` : `Escribí en «${label}»${args.enter === true ? " y pulsé Enter" : ""}.${emailHint}`);
 }
 
 // ——— Teclas ———

@@ -1,3 +1,4 @@
+import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
 // Regla de Niza: sin ventanas emergentes; confirmar por voz.
 //
 // El profesional trabaja con guantes y las manos ocupadas: cuando una acción la inicia Niza, nada puede quedar esperando
@@ -79,7 +80,7 @@ export function describeLiveWrite(name: string, args: Record<string, unknown>): 
   const finding = args.finding && typeof args.finding === "object" ? args.finding as Record<string, unknown> : {};
   const condition = typeof finding.condition === "string" ? finding.condition.replace(/_/g, " ") : "";
   const depth = typeof finding.depth === "string" ? " (" + finding.depth.replace(/_/g, " ") + ")" : "";
-  const contact = [typeof args.phone === "string" && "teléfono " + args.phone, typeof args.email === "string" && "correo " + args.email, typeof args.rut === "string" && (args.documentType === "pasaporte" ? "pasaporte " : "RUT ") + args.rut].filter(Boolean).join(", ");
+  const contact = [typeof args.phone === "string" && "teléfono " + args.phone, typeof args.email === "string" && "correo " + readEmailAloud(emailFromInput(args.email)), typeof args.rut === "string" && (args.documentType === "pasaporte" ? "pasaporte " : "RUT ") + args.rut].filter(Boolean).join(", ");
   const reason = typeof args.reason === "string" && args.reason.trim() ? ", motivo " + args.reason.trim() : "";
   const minutes = Number.isInteger(args.minutes) ? ", " + args.minutes + " minutos" : "";
   switch (name) {

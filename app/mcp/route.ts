@@ -18,10 +18,10 @@ import { listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, va
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
 import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
-import { isFutureChileAppointment } from "@/lib/appointment-booking";
+import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
 import { blocksOn } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
-import { spokenRut } from "@/lib/live-patient-intake";
+import { emailFromInput, spokenRut } from "@/lib/live-patient-intake";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -577,7 +577,7 @@ async function listPatientPayments(ownerId: string, input: JsonRecord) {
 async function createPatient(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { created: false, needsConfirmation: true, message: "Confirma verbalmente con el clínico antes de crear la ficha." };
   if (args.driveSearchChecked !== true) return { created: false, needsDriveCheck: true, message: "Busca primero el nombre o RUT en Google Drive y confirma si hay una ficha existente para vincularla." };
-  const name = string(args.name, 180), birthDate = string(args.birthDate, 10), rutRaw = documentArg(args.rut, args.documentType), documentType = asDocumentType(args.documentType), phone = string(args.phone, 24), email = string(args.email, 254), reason = string(args.reason, 240) || "Evaluación", driveFolderId = string(args.driveFolderId, 200);
+  const name = string(args.name, 180), birthDate = string(args.birthDate, 10), rutRaw = documentArg(args.rut, args.documentType), documentType = asDocumentType(args.documentType), phone = string(args.phone, 24), email = emailFromInput(string(args.email, 254)), reason = string(args.reason, 240) || "Evaluación", driveFolderId = string(args.driveFolderId, 200);
   const tooLongFields = [typeof args.name === "string" && args.name.trim().length > 180 ? "Nombre completo" : "", typeof args.birthDate === "string" && args.birthDate.trim().length > 10 ? "Fecha de nacimiento" : "", typeof args.rut === "string" && rutRaw.length > 30 ? "RUT o documento" : "", typeof args.phone === "string" && args.phone.trim().length > 24 ? "Teléfono" : "", typeof args.email === "string" && args.email.trim().length > 254 ? "Correo electrónico" : "", typeof args.reason === "string" && args.reason.trim().length > 240 ? "Motivo de consulta" : "", typeof args.driveFolderId === "string" && args.driveFolderId.trim().length > 200 ? "Carpeta de Drive" : ""].filter(Boolean);
   if (tooLongFields.length) return { created: false, invalidFields: tooLongFields, message: "Uno de los datos excede el largo permitido." };
   const missingFields = hasMinimumPatientName(name) ? [] : ["nombre y un apellido"];
@@ -616,7 +616,7 @@ async function updatePatientContact(ownerId: string, args: JsonRecord) {
   const rutRaw = hasRut ? documentArg(args.rut, args.documentType) : undefined;
   const documentType = asDocumentType(args.documentType);
   const phone = hasPhone ? string(args.phone, 24) : undefined;
-  const email = hasEmail ? string(args.email, 254) : undefined;
+  const email = hasEmail ? emailFromInput(string(args.email, 254)) : undefined;
   if (rutRaw && !isValidDocument(rutRaw, documentType)) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType pasaporte o extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
   const rut = rutRaw ? storedDocument(rutRaw, documentType) : null;
   if (phone !== undefined && !validPhone(phone)) return { saved: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };
@@ -858,12 +858,20 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const day = string(input.day, 10), time = string(input.time, 5);
     const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
     if (!validDate(day) || (name === "create_appointment" || time) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(minutes) || minutes < 15 || minutes > 240 || minutes % 15 !== 0 || (time && Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440)) return { error: "Indica fecha, hora y duración válidas en Chile (15 a 240 minutos, en módulos de 15)." };
-    if (time && !isFutureChileAppointment(day, time)) return { error: "La fecha y la hora deben ser futuras." };
+    // Con la hora de ahora en Chile, para que Niza corrija el año o la mañana/tarde en vez de repetir la consulta
+    // (registro del 9-dic-2026). Consultar un día de hoy cuya hora ya pasó no es error: se muestra el resto del día.
+    let pastTimeNote = "";
+    if (time && !isFutureChileAppointment(day, time)) {
+      const now = chileDateTime();
+      const hint = `Ahora en Chile es ${now.day} a las ${now.time}: revisa el año, el día y si dijo de mañana o de tarde, y pregunta si hay duda.`;
+      if (name === "create_appointment" || day !== now.day) return { error: "La fecha y la hora deben ser futuras. " + hint };
+      pastTimeNote = `Las ${time} de hoy ya pasaron (ahora son las ${now.time}): te muestro la agenda del resto del día.`;
+    }
     // La agenda de la aplicación actualiza Google bajo demanda antes de mostrar los cupos.
     const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
       .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
       .catch(() => "failed" as const);
-    const availability = { ...await appointmentAvailability(ownerId, day, time || undefined, minutes), calendarRefresh };
+    const availability = { ...await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes), calendarRefresh, ...(pastTimeNote ? { note: pastTimeNote } : {}) };
     if (name === "get_appointment_availability") return availability;
     if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability };
     if (calendarRefresh === "failed") return { created: false, error: "No se pudo actualizar Google Calendar para comprobar los cruces. Intenta nuevamente.", availability };
