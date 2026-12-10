@@ -424,7 +424,7 @@ export function ImplantSheet({ title, patientName, position, summary, tabs, tab,
                 <span className="whitespace-nowrap text-sm text-[#646072]" aria-live="polite">{position.at + 1} de {position.total}</span>
                 <button type="button" className={arrow} disabled={position.at === position.total - 1 || locked} onClick={() => go(1)} aria-label="Implante siguiente"><ChevronRight className="size-5" aria-hidden="true"/></button>
               </div>}
-              <button type="button" className={arrow} onClick={close} aria-label="Cerrar"><X className="size-5" aria-hidden="true"/></button>
+              <button type="button" onClick={close} aria-label="Cerrar ventana del implante" title="Cerrar ventana del implante" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border-2 border-[#594775] bg-[#594775] px-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#4b3b62] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#594775]/30"><X className="size-5" aria-hidden="true"/><span>Cerrar</span></button>
             </div>
           </div>
 
