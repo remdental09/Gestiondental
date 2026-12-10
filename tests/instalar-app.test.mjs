@@ -91,3 +91,11 @@ test("la pantalla del micrófono no se cierra al empezar a hablar: solo «Ir a S
   assert.match(panel, /if \(floating && launcher && !draft\) \{/, "la pantalla sigue visible con la conversación abierta");
   assert.match(panel, /\{!sessionOpen && <button[^>]*niza-launcher-skip|\{!sessionOpen && <button type="button" onClick=\{\(\) => setLauncher\(false\)\}/, "el enlace a la app solo sale con la conversación terminada");
 });
+
+test("la pantalla del micrófono no es un diálogo (no encierra a las herramientas de voz) y el audio de Niza se reconecta al cambiar de pantalla", () => {
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  const launcher = panel.slice(panel.indexOf('data-testid="niza-launcher"') - 600, panel.indexOf('data-testid="niza-launcher"') + 40);
+  assert.doesNotMatch(launcher, /role="dialog"|aria-modal|alertdialog/);
+  assert.match(panel, /remoteStreamRef\.current = event\.streams\[0\]/);
+  assert.match(panel, /audio\.srcObject !== stream\) \{ audio\.srcObject = stream/);
+});
