@@ -22,16 +22,17 @@ export async function loadAgendaSignals(ownerId: string, today: string): Promise
   const unavailable: AgendaSignals["unavailable"] = [];
   const read = <T>(source: AgendaSignals["unavailable"][number], promise: Promise<T>, empty: T) =>
     promise.catch(() => { if (!unavailable.includes(source)) unavailable.push(source); return empty; });
-  const [byCalendar, byMail, whatsapp, sent, priorities] = await Promise.all([
+  const [byCalendar, byMail, whatsappAnswers, sent, priorities] = await Promise.all([
     read("confirmaciones", loadConfirmations(ownerId), {} as Record<number, string>),
     read("correos", confirmedByMail(ownerId), {} as Record<number, string>),
-    read("whatsapp", loadWhatsAppAnswers(ownerId).then(answers => answers.confirmed), {} as Record<number, string>),
+    read("whatsapp", loadWhatsAppAnswers(ownerId), { confirmed: {} as Record<number, string>, confirmedAt: {} as Record<number, string>, declined: [] as number[] }),
     read("correos", sentReminders(ownerId), {} as Record<number, string>),
     read("prioritarias", listPriorities(ownerId, today), [] as PriorityItem[]),
   ]);
   if (unavailable.length) console.warn("agenda de Niza: fuentes sin leer", unavailable.join(", "));
   // De byMail solo cuentan como confirmación las citas propias (ids negativos), que no están en appointment_confirmations; en los
   // eventos de Google manda esa tabla (si el equipo desmarcó la cita, el «sí» del correo solo indica el canal).
+  const whatsapp = whatsappAnswers.confirmed;
   const ownByMail = Object.fromEntries(Object.entries(byMail).filter(([id]) => Number(id) < 0));
-  return { confirmed: { ...byCalendar, ...ownByMail, ...whatsapp }, byMail, byWhatsApp: whatsapp, sent, priorities, unavailable };
+  return { confirmed: { ...byCalendar, ...ownByMail, ...whatsapp }, byMail, byWhatsApp: whatsappAnswers.confirmedAt, sent, priorities, unavailable };
 }

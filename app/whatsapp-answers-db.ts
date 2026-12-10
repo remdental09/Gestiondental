@@ -133,12 +133,12 @@ export async function closeAnswers(ownerId: string, appId: number | null, eventI
  * Respuestas vigentes para pintar la agenda, con los ids de la agenda (evento de Google positivo, cita de la ficha negativo).
  * Solo cuentan si la cita sigue a la misma hora.
  */
-export async function loadWhatsAppAnswers(ownerId: string): Promise<{ confirmed: Record<number, string>; declined: number[] }> {
+export async function loadWhatsAppAnswers(ownerId: string): Promise<{ confirmed: Record<number, string>; declined: number[]; /** Cuándo confirmó por WhatsApp, también en los eventos de Google (solo para saber el canal más reciente). */ confirmedAt: Record<number, string> }> {
   const db = await ensure();
   type Row = { response: string; responded_at: string; start_at: string; app_id: number | null; event_id: number | null };
   const rows = (await db.prepare("SELECT response, responded_at, start_at, app_id, event_id FROM appointment_whatsapp_links WHERE owner_id = ? AND response IS NOT NULL AND handled_at IS NULL ORDER BY responded_at DESC LIMIT 400").bind(ownerId).all<Row>()).results;
-  const confirmed: Record<number, string> = {}, declined: number[] = [];
-  if (!rows.length) return { confirmed, declined };
+  const confirmed: Record<number, string> = {}, confirmedAt: Record<number, string> = {}, declined: number[] = [];
+  if (!rows.length) return { confirmed, declined, confirmedAt };
   const apps = new Map((await db.prepare("SELECT a.id AS id, a.day AS day, a.time AS time FROM appointments a JOIN appointment_whatsapp_links l ON l.app_id = a.id AND l.owner_id = a.owner_id WHERE l.owner_id = ? AND l.response IS NOT NULL AND l.handled_at IS NULL").bind(ownerId).all<{ id: number; day: string; time: string }>()).results.map(a => [a.id, chileLocalToIso(a.day, a.time)]));
   const events = new Map((await db.prepare("SELECT e.id AS id, e.start_at AS start_at FROM calendar_events e JOIN appointment_whatsapp_links l ON l.event_id = e.id AND l.owner_id = e.owner_id WHERE l.owner_id = ? AND l.response IS NOT NULL AND l.handled_at IS NULL").bind(ownerId).all<{ id: number; start_at: string }>().catch(() => ({ results: [] as Array<{ id: number; start_at: string }> }))).results.map(e => [e.id, e.start_at]));
   for (const row of rows) {
@@ -148,8 +148,11 @@ export async function loadWhatsAppAnswers(ownerId: string): Promise<{ confirmed:
     for (const id of ids) {
       // Los eventos de Google confirmados ya se guardan como confirmación normal; aquí solo faltan las citas de la ficha.
       if (row.response === "declined") declined.push(id);
-      else if (id < 0) confirmed[id] = row.responded_at;
+      else {
+        confirmedAt[id] ??= row.responded_at; // filas de la más nueva a la más antigua
+        if (id < 0) confirmed[id] = row.responded_at;
+      }
     }
   }
-  return { confirmed, declined };
+  return { confirmed, declined, confirmedAt };
 }

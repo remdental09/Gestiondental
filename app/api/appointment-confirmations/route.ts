@@ -18,11 +18,11 @@ export async function GET() {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
   try {
-    const whatsapp = await loadWhatsAppAnswers(user.userId).catch(() => ({ confirmed: {} as Record<number, string>, declined: [] as number[] }));
+    const whatsapp = await loadWhatsAppAnswers(user.userId).catch(() => ({ confirmed: {} as Record<number, string>, declined: [] as number[], confirmedAt: {} as Record<number, string> }));
     const declined = [...new Set([...await declinedEvents(user.userId).catch(() => [] as number[]), ...whatsapp.declined])];
     const ownByMail = await confirmedOwnByMail(user.userId).catch(() => ({}));
     const confirmed = { ...await loadConfirmations(user.userId), ...ownByMail, ...whatsapp.confirmed };
-    const via = confirmationVia({ confirmed, byMail: await confirmedByMail(user.userId).catch(() => ({})), byWhatsApp: whatsapp.confirmed, attendance: await loadAttendance(user.userId).catch(() => ({})) });
+    const via = confirmationVia({ confirmed, byMail: await confirmedByMail(user.userId).catch(() => ({})), byWhatsApp: whatsapp.confirmedAt, attendance: await loadAttendance(user.userId).catch(() => ({})) });
     return json({ confirmed, via, hints: await loadHints(user.userId).catch(() => ({})), declined, sent: await sentReminders(user.userId).catch(() => ({})) });
   }
   catch { return json({ error: "No se pudieron leer las confirmaciones." }, 500); }
