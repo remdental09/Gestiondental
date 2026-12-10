@@ -19,6 +19,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { LIVE_TASK_IDLE_SECONDS, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, TASK_IDLE_NOTICE, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { LIVE_SHOW_IDLE_SECONDS, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE, VIEW_RETURN_HINT } from "@/lib/live-view";
+import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -867,6 +868,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
         <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
+        {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
         {!sessionOpen && <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
       </div>
     );

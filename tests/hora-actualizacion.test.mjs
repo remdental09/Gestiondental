@@ -20,3 +20,10 @@ test('la compilación define la hora y el encabezado la muestra arriba a la dere
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /data-testid="app-updated"/);
 });
+
+test('la pantalla del micrófono muestra la fecha y hora de la versión cargada', async () => {
+  const { readFileSync } = await import('node:fs');
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /data-testid="niza-launcher-updated"/);
+  assert.match(panel, /Actualizada el \{stamp\.day\} a las \{stamp\.time\}/);
+});
