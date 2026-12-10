@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
-import { isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
+import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
@@ -700,7 +700,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (!floating) return;
     const installed = isInstalledDisplay(query => window.matchMedia(query).matches, (navigator as Navigator & { standalone?: boolean }).standalone);
     let shown = false;
-    try { shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1"; } catch { /* sin sessionStorage: se ofrece igual */ }
+    try { shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1" && !cameFromLogin(document.referrer, window.location.origin); } catch { /* sin sessionStorage: se ofrece igual */ }
     const search = window.location.search;
     if (shouldShowNizaLauncher({ search, installed, shownThisVisit: shown })) {
       setLauncher(true);

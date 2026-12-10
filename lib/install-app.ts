@@ -58,3 +58,17 @@ export function isInstallAsset(path: string): boolean {
 export const INSTALLED_APP_COOKIE = "gd_app";
 /** La marca dura lo mismo que la sesión más larga (30 días) y se renueva cada vez que se abre la app instalada. */
 export const INSTALLED_APP_COOKIE_VALUE = `${INSTALLED_APP_COOKIE}=1; Path=/; Max-Age=${30 * 86_400}; Secure; SameSite=Lax`;
+
+/**
+ * ¿Se llegó a la app recién entrando (Google, código del correo o huella)? Entonces es una visita nueva aunque la marca de
+ * sessionStorage haya sobrevivido (sesión vencida, recarga, portada e ingreso en la misma pestaña).
+ */
+export function cameFromLogin(referrer: string, origin: string): boolean {
+  if (!referrer) return false;
+  try {
+    const from = new URL(referrer);
+    return from.origin !== origin || from.pathname.startsWith("/auth/");
+  } catch {
+    return false;
+  }
+}

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { isInstallAsset, isInstalledDisplay, NIZA_RELAUNCH_HIDDEN_MS, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "../lib/install-app.ts";
+import { cameFromLogin, isInstallAsset, isInstalledDisplay, NIZA_RELAUNCH_HIDDEN_MS, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "../lib/install-app.ts";
 import { INSTALL_HEAD, PORTADA_CSP, portadaPage } from "../lib/portada-page.ts";
 
 const manifest = JSON.parse(readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"));
@@ -74,4 +74,13 @@ test("sesión en el celular: 12 h en la app instalada, 3 h en el navegador; el c
   assert.equal(ownIdleMs(iphone, false), PHONE_IDLE_MS);
   assert.equal(ownIdleMs(mac, true), OWN_IDLE_MS);
   assert.match(INSTALLED_APP_COOKIE_VALUE, /^gd_app=1; .*Secure/);
+});
+
+test("tras entrar de nuevo (Google, código o huella) se vuelve a ofrecer Niza aunque quede la marca de la visita", () => {
+  const origin = "https://speakdent.cl";
+  assert.equal(cameFromLogin("https://speakdent.cl/auth/llave", origin), true);
+  assert.equal(cameFromLogin("https://speakdent.cl/auth/codigo", origin), true);
+  assert.equal(cameFromLogin("https://accounts.google.com/", origin), true);
+  assert.equal(cameFromLogin("https://speakdent.cl/?seccion=agenda", origin), false);
+  assert.equal(cameFromLogin("", origin), false);
 });
