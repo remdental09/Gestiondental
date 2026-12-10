@@ -198,6 +198,8 @@ export function reminderState(item: Pick<Reminder, "nextAt" | "doneAt" | "eventD
   if (item.doneAt) return "terminado";
   if (!item.eventDay) return "nota";
   if (!item.nextAt) return "terminado";
+  // Pasado el día del evento ya no avisa, aunque la app haya estado cerrada cuando tocaba.
+  if (now.getTime() >= reminderEndAt(item.eventDay).getTime()) return "terminado";
   return Date.parse(item.nextAt) <= now.getTime() ? "ahora" : "programado";
 }
 

@@ -77,7 +77,8 @@ export async function actOnReminder(who: Who, id: number, action: "seen" | "snoo
   if (action === "seen") return write(db, who, id, { last_shown_at: at, next_at: nextReminderAt(current, now) }, now);
   if (action === "snooze") return write(db, who, id, { last_shown_at: at, next_at: snoozeReminderAt(current, minutes, now) }, now);
   if (action === "done") return write(db, who, id, { done_at: at, next_at: null }, now);
-  return write(db, who, id, { done_at: null, next_at: rescheduleReminder({ ...current, doneAt: null }, now) }, now);
+  // Al reabrir se parte de cero: lo avisado antes no debe impedir que vuelva a sonar.
+  return write(db, who, id, { done_at: null, last_shown_at: null, next_at: rescheduleReminder({ ...current, doneAt: null, lastShownAt: null }, now) }, now);
 }
 
 export async function removeReminder(who: Who, id: number, now = new Date()): Promise<boolean> {

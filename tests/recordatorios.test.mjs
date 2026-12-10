@@ -66,6 +66,17 @@ test("estado, lista de los que suenan y lo que se dice en voz alta", () => {
   assert.equal(reminderSummary({ ...base, eventDay: "" }), "Nota, sin aviso.");
 });
 
+test("un recordatorio vencido no suena después del día del evento y reabrir parte de cero", () => {
+  const late = new Date(chile("2026-12-25", "10:00"));
+  const stale = { ...base, nextAt: chile("2026-12-17", "09:00") };
+  assert.equal(reminderState(stale, late), "terminado");
+  assert.deepEqual(dueReminders([stale], late), []);
+  // Reabrir una vez-sola ya avisada, con el plazo ya empezado: vuelve a sonar ahora.
+  const now = new Date(chile("2026-12-16", "10:00"));
+  assert.equal(rescheduleReminder({ ...base, lastShownAt: null }, now), now.toISOString());
+  assert.match(source("app/reminders-db.ts"), /done_at: null, last_shown_at: null/);
+});
+
 test("frecuencia dicha por voz", () => {
   assert.equal(repeatFromWords("una vez"), 0);
   assert.equal(repeatFromWords(""), 0);
