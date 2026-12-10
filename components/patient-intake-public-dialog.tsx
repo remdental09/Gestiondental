@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
-import { Check, Copy, Download, QrCode, Share2 } from "lucide-react";
+import { Check, Copy, Download, MessageCircle, QrCode, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -95,6 +95,7 @@ export function PatientIntakePublicDialog({ open, onOpenChange }: { open: boolea
           <p className="text-sm leading-5 text-[#646072]">También puedes copiar el enlace y enviarlo por WhatsApp. El paciente escribe su correo en el formulario; no hace falta que lo conozcas para compartir este QR.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void copy()}><Copy className="mr-2 size-4"/>{copied ? "Enlace copiado" : "Copiar enlace"}</Button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(`Completa tus datos antes de tu atención dental en SpeakDent: ${link.url}`)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center justify-center rounded-md bg-[#25d366] px-3 text-sm font-medium text-white hover:bg-[#1fb85a]" data-testid="patient-intake-whatsapp-share"><MessageCircle className="mr-2 size-4"/>Compartir por WhatsApp</a>
             {typeof navigator !== "undefined" && "share" in navigator && <Button type="button" variant="outline" size="sm" onClick={() => void share()}><Share2 className="mr-2 size-4"/>Compartir</Button>}
             <Button type="button" variant="outline" size="sm" onClick={download}><Download className="mr-2 size-4"/>Descargar QR</Button>
             <Button type="button" variant="outline" size="sm" onClick={print}>Imprimir QR</Button>
