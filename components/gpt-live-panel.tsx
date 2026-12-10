@@ -555,10 +555,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const date = typeof args.clinicalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.clinicalDate) ? args.clinicalDate : santiagoToday();
                       const note = result.proposal.evolution;
                       motorTriedRef.current.add(patientId);
+                      const structuredCount = (result.proposal.odontogram?.length ?? 0) + (result.proposal.perio?.length ?? 0) + ((result.proposal as {prestaciones?:unknown[]}).prestaciones?.length ?? 0) + ((result.proposal as {budget?:unknown[]}).budget?.length ?? 0);
+                      if (structuredCount > 0 && screenRef.current?.patientId === patientId) {
+                        window.dispatchEvent(new CustomEvent("gd-dictation-load",{detail:{patientId,transcript}}));
+                        output = JSON.stringify({prepared:true,handedToFicha:true,message:"El relato trae cambios de odontograma, prestaciones o periodonto, así que lo pasé al revisor de la ficha (el mismo motor y revisión de siempre). Usa look_at_screen para leer la propuesta de la hoja, resúmesela en voz alta (diagnósticos, piezas, prestaciones, dudas) y, solo cuando diga «sí», pulsa con click el botón de guardar de esa hoja; si pide revisión del odontograma o hay dudas, resuélvelas con él antes. Verifica el resultado en pantalla."});
+                      } else {
                       const draftDiagnoses = (result.proposal.diagnoses ?? []) as DraftDiagnosis[];
                       replaceDraft({args:{patientId,fullName:args.fullName,requestId:crypto.randomUUID()},body:note.body!,title:note.title || "Evolución clínica",date,report,diagnoses:draftDiagnoses,diagnosesBody:note.body!});
                       setReviewMessage("Evolución preparada por el motor de dictado. Revisa el texto y sus dudas antes de guardarla.");
                       output = JSON.stringify({prepared:true,motor:"dictado clínico",revision:draftRevision.current,clinicalDate:date,clarifications:result.proposal.clarifications ?? [],diagnoses:draftDiagnoses.filter(item => item.code).map(item => ({cie11:item.code,cie10:icd10For(item.code!) || null,title:item.title,tooth:item.tooth ?? null})),pendingStructuredChanges:{odontogram:result.proposal.odontogram?.length ?? 0,diagnoses:draftDiagnoses.length,perio:result.proposal.perio?.length ?? 0},message:"Borrador visible para revisar. Lee en voz alta los diagnósticos con su código CIE-11 y, si existe, su CIE-10; al guardar se registran con la evolución. El odontograma y el periodonto no se aplicaron automáticamente; lee get_current_evolution_draft para comprobar el texto y la ficha."});
+                      }
                     }
                   }
                 } else if (item.name === "get_current_evolution_draft") {

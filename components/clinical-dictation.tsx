@@ -1037,6 +1037,23 @@ export function ClinicalDictation({
     window.addEventListener("gd-open-dictation", openFromRail);
     return () => window.removeEventListener("gd-open-dictation", openFromRail);
   }, [prominent]);
+  // Niza pasa aquí el relato dictado: se abre la hoja y se analiza con el mismo motor y la misma revisión de siempre.
+  const structureRef = useRef(structure);
+  structureRef.current = structure;
+  useEffect(() => {
+    if (!prominent) return;
+    const loadFromNiza = (event: Event) => {
+      const detail = (event as CustomEvent<{ patientId?: number; transcript?: string }>).detail;
+      const text = typeof detail?.transcript === "string" ? detail.transcript.trim() : "";
+      if (!text || Number(detail?.patientId) !== patientId) return;
+      setAmend(null);
+      setTranscript(text);
+      setOpen(true);
+      setTimeout(() => void structureRef.current(text), 0);
+    };
+    window.addEventListener("gd-dictation-load", loadFromNiza);
+    return () => window.removeEventListener("gd-dictation-load", loadFromNiza);
+  }, [prominent, patientId]);
   // Guardado limpio (releído y sin avisos): la hoja se cierra sola tras unos segundos; así el profesional no tiene que pulsar «Cerrar»
   // (principio de diseño 2). Si quedó algo que revisar, la hoja sigue abierta. Cerrar a mano sigue funcionando igual.
   const closeRef = useRef(close);
