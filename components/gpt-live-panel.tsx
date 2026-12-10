@@ -16,6 +16,7 @@ import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { santiagoToday } from "@/lib/dictation/spoken";
+import { LIVE_SHOW_IDLE_SECONDS, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -134,6 +135,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const streamRef = useRef<MediaStream | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
+  // «Muéstrame» / «vuelve al micrófono»: ver lib/live-view.ts. viewing = Niza está mostrando algo (espera 1 min en silencio);
+  // returnToMic = al terminar la conversación se vuelve a la pantalla del micrófono; launcherRef/launcherUsedRef = estado de esa pantalla.
+  const viewingRef = useRef(false);
+  const returnToMicRef = useRef(false);
+  const viewHoldTimerRef = useRef<number | null>(null);
+  const launcherRef = useRef(false);
+  const launcherUsedRef = useRef(false);
   const sessionIdRef = useRef("");
   const greetingRef = useRef("");
   const activityRef = useRef(false);
@@ -193,6 +201,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     peerRef.current = null;
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
+    if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current);
+    viewHoldTimerRef.current = null;
+    viewingRef.current = false;
     remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
   }, []);
@@ -311,6 +322,21 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   finishRef.current = finishSession;
 
+  // Mostrando un resultado: en vez de apagarse a los 8 s, espera hasta un minuto por si el profesional sigue (la espera cuesta la tarifa reducida).
+  // Devuelve true si quedó esperando (no hay que cerrar ahora).
+  const holdWhileShowing = () => {
+    if (!viewingRef.current) return false;
+    if (viewHoldTimerRef.current === null) viewHoldTimerRef.current = window.setTimeout(() => {
+      viewHoldTimerRef.current = null;
+      if (viewingRef.current && voiceStatusRef.current === "connected" &&
+          !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
+        setIdleNotice(VIEW_IDLE_NOTICE);
+        finishSession();
+      }
+    }, LIVE_SHOW_IDLE_SECONDS * 1000);
+    return true;
+  };
+
   const scheduleCloseAfterWork = () => {
     if (!pausedWhileWorkingRef.current || !activityRef.current || voiceStatusRef.current !== "connected" ||
         isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current }) || idleAfterWorkTimerRef.current !== null) return;
@@ -319,10 +345,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       idleAfterWorkTimerRef.current = null;
       if (pausedWhileWorkingRef.current && voiceStatusRef.current === "connected" &&
           !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-        setIdleNotice(IDLE_NOTICE);
+        setIdleNotice(viewingRef.current ? VIEW_IDLE_NOTICE : IDLE_NOTICE);
         finishSession();
       }
-    }, LIVE_IDLE_SECONDS * 1000);
+    }, Math.max(LIVE_IDLE_SECONDS * 1000, viewingRef.current ? LIVE_SHOW_IDLE_SECONDS * 1000 : 0));
   };
 
   const startSession = async () => {
@@ -342,6 +368,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
     idleAfterWorkTimerRef.current = null;
     setIdleNotice("");
+    viewingRef.current = false;
+    returnToMicRef.current = false;
+    if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current);
+    viewHoldTimerRef.current = null;
     setVoiceStatus("starting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
@@ -421,6 +451,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const result = handler ? await handler.run(docArgs) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
+                  output = JSON.stringify({ ...result, state: screenState() });
+                } else if (liveViewNames.has(item.name)) {
+                  // Retirar o devolver la pantalla del micrófono (solo cambia qué se ve; no toca datos).
+                  const showing = item.name === "show_app";
+                  const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current);
+                  if (result.shown) {
+                    if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
+                    else { viewingRef.current = false; returnToMicRef.current = false; if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current); viewHoldTimerRef.current = null; setLauncher(true); }
+                    await settle();
+                  }
+                  setNavigationMessage(result.message);
                   output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
@@ -596,14 +637,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         }
         if (message.type === "session.resumed" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) {
           pausedWhileWorkingRef.current = false;
+          if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current);
+          viewHoldTimerRef.current = null;
           if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
           idleAfterWorkTimerRef.current = null;
         }
         if (message.type === "session.paused" && voiceStatusRef.current === "connected") {
           if (shouldCloseOnPause({ activitySeen: activityRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
             // Si ya estaba libre, los ocho segundos de silencio transcurrieron en el proveedor.
-            setIdleNotice(IDLE_NOTICE);
-            finishSession();
+            if (!holdWhileShowing()) {
+              setIdleNotice(IDLE_NOTICE);
+              finishSession();
+            }
           } else if (activityRef.current) {
             pausedWhileWorkingRef.current = true;
           }
@@ -725,7 +770,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Un toque enciende el micrófono; el teléfono no permite hacerlo sin ese toque.
   const [launcher, setLauncher] = useState(false);
   const sessionOpenRef = useRef(false);
+  useEffect(() => { launcherRef.current = launcher; if (launcher) launcherUsedRef.current = true; }, [launcher]);
   useEffect(() => { sessionOpenRef.current = sessionOpen; }, [sessionOpen]);
+  // Tras mostrar un resultado, al terminar la conversación se vuelve sola a la pantalla del micrófono.
+  useEffect(() => {
+    if (!sessionOpen && returnToMicRef.current && launcherUsedRef.current) { returnToMicRef.current = false; setLauncher(true); }
+  }, [sessionOpen]);
   useEffect(() => {
     if (!floating) return;
     const installed = isInstalledDisplay(query => window.matchMedia(query).matches, (navigator as Navigator & { standalone?: boolean }).standalone);
@@ -801,7 +851,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   return (
     <section className={floating ? "fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+52px)] right-3 z-30 max-h-[min(46dvh,420px)] w-[min(calc(100vw-5.5rem),300px)] space-y-2.5 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-3 shadow-xl print:hidden sm:bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] sm:right-4 sm:max-h-[70vh] sm:w-[min(calc(100vw-2rem),380px)] sm:space-y-3 sm:p-4" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
-      {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2>{creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
+      {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2>{sessionOpen && !launcher && launcherUsedRef.current && <p role="status" className="rounded-lg bg-[#f3eae0] px-3 py-2 text-sm font-medium text-[#473a6d]" data-testid="niza-return-hint">{VIEW_RETURN_HINT}</p>}{creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">GPT-Live 1.1 · consumo</h2>
           <p className="mt-1 text-sm text-[#6b6a7c]">Consulta fichas, historial clínico y agenda por voz. Sin ventanas: Niza te dice qué hará y espera tu «sí» hablado.</p>

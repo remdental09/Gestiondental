@@ -1,0 +1,40 @@
+// Mostrar un resultado y volver al micrófono por voz (app instalada en el teléfono, ver lib/install-app.ts).
+// La pantalla del micrófono tapa la app para consultar sin mirar (p. ej. manejando). Cuando el profesional pide
+// «muéstrame», esa pantalla se retira y deja ver lo que Niza abrió; «vuelve al micrófono» la devuelve.
+// No lee ni cambia datos: solo qué se ve. Los datos que se muestran siguen sujetos a los permisos de siempre.
+
+/** Mientras Niza muestra algo, espera este tiempo en silencio antes de apagarse (sin mostrar: LIVE_IDLE_SECONDS). */
+export const LIVE_SHOW_IDLE_SECONDS = 60;
+/** Aviso en pantalla mientras se muestra un resultado: así el profesional sabe qué decir para volver. */
+export const VIEW_RETURN_HINT = "Di «vuelve al micrófono» para regresar a la pantalla grande. Si no dices nada, vuelve sola en 1 minuto.";
+export const VIEW_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_SHOW_IDLE_SECONDS + " segundos de silencio. Vuelve a tocar el micrófono para otra consulta.";
+
+export const liveViewNames = new Set(["show_app", "show_microphone"]);
+
+export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el profesional va en movimiento la pantalla del micrófono tapa la app. Cuando pida «muéstrame» el resultado (la receta, el certificado, la evolución, la ficha, la agenda), primero abre esa pantalla (open_patient_record, open_section, etc.), confirma que quedó bien con get_screen_state y recién entonces llama show_app; dile en una frase qué está viendo y recuérdale que puede decir «vuelve al micrófono» (si no dice nada, vuelve sola en un minuto). Cuando diga «vuelve al micrófono», «listo» o «gracias, eso es todo» después de mostrarle algo, llama show_microphone. No llames show_app por tu cuenta si no lo pidió.";
+
+export const liveViewFunctions = [{
+  type: "function" as const, name: "show_app", strict: false,
+  description: "Retira la pantalla grande del micrófono para que el profesional vea la app tal como quedó (la ficha, la evolución, el documento o la agenda que abriste). La conversación sigue y espera hasta un minuto de silencio antes de apagarse. Úsala solo cuando pida «muéstrame» o equivalente, después de abrir la pantalla correcta.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+}, {
+  type: "function" as const, name: "show_microphone", strict: false,
+  description: "Vuelve a la pantalla grande del micrófono (sin cambiar lo que quedó abierto en la app). Úsala cuando el profesional diga «vuelve al micrófono», «listo» o dé por terminado lo que miraba.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+}];
+
+export type ViewResult = { shown: boolean; message: string };
+
+/** Resultado de una orden de pantalla: `microphoneScreen` dice si hoy hay una pantalla del micrófono que retirar o devolver. */
+export function liveViewResult(name: string, microphoneScreen: boolean, pendingDraft = false): ViewResult {
+  // Con un borrador de evolución abierto la pantalla del micrófono no puede mostrarse: primero hay que guardarlo o descartarlo.
+  if (name === "show_microphone" && pendingDraft) {
+    return { shown: false, message: "Hay un borrador de evolución abierto: no se puede volver a la pantalla del micrófono hasta guardarlo o descartarlo. Pregunta al profesional qué prefiere." };
+  }
+  if (!microphoneScreen) {
+    return { shown: false, message: name === "show_app" ? "Ya está a la vista la aplicación: no hay pantalla del micrófono que retirar." : "Esta pantalla no usa la pantalla del micrófono; el micrófono sigue disponible abajo a la derecha." };
+  }
+  return name === "show_app"
+    ? { shown: true, message: "Se retiró la pantalla del micrófono: ya se ve la aplicación. Recuérdale al profesional, en una frase, que puede decir «vuelve al micrófono»." }
+    : { shown: true, message: "Se volvió a la pantalla del micrófono." };
+}
