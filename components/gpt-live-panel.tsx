@@ -322,7 +322,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   finishRef.current = finishSession;
 
-  // Mostrando un resultado: en vez de apagarse a los 8 s, espera hasta un minuto por si el profesional sigue (la espera cuesta la tarifa reducida).
+  // Mostrando un resultado: en vez de apagarse a los 15 s, espera hasta un minuto por si el profesional sigue (la espera cuesta la tarifa reducida).
   // Devuelve true si quedó esperando (no hay que cerrar ahora).
   const holdWhileShowing = () => {
     if (!viewingRef.current) return false;
@@ -340,7 +340,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const scheduleCloseAfterWork = () => {
     if (!pausedWhileWorkingRef.current || !activityRef.current || voiceStatusRef.current !== "connected" ||
         isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current }) || idleAfterWorkTimerRef.current !== null) return;
-    // El proveedor pudo pausar la escucha durante la búsqueda. Cuenta ocho segundos nuevos desde que Niza terminó.
+    // El proveedor pudo pausar la escucha durante la búsqueda. Cuenta quince segundos nuevos desde que Niza terminó.
     idleAfterWorkTimerRef.current = window.setTimeout(() => {
       idleAfterWorkTimerRef.current = null;
       if (pausedWhileWorkingRef.current && voiceStatusRef.current === "connected" &&
@@ -633,7 +633,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (pausedWhileWorkingRef.current && (message.type === "session.output_audio.delta" || message.type === "session.output_transcript.delta")) {
           if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
           idleAfterWorkTimerRef.current = null;
-          scheduleCloseAfterWork(); // los ocho segundos empiezan después del último audio emitido
+          scheduleCloseAfterWork(); // los quince segundos empiezan después del último audio emitido
         }
         if (message.type === "session.resumed" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) {
           pausedWhileWorkingRef.current = false;
@@ -644,7 +644,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         }
         if (message.type === "session.paused" && voiceStatusRef.current === "connected") {
           if (shouldCloseOnPause({ activitySeen: activityRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-            // Si ya estaba libre, los ocho segundos de silencio transcurrieron en el proveedor.
+            // Si ya estaba libre, los quince segundos de silencio transcurrieron en el proveedor.
             if (!holdWhileShowing()) {
               setIdleNotice(IDLE_NOTICE);
               finishSession();

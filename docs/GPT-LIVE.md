@@ -51,7 +51,7 @@ OpenAI no ofrece un ajuste de acento ni una voz chilena para GPT-Live, por lo qu
 
 ### Apagado por silencio
 
-La sesión usa `idle_timeout_s: 8` (`lib/live-idle.ts`). OpenAI no la cierra al cumplirse: la deja en espera (`session.paused`) y la espera se factura a tarifa reducida. Por eso el panel, al recibir `session.paused` después de haber conversado y sin consultas en curso, envía `session.close` y muestra «Niza se desactivó tras 8 segundos de silencio». Si nadie habla en los primeros 30 segundos, también se apaga. Un borrador de evolución pendiente se conserva en pantalla.
+La sesión usa `idle_timeout_s: 15` (`lib/live-idle.ts`). OpenAI no la cierra al cumplirse: la deja en espera (`session.paused`) y la espera se factura a tarifa reducida. Por eso el panel, al recibir `session.paused` después de haber conversado y sin consultas en curso, envía `session.close` y muestra «Niza se desactivó tras 15 segundos de silencio». Si nadie habla en los primeros 30 segundos, también se apaga. Un borrador de evolución pendiente se conserva en pantalla.
 
 ### Inteligencia (razonamiento)
 
