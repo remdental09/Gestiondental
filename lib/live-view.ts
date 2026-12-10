@@ -24,7 +24,11 @@ export const liveViewFunctions = [{
 export type ViewResult = { shown: boolean; message: string };
 
 /** Resultado de una orden de pantalla: `microphoneScreen` dice si hoy hay una pantalla del micrófono que retirar o devolver. */
-export function liveViewResult(name: string, microphoneScreen: boolean): ViewResult {
+export function liveViewResult(name: string, microphoneScreen: boolean, pendingDraft = false): ViewResult {
+  // Con un borrador de evolución abierto la pantalla del micrófono no puede mostrarse: primero hay que guardarlo o descartarlo.
+  if (name === "show_microphone" && pendingDraft) {
+    return { shown: false, message: "Hay un borrador de evolución abierto: no se puede volver a la pantalla del micrófono hasta guardarlo o descartarlo. Pregunta al profesional qué prefiere." };
+  }
   if (!microphoneScreen) {
     return { shown: false, message: name === "show_app" ? "Ya está a la vista la aplicación: no hay pantalla del micrófono que retirar." : "Esta pantalla no usa la pantalla del micrófono; el micrófono sigue disponible abajo a la derecha." };
   }

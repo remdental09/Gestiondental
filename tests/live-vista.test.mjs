@@ -29,6 +29,15 @@ test("«muéstrame» y «vuelve al micrófono» solo actúan si hay pantalla del
   assert.equal(liveViewResult("show_microphone", false).shown, false);
 });
 
+test("con un borrador de evolución abierto no se dice que se volvió al micrófono", () => {
+  const result = liveViewResult("show_microphone", true, true);
+  assert.equal(result.shown, false);
+  assert.match(result.message, /borrador/);
+  assert.equal(liveViewResult("show_microphone", true, false).shown, true);
+  assert.equal(liveViewResult("show_app", true, true).shown, true);
+  assert.match(read("../components/gpt-live-panel.tsx"), /launcherUsedRef\.current, !!draftRef\.current\)/);
+});
+
 test("el panel espera un minuto mientras muestra y vuelve solo al micrófono al terminar", () => {
   const panel = read("../components/gpt-live-panel.tsx");
   assert.match(panel, /liveViewNames\.has\(item\.name\)/);

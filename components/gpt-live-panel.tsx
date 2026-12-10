@@ -455,7 +455,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if (liveViewNames.has(item.name)) {
                   // Retirar o devolver la pantalla del micrófono (solo cambia qué se ve; no toca datos).
                   const showing = item.name === "show_app";
-                  const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current);
+                  const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current);
                   if (result.shown) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
                     else { viewingRef.current = false; returnToMicRef.current = false; if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current); viewHoldTimerRef.current = null; setLauncher(true); }
