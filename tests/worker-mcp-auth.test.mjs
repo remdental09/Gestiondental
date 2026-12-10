@@ -20,6 +20,7 @@ import * as passkey from '../lib/passkey.ts';
 import * as passkeyPages from '../lib/passkey-pages.ts';
 import * as passkeyStore from '../lib/passkey-store.ts';
 import * as consentCsp from '../lib/oauth-consent-csp.ts';
+import * as installApp from '../lib/install-app.ts';
 
 const source = readFileSync(new URL('../worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
@@ -51,6 +52,7 @@ function worker(options = {}) {
     './lib/portada-page': portada,
     './lib/google-login': googleLogin,
     './lib/session-store': sessionStore,
+    './lib/install-app': installApp,
     './app/clinic-team-db': clinicTeamDb,
     './lib/clinic-team': clinicTeam,
     './lib/role-policy': rolePolicy,

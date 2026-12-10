@@ -3,6 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
 import { portadaPage, sharedLogoutPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "./lib/portada-page";
+import { INSTALLED_APP_COOKIE, isInstallAsset } from "./lib/install-app";
 import { contactRoute } from "./lib/contact-web";
 import { consentPageCsp } from "./lib/oauth-consent-csp";
 import type { ContactDb } from "./lib/contact";
@@ -207,7 +208,7 @@ const sessionDb = (env: OAuthEnv) => (env as unknown as { DB?: SessionDb }).DB ?
 const clientIp = (request: Request) => request.headers.get("CF-Connecting-IP") || "";
 const sessionCookie = (token: string) => cookie(SESSION_COOKIE, token, SESSION_TTL_MS / 1000);
 /** La sesión de esta solicitud, con el tope sin actividad que corresponde a su equipo (celular o computador). */
-const requestSession = (db: SessionDb, token: string, request: Request) => readSession(db, token, Date.now(), ownIdleMs(request.headers.get("User-Agent"))).catch(() => null);
+const requestSession = (db: SessionDb, token: string, request: Request) => readSession(db, token, Date.now(), ownIdleMs(request.headers.get("User-Agent"), readCookie(request.headers.get("Cookie"), INSTALLED_APP_COOKIE) === "1")).catch(() => null);
 
 function portadaResponse(errorCode: string | null, method = "GET", status = 200) {
   const headers = securePageHeaders();
@@ -857,6 +858,8 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
           return app.fetch(new Request(request, { headers }), env, context);
         }
         if (path.startsWith("/portada/") && (request.method === "GET" || request.method === "HEAD")) return (env as unknown as { ASSETS: Fetcher }).ASSETS.fetch(request);
+        // Instalación en el teléfono: el navegador pide el manifiesto sin cookies y la portada ya lo enlaza, así que van sin sesión (no tienen datos).
+        if (isInstallAsset(path) && (request.method === "GET" || request.method === "HEAD")) return (env as unknown as { ASSETS: Fetcher }).ASSETS.fetch(request);
         if (path === LOGIN_PATH && request.method === "GET") return startGoogleLogin(request, env);
         if (path === EMAIL_LOGIN_PATH && request.method === "POST") return startEmailLogin(request, env);
         if (path === CALLBACK_PATH && request.method === "GET") return finishGoogleLogin(request, env);
