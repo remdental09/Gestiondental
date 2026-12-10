@@ -20,37 +20,22 @@ function Select({ value, options, onChange, testId }: { value: string; options: 
     {options.map(option => <option key={option} value={option}>{option}</option>)}
   </select>;
 }
-function PhoneInput({ label, value, onChange, testId }: { label: string; value: string; onChange: (value: string) => void; testId: string }) {
-  return <Field label={label}><Input type="tel" inputMode="tel" value={value} maxLength={24} onChange={event => onChange(event.target.value)} aria-invalid={!validExtraPhone(value)} data-testid={testId} placeholder="+56 2 2345 6789" /></Field>;
-}
 
-/** Nombre social, género, estado civil, nivel educacional e identificador tributario. */
+/** Género, estado civil, profesión u ocupación y nivel educacional. */
 export function IdentityExtras({ profile, onChange }: { profile: PatientProfile; onChange: Change }) {
   return <>
-    <Field label="Nombre social"><Input value={profile.socialName} maxLength={160} onChange={event => onChange({ socialName: event.target.value })} placeholder="Nombre con el que prefiere ser llamado/a" data-testid="patient-social-name" /></Field>
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Género"><Select value={profile.gender} options={GENDERS} onChange={gender => onChange({ gender })} testId="patient-gender" /></Field>
       <Field label="Estado civil"><Select value={profile.maritalStatus} options={MARITAL_STATUS} onChange={maritalStatus => onChange({ maritalStatus })} testId="patient-marital-status" /></Field>
       <Field label="Profesión u ocupación"><Input value={profile.occupation} maxLength={80} onChange={event => onChange({ occupation: event.target.value })} placeholder="Ej.: profesora, ingeniero, estudiante" data-testid="patient-occupation" /></Field>
       <Field label="Nivel educacional"><Select value={profile.education} options={EDUCATION_LEVELS} onChange={education => onChange({ education })} testId="patient-education" /></Field>
-      <Field label="Identificador tributario"><Input value={profile.taxId} maxLength={30} onChange={event => onChange({ taxId: event.target.value })} placeholder="Si factura a otro RUT" data-testid="patient-tax-id" /></Field>
     </div>
   </>;
 }
 
-/** Otro teléfono, teléfono de casa y de oficina (el celular sigue siendo el campo principal de la ficha). */
-export function ContactExtras({ profile, onChange }: { profile: PatientProfile; onChange: Change }) {
-  return <div className="grid gap-3 sm:grid-cols-2">
-    <PhoneInput label="Otro teléfono" value={profile.otherPhone} onChange={otherPhone => onChange({ otherPhone })} testId="patient-other-phone" />
-    <PhoneInput label="Teléfono casa" value={profile.homePhone} onChange={homePhone => onChange({ homePhone })} testId="patient-home-phone" />
-    <PhoneInput label="Teléfono oficina" value={profile.officePhone} onChange={officePhone => onChange({ officePhone })} testId="patient-office-phone" />
-  </div>;
-}
-
-/** Dirección 2 y ciudad (calle, comuna y país están en la dirección principal). */
+/** Ciudad (calle, departamento, comuna y país están en la dirección principal). */
 export function AddressExtras({ profile, onChange }: { profile: PatientProfile; onChange: Change }) {
   return <div className="grid gap-3 sm:grid-cols-2">
-    <Field label="Dirección 2"><Input value={profile.address2} maxLength={160} onChange={event => onChange({ address2: event.target.value })} placeholder="Más datos de dirección" data-testid="patient-address2" /></Field>
     <Field label="Ciudad"><Input value={profile.city} maxLength={80} onChange={event => onChange({ city: event.target.value })} placeholder="Santiago" data-testid="patient-city" /></Field>
   </div>;
 }
