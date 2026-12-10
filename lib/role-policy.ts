@@ -25,12 +25,12 @@ const READS: Record<StaffRole, string[]> = {
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/appointment-confirmations", "/api/controles", "/api/dashboard",
     "/api/calendar", "/api/presupuesto", "/api/payment-link", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
     "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar", "/api/caja",
-    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios", "/api/prioridades",
+    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios", "/api/prioridades", "/api/indicadores",
   ],
   asistente: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/images", "/api/anamnesis", "/api/endodontics", "/api/orthodontics",
     "/api/documentos", "/api/alertas", "/api/controles", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica",
-    "/api/profile", "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/calendar", "/api/presupuesto/pdf", "/api/prioridades",
+    "/api/profile", "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/calendar", "/api/presupuesto/pdf", "/api/prioridades", "/api/indicadores",
   ],
 };
 

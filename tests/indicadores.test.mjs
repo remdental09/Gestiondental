@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  COINBASE_URL, ER_API_URL, KRAKEN_URL, parseCoinbase, parseErApi, parseKraken, parseSiiUf, siiUfUrl,
   BINANCE_URL, COINGECKO_URL, FINDIC_DOLAR_URL, FINDIC_UF_URL, MINDICADOR_URL,
   chileTime, fetchIndicadores, isItemStale, readAt, formatBtc, formatDolar, formatUf, indicadoresVisible, isStale, mergeIndicadores,
   parseBinance, parseCoinGecko, parseFindic, parseMindicador,
@@ -30,7 +31,7 @@ test('usa el respaldo cuando la fuente principal falla y no cae entera por una f
   const ok = await fetchIndicadores(only({ [MINDICADOR_URL]: MINDICADOR, [COINGECKO_URL]: GECKO }), now);
   assert.equal(ok.uf.valor, 39643.59); assert.equal(ok.btc.valor, 97215.4);
   assert.deepEqual(ok.fuentes, ['mindicador.cl', 'CoinGecko']);
-  assert.ok(!calls.includes(FINDIC_UF_URL) && !calls.includes(BINANCE_URL), 'no consulta respaldos si no hace falta');
+  assert.ok(ok.errores.some(line => line.startsWith('Coinbase')), 'registra qué fuente falló');
 
   const backup = await fetchIndicadores(only({ [FINDIC_UF_URL]: { serie: [{ fecha: '2026-12-09', valor: 39600 }] }, [FINDIC_DOLAR_URL]: { serie: [{ fecha: '2026-12-09', valor: 950 }] }, [BINANCE_URL]: { symbol: 'BTCUSDT', price: '96000' } }), now);
   assert.equal(backup.uf.valor, 39600); assert.equal(backup.dolar.valor, 950); assert.equal(backup.btc.valor, 96000);
@@ -87,4 +88,33 @@ test('cada indicador conserva su propia hora: el que dejó de actualizarse se at
 test('el navegador une respuestas parciales con lo que ya tenía', () => {
   const ticker = readFileSync(new URL('../components/indicadores-ticker.tsx', import.meta.url), 'utf8');
   assert.match(ticker, /mergeIndicadores\(previous, next\)/);
+});
+
+test('respaldos nuevos: Coinbase, open.er-api, Kraken y la tabla del SII', async () => {
+  const coinbase = { data: { currency: 'BTC', rates: { USD: '97000.00', CLP: '92150000.0' } } };
+  assert.deepEqual(parseCoinbase(coinbase), { btc: { valor: 97000, fecha: null }, dolar: { valor: 950, fecha: null } });
+  assert.equal(parseErApi({ result: 'success', rates: { CLP: 951.2 }, time_last_update_unix: 1765238400 }).valor, 951.2);
+  assert.equal(parseErApi({ result: 'error' }), null);
+  assert.equal(parseKraken({ error: [], result: { XXBTZUSD: { c: ['96500.1', '0.1'] } } }).valor, 96500.1);
+  const now = new Date('2026-12-09T15:00:00Z');
+  assert.equal(siiUfUrl(now), 'https://www.sii.cl/valores_y_fechas/uf/uf2026.htm');
+  const html = '<div id="mes_noviembre"><table><tr><th><strong>9</strong></th><td>41.000,00</td></tr></table></div>'
+    + '<div class="meses" id="mes_diciembre"><h2>Diciembre</h2><table><tbody><tr><th style="x"><strong>1</strong></th><td style="text-align:right">41.446,78</td>'
+    + '<th><strong> 9 </strong></th><td> 41.501,23 </td></tr></tbody></table></div><div id="mes_enero"></div>';
+  assert.equal(parseSiiUf(html, now).valor, 41501.23);
+  assert.equal(parseSiiUf('<html>nada</html>', now), null);
+
+  const answers = { [COINBASE_URL]: coinbase, [ER_API_URL]: { result: 'success', rates: { CLP: 951 } }, [siiUfUrl(now)]: html };
+  const all = await fetchIndicadores(async (url) => { if (url in answers) return answers[url]; throw new Error('HTTP 403'); }, now);
+  assert.equal(all.uf.valor, 41501.23); assert.equal(all.dolar.valor, 951); assert.equal(all.btc.valor, 97000);
+  assert.deepEqual(all.fuentes, ['SII', 'open.er-api.com', 'Coinbase']);
+  assert.ok(all.errores.includes('mindicador.cl: HTTP 403'));
+  void KRAKEN_URL;
+});
+
+test('el indicador nunca desaparece sin explicación y el personal también puede leerlo', () => {
+  const ticker = readFileSync(new URL('../components/indicadores-ticker.tsx', import.meta.url), 'utf8');
+  assert.match(ticker, /data-estado="sin-datos"/);
+  const policy = readFileSync(new URL('../lib/role-policy.ts', import.meta.url), 'utf8');
+  assert.equal(policy.match(/"\/api\/indicadores"/g).length, 2);
 });
