@@ -12,7 +12,12 @@ export const metadata: Metadata = {
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
+    apple: "/icons/apple-touch-icon.png",
   },
+  // Instalable en el teléfono (pantalla de inicio): se abre a pantalla completa y ofrece «Hablar con Niza» (lib/install-app.ts).
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "SpeakDent", statusBarStyle: "default" },
+  other: { "mobile-web-app-capable": "yes" },
 };
 
 // Ancho del dispositivo sin bloquear el zoom (accesibilidad); el color acompaña la barra de Safari.

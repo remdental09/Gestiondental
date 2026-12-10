@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
+import { isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
@@ -690,6 +691,32 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
 
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
+  // App instalada en el teléfono: al abrir desde el ícono (o con el atajo «Hablar con Niza») se ofrece un botón grande.
+  // Un toque enciende el micrófono; el teléfono no permite hacerlo sin ese toque.
+  const [launcher, setLauncher] = useState(false);
+  const sessionOpenRef = useRef(false);
+  useEffect(() => { sessionOpenRef.current = sessionOpen; }, [sessionOpen]);
+  useEffect(() => {
+    if (!floating) return;
+    const installed = isInstalledDisplay(query => window.matchMedia(query).matches, (navigator as Navigator & { standalone?: boolean }).standalone);
+    let shown = false;
+    try { shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1"; } catch { /* sin sessionStorage: se ofrece igual */ }
+    const search = window.location.search;
+    if (shouldShowNizaLauncher({ search, installed, shownThisVisit: shown })) {
+      setLauncher(true);
+      try { sessionStorage.setItem(NIZA_LAUNCHER_KEY, "1"); } catch { /* nada */ }
+    }
+    if (wantsNizaLaunch(search)) window.history.replaceState(window.history.state, "", window.location.pathname + searchWithoutNizaLaunch(search) + window.location.hash);
+    let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      if (hiddenAt && shouldRelaunchNiza({ installed, hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) setLauncher(true);
+      hiddenAt = 0;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [floating]);
+  useEffect(() => { if (sessionOpen) setLauncher(false); }, [sessionOpen]);
   const creditView = credit ? liveCreditStatus(credit.limitMinutes, credit.usedSeconds + (sessionOpen ? Math.max(elapsed, usage?.seconds ?? 0) : 0)) : null;
   const periodText = credit?.period === "dia" ? "hoy" : credit?.period === "conversacion" ? "esta conversación" : "este mes";
   const creditBar = credit && creditView && <div className="space-y-1.5" data-testid="gpt-live-credit">
@@ -704,6 +731,26 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveMinutes(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
+  if (floating && launcher && !sessionOpen && !draft) {
+    const exhausted = creditView?.level === "agotado";
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden" role="dialog" aria-modal="true" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
+        <div className="space-y-2">
+          <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
+          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]">Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?».</p>
+        </div>
+        <button type="button" onClick={() => void startSession()} disabled={exhausted} aria-label="Hablar con Niza" className="flex size-44 flex-col items-center justify-center gap-2 rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-xl hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-50" data-testid="niza-launcher-start">
+          <Mic className="size-16" aria-hidden="true" />
+          <span className="text-lg font-semibold">Hablar</span>
+          <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
+        </button>
+        {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
+        {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
+        <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
+        <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>
+      </div>
+    );
+  }
   if (floating && !sessionOpen && !draft && !error) {
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">

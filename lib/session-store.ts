@@ -21,9 +21,13 @@ export const SESSION_TTL_MS = 30 * 86_400_000;
 export const OWN_IDLE_MS = 2 * 3_600_000;
 /** Celular propio (bloquea la pantalla y es de una sola persona): aguanta 3 horas sin actividad. */
 export const PHONE_IDLE_MS = 3 * 3_600_000;
-/** Tope sin actividad de una sesión propia según el navegador que la usa. En equipo compartido no aplica. */
-export function ownIdleMs(userAgent: string | null | undefined): number {
-  return isPhoneUserAgent(userAgent) ? PHONE_IDLE_MS : OWN_IDLE_MS;
+/** SpeakDent instalado en la pantalla de inicio del celular propio: aguanta la jornada, 12 horas sin actividad (pedido del usuario, 10-dic-2026). */
+export const INSTALLED_PHONE_IDLE_MS = 12 * 3_600_000;
+/** Tope sin actividad de una sesión propia según el navegador que la usa. En equipo compartido no aplica.
+ *  `installed`: la app abierta desde el ícono (marca que pone la propia app, ver lib/install-app.ts); solo cuenta en un celular. */
+export function ownIdleMs(userAgent: string | null | undefined, installed = false): number {
+  if (!isPhoneUserAgent(userAgent)) return OWN_IDLE_MS;
+  return installed ? INSTALLED_PHONE_IDLE_MS : PHONE_IDLE_MS;
 }
 /** En equipo propio la actividad se anota como máximo cada 5 minutos (basta para un tope de horas). */
 export const OWN_TOUCH_MS = 5 * 60_000;

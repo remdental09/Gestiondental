@@ -1,0 +1,60 @@
+/**
+ * SpeakDent instalado en el teléfono (pantalla de inicio): cuándo mostrar la pantalla «Hablar con Niza».
+ * El teléfono no deja encender el micrófono sin un toque, así que al abrir desde el ícono se ofrece un botón grande:
+ * un toque y Niza escucha. Sin datos de pacientes: solo la URL, el modo de pantalla y una marca en sessionStorage.
+ */
+/** Parámetro del atajo «Hablar con Niza» (Android: mantener presionado el ícono). */
+export const NIZA_LAUNCH_PARAM = "niza";
+/** Marca de esta visita: la pantalla de Niza ya se ofreció y no vuelve a salir al navegar o recargar. */
+export const NIZA_LAUNCHER_KEY = "gd-niza-launcher";
+/** Si la app instalada quedó en segundo plano al menos este tiempo, al volver se ofrece Niza otra vez (como abrirla desde el ícono). */
+export const NIZA_RELAUNCH_HIDDEN_MS = 5 * 60_000;
+
+/** Abierta desde la pantalla de inicio (Android: display-mode standalone; iPhone: navigator.standalone). */
+export function isInstalledDisplay(matches: (query: string) => boolean, iosStandalone?: boolean): boolean {
+  if (iosStandalone === true) return true;
+  try {
+    return matches("(display-mode: standalone)") || matches("(display-mode: fullscreen)");
+  } catch {
+    return false;
+  }
+}
+
+/** ¿Pide la URL abrir Niza? (`/?niza=1`, el atajo del ícono). */
+export function wantsNizaLaunch(search: string): boolean {
+  const value = new URLSearchParams(search).get(NIZA_LAUNCH_PARAM);
+  return value === "1" || value === "";
+}
+
+/** Al cargar: con el atajo siempre; en la app instalada, la primera vez de esta visita. En el navegador normal, nunca. */
+export function shouldShowNizaLauncher(input: { search: string; installed: boolean; shownThisVisit: boolean }): boolean {
+  if (wantsNizaLaunch(input.search)) return true;
+  return input.installed && !input.shownThisVisit;
+}
+
+/** Al volver a primer plano: solo en la app instalada, tras un rato en segundo plano y sin Niza ya hablando. */
+export function shouldRelaunchNiza(input: { installed: boolean; hiddenMs: number; nizaOpen: boolean }): boolean {
+  return input.installed && !input.nizaOpen && input.hiddenMs >= NIZA_RELAUNCH_HIDDEN_MS;
+}
+
+/** Quita `niza` de la URL (sin crear historial) para que Atrás o recargar no vuelva a abrir la pantalla. */
+export function searchWithoutNizaLaunch(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete(NIZA_LAUNCH_PARAM);
+  const rest = params.toString();
+  return rest ? "?" + rest : "";
+}
+
+/** Archivos públicos de la instalación (manifiesto e íconos): sin datos, se sirven sin sesión. */
+export function isInstallAsset(path: string): boolean {
+  return path === "/manifest.webmanifest" || /^\/icons\/[a-z0-9-]+\.png$/.test(path);
+}
+
+/**
+ * Marca de «app instalada»: la pone la propia app al abrirse desde el ícono. Con ella, en un celular, la sesión aguanta 12 h sin uso
+ * en vez de 3 h (lib/session-store.ts). Solo alarga la inactividad de una sesión ya abierta y válida; no da acceso por sí sola.
+ * En iPhone la app instalada tiene sus propias cookies; en Android las comparte con Chrome de ese mismo teléfono.
+ */
+export const INSTALLED_APP_COOKIE = "gd_app";
+/** La marca dura lo mismo que la sesión más larga (30 días) y se renueva cada vez que se abre la app instalada. */
+export const INSTALLED_APP_COOKIE_VALUE = `${INSTALLED_APP_COOKIE}=1; Path=/; Max-Age=${30 * 86_400}; Secure; SameSite=Lax`;

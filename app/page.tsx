@@ -166,6 +166,7 @@ import { priorityChange, priorityDraft, priorityText, type PriorityDraft, type P
 import type { LiveNavigation } from "@/lib/live-navigation";
 import { livePatientPending, registeredMatches, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { imageForVoice } from "@/lib/image-tree";
+import { INSTALLED_APP_COOKIE_VALUE, isInstalledDisplay, NIZA_LAUNCHER_KEY } from "@/lib/install-app";
 
 type Patient = { id:number; name:string; birthDate:string; rut:string; phone:string; email:string; reason:string; status:string; allergies:string; history:string; intakeCompleted?:boolean; address?:PatientAddress; profile?:PatientProfile };
 type NoteDiagnosis = { id?:number; code:string; title:string; tooth:number|null; findings:string; suggestedFrom?:string|null };
@@ -270,8 +271,11 @@ export default function Home(){
   useEffect(()=>{if(!mobileNav)return;const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!e.defaultPrevented)setMobileNav(false)};document.addEventListener("keydown",onKey);return()=>document.removeEventListener("keydown",onKey)},[mobileNav]);
   useEffect(()=>{setApptNote("")},[selectedId]);
   useEffect(()=>{if(modal!=="appointment")setApptPriority(NO_PRIORITY)},[modal]);
+  // Abierta desde el ícono del teléfono: se marca para que la sesión aguante 12 h sin uso (en vez de 3 h). Ver lib/install-app.ts.
+  useEffect(()=>{if(isInstalledDisplay(query=>window.matchMedia(query).matches,(navigator as Navigator&{standalone?:boolean}).standalone))document.cookie=INSTALLED_APP_COOKIE_VALUE},[]);
   // Sesión cerrada por inactividad (celular 3 h, computador 2 h) o desde otro equipo: la API responde 401 y se vuelve a la portada para entrar de nuevo (Google + código).
-  useEffect(()=>{const original=window.fetch;let leaving=false;window.fetch=async(...args)=>{const response=await original(...args);try{const url=new URL(response.url||"",window.location.href);if(response.status===401&&url.origin===window.location.origin&&url.pathname.startsWith("/api/")&&!leaving){leaving=true;window.location.assign("/")}}catch{/* sin URL: nada que hacer */}return response};return()=>{window.fetch=original}},[]);
+  // Se borra la marca de Niza: tras entrar con la huella, la app instalada vuelve a ofrecer «Hablar con Niza».
+  useEffect(()=>{const original=window.fetch;let leaving=false;window.fetch=async(...args)=>{const response=await original(...args);try{const url=new URL(response.url||"",window.location.href);if(response.status===401&&url.origin===window.location.origin&&url.pathname.startsWith("/api/")&&!leaving){leaving=true;try{sessionStorage.removeItem(NIZA_LAUNCHER_KEY)}catch{/* nada */}window.location.assign("/")}}catch{/* sin URL: nada que hacer */}return response};return()=>{window.fetch=original}},[]);
   useEffect(()=>{if(!viewerEmail||needsRegistration)return;let live=true;fetch("/api/clinica",{cache:"no-store"}).then(r=>r.ok?r.json() as Promise<{clinic?:{logo?:string}}>:null).then(d=>{if(live&&d?.clinic?.logo)setClinicLogo(d.clinic.logo)}).catch(()=>undefined);return()=>{live=false}},[viewerEmail,needsRegistration]);
   const [navigationHistory,setNavigationHistory]=useState<Array<{section:string;patientId:number;tab:string}>>([]);
   const modalRef=useRef<Modal>(null);

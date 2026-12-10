@@ -6,7 +6,7 @@ import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL, PUBL
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-export const PORTADA_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+export const PORTADA_CSP = "default-src 'none'; img-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 /** Solo la portada ejecuta scripts: los propios de /portada/ (animaciones) y el contador de visitas de Cloudflare Web Analytics,
  *  que Cloudflare inserta solo y envía la visita al mismo dominio (/cdn-cgi/rum). Las demás páginas de acceso siguen sin scripts. */
 export const PORTADA_SCENE_CSP = `${PORTADA_CSP}; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self'`;
@@ -58,6 +58,9 @@ const ERRORS: Record<string, string> = {
   demasiados: "Se pidieron demasiados códigos o intentos de ingreso. Espera unos minutos y vuelve a intentarlo.",
 };
 
+/** Instalar en el teléfono desde la portada (iPhone: Safari → Compartir → Agregar a inicio, sin haber entrado aún). */
+export const INSTALL_HEAD = `<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="SpeakDent">`;
+
 export function portadaPage(errorCode?: string | null): string {
   const mask = toothMask();
   const error = errorCode ? (ERRORS[errorCode] ?? "No se pudo iniciar sesión. Vuelve a intentarlo.") : "";
@@ -66,6 +69,7 @@ export function portadaPage(errorCode?: string | null): string {
 <title>SpeakDent · Ficha clínica odontológica por voz · Acceso gratuito</title>
 <meta name="description" content="Dicta tu ficha clínica y revisa la evolución propuesta. Los hallazgos aprobados actualizan el odontograma; también puedes dictar el periodontograma. Acceso gratuito con 500 MB.">
 <meta name="theme-color" content="#0d0a16">
+${INSTALL_HEAD}
 <style>
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;background:#0d0a16}html,body{margin:0;min-height:100%}body{background:#e9e8f0}
