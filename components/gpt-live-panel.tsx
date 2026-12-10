@@ -132,6 +132,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<RTCDataChannel | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const sessionIdRef = useRef("");
   const greetingRef = useRef("");
   const activityRef = useRef(false);
@@ -191,6 +193,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     peerRef.current = null;
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
+    remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
   }, []);
 
@@ -348,6 +351,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       peerRef.current = peer;
       stream.getTracks().forEach(track => peer.addTrack(track, stream));
       peer.ontrack = event => {
+        remoteStreamRef.current = event.streams[0];
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0];
         void audioRef.current.play().catch(() => setError("Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
@@ -712,6 +716,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
 
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
+  // Si el <audio> se reemplaza (otra pantalla del panel), se le vuelve a conectar la voz de Niza.
+  useEffect(() => {
+    const audio = audioRef.current, stream = remoteStreamRef.current;
+    if (audio && stream && audio.srcObject !== stream) { audio.srcObject = stream; void audio.play().catch(() => undefined); }
+  });
   // App instalada en el teléfono: al abrir desde el ícono (o con el atajo «Hablar con Niza») se ofrece un botón grande.
   // Un toque enciende el micrófono; el teléfono no permite hacerlo sin ese toque.
   const [launcher, setLauncher] = useState(false);
@@ -758,7 +767,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const listening = voiceStatus === "connected";
     const busyState = voiceStatus === "starting" || voiceStatus === "closing";
     return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden" role="dialog" aria-modal="true" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden" role="region" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
           <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? "Niza te escucha. Pregunta con calma." : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
