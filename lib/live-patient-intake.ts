@@ -10,7 +10,7 @@ import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut,
 
 export type LivePatientFields = { name?: string; rut?: string; docType?: DocumentType; documentCountry?: string; birthDate?: string; phone?: string; email?: string; reason?: string };
 export type LivePatientProblem = { field: string; heard: string; message: string; candidate?: string };
-export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean };
+export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; skip?: NewPatientStepKey[] };
 
 export type SpokenRut =
   | { status: "ok"; rut: string }
@@ -233,7 +233,43 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
   }
   const reason = text(args.reason, 240);
   if (reason) fields.reason = reason;
-  return args.differentPerson === true ? { fields, problems, differentPerson: true } : { fields, problems };
+  const skip = parseNewPatientSkip(args.skip);
+  return { fields, problems, ...(args.differentPerson === true ? { differentPerson: true } : {}), ...(skip.length ? { skip } : {}) };
+}
+
+// ——— Ingreso guiado caja por caja (pedido de Luis, 10-dic-2026) ———
+// Niza pregunta una caja a la vez, en este orden, hasta que el dentista diga «está bien», «ok» o «con eso basta»
+// (entonces se guarda con lo que haya). Primero lo básico que Luis suele dictar: nombre y apellido, RUT, teléfono.
+export type NewPatientStepKey = "name" | "rut" | "phone" | "birthDate" | "email" | "reason";
+export const NEW_PATIENT_STEPS: Array<{ key: NewPatientStepKey; label: string; ask: string }> = [
+  { key: "name", label: "nombre y apellido", ask: "¿Nombre y apellido del paciente?" },
+  { key: "rut", label: "RUT o pasaporte", ask: "¿Cuál es su RUT? Si es extranjero sin RUT, pregunta por el pasaporte; si no lleva, el profesional dice «siguiente»." },
+  { key: "phone", label: "teléfono", ask: "¿Cuál es su teléfono celular?" },
+  { key: "birthDate", label: "fecha de nacimiento", ask: "¿Cuál es su fecha de nacimiento?" },
+  { key: "email", label: "correo electrónico", ask: "¿Cuál es su correo electrónico?" },
+  { key: "reason", label: "motivo de consulta", ask: "¿Cuál es el motivo de consulta?" },
+];
+const STEP_KEYS = new Set<string>(NEW_PATIENT_STEPS.map(step => step.key));
+
+/** Cajas que el profesional pidió saltar («siguiente», «no lleva»). El nombre no se salta: sin él no hay ficha. */
+export function parseNewPatientSkip(value: unknown): NewPatientStepKey[] {
+  const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return [...new Set(list.filter((item): item is NewPatientStepKey => typeof item === "string" && STEP_KEYS.has(item) && item !== "name"))];
+}
+
+export type NewPatientGuide = { asking?: NewPatientStepKey; nextQuestion?: string; remaining: string[]; canSave: boolean; message: string };
+
+/**
+ * Qué pregunta sigue en el ingreso guiado. `draft` son las cajas del formulario; `skipped` las que se saltaron.
+ * Sin más cajas por preguntar, ofrece guardar. canSave exige nombre y al menos un apellido.
+ */
+export function newPatientGuide(draft: { name?: string; rut?: string; phone?: string; birthDate?: string; email?: string; reason?: string }, skipped: NewPatientStepKey[] = []): NewPatientGuide {
+  const canSave = (draft.name ?? "").trim().split(/\s+/).filter(Boolean).length >= 2;
+  const empty = (key: NewPatientStepKey) => !String(draft[key] ?? "").trim() && (key === "name" || !skipped.includes(key));
+  const next = NEW_PATIENT_STEPS.find(step => empty(step.key));
+  const remaining = NEW_PATIENT_STEPS.filter(step => empty(step.key)).map(step => step.label);
+  if (next) return { asking: next.key, nextQuestion: next.ask, remaining, canSave, message: `Pregunta solo esto: ${next.ask} Si el profesional dice «está bien», «ok» o «con eso basta», guarda con save=true${canSave ? "" : " (cuando tenga nombre y apellido)"}.` };
+  return { remaining: [], canSave, message: "Ya están todos los datos. Pregunta «¿Lo guardo?» y, con su sí, llama con save=true." };
 }
 
 export type RegisteredPatient = { id: number; name: string; rut?: string | null; birthDate?: string | null };
@@ -267,7 +303,7 @@ export const livePatientFunctions = [{
   type: "function" as const,
   name: "fill_new_patient_form",
   strict: false,
-  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Basta con nombre y un apellido; RUT, fecha de nacimiento, teléfono, correo y motivo son opcionales y se completan después en «Editar datos». No pidas datos que el profesional no dio ni los inventes. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si el paciente es extranjero sin RUT y da su pasaporte, usa documentType=pasaporte, pon el número en rut tal como se deletreó y, si lo dijo, el país en documentCountry: el pasaporte no tiene dígito verificador ni se valida como RUT. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
+  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Es un ingreso GUIADO caja por caja: la respuesta trae nextQuestion (la siguiente caja vacía, en este orden: nombre y apellido, RUT, teléfono, fecha de nacimiento, correo, motivo); pregunta solo esa, en voz alta, y vuelve a llamar con lo que responda. Si dice «siguiente», «no lleva» o «no tiene», llama con skip de esa caja. Si en una frase dicta varios datos, escríbelos todos y pregunta lo que siga. Basta con nombre y un apellido para guardar: cuando diga «está bien», «ok», «con eso basta», «listo» o «guárdalo», llama con save=true sin preguntar más. No inventes datos que no dio. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si el paciente es extranjero sin RUT y da su pasaporte, usa documentType=pasaporte, pon el número en rut tal como se deletreó y, si lo dijo, el país en documentCountry: el pasaporte no tiene dígito verificador ni se valida como RUT. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
   parameters: {
     type: "object",
     properties: {
@@ -279,7 +315,8 @@ export const livePatientFunctions = [{
       phone: { type: "string", description: "Teléfono, si lo dictó" },
       email: { type: "string", description: "Correo, si lo dictó" },
       reason: { type: "string", description: "Motivo de consulta, si lo dictó" },
-      save: { type: "boolean", description: "true para crear la ficha ahora con lo que haya en el formulario" },
+      skip: { type: "array", items: { type: "string", enum: ["rut", "phone", "birthDate", "email", "reason"] }, description: "Cajas que el profesional dijo saltar («siguiente», «no lleva», «no tiene»): no se vuelven a preguntar" },
+      save: { type: "boolean", description: "true para crear la ficha ahora con lo que haya en el formulario. Úsalo cuando el profesional diga «está bien», «ok», «con eso basta», «guárdalo» o «listo»" },
       differentPerson: { type: "boolean", description: "true solo si la app avisó que ya hay una ficha con ese nombre y el profesional confirmó que es otra persona" },
     },
     additionalProperties: false,

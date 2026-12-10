@@ -44,7 +44,7 @@ test('manual de Niza: distingue paciente ya ingresado de paciente nuevo', () => 
 });
 
 test('manual de Niza: los RUT dictados de los ejemplos se convierten sin corregir cifras', () => {
-  for (const example of NIZA_EXAMPLES.filter(item => item.call?.name === 'fill_new_patient_form')) {
+  for (const example of NIZA_EXAMPLES.filter(item => item.call?.name === 'fill_new_patient_form' && item.call.args?.name)) {
     const intake = prepareLivePatientIntake(example.call.args, '2026-12-09');
     assert.deepEqual(intake.problems, [], example.phrase);
     // El pasaporte se arma letra por letra y no se valida como RUT; los RUT, sin corregir cifras.
