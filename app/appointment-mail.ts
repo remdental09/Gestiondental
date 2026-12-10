@@ -7,7 +7,7 @@ import { loadAttendance } from "@/app/attendance-db";
 import { appointmentsAsEvents } from "@/lib/appointment-events";
 import { canMarkConfirmed } from "@/lib/confirmacion-whatsapp";
 import { loadProfile } from "@/app/clinician-profile-db";
-import { type Reminder, deleteReminder, ensureMailTables, getSender, insertReminder, replaceReminder, listEnabledSenders, mailDb, recordRun, sentKeys, type MailSender } from "@/app/appointment-mail-db";
+import { deleteReminder, markNotice, pendingNotices, ensureMailTables, getSender, insertReminder, replaceReminder, listEnabledSenders, mailDb, recordRun, sentKeys, type MailSender } from "@/app/appointment-mail-db";
 import { sendMailWithSender } from "@/app/drive-oauth";
 
 const MAX_PER_RUN = 30;
@@ -208,14 +208,29 @@ async function patientNameOf(ownerId: string, eventId: number): Promise<string> 
   return row?.name ?? "";
 }
 
-/** El paciente respondió el correo: avisa al clínico en su propio correo de envío (el mismo que mandó la confirmación).
- * Solo si la respuesta cambió, para no repetir el aviso si el paciente toca el botón dos veces. Lanza si Gmail falla. */
-export async function notifyClinicianOfAnswer(reminder: Reminder, answer: "confirmed" | "declined"): Promise<boolean> {
-  if (reminder.response === answer) return false;
-  const sender = await getSender(reminder.owner_id);
-  if (!sender || !isValidEmail(sender.google_email)) return false;
-  const patientName = await patientNameOf(reminder.owner_id, reminder.event_id).catch(() => "");
-  const mail = answerNoticeEmail({ patientName, startAt: reminder.start_at, answer, respondedAt: new Date().toISOString(), patientEmail: reminder.to_email });
-  await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: "SpeakDent", to: sender.google_email, ...mail }));
-  return true;
+/** Avisa al clínico, en su propio correo de envío (el mismo que mandó la confirmación), las respuestas de pacientes pendientes.
+ * Una sola vez por respuesta: si Gmail falla, el aviso sigue pendiente, se reintenta cada hora y el error queda en el estado
+ * del correo de envío (Configuración). Con tokenHash, solo la respuesta recién recibida. */
+export async function sendAnswerNotices(ownerId: string | null = null, tokenHash?: string) {
+  const out = { sent: 0, failed: 0 };
+  const senders = new Map<string, MailSender | null>();
+  for (const notice of await pendingNotices(ownerId, tokenHash)) {
+    if (!senders.has(notice.owner_id)) senders.set(notice.owner_id, await getSender(notice.owner_id).catch(() => null));
+    const sender = senders.get(notice.owner_id);
+    if (!sender || !isValidEmail(sender.google_email)) continue; // sin correo de envío no hay a dónde avisar; queda pendiente
+    const answer = notice.response === "declined" ? "declined" : "confirmed";
+    try {
+      const patientName = await patientNameOf(notice.owner_id, notice.event_id).catch(() => "");
+      const mail = answerNoticeEmail({ patientName, startAt: notice.start_at, answer, respondedAt: notice.responded_at ?? new Date().toISOString(), patientEmail: notice.to_email });
+      await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: "SpeakDent", to: sender.google_email, ...mail }));
+      await markNotice(notice.token_hash, answer, null);
+      out.sent++;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "error";
+      out.failed++;
+      await markNotice(notice.token_hash, answer, detail).catch(() => undefined);
+      await recordRun(notice.owner_id, "Error al avisarte una respuesta de paciente (se reintenta cada hora): " + detail.slice(0, 160)).catch(() => undefined);
+    }
+  }
+  return out;
 }

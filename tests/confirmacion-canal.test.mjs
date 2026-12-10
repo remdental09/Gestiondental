@@ -29,12 +29,20 @@ test('aviso al clínico cuando el paciente responde el correo: nombre, fecha y h
   assert.ok(!no.html.includes('<b>Prueba'));
 });
 
-test('la respuesta del correo avisa al clínico en su propio correo, una vez por respuesta, sin romper la confirmación si Gmail falla', () => {
+test('la respuesta del correo avisa al clínico en su propio correo, una vez por respuesta, y reintenta si Gmail falla', () => {
   const route = readFileSync(new URL('../app/api/confirmar/route.ts', import.meta.url), 'utf8');
-  assert.match(route, /notifyClinicianOfAnswer\(found\.reminder[^)]*\)\s*\n?\s*\.catch/);
+  assert.match(route, /sendAnswerNotices\(found\.reminder\.owner_id, found\.hash\)\s*\n?\s*\.catch/);
+  const db = readFileSync(new URL('../app/appointment-mail-db.ts', import.meta.url), 'utf8');
+  // Solo una respuesta nueva o distinta deja el aviso pendiente; el mismo botón dos veces no avisa de nuevo.
+  assert.match(db, /notify_pending = CASE WHEN response IS \? THEN notify_pending ELSE 1 END/);
+  // Solo un envío aceptado lo saca de pendientes; un error lo deja pendiente con su motivo.
+  assert.match(db, /SET notify_pending = 0, notify_error = NULL/);
+  assert.match(db, /SET notify_error = \? WHERE token_hash = \?/);
   const mail = readFileSync(new URL('../app/appointment-mail.ts', import.meta.url), 'utf8');
-  assert.match(mail, /if \(reminder\.response === answer\) return false;/);
   assert.match(mail, /to: sender\.google_email/);
+  assert.match(mail, /se reintenta cada hora/);
+  const scheduled = readFileSync(new URL('../app/scheduled.ts', import.meta.url), 'utf8');
+  assert.match(scheduled, /appointment-answer-notices/);
 });
 
 test('la agenda semanal muestra el canal y la voz lo recibe', () => {

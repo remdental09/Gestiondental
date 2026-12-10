@@ -45,6 +45,9 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
     if (cron === HOURLY_BACKUP_CRON) {
       const { runReminderCycle } = await import("./appointment-mail");
       console.log("appointment-reminders", JSON.stringify(await job("appointment-reminders", () => runReminderCycle())));
+      // Avisos al clínico de respuestas de pacientes que Gmail no aceptó al momento.
+      const { sendAnswerNotices } = await import("./appointment-mail");
+      console.log("appointment-answer-notices", JSON.stringify(await job("appointment-answer-notices", () => sendAnswerNotices())));
     }
     // Citas prioritarias: correo al profesional según el ritmo que eligió en cada cita.
     if (cron === HOURLY_BACKUP_CRON) {

@@ -16,6 +16,9 @@ export async function ensureMailTables(db: MailDb = need()) {
   await db.prepare("CREATE TABLE IF NOT EXISTS mail_senders (owner_id TEXT PRIMARY KEY, google_sub TEXT NOT NULL, google_email TEXT NOT NULL, refresh_token_ciphertext TEXT NOT NULL, base_url TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, send_hour INTEGER NOT NULL DEFAULT 9, connected_at TEXT NOT NULL, last_run_at TEXT, last_result TEXT)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS appointment_reminders (owner_id TEXT NOT NULL, event_id INTEGER NOT NULL, start_at TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, to_email TEXT NOT NULL, sent_at TEXT NOT NULL, response TEXT, responded_at TEXT, PRIMARY KEY (owner_id, event_id, start_at))").run();
   try { await db.prepare("ALTER TABLE mail_senders ADD COLUMN custom_message TEXT").run(); } catch { /* la columna ya existe */ }
+  // Aviso al clínico de la respuesta del paciente: pendiente hasta que Gmail lo acepte (se reintenta cada hora).
+  try { await db.prepare("ALTER TABLE appointment_reminders ADD COLUMN notify_pending INTEGER NOT NULL DEFAULT 0").run(); } catch { /* la columna ya existe */ }
+  try { await db.prepare("ALTER TABLE appointment_reminders ADD COLUMN notify_error TEXT").run(); } catch { /* la columna ya existe */ }
   ready = true;
 }
 
@@ -78,7 +81,8 @@ export async function reminderByHash(tokenHash: string): Promise<Reminder | null
 }
 export async function setResponse(tokenHash: string, response: "confirmed" | "declined") {
   const db = need(); await ensureMailTables(db);
-  await db.prepare("UPDATE appointment_reminders SET response = ?, responded_at = ? WHERE token_hash = ?").bind(response, new Date().toISOString(), tokenHash).run();
+  // Si la respuesta cambió, queda pendiente avisarle al clínico (en el UPDATE, «response» es el valor anterior).
+  await db.prepare("UPDATE appointment_reminders SET notify_pending = CASE WHEN response IS ? THEN notify_pending ELSE 1 END, response = ?, responded_at = ? WHERE token_hash = ?").bind(response, response, new Date().toISOString(), tokenHash).run();
 }
 /** Citas cuyo paciente avisó que no podrá asistir (solo vale si la cita sigue a la misma hora). */
 export async function declinedEvents(ownerId: string): Promise<number[]> {
@@ -124,4 +128,19 @@ async function ownReplies(db: MailDb, ownerId: string) {
   if (!rows.length) return [];
   const attendance = await loadAttendance(ownerId);
   return rows.filter(row => chileLocalToIso(row.day, row.time) === row.start_at).map(row => ({ ...row, status: attendance[`app:${-row.event_id}`] ?? "agendada" }));
+}
+
+export type PendingNotice = Reminder & { notify_error: string | null };
+/** Respuestas de pacientes cuyo aviso al clínico aún no sale (de los últimos 14 días). Con tokenHash, solo esa. */
+export async function pendingNotices(ownerId: string | null, tokenHash?: string): Promise<PendingNotice[]> {
+  const db = need(); await ensureMailTables(db);
+  const since = new Date(Date.now() - 14 * 86400000).toISOString();
+  const where = ["notify_pending = 1", "response IS NOT NULL", "responded_at >= ?", ...(ownerId ? ["owner_id = ?"] : []), ...(tokenHash ? ["token_hash = ?"] : [])];
+  return (await db.prepare(`SELECT * FROM appointment_reminders WHERE ${where.join(" AND ")} ORDER BY responded_at LIMIT 100`).bind(since, ...(ownerId ? [ownerId] : []), ...(tokenHash ? [tokenHash] : [])).all<PendingNotice>()).results;
+}
+/** El aviso salió (o ya no corresponde): deja de estar pendiente. Si falló, guarda el motivo y sigue pendiente. */
+export async function markNotice(tokenHash: string, response: string, error: string | null) {
+  const db = need(); await ensureMailTables(db);
+  if (error === null) await db.prepare("UPDATE appointment_reminders SET notify_pending = 0, notify_error = NULL WHERE token_hash = ? AND response = ?").bind(tokenHash, response).run();
+  else await db.prepare("UPDATE appointment_reminders SET notify_error = ? WHERE token_hash = ?").bind(error.slice(0, 200), tokenHash).run();
 }
