@@ -610,7 +610,7 @@ export default function Home(){
     source:"evolution" as const,
     sourceEvolutionId:note.id,
     title:diagnosis.title,
-    detail:[diagnosis.code?`CIE-11 ${diagnosis.code}`:"",diagnosis.findings].filter(Boolean).join(" · "),
+    detail:[diagnosis.code?`CIE-11 ${diagnosis.code}`:"",(diagnosis as {icd10?:string}).icd10?`CIE-10 ${(diagnosis as {icd10?:string}).icd10}`:"",diagnosis.findings].filter(Boolean).join(" · "),
   }))) as ToothHistoryEvent[]).concat(evolutionMilestones(patientNotes),endoMilestones(endoByPatient[selectedId]?.cases??[],patientNotes));
   // Mismo orden y nombres que el mapa de pantallas (lib/speakdent-map.ts); tests/niza-mapa-estado.test.mjs lo comprueba.
   const nav=([{name:"Inicio",icon:HomeIcon},{name:"Resumen",icon:LayoutDashboard},{name:"Dashboard",icon:BarChart3},{name:"Pacientes",icon:Users},{name:"Agenda",icon:CalendarDays},{name:"Controles",icon:BellRing},{name:"Presupuestos",icon:Wallet},{name:"Caja",icon:Banknote},{name:"Pagos",icon:CreditCard},{name:"Imagenología recibida",icon:Inbox},{name:"Exámenes y pases",icon:ClipboardPlus},{name:"Aranceles",icon:Receipt},{name:"Configuración",icon:Settings},{name:"Documentación",icon:FileText},{name:"Inventario",icon:Boxes}]).filter(item=>navAllowed(spaceRole,item.name));
