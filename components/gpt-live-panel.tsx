@@ -16,6 +16,7 @@ import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { santiagoToday } from "@/lib/dictation/spoken";
+import { LIVE_TASK_IDLE_SECONDS, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, TASK_IDLE_NOTICE, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { LIVE_SHOW_IDLE_SECONDS, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -140,6 +141,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const viewingRef = useRef(false);
   const returnToMicRef = useRef(false);
   const viewHoldTimerRef = useRef<number | null>(null);
+  // Tarea en curso (ingreso o formulario caja por caja): no se corta a los 15 s y, si se corta, se retoma (lib/live-task.ts).
+  const taskRef = useRef<LiveTask | null>(null);
+  useEffect(() => { taskRef.current = readLiveTask(); }, []);
+  const setTask = (task: LiveTask | null) => { taskRef.current = task; writeLiveTask(task); };
+  const holdSecondsNow = () => viewingRef.current ? LIVE_SHOW_IDLE_SECONDS : taskIsActive(taskRef.current) ? LIVE_TASK_IDLE_SECONDS : 0;
+  const idleNoticeNow = () => viewingRef.current ? VIEW_IDLE_NOTICE : taskIsActive(taskRef.current) ? TASK_IDLE_NOTICE : IDLE_NOTICE;
   const launcherRef = useRef(false);
   const launcherUsedRef = useRef(false);
   const sessionIdRef = useRef("");
@@ -325,15 +332,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Mostrando un resultado: en vez de apagarse a los 15 s, espera hasta un minuto por si el profesional sigue (la espera cuesta la tarifa reducida).
   // Devuelve true si quedó esperando (no hay que cerrar ahora).
   const holdWhileShowing = () => {
-    if (!viewingRef.current) return false;
+    const hold = holdSecondsNow();
+    if (!hold) return false;
     if (viewHoldTimerRef.current === null) viewHoldTimerRef.current = window.setTimeout(() => {
       viewHoldTimerRef.current = null;
-      if (viewingRef.current && voiceStatusRef.current === "connected" &&
+      if (holdSecondsNow() > 0 && voiceStatusRef.current === "connected" &&
           !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-        setIdleNotice(VIEW_IDLE_NOTICE);
+        setIdleNotice(idleNoticeNow());
         finishSession();
       }
-    }, LIVE_SHOW_IDLE_SECONDS * 1000);
+    }, hold * 1000);
     return true;
   };
 
@@ -345,10 +353,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       idleAfterWorkTimerRef.current = null;
       if (pausedWhileWorkingRef.current && voiceStatusRef.current === "connected" &&
           !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-        setIdleNotice(viewingRef.current ? VIEW_IDLE_NOTICE : IDLE_NOTICE);
+        setIdleNotice(idleNoticeNow());
         finishSession();
       }
-    }, Math.max(LIVE_IDLE_SECONDS * 1000, viewingRef.current ? LIVE_SHOW_IDLE_SECONDS * 1000 : 0));
+    }, Math.max(LIVE_IDLE_SECONDS * 1000, holdSecondsNow() * 1000));
   };
 
   const startSession = async () => {
@@ -615,6 +623,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output = JSON.stringify(base && typeof base === "object" && !Array.isArray(base) ? { ...base, appNotice: notice } : { result: base, appNotice: notice });
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
+              // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
+              try {
+                const taskArgs = (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
+                const update = liveTaskUpdate(item.name, output, taskArgs);
+                if (update?.action === "start" && update.kind) setTask({ kind: update.kind, at: Date.now() });
+                else if (update?.action === "clear") setTask(null);
+              } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
               const failure = liveFailureMessage(output);
               if (failure) {
                 const current = screenRef.current;
@@ -747,7 +762,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       if (data.credit) startCreditTimer(data.credit);
       sessionIdRef.current = data.sessionId;
-      greetingRef.current = typeof data.greeting === "string" ? data.greeting : "";
+      // Si la llamada anterior se cortó con una tarea abierta, Niza retoma donde quedó.
+      greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
     } catch (cause) {
       releaseMedia();

@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { LIVE_TASK_IDLE_SECONDS, LIVE_TASK_TTL_MS, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask } from '../lib/live-task.ts';
+import { LIVE_IDLE_SECONDS } from '../lib/live-idle.ts';
+
+// Pedido de Luis (10-dic-2026): al llenar una ficha no cortar la llamada a los 15 s, y si se corta, retomar donde quedó.
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const memory = () => { const data = {}; return { getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = String(value); }, removeItem: key => { delete data[key]; } }; };
+
+test('mientras se llena una ficha la llamada espera mucho más que 15 segundos', () => {
+  assert.equal(LIVE_IDLE_SECONDS, 15);
+  assert.ok(LIVE_TASK_IDLE_SECONDS >= 60 && LIVE_TASK_IDLE_SECONDS <= 120);
+  const panel = read('../components/gpt-live-panel.tsx');
+  assert.match(panel, /taskIsActive\(taskRef\.current\) \? LIVE_TASK_IDLE_SECONDS/);
+  assert.match(panel, /if \(!holdWhileShowing\(\)\)/);
+  assert.match(panel, /Math\.max\(LIVE_IDLE_SECONDS \* 1000, holdSecondsNow\(\) \* 1000\)/);
+});
+
+test('el ingreso y los formularios en curso inician la tarea y guardar o cancelar la terminan', () => {
+  const started = liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: true, created: false, inProgress: true, nextQuestion: '¿RUT?' }));
+  assert.deepEqual(started, { kind: 'ingreso', action: 'start' });
+  assert.deepEqual(liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: true, created: true })), { action: 'clear' });
+  assert.deepEqual(liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: false, alreadyRegistered: true })), { action: 'clear' });
+  assert.equal(liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: false, created: false, message: 'Tu rol no permite' })), null);
+  assert.deepEqual(liveTaskUpdate('fill_form', JSON.stringify({ done: false, inProgress: true, nextQuestion: 'Motivo' })), { kind: 'formulario', action: 'start' });
+  assert.deepEqual(liveTaskUpdate('press_button', JSON.stringify({ pressed: true }), { label: 'Guardar anamnesis' }), { action: 'clear' });
+  assert.deepEqual(liveTaskUpdate('press_button', JSON.stringify({ pressed: true }), { label: 'Cancelar' }), { action: 'clear' });
+  assert.equal(liveTaskUpdate('press_button', JSON.stringify({ pressed: true }), { label: 'Comprimir todo' }), null);
+  assert.equal(liveTaskUpdate('find_patient', JSON.stringify({ found: true })), null);
+  assert.equal(liveTaskUpdate('fill_form', 'no es json'), null);
+});
+
+test('si la llamada se corta, al volver Niza retoma donde quedó (y caduca)', () => {
+  const now = Date.now();
+  const ingreso = { kind: 'ingreso', at: now - 30_000 };
+  assert.equal(taskIsActive(ingreso, now), true);
+  assert.equal(taskIsActive({ kind: 'ingreso', at: now - LIVE_TASK_TTL_MS - 1 }, now), false);
+  const text = resumeInstruction(ingreso, now);
+  assert.match(text, /RETOMAR/);
+  assert.match(text, /fill_new_patient_form sin datos/);
+  assert.match(text, /nextQuestion/);
+  assert.match(text, /get_screen_state/);
+  assert.match(resumeInstruction({ kind: 'formulario', at: now }, now), /fill_form sin datos/);
+  assert.equal(resumeInstruction(null, now), '');
+  assert.equal(resumeInstruction({ kind: 'ingreso', at: now - LIVE_TASK_TTL_MS - 1 }, now), '');
+  const panel = read('../components/gpt-live-panel.tsx');
+  assert.match(panel, /resumeInstruction\(taskRef\.current\)/);
+  assert.match(panel, /liveTaskUpdate\(item\.name, output, taskArgs\)/);
+});
+
+test('la tarea se guarda sin datos de pacientes y sobrevive a recargar la página', () => {
+  const storage = memory();
+  writeLiveTask({ kind: 'ingreso', at: 1234 }, storage);
+  assert.deepEqual(readLiveTask(storage), { kind: 'ingreso', at: 1234 });
+  assert.equal(JSON.stringify(storage.getItem('speakdent-niza-tarea')).includes('name'), false);
+  writeLiveTask(null, storage);
+  assert.equal(readLiveTask(storage), null);
+  assert.equal(readLiveTask(memory()), null);
+});

@@ -1,0 +1,61 @@
+// Tarea en curso de Niza (pedido de Luis, 10-dic-2026): mientras se llena una ficha o un formulario caja por caja,
+// la llamada no se corta a los 15 segundos de silencio (el dentista mira un dato, atiende algo); y si igual se corta,
+// al volver a activarla Niza retoma donde quedó. No guarda datos de pacientes: solo qué tipo de tarea era y cuándo.
+
+/** Silencio máximo mientras hay una tarea en curso (sin tarea: LIVE_IDLE_SECONDS). La espera se factura a tarifa reducida. */
+export const LIVE_TASK_IDLE_SECONDS = 90;
+/** Una tarea sin novedades por más de esto ya no se retoma sola. */
+export const LIVE_TASK_TTL_MS = 10 * 60 * 1000;
+export const TASK_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_TASK_IDLE_SECONDS + " segundos de silencio. Al activarla de nuevo, retoma donde quedaron.";
+
+export type LiveTaskKind = "ingreso" | "formulario";
+export type LiveTask = { kind: LiveTaskKind; at: number };
+
+export const LIVE_TASK_KEY = "speakdent-niza-tarea";
+
+/** Termina la tarea: se guardó, se canceló o se cerró la ventana. */
+const END_BUTTON = /\b(guardar|crear|cancelar|cerrar|descartar|aceptar|listo)\b/;
+
+/**
+ * ¿Esta respuesta de una herramienta inicia (o mantiene) una tarea, o la termina?
+ * start = sigue en curso (pregunta pendiente, formulario sin guardar); clear = terminó; null = no cambia nada.
+ */
+export function liveTaskUpdate(name: string, output: string, args: Record<string, unknown> = {}): { kind: LiveTaskKind; action: "start" | "clear" } | { action: "clear"; kind?: undefined } | null {
+  let value: Record<string, unknown> = {};
+  try { const parsed = JSON.parse(output); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) value = parsed as Record<string, unknown>; } catch { return null; }
+  if (name === "fill_new_patient_form") {
+    if (value.created === true || value.alreadyRegistered === true) return { action: "clear" };
+    if (value.filled === true || value.inProgress === true) return { kind: "ingreso", action: "start" };
+    return null;
+  }
+  if (name === "fill_form") {
+    if (value.inProgress === true || value.done === true || typeof value.nextQuestion === "string") return { kind: "formulario", action: "start" };
+    return null;
+  }
+  if (name === "press_button" && value.pressed === true && END_BUTTON.test(String(args.label ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase())) return { action: "clear" };
+  if (name === "press_key" && args.key === "Escape") return { action: "clear" };
+  return null;
+}
+
+export const taskIsActive = (task: LiveTask | null | undefined, now = Date.now()): task is LiveTask => !!task && now - task.at < LIVE_TASK_TTL_MS && now >= task.at;
+
+/** Qué le dice Niza al retomar tras un corte: la tarea sigue abierta en pantalla; se lee de ahí, no de memoria. */
+export function resumeInstruction(task: LiveTask | null | undefined, now = Date.now()): string {
+  if (!taskIsActive(task, now)) return "";
+  return task.kind === "ingreso"
+    ? "RETOMAR: la llamada anterior se cortó mientras ingresabas un paciente nuevo y el formulario «Nuevo paciente» sigue abierto en pantalla. Después de saludar en una frase, comprueba con get_screen_state que ese formulario sigue abierto (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_new_patient_form sin datos: te devuelve lo que ya está escrito y la siguiente pregunta (nextQuestion). Continúa desde ahí, sin repetir lo ya escrito."
+    : "RETOMAR: la llamada anterior se cortó mientras llenabas un formulario que sigue abierto en pantalla. Después de saludar en una frase, comprueba con get_screen_state que ese formulario sigue abierto (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_form sin datos: te devuelve las cajas con lo ya escrito y la siguiente pregunta (nextQuestion). Continúa desde ahí, sin repetir lo ya escrito.";
+}
+
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const store = (): Store | null => { try { return typeof sessionStorage === "undefined" ? null : sessionStorage; } catch { return null; } };
+
+export function readLiveTask(storage: Store | null = store()): LiveTask | null {
+  try {
+    const parsed = JSON.parse(storage?.getItem(LIVE_TASK_KEY) || "null") as Partial<LiveTask> | null;
+    return parsed && (parsed.kind === "ingreso" || parsed.kind === "formulario") && typeof parsed.at === "number" ? { kind: parsed.kind, at: parsed.at } : null;
+  } catch { return null; }
+}
+export function writeLiveTask(task: LiveTask | null, storage: Store | null = store()) {
+  try { if (task) storage?.setItem(LIVE_TASK_KEY, JSON.stringify(task)); else storage?.removeItem(LIVE_TASK_KEY); } catch { /* sin almacenamiento: no se retoma tras recargar */ }
+}
