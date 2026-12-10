@@ -15,6 +15,7 @@ import { anamnesisSummary, CONDITIONS, emptyAnamnesis, hasAnamnesis, mergeAnamne
 import { clinicalAlerts } from "@/lib/clinical-alerts";
 import { ClinicalGuidance, type AnswerFollowUp } from "@/components/clinical-guidance";
 import { chileTodayIso } from "@/lib/dictation/voice-command";
+import { canReceiveAnamnesisProposal } from "@/lib/live-specialists";
 
 const req = async (url: string, init?: RequestInit) => {
   const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json" } });
@@ -34,6 +35,18 @@ export function AnamnesisButton({ patientId, patientName, legacyHistory, legacyA
   const [origin, setOrigin] = useState({ x: 0, y: 0 });
   const [touch, setTouch] = useState(false);
   const [saved, setSaved] = useState<Anamnesis | null>(null);
+  const [voiceProposal, setVoiceProposal] = useState<{anamnesis: Anamnesis; doubtful: (keyof Anamnesis)[]; turns: InterviewTurn[]; warning?: string} | null>(null);
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const request = event as CustomEvent<{patientId:number; anamnesis:Anamnesis; doubtful?: (keyof Anamnesis)[]; turns?: InterviewTurn[]; warning?:string}>;
+      if (!canReceiveAnamnesisProposal(request.detail?.patientId, patientId, open, request.detail?.anamnesis)) return;
+      setVoiceProposal({anamnesis:request.detail.anamnesis,doubtful:request.detail.doubtful ?? [],turns:request.detail.turns ?? [],warning:request.detail.warning});
+      setOpen(true);
+      request.preventDefault();
+    };
+    window.addEventListener("gd-niza-anamnesis-proposal", receive);
+    return () => window.removeEventListener("gd-niza-anamnesis-proposal", receive);
+  }, [patientId, open]);
   const [loadedFor, setLoadedFor] = useState(0);
   useEffect(() => { let live = true; setSaved(null); setLoadedFor(0); req(`/api/anamnesis?patientId=${patientId}`).then(a => { if (live) { setSaved(a); setLoadedFor(patientId); } }).catch(() => undefined); return () => { live = false; }; }, [patientId]);
   const saveToSummary = (anamnesis: Anamnesis) => {
@@ -73,7 +86,7 @@ export function AnamnesisButton({ patientId, patientName, legacyHistory, legacyA
           </HoverCardContent>
         </HoverCard>}
     {peek && <AnamnesisReveal patientName={patientName} saved={saved} guidance={guidance} onAnswer={answer} origin={origin} onClose={() => setPeek(false)} onAdd={() => { setPeek(false); setOpen(true); }} />}
-    {open && <AnamnesisDialog patientId={patientId} patientName={patientName} initial={saved} legacy={legacy} onClose={() => setOpen(false)} onSaved={saveToSummary} />}
+    {open && <AnamnesisDialog patientId={patientId} patientName={patientName} initial={saved} proposal={voiceProposal} legacy={legacy} onClose={() => {setOpen(false);setVoiceProposal(null);}} onSaved={saveToSummary} />}
   </>;
 }
 
@@ -142,20 +155,20 @@ function Yn({ label, value, onChange, doubt }: { label: string; value: YesNo; on
 const L = ({ label, children, doubt }: { label: string; children: React.ReactNode; doubt?: boolean }) => <label data-doubtful={doubt || undefined} className={`block space-y-1 ${doubt ? "rounded-lg bg-[#fff8e1] p-1.5 ring-2 ring-[#e0a100]" : ""}`}><span className="text-sm font-medium text-[#4b3f5e]">{label}{doubt && DOUBT}</span>{children}</label>;
 const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
 
-function AnamnesisDialog({ patientId, patientName, initial, legacy, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; legacy: Legacy; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
-  const [form, setForm] = useState<Anamnesis>(initial ?? emptyAnamnesis());
+function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; proposal?: {anamnesis:Anamnesis;doubtful:(keyof Anamnesis)[];turns:InterviewTurn[];warning?:string} | null; legacy: Legacy; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
+  const [form, setForm] = useState<Anamnesis>(() => proposal ? mergeAnamnesis(initial ?? emptyAnamnesis(),proposal.anamnesis) : initial ?? emptyAnamnesis());
   const [transcript, setTranscript] = useState("");
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
   useKeepAwake(status === "starting" || status === "recording");
   const [organizing, setOrganizing] = useState(false);
   const [fromNotes, setFromNotes] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [error, setError] = useState(proposal?.warning ?? ""), [notice, setNotice] = useState(proposal ? "Niza dejó la propuesta del motor de anamnesis en el formulario. Revisa los datos y pulsa Guardar." : "");
   const [mode, setMode] = useState<"dictate" | "interview">("dictate");
   const [consent, setConsent] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [doubtful, setDoubtful] = useState<Set<keyof Anamnesis>>(new Set());
-  const [turns, setTurns] = useState<InterviewTurn[]>([]);
+  const [doubtful, setDoubtful] = useState<Set<keyof Anamnesis>>(new Set(proposal?.doubtful ?? []));
+  const [turns, setTurns] = useState<InterviewTurn[]>(proposal?.turns ?? []);
   const latest = useRef("");
   const engine = useRef(createAudioTranscription());
   useEffect(() => { const e = engine.current; return () => e.abort(); }, []);

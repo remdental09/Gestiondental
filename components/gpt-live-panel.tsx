@@ -437,7 +437,28 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : {kind:specialistArgs.kind,transcript:specialistArgs.transcript};
                   const response = await fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
                   const result = await response.json() as Record<string, unknown>;
-                  output = JSON.stringify(response.ok ? {motor:item.name,prepared:true,saved:false,...result,message:"Propuesta de SpeakDent para revisar; confirma los datos antes de incorporarlos a la ficha."}
+                  if (item.name === "structure_patient_anamnesis" && response.ok && result.anamnesis && typeof result.anamnesis === "object") {
+                    const patientId = Number(specialistArgs.patientId);
+                    const event = new CustomEvent("gd-niza-anamnesis-proposal", {cancelable:true,detail:{patientId,anamnesis:result.anamnesis,doubtful:result.doubtful,turns:result.turns,warning:result.warning}});
+                    window.dispatchEvent(event);
+                    output = JSON.stringify(event.defaultPrevented
+                      ? {motor:item.name,prepared:true,shown:true,saved:false,doubtful:result.doubtful ?? [],warning:result.warning ?? null,message:"Propuesta abierta directamente en Anamnesis para revisión. Los campos en ámbar requieren confirmación. Todavía no se guardó."}
+                      : {motor:item.name,prepared:true,shown:false,saved:false,message:"Primero abre la ficha del paciente identificado y vuelve a pedir la propuesta; el formulario no estaba disponible o ya tenía cambios en edición."});
+                  } else if (item.name === "structure_document_dictation" && response.ok && result.content && typeof result.content === "object") {
+                    const opened = openDocumentsRef.current?.() ?? {opened:false,message:"Abre primero la ficha del paciente."};
+                    const handler = opened.opened ? await waitLiveDocumentHandler(opened.patientId) : null;
+                    if (!handler) output = JSON.stringify({motor:item.name,prepared:false,shown:false,message:opened.message || "El formulario de documentos no se abrió."});
+                    else {
+                      const content = result.content as Record<string, unknown>;
+                      let medications: unknown = undefined;
+                      if (specialistArgs.kind === "receta" && typeof content.medicamentos === "string") {
+                        try { const parsed:unknown = JSON.parse(content.medicamentos); if (Array.isArray(parsed)) medications = parsed; } catch { /* conservar prescripción libre */ }
+                      }
+                      const {medicamentos: _medications, ...fields} = content;
+                      const filled = await handler.run({kind:specialistArgs.kind,...fields,...(medications ? {medications} : {}),save:false});
+                      output = JSON.stringify({motor:item.name,...filled,prepared:true,shown:true,saved:false,warning:result.warning ?? null,message:"Propuesta escrita en el formulario de documentos. Revisa el contenido y las preguntas pendientes antes de guardar."});
+                    }
+                  } else output = JSON.stringify(response.ok ? {motor:item.name,prepared:true,saved:false,...result,message:"Propuesta de SpeakDent para revisar; confirma los datos antes de incorporarlos a la ficha."}
                     : {motor:item.name,prepared:false,saved:false,message:typeof result.error === "string" ? result.error : "El motor especializado no respondió. Usa las herramientas de SpeakDent para completar solo lo que el profesional dictó."});
                 } else if (item.name === "structure_clinical_evolution") {
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown};

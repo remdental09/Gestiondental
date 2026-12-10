@@ -7,6 +7,7 @@
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
 ## GPT-Live 1.1 y consumo (8 de diciembre de 2026)
+- Puente de revisión de motores: una propuesta de anamnesis de Niza abre el formulario de la ficha correspondiente, mezcla los campos mediante `mergeAnamnesis` y destaca dudas sin guardar; una receta o certificado estructurado se escribe mediante el manejador de Documentación sin guardar. Si la ficha/formulario no está disponible, devuelve `shown:false` en vez de afirmar que se escribió.
 - En preparación: Niza coordina motores especializados (`lib/live-specialists.ts`): evolución nueva → `/api/dictation/structure` y borrador revisable; anamnesis → `/api/anamnesis`; receta o certificado dictado → `/api/documentos/dictado` y `fill_clinical_document`; vocabulario → `lib/knowledge`; fichas, agenda y odontograma → sus herramientas existentes. Las propuestas no se guardan por llamar al motor. Ante error puede usar el flujo de voz existente con datos literalmente dictados. Pendiente: comprobar con voz real e integrar otras salidas estructuradas del dictado con sus pantallas de revisión.
 - Configuración incorpora una prueba de voz WebRTC y un resumen mensual para titular y administradores. La prueba no accede a fichas, agenda ni imágenes, y no guarda audio ni transcripciones.
 - SpeakDent registra en D1 la duración y la estimación de cada sesión; los importes se calculan con las tarifas publicadas de US$0,05/min activo y US$0,02/min en espera. La migración aditiva es `0058_gpt_live_usage.sql`.
