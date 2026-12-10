@@ -13,6 +13,7 @@ import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SEC
 import { liveDocumentNames } from "@/lib/live-document";
 import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
+import { liveSpecialistNames } from "@/lib/live-specialists";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -428,6 +429,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   setNavigationMessage(result.message);
                   if (result.shown) await settle();
                   output = JSON.stringify({ ...result, state: screenState() });
+                } else if (liveSpecialistNames.has(item.name)) {
+                  const specialistArgs = JSON.parse(item.arguments || "{}") as Record<string, unknown>;
+                  const endpoint = item.name === "consult_dental_knowledge" || item.name === "consult_clinical_catalog" ? "/api/live/knowledge" : item.name === "structure_patient_anamnesis" ? "/api/anamnesis" : "/api/documentos/dictado";
+                  const payload = item.name === "consult_dental_knowledge" || item.name === "consult_clinical_catalog" ? {query:specialistArgs.query,...(item.name === "consult_clinical_catalog" ? {catalog:specialistArgs.catalog} : {})} : item.name === "structure_patient_anamnesis"
+                    ? {transcript:specialistArgs.transcript,mode:specialistArgs.mode === "interview" ? "interview" : "dictation"}
+                    : {kind:specialistArgs.kind,transcript:specialistArgs.transcript};
+                  const response = await fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+                  const result = await response.json() as Record<string, unknown>;
+                  output = JSON.stringify(response.ok ? {motor:item.name,prepared:true,saved:false,...result,message:"Propuesta de SpeakDent para revisar; confirma los datos antes de incorporarlos a la ficha."}
+                    : {motor:item.name,prepared:false,saved:false,message:typeof result.error === "string" ? result.error : "El motor especializado no respondió. Usa las herramientas de SpeakDent para completar solo lo que el profesional dictó."});
                 } else if (item.name === "structure_clinical_evolution") {
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown};
                   const patientId = Number(args.patientId);
