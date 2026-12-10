@@ -58,7 +58,9 @@ test("el profesional sabe qué decir para volver: aviso en pantalla y Niza se lo
 
 test("mientras muestra un resultado el panel es una franja delgada que no tapa la pantalla, y el texto para Niza no se muestra", () => {
   const panel = read("../components/gpt-live-panel.tsx");
-  assert.match(panel, /if \(floating && sessionOpen && !launcher && launcherUsedRef\.current && !draft && !error\) \{/);
+  assert.match(panel, /const compactView = floating && sessionOpen && !launcher && launcherUsedRef\.current && !draft && !error;/);
+  assert.match(panel, /if \(compactView\) \{/);
+  assert.match(panel, /niza-compact-notice/, "un fallo de Niza se ve en la franja");
   assert.match(panel, /data-testid="niza-compact"/);
   assert.match(panel, /data-testid="niza-compact-finish"/);
   assert.match(panel, /setNavigationMessage\(result\.shown \? "" : result\.message\)/);
