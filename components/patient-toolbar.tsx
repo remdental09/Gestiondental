@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { ChevronDown, ClipboardCheck, Database, Download, FileText, FolderInput, ListChecks, Mail, MessageCircle, QrCode } from "lucide-react";
+import { Bell, BellOff, ChevronDown, ClipboardCheck, Database, Download, FileText, FolderInput, ListChecks, Mail, MessageCircle, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -14,7 +14,7 @@ function Option({ title, help }: { title: string; help: string }) {
 }
 
 /** Preingreso: recepciones y acciones para enviar el formulario o abrir la sala de espera. */
-export function PreingresoMenu({ pending, onReceived, onSend, onQr, onWhatsApp, onSends }: { pending: number; onReceived: () => void; onSend: () => void; onQr: () => void; onWhatsApp: () => void; onSends: () => void }) {
+export function PreingresoMenu({ pending, onReceived, onSend, onQr, onWhatsApp, onSends, sound, onToggleSound }: { pending: number; onReceived: () => void; onSend: () => void; onQr: () => void; onWhatsApp: () => void; onSends: () => void; sound?: boolean; onToggleSound?: () => void }) {
   const [waitingRoomExpanded, setWaitingRoomExpanded] = useState(false);
   return <DropdownMenu modal={false} onOpenChange={open => { if (!open) setWaitingRoomExpanded(false); }}>
     <DropdownMenuTrigger asChild>
@@ -23,6 +23,7 @@ export function PreingresoMenu({ pending, onReceived, onSend, onQr, onWhatsApp, 
     <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
       <DropdownMenuItem className={ITEM} onSelect={onReceived} data-testid="patient-intake-received"><ClipboardCheck className="mt-0.5 size-4"/><Option title={`Preingresos recibidos (${pending})`} help={pending ? "Revisa los datos enviados y crea la ficha." : "Aquí llegan los formularios que envíe el paciente."}/></DropdownMenuItem>
       <DropdownMenuItem className={ITEM} onSelect={onSends} data-testid="patient-intake-sends-open"><ListChecks className="mt-0.5 size-4"/><Option title="Listado de envíos" help="Cada formulario enviado y si el paciente ya respondió."/></DropdownMenuItem>
+      {onToggleSound && <DropdownMenuItem className={ITEM} onSelect={event => { event.preventDefault(); onToggleSound(); }} data-testid="patient-intake-sound">{sound ? <Bell className="mt-0.5 size-4"/> : <BellOff className="mt-0.5 size-4"/>}<Option title={sound ? "Aviso con sonido: activado" : "Aviso con sonido: desactivado"} help="Un tono breve cuando llega un preingreso, en este equipo."/></DropdownMenuItem>}
       <DropdownMenuSeparator/>
       <DropdownMenuItem className={ITEM} onSelect={onSend} data-testid="patient-intake-open"><Mail className="mt-0.5 size-4"/><Option title="Enviar formulario al paciente" help="Enlace o QR para que complete sus datos."/></DropdownMenuItem>
       <DropdownMenuItem className={ITEM} aria-expanded={waitingRoomExpanded} onSelect={event => { event.preventDefault(); setWaitingRoomExpanded(expanded => !expanded); }} data-testid="patient-intake-waiting-room-menu"><QrCode className="mt-0.5 size-4"/><Option title="Sala de espera" help="Despliega QR, WhatsApp, descarga e impresión."/><ChevronDown className={`ml-auto mt-0.5 size-4 transition-transform ${waitingRoomExpanded ? "rotate-180" : ""}`}/></DropdownMenuItem>
