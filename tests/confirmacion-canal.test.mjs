@@ -69,3 +69,25 @@ test('con la cita ya confirmada el botón de WhatsApp sigue para recordar la hor
   assert.match(button, /Recordar hora por WhatsApp/);
   assert.match(button, /if \(confirmed\) return;/);
 });
+
+test('con respuesta por los dos canales vale la más reciente, y un estado viejo de WhatsApp no tapa una respuesta nueva por correo', () => {
+  const base = { confirmed: { 1: 'x', 2: 'x' }, attendance: { 'cal:1': 'confirmada_whatsapp', 'cal:2': 'confirmada_whatsapp' } };
+  const via = confirmationVia({ ...base, byMail: { 1: '2026-12-10T12:00:00Z', 2: '2026-12-10T10:00:00Z' }, byWhatsApp: { 2: '2026-12-10T11:00:00Z' } });
+  assert.equal(via[1], 'correo', 'confirmó por correo después de confirmar por WhatsApp');
+  assert.equal(via[2], 'whatsapp', 'el WhatsApp es más reciente');
+  assert.equal(confirmationVia({ confirmed: { 3: 'x' }, byMail: {}, byWhatsApp: {}, attendance: { 'cal:3': 'confirmada_whatsapp' } })[3], 'whatsapp');
+});
+
+test('si WhatsApp reemplaza el «no» del correo, el aviso pendiente al clínico se descarta', () => {
+  const db = readFileSync(new URL('../app/whatsapp-answers-db.ts', import.meta.url), 'utf8');
+  assert.match(db, /SET response = 'confirmed', responded_at = \?, notify_pending = 0 WHERE/);
+});
+
+test('el canal más reciente también cuenta en eventos de Google: la hora de WhatsApp se expone para ids positivos', () => {
+  const db = readFileSync(new URL('../app/whatsapp-answers-db.ts', import.meta.url), 'utf8');
+  assert.match(db, /confirmedAt\[id\] \?\?= row\.responded_at/);
+  assert.match(readFileSync(new URL('../app/api/appointment-confirmations/route.ts', import.meta.url), 'utf8'), /byWhatsApp: whatsapp\.confirmedAt/);
+  assert.match(readFileSync(new URL('../app/agenda-signals.ts', import.meta.url), 'utf8'), /byWhatsApp: whatsappAnswers\.confirmedAt/);
+  const via = confirmationVia({ confirmed: { 5: 'x' }, byMail: { 5: '2026-12-10T10:00:00Z' }, byWhatsApp: { 5: '2026-12-10T11:00:00Z' }, attendance: { 'cal:5': 'confirmada_whatsapp' } });
+  assert.equal(via[5], 'whatsapp');
+});

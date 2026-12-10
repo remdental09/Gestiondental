@@ -187,9 +187,13 @@ export function agendaSignalsFor(row: BoxAppointment, signals: AgendaSignals) {
     : mailSentAt ? "correo_sin_respuesta"
     : row.status === "notificada_email" || row.status === "notificada_whatsapp" ? "notificada_sin_respuesta"
     : "sin_confirmar";
+  // Con respuesta por los dos canales vale la más reciente; el estado del ciclo solo decide si no hay ninguna registrada.
+  const latest = (record: Record<number, string>) => timed.map(id => Date.parse(record[id] ?? "")).filter(Number.isFinite).sort((a, b) => b - a)[0];
+  const mailAt = latest(signals.byMail), whatsappAt = latest(signals.byWhatsApp);
   const confirmedVia = confirmation !== "confirmada" ? null
-    : timed.some(id => signals.byWhatsApp[id]) || row.status === "confirmada_whatsapp" ? "whatsapp"
-    : timed.some(id => signals.byMail[id]) || row.status === "confirmada_email" ? "correo" : "a_mano";
+    : mailAt !== undefined && whatsappAt !== undefined ? (whatsappAt >= mailAt ? "whatsapp" : "correo")
+    : whatsappAt !== undefined || (mailAt === undefined && row.status === "confirmada_whatsapp") ? "whatsapp"
+    : mailAt !== undefined || row.status === "confirmada_email" ? "correo" : "a_mano";
   return { confirmation, confirmedVia, confirmedAt, mailSentAt, whatsappSent: row.status === "notificada_whatsapp", priority: star ? { ready: Boolean(star.readyAt), note: star.note.slice(0, 150) } : null };
 }
 const PENDING = new Set<Confirmation>(["correo_sin_respuesta", "notificada_sin_respuesta", "sin_confirmar"]);
