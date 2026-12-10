@@ -27,3 +27,13 @@ test("el preingreso se guarda antes del acuse y el acuse nunca lo hace fallar", 
   assert.match(mailer, /Nunca lanza error[\s\S]*catch \(error\)/);
   assert.match(readFileSync(new URL("../app/scheduled.ts", import.meta.url), "utf8"), /sendIntakeReceipts\(\)/);
 });
+
+test("el acuse se reserva antes de enviarse (sin correos duplicados) y tiene su migración", () => {
+  const mailer = readFileSync(new URL("../app/intake-receipt-mail.ts", import.meta.url), "utf8");
+  const claim = mailer.indexOf("SET claimed_at = ? WHERE intake_id = ? AND sent_at IS NULL");
+  assert.ok(claim > 0 && claim < mailer.indexOf("sendMailWithSender(sender"), "se reserva antes de llamar a Gmail");
+  assert.match(mailer, /if \(!claim\?\.meta\?\.changes\) continue;/);
+  const migration = readFileSync(new URL("../drizzle/0060_intake_receipt_mails.sql", import.meta.url), "utf8");
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS `intake_receipt_mails`[\s\S]*`claimed_at` text/);
+  assert.match(readFileSync(new URL("../db/schema.ts", import.meta.url), "utf8"), /sqliteTable\("intake_receipt_mails"/);
+});

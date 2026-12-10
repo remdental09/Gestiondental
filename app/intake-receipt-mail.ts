@@ -12,15 +12,20 @@ const FALLBACK_FROM = "ingreso@speakdent.cl";
 const RETRY_HOURS = 48;
 const MAX_ATTEMPTS = 12;
 const MAX_PER_RUN = 40;
+/** Un envío que quedó a medias (el Worker se cortó) se libera después de este tiempo. */
+const CLAIM_MINUTES = 10;
 
 let ready = false;
 async function ensureTable(db: MailDb) {
   if (ready) return;
   await ensureMailTables(db);
-  await db.prepare("CREATE TABLE IF NOT EXISTS intake_receipt_mails (intake_id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, to_email TEXT NOT NULL, patient_name TEXT NOT NULL, received_at TEXT NOT NULL, sent_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)").run();
+  // Migración 0060_intake_receipt_mails.sql; se repite aquí por si la migración aún no se aplicó en D1.
+  await db.prepare("CREATE TABLE IF NOT EXISTS intake_receipt_mails (intake_id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, to_email TEXT NOT NULL, patient_name TEXT NOT NULL, received_at TEXT NOT NULL, sent_at TEXT, claimed_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS intake_receipt_mails_pending_idx ON intake_receipt_mails (sent_at, received_at)").run();
   ready = true;
 }
+
+const release = (db: MailDb, intakeId: number) => db.prepare("UPDATE intake_receipt_mails SET claimed_at = NULL WHERE intake_id = ?").bind(intakeId).run().catch(() => undefined);
 
 type Pending = { intake_id: number; owner_id: string; to_email: string; patient_name: string; received_at: string; attempts: number };
 
@@ -54,6 +59,11 @@ export async function sendIntakeReceipts(intakeId?: number) {
   const senders = new Map<string, MailSender | null>();
   const clinics = new Map<string, string>();
   for (const row of rows) {
+    // Se reserva la fila antes de enviar: si el envío inmediato y la revisión horaria coinciden, solo uno la obtiene.
+    const now = new Date().toISOString();
+    const stale = new Date(Date.now() - CLAIM_MINUTES * 60 * 1000).toISOString();
+    const claim = await db.prepare("UPDATE intake_receipt_mails SET claimed_at = ? WHERE intake_id = ? AND sent_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)").bind(now, row.intake_id, stale).run() as { meta?: { changes?: number } };
+    if (!claim?.meta?.changes) continue;
     if (!senders.has(row.owner_id)) senders.set(row.owner_id, await getSender(row.owner_id).catch(() => null));
     const sender = senders.get(row.owner_id) ?? null;
     if (!clinics.has(row.owner_id)) clinics.set(row.owner_id, (await loadProfile(row.owner_id).catch(() => null))?.clinicName?.trim() ?? "");
@@ -75,14 +85,14 @@ export async function sendIntakeReceipts(intakeId?: number) {
       } catch (error) { failures.push("speakdent.cl: " + (error instanceof Error ? error.message : "error").slice(0, 120)); }
     }
     if (via) {
-      await db.prepare("UPDATE intake_receipt_mails SET sent_at = ?, attempts = attempts + 1, last_error = NULL WHERE intake_id = ?").bind(new Date().toISOString(), row.intake_id).run();
+      await db.prepare("UPDATE intake_receipt_mails SET sent_at = ?, claimed_at = NULL, attempts = attempts + 1, last_error = NULL WHERE intake_id = ?").bind(new Date().toISOString(), row.intake_id).run();
       out.sent++;
       continue;
     }
-    if (!failures.length) { out.waiting++; continue; } // nada con qué enviar: queda pendiente por si conectan el correo pronto
+    if (!failures.length) { await release(db, row.intake_id); out.waiting++; continue; } // nada con qué enviar: queda pendiente por si conectan el correo pronto
     const detail = failures.join(" · ");
     out.failed++;
-    await db.prepare("UPDATE intake_receipt_mails SET attempts = attempts + 1, last_error = ? WHERE intake_id = ?").bind(detail.slice(0, 200), row.intake_id).run().catch(() => undefined);
+    await db.prepare("UPDATE intake_receipt_mails SET claimed_at = NULL, attempts = attempts + 1, last_error = ? WHERE intake_id = ?").bind(detail.slice(0, 200), row.intake_id).run().catch(() => undefined);
     if (sender) await recordRun(row.owner_id, "Error al enviar el acuse de un preingreso (se reintenta cada hora): " + detail.slice(0, 160)).catch(() => undefined);
   }
   return out;
