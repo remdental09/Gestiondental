@@ -174,7 +174,7 @@ export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUse
   const mailMode = !calendarMode && new URL(request.url).searchParams.get("mail") === "1";
   // ?withCalendar=1 (registro): un solo consentimiento para Drive y Calendar.
   const withCalendar = !calendarMode && new URL(request.url).searchParams.get("withCalendar") === "1";
-  authorization.searchParams.set("scope", mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE : ""));
+  authorization.searchParams.set("scope", mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : ""));
   authorization.searchParams.set("access_type", "offline");
   authorization.searchParams.set("include_granted_scopes", "true");
   // ?auto=1 (registro): Google parte con la misma cuenta con que se entró y no muestra el selector de cuentas.
@@ -281,8 +281,9 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
       const who = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: "Bearer " + tokens.access_token } });
       const person = who.ok ? await who.json() as { sub?: string; email?: string } : {};
       if (!person.sub || !person.email) throw new Error("No se pudo confirmar la cuenta de Google.");
-      await saveCalendarConnection(user.userId, person.sub, person.email, tokens.refresh_token, config.clientSecret, (tokens.scope || "").split(/\s+/).includes(CALENDAR_WRITE_SCOPE));
-      return redirectWithDriveStatus(request, returnTo, "calendar-connected", true);
+      const canWrite = (tokens.scope || "").split(/\s+/).includes(CALENDAR_WRITE_SCOPE);
+      await saveCalendarConnection(user.userId, person.sub, person.email, tokens.refresh_token, config.clientSecret, canWrite);
+      return redirectWithDriveStatus(request, returnTo, canWrite ? "calendar-connected" : "calendar-write-missing", true);
     }
     // Google permite desmarcar el permiso de Drive en la pantalla de consentimiento: sin él, todo respaldo falla con 403.
     if (!(tokens.scope || "").split(/\s+/).includes("https://www.googleapis.com/auth/drive.file")) {
@@ -328,7 +329,8 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
     }
     // Registro con «Ver mis citas de Google Calendar»: el mismo permiso sirve para la agenda.
     if (cookieValue(request, "__Host-gd-drive-mode") === "primary-calendar" && (tokens.scope || "").split(/\s+/).includes(CALENDAR_SCOPE)) {
-      await saveCalendarConnection(user.userId, profile.sub, profile.email, tokens.refresh_token, config.clientSecret).catch(() => undefined);
+      // Antes se guardaba siempre «solo lectura» aunque Google hubiera dado permiso de editar.
+      await saveCalendarConnection(user.userId, profile.sub, profile.email, tokens.refresh_token, config.clientSecret, (tokens.scope || "").split(/\s+/).includes(CALENDAR_WRITE_SCOPE)).catch(() => undefined);
     }
     return redirectWithDriveStatus(request, returnTo, "connected", true);
   } catch {
@@ -1296,9 +1298,44 @@ async function saveCalendarConnection(ownerId: string, googleSub: string, email:
   await syncGoogleCalendars(ownerId).catch(() => undefined);
 }
 
+/**
+ * Una conexión puede figurar «solo lectura» aunque Google sí haya dado el permiso de editar
+ * (p. ej. la conectada al registrarse, o un permiso aceptado después). Antes de decir «solo lectura»
+ * se le pregunta a Google qué permisos tiene de verdad y, si puede editar, se corrige la marca.
+ */
+async function confirmCalendarWrite(row: CalendarConnection | null | undefined): Promise<boolean> {
+  if (!row) return false;
+  if (row.can_write) return true;
+  const config = configuration();
+  if (!config.configured) return false;
+  try {
+    const refreshToken = await decryptRefreshToken(row.owner_id, row.refresh_token_ciphertext, config.clientSecret);
+    const response = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, refresh_token: refreshToken, grant_type: "refresh_token" }),
+    });
+    if (!response.ok) return false;
+    const tokens = await response.json() as GoogleTokens;
+    if (!(tokens.scope || "").split(/\s+/).includes(CALENDAR_WRITE_SCOPE)) return false;
+    await database().prepare("UPDATE google_calendar_connections SET can_write = 1 WHERE owner_id = ? AND google_sub = ?").bind(row.owner_id, row.google_sub).run();
+    row.can_write = 1;
+    return true;
+  } catch { return false; }
+}
+
+/** Primera cuenta conectada que puede escribir en Google Calendar (comprobando con Google las que figuran solo lectura). */
+async function firstWritableCalendar(rows: CalendarConnection[]): Promise<CalendarConnection | undefined> {
+  const marked = rows.find(r => r.can_write);
+  if (marked) return marked;
+  for (const r of rows) if (await confirmCalendarWrite(r)) return r;
+  return undefined;
+}
+
 export async function listCalendarConnections(ownerId: string) {
   await ensureCalendarTable();
   const { results } = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? ORDER BY connected_at").bind(ownerId).all<CalendarConnection>();
+  for (const row of results) if (!row.can_write) await confirmCalendarWrite(row);
   return results.map(row => ({ id: row.google_sub, email: row.google_email, connectedAt: row.connected_at, lastSyncAt: row.last_sync_at, lastResult: row.last_result, ok: Boolean(row.ok), canWrite: Boolean(row.can_write) }));
 }
 
@@ -1495,7 +1532,7 @@ export async function pushAppointmentToGoogle(ownerId: string, appointment: Appo
   await ensureCalendarTable();
   const { results } = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? ORDER BY connected_at").bind(ownerId).all<CalendarConnection>();
   if (!results.length) return "sin-conexion";
-  const row = results.find(r => r.can_write);
+  const row = await firstWritableCalendar(results);
   if (!row) return "solo-lectura";
   try {
     const { chileLocalToIso } = await import("@/lib/appointment-events");
@@ -1532,7 +1569,7 @@ export async function updateAppointmentInGoogle(ownerId: string, appointmentId: 
   const link = await database().prepare("SELECT * FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, appointmentId).first<{ google_sub: string; calendar_id: string; event_id: string }>();
   if (!link) return "sin-conexion";
   const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, link.google_sub).first<CalendarConnection>();
-  if (!row?.can_write) return "solo-lectura";
+  if (!row || !await confirmCalendarWrite(row)) return "solo-lectura";
   try {
     const user: ChatGPTUser = { userId: row.owner_id, displayName: "", email: row.google_email, fullName: null };
     const token = await getAccessToken(user, row as unknown as DriveConnection, config.clientSecret);
@@ -1573,7 +1610,7 @@ export async function setPriorityReminderInGoogle(ownerId: string, eventId: numb
   if (!match) return "sin-google";
   const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, match[1]).first<CalendarConnection>();
   if (!row) return "sin-google";
-  if (!row.can_write) return "solo-lectura";
+  if (!await confirmCalendarWrite(row)) return "solo-lectura";
   // Con un cambio de la app aún sin escribir, tocar el evento haría parecer más nuevo lo que hay en Google.
   if (pending) return "error";
   try {
@@ -1596,7 +1633,7 @@ async function writableGoogleEvent(ownerId: string, eventId: number): Promise<{ 
   if (!match) return { error: "Esta cita viene de un calendario de solo lectura (dirección iCal); se cambia en su calendario original." };
   const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, match[1]).first<CalendarConnection>();
   if (!row) return { error: "La cuenta de Google de esta cita ya no está conectada." };
-  if (!row.can_write) return { error: "Tu Google Calendar está en solo lectura. En Agenda → Google Calendar, toca «reconecta» y acepta el permiso de editar." };
+  if (!await confirmCalendarWrite(row)) return { error: "Tu Google Calendar está conectado solo para lectura: vuelve a conectarlo dando permiso para modificar eventos." };
   return { ev, row, calendar: match[2] };
 }
 
@@ -1718,7 +1755,7 @@ export async function createAgendaEvent(ownerId: string, input: { title: string;
   if (await calendarTitleAlreadyBooked(ownerId, title, input.day, input.time)) return { ok: false, error: "Ya existe una cita con ese título a esa hora." };
   const { results } = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? ORDER BY connected_at").bind(ownerId).all<CalendarConnection>();
   if (!results.length) return { ok: false, error: "Primero conecta tu Google Calendar." };
-  const row = results.find(r => r.can_write);
+  const row = await firstWritableCalendar(results);
   if (!row) return { ok: false, error: "Tu Google Calendar está conectado solo para lectura: vuelve a conectarlo dando permiso para modificar eventos." };
   const minutes = [15, 30, 45, 60, 90, 120, 150, 180, 240].includes(Number(input.minutes)) ? Number(input.minutes) : 30;
   const endIso = new Date(new Date(startIso).getTime() + minutes * 60000).toISOString();
@@ -1826,7 +1863,7 @@ export async function processPendingWrites(ownerId?: string) {
         if (item.op === "delete") {
           if (!item.google_sub || !item.calendar_id || !item.event_id) { await twoWay.finishPending(owner, item.appointment_id, "delete"); continue; }
           const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(owner, item.google_sub).first<CalendarConnection>();
-          if (!row?.can_write) throw new Error("sin permiso de escritura");
+          if (!row || !await confirmCalendarWrite(row)) throw new Error("sin permiso de escritura");
           const token = await getAccessToken({ userId: owner, displayName: "", email: row.google_email, fullName: null }, row as unknown as DriveConnection, config.clientSecret);
           const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(googleCalendarIdOf(item.calendar_id)) + "/events/" + encodeURIComponent(item.event_id), { method: "DELETE", headers: { Authorization: "Bearer " + token } });
           if (!response.ok && response.status !== 404 && response.status !== 410) throw new Error("HTTP " + response.status);
@@ -1852,7 +1889,7 @@ export async function processPendingWrites(ownerId?: string) {
           continue;
         }
         const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(owner, link.google_sub).first<CalendarConnection>();
-        if (!row?.can_write) throw new Error("sin permiso de escritura");
+        if (!row || !await confirmCalendarWrite(row)) throw new Error("sin permiso de escritura");
         const token = await getAccessToken({ userId: owner, displayName: "", email: row.google_email, fullName: null }, row as unknown as DriveConnection, config.clientSecret);
         const url = "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(googleCalendarIdOf(link.calendar_id)) + "/events/" + encodeURIComponent(link.event_id);
         const current = await googleApi<TwoWayGoogleEvent>(token, url + "?fields=id,status,updated,summary,iCalUID,start,end");
