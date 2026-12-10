@@ -71,7 +71,8 @@ export function useReminders(enabled: boolean) {
     try { const channel = new BroadcastChannel(CHANNEL); channel.postMessage("updated"); channel.close(); } catch { /* sin BroadcastChannel */ }
     return item;
   }, []);
-  return { items, error, now, refresh, act, openIds, loaded };
+  const showNow = useCallback((id: number) => setOpenIds(ids => ids.includes(id) ? ids : [...ids, id]), []);
+  return { items, error, now, refresh, act, openIds, loaded, showNow };
 }
 
 /** Lee el aviso en voz alta con la voz del navegador (sin costo). Prefiere una voz en español. */

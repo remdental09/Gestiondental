@@ -70,3 +70,10 @@ test("la tarjeta está en Inicio entre Buscar paciente y Recordatorios, y crea e
   assert.match(ui, /saveAuto/);
   assert.match(ui, /!item\.review && item\.patientId/);
 });
+
+import { readFileSync as _rf } from "node:fs";
+test("Lo que viene abre la ventana amarilla sola al crear el aviso", () => {
+  const src = _rf(new URL("../components/upcoming-prep.tsx", import.meta.url), "utf8");
+  assert.match(src, /showNow\(made\.id\)/);
+  assert.match(src, /Reintentar/);
+});
