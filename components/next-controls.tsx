@@ -41,8 +41,10 @@ const patchControl = (body: { id: number; status?: ControlStatus; note?: string;
 
 export const CONNECT_CALENDAR_WRITE_URL = "/api/drive/connect?calendar=1";
 /** Botón para reconectar Google Calendar pidiendo el permiso de editar (vuelve a la misma pantalla). Solo para el dueño. */
-export function ReconnectCalendarButton() {
-  const staff = isStaffRole(useSpaceRole());
+export function ReconnectCalendarButton({ role }: { role?: string }) {
+  // Los diálogos de agendar están fuera del proveedor del rol: se recibe el rol directo cuando hace falta.
+  const fromContext = useSpaceRole();
+  const staff = isStaffRole(role ?? fromContext);
   if (staff) return <p className="text-xs text-[#6e6b7b]">Pídele al titular del espacio que reconecte Google Calendar con permiso para editar.</p>;
   return <a href={CONNECT_CALENDAR_WRITE_URL} className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62]" data-testid="reconnect-calendar-write">Reconectar Google Calendar con permiso para editar</a>;
 }

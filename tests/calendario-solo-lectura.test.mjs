@@ -29,5 +29,6 @@ test("si Google no dio permiso de editar al conectar, se avisa", () => {
 test("al agendar con Calendar en solo lectura, la ventana ofrece reconectar con permiso de editar", () => {
   assert.match(controls, /export function ReconnectCalendarButton/);
   assert.match(controls, /data-testid="reconnect-calendar-write"/);
-  assert.match(page, /\/solo lectura\|solo para lectura\/\.test\(agendaError\)&&<ReconnectCalendarButton\/>/);
+  assert.match(page, /\/solo lectura\|solo para lectura\/\.test\(agendaError\)&&<ReconnectCalendarButton role=\{spaceRole\}\/>/);
+  assert.match(controls, /isStaffRole\(role \?\? fromContext\)/, "el personal ve «pídele al titular», no un enlace que lo rechaza");
 });
