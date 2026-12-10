@@ -48,11 +48,15 @@ test('press_button entiende el botón tal como lo listó la app y no pregunta en
   assert.deepEqual(splitWantedLabel('Cerrar (Anamnesis médico-odontológica)'), { label: 'Cerrar', context: 'Anamnesis médico-odontológica' });
   assert.deepEqual(splitWantedLabel('Cerrar (2)'), { label: 'Cerrar', position: 2 });
   assert.equal(splitWantedLabel('Cerrar'), null);
+  const ventana = {};
   const anamnesis = [
-    { label: 'Cerrar', context: 'Anamnesis médico-odontológica', index: 0 },
-    { label: 'Cerrar', context: 'Anamnesis médico-odontológica', index: 1 },
-    { label: 'Guardar anamnesis', context: 'Anamnesis médico-odontológica', index: 2 },
+    { label: 'Cerrar', context: 'Anamnesis médico-odontológica', index: 0, dialog: ventana },
+    { label: 'Cerrar', context: 'Anamnesis médico-odontológica', index: 1, dialog: ventana },
+    { label: 'Guardar anamnesis', context: 'Anamnesis médico-odontológica', index: 2, dialog: ventana },
   ];
+  // Fuera de una ventana (dos formularios en Controles, cada uno con su «Cancelar») se sigue preguntando cuál.
+  assert.ok(pickButton('Cancelar', [{ label: 'Cancelar', index: 0 }, { label: 'Cancelar', index: 1 }]).ambiguous);
+  assert.ok(pickButton('Cerrar', [{ label: 'Cerrar', context: 'A', index: 0, dialog: {} }, { label: 'Cerrar', context: 'A', index: 1, dialog: {} }]).ambiguous);
   assert.equal(pickButton('Cerrar', anamnesis).match.index, 0);
   assert.equal(findWantedButton('Cerrar (Anamnesis médico-odontológica)', anamnesis).match.index, 0);
   // Dos «Editar» de registros distintos siguen siendo ambiguos: ahí sí se pregunta.

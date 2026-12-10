@@ -303,7 +303,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (name === "fill_form") return runFillForm(args);
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (isHumanBudgetControl(wanted)) return { pressed: false, message: HUMAN_MESSAGE };
-  const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index })).filter(button => matchesFilter("", button.context || "", args.context));
+  const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index, dialog: dialog && dialog.contains(button.element) ? dialog : undefined })).filter(button => matchesFilter("", button.context || "", args.context));
   const { match, ambiguous } = findWantedButton(wanted, candidates);
   if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál (o repite con context)." };
   if (!match) return { pressed: false, message: missingButtonMessage(wanted, dialog) };
