@@ -8,11 +8,12 @@ import { liveUiFunctions, pickButton, isMutatingButton } from '../lib/live-ui.ts
 import { livePatientFunctions, prepareLivePatientIntake, spokenRut } from '../lib/live-patient-intake.ts';
 import { liveScreenFunctions } from '../lib/live-screen.ts';
 import { liveDocumentFunctions } from '../lib/live-document.ts';
+import { liveReminderFunctions } from '../lib/live-reminders.ts';
 
 // Cada ejemplo del manual es también una prueba: si alguien agrega una frase, se comprueba sola.
 const clinicalRoute = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
 const mcpRoute = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-agenda.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-evolutions.ts', import.meta.url), 'utf8');
-const browserTools = new Set([...liveNavigationFunctions, ...liveUiFunctions, ...livePatientFunctions, ...liveManualFunctions, ...liveScreenFunctions, ...liveDocumentFunctions].map(tool => tool.name));
+const browserTools = new Set([...liveNavigationFunctions, ...liveUiFunctions, ...livePatientFunctions, ...liveManualFunctions, ...liveScreenFunctions, ...liveDocumentFunctions, ...liveReminderFunctions].map(tool => tool.name));
 const knownTool = name => browserTools.has(name) || new RegExp(`["']${name}["']`).test(clinicalRoute);
 // Botones visibles en la pestaña Evoluciones (tests/live-ui.test.mjs usa la misma lista).
 const evolutionButtons = ['Comprimir todo', 'Expandir todo', 'Ver anuladas (2)', 'Guardar evolución', 'Odontograma'].map((label, index) => ({ label, index }));

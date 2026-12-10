@@ -1,0 +1,133 @@
+// Recordatorios por voz: «Niza, recuérdame 3 días antes que tengo que revisar los insumos para la cirugía de Ana Prueba».
+// Se guardan en /api/recordatorios (lib/reminders.ts, app/reminders-db.ts) y, cuando llega la hora, la app muestra una
+// ventana amarilla que lo lee en voz alta (components/reminders.tsx). Crear y cambiar se hace sin preguntar; eliminar
+// pide el «sí» hablado (needsVoiceConfirmation), como toda eliminación de Niza.
+import { spokenDate, spokenTime } from "./spoken-datetime.ts";
+import { cleanReminderInput, countdown, daysBeforeLabel, repeatFromWords, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
+
+export const liveReminderNames = new Set(["create_reminder", "list_reminders", "update_reminder", "delete_reminder"]);
+/** Evento de ventana para que el panel y la ventana amarilla se actualicen tras una orden de voz. */
+export const REMINDERS_UPDATED_EVENT = "gd-reminders-updated";
+
+export const LIVE_REMINDER_INSTRUCTION = "Recordatorios: si el profesional dice «recuérdame…», «anota que…», «avísame…», usa create_reminder (no una evolución ni una cita). text = lo que hay que recordar, en su forma corta («Revisar los insumos para la cirugía de Ana Prueba»). eventDate = el día del evento (la cirugía, la entrega), como lo dijo («15 de diciembre», «el viernes» → calcúlalo desde la fecha local). daysBefore = cuántos días antes empezar a avisar («3 días antes» → 3; si no lo dice, 0 = el mismo día). frequency = una vez, cada día, cada N horas o cada N días, como lo dijo; si no lo dice, una vez. time = la hora del aviso si la dijo (si no, 09:00). Si nombra un paciente con ficha, búscalo antes con find_patient y pasa patientId y patientName; si no aparece, igual guarda el recordatorio con el nombre dicho en text. Si dice «recuérdame» o «avísame» y falta la fecha del evento, pregunta solo eso. Una nota sin fecha («anota que…», «toma nota de…») se guarda con note=true y sin eventDate: queda en el panel, sin ventana. Si pregunta «¿qué recordatorios tengo?», «¿qué tenía pendiente?», «¿qué notas tengo?» o «¿qué tengo que hacer para la cirugía de…?», llama list_reminders y léele los pendientes en frases cortas (los que suenan ahora primero), sin leer ids. Se guarda sin preguntar; después lee summary en una frase («Listo: te aviso el lunes a las nueve, una vez»). Para cambiar la frecuencia, los días o marcarlo hecho usa update_reminder; para «¿qué recordatorios tengo?» usa list_reminders. Eliminar pide su «sí» hablado.";
+
+const FREQUENCY = { type: "string", description: "Frecuencia tal como la dijo: «una vez», «cada día», «cada 2 horas», «cada 3 días». Por defecto, una vez." };
+const fields = {
+  text: { type: "string", description: "Qué hay que recordar, corto y claro" },
+  eventDate: { type: "string", description: "Día del evento: AAAA-MM-DD o como lo dijo («15 de diciembre»)" },
+  daysBefore: { type: "integer", minimum: 0, maximum: 60, description: "Días antes del evento para empezar a avisar (0 = el mismo día)" },
+  time: { type: "string", description: "Hora del aviso, HH:MM o dicha («a las diez»); por defecto 09:00" },
+  frequency: FREQUENCY,
+  everyHours: { type: "integer", minimum: 1, maximum: 23, description: "Cada cuántas horas repetir (alternativa a frequency)" },
+  everyDays: { type: "integer", minimum: 1, maximum: 30, description: "Cada cuántos días repetir (alternativa a frequency)" },
+  patientId: { type: "integer", minimum: 1, description: "Ficha del paciente si la identificaste con find_patient" },
+  patientName: { type: "string", description: "Nombre del paciente tal como aparece en la ficha" },
+  note: { type: "boolean", description: "true = nota sin fecha ni aviso («anota que…»); va sin eventDate" },
+};
+
+export const liveReminderFunctions = [{
+  type: "function" as const, name: "create_reminder", strict: false,
+  description: "Anota un recordatorio o una nota del profesional («recuérdame 3 días antes que revise los insumos para la cirugía de…»). Cuando llega la hora aparece una ventana amarilla en SpeakDent que lo lee en voz alta, con la frecuencia elegida hasta el día del evento. Se guarda sin preguntar; devuelve summary para leerlo.",
+  parameters: { type: "object", properties: fields, required: ["text"], additionalProperties: false },
+}, {
+  type: "function" as const, name: "list_reminders", strict: false,
+  description: "Lista los recordatorios y notas pendientes del profesional con su id, fecha, frecuencia y estado (avisando ahora, programado, nota). Úsala para «¿qué recordatorios tengo?», «¿qué tenía pendiente?» o «¿qué notas tengo?».",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+}, {
+  type: "function" as const, name: "update_reminder", strict: false,
+  description: "Cambia un recordatorio (usa list_reminders para el id): frecuencia, días antes, hora, fecha o texto; status=hecho deja de avisar, status=pendiente lo reabre, snoozeMinutes lo pospone.",
+  parameters: { type: "object", properties: { id: { type: "integer", minimum: 1 }, ...fields, status: { type: "string", enum: ["hecho", "pendiente"] }, snoozeMinutes: { type: "integer", minimum: 5, maximum: 1440 } }, required: ["id"], additionalProperties: false },
+}, {
+  type: "function" as const, name: "delete_reminder", strict: false,
+  description: "Elimina un recordatorio (usa list_reminders para el id). Pide el «sí» hablado: la primera llamada devuelve needsVoiceConfirmation.",
+  parameters: { type: "object", properties: { id: { type: "integer", minimum: 1 } }, required: ["id"], additionalProperties: false },
+}];
+
+type Raw = Record<string, unknown>;
+
+/** Argumentos de Niza → cuerpo para /api/recordatorios. `base` = el recordatorio que se cambia (update). */
+export function reminderBody(args: Raw, today: string, base?: Reminder): { body: Raw | null; problem: string } {
+  const has = (key: string) => args[key] !== undefined && args[key] !== null && args[key] !== "";
+  let eventDay = base?.eventDay ?? "";
+  if (has("eventDate")) {
+    const said = String(args.eventDate);
+    eventDay = spokenDate(said, today) ?? "";
+    if (!eventDay) return { body: null, problem: `No entendí la fecha «${said.slice(0, 40)}». Pregunta qué día es el evento.` };
+    if (eventDay < today) return { body: null, problem: "Esa fecha ya pasó. Pregunta qué día es el evento." };
+  }
+  let time = base?.time ?? "";
+  if (has("time")) {
+    time = spokenTime(String(args.time)) ?? "";
+    if (!time) return { body: null, problem: "No entendí la hora del aviso. Pregunta a qué hora quiere que le avise." };
+  }
+  const repeatSaid = has("frequency") || has("everyHours") || has("everyDays");
+  const note = args.note === true ? !eventDay : !has("eventDate") && !!base && !base.eventDay;
+  const body: Raw = {
+    note,
+    text: has("text") ? args.text : base?.text,
+    eventDay,
+    time: time || undefined,
+    remindDays: has("daysBefore") ? args.daysBefore : base?.remindDays ?? 0,
+    repeatEvery: repeatSaid ? repeatFromWords(args.frequency, args.everyHours, args.everyDays) : base?.repeatEvery ?? 0,
+    patientId: has("patientId") ? args.patientId : base?.patientId ?? null,
+    patientName: has("patientName") ? args.patientName : base?.patientName ?? "",
+  };
+  const { input, problem } = cleanReminderInput(body);
+  if (!input) return { body: null, problem: problem === "Falta la fecha (AAAA-MM-DD)." ? "Falta el día del evento. Pregunta qué día es." : problem === "Falta qué hay que recordar." ? "Falta qué hay que recordar. Pregúntalo." : problem };
+  return { body: { ...input, note }, problem: "" };
+}
+
+/** Lo que Niza necesita saber de cada recordatorio, sin datos de más. */
+export const reminderForVoice = (item: Reminder, now: Date) => ({
+  id: item.id, text: item.text, ...(item.patientName ? { patient: item.patientName } : {}),
+  eventDate: item.eventDay, when: countdown(item.eventDay, now), daysBefore: daysBeforeLabel(item.remindDays), time: item.time, frequency: repeatLabel(item.repeatEvery),
+  status: item.doneAt ? "hecho" : !item.eventDay ? "nota" : !item.nextAt ? "terminado" : Date.parse(item.nextAt) <= now.getTime() ? "avisando ahora" : "programado",
+  ...(item.nextAt ? { nextAt: item.nextAt } : {}), summary: reminderSummary(item),
+});
+
+type Fetcher = (body: Raw | null) => Promise<{ ok: boolean; data: Raw }>;
+
+/** Ejecuta la orden de voz en el navegador. El «sí» para eliminar lo pide el panel de Niza antes de llamar aquí. */
+export async function runLiveReminder(name: string, args: Raw, call: Fetcher, today: string, now = new Date()): Promise<Raw> {
+  if (name === "list_reminders") {
+    const { ok, data } = await call(null);
+    if (!ok) return { done: false, message: String(data.error ?? "No se pudieron leer los recordatorios.") };
+    const rank = (item: Reminder) => !item.eventDay ? 2 : item.nextAt && Date.parse(item.nextAt) <= now.getTime() ? 0 : 1;
+    const items = (data.items as Reminder[] | undefined ?? []).filter(item => !item.doneAt && (item.nextAt || !item.eventDay)).sort((a, b) => rank(a) - rank(b));
+    return { done: true, count: items.length, reminders: items.slice(0, 20).map(item => reminderForVoice(item, now)), message: items.length ? "" : "No hay recordatorios ni notas pendientes." };
+  }
+  if (name === "create_reminder") {
+    const { body, problem } = reminderBody(args, today);
+    if (!body) return { done: false, saved: false, message: problem };
+    const { ok, data } = await call({ action: "create", ...body });
+    if (!ok || !data.item) return { done: false, saved: false, message: String(data.error ?? "No se pudo guardar el recordatorio.") };
+    const item = data.item as Reminder;
+    return { done: true, saved: true, reminder: reminderForVoice(item, now), summary: reminderSummary(item), message: "Recordatorio guardado. Léele summary en una frase." };
+  }
+  const id = Number(args.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return { done: false, message: "Falta cuál recordatorio: usa list_reminders y pregunta cuál." };
+  if (name === "delete_reminder") {
+    const { ok, data } = await call({ action: "remove", id });
+    return ok ? { done: true, deleted: true, message: "Recordatorio eliminado." } : { done: false, message: String(data.error ?? "No se pudo eliminar.") };
+  }
+  // update_reminder: primero el estado y la posposición; luego, si cambió algo más, los datos.
+  if (args.status === "hecho" || args.status === "pendiente") {
+    const { ok, data } = await call({ action: args.status === "hecho" ? "done" : "undo", id });
+    if (!ok) return { done: false, message: String(data.error ?? "No se pudo cambiar el recordatorio.") };
+  }
+  if (typeof args.snoozeMinutes === "number") {
+    const { ok, data } = await call({ action: "snooze", id, minutes: args.snoozeMinutes });
+    if (!ok) return { done: false, message: String(data.error ?? "No se pudo posponer.") };
+  }
+  const changes = ["text", "eventDate", "daysBefore", "time", "frequency", "everyHours", "everyDays", "patientId", "patientName", "note"].some(key => args[key] !== undefined);
+  const list = await call(null);
+  const current = (list.data.items as Reminder[] | undefined ?? []).find(item => item.id === id);
+  if (!current) return { done: false, message: "No encontré ese recordatorio. Usa list_reminders." };
+  if (!changes) return { done: true, reminder: reminderForVoice(current, now), summary: reminderSummary(current), message: "Listo." };
+  const { body, problem } = reminderBody(args, today, current);
+  if (!body) return { done: false, message: problem };
+  const { ok, data } = await call({ action: "update", id, ...body });
+  if (!ok || !data.item) return { done: false, message: String(data.error ?? "No se pudo cambiar el recordatorio.") };
+  const item = data.item as Reminder;
+  return { done: true, reminder: reminderForVoice(item, now), summary: reminderSummary(item), message: "Recordatorio cambiado. Léele summary en una frase." };
+}

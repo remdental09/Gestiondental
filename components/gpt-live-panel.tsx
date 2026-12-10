@@ -18,6 +18,7 @@ import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } fr
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { LIVE_TASK_IDLE_SECONDS, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, TASK_IDLE_NOTICE, writeLiveTask, type LiveTask } from "@/lib/live-task";
+import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { LIVE_SHOW_IDLE_SECONDS, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
@@ -478,6 +479,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
                   output = JSON.stringify({ ...result, state: screenState() });
+                } else if (liveReminderNames.has(item.name)) {
+                  // Recordatorios por voz: se guardan sin preguntar; eliminar pide antes su «sí» hablado.
+                  if (item.name === "delete_reminder" && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, "¿Elimino ese recordatorio?"));
+                  else {
+                    const call = async (body: Record<string, unknown> | null) => {
+                      const response = await fetch("/api/recordatorios", body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store", credentials: "same-origin" });
+                      const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+                      return { ok: response.ok, data };
+                    };
+                    const result = await runLiveReminder(item.name, withoutVoiceConfirmation(callArgs), call, santiagoToday());
+                    if (item.name !== "list_reminders") window.dispatchEvent(new Event(REMINDERS_UPDATED_EVENT));
+                    if (typeof result.message === "string" && result.message) setNavigationMessage(result.message);
+                    output = JSON.stringify(result);
+                  }
                 } else if (liveViewNames.has(item.name)) {
                   // Retirar o devolver la pantalla del micrófono (solo cambia qué se ve; no toca datos).
                   const showing = item.name === "show_app";

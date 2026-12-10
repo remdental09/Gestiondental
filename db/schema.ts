@@ -620,3 +620,25 @@ export const cadcamDriveFolders = sqliteTable("cadcam_drive_folders", {
   key: text("key").notNull(),
   folderId: text("folder_id").notNull(),
 }, table => [primaryKey({ columns: [table.ownerId, table.key] })]);
+
+/** Recordatorios personales del profesional (panel de Inicio, ventana amarilla con voz y Niza). Ver lib/reminders.ts. */
+export const reminders = sqliteTable("reminders", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerId: text("owner_id").notNull(),
+  /** Quien lo anotó: cada profesional del espacio ve solo los suyos. */
+  personId: text("person_id").notNull(),
+  text: text("text").notNull(),
+  patientId: integer("patient_id"),
+  patientName: text("patient_name").notNull().default(""),
+  eventDay: text("event_day").notNull(),
+  remindTime: text("remind_time").notNull(),
+  remindDays: integer("remind_days").notNull().default(0),
+  /** 0 una vez; N > 0 cada N días; N < 0 cada -N horas. */
+  repeatEvery: integer("repeat_every").notNull().default(0),
+  nextAt: text("next_at"),
+  doneAt: text("done_at"),
+  lastShownAt: text("last_shown_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  removedAt: text("removed_at"),
+}, table => [index("reminders_person_idx").on(table.ownerId, table.personId, table.removedAt)]);
