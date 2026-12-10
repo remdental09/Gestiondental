@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { ChevronDown, ClipboardCheck, Database, Download, FileText, FolderInput, ListChecks, Mail, MessageCircle, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const TRIGGER = "min-h-11 border-[#594775] bg-white text-[#594775] hover:bg-[#f7f1eb]";
 const ITEM = "min-h-11 cursor-pointer items-start gap-3 px-3 py-2";
