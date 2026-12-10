@@ -16,3 +16,10 @@ test("Niza usa el motor de dictado y guarda los diagnósticos con la evolución"
   assert.match(panel, /action: "setEvolutionDiagnoses"/);
   assert.match(readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8"), /SIEMPRE usa primero structure_clinical_evolution/);
 });
+
+test("Niza pasa los cambios estructurados al revisor de la ficha", () => {
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  const dictation = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
+  assert.match(panel, /gd-dictation-load/);
+  assert.match(dictation, /gd-dictation-load/);
+});
