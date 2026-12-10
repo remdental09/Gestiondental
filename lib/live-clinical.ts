@@ -4,6 +4,7 @@ import { liveUiFunctions } from "@/lib/live-ui";
 import { livePatientFunctions } from "@/lib/live-patient-intake";
 import { liveManualFunctions } from "@/lib/niza-manual";
 import { liveScreenFunctions } from "@/lib/live-screen";
+import { liveSpecialistFunctions } from "@/lib/live-specialists";
 import { liveDocumentFunctions } from "@/lib/live-document";
 import { VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
 
@@ -31,6 +32,15 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
       description: tool.name === "append_clinical_evolution" ? "Prepara el borrador escrito de la entrevista para revisión y edición por el profesional. Identifica primero al paciente. El profesional lo acepta en pantalla." : tool.description,
       parameters: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...(liveReads.includes(tool.name) && tool.name !== "list_agenda" ? { offset: { type: "integer", minimum: 0, description: "Continuación de una respuesta extensa" } } : {}) } },
     })).concat([{
+      type: "function", name: "structure_clinical_evolution", strict: false,
+      description: "Usa el motor especializado de dictado clínico para preparar una evolución nueva a partir de las palabras del profesional. Identifica antes la ficha con find_patient y conserva el relato original en transcript. Devuelve un borrador revisable, dudas y si el motor falló; ante fallo puedes preparar el borrador con append_clinical_evolution sin inventar datos. Nunca guarda ni modifica el odontograma automáticamente.",
+      parameters: { type: "object", properties: {
+        patientId: { type: "integer", minimum: 1 },
+        fullName: { type: "string", description: "Nombre tal como aparece en la ficha identificada" },
+        transcript: { type: "string", description: "Relato clínico literal dictado por el profesional" },
+        clinicalDate: { type: "string", description: "Fecha de atención YYYY-MM-DD; omitir si es hoy" },
+      }, required: ["patientId", "fullName", "transcript"], additionalProperties: false },
+    }, {
       type: "function", name: "get_current_evolution_draft", strict: false,
       description: "Lee el borrador visible con paciente, fecha, texto y revisión. Úsalo antes de corregirlo o guardarlo por voz. No consulta ni altera fichas guardadas.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -53,7 +63,7 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }], livePatientFunctions, liveDocumentFunctions, liveManualFunctions, liveScreenFunctions, liveNavigationFunctions, liveUiFunctions).map(withVoiceConfirmation);
+    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveManualFunctions, liveScreenFunctions, liveNavigationFunctions, liveUiFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */

@@ -1,0 +1,27 @@
+/** Capacidades que Niza delega a los motores y catálogos de SpeakDent. Todas son de lectura o propuesta. */
+export const liveSpecialistNames = new Set(["consult_dental_knowledge", "consult_clinical_catalog", "structure_patient_anamnesis", "structure_document_dictation"]);
+
+export const LIVE_SPECIALIST_INSTRUCTION = "Actúas como coordinadora de los motores de SpeakDent. Para una evolución nueva delega en structure_clinical_evolution; para anamnesis dictada o entrevista usa structure_patient_anamnesis; para recetas y certificados dictados usa structure_document_dictation y pasa el resultado revisado a fill_clinical_document; para términos, diagnósticos CIE-11, prestaciones y marcas consulta consult_clinical_catalog. Usa las funciones propias de la app para fichas, agenda, odontograma y documentos. No repitas con otro modelo el análisis que ya hizo el motor. Si devuelve error o dudas sin resolver, explica el límite, pregunta solo lo necesario y usa las herramientas habituales como respaldo con lo que se dijo literalmente; no inventes datos clínicos. Ninguna propuesta se considera guardada hasta que SpeakDent lo confirme.";
+
+export const liveSpecialistFunctions = [
+  {
+    type: "function" as const, name: "consult_clinical_catalog", strict: false,
+    description: "Consulta los catálogos odontológicos existentes de SpeakDent: arancel sin precios, diagnósticos CIE-11 verificados, marcas de implantes o vocabulario. Confirma coincidencias, no registra prestaciones ni diagnostica al paciente.",
+    parameters: { type: "object", properties: {catalog: {type:"string",enum:["prestacion","diagnostico","marca_implante","termino"]},query: {type:"string"}}, required:["catalog","query"],additionalProperties:false},
+  },
+  {
+    type: "function" as const, name: "consult_dental_knowledge", strict: false,
+    description: "Consulta la base de conocimiento odontológico de SpeakDent para verificar terminología, materiales, marcas y especialidades. Devuelve coincidencias, no inventa un diagnóstico para el paciente.",
+    parameters: { type: "object", properties: { query: { type: "string", description: "Término o frase clínica a consultar" } }, required: ["query"], additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "structure_patient_anamnesis", strict: false,
+    description: "Delega la entrevista o el dictado de anamnesis al motor especializado de SpeakDent. Devuelve campos propuestos y dudas; no guarda. Revisa las declaraciones atribuidas al paciente antes de trasladarlas al formulario y no conviertas inferencias en diagnósticos confirmados.",
+    parameters: { type: "object", properties: { transcript: { type: "string", description: "Relato literal" }, mode: { type: "string", enum: ["interview", "dictation"], description: "Entrevista con el paciente o dictado del profesional" } }, required: ["transcript", "mode"], additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "structure_document_dictation", strict: false,
+    description: "Ordena con el motor especializado de documentos una receta o certificado dictado. Devuelve campos para revisar; para colocarlos en el documento de la ficha usa fill_clinical_document. Si el motor falla, fill_clinical_document acepta solamente los datos literales dictados.",
+    parameters: { type: "object", properties: { kind: { type: "string", enum: ["receta", "certificado"] }, transcript: { type: "string", description: "Texto literal dictado" } }, required: ["kind", "transcript"], additionalProperties: false },
+  },
+];
