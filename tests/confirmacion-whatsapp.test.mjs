@@ -94,7 +94,7 @@ test('la agenda semanal permite pedir la confirmación por WhatsApp desde la tar
   const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /<AppointmentWhatsApp compact/);
   assert.match(page, /needsPatient\(event\)\?null:patientForEvent/, 'sin paciente reconocido no se adivina el teléfono');
-  assert.match(page, /if\(!canMarkConfirmed\(status\)\)return null/, 'las confirmadas o cerradas no lo muestran');
+  assert.match(page, /if\(!confirmed&&!canMarkConfirmed\(status\)\)return null/, 'las cerradas no lo muestran; las confirmadas sí, para recordar la hora');
   assert.equal(page.match(/onWhatsApp=\{spaceRole==="asistente"\?undefined:askedByWhatsApp\}/g)?.length, 3, 'en las tres vistas semanales');
 });
 

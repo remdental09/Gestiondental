@@ -11,7 +11,7 @@ const Logo = () => <svg viewBox="0 0 24 24" className="size-4 shrink-0" aria-hid
  * «Enviar hora por WhatsApp»: abre el chat del paciente con el día y la hora ya escritos; la persona toca «enviar».
  * Sin un celular utilizable en la ficha, WhatsApp abre el mismo mensaje para elegir el chat a mano.
  */
-export function AppointmentWhatsApp({ phone, patientName, day, start, clinicName, onOpen, compact, sent, appointment }: {
+export function AppointmentWhatsApp({ phone, patientName, day, start, clinicName, onOpen, compact, sent, appointment, confirmed }: {
   phone: string | null | undefined;
   patientName: string;
   /** AAAA-MM-DD */
@@ -26,13 +26,15 @@ export function AppointmentWhatsApp({ phone, patientName, day, start, clinicName
   sent?: boolean;
   /** Con la cita identificada, el mensaje lleva el enlace «Confirmar / Anular» (no para roles que no pueden avisar). */
   appointment?: AppointmentRef;
+  /** La cita ya está confirmada (por correo, WhatsApp o a mano): el botón sigue para recordarle la hora, sin pedir confirmar ni cambiar el estado. */
+  confirmed?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  const target = appointment ? { ...appointment, day, start } : null;
-  const input = { patientName, day, start, clinicName, link: target ? answerLink(answerTokenFor(target)) : undefined };
-  const open = () => { onOpen?.(); if (target) void registerAnswerLink(target).then(ok => setFailed(!ok)); };
+  const target = appointment && !confirmed ? { ...appointment, day, start } : null;
+  const input = { patientName, day, start, clinicName, confirmed, link: target ? answerLink(answerTokenFor(target)) : undefined };
+  const open = () => { if (confirmed) return; onOpen?.(); if (target) void registerAnswerLink(target).then(ok => setFailed(!ok)); };
   const direct = confirmationLink(phone, input);
-  const label = compact ? (!direct ? "Sin celular: elegir chat" : sent ? "Reenviar WhatsApp" : "Confirmar por WhatsApp") : "Enviar hora por WhatsApp";
+  const label = compact ? (!direct ? "Sin celular: elegir chat" : confirmed ? "Recordar hora por WhatsApp" : sent ? "Reenviar WhatsApp" : "Confirmar por WhatsApp") : "Enviar hora por WhatsApp";
   const size = compact ? "mt-1 min-h-9 gap-1 rounded px-1 text-[12px] sm:min-h-7 sm:text-[11px]" : "min-h-9 gap-2 rounded-lg px-3 text-sm";
   return <><a href={direct ?? `https://wa.me/?text=${encodeURIComponent(confirmationText(input))}`} target="_blank" rel="noopener noreferrer" onClick={open} title={direct ? "Abre el chat del paciente con el mensaje listo" : "Sin celular del paciente: elige el chat en WhatsApp"} data-testid={compact ? "agenda-semanal-whatsapp" : "ficha-cita-whatsapp"} className={`inline-flex w-full items-center justify-center border border-[#25a244]/50 bg-[#f1fbf4] text-center font-semibold leading-tight text-[#1d6b30] hover:bg-[#e3f6e9] ${size}`}>
     <Logo/><span>{label}{direct || compact ? "" : " (elegir chat)"}</span>

@@ -55,3 +55,17 @@ test('la agenda semanal muestra el canal y la voz lo recibe', () => {
   const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
   assert.match(session, /confirmedVia/);
 });
+
+test('con la cita ya confirmada el botón de WhatsApp sigue para recordar la hora, sin pedir otra confirmación', async () => {
+  const { confirmationText } = await import('../lib/confirmacion-whatsapp.ts');
+  const text = confirmationText({ patientName: 'Ana Prueba', day: '2026-12-10', start: '18:00', confirmed: true, link: 'https://x.cl/?w=abc' });
+  assert.match(text, /Su hora está confirmada/);
+  assert.ok(!text.includes('https://x.cl'));
+  assert.match(confirmationText({ patientName: 'Ana', day: '2026-12-10', start: '18:00' }), /confirma su asistencia/);
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /confirmed=\{confirmed\} appointment=\{refOfEventId\(event\.id\)\}/);
+  assert.match(page, /if\(!confirmed&&!canMarkConfirmed\(status\)\)return null/);
+  const button = readFileSync(new URL('../components/appointment-whatsapp.tsx', import.meta.url), 'utf8');
+  assert.match(button, /Recordar hora por WhatsApp/);
+  assert.match(button, /if \(confirmed\) return;/);
+});
