@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { lastNoteFor, prepLine, prepReminderText, upcomingPrep } from "../lib/upcoming-prep.ts";
+import { lastNoteFor, prepLine, prepReminderText, upcomingPrep, upcomingWindow } from "../lib/upcoming-prep.ts";
 import { chileInstant } from "../lib/reminders.ts";
 import { runLiveReminder, liveReminderNames } from "../lib/live-reminders.ts";
 import { setUpcomingProvider } from "../lib/upcoming-bridge.ts";
@@ -27,7 +27,7 @@ test("la última atención dice qué viene: toma de impresión → probable entr
 });
 
 test("la cita sola también lo dice (cirugía, provisorio, prótesis removible)", () => {
-  const events = [event(11, "2026-12-10", "09:00", "Cirugía tercer molar Juan Pérez", 2), event(12, "2026-12-12", "15:00", "Entrega prótesis removible", 3), event(13, "2026-12-12", "16:00", "Instalación de provisorio")];
+  const events = [event(11, "2026-12-11", "09:00", "Cirugía tercer molar Juan Pérez", 2), event(12, "2026-12-12", "15:00", "Entrega prótesis removible", 3), event(13, "2026-12-12", "16:00", "Instalación de provisorio")];
   const items = upcomingPrep({ events, patients, notes: [], now });
   assert.deepEqual(items.map(item => [item.kind, item.from]), [["cirugia", "cita"], ["protesis", "cita"], ["provisorio", "cita"]]);
   assert.ok(items[0].checklist.some(step => /insumos/i.test(step)));
@@ -35,7 +35,7 @@ test("la cita sola también lo dice (cirugía, provisorio, prótesis removible)"
 
 test("no inventa: sin etapa clara pide revisar la evolución; sin datos o fuera de rango no aparece", () => {
   const notes = [note(3, 1, "2026-12-01", "Paciente refiere dolor al frío. Se indica control."), note(4, 2, "2026-12-02", "Impresión para corona 1.6.", { status: "anulada" })];
-  const events = [event(20, "2026-12-11", "10:00", "Ana Prueba", 1), event(21, "2026-12-11", "11:00", "Juan Pérez", 2), event(22, "2026-12-14", "10:00", "Cirugía de Marta Ejemplo Díaz", 3), event(23, "2026-12-09", "10:00", "Cirugía pasada", 3), { ...event(24, "2026-12-11", "12:00", "Cirugía cancelada"), status: "cancelled" }];
+  const events = [event(20, "2026-12-11", "10:00", "Ana Prueba", 1), event(21, "2026-12-11", "11:00", "Juan Pérez", 2), event(22, "2026-12-17", "10:00", "Cirugía de Marta Ejemplo Díaz", 3), event(23, "2026-12-09", "10:00", "Cirugía pasada", 3), { ...event(24, "2026-12-11", "12:00", "Cirugía cancelada"), status: "cancelled" }];
   const items = upcomingPrep({ events, patients, notes, now });
   assert.deepEqual(items.map(item => [item.eventId, !!item.review]), [[20, true]]);
   assert.deepEqual(items[0].checklist, []);
@@ -76,4 +76,17 @@ test("Lo que viene abre la ventana amarilla sola al crear el aviso", () => {
   const src = _rf(new URL("../components/upcoming-prep.tsx", import.meta.url), "utf8");
   assert.match(src, /showNow\(made\.id\)/);
   assert.match(src, /Reintentar/);
+});
+
+test("la ventana empieza mañana: lo de hoy ya pasó y no aparece", () => {
+  const items = upcomingPrep({ events: [event(30, "2026-12-10", "17:00", "Implante Ana Prueba", 1), event(31, "2026-12-11", "10:00", "Implante Juan Pérez", 2)], patients, notes: [], now });
+  assert.deepEqual(items.map(item => item.eventId), [31]);
+});
+
+test("ventana de 3 días de trabajo: salta fines de semana vacíos y cuenta los que tienen citas", () => {
+  // Jueves 10: mañana viernes, sin agenda el fin de semana → vie, lun, mar.
+  assert.deepEqual(upcomingWindow("2026-12-10", []), { start: "2026-12-11", end: "2026-12-15" });
+  // Con citas el sábado, el sábado cuenta → vie, sáb, lun.
+  assert.deepEqual(upcomingWindow("2026-12-10", ["2026-12-12"]), { start: "2026-12-11", end: "2026-12-14" });
+  assert.deepEqual(upcomingWindow("2026-12-07", []), { start: "2026-12-08", end: "2026-12-10" });
 });

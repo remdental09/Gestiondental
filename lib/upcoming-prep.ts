@@ -67,17 +67,36 @@ export function snippetAround(body: string, match: RegExp): string {
 
 const dayLabelShort = (day: string) => new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`)).replace(".", "");
 
-/** Qué preparar en los próximos `days` días (incluye hoy), en orden de fecha y hora. */
+/**
+ * Ventana de «Lo que viene»: empieza MAÑANA (lo de hoy ya pasó) y cuenta `days` días de trabajo.
+ * Lunes a viernes cuentan siempre; sábado y domingo solo si tienen citas (hay quien atiende fines de semana);
+ * un fin de semana vacío se salta. Tope: 7 días corridos.
+ */
+export function upcomingWindow(today: string, eventDays: string[], days = UPCOMING_DAYS): { start: string; end: string } {
+  const withEvents = new Set(eventDays);
+  const cursor = new Date(`${today}T12:00:00Z`);
+  cursor.setUTCDate(cursor.getUTCDate() + 1);
+  const start = cursor.toISOString().slice(0, 10);
+  let end = start, counted = 0;
+  for (let i = 0; i < 7 && counted < days; i++) {
+    const day = cursor.toISOString().slice(0, 10);
+    const weekend = [0, 6].includes(cursor.getUTCDay());
+    if (!weekend || withEvents.has(day)) { counted++; end = day; }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return { start, end };
+}
+
+/** Qué preparar en los próximos `days` días de trabajo, desde mañana, en orden de fecha y hora. */
 export function upcomingPrep<P extends TodayPatient>(input: { events: TodayEvent[]; patients: P[]; notes: PrepNote[]; now: Date; days?: number; hints?: EventHints }): PrepItem[] {
   const { events, patients, notes, now, hints = {} } = input;
   const today = chileParts(now).day;
-  const last = new Date(`${today}T12:00:00Z`);
-  last.setUTCDate(last.getUTCDate() + (input.days ?? UPCOMING_DAYS) - 1);
-  const end = last.toISOString().slice(0, 10);
+  const confirmed = events.filter(item => item.status === "confirmed" && !item.allDay);
+  const { start, end } = upcomingWindow(today, confirmed.map(item => chileDay(item.startAt)), input.days ?? UPCOMING_DAYS);
   const items: PrepItem[] = [];
-  for (const event of events.filter(item => item.status === "confirmed" && !item.allDay)) {
+  for (const event of confirmed) {
     const day = chileDay(event.startAt);
-    if (day < today || day > end) continue;
+    if (day < start || day > end) continue;
     const patient = patientForEvent(event, patients, hints[event.id]);
     const time = chileParts(new Date(event.startAt)).time;
     const base = { eventId: event.id, day, time, title: event.title, patientId: patient?.id ?? null, patientName: patient?.name ?? "" };
