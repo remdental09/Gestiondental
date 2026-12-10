@@ -145,6 +145,8 @@ export type BoxAppointment = {
   declined?: boolean;
   googleCalendarKey?: string;
   googleEventKey?: string;
+  /** Cita de la app enlazada a un evento de Google: id de ese evento (las confirmaciones y estrellas pueden estar en él). */
+  calendarEventId?: number | null;
   /** Horas del ciclo (ISO): llegó a la sala de espera, pasó a box, terminó. */
   arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null;
 };
@@ -183,7 +185,7 @@ export async function loadBoxAppointments(ownerId: string, from: string, to: str
     if (seenNativeIds.has(r.id)) continue;
     seenNativeIds.add(r.id);
     const status = statuses.get(`app:${r.id}`) ?? (r.cal_id ? statuses.get(`cal:${r.cal_id}`) : undefined) ?? (r.cal_status === "cancelled" ? "cancelada" : "agendada");
-    out.push({ key: `app:${r.id}`, source: "app", id: r.id, patientId: r.patient_id, patientName: r.name ?? "Paciente", phone: r.phone ?? "", day: r.day, start: r.time, minutes: r.minutes && r.minutes > 0 ? r.minutes : 30, reason: r.reason, boxId: r.box_id ?? null, professional: r.pro_name ?? r.professional ?? "", professionalId: r.professional_id ?? null, professionalColor: r.pro_color ?? null, status, google: Boolean(r.cal_id), needsPatient: false, declined: declined.has(-r.id) || (r.cal_id !== null && declined.has(r.cal_id)), ...timesFor(`app:${r.id}`, ...(r.cal_id ? [`cal:${r.cal_id}`] : [])) });
+    out.push({ key: `app:${r.id}`, source: "app", id: r.id, patientId: r.patient_id, patientName: r.name ?? "Paciente", phone: r.phone ?? "", day: r.day, start: r.time, minutes: r.minutes && r.minutes > 0 ? r.minutes : 30, reason: r.reason, boxId: r.box_id ?? null, professional: r.pro_name ?? r.professional ?? "", professionalId: r.professional_id ?? null, professionalColor: r.pro_color ?? null, status, google: Boolean(r.cal_id), needsPatient: false, declined: declined.has(-r.id) || (r.cal_id !== null && declined.has(r.cal_id)), calendarEventId: r.cal_id ?? null, ...timesFor(`app:${r.id}`, ...(r.cal_id ? [`cal:${r.cal_id}`] : [])) });
     if (!releasedStatuses.has(status)) seen.add(`${r.patient_id}|${r.day}|${r.time}`);
   }
   if (!linked) return out;

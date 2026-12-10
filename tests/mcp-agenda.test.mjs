@@ -19,6 +19,7 @@ let googleLive = null;
 let schedules = [];
 let agendaBlocks = [];
 let boxes = [{ id: 1, enabled: true }];
+let signals = { confirmed: {}, sent: {}, priorities: [] };
 const clockMinutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 const clockText = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 const imports = {
@@ -30,6 +31,7 @@ const imports = {
     loadBoxAppointments: async (owner, from, to) => { calls.push([owner, from, to]); return agenda.filter(r => r.day >= from && r.day <= to); },
   },
   '@/app/box-db': { listBoxes: async () => boxes },
+  '@/app/agenda-signals': { loadAgendaSignals: async () => signals },
   '@/lib/agenda-box': { freeSlots: (items, boxId, day, busy, blocks, durationOverride) => {
     const weekday = new Date(day + 'T00:00:00Z').getUTCDay();
     return items.filter(s => s.boxId === boxId && s.weekdays.includes(weekday)
@@ -180,4 +182,73 @@ test("si no hay lectura directa, declara la cobertura importada", async () => {
 test("respeta el cache vigente en eventos de otras procedencias y omite copias Google obsoletas", () => {
   const base = [row({source:"cal",id:100,googleCalendarKey:"g:account:calendar",googleEventKey:"stale"}),row({source:"cal",id:101,googleCalendarKey:"ics:test",googleEventKey:"on"})];
   assert.deepEqual(plain(exported.combineLiveAgenda(base, [], "2026-12-09","2026-12-15").map(a=>a.id)),[101]);
+});
+
+test('Niza ve la confirmación por correo, el correo sin respuesta y las prioritarias como la agenda semanal', async () => {
+  const day = '2026-12-10';
+  const extra = [
+    // Cita de la ficha enlazada a Google: el paciente confirmó por correo en el evento de Google (id positivo).
+    row({ id: 700, patientId: 700, patientName: 'Paciente Confirma', day, start: '18:00', reason: 'Control', calendarEventId: 9700 }),
+    // Cita de la ficha: correo enviado, sin respuesta.
+    row({ id: 701, patientId: 701, patientName: 'Paciente Espera', day, start: '16:00' }),
+    // Evento de Google sin cita en la app, confirmado a mano.
+    row({ source: 'cal', id: 9702, patientId: 702, patientName: 'Paciente Google', day, start: '17:00' }),
+    // Avisó que no viene.
+    row({ id: 703, patientId: 703, patientName: 'Paciente No Viene', day, start: '19:00', declined: true }),
+    // Ya en box: la confirmación no aplica.
+    row({ id: 704, patientId: 704, patientName: 'Paciente En Box', day, start: '09:00', status: 'ingresada' }),
+    // Estado del ciclo «Confirmada por WhatsApp».
+    row({ id: 705, patientId: 705, patientName: 'Paciente Whatsapp', day, start: '20:00', status: 'confirmada_whatsapp' }),
+  ];
+  agenda.push(...extra);
+  signals = {
+    confirmed: { 9700: '2026-12-09T22:00:00Z', 9702: '2026-12-09T12:00:00Z' },
+    sent: { [-701]: '2026-12-08T15:00:00Z', [-700]: '2026-12-08T15:00:00Z' },
+    priorities: [{ eventId: -700, eventIds: [-700, 9700], day, time: '18:00', who: 'Paciente Confirma', patientId: 700, reason: 'Control', note: 'Llevar provisorio', remindDays: 2, repeatEvery: 0, readyAt: null }],
+  };
+  try {
+    const all = await exported.listAgenda('owner', { from: day, to: day });
+    const by = Object.fromEntries(all.appointments.map(a => [a.patientName, a]));
+    assert.equal(by['Paciente Confirma'].confirmation, 'confirmada');
+    assert.equal(by['Paciente Confirma'].confirmedAt, '2026-12-09T22:00:00Z');
+    assert.deepEqual(plain(by['Paciente Confirma'].priority), { ready: false, note: 'Llevar provisorio' });
+    assert.equal(by['Paciente Espera'].confirmation, 'correo_sin_respuesta');
+    assert.equal(by['Paciente Google'].confirmation, 'confirmada');
+    assert.equal(by['Paciente No Viene'].confirmation, 'no_asistira');
+    assert.equal(by['Paciente En Box'].confirmation, 'no_aplica');
+    assert.equal(by['Paciente Whatsapp'].confirmation, 'confirmada');
+    assert.equal(by['Juan Carlos Pérez'].confirmation, 'sin_confirmar');
+    assert.equal(by['Juan Carlos Pérez'].priority, undefined);
+    assert.deepEqual(plain(all.summary), { confirmed: 3, pending: 2, mailWithoutReply: 1, declined: 1, priority: 1, priorityNotReady: 1 });
+
+    const confirmed = await exported.listAgenda('owner', { from: day, to: day, confirmation: 'confirmadas' });
+    assert.deepEqual(plain(confirmed.appointments.map(a => a.patientName)), ['Paciente Google', 'Paciente Confirma', 'Paciente Whatsapp']);
+    const pending = await exported.listAgenda('owner', { from: day, to: day, confirmation: 'por_confirmar' });
+    assert.deepEqual(plain(pending.appointments.map(a => a.patientName)), ['Juan Carlos Pérez', 'Paciente Espera']);
+    const declined = await exported.listAgenda('owner', { from: day, to: day, confirmation: 'no_asistiran' });
+    assert.deepEqual(plain(declined.appointments.map(a => a.patientName)), ['Paciente No Viene']);
+    const stars = await exported.listAgenda('owner', { from: day, to: day, priorityOnly: true });
+    assert.deepEqual(plain(stars.appointments.map(a => a.patientName)), ['Paciente Confirma']);
+    const byName = await exported.listAgenda('owner', { from: '2026-12-07', to: '2026-12-13', query: 'confirma' });
+    assert.equal(byName.appointments[0].confirmation, 'confirmada');
+    assert.ok((await exported.listAgenda('owner', { confirmation: 'quizas' })).error);
+  } finally { agenda.splice(-extra.length); signals = { confirmed: {}, sent: {}, priorities: [] }; }
+});
+
+test('una página con muchos datos se acorta bajo el límite de la voz sin perder citas', async () => {
+  const long = 'x'.repeat(170);
+  const extra = Array.from({ length: 12 }, (_, i) => row({ id: 800 + i, patientId: 800 + i, patientName: `Paciente Largo ${i} ${long}`, reason: long, day: '2026-12-14', start: `${String(8 + i).padStart(2, '0')}:00`, professional: long }));
+  agenda.push(...extra);
+  signals = { confirmed: {}, sent: Object.fromEntries(extra.map(r => [-r.id, '2026-12-08T15:00:00Z'])), priorities: extra.map(r => ({ eventId: -r.id, eventIds: [-r.id], note: long, readyAt: null })) };
+  try {
+    const seen = [];
+    let offset = 0, pages = 0;
+    do {
+      const page = await exported.listAgenda('owner', { from: '2026-12-14', to: '2026-12-14', offset });
+      assert.ok(JSON.stringify(page).length <= 6000, 'cabe en el transporte de la voz');
+      seen.push(...page.appointments.map(a => a.appointmentId));
+      offset = page.nextOffset; pages++;
+    } while (offset !== null && pages < 20);
+    assert.equal(new Set(seen).size, 12);
+  } finally { agenda.splice(-extra.length); signals = { confirmed: {}, sent: {}, priorities: [] }; }
 });
