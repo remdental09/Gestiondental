@@ -234,6 +234,19 @@ export const NIZA_TOPICS: NizaTopic[] = [
     ],
   },
   {
+    id: "recordatorios", title: "Recordatorios y notas del profesional",
+    keywords: "recuerdame recordatorio recordatorios recordar avisame aviso anota nota notas pendiente pendientes olvide olvidar insumos tenia que hacer",
+    screens: ["Inicio"],
+    rules: [
+      "«Recuérdame…», «avísame…» → create_reminder: text corto, eventDate = día del evento, daysBefore = cuántos días antes, frequency como lo dijo (una vez, cada día, cada 2 horas). Sin hora dicha, avisa a las 09:00.",
+      "Si nombra a un paciente con ficha, find_patient antes y pasa patientId y patientName; la ventana amarilla tendrá «Abrir ficha».",
+      "«Anota que…» sin fecha → nota (note=true), queda en el panel de Inicio sin ventana. «Recuérdame» sin fecha → pregunta qué día.",
+      "«¿Qué recordatorios tengo?», «¿qué tenía pendiente?», «¿qué notas tengo?» → list_reminders y léelos en frases cortas, primero los que suenan ahora; sin ids.",
+      "Cambiar frecuencia o días, marcar hecho o posponer → update_reminder con el id de list_reminders. Eliminar → delete_reminder, que pide el «sí» hablado.",
+      "Cuando llega la hora, la app muestra una ventana amarilla que lo lee en voz alta: Entendido, Hecho, Más tarde y «Frecuencia y días».",
+    ],
+  },
+  {
     id: "mostrar", title: "Mostrar la app y volver al micrófono",
     keywords: "muestrame muestramelo mostrar ensename ver pantalla grande microfono vuelve volver franja app aplicacion",
     rules: [
@@ -255,6 +268,12 @@ export const NIZA_TOPICS: NizaTopic[] = [
 // Nombres y RUT inventados (12.345.678-5 es un RUT de ejemplo con dígito verificador correcto). El profesional dicta
 // el RUT con puntos y «raya» («8.111.466 raya 8»); los ejemplos usan esa misma forma.
 export const NIZA_EXAMPLES: NizaExample[] = [
+  { phrase: "Recuérdame 3 días antes que tengo que revisar los insumos para la cirugía de Ana Prueba del 18 de diciembre", topic: "recordatorios", action: "find_patient «Ana Prueba» si tiene ficha; luego create_reminder con text «Revisar los insumos para la cirugía de Ana Prueba», eventDate «18 de diciembre», daysBefore 3; leer summary.", call: { name: "create_reminder", args: { text: "Revisar los insumos para la cirugía de Ana Prueba", eventDate: "18 de diciembre", daysBefore: 3 } } },
+  { phrase: "Avísame cada día desde dos días antes que llame al laboratorio por la corona del 20 de diciembre", topic: "recordatorios", action: "create_reminder con daysBefore 2 y frequency «cada día» hasta el día del evento.", call: { name: "create_reminder", args: { text: "Llamar al laboratorio por la corona", eventDate: "20 de diciembre", daysBefore: 2, frequency: "cada día" } } },
+  { phrase: "Anota que tengo que pedir más anestesia", topic: "recordatorios", action: "Nota sin fecha: create_reminder con note=true; queda en el panel de Inicio sin ventana.", call: { name: "create_reminder", args: { text: "Pedir más anestesia", note: true } } },
+  { phrase: "¿Qué recordatorios tengo?", topic: "recordatorios", action: "list_reminders y leer los pendientes en frases cortas, primero los que suenan ahora, sin ids.", call: { name: "list_reminders" } },
+  { phrase: "¿Qué tenía pendiente para esta semana?", topic: "recordatorios", action: "list_reminders y decir los recordatorios y notas pendientes de la semana; si pregunta por citas, además list_agenda.", call: { name: "list_reminders" } },
+  { phrase: "Ese recordatorio ponlo cada 2 horas", topic: "recordatorios", action: "list_reminders para el id si no lo tienes y update_reminder con frequency «cada 2 horas».", call: { name: "list_reminders" } },
   { phrase: "Cancela la cita de Juan Pérez de mañana", topic: "sin-ventanas", patient: "existente", action: "find_patient, list_app_appointments y cancel_app_appointment: la primera llamada devuelve la pregunta; decir «Voy a cancelar la cita de Juan Pérez. ¿Lo hago?» y, con su sí, repetir con confirmationId.", call: { name: "find_patient", args: { query: "Juan Pérez" } }, before: "Abría un cuadro de confirmación en pantalla que había que tocar con guantes." },
   { phrase: "Sí, hazlo", topic: "sin-ventanas", action: "Si la última función devolvió needsVoiceConfirmation, repetir esa misma llamada con su confirmationId. Si no había nada pendiente, preguntar qué quiere que haga." },
   { phrase: "Elimina ese control", topic: "sin-ventanas", action: "press_button del botón de eliminar: devuelve la pregunta de la app; leerla en voz alta y, con su sí, repetir con confirmationId. Nunca pedir que toque «Aceptar».", before: "Aparecía «¿Eliminar el control…?» en una ventana del navegador." },
