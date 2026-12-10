@@ -461,7 +461,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     else { viewingRef.current = false; returnToMicRef.current = false; if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current); viewHoldTimerRef.current = null; setLauncher(true); }
                     await settle();
                   }
-                  setNavigationMessage(result.message);
+                  // El texto de result va para Niza (lleva instrucciones); al profesional solo se le muestra cuando algo no se pudo.
+                  setNavigationMessage(result.shown ? "" : result.message);
                   output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
@@ -833,6 +834,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
         <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
         {!sessionOpen && <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
+      </div>
+    );
+  }
+  // Mostrando un resultado (app instalada): una franja delgada abajo, sin tapar lo que se quiere ver (receta, evolución, agenda).
+  if (floating && sessionOpen && !launcher && launcherUsedRef.current && !draft && !error) {
+    return (
+      <div className="fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+4px)] left-3 right-24 z-30 flex items-center gap-2 rounded-full border border-[#e2dfea] bg-white/95 py-1.5 pl-4 pr-1.5 shadow-lg backdrop-blur print:hidden" role="status" aria-live="polite" data-testid="niza-compact">
+        <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
+        <p className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]"><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>
+        <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="min-h-11 shrink-0 rounded-full bg-[#b42332] px-4 text-sm font-semibold text-white disabled:opacity-60" data-testid="niza-compact-finish">Terminar</button>
+        <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
       </div>
     );
   }

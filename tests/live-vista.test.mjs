@@ -55,3 +55,13 @@ test("el profesional sabe qué decir para volver: aviso en pantalla y Niza se lo
   assert.match(liveViewResult("show_app", true).message, /vuelve al micrófono/);
   assert.match(read("../components/gpt-live-panel.tsx"), /niza-return-hint/);
 });
+
+test("mientras muestra un resultado el panel es una franja delgada que no tapa la pantalla, y el texto para Niza no se muestra", () => {
+  const panel = read("../components/gpt-live-panel.tsx");
+  assert.match(panel, /if \(floating && sessionOpen && !launcher && launcherUsedRef\.current && !draft && !error\) \{/);
+  assert.match(panel, /data-testid="niza-compact"/);
+  assert.match(panel, /data-testid="niza-compact-finish"/);
+  assert.match(panel, /setNavigationMessage\(result\.shown \? "" : result\.message\)/);
+  const strip = panel.slice(panel.indexOf('data-testid="niza-compact"') - 450, panel.indexOf('data-testid="niza-compact-finish"'));
+  assert.doesNotMatch(strip, /gpt-live-credit|creditBar|max-h-|w-\[min/, "la franja no lleva la barra de minutos ni una tarjeta alta");
+});
