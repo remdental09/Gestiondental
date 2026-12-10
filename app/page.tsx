@@ -1288,12 +1288,13 @@ export default function Home(){
     if(modalRef.current&&modalRef.current!=="patient")return {filled:false,created:false,message:"Hay otra ventana abierta. Pide cerrarla antes del nuevo ingreso."};
     // Ingreso en curso: la ficha ya se creó con el nombre y el apellido; cada dato nuevo se guarda de inmediato en ella.
     const current=liveIntakeRef.current,currentPatient=current&&Date.now()-current.at<20*60_000?patients.find(item=>item.id===current.id):undefined;
-    const sameName=(intake.fields.name===undefined)||(currentPatient!==undefined&&namesMatch(currentPatient.name,intake.fields.name));
+    const sameName=!intake.differentPerson&&((intake.fields.name===undefined)||(currentPatient!==undefined&&namesMatch(currentPatient.name,intake.fields.name)));
     if(current&&currentPatient&&sameName){
       const f=intake.fields;
       if(intake.skip?.length)newPatientSkippedRef.current=[...new Set([...newPatientSkippedRef.current,...intake.skip])];
       if(intake.problems.length)return {filled:false,created:true,saved:true,patientId:currentPatient.id,problems:intake.problems,message:"Antes de guardar, pregunta: "+intake.problems[0].message};
       const written:string[]=[],payload:Record<string,unknown>={action:"updatePatient",patientId:currentPatient.id,name:currentPatient.name};
+      if(f.name!==undefined&&f.name.trim()&&f.name.trim()!==currentPatient.name){payload.name=f.name.trim();written.push("nombre")}
       if(f.rut!==undefined){const type=f.docType??"rut";payload.rut=displayDocument(f.rut,type);payload.documentType=type;written.push(type==="rut"?"RUT":type==="pasaporte"?"pasaporte":"documento")}
       if(f.birthDate!==undefined){payload.birthDate=f.birthDate;written.push("fecha de nacimiento")}
       if(f.phone!==undefined){payload.phone=f.phone;written.push("teléfono")}
@@ -1341,9 +1342,10 @@ export default function Home(){
         const intakeId=selectedPatientIntakeId??undefined;
         const created=await savePatientDraft(draft,intakeId);
         if(intakeId)setPendingPatientIntakes(previous=>previous.filter(item=>item.id!==intakeId));
+        const occupationNow=profileRef.current.occupation;
         liveIntakeRef.current={id:created.id,at:Date.now(),reasonSet:Boolean(draft.reason.trim())};
         resetModal();
-        const guide=newPatientGuide({...draft,occupation:profileRef.current.occupation,name:created.name},newPatientSkippedRef.current);
+        const guide=newPatientGuide({...draft,occupation:occupationNow,name:created.name},newPatientSkippedRef.current);
         if(!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[]}
         return {filled:true,created:true,saved:true,inProgress:Boolean(guide.nextQuestion),patientId:created.id,name:created.name,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:"Ficha creada y guardada; lo que sigas dictando se guarda de inmediato. "+(guide.nextQuestion?guide.message:"Ya están todos los datos.")};
       }catch(e){return {filled:true,created:false,form:shown,message:e instanceof Error?e.message:"No se pudo crear la ficha."}}

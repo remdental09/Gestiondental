@@ -27,3 +27,11 @@ test("ficha: sin nombre social, identificador tributario, otros teléfonos ni di
   assert.match(fields, /patient-occupation/);
   assert.doesNotMatch(read("app/page.tsx"), /ContactExtras/);
 });
+
+test("ingreso por voz: correcciones de la revisión (nombre completo, otra persona, profesión)", () => {
+  const page = read("app/page.tsx");
+  assert.match(page, /!intake\.differentPerson&&\(/);
+  assert.match(page, /payload\.name=f\.name\.trim\(\)/);
+  assert.match(page, /const occupationNow=profileRef\.current\.occupation;/);
+  assert.match(page, /occupation:occupationNow,name:created\.name/);
+});
