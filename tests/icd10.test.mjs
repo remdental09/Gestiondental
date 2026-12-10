@@ -23,3 +23,13 @@ test("Niza pasa los cambios estructurados al revisor de la ficha", () => {
   assert.match(panel, /gd-dictation-load/);
   assert.match(dictation, /gd-dictation-load/);
 });
+
+test("La fecha clínica dictada viaja con el relato a la ficha y se limpia si no hay fecha", () => {
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  const dictation = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
+  // Niza envía la fecha solo si la dictó con formato válido; si no, undefined.
+  assert.match(panel, /gd-dictation-load",\{detail:\{patientId,transcript,clinicalDate:typeof args\.clinicalDate === "string" && \/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\/\.test\(args\.clinicalDate\) \? args\.clinicalDate : undefined\}\}/);
+  // La ficha la usa como fecha de atención (la guarda en evolución, periodonto y prestaciones) y, sin fecha, la deja vacía (hoy).
+  assert.match(dictation, /setAttentionDate\(typeof detail\?\.clinicalDate === "string" && \/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\/\.test\(detail\.clinicalDate\) \? detail\.clinicalDate : ""\)/);
+  assert.match(dictation, /attentionDate \? \{ clinicalDate:/);
+});
