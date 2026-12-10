@@ -46,6 +46,7 @@ test("el registro ofrece conectar Google Calendar junto con Drive, en un solo pa
   assert.match(reg, /export const CALENDAR_ON_BY_DEFAULT = false;/);
   assert.match(reg, /"\/api\/drive\/connect\?auto=1" \+ \(connectCalendar \? "&withCalendar=1" : ""\)/);
   assert.match(reg, /\/api\/drive\/connect\?calendar=1&auto=1/);
-  assert.match(oauth, /withCalendar \? " " \+ CALENDAR_SCOPE : ""/);
+  // También pide editar: con solo lectura, agendar desde la app fallaba («conectado solo para lectura»).
+  assert.match(oauth, /withCalendar \? " " \+ CALENDAR_SCOPE \+ " " \+ CALENDAR_WRITE_SCOPE : ""/);
   assert.match(oauth, /=== "primary-calendar" && \(tokens\.scope/);
 });

@@ -19,6 +19,7 @@ export function CalendarSources({ onChanged }: { onChanged: () => void }) {
   useEffect(() => {
     const outcome = new URLSearchParams(window.location.search).get("drive");
     if (outcome === "calendar-connected") { setNotice("Calendario conectado. La agenda muestra las citas que tenga esta semana y la próxima."); changed.current(); }
+    if (outcome === "calendar-write-missing") { setError("El calendario quedó conectado, pero solo para ver: Google no dio permiso para editar. Toca «reconecta» y deja marcada la casilla de crear y editar eventos."); changed.current(); }
     if (outcome === "calendar-scope-missing") setError("Google no dio permiso para ver el calendario. Vuelve a conectar y deja marcada la casilla del calendario.");
     if (outcome === "denied") setError("No se autorizó el calendario.");
     fetch("/api/calendar", { cache: "no-store" }).then(r => r.ok ? r.json() as Promise<{ accounts: Account[]; calendars?: Choice[]; agendaSynced?: number }> : null).then(r => { setAccounts(r?.accounts ?? []); setChoices(r?.calendars ?? []); if (r?.agendaSynced) changed.current(); }).catch(() => setAccounts([]));
