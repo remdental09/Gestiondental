@@ -26,13 +26,13 @@ export function AppointmentWhatsApp({ phone, patientName, day, start, clinicName
   sent?: boolean;
   /** Con la cita identificada, el mensaje lleva el enlace «Confirmar / Anular» (no para roles que no pueden avisar). */
   appointment?: AppointmentRef;
-  /** La cita ya está confirmada (por correo, WhatsApp o a mano): el botón sigue para recordarle la hora, sin pedir confirmar ni cambiar el estado. */
+  /** La cita ya está confirmada (por correo, WhatsApp o a mano): el botón sigue para recordarle la hora, con el mismo enlace por si necesita anular; el estado solo cambia si el paciente responde. */
   confirmed?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  const target = appointment && !confirmed ? { ...appointment, day, start } : null;
+  const target = appointment ? { ...appointment, day, start } : null;
   const input = { patientName, day, start, clinicName, confirmed, link: target ? answerLink(answerTokenFor(target)) : undefined };
-  const open = () => { if (confirmed) return; onOpen?.(); if (target) void registerAnswerLink(target).then(ok => setFailed(!ok)); };
+  const open = () => { onOpen?.(); if (target) void registerAnswerLink(target).then(ok => setFailed(!ok)); };
   const direct = confirmationLink(phone, input);
   const label = compact ? (!direct ? "Sin celular: elegir chat" : confirmed ? "Recordar hora por WhatsApp" : sent ? "Reenviar WhatsApp" : "Confirmar por WhatsApp") : "Enviar hora por WhatsApp";
   const size = compact ? "mt-1 min-h-9 gap-1 rounded px-1 text-[12px] sm:min-h-7 sm:text-[11px]" : "min-h-9 gap-2 rounded-lg px-3 text-sm";

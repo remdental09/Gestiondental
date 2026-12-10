@@ -17,7 +17,7 @@ export function longDayLabel(day: string): string {
   return `${parts.weekday} ${parts.day} de ${parts.month}`;
 }
 
-export type ConfirmationInput = { patientName: string; day: string; start: string; clinicName?: string; /** Enlace «Confirmar / Anular»; sin él se pide responder el mensaje. */ link?: string; /** La cita ya está confirmada: solo se recuerda la hora, sin pedir otra confirmación. */ confirmed?: boolean };
+export type ConfirmationInput = { patientName: string; day: string; start: string; clinicName?: string; /** Enlace «Confirmar / Anular»; sin él se pide responder el mensaje. */ link?: string; /** La cita ya está confirmada: se recuerda la hora y, si hay enlace, se ofrece avisar si no puede venir. */ confirmed?: boolean };
 
 /** Mensaje listo para enviar. Solo nombre de pila, día, hora, clínica y (si hay) el enlace para confirmar o anular. */
 export function confirmationText(input: ConfirmationInput): string {
@@ -25,7 +25,7 @@ export function confirmationText(input: ConfirmationInput): string {
   const clinic = input.clinicName?.trim();
   const hour = CLOCK.test(input.start) ? input.start : input.start.trim();
   const intro = `Hola${first ? " " + first : ""}, le escribimos${clinic ? " de " + clinic : ""} para recordarle su cita el ${longDayLabel(input.day)} a las ${hour}.`;
-  if (input.confirmed) return `${intro} Su hora está confirmada. ¡Le esperamos!`;
+  if (input.confirmed) return input.link ? `${intro} Su hora está confirmada. ¡Le esperamos!\n\nSi no puede venir, avísenos aquí:\n${input.link}` : `${intro} Su hora está confirmada. ¡Le esperamos!`;
   if (input.link) return `${intro}\n\nConfirme o anule su hora aquí:\n${input.link}\n\n¡Gracias!`;
   return `${intro} ¿Nos confirma su asistencia? Si no puede venir, avísenos para liberar la hora. ¡Gracias!`;
 }
