@@ -233,3 +233,25 @@ ${code ? `<p style="margin:0 0 20px;font-size:14px;line-height:1.5">Código de v
 </div></div></body></html>`;
   return { subject, text, html };
 }
+
+export type IntakeReceiptEmailInput = { patientName: string; clinicName?: string; receivedAt: string };
+
+/** Acuse de recibo al paciente cuando envía su preingreso y declaración de salud: solo nombre, clínica y fecha (nunca sus respuestas). */
+export function intakeReceiptEmail(input: IntakeReceiptEmailInput): { subject: string; text: string; html: string } {
+  const first = header(input.patientName).split(/\s+/)[0] ?? "";
+  const clinic = header(input.clinicName ?? "");
+  const { day, time } = whenParts(input.receivedAt);
+  const subject = `Recibimos tu declaración de salud${clinic ? ` · ${clinic}` : ""}`;
+  const line = `Recibimos correctamente tus datos de ingreso y tu declaración de salud${clinic ? ` en ${clinic}` : ""} el ${day} a las ${time}.`;
+  const next = "La clínica los revisará y los agregará a tu ficha. En la consulta, el cirujano dentista confirmará contigo tus antecedentes.";
+  const foot = "Este es un aviso automático de recepción y no contiene información clínica. Si no completaste este formulario, puedes ignorar este correo.";
+  const text = [`Hola ${first}:`, "", line, "", next, "", foot].join("\n");
+  const html = `<!doctype html><html lang="es"><body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f">
+<div style="max-width:520px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e4ee">
+<p style="margin:0 0 12px;font-size:16px">Hola ${esc(first)}:</p>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Recibimos correctamente tus <strong>datos de ingreso y tu declaración de salud</strong>${clinic ? ` en ${esc(clinic)}` : ""} el <strong>${esc(day)}</strong> a las <strong>${esc(time)}</strong>.</p>
+<p style="margin:0 0 20px;font-size:15px;line-height:1.5">${esc(next)}</p>
+<p style="margin:0;font-size:12px;color:#6b6a7c">${esc(foot)}</p>
+</div></div></body></html>`;
+  return { subject, text, html };
+}
