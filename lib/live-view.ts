@@ -5,11 +5,13 @@
 
 /** Mientras Niza muestra algo, espera este tiempo en silencio antes de apagarse (sin mostrar: LIVE_IDLE_SECONDS). */
 export const LIVE_SHOW_IDLE_SECONDS = 60;
+/** Aviso en pantalla mientras se muestra un resultado: así el profesional sabe qué decir para volver. */
+export const VIEW_RETURN_HINT = "Di «vuelve al micrófono» para regresar a la pantalla grande. Si no dices nada, vuelve sola en 1 minuto.";
 export const VIEW_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_SHOW_IDLE_SECONDS + " segundos de silencio. Vuelve a tocar el micrófono para otra consulta.";
 
 export const liveViewNames = new Set(["show_app", "show_microphone"]);
 
-export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el profesional va en movimiento la pantalla del micrófono tapa la app. Cuando pida «muéstrame» el resultado (la receta, el certificado, la evolución, la ficha, la agenda), primero abre esa pantalla (open_patient_record, open_section, etc.), confirma que quedó bien con get_screen_state y recién entonces llama show_app; dile en una frase qué está viendo. Cuando diga «vuelve al micrófono», «listo» o «gracias, eso es todo» después de mostrarle algo, llama show_microphone. No llames show_app por tu cuenta si no lo pidió.";
+export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el profesional va en movimiento la pantalla del micrófono tapa la app. Cuando pida «muéstrame» el resultado (la receta, el certificado, la evolución, la ficha, la agenda), primero abre esa pantalla (open_patient_record, open_section, etc.), confirma que quedó bien con get_screen_state y recién entonces llama show_app; dile en una frase qué está viendo y recuérdale que puede decir «vuelve al micrófono» (si no dice nada, vuelve sola en un minuto). Cuando diga «vuelve al micrófono», «listo» o «gracias, eso es todo» después de mostrarle algo, llama show_microphone. No llames show_app por tu cuenta si no lo pidió.";
 
 export const liveViewFunctions = [{
   type: "function" as const, name: "show_app", strict: false,
@@ -33,6 +35,6 @@ export function liveViewResult(name: string, microphoneScreen: boolean, pendingD
     return { shown: false, message: name === "show_app" ? "Ya está a la vista la aplicación: no hay pantalla del micrófono que retirar." : "Esta pantalla no usa la pantalla del micrófono; el micrófono sigue disponible abajo a la derecha." };
   }
   return name === "show_app"
-    ? { shown: true, message: "Se retiró la pantalla del micrófono: ya se ve la aplicación." }
+    ? { shown: true, message: "Se retiró la pantalla del micrófono: ya se ve la aplicación. Recuérdale al profesional, en una frase, que puede decir «vuelve al micrófono»." }
     : { shown: true, message: "Se volvió a la pantalla del micrófono." };
 }
