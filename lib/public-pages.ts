@@ -3,7 +3,7 @@ import { COMPANY_LOCATION, COMPANY_NAME, COMPANY_RUT, PUBLIC_CONTACT_EMAIL } fro
 import { CONTACT_MESSAGE_MAX, CONTACT_MESSAGE_MIN, CONTACT_TOPICS } from "./contact.ts";
 export { PUBLIC_CONTACT_EMAIL };
 export const PUBLIC_UPDATED = "30 de noviembre de 2026";
-export const PRIVACY_UPDATED = "1 de diciembre de 2026";
+export const PRIVACY_UPDATED = "10 de diciembre de 2026";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 /** La dirección se muestra como texto (sin «mailto»); «email_off» evita que Cloudflare la oculte tras un script. */
@@ -64,6 +64,7 @@ export function privacyPage() {
 <li><strong>Datos clínicos de pacientes</strong> que el profesional registra: identificación, odontograma, diagnósticos, evoluciones, presupuestos, pagos, agenda e imágenes. Son datos sensibles y se tratan con reserva.</li>
 <li><strong>Mensajes de contacto:</strong> el nombre, el correo y el texto que envíes por el formulario «Contáctanos», que se guardan en la plataforma, nos llegan por correo y se usan solo para atender tu requerimiento.</li>
 <li><strong>Dictados por voz:</strong> el audio y su transcripción, usados para redactar la evolución clínica.</li>
+<li><strong>Asistente de voz Niza (opcional):</strong> el audio de lo que le dices mientras la tienes abierta y lo que ella responde, para hacer en la aplicación lo que le pides.</li>
 </ul>
 
 <h2>2. Para qué se usan</h2>
@@ -78,14 +79,15 @@ export function privacyPage() {
 <li><strong>Gmail, solo envío (opcional, permiso <em>gmail.send</em>):</strong> envía desde la cuenta que conectes los correos de tu consulta: confirmaciones de cita, presupuestos, documentos clínicos en PDF, enlaces para firmar consentimientos y la copia firmada a tus pacientes; la agenda semanal y las invitaciones a tu equipo; correos de prueba; y, solo como respaldo si falla el envío propio de la aplicación, códigos de ingreso y de seguridad. Algunos envíos son automáticos, como la copia de un consentimiento recién firmado o las confirmaciones y la agenda semanal cuando las activas. No lee, no busca ni borra tus correos.</li>
 <li>Cada permiso se pide por separado y solo cuando activas la función correspondiente. Los tokens de acceso se guardan cifrados y se usan únicamente para esa función.</li>
 <li>Los datos obtenidos de Google se usan solo para mostrar o realizar estas funciones al propio profesional y a las personas de su equipo a las que dé acceso; la empresa no los lee, salvo con tu consentimiento expreso, por seguridad o por obligación legal.</li>
+<li>Si usas el asistente de voz Niza y le pides revisar tu agenda, las citas que lee pueden incluir eventos tomados de tu Google Calendar (título, fecha y hora); esos datos se envían a OpenAI solo durante esa conversación y solo para responderte.</li>
 <li>Si tú conectas y autorizas un asistente externo (por ejemplo, ChatGPT) a tu cuenta de SpeakDent, ese asistente recibe los datos de las fichas que le pidas, que pueden incluir citas tomadas de tu Google Calendar.</li>
 <li>El uso que la aplicación hace de la información recibida de las APIs de Google cumple con la <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Datos de Usuario de los Servicios de API de Google</a>, incluidos los requisitos de uso limitado. Esos datos no se transfieren a terceros, salvo lo necesario para operar el servicio, ni se usan para publicidad ni para entrenar modelos de IA de uso general.</li>
 </ul>
 
 <h2>4. Proveedores que procesan datos</h2>
 <ul>
-<li><strong>Cloudflare:</strong> aloja la aplicación, controla el acceso y almacena la base de datos y las imágenes.</li>
-<li><strong>OpenAI:</strong> recibe el audio y el texto de los dictados para transcribirlos y estructurarlos mediante su API, únicamente para generar la evolución solicitada. Si usas el botón «Ayuda», recibe también la pregunta que escribes sobre el uso de la aplicación. Si en «Imágenes» está activada la opción «Verificar el tipo con IA», recibe además una copia reducida de cada imagen que agregas (salvo las ventanas de Blue Sky Plan, que la app reconoce sola), que puede mostrar datos impresos en ella, solo para reconocer de qué tipo es; puedes desactivarla en esa pantalla. Si usas «Pegar o subir informe», reenvías archivos a informes@speakdent.cl o los subes en «Imagenología recibida» o «Exámenes y pases», recibe una copia del archivo (y, en los reenviados, el asunto y el texto del correo) para leer el centro o laboratorio, quien firma, la fecha, el tipo de examen y el nombre y RUT del paciente (estos dos solo sirven para sugerir la ficha); en los exámenes médicos y pases reenviados copia además su conclusión o indicaciones para que las revises.</li>
+<li><strong>Cloudflare:</strong> aloja la aplicación, controla el acceso y almacena la base de datos y las imágenes. Su servicio de IA (Workers AI) puede ordenar el texto de un dictado como respaldo de OpenAI.</li>
+<li><strong>OpenAI:</strong> recibe el audio y el texto de los dictados para transcribirlos y estructurarlos mediante su API, únicamente para generar la evolución solicitada. Si usas el botón «Ayuda», recibe también la pregunta que escribes sobre el uso de la aplicación. Si en «Imágenes» está activada la opción «Verificar el tipo con IA», recibe además una copia reducida de cada imagen que agregas (salvo las ventanas de Blue Sky Plan, que la app reconoce sola), que puede mostrar datos impresos en ella, solo para reconocer de qué tipo es; puedes desactivarla en esa pantalla. Si usas «Pegar o subir informe», reenvías archivos a informes@speakdent.cl o los subes en «Imagenología recibida» o «Exámenes y pases», recibe una copia del archivo (y, en los reenviados, el asunto y el texto del correo) para leer el centro o laboratorio, quien firma, la fecha, el tipo de examen y el nombre y RUT del paciente (estos dos solo sirven para sugerir la ficha); en los exámenes médicos y pases reenviados copia además su conclusión o indicaciones para que las revises. Si usas el asistente de voz Niza, recibe el audio de la conversación y los datos de la ficha o de la agenda que Niza consulta para cumplir lo que le pides. OpenAI no usa los datos enviados por su API para entrenar sus modelos.</li>
 <li><strong>Google:</strong> inicio de sesión y, si los autorizas, respaldo en tu propio Drive, lectura, creación, cambio y borrado de citas en tu Calendar y envío de correos desde tu Gmail.</li>
 </ul>
 
