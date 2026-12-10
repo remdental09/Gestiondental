@@ -23,7 +23,7 @@ test("la última atención dice qué viene: toma de impresión → probable entr
   assert.match(items[0].because, /Última atención 3 dic: «.*impresión para corona/i);
   assert.equal(items[0].patientName, "Ana Prueba Soto");
   assert.match(prepLine(items[0], now), /^mañana 10:00, Ana Prueba Soto: probable: corona/);
-  assert.equal(prepReminderText(items[0]), "Probable: corona o trabajo de laboratorio de Ana Prueba Soto: confirmar que llegó el trabajo del laboratorio");
+  assert.equal(prepReminderText(items[0]), "Probable: corona o trabajo de laboratorio de Ana Prueba Soto: confirmar que llegó el trabajo del laboratorio. " + items[0].because);
 });
 
 test("la cita sola también lo dice (cirugía, provisorio, prótesis removible)", () => {
@@ -89,4 +89,29 @@ test("ventana de 3 días de trabajo: salta fines de semana vacíos y cuenta los 
   // Con citas el sábado, el sábado cuenta → vie, sáb, lun.
   assert.deepEqual(upcomingWindow("2026-12-10", ["2026-12-12"]), { start: "2026-12-11", end: "2026-12-14" });
   assert.deepEqual(upcomingWindow("2026-12-07", []), { start: "2026-12-08", end: "2026-12-10" });
+});
+
+test("no deduce cirugía ni implante de algo ya hecho: «control de implante» o «se realizó extracción» no bastan", () => {
+  const notes = [note(40, 1, "2026-11-25", "Control de implante P30. Sin hallazgos."), note(41, 2, "2026-12-02", "Se realiza extracción del 3.8 sin complicaciones. Control en una semana.")];
+  const events = [event(50, "2026-12-14", "10:00", "Ana Prueba", 1), event(51, "2026-12-14", "11:00", "Juan Pérez", 2)];
+  const items = upcomingPrep({ events, patients, notes, now });
+  assert.deepEqual(items.filter(item => !item.review).map(item => item.kind), []);
+});
+
+test("sí deduce cirugía cuando la evolución deja algo por hacer", () => {
+  const notes = [note(42, 1, "2026-12-02", "Se programa extracción del 3.8 para la próxima sesión.")];
+  const items = upcomingPrep({ events: [event(52, "2026-12-14", "10:00", "Ana Prueba", 1)], patients, notes, now });
+  assert.deepEqual(items.map(item => item.kind), ["cirugia"]);
+});
+
+test("sin base explícita no propone cirugía: negaciones, lejanía y menciones sueltas", () => {
+  const notes = [
+    note(60, 1, "2026-12-02", "Paciente sin indicación de extracción. Se programa control en un mes."),
+    note(61, 2, "2026-12-02", "Se realizó extracción del 3.8. Se agenda control con radiografía y limpieza general del resto de la boca para el mes siguiente."),
+    note(62, 3, "2026-12-02", "Antecedente de cirugía de cordal en 2019. Planificada profilaxis."),
+  ];
+  const events = [event(70, "2026-12-14", "10:00", "Ana Prueba", 1), event(71, "2026-12-14", "11:00", "Juan Pérez", 2), event(72, "2026-12-14", "12:00", "Marta Ejemplo", 3)];
+  const items = upcomingPrep({ events, patients, notes, now });
+  assert.deepEqual(items.filter(item => !item.review).map(item => item.kind), []);
+  assert.ok(items.every(item => item.review));
 });
