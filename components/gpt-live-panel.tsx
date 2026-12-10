@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
+import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { describeScreen, liveScreenNames, liveScreenState, type LiveScreen } from "@/lib/live-screen";
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
@@ -386,9 +387,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
-                  const result = await runLiveUi(item.name, uiArgs, voiceApproved);
+                  const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
                   setNavigationMessage(result.message);
-                  if (item.name !== "list_buttons") await settle();
+                  if (item.name !== "list_buttons" && item.name !== "look_at_screen") await settle();
                   output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveScreenNames.has(item.name)) {
                   output = JSON.stringify(screenState());

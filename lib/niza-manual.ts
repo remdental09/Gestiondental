@@ -168,6 +168,15 @@ export const NIZA_TOPICS: NizaTopic[] = [
     ],
   },
   {
+    id: "operar-como-persona", title: "Usar la app como una persona: mirar, clic, escribir, teclas",
+    keywords: "mira que ves que hay clic haz clic toca menu tres puntos icono fila tarjeta escribe teclea busca enter escape tab flecha baja sube elige lista opcion selecciona marca casilla doble clic no puedes no encuentras",
+    rules: [
+      "Sin función específica, o si falla, opera como persona: look_at_screen (textos y elementos con referencia e1, e2…) y luego click, type_text, press_key o choose_option con esa referencia. Lee changed y view de cada respuesta y sigue hasta terminar.",
+      "Íconos, menús de tres puntos, filas, tarjetas, horas de la agenda y piezas también se pulsan. Si no lo ves: scroll_screen o look_at_screen con all=true/query antes de decir que no está.",
+      "Mismas reglas: presupuestos solo para revisión humana; lo delicado pide el «sí» hablado; contraseñas y archivos del dispositivo no se hacen por voz.",
+    ],
+  },
+  {
     id: "sin-ventanas", title: "Sin ventanas emergentes; confirmar por voz",
     keywords: "si hazlo dale confirmo confirma no espera autoriza aprueba rechaza ventana emergente cuadro aceptar guantes elimina borra anula cancela la cita quita descarta",
     rules: [
@@ -240,6 +249,12 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "Busca el pasaporte AB123456", topic: "paciente-existente-o-nuevo", patient: "existente", action: "find_patient con «pasaporte AB123456»: busca el documento exacto.", call: { name: "find_patient", args: { query: "pasaporte AB123456" } } },
   { phrase: "Paciente nuevo, solo nombre, apellido, RUT y teléfono", topic: "nuevo-ingreso", patient: "nuevo", action: "Pedir esos cuatro datos y nada más; el resto queda pendiente para después." },
   { phrase: "Llévame a los ajustes", topic: "mapa", action: "«Ajustes» es otro nombre de Configuración: open_section Configuración. Si pide una pantalla que no está en el mapa, preguntar a cuál se refiere.", call: { name: "open_section", args: { section: "Configuración" } } },
+  { phrase: "¿Qué ves en la pantalla?", topic: "operar-como-persona", action: "look_at_screen y resumir en una o dos frases lo principal (sección, ventana abierta, botones clave).", call: { name: "look_at_screen" } },
+  { phrase: "Abre el menú de los tres puntos de esa evolución", topic: "operar-como-persona", action: "look_at_screen con query para hallar el botón del menú, click en él y luego click en la opción que aparece en view.", call: { name: "look_at_screen", args: { query: "evolución" } }, before: "Decía que no tenía una función para eso." },
+  { phrase: "Haz clic en la cita de las diez", topic: "operar-como-persona", action: "look_at_screen en la Agenda, ubicar la tarjeta de las 10:00 y click con su referencia.", call: { name: "look_at_screen", args: { query: "10:00" } } },
+  { phrase: "Busca «limpieza» en el buscador y dale Enter", topic: "operar-como-persona", action: "type_text en el buscador con enter=true; leer view para contar lo que apareció.", call: { name: "type_text", args: { label: "Buscar", text: "limpieza", enter: true } } },
+  { phrase: "Cierra esa ventana", topic: "operar-como-persona", action: "press_key Escape; si la ventana tenía cambios sin guardar, la app pregunta y eso se confirma por voz.", call: { name: "press_key", args: { key: "Escape" } } },
+  { phrase: "En el estado elige «Confirmada»", topic: "operar-como-persona", action: "choose_option con label «Estado» y option «Confirmada» (sirve para listas normales y de la app).", call: { name: "choose_option", args: { label: "Estado", option: "Confirmada" } } },
   { phrase: "¿En qué pantalla estoy?", topic: "mapa", action: "get_screen_state y decir en una frase la sección, la pestaña y, si hay, lo que falta llenar.", call: { name: "get_screen_state" } },
   { phrase: "Ingresa a la agenda", topic: "agenda", action: "Es navegación: open_section Agenda. No es un paciente nuevo.", call: { name: "open_section", args: { section: "Agenda" } } },
   { phrase: "Agrégale el RUT 12.345.678 raya 5 a Ana Prueba", topic: "datos-de-contacto", patient: "existente", action: "find_patient y update_patient_contact con el RUT dictado; no abrir un ingreso nuevo.", call: { name: "find_patient", args: { query: "Ana Prueba" } }, before: "Confundía «agregar RUT» con crear la ficha." },

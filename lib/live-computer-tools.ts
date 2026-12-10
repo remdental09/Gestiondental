@@ -1,0 +1,48 @@
+import { VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
+
+/**
+ * Niza usa la app como una persona (pedido de Luis, 10-dic-2026: «habilitarla para actuar como ser humano haciendo
+ * clic en la aplicación»): mira lo que hay en pantalla, hace clic en cualquier cosa visible, escribe, pulsa teclas
+ * y elige en listas. Funciona en cualquier pantalla, también las que no tienen una herramienta propia.
+ * Cada elemento que ve lleva una referencia corta (e1, e2…) que sigue siendo del mismo elemento mientras exista.
+ * Las reglas de siempre siguen: presupuestos fuera, y eliminar/anular/descartar/cobrar/firmar/cerrar sesión solo
+ * con el «sí» hablado, nunca una ventana en pantalla.
+ */
+export const liveComputerNames = new Set(["look_at_screen", "click", "type_text", "press_key", "choose_option"]);
+
+const REF = { type: "string", description: "Referencia del elemento tal como la dio look_at_screen (por ejemplo «e12»)" } as const;
+const LABEL = { type: "string", description: "Si no tienes la referencia: el texto del elemento tal como se ve" } as const;
+const CONTEXT = { type: "string", description: "Sección o grupo que distingue elementos repetidos" } as const;
+
+export const LIVE_COMPUTER_KEYS = ["Enter", "Escape", "Tab", "Shift+Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Backspace", "Space"] as const;
+
+export const liveComputerFunctions = [
+  {
+    type: "function" as const, name: "look_at_screen", strict: false,
+    description: "Mira la pantalla de SpeakDent como la ve el profesional: títulos, textos, tablas y cada elemento con que se puede interactuar (botones, pestañas, enlaces, casillas, listas, cajas de texto, filas y tarjetas que se pueden tocar, piezas del odontograma), cada uno con una referencia (e1, e2…) y su estado (seleccionada, marcada, vacía, desactivada…). Por defecto muestra lo visible sin desplazarse y avisa si hay más arriba o abajo; all=true trae la pantalla completa y query filtra. Úsala antes de operar una pantalla que no conoces y cada vez que no sepas qué hay. No cambia nada.",
+    parameters: { type: "object", properties: { query: { type: "string", description: "Palabras para filtrar lo que buscas" }, all: { type: "boolean", description: "true para incluir lo que está fuera de la vista" } }, additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "click", strict: false,
+    description: "Hace clic como una persona en cualquier elemento visible: botones, pestañas, menús, opciones de menú, filas, tarjetas, íconos, casillas, piezas del odontograma, días u horas de la agenda. Usa la referencia de look_at_screen (o el texto visible). double=true para doble clic, hover=true solo para pasar el puntero (menús que se abren al pasar). Devuelve lo que cambió y la pantalla nueva (view). Lo delicado (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) devuelve needsVoiceConfirmation: pregunta en voz alta y con su «sí» repite la llamada igual con confirmationId.",
+    parameters: { type: "object", properties: { ref: REF, label: LABEL, context: CONTEXT, double: { type: "boolean" }, hover: { type: "boolean" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "type_text", strict: false,
+    description: "Escribe en una caja de texto, buscador, fecha, hora o editor de texto enriquecido, como si tecleara. Por defecto reemplaza lo que había; mode=append agrega al final; mode=clear la vacía. enter=true pulsa Enter al terminar (buscar o enviar). Fechas y horas dichas («el martes 15», «diez y media») y RUT dictado se adaptan solos. Para formularios de varias cajas dictados es mejor fill_form.",
+    parameters: { type: "object", properties: { ref: REF, label: LABEL, context: CONTEXT, text: { type: "string" }, mode: { type: "string", enum: ["replace", "append", "clear"] }, enter: { type: "boolean" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "press_key", strict: false,
+    description: "Pulsa una tecla en el elemento con foco o en el de la referencia: Enter (aceptar o enviar), Escape (cerrar menú o ventana), Tab / Shift+Tab (siguiente o anterior campo), flechas (moverse en menús, listas, calendario), Home/End, PageUp/PageDown, Backspace, Space. Devuelve la pantalla nueva.",
+    parameters: { type: "object", properties: { key: { type: "string", enum: [...LIVE_COMPUTER_KEYS] }, ref: REF, ...VOICE_CONFIRM_PROPERTY }, required: ["key"], additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "choose_option", strict: false,
+    description: "Elige una opción en cualquier lista: desplegables normales, listas con buscador (combobox), selectores de la app y grupos de opciones. Abre la lista, busca la opción por su texto y la elige; si no existe devuelve las opciones que hay.",
+    parameters: { type: "object", properties: { ref: REF, label: LABEL, context: CONTEXT, option: { type: "string", description: "Texto de la opción a elegir" } }, required: ["option"], additionalProperties: false },
+  },
+];
+
+/** Regla corta para las instrucciones de la sesión: cómo operar como persona. */
+export const LIVE_COMPUTER_INSTRUCTION = "Puedes usar SpeakDent como una persona, en cualquier pantalla: look_at_screen te muestra lo que se ve con referencias (e1, e2…); click hace clic en lo que sea (botones, pestañas, menús, filas, tarjetas, íconos, piezas, días de la agenda), type_text escribe, press_key pulsa teclas (Enter, Escape, Tab, flechas) y choose_option elige en cualquier lista. Prefiere las funciones específicas cuando existan (fichas, agenda, odontograma, documentos, fill_form); si no cubren lo pedido o fallan, opera la pantalla tú: mira, actúa, revisa view/changed y sigue hasta terminar. Si algo no aparece, desplázate (scroll_screen) o mira con all=true antes de decir que no se puede. Nunca le pidas al profesional que toque la pantalla.";

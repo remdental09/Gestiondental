@@ -3,13 +3,15 @@ import { normalizeLabel, pickButton, type ButtonInfo } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { cleanLabel, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
+import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
+import { elementForRef } from "./live-refs.ts";
 
 export { normalizeLabel, pickButton, type ButtonInfo };
 
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
-export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "fill_form"]);
+export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "fill_form", ...liveComputerNames]);
 
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
@@ -18,8 +20,8 @@ export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(
 
 const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carrito de prestaciones)\b/;
 export const isHumanBudgetControl = (label: string) => HUMAN_BUDGET.test(normalizeLabel(label));
-const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
-const HUMAN_MESSAGE = "Los presupuestos los revisa una persona. Puedo abrir la sección para que la revises.";
+export const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
+export const HUMAN_MESSAGE = "Los presupuestos los revisa una persona. Puedo abrir la sección para que la revises.";
 
 
 export const liveUiFunctions = [
@@ -39,8 +41,8 @@ export const liveUiFunctions = [
   },
   {
     type: "function" as const, name: "scroll_screen", strict: false,
-    description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, al inicio o al final. Si hay un diálogo activo, mueve el diálogo.",
-    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom"] } }, required: ["direction"], additionalProperties: false },
+    description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, al inicio o al final. Si hay un diálogo activo, mueve el diálogo; si la página no se mueve, mueve el panel con desplazamiento más grande. Con ref (de look_at_screen) mueve el panel que contiene ese elemento, o lo trae a la vista si no pasas direction.",
+    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom"] }, ref: { type: "string", description: "Referencia de look_at_screen" } }, additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -57,32 +59,34 @@ export const liveUiFunctions = [
     parameters: { type: "object", properties: { label: { type: "string", description: "Nombre del campo tal como se ve" }, text: { type: "string", description: "Texto a escribir" } }, required: ["label", "text"], additionalProperties: false },
   },
   ...liveFormFunctions,
+  ...liveComputerFunctions,
 ];
 
 type UiResult = { written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
-const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
-const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
-const activeDialog = () => Array.from(document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"], [role="dialog"][aria-modal="true"], [role="alertdialog"]')).filter(visible).at(-1);
-const contextLabel = (element: HTMLElement) => {
+export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
+export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
+// Una ventana que se está cerrando (animación de salida, data-state="closed") ya no cuenta como abierta.
+export const activeDialog = () => Array.from(document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"], [role="dialog"][aria-modal="true"], [role="alertdialog"]')).filter(el => visible(el) && el.getAttribute("data-state") !== "closed").at(-1);
+export const contextLabel = (element: HTMLElement) => {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const label = labelledBy(parent) || parent.getAttribute("aria-label");
     if (label) return label.trim().slice(0, 90);
   }
   return "";
 };
-function labelledBy(el: Element) {
+export function labelledBy(el: Element) {
   return (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || "").join(" ").trim();
 }
-const protectedControl = (el: HTMLElement, label: string) => !!el.closest(HUMAN_ONLY) || isHumanBudgetControl(label);
-function allowedLink(el: HTMLElement): boolean {
+export const protectedControl = (el: HTMLElement, label: string) => !!el.closest(HUMAN_ONLY) || isHumanBudgetControl(label);
+export function allowedLink(el: HTMLElement): boolean {
   if (!(el instanceof HTMLAnchorElement)) return true;
   return el.origin === location.origin && ["http:", "https:"].includes(el.protocol) && !el.hasAttribute("download") && (!el.target || el.target === "_self");
 }
 function matchesFilter(label: string, context: string, filter: unknown) {
   return typeof filter !== "string" || normalizeLabel(label + " " + context).includes(normalizeLabel(filter.slice(0, 120)));
 }
-const own = (element: Element) => !!element.closest('[data-testid^="gpt-live"]');
+export const own = (element: Element) => !!element.closest('[data-testid^="gpt-live"]');
 
 function visibleButtons(): { label: string; context: string; element: HTMLElement }[] {
   const found: { label: string; context: string; element: HTMLElement }[] = [];
@@ -95,8 +99,8 @@ function visibleButtons(): { label: string; context: string; element: HTMLElemen
   return found;
 }
 
-type Control = HTMLElement & { disabled: boolean; value: string; labels: NodeListOf<HTMLLabelElement> | null };
-const CONTROL = 'select, textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="password"]):not([type="button"]):not([type="submit"])';
+export type Control = HTMLElement & { disabled: boolean; value: string; labels: NodeListOf<HTMLLabelElement> | null };
+export const CONTROL = 'select, textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="password"]):not([type="button"]):not([type="submit"])';
 
 // Texto de una etiqueta sin el de los controles que envuelve (las opciones de una lista no son parte del nombre).
 function ownLabelText(label: Element | null | undefined): string {
@@ -106,7 +110,7 @@ function ownLabelText(label: Element | null | undefined): string {
   return (copy.textContent || "").replace(/\s+/g, " ").trim();
 }
 
-function controlLabel(element: Control): string {
+export function controlLabel(element: Control): string {
   const aria = element.getAttribute("aria-label") || labelledBy(element);
   if (aria) return aria.trim();
   const own = ownLabelText(element.labels?.[0]);
@@ -143,7 +147,7 @@ function visibleControls(): { label: string; element: Control }[] {
 }
 
 // React sigue el valor con su propio «setter»: hay que usar el nativo y avisar con un evento.
-function setNativeValue(element: Control, value: string) {
+export function setNativeValue(element: Control, value: string) {
   const proto = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(element, value);
   element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
@@ -204,7 +208,10 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   const dialog = activeDialog();
   if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
   if (name === "scroll_screen") {
-    const target = dialog ?? document.scrollingElement;
+    const anchor = typeof args.ref === "string" && args.ref ? elementForRef(args.ref) : null;
+    if (typeof args.ref === "string" && args.ref && !anchor) return { done: false, message: "«" + args.ref + "» ya no está en pantalla. Usa look_at_screen otra vez." };
+    if (anchor && !args.direction) { anchor.scrollIntoView({ block: "center" }); return { done: true, message: "Traje el elemento a la vista." }; }
+    const target = scrollTarget(anchor ?? dialog ?? null);
     if (!target || !["up", "down", "top", "bottom"].includes(String(args.direction))) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
     const before = target.scrollTop;
     const step = Math.max(160, target.clientHeight * 0.8);
@@ -269,8 +276,23 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
 }
 
+const scrolls = (el: Element) => el.scrollHeight > el.clientHeight + 4 && (el === document.scrollingElement || /(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY));
+/** Qué se desplaza: el panel que contiene al elemento o al diálogo, la página, o si la página no se mueve, el panel visible más grande. */
+function scrollTarget(start: Element | null): Element | null {
+  for (let node = start; node; node = node.parentElement) if (scrolls(node)) return node;
+  const page = document.scrollingElement;
+  if (page && scrolls(page)) return page;
+  let best: Element | null = null, area = 0;
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("main *, body > div *"))) {
+    if (own(el) || !scrolls(el) || !visible(el)) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width * rect.height > area) { best = el; area = rect.width * rect.height; }
+  }
+  return best ?? page;
+}
+
 const ASKS = /\b(enviar|reenviar|correo|pdf|imprimir|emitir|elimin\w*|borr\w*|quitar|anular|descartar|limpiar|desconectar|cancelar|cerrar|rechazar|aprobar|vaciar|restaurar|revocar|marcar como realizado|establecer)\b/;
-const likelyAsks = (label: string) => ASKS.test(normalizeLabel(label));
+export const likelyAsks = (label: string) => ASKS.test(normalizeLabel(label));
 
 // ——— Dictado guiado (fill_form): las cajas del formulario abierto, en orden, con su título. ———
 // Fuera de la guía: buscadores y las cajas de dictado libre (la anamnesis tiene su propio dictado que ordena la IA).
