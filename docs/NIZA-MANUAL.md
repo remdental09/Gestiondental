@@ -47,6 +47,7 @@ Tema `datos-de-contacto` · pantallas: Evoluciones, Ficha clínica
 
 - Es un paciente existente: find_patient y luego update_patient_contact (pide su «sí» hablado). No es un ingreso nuevo.
 - El RUT dictado se pasa igual que en el ingreso («… raya 8»); la app lo valida.
+- «Editar datos» está arriba de la ficha, en cualquier pestaña. Si una ventana (anamnesis, borrador…) está encima, primero termínala o ciérrala; con «Editar datos» abierto, fill_form guía caja por caja.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Ingresar un paciente nuevo o corregir sus datos.
 
 ### Ver, comprimir y leer evoluciones
@@ -65,6 +66,7 @@ Tema `evolucion-por-voz` · pantallas: Evoluciones
 - Atención nueva: append_clinical_evolution deja un borrador visible; para corregirlo, get_current_evolution_draft y revise_current_draft (no otro borrador).
 - Evolución ya guardada: list_patient_evolutions + get_evolution y revise_existing_evolution con el texto íntegro. Nunca append para corregir.
 - Guarda con save_reviewed_evolution solo si lo ordena explícitamente; confirma solo con saved=true.
+- Antes de append, get_current_evolution_draft: si ya hay borrador, corrígelo (no crees otro). created=true = quedó en pantalla sin guardar.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Dictar una evolución; Rectificar, corregir o eliminar un dictado o una evolución.
 
 ### Odontograma y numeración de piezas
@@ -80,7 +82,7 @@ Tema `odontograma` · pantallas: Odontograma, Periodontograma
 
 Tema `imagenes` · pantallas: Imagenología, Imagenología recibida
 
-- Primero list_patient_images de la ficha. Si hay varias del tipo pedido, di los tipos (y pieza o fecha) y pregunta «¿Cuál abro?». No elijas la más reciente por tu cuenta.
+- Primero list_patient_images de la ficha (sin patientId usa la ficha abierta). Si hay varias del tipo pedido, di los tipos (y pieza o fecha) y pregunta «¿Cuál abro?». No elijas la más reciente por tu cuenta.
 - Abre la elegida con open_patient_record tab imagenes e imageId: abrir solo la pestaña deja el visor vacío y NO cumple la orden.
 - Si la ficha no tiene, busca en list_received_imaging (bandeja «Imagenología recibida») y abre con open_received_file mode=imagen.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Subir radiografías, fotos y capturas; Subir o recibir por correo informes y radiografías.
@@ -110,7 +112,9 @@ Tema `botones`
 
 - La app es del profesional: pulsa tú con press_button (list_buttons con query si no sabes el nombre). Nunca le digas que lo pulse él.
 - Guardar y enviar se pulsan sin preguntar; eliminar, anular, descartar, cobrar, firmar o cerrar sesión piden su «sí» hablado, nunca una ventana en pantalla (tema sin-ventanas).
-- Si dos botones calzan, pregunta cuál. Afirma que lo pulsaste solo con pressed=true.
+- Si dos botones calzan, pregunta cuál (o repite con context). Dos «Cerrar» iguales de la misma ventana hacen lo mismo: la app pulsa uno sola. Afirma que lo pulsaste solo con pressed=true.
+- Correo de cita: «Enviar confirmación» (en «Próximas citas» de la ficha) muestra la vista previa; con su sí, pulsa «Enviar a…».
+- Si press_button devuelve «No veo…», lee el motivo antes de reintentar: puede haber una ventana encima (ciérrala o termínala primero), o el botón está en otra pestaña o sección (el mensaje dice dónde). Nunca repitas el mismo press_button sin cambiar algo; usa list_buttons con query.
 
 ### Usar la app como una persona: mirar, clic, escribir, teclas
 
@@ -118,6 +122,7 @@ Tema `operar-como-persona`
 
 - Sin función específica, o si falla, opera como persona: look_at_screen (textos y elementos con referencia e1, e2…) y luego click, type_text, press_key o choose_option con esa referencia. Lee changed y view de cada respuesta y sigue hasta terminar.
 - Íconos, menús de tres puntos, filas, tarjetas, horas de la agenda y piezas también se pulsan. Si no lo ves: scroll_screen o look_at_screen con all=true/query antes de decir que no está.
+- Si scroll_screen devuelve atEdge, ya está al inicio o al final: díselo en una frase («ya estás al final») y no vuelvas a mover hacia allá.
 - Mismas reglas: presupuestos solo para revisión humana; lo delicado pide el «sí» hablado; contraseñas y archivos del dispositivo no se hacen por voz.
 
 ### Sin ventanas emergentes; confirmar por voz
@@ -159,6 +164,15 @@ Tema `formularios` · pantallas: Agenda, Anamnesis, Endodoncia, Ortodoncia, Impl
 - Sin caja nombrada: respuesta a la caja que preguntaste; si no preguntaste, askTarget → «¿en qué caja lo pongo?» y luego target.
 - Pregunta solo nextQuestion. «Siguiente» o «no lleva» saltan una opcional; «no», «nada» o «sin alergias» son respuestas (niega) y se escriben. Fechas y horas como se dicen.
 - «Listo» → finish=true. Con done=true lee summary y, con su sí, press_button «Guardar». Una sola caja (evolución) no necesita guía.
+- inProgress=true con nextQuestion o askTarget es el paso normal de la guía, no un error: haz esa pregunta tal cual, una caja a la vez. Un RUT se pasa como lo dictó.
+
+### Mostrar la app y volver al micrófono
+
+Tema `mostrar`
+
+- «Muéstrame…»: primero abre lo pedido (open_patient_record, open_section…), compruébalo con get_screen_state y recién entonces show_app, una sola vez.
+- Si show_app devuelve changed=false, la app ya está a la vista (pantalla grande o franja abajo): di en una frase qué está viendo y no vuelvas a llamar show_app. Si quiere ver otra cosa, ábrela.
+- «Vuelve al micrófono», «listo» o «gracias» después de mostrar → show_microphone.
 
 ### Cuando no entiendes o falta un dato
 
@@ -273,4 +287,13 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «En la fecha pon 15 de diciembre y en el motivo evaluación» | formularios | Con la cita abierta: fill_form con el dictado tal cual; la app convierte la fecha dicha (y la hora, «diez y media») al formato del campo. |  |
 | «Siguiente, eso no lleva» | formularios | fill_form con respuesta «siguiente»: salta la caja opcional preguntada (queda sin registrar) y pregunta la que sigue. «No» o «ninguna» en cambio se escriben: es lo que niega el paciente. | «Sin alergias» no debe dejar la caja vacía: vacío es sin registrar, no niega. |
 | «Listo, eso es todo» | formularios | fill_form con finish=true; lee summary y pregunta si guarda; con su sí, press_button «Guardar». |  |
+| «Baja más» | operar-como-persona | scroll_screen down; si devuelve atEdge, decir «ya estás al final» en una frase y no repetir. | Repetía scroll_screen en Documentación y en la Agenda sin avisar que ya estaba al final. |
+| «Editar datos de Ana Prueba» | datos-de-contacto | find_patient y open_patient_record; «Editar datos» está arriba de la ficha. Si hay una ventana encima, terminarla o cerrarla antes; con el formulario abierto, fill_form. | Pulsaba «Editar datos» con otra ventana encima y repetía «No veo un botón». |
+| «Envíale el correo de confirmación de la cita a Juan Pérez» | agenda | Ficha abierta: press_button «Enviar confirmación» da la vista previa; decir a quién y cuándo y, con su sí, pulsar «Enviar a…». Si no aparece, list_buttons query «correo». | Repetía press_button «Enviar confirmación» en Evoluciones sin encontrarlo, y la vista previa quedaba como fallo. |
+| «Cierra la ventana de la anamnesis» | botones | press_button «Cerrar»: los dos «Cerrar» de la ventana hacen lo mismo y la app pulsa uno. Si hay cambios sin guardar, preguntar antes si los guarda. | Preguntaba entre dos «Cerrar» iguales y después repetía «Cerrar (Anamnesis médico-odontológica)» sin encontrarlo. |
+| «Anota la evolución de hoy: control de implante sin molestias» | evolucion-por-voz | get_current_evolution_draft primero; si no hay borrador, append_clinical_evolution (created=true: queda en pantalla sin guardar). Si ya había uno, corregirlo con revise_current_draft, no crear otro. | Llamaba append_clinical_evolution con un borrador ya abierto y no lo leía. |
+| «¿Tengo hora libre hoy a las siete?» | agenda | get_appointment_availability de hoy a las 19:00 si es de tarde (si dudas, preguntar «¿de la mañana o de la tarde?»). Si responde que la hora debe ser futura, usar la hora de Chile que trae para corregir; no repetir la misma consulta. | Consultaba una hora ya pasada y recibía «La fecha y la hora deben ser futuras». |
+| «¿Qué radiografías tiene?» | imagenes | list_patient_images con la ficha abierta; decir los tipos y preguntar «¿Cuál abro?». | Respondía «Ficha inválida» al listar sin el número de ficha. |
+| «Muéstramelo en la pantalla grande» | mostrar | Abrir antes lo pedido y llamar show_app una vez; con changed=false la app ya se ve: decir qué está viendo y no repetir show_app. | Repetía show_app en Imagenología y respondía «Ya está a la vista la aplicación» cuatro veces. |
+| «Su fecha de nacimiento es el 3 de marzo de 1980» | formularios | Con «Editar datos» abierto y esa caja preguntada: fill_form con respuesta. La pregunta siguiente («RUN / RUT: ¿qué escribo?», inProgress) es el paso normal: hacerla tal cual, una caja a la vez. | La caja se leía «Fecha de nacimientoPendiente de completar.» y cada pregunta guiada quedaba como fallo. |
 | «Sin observaciones» | receta-y-certificado | En el certificado: fill_clinical_document con skip observaciones y preguntar la vigencia. |  |

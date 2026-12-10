@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
-import { liveDraftRevisionError } from "@/lib/live-draft";
+import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
-import { describeScreen, liveScreenNames, liveScreenState, type LiveScreen } from "@/lib/live-screen";
+import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
@@ -455,8 +455,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if (liveViewNames.has(item.name)) {
                   // Retirar o devolver la pantalla del micrófono (solo cambia qué se ve; no toca datos).
                   const showing = item.name === "show_app";
-                  const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current);
-                  if (result.shown) {
+                  const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
+                  if (result.changed) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
                     else { viewingRef.current = false; returnToMicRef.current = false; if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current); viewHoldTimerRef.current = null; setLauncher(true); }
                     await settle();
@@ -577,7 +577,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const problem = liveDraftRevisionError(!!draftRef.current, saving.current, draftRevision.current, args.expectedRevision);
                   output = JSON.stringify(problem ? {saved:false,message:problem} : await acceptDraft(false));
                 } else {
-                  const args = JSON.parse(item.arguments);
+                  const parsedArgs = JSON.parse(item.arguments) as Record<string, unknown>;
+                  // Consultas de una ficha sin patientId: se usa la ficha abierta (antes respondía «Ficha inválida»).
+                  const scoped = withScreenPatient(item.name, parsedArgs, screenRef.current);
+                  const args = scoped.args;
+                  const draftExisted = !!draftRef.current;
                 if (item.name === "append_clinical_evolution" && !draftRef.current) {
                   const report = (content:string) => {
                     if (channel.readyState === "open") channel.send(JSON.stringify({type:"session.commentary.append", delegation_id:null, event_id:crypto.randomUUID(),content}));
@@ -589,11 +593,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const label = writeLabels[item.name];
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
                 const approved = item.name !== "append_clinical_evolution" && !!label && voiceApproved;
-                if (item.name === "append_clinical_evolution") output = JSON.stringify({draftPending:true, saved:false, message:"Hay un borrador en pantalla. Lee get_current_evolution_draft para comprobar cuál es; si ya había uno, no se reemplazó."});
+                // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
+                if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (label && !approved) output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
                 else {
                   const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(args),approved})});
-                  if (response.ok) output = JSON.stringify(await response.json());
+                  if (response.ok) {
+                    const data = await response.json() as unknown;
+                    output = JSON.stringify(scoped.fromScreen && data && typeof data === "object" && !Array.isArray(data) ? { ...data, patientIdFrom: "ficha abierta" } : data);
+                  }
                 }
                 }
                 }, typeof callArgs.answer === "string" ? callArgs.answer : undefined);

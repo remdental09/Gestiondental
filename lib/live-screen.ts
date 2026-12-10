@@ -5,7 +5,7 @@ import type { ScreenDetails } from "./live-ui.ts";
  * campos obligatorios faltan. Cada herramienta de pantalla lo devuelve en `state` y `get_screen_state` lo entrega a
  * pedido, para que Niza confirme dónde quedó y se corrija sola en vez de suponer.
  */
-export type LiveScreen = { section: string; tab?: string; patient?: string };
+export type LiveScreen = { section: string; tab?: string; patient?: string; patientId?: number };
 export type LiveScreenState = LiveScreen & ScreenDetails;
 
 export const liveScreenNames = new Set(["get_screen_state"]);
@@ -21,6 +21,7 @@ export function liveScreenState(screen: LiveScreen | undefined, details: ScreenD
   const base: LiveScreen = screen?.section ? { section: screen.section } : { section: "desconocida" };
   if (screen?.tab) base.tab = screen.tab;
   if (screen?.patient) base.patient = screen.patient;
+  if (screen?.patientId && Number.isSafeInteger(screen.patientId) && screen.patientId > 0) base.patientId = screen.patientId;
   return { ...base, ...(details.dialog ? { dialog: details.dialog } : {}), pendingFields: details.pendingFields, alerts: details.alerts };
 }
 
@@ -28,4 +29,18 @@ export function liveScreenState(screen: LiveScreen | undefined, details: ScreenD
 export function describeScreen(screen: LiveScreen | undefined, withPatient = false): string {
   if (!screen?.section) return "pantalla desconocida";
   return [screen.section, screen.tab, withPatient ? screen.patient : ""].filter(Boolean).join(" › ");
+}
+
+/** Consultas que son de UNA ficha: si Niza no pasa patientId y hay una ficha abierta, se usa esa (no la adivina: es la que se ve). */
+export const PATIENT_SCOPED_READS = new Set(["list_patient_images", "list_patient_evolutions", "get_patient_record", "get_dental_chart", "list_patient_payments"]);
+
+/**
+ * Completa patientId con la ficha abierta cuando falta (fallo real del 10-dic-2026: list_patient_images sin patientId en
+ * Imagenología respondía «Ficha inválida.»). Si Niza pasó un patientId, se respeta tal cual.
+ */
+export function withScreenPatient(name: string, args: Record<string, unknown>, screen: LiveScreen | undefined): { args: Record<string, unknown>; fromScreen: boolean } {
+  const missing = args.patientId === undefined || args.patientId === null || args.patientId === "";
+  const id = screen?.patientId;
+  if (!PATIENT_SCOPED_READS.has(name) || !missing || !id || !Number.isSafeInteger(id) || id <= 0) return { args, fromScreen: false };
+  return { args: { ...args, patientId: id }, fromScreen: true };
 }

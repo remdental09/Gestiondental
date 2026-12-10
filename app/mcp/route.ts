@@ -18,7 +18,7 @@ import { listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, va
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
 import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
-import { isFutureChileAppointment } from "@/lib/appointment-booking";
+import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
 import { blocksOn } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
 import { spokenRut } from "@/lib/live-patient-intake";
@@ -858,12 +858,20 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const day = string(input.day, 10), time = string(input.time, 5);
     const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
     if (!validDate(day) || (name === "create_appointment" || time) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(minutes) || minutes < 15 || minutes > 240 || minutes % 15 !== 0 || (time && Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440)) return { error: "Indica fecha, hora y duración válidas en Chile (15 a 240 minutos, en módulos de 15)." };
-    if (time && !isFutureChileAppointment(day, time)) return { error: "La fecha y la hora deben ser futuras." };
+    // Con la hora de ahora en Chile, para que Niza corrija el año o la mañana/tarde en vez de repetir la consulta
+    // (registro del 9-dic-2026). Consultar un día de hoy cuya hora ya pasó no es error: se muestra el resto del día.
+    let pastTimeNote = "";
+    if (time && !isFutureChileAppointment(day, time)) {
+      const now = chileDateTime();
+      const hint = `Ahora en Chile es ${now.day} a las ${now.time}: revisa el año, el día y si dijo de mañana o de tarde, y pregunta si hay duda.`;
+      if (name === "create_appointment" || day !== now.day) return { error: "La fecha y la hora deben ser futuras. " + hint };
+      pastTimeNote = `Las ${time} de hoy ya pasaron (ahora son las ${now.time}): te muestro la agenda del resto del día.`;
+    }
     // La agenda de la aplicación actualiza Google bajo demanda antes de mostrar los cupos.
     const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
       .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
       .catch(() => "failed" as const);
-    const availability = { ...await appointmentAvailability(ownerId, day, time || undefined, minutes), calendarRefresh };
+    const availability = { ...await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes), calendarRefresh, ...(pastTimeNote ? { note: pastTimeNote } : {}) };
     if (name === "get_appointment_availability") return availability;
     if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability };
     if (calendarRefresh === "failed") return { created: false, error: "No se pudo actualizar Google Calendar para comprobar los cruces. Intenta nuevamente.", availability };

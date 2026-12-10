@@ -1,12 +1,12 @@
 import { spokenRut } from "./live-patient-intake.ts";
-import { normalizeLabel, pickButton, type ButtonInfo } from "./live-labels.ts";
+import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { cleanLabel, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
 
-export { normalizeLabel, pickButton, type ButtonInfo };
+export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
@@ -62,7 +62,7 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -88,15 +88,61 @@ function matchesFilter(label: string, context: string, filter: unknown) {
 }
 export const own = (element: Element) => !!element.closest('[data-testid^="gpt-live"]');
 
+const buttonLabel = (element: HTMLElement) => (element.getAttribute("aria-label") || labelledBy(element) || (element as HTMLInputElement).labels?.[0]?.textContent || (element.tagName === "INPUT" ? (element as HTMLInputElement).value : "") || element.textContent?.trim() || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+
 function visibleButtons(): { label: string; context: string; element: HTMLElement }[] {
   const found: { label: string; context: string; element: HTMLElement }[] = [];
   const scope = activeDialog() ?? document;
   for (const element of Array.from(scope.querySelectorAll<HTMLElement>(SELECTOR))) {
     if (own(element) || !visible(element) || element.matches(":disabled") || element.closest('[aria-disabled="true"]') || !allowedLink(element)) continue;
-    const label = (element.getAttribute("aria-label") || labelledBy(element) || (element as HTMLInputElement).labels?.[0]?.textContent || (element.tagName === "INPUT" ? (element as HTMLInputElement).value : "") || element.textContent?.trim() || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+    const label = buttonLabel(element);
     if (label && !protectedControl(element, label)) found.push({ label, context: contextLabel(element), element });
   }
   return found;
+}
+
+export const dialogTitle = (dialog: HTMLElement) => (dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80);
+
+/** Dónde vive cada botón que Niza suele buscar en la pantalla equivocada (registro de fallos, 9-dic-2026). */
+export const BUTTON_HOMES: Array<{ test: RegExp; where: string }> = [
+  { test: /^editar datos\b/, where: "«Editar datos» está arriba de la ficha clínica, junto al nombre del paciente (en cualquier pestaña): abre la ficha con open_patient_record." },
+  { test: /^(enviar confirmacion|reenviar correo|enviar correo)\b/, where: "El correo de confirmación de una cita está en «Próximas citas» de la ficha (a la derecha; en el celular, más abajo: usa scroll_screen) o en la Agenda al abrir la cita. Búscalo con list_buttons query «correo»." },
+  { test: /^anamnesis\b/, where: "«Anamnesis» está arriba de la ficha clínica: abre la ficha con open_patient_record." },
+];
+
+/**
+ * Mensaje cuando no se encuentra el botón. Si hay una ventana abierta, solo se ven sus botones: se dice cuál es y si el
+ * botón pedido está detrás de ella (antes Niza repetía «No veo…» sin saber que una ventana lo tapaba).
+ */
+function missingButtonMessage(wanted: string, dialog: HTMLElement | undefined): string {
+  const plain = splitWantedLabel(wanted)?.label ?? wanted;
+  if (dialog) {
+    const title = dialogTitle(dialog) || "sin título";
+    // Radix marca con aria-hidden lo que queda detrás de la ventana: se busca sin ese filtro, solo para avisar.
+    const behind = Array.from(document.querySelectorAll<HTMLElement>(SELECTOR)).filter(element => !own(element) && !dialog.contains(element) && !!element.getClientRects().length)
+      .map((element, index) => ({ label: buttonLabel(element), index }));
+    const hit = pickButton(plain, behind);
+    if (hit.match || hit.ambiguous) return `«${plain}» está detrás de la ventana «${title}», que está abierta encima. Termina o cierra esa ventana (con su «sí» si hay cambios sin guardar) y vuelve a intentar; no repitas press_button antes.`;
+    return `No veo «${plain}» en la ventana «${title}», que está abierta. Usa list_buttons para ver sus botones.`;
+  }
+  const home = BUTTON_HOMES.find(item => item.test.test(normalizeLabel(plain)));
+  return "No veo un botón «" + plain + "» en esta pantalla. " + (home ? home.where : "Usa list_buttons con query o abre antes la sección.") + " No repitas el mismo press_button sin cambiar algo.";
+}
+
+/** Busca el botón pedido; si no calza, prueba el formato con que lo listó la app: «Cerrar (Anamnesis…)» o «Cerrar (2)». */
+export function findWantedButton(wanted: string, candidates: ButtonInfo[]): { match?: ButtonInfo; ambiguous?: string[] } {
+  const first = pickButton(wanted, candidates);
+  if (first.match) return first;
+  const split = splitWantedLabel(wanted);
+  if (!split) return first;
+  const scoped = split.context ? candidates.filter(button => normalizeLabel(button.context ?? "").includes(normalizeLabel(split.context!))) : candidates;
+  const again = pickButton(split.label, scoped);
+  if (again.match) return again;
+  if (split.position) {
+    const same = scoped.filter(button => normalizeLabel(button.label) === normalizeLabel(split.label));
+    if (same[split.position - 1]) return { match: same[split.position - 1] };
+  }
+  return again.ambiguous ? again : first;
 }
 
 export type Control = HTMLElement & { disabled: boolean; value: string; labels: NodeListOf<HTMLLabelElement> | null };
@@ -106,8 +152,24 @@ export const CONTROL = 'select, textarea, input:not([type="hidden"]):not([type="
 function ownLabelText(label: Element | null | undefined): string {
   if (!label) return "";
   const copy = label.cloneNode(true) as Element;
+  // Lo que va después de la caja dentro del mismo <label> son avisos («Pendiente de completar.»), no su nombre:
+  // antes Niza decía «Escribí Fecha de nacimientoPendiente de completar.» (registro del 9-dic-2026).
+  const control = copy.querySelector("select, textarea, input");
+  if (control) {
+    let node: Node | null = control;
+    while (node && node !== copy) {
+      let next = node.nextSibling;
+      while (next) { const after: ChildNode | null = next.nextSibling; next.parentNode?.removeChild(next); next = after; }
+      node = node.parentNode;
+    }
+  }
   copy.querySelectorAll("select, option, textarea, input, [role=alert]").forEach(node => node.remove());
-  return (copy.textContent || "").replace(/\s+/g, " ").trim();
+  const text = (copy.textContent || "").replace(/\s+/g, " ").trim();
+  if (text) return text;
+  // Caja antes del título (<label><input> Nombre</label>): se usa todo el texto sin los controles, como antes.
+  const whole = label.cloneNode(true) as Element;
+  whole.querySelectorAll("select, option, textarea, input, [role=alert]").forEach(node => node.remove());
+  return (whole.textContent || "").replace(/\s+/g, " ").trim();
 }
 
 export function controlLabel(element: Control): string {
@@ -213,10 +275,18 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     if (anchor && !args.direction) { anchor.scrollIntoView({ block: "center" }); return { done: true, message: "Traje el elemento a la vista." }; }
     const target = scrollTarget(anchor ?? dialog ?? null);
     if (!target || !["up", "down", "top", "bottom"].includes(String(args.direction))) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
-    const before = target.scrollTop;
-    const step = Math.max(160, target.clientHeight * 0.8);
-    target.scrollTop = args.direction === "top" ? 0 : args.direction === "bottom" ? target.scrollHeight : before + (args.direction === "down" ? step : -step);
-    return { done: target.scrollTop !== before, message: target.scrollTop !== before ? "Moví la pantalla." : "La pantalla ya está en ese extremo." };
+    const direction = String(args.direction);
+    const move = (element: Element) => {
+      const before = element.scrollTop;
+      const step = Math.max(160, element.clientHeight * 0.8);
+      element.scrollTop = direction === "top" ? 0 : direction === "bottom" ? element.scrollHeight : before + (direction === "down" ? step : -step);
+      return element.scrollTop !== before;
+    };
+    if (move(target)) return { done: true, message: "Moví la pantalla." };
+    // La página ya no se mueve, pero puede haber otro panel que sí (la grilla de la agenda, una lista larga): se prueba ese.
+    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) return { done: true, message: "Moví el panel con desplazamiento de la pantalla." };
+    const edge = direction === "up" || direction === "top" ? "inicio" : "final";
+    return { done: false, atEdge: edge, message: `Ya está al ${edge}: no hay más ${edge === "inicio" ? "arriba" : "abajo"}. Díselo al profesional en una frase («ya estás al ${edge}») y no vuelvas a mover hacia allá.` };
   }
   const buttons = visibleButtons();
   if (name === "list_buttons") {
@@ -234,9 +304,9 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (isHumanBudgetControl(wanted)) return { pressed: false, message: HUMAN_MESSAGE };
   const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index })).filter(button => matchesFilter("", button.context || "", args.context));
-  const { match, ambiguous } = pickButton(wanted, candidates);
-  if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
-  if (!match) return { pressed: false, message: "No veo un botón «" + wanted + "» en esta pantalla. Usa list_buttons o abre antes la sección." };
+  const { match, ambiguous } = findWantedButton(wanted, candidates);
+  if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál (o repite con context)." };
+  if (!match) return { pressed: false, message: missingButtonMessage(wanted, dialog) };
   const target = buttons[match.index];
   // Sin ventanas emergentes: lo delicado se pregunta en voz alta y se pulsa solo con el «sí» hablado.
   if (isMutatingButton(target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");
@@ -264,7 +334,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
         const email = dialog?.querySelector('[data-testid="appointment-mail-email"]')?.textContent?.trim() ?? "";
         const date = dialog?.querySelector('[data-testid="appointment-mail-date"]')?.textContent?.trim() ?? "";
         const previous = dialog?.querySelector('[data-testid="appointment-mail-previous"]')?.textContent?.trim();
-        return { pressed: true, done: false, message: `Vista previa: ${recipient}, ${email}, ${date}. ${previous || "No consta envío anterior."} Todavía no se ha enviado este correo.` };
+        return { pressed: true, done: false, inProgress: true, message: `Vista previa: ${recipient}, ${email}, ${date}. ${previous || "No consta envío anterior."} Todavía no se ha enviado este correo: dile a quién y para cuándo, y con su «sí» pulsa el botón «Enviar a…» de la vista previa.` };
       }
       await new Promise(resolve => setTimeout(resolve, 200));
     }
@@ -277,6 +347,12 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
 }
 
 const scrolls = (el: Element) => el.scrollHeight > el.clientHeight + 4 && (el === document.scrollingElement || /(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY));
+/** Paneles visibles con desplazamiento propio, del más grande al más chico. */
+function scrollablePanels(): Element[] {
+  return Array.from(document.querySelectorAll<HTMLElement>("main *, body > div *")).filter(el => !own(el) && scrolls(el) && visible(el))
+    .map(el => ({ el, area: el.getBoundingClientRect().width * el.getBoundingClientRect().height })).sort((a, b) => b.area - a.area).map(item => item.el).slice(0, 6);
+}
+
 /** Qué se desplaza: el panel que contiene al elemento o al diálogo, la página, o si la página no se mueve, el panel visible más grande. */
 function scrollTarget(start: Element | null): Element | null {
   for (let node = start; node; node = node.parentElement) if (scrolls(node)) return node;
@@ -358,7 +434,9 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     : (written.length ? "Escribí " + written.join(", ") + ". " : "") + progress.nextQuestion;
   return {
     // done=true solo con el formulario completo: recién ahí Niza lee summary y ofrece guardar.
-    done: !problems.length && !plan.askTarget && progress.done, written, ...(problems.length ? { problems } : {}), ...(plan.askTarget ? { askTarget: plan.askTarget } : {}),
+    done: !problems.length && !plan.askTarget && progress.done,
+    // Preguntar la caja siguiente o «¿en qué caja lo pongo?» es el paso normal de la guía, no un fallo.
+    ...(!problems.length && !progress.done ? { inProgress: true } : {}), written, ...(problems.length ? { problems } : {}), ...(plan.askTarget ? { askTarget: plan.askTarget } : {}),
     ...(progress.nextQuestion && !plan.askTarget ? { nextQuestion: progress.nextQuestion } : {}),
     ...(progress.done || args.finish === true ? { summary: progress.summary } : {}),
     boxes: progress.boxes, message,
