@@ -87,7 +87,7 @@ export function UpcomingPrep({ events, patients, notes, reminders, onOpenPatient
   const byDay = items.reduce<Record<string, PrepItem[]>>((acc, item) => { (acc[item.day] ??= []).push(item); return acc; }, {});
   const dayName = (day: string) => day === today ? "Hoy" : new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`)).replace(/^./, c => c.toUpperCase());
   return <section aria-label="Lo que viene" data-testid="upcoming-prep" className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
-    <h2 className="flex items-center gap-2 text-lg font-semibold text-amber-950"><CalendarClock className="size-5 text-amber-700" />Lo que viene · próximos {UPCOMING_DAYS} días</h2>
+    <h2 className="flex items-center gap-2 text-lg font-semibold text-amber-950"><CalendarClock className="size-5 text-amber-700" />Lo que viene · próximos {UPCOMING_DAYS} días de trabajo</h2>
     <p className="mt-1 text-xs text-amber-900">SpeakDent revisó la agenda y la última atención de cada paciente. Son sugerencias de preparación: tú decides.</p>
     {failed && <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-900"><span>No pude dejar los recordatorios automáticos.</span><Button size="sm" variant="outline" onClick={() => { setFailed(false); setRetry(n => n + 1); }}>Reintentar</Button></div>}
     <div className="mt-3 space-y-3">
