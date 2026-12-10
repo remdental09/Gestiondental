@@ -22,15 +22,16 @@ test("eliminar paciente: solo titular o administrador, con nombre exacto", () =>
   assert.match(route, /eq\(patients\.ownerId, user\.userId\)/);
 });
 
-test("eliminar paciente: el basurero del buscador abre una ventana de confirmación con el nombre", () => {
+test("eliminar paciente: el basurero está en la lista de Pacientes, no en los buscadores, y abre una confirmación con el nombre", () => {
   const search = read("components/patient-search.tsx");
-  assert.match(search, /patient-search-delete-/);
-  assert.match(search, /Eliminar a \$\{patient\.name\}/);
+  assert.doesNotMatch(search, /Trash2|onDelete|patient-search-delete/);
   const dialog = read("components/delete-patient-dialog.tsx");
   assert.match(dialog, /Vas a eliminar un paciente/);
   assert.match(dialog, /No, conservar/);
   const page = read("app/page.tsx");
-  assert.match(page, /onDelete=\{spaceRole==="titular"\|\|spaceRole==="admin"\?askDeletePatient:undefined\}/);
+  assert.match(page, /data-testid=\{`patient-list-delete-\$\{p\.id\}`\}/);
+  assert.match(page, /\(spaceRole==="titular"\|\|spaceRole==="admin"\)&&<button type="button" onClick=\{\(\)=>askDeletePatient\(p\.id\)\}/);
+  assert.doesNotMatch(page, /onDelete=\{spaceRole==="titular"/);
   assert.match(page, /\/api\/pacientes\/eliminar/);
 });
 

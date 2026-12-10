@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Search, Trash2, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import { displayDocument } from "@/lib/patient-document";
 import { isSearchShortcut, RECENT_PATIENTS_KEY, rememberPatient, searchPatients, type SearchablePatient } from "@/lib/patient-search";
 
@@ -14,12 +14,10 @@ type Props = {
   onOpen: (id: number) => void;
   /** Sin esta función (p. ej. asistente) no se ofrece crear la ficha. */
   onCreate?: (name: string) => void;
-  /** Sin esta función no se ofrece el basurero. La confirmación la pide quien la recibe. */
-  onDelete?: (id: number) => void;
 };
 
 /** Buscador fijo de la cabecera: siempre visible en pantallas anchas, un toque en las angostas, ⌘K / Ctrl K / «/». */
-export function PatientSearch({ patients, activeId, onOpen, onCreate, onDelete }: Props) {
+export function PatientSearch({ patients, activeId, onOpen, onCreate }: Props) {
   const [query, setQuery] = useState(""), [listOpen, setListOpen] = useState(false), [panelOpen, setPanelOpen] = useState(false);
   const [index, setIndex] = useState(0), [recent, setRecent] = useState<number[]>([]), [mac, setMac] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -104,12 +102,11 @@ export function PatientSearch({ patients, activeId, onOpen, onCreate, onDelete }
         {listOpen && (typed || results.length > 0) && <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-[60dvh] overflow-y-auto rounded-xl border border-[#e9e0d8] bg-white p-1 shadow-xl" onMouseDown={event => event.preventDefault()}>
           {!typed && <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#6e6b7b]">Fichas recientes</p>}
           <ul id="patient-search-list" role="listbox" aria-label={typed ? "Pacientes encontrados" : "Fichas recientes"}>
-            {results.map((patient, position) => <li key={patient.id} id={`patient-search-${patient.id}`} role="option" aria-selected={position === active} className="flex items-center gap-1">
-              <button type="button" tabIndex={-1} className={`flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 rounded-lg px-3 py-2 text-left text-sm ${position === active ? "bg-[#efe9e3]" : "hover:bg-[#f9f4ef]"}`} onMouseEnter={() => setIndex(position)} onClick={() => choose(patient.id)}>
+            {results.map((patient, position) => <li key={patient.id} id={`patient-search-${patient.id}`} role="option" aria-selected={position === active}>
+              <button type="button" tabIndex={-1} className={`flex min-h-11 w-full flex-wrap items-center gap-x-2 rounded-lg px-3 py-2 text-left text-sm ${position === active ? "bg-[#efe9e3]" : "hover:bg-[#f9f4ef]"}`} onMouseEnter={() => setIndex(position)} onClick={() => choose(patient.id)}>
                 <span className="font-semibold text-[#37353e]">{patient.name}</span>
                 {patient.rut ? <span className="text-xs text-[#6e6b7b]">{displayDocument(patient.rut)}</span> : null}
               </button>
-              {onDelete && <button type="button" tabIndex={-1} className="flex size-11 shrink-0 items-center justify-center rounded-lg text-[#a43542] hover:bg-rose-50" aria-label={`Eliminar a ${patient.name}`} title="Eliminar paciente" data-testid={`patient-search-delete-${patient.id}`} onClick={() => { close(); input.current?.blur(); onDelete(patient.id); }}><Trash2 className="size-4" /></button>}
             </li>)}
           </ul>
           {typed && !results.length && <p className="px-3 py-2 text-sm text-[#6e6b7b]" role="status">No hay pacientes que coincidan.</p>}
