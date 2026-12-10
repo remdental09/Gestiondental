@@ -794,8 +794,11 @@ export default function Home(){
   // Aviso de preingreso recibido: banner en cualquier sección (solo nombre y hora), sonido opcional por equipo.
   const [intakeAlertDismissed,setIntakeAlertDismissed]=useState<number[]>([]),[intakeAlertSound,setIntakeAlertSound]=useState(false);
   const intakeAlertSeenRef=useRef<number[]|null>(null);
+  // Reloj de cada minuto: el banner deja de anunciar lo que pasó la ventana de 12 h aunque la lista no cambie.
+  const [intakeAlertNow,setIntakeAlertNow]=useState(()=>Date.now());
+  useEffect(()=>{const timer=window.setInterval(()=>setIntakeAlertNow(Date.now()),60_000);return()=>window.clearInterval(timer)},[]);
   useEffect(()=>{try{setIntakeAlertDismissed(readDismissed(window.localStorage.getItem(INTAKE_ALERT_DISMISSED_KEY)));setIntakeAlertSound(window.localStorage.getItem(INTAKE_ALERT_SOUND_KEY)==="1")}catch{/* Safari privado */}},[]);
-  const intakeAlerts=useMemo(()=>!viewerEmail||needsRegistration||spaceRole==="asistente"?[]:intakesToAnnounce(pendingPatientIntakes,intakeAlertDismissed,Date.now()),[pendingPatientIntakes,intakeAlertDismissed,viewerEmail,needsRegistration,spaceRole]);
+  const intakeAlerts=useMemo(()=>!viewerEmail||needsRegistration||spaceRole==="asistente"?[]:intakesToAnnounce(pendingPatientIntakes,intakeAlertDismissed,intakeAlertNow),[pendingPatientIntakes,intakeAlertDismissed,intakeAlertNow,viewerEmail,needsRegistration,spaceRole]);
   useEffect(()=>{
     if(loading)return;
     const arrived=newArrivals(intakeAlertSeenRef.current,intakeAlerts);
@@ -804,12 +807,8 @@ export default function Home(){
   },[loading,pendingPatientIntakes,intakeAlerts,intakeAlertSound]);
   const dismissIntakeAlerts=()=>{const next=addDismissed(intakeAlertDismissed,intakeAlerts.map(item=>item.id));setIntakeAlertDismissed(next);try{window.localStorage.setItem(INTAKE_ALERT_DISMISSED_KEY,JSON.stringify(next))}catch{/* Safari privado */}};
   const toggleIntakeAlertSound=()=>{const next=!intakeAlertSound;setIntakeAlertSound(next);try{window.localStorage.setItem(INTAKE_ALERT_SOUND_KEY,next?"1":"0")}catch{/* Safari privado */}if(next)playIntakeChime()};
-  const openIntakeFromAlert=(item:IntakeAlertItem)=>{
-    const intake=pendingPatientIntakes.find(entry=>entry.id===item.id);
-    if(intakeAlerts.length>1||!intake){void openReceivedPatientIntake();return}
-    openNewPatientForm("");
-    window.setTimeout(()=>choosePendingPatientIntake(intake.id,intake),80);
-  };
+  // Abre por la misma vía que «Preingresos recibidos»: recarga el preingreso completo (con la declaración de salud) antes de elegirlo.
+  const openIntakeFromAlert=(item:IntakeAlertItem)=>void openReceivedPatientIntake(intakeAlerts.length>1?undefined:item.id);
   // Elimina un preingreso pendiente (p. ej. de prueba): borra los datos que envió el paciente. Pide confirmar; no toca fichas.
   const [discardingIntakeId,setDiscardingIntakeId]=useState<number|null>(null),[intakeDiscardError,setIntakeDiscardError]=useState("");
   const discardPatientIntake=async(intake:PendingPatientIntake)=>{
@@ -824,12 +823,14 @@ export default function Home(){
     }catch(error){setIntakeDiscardError(error instanceof Error?error.message:"No se pudo eliminar el preingreso.")}
     finally{setDiscardingIntakeId(null)}
   };
-  const openReceivedPatientIntake=async()=>{
+  const openReceivedPatientIntake=async(intakeId?:number)=>{
     openNewPatientForm("");
     const received=await refreshPendingPatientIntakes();
     if(!received)return;
     window.setTimeout(()=>{
-      if(received.length===1)choosePendingPatientIntake(received[0].id,received[0]);
+      const chosen=intakeId?received.find(item=>item.id===intakeId):undefined;
+      if(chosen)choosePendingPatientIntake(chosen.id,chosen);
+      else if(received.length===1)choosePendingPatientIntake(received[0].id,received[0]);
       else if(received.length>1)document.getElementById("patient-intake-select")?.focus();
     },80);
   };

@@ -54,3 +54,11 @@ test("el banner está en la app, sin datos clínicos, y se oculta mientras se re
   assert.match(page, /hiddenTicks%3!==0/);
   assert.match(page, /fetch\("\/api\/ingreso-paciente\/pendientes"/);
 });
+
+test("abrir desde el aviso recarga el preingreso completo (con declaración de salud) y el aviso vence aunque la lista no cambie", () => {
+  const page = source("app/page.tsx");
+  assert.match(page, /const openIntakeFromAlert=\(item:IntakeAlertItem\)=>void openReceivedPatientIntake\(/);
+  const open = page.slice(page.indexOf("const openReceivedPatientIntake=async(intakeId?:number)=>{"));
+  assert.ok(open.indexOf("await refreshPendingPatientIntakes()") < open.indexOf("choosePendingPatientIntake(chosen.id,chosen)"));
+  assert.match(page, /intakesToAnnounce\(pendingPatientIntakes,intakeAlertDismissed,intakeAlertNow\)/);
+});
