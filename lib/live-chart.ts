@@ -8,9 +8,12 @@ import { chileToFdiTooth, fdiToChile, formatFdiTooth, isFdiTooth } from "./tooth
 
 export const liveChartNames = new Set(["mark_teeth"]);
 
+/** askVoiceConfirmation corta en 400 caracteres: un resumen más largo no se confirma (se pide dividir en tandas). */
+export const TOOTH_MARKS_MAX_QUESTION = 390;
+
 export const CHART_OPEN_QUESTION = "¿Qué piezas quieres marcar y qué les hago?";
 
-export const LIVE_CHART_INSTRUCTION = "Odontograma por piezas: cuando pida entrar, llenar, editar o trabajar el odontograma de un paciente, ábrelo con open_patient_record tab odontograma y pregunta abierto «" + CHART_OPEN_QUESTION + "». Nunca recorras las piezas una por una ni preguntes por las 32: el profesional marca solo lo que va a trabajar. Si en la misma frase ya dijo piezas y qué marcar, no preguntes: ve directo. Acepta varias piezas en una respuesta («la 14 caries oclusal en dentina, la 36 corona y la 46 ausente») y pásalas juntas a mark_teeth en changes, con la pieza tal como la dijo (número chileno o FDI con punto); si varias piezas llevan lo mismo («pieza 1, 2, 4, 5, 7 y 8 sanas»), un solo cambio con teeth y status «Sin hallazgos». mark_teeth arma el resumen y devuelve needsVoiceConfirmation: léelo una vez completo y, con su «sí», repite la llamada con confirmationId; se guarda todo junto, sin preguntar pieza por pieza. Si devuelve questions, pregunta solo eso (por ejemplo la profundidad de una caries o qué marcar en una pieza que nombró sin decir qué) y vuelve a llamar con lo que falte. Al terminar responde corto («Marcadas.») y pregunta «¿Algo más?»; si dice que no, listo. Si una pieza falla (failed), di cuál y por qué con su message. Lo que mark_teeth no cubre (material de corona, motivo de ausencia, quitar un hallazgo) se hace en la pantalla como siempre. Si es el dictado de una evolución con piezas, sigue el flujo de la evolución (revisor de la ficha), no mark_teeth.";
+export const LIVE_CHART_INSTRUCTION = "Odontograma por piezas: cuando pida entrar, llenar, editar o trabajar el odontograma de un paciente, ábrelo con open_patient_record tab odontograma y pregunta abierto «" + CHART_OPEN_QUESTION + "». Nunca recorras las piezas una por una ni preguntes por las 32: el profesional marca solo lo que va a trabajar. Si en la misma frase ya dijo piezas y qué marcar, no preguntes: ve directo. Acepta varias piezas en una respuesta («la 14 caries oclusal en dentina, la 36 corona y la 46 ausente») y pásalas juntas a mark_teeth en changes, con la pieza tal como la dijo (número chileno o FDI con punto); si varias piezas llevan lo mismo («pieza 1, 2, 4, 5, 7 y 8 sanas»), un solo cambio con teeth y status «Sin hallazgos». mark_teeth arma el resumen y devuelve needsVoiceConfirmation: léelo una vez completo y, con su «sí», repite la llamada con confirmationId; se guarda todo junto, sin preguntar pieza por pieza. Si devuelve questions, pregunta solo eso (por ejemplo la profundidad de una caries o qué marcar en una pieza que nombró sin decir qué) y vuelve a llamar con lo que falte. Al terminar responde corto («Marcadas.») y pregunta «¿Algo más?»; si dice que no, listo. Si una pieza falla (failed), di cuál y por qué con su message. Si devuelve tooLong, divide en tandas. Lo que mark_teeth no cubre (material de corona, motivo de ausencia, quitar un hallazgo) se hace en la pantalla como siempre. Si es el dictado de una evolución con piezas, sigue el flujo de la evolución (revisor de la ficha), no mark_teeth.";
 
 const SURFACE_WORDS: [RegExp, string][] = [
   [/^(v|b|vestibular(es)?|bucal(es)?|labial(es)?)$/, "V"],
@@ -141,6 +144,8 @@ export const liveChartFunctions = [{
   parameters: { type: "object", properties: {
     patientId: { type: "integer", minimum: 1, description: "ID de la ficha (si se omite, la ficha abierta)" },
     fullName: { type: "string", description: "Nombre tal como figura en la ficha" },
+    identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si el servidor la pide" },
+    identityRut: { type: "string", description: "RUT para distinguir homónimos, si el servidor lo pide" },
     changes: { type: "array", maxItems: 32, description: "Una entrada por pieza nombrada, en el orden dictado", items: { type: "object", properties: {
       tooth: { type: "string", description: "Pieza tal como la dijo: número chileno (14) o FDI con punto (2.6)" },
       teeth: { type: "array", items: { type: "string" }, maxItems: 32, description: "Varias piezas con el mismo cambio («pieza 1, 2, 4, 5, 7 y 8 sanas» → [\"1\",\"2\",\"4\",\"5\",\"7\",\"8\"]); en vez de tooth" },

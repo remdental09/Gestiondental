@@ -16,6 +16,12 @@ export async function POST(request: Request) {
   const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:data.name === "list_agenda" ? {...args,offset} : args});
   const value = result.structuredContent ?? result.content;
   const serialized = JSON.stringify(value);
+  // Un cambio guardado puede traer el odontograma completo: se responde solo lo esencial (saved, error…) para no partir
+  // la respuesta en fragmentos y perder saved=true; repetir con offset volvería a escribir.
+  if (liveWrites.includes(data.name) && serialized.length > 6000 && value && typeof value === "object" && !Array.isArray(value)) {
+    const compact = Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, item]) => item === null || ["string", "number", "boolean"].includes(typeof item) || (Array.isArray(item) && item.every(entry => typeof entry === "string"))));
+    return Response.json({ ...compact, compact: true }, { headers: { "Cache-Control": "no-store" } });
+  }
   const output = serialized.length > 6000 ? { fragment: serialized.slice(offset,offset+6000), nextOffset: offset+6000 < serialized.length ? offset+6000 : null } : value;
   return Response.json(output,{headers:{"Cache-Control":"no-store"}});
 }

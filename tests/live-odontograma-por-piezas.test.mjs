@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CHART_OPEN_QUESTION, LIVE_CHART_INSTRUCTION, describeToothMarks, liveChartFunctions, planToothMarks, spokenStatus, spokenSurfaces, spokenTooth, summarizeToothMarks } from '../lib/live-chart.ts';
+import { CHART_OPEN_QUESTION, TOOTH_MARKS_MAX_QUESTION, LIVE_CHART_INSTRUCTION, describeToothMarks, liveChartFunctions, planToothMarks, spokenStatus, spokenSurfaces, spokenTooth, summarizeToothMarks } from '../lib/live-chart.ts';
 import { NIZA_EXAMPLES, consultNizaManual } from '../lib/niza-manual.ts';
 
 const base = { patientId: 7, fullName: 'Ana Prueba' };
@@ -97,4 +97,23 @@ test('odontograma por piezas: Niza tiene la función y el manual la enseña', ()
     assert.deepEqual(plan.questions, [], example.phrase);
     assert.ok(plan.actions.length >= 3, example.phrase);
   }
+});
+
+test('odontograma por piezas: revisión de Codex (resumen largo, «sí» atado a la ficha, homónimos, respuestas grandes)', () => {
+  // Un resumen que no cabe en la pregunta hablada no se confirma: se pide dividir en tandas.
+  const many = planToothMarks({ ...base, changes: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map((tooth, i) => ({ tooth, surfaces: [['mesial', 'distal', 'oclusal'][i % 3]], condition: 'caries', depth: ['esmalte', 'dentina_superficial', 'dentina_profunda', 'pulpar'][i % 4] })) });
+  assert.ok(describeToothMarks(many, 'Ana Prueba').length > TOOTH_MARKS_MAX_QUESTION);
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /question\.length > TOOTH_MARKS_MAX_QUESTION/);
+  // El «sí» se registra y se comprueba contra la ficha resuelta, no contra lo que dijo Niza.
+  assert.match(panel, /liveChartNames\.has\(item\.name\) \? false : takeVoiceConfirmation/);
+  assert.match(panel, /takeVoiceConfirmation\(item\.name, chartArgs\)/);
+  assert.match(panel, /askVoiceConfirmation\(item\.name, chartArgs, question\)/);
+  // Homónimos: la función acepta RUT o fecha de nacimiento y los pasa al servidor.
+  const props = liveChartFunctions[0].parameters.properties;
+  assert.ok(props.identityRut && props.identityBirthDate);
+  assert.equal(planToothMarks({ ...base, identityRut: '12.345.678-5', changes: [{ tooth: '14', status: 'Corona' }] }).actions[0].args.identityRut, '12.345.678-5');
+  // Las escrituras con respuesta grande vuelven compactas (con saved), no en fragmentos.
+  const action = readFileSync(new URL('../app/api/live/action/route.ts', import.meta.url), 'utf8');
+  assert.match(action, /compact: true/);
 });
