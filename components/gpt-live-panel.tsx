@@ -45,7 +45,7 @@ const duration = (seconds: number) => {
 };
 
 type DraftDiagnosis = { code?: string; title?: string; tooth?: number | null; findings?: string; evidence?: string; origin?: string; suggested?: { from?: string } };
-type EvolutionDraft = { args: Record<string,unknown>; body: string; title: string; date: string; report: (message:string) => void; diagnoses?: DraftDiagnosis[] };
+type EvolutionDraft = { args: Record<string,unknown>; body: string; title: string; date: string; report: (message:string) => void; diagnoses?: DraftDiagnosis[]; diagnosesBody?: string };
 
 type NavigationResult = { shown: boolean; message: string };
 // Tras una acción de pantalla, React necesita un momento para dibujar la sección nueva antes de leer su estado.
@@ -117,7 +117,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       }
       replaceDraft(null);
       let message = "Evolución guardada en la ficha. Registro " + result.evolution.id + ".";
-      const tags = (note.diagnoses ?? []).filter(item => item.code).map(item => ({ code: item.code, title: item.title, tooth: item.tooth ?? null, findings: item.findings ?? "", evidence: item.evidence ?? "", origin: item.origin ?? "ia", suggestedFrom: item.suggested?.from ?? null }));
+      const diagnosesCurrent = note.diagnosesBody === note.body;
+      const tags = (diagnosesCurrent ? note.diagnoses ?? [] : []).filter(item => item.code).map(item => ({ code: item.code, title: item.title, tooth: item.tooth ?? null, findings: item.findings ?? "", evidence: item.evidence ?? "", origin: item.origin ?? "ia", suggestedFrom: item.suggested?.from ?? null }));
+      if (!diagnosesCurrent && note.diagnoses?.length) message += " Corregiste el texto, así que no registré los diagnósticos con código; agrégalos desde la ficha si hacen falta.";
       if (tags.length) {
         try {
           const saved = await fetch("/api/clinical", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "setEvolutionDiagnoses", patientId: note.args.patientId, evolutionId: result.evolution.id, tags }) });
@@ -540,8 +542,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   } else if (!Number.isSafeInteger(patientId) || patientId <= 0 || typeof args.fullName !== "string" || !args.fullName.trim() || !transcript || transcript.length > 30000) {
                     output = JSON.stringify({prepared:false,message:"Identifica la ficha y dicta el relato antes de estructurarlo."});
                   } else {
+                    motorTriedRef.current.add(patientId);
                     const response = await fetch("/api/dictation/structure", {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({transcript})});
-                    const result = await response.json() as {error?:string;aiError?:string;proposal?:{evolution?:{title?:string;body?:string};clarifications?:string[];odontogram?:unknown[];diagnoses?:unknown[];perio?:unknown[]}};
+                    const result = await response.json().catch(() => ({error:"El motor no respondió."})) as {error?:string;aiError?:string;proposal?:{evolution?:{title?:string;body?:string};clarifications?:string[];odontogram?:unknown[];diagnoses?:unknown[];perio?:unknown[]}};
                     motorTriedRef.current.add(patientId);
                     if (!response.ok || !result.proposal?.evolution?.body?.trim() || result.aiError) {
                       output = JSON.stringify({prepared:false,motor:"dictado clínico",message:result.error || result.aiError || "El motor no devolvió una evolución; puedes preparar el borrador directamente con append_clinical_evolution, conservando solo lo dictado."});
@@ -553,7 +556,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const note = result.proposal.evolution;
                       motorTriedRef.current.add(patientId);
                       const draftDiagnoses = (result.proposal.diagnoses ?? []) as DraftDiagnosis[];
-                      replaceDraft({args:{patientId,fullName:args.fullName,requestId:crypto.randomUUID()},body:note.body!,title:note.title || "Evolución clínica",date,report,diagnoses:draftDiagnoses});
+                      replaceDraft({args:{patientId,fullName:args.fullName,requestId:crypto.randomUUID()},body:note.body!,title:note.title || "Evolución clínica",date,report,diagnoses:draftDiagnoses,diagnosesBody:note.body!});
                       setReviewMessage("Evolución preparada por el motor de dictado. Revisa el texto y sus dudas antes de guardarla.");
                       output = JSON.stringify({prepared:true,motor:"dictado clínico",revision:draftRevision.current,clinicalDate:date,clarifications:result.proposal.clarifications ?? [],diagnoses:draftDiagnoses.filter(item => item.code).map(item => ({cie11:item.code,cie10:icd10For(item.code!) || null,title:item.title,tooth:item.tooth ?? null})),pendingStructuredChanges:{odontogram:result.proposal.odontogram?.length ?? 0,diagnoses:draftDiagnoses.length,perio:result.proposal.perio?.length ?? 0},message:"Borrador visible para revisar. Lee en voz alta los diagnósticos con su código CIE-11 y, si existe, su CIE-10; al guardar se registran con la evolución. El odontograma y el periodonto no se aplicaron automáticamente; lee get_current_evolution_draft para comprobar el texto y la ficha."});
                     }
