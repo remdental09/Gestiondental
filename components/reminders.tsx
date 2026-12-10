@@ -8,7 +8,7 @@ import { playIntakeChime } from "@/lib/intake-alert";
 import { REMINDERS_UPDATED_EVENT } from "@/lib/live-reminders";
 import {
   addDays, chileParts, countdown, dayLabel, DEFAULT_REMINDER_TIME, dueReminders, MAX_REMINDER_DAYS, MAX_REMINDER_REPEAT_DAYS, MAX_REMINDER_REPEAT_HOURS,
-  MAX_REMINDER_TEXT, REMINDER_DAY_CHOICES, REMINDER_REPEAT_CHOICES, REMINDER_SNOOZE_CHOICES, reminderSpeech, reminderState, reminderSummary, repeatLabel, type Reminder,
+  dueOnOpen, MAX_REMINDER_TEXT, REMINDER_DAY_CHOICES, REMINDER_REPEAT_CHOICES, REMINDER_SNOOZE_CHOICES, reminderSpeech, reminderState, reminderSummary, repeatLabel, type Reminder,
 } from "@/lib/reminders";
 
 /** Voz de la ventana amarilla: encendida por defecto; se puede silenciar en este equipo. */
@@ -31,6 +31,9 @@ export function useReminders(enabled: boolean) {
   const [items, setItems] = useState<Reminder[]>([]);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => new Date());
+  // Al abrir la app se avisa lo que ya está en su plazo aunque aún no sea su hora; se calcula una sola vez con la primera lectura.
+  const [openIds, setOpenIds] = useState<number[]>([]);
+  const firstLoad = useRef(true);
   const refresh = useCallback(async () => {
     if (!enabled) return;
     try {
@@ -38,6 +41,7 @@ export function useReminders(enabled: boolean) {
       const data = await response.json().catch(() => ({})) as { items?: Reminder[]; error?: string };
       if (!response.ok) throw new Error(data.error || "No se pudieron leer los recordatorios.");
       setItems(data.items ?? []); setError(""); setNow(new Date());
+      if (firstLoad.current) { firstLoad.current = false; setOpenIds(dueOnOpen(data.items ?? [], new Date())); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudieron leer los recordatorios."); }
   }, [enabled]);
   useEffect(() => {
@@ -60,10 +64,11 @@ export function useReminders(enabled: boolean) {
     if (body.action === "remove") setItems(list => list.filter(entry => entry.id !== body.id));
     else if (item) setItems(list => list.some(entry => entry.id === item.id) ? list.map(entry => entry.id === item.id ? item : entry) : [...list, item].sort((a, b) => (a.eventDay + a.time).localeCompare(b.eventDay + b.time)));
     setNow(new Date());
+    if (body.action !== "update" && body.action !== "create") setOpenIds(ids => ids.filter(id => id !== body.id));
     try { const channel = new BroadcastChannel(CHANNEL); channel.postMessage("updated"); channel.close(); } catch { /* sin BroadcastChannel */ }
     return item;
   }, []);
-  return { items, error, now, refresh, act };
+  return { items, error, now, refresh, act, openIds };
 }
 
 /** Lee el aviso en voz alta con la voz del navegador (sin costo). Prefiere una voz en español. */
@@ -132,8 +137,8 @@ export function ReminderTiming({ remindDays, repeatEvery, onChange, tone = "lila
  * Ventana emergente amarilla cuando llega la hora de un recordatorio: lo lee en voz alta (voz del navegador) y deja
  * «Entendido» (sigue la frecuencia), «Hecho» (no vuelve), «Más tarde» y cambiar la frecuencia y los días ahí mismo.
  */
-export function ReminderAlert({ items, now, onAct, onOpenPatient }: { items: Reminder[]; now: Date; onAct: (body: Record<string, unknown>) => Promise<Reminder | null>; onOpenPatient?: (id: number) => void }) {
-  const due = dueReminders(items, now);
+export function ReminderAlert({ items, now, openIds = [], onAct, onOpenPatient }: { items: Reminder[]; now: Date; openIds?: number[]; onAct: (body: Record<string, unknown>) => Promise<Reminder | null>; onOpenPatient?: (id: number) => void }) {
+  const due = dueReminders(items, now, new Set(openIds));
   const current = due[0];
   const [voice, setVoice] = useState(true);
   const [editing, setEditing] = useState<{ remindDays: number; repeatEvery: number } | null>(null);
@@ -141,7 +146,7 @@ export function ReminderAlert({ items, now, onAct, onOpenPatient }: { items: Rem
   const [failure, setFailure] = useState("");
   const spokenRef = useRef("");
   useEffect(() => { try { setVoice(window.localStorage.getItem(REMINDER_VOICE_KEY) !== "0"); } catch { /* Safari privado */ } }, []);
-  const key = current ? `${current.id}|${current.nextAt}` : "";
+  const key = current ? `${current.id}|${current.nextAt}|${current.lastShownAt ?? ""}` : "";
   useEffect(() => {
     if (!current || spokenRef.current === key) return;
     spokenRef.current = key;
@@ -167,6 +172,7 @@ export function ReminderAlert({ items, now, onAct, onOpenPatient }: { items: Rem
         <div className="min-w-0 flex-1">
           <p id="reminder-alert-title" className="text-xs font-semibold uppercase tracking-wide text-amber-800">Recordatorio{due.length > 1 ? ` · 1 de ${due.length}` : ""}</p>
           <p id="reminder-alert-text" className="mt-0.5 break-words text-lg font-semibold leading-snug" data-testid="reminder-alert-text">{current.text}</p>
+          {current.patientName && <p className="mt-1 inline-block rounded-full bg-amber-300/70 px-3 py-0.5 text-sm font-semibold" data-testid="reminder-alert-patient">Paciente: {current.patientName}</p>}
           <p className="mt-1 text-sm">{dayLabel(current.eventDay)} · <strong>{countdown(current.eventDay, now)}</strong> · {repeatLabel(current.repeatEvery)}</p>
         </div>
         <button type="button" onClick={toggleVoice} aria-pressed={voice} aria-label={voice ? "Silenciar la voz" : "Activar la voz"} className="grid size-10 shrink-0 place-items-center rounded-lg hover:bg-amber-200" data-testid="reminder-alert-voice">{voice ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}</button>
@@ -222,6 +228,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
       <div className="flex flex-col gap-2">
         <div className="min-w-0">
           <p className={"break-words font-semibold text-[#37353e] " + (item.doneAt ? "line-through" : "")}>{item.text}</p>
+          {item.patientName && <p className="mt-0.5 text-xs font-semibold text-[#594775]" data-testid="reminder-row-patient">Paciente: {item.patientName}</p>}
           <p className="mt-0.5 text-xs text-[#6e6b7b]">{state === "nota" ? "Nota, sin aviso" : <>{dayLabel(item.eventDay)} · <strong className={state === "ahora" ? "text-amber-800" : ""}>{item.doneAt ? "✓ Hecho" : countdown(item.eventDay, now)}</strong> · {reminderSummary(item)}</>}</p>
         </div>
         <div className="flex flex-wrap gap-2">

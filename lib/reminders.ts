@@ -203,8 +203,23 @@ export function reminderState(item: Pick<Reminder, "nextAt" | "doneAt" | "eventD
   return Date.parse(item.nextAt) <= now.getTime() ? "ahora" : "programado";
 }
 
-/** Los que hay que mostrar ya, el más antiguo primero. */
-export const dueReminders = (items: Reminder[], now: Date) => items.filter(item => reminderState(item, now) === "ahora").sort((a, b) => String(a.nextAt).localeCompare(String(b.nextAt)));
+/**
+ * Al abrir la app: los que ya están en su plazo (desde N días antes hasta el día del evento) y todavía no se mostraron hoy,
+ * aunque su próxima hora sea más tarde («que lo recuerde apenas inicie la app»).
+ */
+export function dueOnOpen(items: Reminder[], now: Date): number[] {
+  const today = chileParts(now).day;
+  return items.filter(item => {
+    const state = reminderState(item, now);
+    if (state !== "programado" && state !== "ahora") return false;
+    if (today < addDays(item.eventDay, -item.remindDays) || today > item.eventDay) return false;
+    return !item.lastShownAt || chileParts(new Date(item.lastShownAt)).day < today;
+  }).map(item => item.id);
+}
+
+/** Los que hay que mostrar ya (su hora llegó o se abrió la app dentro del plazo), el más antiguo primero. */
+export const dueReminders = (items: Reminder[], now: Date, onOpen: ReadonlySet<number> = new Set()) =>
+  items.filter(item => reminderState(item, now) === "ahora" || (onOpen.has(item.id) && reminderState(item, now) === "programado")).sort((a, b) => String(a.nextAt).localeCompare(String(b.nextAt)));
 
 export function dayLabel(day: string): string {
   if (!isIsoDay(day)) return "sin fecha";
@@ -231,12 +246,15 @@ export function reminderSummary(item: Pick<Reminder, "eventDay" | "time" | "remi
 }
 
 /** Lo que se lee en voz alta al aparecer la ventana. */
-export function reminderSpeech(item: Pick<Reminder, "text" | "eventDay">, now: Date): string {
+export function reminderSpeech(item: Pick<Reminder, "text" | "eventDay"> & { patientName?: string }, now: Date): string {
   const today = chileParts(now).day;
   const days = Math.round((Date.parse(`${item.eventDay}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
   const when = days <= 0 ? "Es hoy" : days === 1 ? "Es mañana" : `Faltan ${days} días`;
   const text = item.text.replace(/[.\s]+$/, "");
-  return `Recordatorio: ${text.charAt(0).toLowerCase() + text.slice(1)}. ${when}.`;
+  // El paciente se dice primero, salvo que el texto ya lo nombre.
+  const patient = item.patientName?.trim();
+  const named = patient && !text.toLowerCase().includes(patient.toLowerCase());
+  return `Recordatorio${named ? ` sobre ${patient}` : ""}: ${text.charAt(0).toLowerCase() + text.slice(1)}. ${when}.`;
 }
 
 /** Texto corto para la lista y la ventana: «en 3 días», «mañana», «hoy». */
