@@ -36,10 +36,10 @@ function explicit(rule: Rule, sentence: string): boolean {
   const text = fold(sentence);
   if (!rule.words.test(text) || !stageFor(rule).test(text)) return false;
   if (!FUTURE_KINDS.has(rule.kind)) return true;
-  if (NEGATION.test(text)) return false;
-  const work = text.match(new RegExp(rule.words.source.replace(/^\\b/, ""), "g")) ?? [];
-  const cues = [...text.matchAll(new RegExp(FUTURE.source, "g"))].map(match => match.index ?? 0);
-  return work.some(word => { const at = text.indexOf(word); return cues.some(cue => Math.abs(cue - at) <= 60); });
+  const works = [...text.matchAll(new RegExp(rule.words.source, "g"))].map(match => ({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length }));
+  const cues = [...text.matchAll(new RegExp(FUTURE.source, "g"))].map(match => ({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length }));
+  // La negación o el «ya se realizó» cuentan solo si están pegados al plan (justo antes o entre el plan y el trabajo).
+  return works.some(work => cues.some(cue => Math.abs(cue.at - work.at) <= 60 && !NEGATION.test(text.slice(Math.max(0, Math.min(cue.at, work.at) - 20), Math.max(cue.end, work.end)))));
 }
 
 const STAGE = /\b(impresion|impresiones|toma de impresion|escaneo|escaneado|tallado|preparacion|prueba|registro de mordida|toma de color|enviado al laboratorio|laboratorio|ajuste|cementacion|cementar|instalacion|instalar|segunda fase)/;

@@ -115,3 +115,9 @@ test("sin base explícita no propone cirugía: negaciones, lejanía y menciones 
   assert.deepEqual(items.filter(item => !item.review).map(item => item.kind), []);
   assert.ok(items.every(item => item.review));
 });
+
+test("una negación ajena al plan no lo borra: «se programa segunda fase de implante, paciente sin alergias»", () => {
+  const notes = [note(80, 1, "2026-12-02", "Se programa segunda fase de implante, paciente sin alergias.")];
+  const items = upcomingPrep({ events: [event(90, "2026-12-14", "10:00", "Ana Prueba", 1)], patients, notes, now });
+  assert.deepEqual(items.map(item => item.kind), ["implante"]);
+});
