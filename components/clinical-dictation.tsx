@@ -1043,11 +1043,12 @@ export function ClinicalDictation({
   useEffect(() => {
     if (!prominent) return;
     const loadFromNiza = (event: Event) => {
-      const detail = (event as CustomEvent<{ patientId?: number; transcript?: string }>).detail;
+      const detail = (event as CustomEvent<{ patientId?: number; transcript?: string; clinicalDate?: string }>).detail;
       const text = typeof detail?.transcript === "string" ? detail.transcript.trim() : "";
       if (!text || Number(detail?.patientId) !== patientId) return;
       setAmend(null);
       setTranscript(text);
+      setAttentionDate(typeof detail?.clinicalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(detail.clinicalDate) ? detail.clinicalDate : "");
       setOpen(true);
       setTimeout(() => void structureRef.current(text), 0);
     };
