@@ -737,7 +737,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [floating]);
-  useEffect(() => { if (sessionOpen) setLauncher(false); }, [sessionOpen]);
   const creditView = credit ? liveCreditStatus(credit.limitMinutes, credit.usedSeconds + (sessionOpen ? Math.max(elapsed, usage?.seconds ?? 0) : 0)) : null;
   const periodText = credit?.period === "dia" ? "hoy" : credit?.period === "conversacion" ? "esta conversación" : "este mes";
   const creditBar = credit && creditView && <div className="space-y-1.5" data-testid="gpt-live-credit">
@@ -752,23 +751,29 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveMinutes(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
-  if (floating && launcher && !sessionOpen && !draft) {
+  // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
+  // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.
+  if (floating && launcher && !draft) {
     const exhausted = creditView?.level === "agotado";
+    const listening = voiceStatus === "connected";
+    const busyState = voiceStatus === "starting" || voiceStatus === "closing";
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden" role="dialog" aria-modal="true" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
-          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]">Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?».</p>
+          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? "Niza te escucha. Pregunta con calma." : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
         </div>
-        <button type="button" onClick={() => void startSession()} disabled={exhausted} aria-label="Hablar con Niza" className="flex size-44 flex-col items-center justify-center gap-2 rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-xl hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-50" data-testid="niza-launcher-start">
+        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"flex size-44 flex-col items-center justify-center gap-2 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white motion-safe:animate-pulse" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">Hablar</span>
+          <span className="text-lg font-semibold">{listening ? "Escuchando" : "Hablar"}</span>
+          {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
+        {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
         <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
-        <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>
+        {!sessionOpen && <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
       </div>
     );
   }
