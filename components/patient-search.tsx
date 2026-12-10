@@ -14,10 +14,12 @@ type Props = {
   onOpen: (id: number) => void;
   /** Sin esta función (p. ej. asistente) no se ofrece crear la ficha. */
   onCreate?: (name: string) => void;
+  /** En Inicio, bajo «Dictar»: caja grande y siempre visible, en nácar. No toma el atajo de teclado (lo tiene el de la cabecera). */
+  home?: boolean;
 };
 
 /** Buscador fijo de la cabecera: siempre visible en pantallas anchas, un toque en las angostas, ⌘K / Ctrl K / «/». */
-export function PatientSearch({ patients, activeId, onOpen, onCreate }: Props) {
+export function PatientSearch({ patients, activeId, onOpen, onCreate, home = false }: Props) {
   const [query, setQuery] = useState(""), [listOpen, setListOpen] = useState(false), [panelOpen, setPanelOpen] = useState(false);
   const [index, setIndex] = useState(0), [recent, setRecent] = useState<number[]>([]), [mac, setMac] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -43,6 +45,7 @@ export function PatientSearch({ patients, activeId, onOpen, onCreate }: Props) {
   const close = () => { setListOpen(false); setPanelOpen(false); };
 
   useEffect(() => {
+    if (home) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
@@ -55,7 +58,7 @@ export function PatientSearch({ patients, activeId, onOpen, onCreate }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mac, reveal]);
+  }, [mac, reveal, home]);
 
   const typed = query.trim();
   const results = typed
@@ -71,16 +74,17 @@ export function PatientSearch({ patients, activeId, onOpen, onCreate }: Props) {
   };
   const create = () => { const name = typed; setQuery(""); close(); input.current?.blur(); onCreate?.(name); };
 
-  return <div ref={root} className="ml-auto mr-1 shrink-0 xl:mx-4 xl:min-w-0 xl:max-w-md xl:flex-1 xl:shrink" data-testid="patient-search"
+  return <div ref={root} className={home ? "w-full rounded-2xl border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] p-3 shadow-[0_6px_18px_-10px_rgba(71,58,109,.45)]" : "ml-auto mr-1 shrink-0 xl:mx-4 xl:min-w-0 xl:max-w-md xl:flex-1 xl:shrink"} data-testid={home ? "patient-search-home" : "patient-search"}
     onBlur={event => { if (!root.current?.contains(event.relatedTarget as Node | null)) close(); }}>
-    <button type="button" className="flex size-10 items-center justify-center rounded-lg border border-[#e9e0d8] bg-white text-[#594775] hover:border-[#a29cbb] xl:hidden" aria-label="Buscar paciente" aria-expanded={panelOpen} onClick={() => (panelOpen ? close() : reveal())} data-testid="patient-search-toggle"><Search className="size-5" /></button>
-    <div className={`${panelOpen ? "absolute inset-x-0 top-[76px] z-30 border-b border-[#e9e0d8] bg-white p-3 shadow-lg" : "hidden"} xl:relative xl:inset-auto xl:block xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none`}>
+    {home && <p className="mb-2 flex items-center gap-2 text-base font-semibold text-[#473a6d]"><Search className="size-5" aria-hidden="true" />Buscar paciente</p>}
+    {!home && <button type="button" className="flex size-10 items-center justify-center rounded-lg border border-[#e9e0d8] bg-white text-[#594775] hover:border-[#a29cbb] xl:hidden" aria-label="Buscar paciente" aria-expanded={panelOpen} onClick={() => (panelOpen ? close() : reveal())} data-testid="patient-search-toggle"><Search className="size-5" /></button>}
+    <div className={home ? "relative block" : `${panelOpen ? "absolute inset-x-0 top-[76px] z-30 border-b border-[#e9e0d8] bg-white p-3 shadow-lg" : "hidden"} xl:relative xl:inset-auto xl:block xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none`}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#8f8da1]" aria-hidden="true" />
         <input ref={input} type="text" role="combobox" aria-label="Buscar paciente por nombre, RUT, pasaporte o teléfono" aria-expanded={listOpen} aria-controls="patient-search-list" aria-autocomplete="list"
           aria-activedescendant={listOpen && results[active] ? `patient-search-${results[active].id}` : undefined}
           placeholder="Buscar paciente: nombre, RUT o pasaporte" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
-          className="h-11 w-full rounded-xl border border-[#dfd8d2] bg-white pl-10 pr-16 text-base text-[#37353e] outline-none focus:border-[#594775] focus:ring-2 focus:ring-[#594775]/20 md:text-sm"
+          className={(home ? "h-12 border-[#d6c5b3] " : "h-11 border-[#dfd8d2] ") + "w-full rounded-xl border bg-white pl-10 pr-16 text-base text-[#37353e] outline-none focus:border-[#594775] focus:ring-2 focus:ring-[#594775]/20 md:text-sm"}
           value={query}
           onFocus={() => setListOpen(true)}
           onClick={() => setListOpen(true)}
