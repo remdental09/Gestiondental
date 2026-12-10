@@ -84,3 +84,10 @@ test("tras entrar de nuevo (Google, código o huella) se vuelve a ofrecer Niza a
   assert.equal(cameFromLogin("https://speakdent.cl/?seccion=agenda", origin), false);
   assert.equal(cameFromLogin("", origin), false);
 });
+
+test("la pantalla del micrófono no se cierra al empezar a hablar: solo «Ir a SpeakDent» entra a la app", () => {
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /if \(sessionOpen\) setLauncher\(false\)/, "empezar a hablar no debe sacar de la pantalla");
+  assert.match(panel, /if \(floating && launcher && !draft\) \{/, "la pantalla sigue visible con la conversación abierta");
+  assert.match(panel, /\{!sessionOpen && <button[^>]*niza-launcher-skip|\{!sessionOpen && <button type="button" onClick=\{\(\) => setLauncher\(false\)\}/, "el enlace a la app solo sale con la conversación terminada");
+});
