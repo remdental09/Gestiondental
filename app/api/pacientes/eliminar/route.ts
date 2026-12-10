@@ -47,13 +47,38 @@ export async function POST(request: Request) {
     for (const row of cad.results ?? []) if (row.object_key) r2Keys.push(row.object_key);
   } catch (cause) { if (!optionalMissing(cause)) return json({ error: "No se pudieron listar los archivos CAD/CAM del paciente." }, 503); }
 
-  for (const step of PATIENT_DELETE_STEPS) {
-    try { await env.DB.prepare(step.sql).bind(user.userId, patientId).run(); }
-    catch (cause) { if (!optionalMissing(cause)) return json({ error: `No se pudo eliminar ${step.table}. El paciente no se eliminó.` }, 503); }
-  }
-  try { await env.DB.prepare(PATIENT_ROW_DELETE_SQL).bind(user.userId, patientId).run(); }
-  catch { return json({ error: "No se pudo eliminar el paciente. Puede tener registros que aún no se pueden borrar." }, 503); }
+  // Citas sincronizadas: primero se cancela el evento en Google (o queda en cola de reintento), después se borran los vínculos.
+  let calendarPending = 0;
+  try {
+    const rows = await env.DB.prepare("SELECT id FROM appointments WHERE owner_id = ?1 AND patient_id = ?2").bind(user.userId, patientId).all<{ id: number }>();
+    const { cancelLinkedAppointmentInGoogle } = await import("@/app/drive-oauth");
+    for (const row of rows.results ?? []) {
+      const status = await cancelLinkedAppointmentInGoogle(user.userId, row.id).catch(() => "pending" as const);
+      if (status === "pending") calendarPending += 1;
+    }
+  } catch (cause) { if (!optionalMissing(cause)) return json({ error: "No se pudieron cancelar las citas en Google Calendar. El paciente no se eliminó." }, 503); }
 
-  if (env.BUCKET && r2Keys.length > 0) await Promise.allSettled(r2Keys.map((key) => env.BUCKET!.delete(key)));
-  return json({ ok: true, patientId, name: patient.name });
+  // Todo o nada: una sola transacción (batch de D1) con las tablas que existen; si algo falla no se borra nada.
+  let existing: Set<string>;
+  try {
+    const found = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();
+    existing = new Set((found.results ?? []).map((row) => row.name));
+  } catch { return json({ error: "No se pudo preparar la eliminación. El paciente no se eliminó." }, 503); }
+  const statements = [
+    ...PATIENT_DELETE_STEPS.filter((step) => existing.has(step.table)).map((step) => env.DB!.prepare(step.sql).bind(user.userId, patientId)),
+    env.DB!.prepare(PATIENT_ROW_DELETE_SQL).bind(user.userId, patientId),
+  ];
+  try { await env.DB!.batch(statements); }
+  catch { return json({ error: "No se pudo eliminar el paciente; no se borró nada. Puede tener registros que aún no se pueden borrar." }, 503); }
+
+  let leftoverObjects = 0;
+  if (env.BUCKET && r2Keys.length > 0) {
+    const results = await Promise.allSettled(r2Keys.map((key) => env.BUCKET!.delete(key)));
+    leftoverObjects = results.filter((result) => result.status === "rejected").length;
+  }
+  const notes = [
+    calendarPending ? `${calendarPending} cita(s) siguen pendientes de cancelar en Google Calendar; se reintenta sola.` : "",
+    leftoverObjects ? `${leftoverObjects} archivo(s) no se pudieron borrar del almacenamiento; avisa al desarrollador.` : "",
+  ].filter(Boolean);
+  return json({ ok: true, patientId, name: patient.name, calendarPending, leftoverObjects, ...(notes.length ? { warning: notes.join(" ") } : {}) });
 }

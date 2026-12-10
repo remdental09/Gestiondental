@@ -41,3 +41,17 @@ test("profesión u ocupación: caja libre en la ficha y Niza la pregunta", async
   assert.match(read("components/patient-profile-fields.tsx"), /patient-occupation/);
   assert.match(read("app/page.tsx"), /changeProfile\(\{occupation:f\.occupation\}\)/);
 });
+
+test("Niza usa la voz original de GPT Live, sin instrucciones de acento ni estilo agregadas", () => {
+  const session = read("app/api/live/session/route.ts");
+  assert.doesNotMatch(session, /live-voice-style|NIZA_SPANISH_STYLE|acento chileno|voseo|pronunciaci/i);
+  assert.match(session, /voice: "marin"/);
+});
+
+test("eliminar paciente: todo en una transacción, cancela Google antes y avisa de restos", () => {
+  const route = read("app/api/pacientes/eliminar/route.ts");
+  assert.match(route, /DB!\.batch\(statements\)/);
+  assert.match(route, /cancelLinkedAppointmentInGoogle/);
+  assert.match(route, /leftoverObjects/);
+  assert.match(read("app/patient-address-db.ts"), /SELECT unit FROM patient_addresses LIMIT 1/);
+});

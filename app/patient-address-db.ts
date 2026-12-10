@@ -15,6 +15,8 @@ async function ensure(db: Db) {
   ).run();
   // La tabla ya existe en producción sin «unit» (block/departamento): se agrega una vez; si ya está, SQLite avisa y se ignora.
   await db.prepare("ALTER TABLE patient_addresses ADD COLUMN unit TEXT NOT NULL DEFAULT ''").run().catch(() => undefined);
+  // Solo se da por lista si la columna existe de verdad (si el ALTER falló por otra causa, se reintenta en la próxima petición).
+  await db.prepare("SELECT unit FROM patient_addresses LIMIT 1").bind().all();
   ready = true;
 }
 
