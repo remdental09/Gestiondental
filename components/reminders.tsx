@@ -33,6 +33,7 @@ export function useReminders(enabled: boolean) {
   const [now, setNow] = useState(() => new Date());
   // Al abrir la app se avisa lo que ya está en su plazo aunque aún no sea su hora; se calcula una sola vez con la primera lectura.
   const [openIds, setOpenIds] = useState<number[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const firstLoad = useRef(true);
   const refresh = useCallback(async () => {
     if (!enabled) return;
@@ -40,7 +41,7 @@ export function useReminders(enabled: boolean) {
       const response = await fetch("/api/recordatorios", { cache: "no-store", credentials: "same-origin" });
       const data = await response.json().catch(() => ({})) as { items?: Reminder[]; error?: string };
       if (!response.ok) throw new Error(data.error || "No se pudieron leer los recordatorios.");
-      setItems(data.items ?? []); setError(""); setNow(new Date());
+      setItems(data.items ?? []); setError(""); setNow(new Date()); setLoaded(true);
       if (firstLoad.current) { firstLoad.current = false; setOpenIds(dueOnOpen(data.items ?? [], new Date())); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudieron leer los recordatorios."); }
   }, [enabled]);
@@ -68,7 +69,7 @@ export function useReminders(enabled: boolean) {
     try { const channel = new BroadcastChannel(CHANNEL); channel.postMessage("updated"); channel.close(); } catch { /* sin BroadcastChannel */ }
     return item;
   }, []);
-  return { items, error, now, refresh, act, openIds };
+  return { items, error, now, refresh, act, openIds, loaded };
 }
 
 /** Lee el aviso en voz alta con la voz del navegador (sin costo). Prefiere una voz en español. */

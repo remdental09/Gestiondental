@@ -3,13 +3,15 @@
 // ventana amarilla que lo lee en voz alta (components/reminders.tsx). Crear y cambiar se hace sin preguntar; eliminar
 // pide el «sí» hablado (needsVoiceConfirmation), como toda eliminación de Niza.
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
+import { prepLine } from "./upcoming-prep.ts";
+import { readUpcoming } from "./upcoming-bridge.ts";
 import { cleanReminderInput, countdown, daysBeforeLabel, repeatFromWords, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
 
-export const liveReminderNames = new Set(["create_reminder", "list_reminders", "update_reminder", "delete_reminder"]);
+export const liveReminderNames = new Set(["create_reminder", "list_reminders", "update_reminder", "delete_reminder", "list_upcoming_prep"]);
 /** Evento de ventana para que el panel y la ventana amarilla se actualicen tras una orden de voz. */
 export const REMINDERS_UPDATED_EVENT = "gd-reminders-updated";
 
-export const LIVE_REMINDER_INSTRUCTION = "Recordatorios: si el profesional dice «recuérdame…», «anota que…», «avísame…», usa create_reminder (no una evolución ni una cita). text = lo que hay que recordar, en su forma corta («Revisar los insumos para la cirugía de Ana Prueba»). eventDate = el día del evento (la cirugía, la entrega), como lo dijo («15 de diciembre», «el viernes» → calcúlalo desde la fecha local). daysBefore = cuántos días antes empezar a avisar («3 días antes» → 3; si no lo dice, 0 = el mismo día). frequency = una vez, cada día, cada N horas o cada N días, como lo dijo; si no lo dice, una vez. time = la hora del aviso si la dijo (si no, 09:00). Si nombra un paciente, SIEMPRE pasa patientName (el recordatorio se muestra y se lee «sobre [paciente]»): si tiene ficha, búscalo antes con find_patient y pasa también patientId; si no aparece, igual guarda patientName con el nombre dicho. Si dice «recuérdame» o «avísame» y falta la fecha del evento, pregunta solo eso. Una nota sin fecha («anota que…», «toma nota de…») se guarda con note=true y sin eventDate: queda en el panel, sin ventana. Si pregunta «¿qué recordatorios tengo?», «¿qué tenía pendiente?», «¿qué notas tengo?» o «¿qué tengo que hacer para la cirugía de…?», llama list_reminders y léele los pendientes en frases cortas (los que suenan ahora primero), sin leer ids. Se guarda sin preguntar; después lee summary en una frase («Listo: te aviso el lunes a las nueve, una vez»). Para cambiar la frecuencia, los días o marcarlo hecho usa update_reminder; para «¿qué recordatorios tengo?» usa list_reminders. Eliminar pide su «sí» hablado.";
+export const LIVE_REMINDER_INSTRUCTION = "Recordatorios: si el profesional dice «recuérdame…», «anota que…», «avísame…», usa create_reminder (no una evolución ni una cita). text = lo que hay que recordar, en su forma corta («Revisar los insumos para la cirugía de Ana Prueba»). eventDate = el día del evento (la cirugía, la entrega), como lo dijo («15 de diciembre», «el viernes» → calcúlalo desde la fecha local). daysBefore = cuántos días antes empezar a avisar («3 días antes» → 3; si no lo dice, 0 = el mismo día). frequency = una vez, cada día, cada N horas o cada N días, como lo dijo; si no lo dice, una vez. time = la hora del aviso si la dijo (si no, 09:00). Si nombra un paciente, SIEMPRE pasa patientName (el recordatorio se muestra y se lee «sobre [paciente]»): si tiene ficha, búscalo antes con find_patient y pasa también patientId; si no aparece, igual guarda patientName con el nombre dicho. Si dice «recuérdame» o «avísame» y falta la fecha del evento, pregunta solo eso. Una nota sin fecha («anota que…», «toma nota de…») se guarda con note=true y sin eventDate: queda en el panel, sin ventana. Si pregunta «¿qué recordatorios tengo?», «¿qué tenía pendiente?», «¿qué notas tengo?» o «¿qué tengo que hacer para la cirugía de…?», llama list_reminders y léele los pendientes en frases cortas (los que suenan ahora primero), sin leer ids. Se guarda sin preguntar; después lee summary en una frase («Listo: te aviso el lunes a las nueve, una vez»). Para cambiar la frecuencia, los días o marcarlo hecho usa update_reminder; para «¿qué recordatorios tengo?» usa list_reminders. Eliminar pide su «sí» hablado. Para «¿qué tengo estos días?», «¿qué tengo que preparar?» o «¿qué viene?» usa list_upcoming_prep: lee lo que SpeakDent anticipó para los próximos 3 días a partir de la agenda y de la última atención de cada paciente; léelo en frases cortas con su because (de dónde salió) y, si pregunta qué preparar, el checklist. Son sugerencias de preparación, no diagnósticos: si review=true di «revisa la última evolución». Pide la lista completa con list_agenda solo si quiere ver todas las citas.";
 
 const FREQUENCY = { type: "string", description: "Frecuencia tal como la dijo: «una vez», «cada día», «cada 2 horas», «cada 3 días». Por defecto, una vez." };
 const fields = {
@@ -32,6 +34,10 @@ export const liveReminderFunctions = [{
 }, {
   type: "function" as const, name: "list_reminders", strict: false,
   description: "Lista los recordatorios y notas pendientes del profesional con su id, fecha, frecuencia y estado (avisando ahora, programado, nota). Úsala para «¿qué recordatorios tengo?», «¿qué tenía pendiente?» o «¿qué notas tengo?».",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+}, {
+  type: "function" as const, name: "list_upcoming_prep", strict: false,
+  description: "Lo que viene en los próximos 3 días según la agenda y la última evolución de cada paciente citado (entregas de corona, provisorio o prótesis, cirugías, implantes, endodoncias), con de dónde salió cada aviso y un checklist de preparación. Solo disponible con SpeakDent abierto en Inicio.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }, {
   type: "function" as const, name: "update_reminder", strict: false,
@@ -89,6 +95,11 @@ type Fetcher = (body: Raw | null) => Promise<{ ok: boolean; data: Raw }>;
 
 /** Ejecuta la orden de voz en el navegador. El «sí» para eliminar lo pide el panel de Niza antes de llamar aquí. */
 export async function runLiveReminder(name: string, args: Raw, call: Fetcher, today: string, now = new Date()): Promise<Raw> {
+  if (name === "list_upcoming_prep") {
+    const items = readUpcoming();
+    if (!items) return { done: false, message: "Todavía no cargó la agenda. Pídele que abra Inicio y espera unos segundos, o usa list_agenda." };
+    return { done: true, count: items.length, upcoming: items.map(item => ({ when: prepLine(item, now), patient: item.patientName || undefined, what: item.label, because: item.because, ...(item.review ? { review: true } : { checklist: item.checklist }) })), message: items.length ? "" : "No encontré nada que preparar en los próximos 3 días." };
+  }
   if (name === "list_reminders") {
     const { ok, data } = await call(null);
     if (!ok) return { done: false, message: String(data.error ?? "No se pudieron leer los recordatorios.") };
