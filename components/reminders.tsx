@@ -323,6 +323,7 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
   };
   return <div className="postit-wrap absolute right-0 top-0 z-10 md:static md:order-last md:self-start" data-testid="reminder-postit">
     <div className="postit-fly relative">
+    <span className="postit-dust" aria-hidden="true" />
     <span className="postit-tape" aria-hidden="true" />
     <button type="button" onClick={open} aria-label={`Recordatorios pendientes: ${pending.length}. Ver la lista`} className="postit-note cursor-pointer">
       <span className="postit-fold" aria-hidden="true" />

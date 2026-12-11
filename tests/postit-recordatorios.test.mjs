@@ -20,7 +20,7 @@ test("el vuelo del post-it es CSS puro, con sombra que se afila, doblez y respet
   assert.match(css, /@keyframes postit-fly/);
   assert.match(css, /drop-shadow/);
   assert.match(css, /--postit-f/);
-  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.postit-fly \{ animation: none/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.postit-fly, \.postit-tape \{ animation: none/);
   assert.doesNotMatch(css.slice(css.indexOf("Post-it de recordatorios")), /overflow-x:\s*(auto|scroll)/);
 });
 
