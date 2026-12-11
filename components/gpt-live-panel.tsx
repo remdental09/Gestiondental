@@ -12,7 +12,7 @@ import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoic
 import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
-import { IDLE_NOTICE, isConversationActivity, isLiveWorking, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, NO_SPEECH_NOTICE, shouldCloseOnPause } from "@/lib/live-idle";
+import { IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, NO_SPEECH_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
@@ -162,7 +162,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // returnToMic = al terminar la conversación se vuelve a la pantalla del micrófono; launcherRef/launcherUsedRef = estado de esa pantalla.
   const viewingRef = useRef(false);
   const returnToMicRef = useRef(false);
-  const viewHoldTimerRef = useRef<number | null>(null);
   // Tarea en curso (ingreso o formulario caja por caja): no se corta a los 15 s y, si se corta, se retoma (lib/live-task.ts).
   const taskRef = useRef<LiveTask | null>(null);
   useEffect(() => { taskRef.current = readLiveTask(); }, []);
@@ -178,9 +177,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const responseBusyRef = useRef(false);
   const activeResponseIdsRef = useRef<Set<string>>(new Set());
   const awaitingToolReplyRef = useRef(false);
-  const pausedWhileWorkingRef = useRef(false);
-  const idleAfterWorkTimerRef = useRef<number | null>(null);
-  const firstWakeTimerRef = useRef<number | null>(null);
+  // Reloj de silencio (lib/live-idle.ts, silenceVerdict): lo lleva el panel para no cortar mientras Niza trabaja.
+  const delegatingRef = useRef(false);
+  const silenceTimerRef = useRef<number | null>(null);
+  const connectedAtRef = useRef(0);
+  const lastActivityAtRef = useRef<number | null>(null);
+  const lastWorkAtRef = useRef<number | null>(null);
   const [idleNotice, setIdleNotice] = useState("");
   const usageRef = useRef<LiveUsageSeconds | null>(null);
   const lastReportedRef = useRef("");
@@ -214,24 +216,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const releaseMedia = useCallback(() => {
     if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
     creditTimerRef.current = null;
-    if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
-    idleAfterWorkTimerRef.current = null;
-    pausedWhileWorkingRef.current = false;
+    if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
+    silenceTimerRef.current = null;
+    delegatingRef.current = false;
     responseBusyRef.current = false;
     activeResponseIdsRef.current.clear();
     awaitingToolReplyRef.current = false;
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
-    if (firstWakeTimerRef.current !== null) window.clearTimeout(firstWakeTimerRef.current);
-    firstWakeTimerRef.current = null;
     channelRef.current?.close();
     channelRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
     releaseMicStream(streamRef.current);
     streamRef.current = null;
-    if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current);
-    viewHoldTimerRef.current = null;
     viewingRef.current = false;
     remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
@@ -351,34 +349,24 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   finishRef.current = finishSession;
 
-  // Mostrando un resultado: en vez de apagarse a los 15 s, espera hasta un minuto por si el profesional sigue (la espera cuesta la tarifa reducida).
-  // Devuelve true si quedó esperando (no hay que cerrar ahora).
-  const holdWhileShowing = () => {
-    const hold = holdSecondsNow();
-    if (!hold) return false;
-    if (viewHoldTimerRef.current === null) viewHoldTimerRef.current = window.setTimeout(() => {
-      viewHoldTimerRef.current = null;
-      if (holdSecondsNow() > 0 && voiceStatusRef.current === "connected" &&
-          !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-        setIdleNotice(idleNoticeNow());
-        finishSession();
-      }
-    }, hold * 1000);
-    return true;
-  };
+  // Trabajo en curso: una función de SpeakDent, una respuesta del modelo o una delegación que aún no responde.
+  const workingNow = () => isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, delegating: delegatingRef.current });
+  const markWork = () => { lastWorkAtRef.current = Date.now(); };
 
-  const scheduleCloseAfterWork = () => {
-    if (!pausedWhileWorkingRef.current || !activityRef.current || voiceStatusRef.current !== "connected" ||
-        isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current }) || idleAfterWorkTimerRef.current !== null) return;
-    // El proveedor pudo pausar la escucha durante la búsqueda. Cuenta quince segundos nuevos desde que Niza terminó.
-    idleAfterWorkTimerRef.current = window.setTimeout(() => {
-      idleAfterWorkTimerRef.current = null;
-      if (pausedWhileWorkingRef.current && voiceStatusRef.current === "connected" &&
-          !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-        setIdleNotice(idleNoticeNow());
-        finishSession();
-      }
-    }, Math.max(LIVE_IDLE_SECONDS * 1000, holdSecondsNow() * 1000));
+  // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s (1 min mostrando, 90 s en una tarea guiada).
+  const startSilenceClock = () => {
+    if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
+    connectedAtRef.current = Date.now();
+    silenceTimerRef.current = window.setInterval(() => {
+      if (voiceStatusRef.current !== "connected") return;
+      const now = Date.now();
+      const working = workingNow();
+      if (working) lastWorkAtRef.current = now;
+      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: holdSecondsNow() });
+      if (!verdict.close) return;
+      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : idleNoticeNow());
+      finishSession();
+    }, 1000);
   };
 
   const startSession = async () => {
@@ -394,14 +382,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     responseBusyRef.current = false;
     activeResponseIdsRef.current.clear();
     awaitingToolReplyRef.current = false;
-    pausedWhileWorkingRef.current = false;
-    if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
-    idleAfterWorkTimerRef.current = null;
+    delegatingRef.current = false;
+    lastActivityAtRef.current = null;
+    lastWorkAtRef.current = null;
     setIdleNotice("");
     viewingRef.current = false;
     returnToMicRef.current = false;
-    if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current);
-    viewHoldTimerRef.current = null;
     setVoiceStatus("starting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
@@ -434,8 +420,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
             awaitingToolReplyRef.current = false;
             responseBusyRef.current = true;
-            if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
-            idleAfterWorkTimerRef.current = null;
+            delegatingRef.current = false; // la delegación ya tiene respuesta en curso: la cubre responseBusy
+            markWork();
           }
           const item = inner?.item;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
@@ -528,7 +514,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
                   if (result.changed) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
-                    else { viewingRef.current = false; returnToMicRef.current = false; if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current); viewHoldTimerRef.current = null; closeFinishedDialogs(); setLauncher(true); }
+                    else { viewingRef.current = false; returnToMicRef.current = false; closeFinishedDialogs(); setLauncher(true); }
                     await settle();
                   }
                   // El texto de result va para Niza (lleva instrucciones); al profesional solo se le muestra cuando algo no se pudo.
@@ -718,48 +704,25 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
             })().catch(() => setError("Se interrumpió la respuesta clínica.")).finally(() => {
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
-              scheduleCloseAfterWork();
+              markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
             });
           }
           if (inner?.type === "response.completed" || inner?.type === "response.failed" || inner?.type === "response.incomplete") {
             activeResponseIdsRef.current.delete(inner.response?.id ?? "unknown");
             responseBusyRef.current = activeResponseIdsRef.current.size > 0 || awaitingToolReplyRef.current;
-            scheduleCloseAfterWork();
+            markWork();
           }
         }
         if (isConversationActivity(message.type)) activityRef.current = true;
-        if (pausedWhileWorkingRef.current && (message.type === "session.output_audio.delta" || message.type === "session.output_transcript.delta")) {
-          if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
-          idleAfterWorkTimerRef.current = null;
-          scheduleCloseAfterWork(); // los quince segundos empiezan después del último audio emitido
-        }
-        if (message.type === "session.resumed" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) {
-          pausedWhileWorkingRef.current = false;
-          if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current);
-          viewHoldTimerRef.current = null;
-          if (idleAfterWorkTimerRef.current !== null) window.clearTimeout(idleAfterWorkTimerRef.current);
-          idleAfterWorkTimerRef.current = null;
-        }
-        if (message.type === "session.paused" && voiceStatusRef.current === "connected") {
-          if (shouldCloseOnPause({ activitySeen: activityRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-            // Si ya estaba libre, los quince segundos de silencio transcurrieron en el proveedor.
-            if (!holdWhileShowing()) {
-              setIdleNotice(IDLE_NOTICE);
-              finishSession();
-            }
-          } else if (activityRef.current) {
-            pausedWhileWorkingRef.current = true;
-          }
-        }
+        // Voz de cualquiera de los dos o la conversación delegada: reinicia el silencio.
+        if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
+        // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
+        if (message.type === "session.delegation.created") { delegatingRef.current = true; markWork(); }
+        if (message.type === "error") delegatingRef.current = false;
+        // session.paused ya no debería llegar (la sesión se crea sin idle_timeout_s); si llega, no se cierra: decide el reloj de silencio.
         if (message.type === "session.started") {
           setVoiceStatus("connected");
-          if (firstWakeTimerRef.current !== null) window.clearTimeout(firstWakeTimerRef.current);
-          firstWakeTimerRef.current = window.setTimeout(() => {
-            if (!activityRef.current && voiceStatusRef.current === "connected" &&
-                !isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current })) {
-              setIdleNotice(NO_SPEECH_NOTICE); finishSession();
-            }
-          }, LIVE_FIRST_WAKE_SECONDS * 1000);
+          startSilenceClock(); // si nadie habla en 30 s se apaga; después, 15 s de silencio sin trabajo en curso
           // Habla primero para que se note que ya está activa (una sola vez por sesión).
           const greeting = greetingRef.current;
           greetingRef.current = "";

@@ -5,7 +5,6 @@ import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
 import { greetingInstructions, OPENER_COUNT } from "@/lib/live-greeting";
-import { LIVE_IDLE_SECONDS } from "@/lib/live-idle";
 import { NIZA_MANUAL_INSTRUCTION } from "@/lib/niza-manual";
 import { LIVE_CHART_INSTRUCTION } from "@/lib/live-chart";
 import { VOICE_CONFIRM_INSTRUCTION } from "@/lib/live-voice-confirm";
@@ -116,7 +115,7 @@ export async function POST(request: Request) {
           instructions: LIVE_INSTRUCTIONS,
           audio: { output: { voice: "marin" } },
           wake_policy: { type: "speech" },
-          idle_timeout_s: LIVE_IDLE_SECONDS,
+          // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
           delegation: { type: "responses", responses: {
             model: intelligence.model, parallel_tool_calls: false,
             ...(intelligence.reasoning ? { reasoning: intelligence.reasoning } : {}),
