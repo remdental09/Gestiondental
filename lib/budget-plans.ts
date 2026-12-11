@@ -96,22 +96,55 @@ export function encodeBudgetData(items: BudgetItem[], relationship: BudgetRelati
 }
 
 /** `allowZero`: valor «por definir» (presupuesto rápido). Lo ya guardado siempre se lee con 0 permitido. */
-export function normalizeBudgetItems(value: unknown, allowZero = false): BudgetItem[] | null {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 30) return null;
-  const items: BudgetItem[] = [];
+/** Qué falla en las prestaciones de un plan, para decirlo con nombre y número en vez de un aviso genérico. */
+export type BudgetItemProblem = { index: number | null; field: "items" | "label" | "amount" | "discount" | "total"; message: string };
+
+function readDiscount(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "") return 0;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 100) return null;
+  // Se aceptan decimales (6,72 %): se guarda con dos decimales como máximo.
+  return Math.round(value * 100) / 100;
+}
+
+/** Primer problema de la lista de prestaciones, o null si se puede guardar. Usa las mismas reglas que normalizeBudgetItems. */
+export function budgetItemsProblem(value: unknown, allowZero = false): BudgetItemProblem | null {
+  if (!Array.isArray(value) || value.length < 1) return { index: null, field: "items", message: "Agrega al menos una prestación." };
+  if (value.length > 30) return { index: null, field: "items", message: `Un plan admite hasta 30 prestaciones; este tiene ${value.length}.` };
   let subtotal = 0;
-  for (const raw of value) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  for (const [index, raw] of value.entries()) {
+    const n = index + 1;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { index, field: "items", message: `La prestación ${n} no es válida.` };
     const item = raw as Record<string, unknown>;
-    const label = typeof item.label === "string" ? item.label.trim().slice(0, 180) : "";
+    const label = typeof item.label === "string" ? item.label.trim() : "";
+    const name = label ? `«${label.slice(0, 60)}»` : "";
+    if (!label) return { index, field: "label", message: `Prestación ${n}: falta el nombre de la prestación.` };
+    const amount = Number(item.amount);
+    if (!Number.isFinite(amount) || amount < (allowZero ? 0 : 1)) return { index, field: "amount", message: `Prestación ${n} ${name}: falta el valor en pesos.` };
+    if (!Number.isSafeInteger(amount)) return { index, field: "amount", message: `Prestación ${n} ${name}: el valor debe ser en pesos enteros, sin decimales.` };
+    if (amount > 1_000_000_000) return { index, field: "amount", message: `Prestación ${n} ${name}: el valor supera $1.000.000.000.` };
+    if (readDiscount(item.discountPercent) === null) return { index, field: "discount", message: `Prestación ${n} ${name}: el descuento debe ser un porcentaje entre 0 y 100.` };
+    subtotal += amount;
+    if (subtotal > 1_000_000_000) return { index: null, field: "total", message: "El total del plan supera $1.000.000.000." };
+  }
+  return null;
+}
+
+/** Quita las filas que quedaron en blanco (sin nombre ni valor), p. ej. la que se agregó al final y no se usó. */
+export function withoutBlankBudgetRows<T extends { label?: unknown; amount?: unknown }>(items: T[]): T[] {
+  const kept = items.filter(item => (typeof item.label === "string" && item.label.trim()) || Number(item.amount) > 0);
+  return kept.length ? kept : items;
+}
+
+export function normalizeBudgetItems(value: unknown, allowZero = false): BudgetItem[] | null {
+  if (budgetItemsProblem(value, allowZero)) return null;
+  const items: BudgetItem[] = [];
+  for (const raw of value as Array<Record<string, unknown>>) {
+    const item = raw;
+    const label = (item.label as string).trim().slice(0, 180);
     const amount = Number(item.amount);
     const phase = typeof item.phase === "string" ? item.phase.trim().slice(0, 80) : "";
-    const discountPercent = item.discountPercent === undefined || item.discountPercent === null || item.discountPercent === ""
-      ? 0 : Number(item.discountPercent);
-    if (!label || !Number.isSafeInteger(amount) || amount < (allowZero ? 0 : 1) || amount > 1_000_000_000
-      || !Number.isInteger(discountPercent) || discountPercent < 0 || discountPercent > 100) return null;
-    subtotal += amount;
-    if (!Number.isSafeInteger(subtotal) || subtotal > 1_000_000_000) return null;
+    const discountPercent = readDiscount(item.discountPercent) ?? 0;
     const code = typeof item.code === "string" && /^\d{7}$/.test(item.code.trim()) ? item.code.trim() : "";
     const zone = typeof item.zone === "string" && parseZone(item.zone) ? item.zone : "";
     const teeth = normalizeTeeth(zoneFixesTeeth(zone) ? zoneTeeth(zone) : item.teeth);
