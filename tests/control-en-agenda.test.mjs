@@ -37,7 +37,7 @@ test('la columna appointment_id es aditiva (ALTER ADD COLUMN, sin borrar datos)'
 
 test('el servidor agenda el control al crearlo, lo sigue y hace el backfill', () => {
   const route = src('app/api/controles/route.ts');
-  assert.match(route, /scheduleControl\(s\.user\.userId, control\.id, time\)/);
+  assert.match(route, /scheduleControl\(s\.user\.userId, control\.id, time, false,/);
   assert.match(route, /backfillControlAppointments\(user\.userId/);
   assert.match(route, /cancelControlAppointment/);
   assert.match(route, /completeControlAppointment/);
@@ -137,4 +137,41 @@ test('con base real: agenda una vez, mueve, cierra y respeta owner_id', { skip: 
   await db.addControl('A', { patientId: 1, dueOn: '2026-10-01', reason: 'Control', note: '', evolutionId: null, createdBy: '' });
   assert.deepEqual(await db.controlsMissingAppointment('A', '2026-11-19'), []);
   assert.equal(google.length, 3);
+});
+
+test('programar próxima cita: la fecha no viene preelegida y se confirma escrita, con acceso a la agenda', () => {
+  const ui = src('components/next-controls.tsx');
+  // Antes la fecha quedaba «en 6 meses» por defecto: se agendaba lejos y no aparecía en la semana mirada.
+  assert.match(ui, /const \[dueOn, setDueOn\] = useState\(""\);/);
+  assert.doesNotMatch(ui, /useState\(addMonths\(today, 6\)\)/);
+  assert.match(ui, /disabled=\{busy \|\| !dueOn\}/);
+  assert.match(ui, /data-testid="control-summary">Se agendará el \{longDate\(dueOn\)\}/);
+  // La hora inválida no deja el botón bloqueado.
+  assert.ok(ui.indexOf('setError("Elige la hora de la cita."); return;') < ui.indexOf('setBusy(true); setError("");'));
+  // El aviso dice para cuándo quedó y lleva a esa semana de la agenda.
+  assert.match(ui, /Control agendado para el \$\{longDate\(when\.day\)\}/);
+  assert.match(ui, /data-testid="control-show-agenda">Ver en la agenda/);
+  const page = src('app/page.tsx');
+  assert.match(page, /<PatientNextControl patientId=\{patient\.id\}.*onShowAgenda=\{day=>\{setVoiceAgendaDay\(day\);setWeekStart\(mondayOfAgendaWeek\(day\)\);openSection\("Agenda"\)\}\}/);
+});
+
+test('programar próxima cita usa el mismo diálogo de la agenda: duración, box y semana a la vista', () => {
+  const page = src('app/page.tsx');
+  // Desde la ficha y desde la evolución se abre «Agendar cita» con el paciente puesto, en modo control.
+  assert.match(page, /const openControlAppt=\(target:\{id:number;name:string;phone:string\},evolutionId:number\|null\)=>\{openNewApptFor\(target,"Control"\);setNewAppt\(current=>current\?\{\.\.\.current,control:\{evolutionId\}\}:current\)\};/);
+  assert.match(page, /onSchedule=\{evolutionId=>openControlAppt\(patient,evolutionId\)\}/);
+  assert.match(page, /onControl:\(\)=>openControlAppt\(patient,note\.id\)/);
+  // Al guardar se crea el control con la duración y el box elegidos.
+  assert.match(page, /scheduleNewControl\(\{patientId:newAppt\.patientId,dueOn:newAppt\.day,reason:newAppt\.reason\.trim\(\)\|\|"Control",time:newAppt\.time,minutes:newAppt\.minutes,evolutionId:newAppt\.control\.evolutionId/);
+  assert.match(page, /data-testid="appt-control-shortcuts"/);
+  // La cita en la ficha muestra día, rango horario y duración.
+  assert.match(page, /data-testid="ficha-cita-horario">\{fichaCitaHorario\(a,agendaEventFor\(a\)\)\}/);
+  const route = src('app/api/controles/route.ts');
+  assert.match(route, /validControlMinutes\(s\.body\.minutes\)/);
+  assert.match(route, /minutes: minutes \?\? 30, boxId: boxRow\?\.id \?\? null/);
+  assert.match(route, /scheduleControl\(s\.user\.userId, control\.id, time, false, \{ minutes, boxId: boxRow\?\.id \?\? null, boxName: boxRow\?\.name \}\)/);
+  const agenda = src('app/control-agenda.ts');
+  assert.match(agenda, /UPDATE appointments SET minutes = \?/);
+  assert.match(agenda, /UPDATE appointments SET box_id = \?/);
+  assert.match(agenda, /\.\.\.\(minutes \? \{ minutes \} : \{\}\), \.\.\.\(options\.boxName \? \{ box: options\.boxName \} : \{\}\)/);
 });
