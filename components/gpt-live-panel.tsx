@@ -13,6 +13,8 @@ import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, ty
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
+import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
+import { ageYearsFromBirthDate } from "@/lib/drug-safety";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, NO_SPEECH_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
@@ -72,6 +74,31 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Pantalla exacta (sección, pestaña y ficha) para devolverle a Niza dónde quedó tras cada acción.
   const screenRef = useRef(screen);
   useEffect(() => { screenRef.current = screen; }, [screen]);
+  const anamnesisCacheRef = useRef<{ patientId: number; at: number; anamnesis: Anamnesis | null } | null>(null);
+  useEffect(() => {
+    const onSaved = (event: Event) => {
+      const detail = (event as CustomEvent<{ patientId?: number; anamnesis?: unknown }>).detail;
+      if (typeof detail?.patientId === "number") {
+        anamnesisCacheRef.current = { patientId: detail.patientId, at: Date.now(), anamnesis: detail.anamnesis ? normalizeAnamnesis(detail.anamnesis) : null };
+      }
+    };
+    window.addEventListener("patient-anamnesis-saved", onSaved);
+    return () => window.removeEventListener("patient-anamnesis-saved", onSaved);
+  }, []);
+  const readActiveAnamnesis = async (patientId: number): Promise<Anamnesis | null> => {
+    const cached = anamnesisCacheRef.current;
+    if (cached && cached.patientId === patientId && Date.now() - cached.at < 30_000) return cached.anamnesis;
+    try {
+      const res = await fetch(`/api/anamnesis?patientId=${patientId}`, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(3_000) });
+      if (!res.ok) return cached?.patientId === patientId ? cached.anamnesis : null;
+      const json = await res.json() as { anamnesis?: unknown };
+      const anamnesis = json.anamnesis ? normalizeAnamnesis(json.anamnesis) : null;
+      anamnesisCacheRef.current = { patientId, at: Date.now(), anamnesis };
+      return anamnesis;
+    } catch {
+      return cached?.patientId === patientId ? cached.anamnesis : null;
+    }
+  };
   const screenState = () => liveScreenState(screenRef.current, readScreenDetails());
   // Fallos de Niza (sin datos de pacientes), visibles en Configuración para convertirlos en ejemplos.
   const [failures, setFailures] = useState<NizaFailure[]>([]);
@@ -454,7 +481,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if (liveVademecumNames.has(item.name)) {
                   let vademecumArgs: Record<string, unknown> = {};
                   try { vademecumArgs = JSON.parse(item.arguments || "{}"); } catch { vademecumArgs = {}; }
-                  output = JSON.stringify(await consultVademecum(vademecumArgs));
+                  const curScreen = screenRef.current;
+                  const pid = curScreen?.patientId;
+                  if (pid && Number.isSafeInteger(pid) && pid > 0) {
+                    const anamnesis = await readActiveAnamnesis(pid);
+                    const pSafe = curScreen?.patientSafety;
+                    const ageYears = ageYearsFromBirthDate(pSafe?.birthDate, santiagoToday());
+                    output = JSON.stringify(await consultVademecum(vademecumArgs, {
+                      safety: { ageYears, anamnesis, legacyAllergies: pSafe?.allergies, legacyHistory: pSafe?.history },
+                    }));
+                  } else {
+                    output = JSON.stringify(await consultVademecum(vademecumArgs));
+                  }
                 } else if (livePatientNames.has(item.name)) {
                   let patientArgs: Record<string, unknown> = {};
                   try { patientArgs = JSON.parse(item.arguments || "{}"); } catch { patientArgs = {}; }
