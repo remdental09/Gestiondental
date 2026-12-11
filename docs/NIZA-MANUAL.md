@@ -177,7 +177,6 @@ Tema `recordatorios` · pantallas: Inicio
 - Si nombra a un paciente con ficha, find_patient antes y pasa patientId y patientName; la ventana amarilla tendrá «Abrir ficha».
 - «Anota que…» sin fecha → nota (note=true), queda en el panel de Inicio sin ventana. «Recuérdame» sin fecha → pregunta qué día.
 - «¿Qué recordatorios tengo?», «¿qué tenía pendiente?», «¿qué notas tengo?» → list_reminders y léelos en frases cortas, primero los que suenan ahora; sin ids.
-- «¿Qué tengo que preparar o entregar estos días?» → list_upcoming_prep (agenda de 3 días + última atención): léelo con su because; checklist si pregunta cómo prepararlo; review=true → «revisa la última evolución».
 - Cambiar frecuencia o días, marcar hecho o posponer → update_reminder con el id de list_reminders. Eliminar → delete_reminder, que pide el «sí» hablado.
 - Cuando llega la hora, la app muestra una ventana amarilla que lo lee en voz alta: Entendido, Hecho, Más tarde y «Frecuencia y días».
 
@@ -245,8 +244,6 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Recuérdame 3 días antes que tengo que revisar los insumos para la cirugía de Ana Prueba del 18 de diciembre» | recordatorios | find_patient «Ana Prueba» si tiene ficha; luego create_reminder con text «Revisar los insumos para la cirugía de Ana Prueba», eventDate «18 de diciembre», daysBefore 3; leer summary. |  |
 | «Avísame cada día desde dos días antes que llame al laboratorio por la corona del 20 de diciembre» | recordatorios | create_reminder con daysBefore 2 y frequency «cada día» hasta el día del evento. |  |
 | «Anota que tengo que pedir más anestesia» | recordatorios | Nota sin fecha: create_reminder con note=true; queda en el panel de Inicio sin ventana. |  |
-| «¿Qué tengo que preparar estos días?» | recordatorios | list_upcoming_prep y leer, por día, lo que viene con de dónde salió (la cita o la última atención); si pide el detalle, el checklist. |  |
-| «¿Qué tengo que entregar esta semana?» | recordatorios | list_upcoming_prep y decir las entregas probables (corona, provisorio, prótesis); aclarar que no sabe si el laboratorio ya despachó. |  |
 | «¿Qué recordatorios tengo?» | recordatorios | list_reminders y leer los pendientes en frases cortas, primero los que suenan ahora, sin ids. |  |
 | «¿Qué tenía pendiente para esta semana?» | recordatorios | list_reminders y decir los recordatorios y notas pendientes de la semana; si pregunta por citas, además list_agenda. |  |
 | «Ese recordatorio ponlo cada 2 horas» | recordatorios | list_reminders para el id si no lo tienes y update_reminder con frequency «cada 2 horas». |  |

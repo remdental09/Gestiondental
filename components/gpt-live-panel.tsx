@@ -491,7 +491,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       return { ok: response.ok, data };
                     };
                     const result = await runLiveReminder(item.name, withoutVoiceConfirmation(callArgs), call, santiagoToday());
-                    if (item.name !== "list_reminders" && item.name !== "list_upcoming_prep") window.dispatchEvent(new Event(REMINDERS_UPDATED_EVENT));
+                    if (item.name !== "list_reminders") window.dispatchEvent(new Event(REMINDERS_UPDATED_EVENT));
                     if (typeof result.message === "string" && result.message) setNavigationMessage(result.message);
                     output = JSON.stringify(result);
                   }
