@@ -97,3 +97,13 @@ test("si no caben todos, el papel crece hasta un máximo y el resto queda en «y
   assert.equal(un.rows.length, 1, "al menos uno se muestra aunque sea larguísimo");
   assert.ok(un.height <= MAX_HEIGHT);
 });
+
+test("la X cierra el post-it solo hasta la próxima recarga y el vuelo se repite en cada inicio", () => {
+  const src = read("components/reminders.tsx");
+  const post = src.slice(src.indexOf("export function ReminderPostIt"));
+  assert.match(post, /data-testid="reminder-postit-close"/);
+  assert.match(post, /setDismissed\(true\)/);
+  assert.doesNotMatch(post, /localStorage|sessionStorage/, "el cierre no se guarda: reaparece al recargar");
+  assert.match(post, /let postItPlayed = false/, "el vuelo es por carga de la app, así que se repite en cada inicio o recarga");
+  assert.match(read("app/globals.css"), /\.postit-x \{ animation/);
+});

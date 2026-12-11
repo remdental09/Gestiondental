@@ -319,10 +319,12 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
   const signature = JSON.stringify(postItems);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [glHeight, setGlHeight] = useState<number | null>(null);
+  // La X lo cierra solo hasta la próxima recarga o inicio de la app (no se guarda): ahí vuelve a aparecer.
+  const [dismissed, setDismissed] = useState(false);
   // Papel 3D (WebGL a mano, carga diferida solo en Inicio). Su alto se ajusta al mensaje completo. Sin WebGL2 queda la versión CSS.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !postItems.length) return;
+    if (!canvas || !postItems.length || dismissed) return;
     let stop: (() => void) | null = null, cancelled = false;
     void import("@/lib/postit-gl").then(mod => {
       if (cancelled) return;
@@ -335,8 +337,8 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
     }).catch(() => { /* queda la versión CSS */ });
     return () => { cancelled = true; stop?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature]);
-  if (!pending.length) return null;
+  }, [signature, dismissed]);
+  if (!pending.length || dismissed) return null;
   const shown = pending.slice(0, 3);
   const more = pending.length - shown.length;
   const open = () => {
@@ -346,6 +348,7 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
   const gl = glHeight !== null;
   return <div className={"postit-wrap relative z-10 self-start max-md:order-2 md:order-last " + (gl ? "postit-gl" : "")} style={gl ? { height: glHeight } : undefined} data-testid="reminder-postit">
     <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute -top-[150px] right-[-24px] z-20 w-[min(480px,calc(100vw-12px))]" style={{ height: (glHeight ?? 176) + 190 }} />
+    <button type="button" onClick={() => setDismissed(true)} aria-label="Cerrar los recordatorios (vuelven a aparecer al recargar)" title="Cerrar" data-testid="reminder-postit-close" className="postit-x absolute -right-2 -top-3 z-30 grid size-8 place-items-center rounded-full border border-[#c9a420] bg-[#fff8c8] text-[#7a5f00] shadow-md hover:bg-white"><X className="size-4" aria-hidden="true" /></button>
     <div className="postit-fly relative">
     <span className="postit-dust" aria-hidden="true" />
     <span className="postit-tape" aria-hidden="true" />
