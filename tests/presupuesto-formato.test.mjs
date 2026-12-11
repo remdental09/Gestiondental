@@ -119,7 +119,25 @@ test("datos de la clínica en el PDF: salen donde el dentista elige y el nombre 
   assert.notDeepEqual(Buffer.from(without), Buffer.from(withFoot));
   const plain = await buildBudgetPdf({ ...base, format: { ...DEFAULT_FORMAT }, issuedAt: new Date("2026-11-17T12:00:00Z") });
   const noClinic = await buildBudgetPdf({ ...base, format: checkBudgetFormat({ clinic: { ...CLINIC, name: "" }, clinicPlacement: "no" }).format, issuedAt: new Date("2026-11-17T12:00:00Z") });
-  assert.equal(Buffer.from(plain).length, Buffer.from(noClinic).length, "con «No mostrar» y sin nombre propio, el PDF queda como antes");
+  assert.deepEqual(Buffer.from(noClinic), Buffer.from(plain), "con «No mostrar» y sin nombre propio, el PDF queda como antes");
+});
+
+test("con la misma hora de emisión el PDF sale igual byte a byte, aunque el reloj avance", async t => {
+  const issuedAt = new Date("2026-11-17T12:00:00Z");
+  const build = async now => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+    try { return Buffer.from(await buildBudgetPdf({ ...base, format: { ...DEFAULT_FORMAT }, issuedAt })); }
+    finally { t.mock.timers.reset(); }
+  };
+  // Horas con distinta cantidad de dígitos repetidos: antes cambiaban la compresión y el tamaño en un byte.
+  const first = await build("2026-12-11T04:28:34Z");
+  for (const now of ["2026-12-11T04:28:35Z", "2027-01-01T00:00:00Z", "2026-12-31T23:59:59Z"]) {
+    assert.deepEqual(await build(now), first, now);
+  }
+  const { PDFDocument: Doc } = await import("pdf-lib");
+  const doc = await Doc.load(first, { updateMetadata: false });
+  assert.equal(doc.getModificationDate()?.toISOString(), issuedAt.toISOString(), "la fecha de modificación es la de emisión, no la del reloj");
+  assert.equal(doc.getCreationDate()?.toISOString(), issuedAt.toISOString());
 });
 
 test("la vista previa tiene botón Imprimir que imprime el mismo PDF mostrado", () => {

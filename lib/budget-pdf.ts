@@ -119,7 +119,9 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
   ].filter((part): part is string => Boolean(part && part.trim()));
   const mode = input.mode ?? "detailed";
   const priced = mode === "detailed";
-  const issued = issuedParts(input.issuedAt ?? new Date());
+  // Una sola hora para todo el documento: con la misma emisión, el mismo PDF byte a byte.
+  const issuedAt = input.issuedAt ?? new Date();
+  const issued = issuedParts(issuedAt);
   const number = input.budget.id ? `N° ${input.budget.id}` : "";
   const docTitle = input.budget.isAlternative ? "Alternativa de tratamiento" : "Presupuesto de tratamiento";
   const clinic = format.clinic?.name || input.clinicName?.trim() || "Gestión Dental";
@@ -133,7 +135,9 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
   const pdf = await PDFDocument.create();
   pdf.setTitle(pdfSafe(`${docTitle}${number ? " " + number : ""}`));
   pdf.setProducer("Gestión Dental");
-  pdf.setCreationDate(input.issuedAt ?? new Date());
+  pdf.setCreationDate(issuedAt);
+  // pdf-lib pone la fecha de modificación con el reloj; va comprimida y cambiaba el tamaño del PDF.
+  pdf.setModificationDate(issuedAt);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const totals = budgetTotals(input.budget.items);
