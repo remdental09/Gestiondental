@@ -268,7 +268,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
       </div>
     </li>;
   };
-  return <section aria-label="Recordatorios" data-testid="reminders-panel" className="rounded-2xl border border-[#efe7df] bg-white p-4">
+  return <section id="recordatorios-panel" aria-label="Recordatorios" data-testid="reminders-panel" className="rounded-2xl border border-[#efe7df] bg-white p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex items-center gap-2 text-lg font-semibold"><BellRing className="size-5 text-amber-600" />Recordatorios{pending.length ? ` (${pending.length})` : ""}</h2>
       {!draft && <Button size="sm" className="min-h-10 bg-[#594775] hover:bg-[#4b3b62]" onClick={() => setDraft(emptyDraft(today))} data-testid="reminder-new"><Plus className="mr-1 size-4" />Nuevo</Button>}
@@ -306,3 +306,60 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
     {finished.length > 0 && <div className="mt-3"><button type="button" className="text-sm font-medium text-[#594775] underline" onClick={() => setShowDone(!showDone)}>{showDone ? "Ocultar terminados" : `Ver terminados (${finished.length})`}</button>{showDone && <ul className="mt-2 space-y-2">{finished.map(row)}</ul>}</div>}
   </section>;
 }
+
+/**
+ * Post-it amarillo en la esquina superior derecha de Inicio: muestra 2 recordatorios pendientes y «y N más…».
+ * Al tocarlo baja a la lista completa. En celular va sobre la esquina (sin tapar botones); desde md va en la fila.
+ */
+export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date }) {
+  const pending = items.filter(item => reminderState(item, now) !== "terminado")
+    .sort((a, b) => (a.eventDay || "9999").localeCompare(b.eventDay || "9999") || a.time.localeCompare(b.time));
+  const shown = pending.slice(0, 2);
+  const more = pending.length - shown.length;
+  const rows = shown.map(item => ({ text: item.text, meta: item.eventDay ? `${item.patientName ? item.patientName.split(" ")[0] + " · " : ""}${dayLabel(item.eventDay)}` : "Nota" }));
+  const signature = JSON.stringify([pending.length, rows]);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [gl, setGl] = useState(false);
+  // Papel 3D (WebGL a mano, carga diferida solo en Inicio). Si no hay WebGL2 o falla, queda la versión CSS.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !pending.length) return;
+    let stop: (() => void) | null = null, cancelled = false;
+    void import("@/lib/postit-gl").then(mod => {
+      if (cancelled) return;
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      const animate = !postItPlayed;
+      const run = mod.startPostIt(canvas, { content: { title: `Recordatorios · ${pending.length}`, rows, more }, animate, reduceMotion, rightPad: 24, topPad: 150 });
+      if (!run) return;
+      postItPlayed = true; stop = run.stop; setGl(true);
+    }).catch(() => { /* queda la versión CSS */ });
+    return () => { cancelled = true; stop?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+  if (!pending.length) return null;
+  const open = () => {
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById("recordatorios-panel")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  };
+  return <div className={"postit-wrap absolute right-0 top-0 z-10 md:static md:order-last md:self-start " + (gl ? "postit-gl" : "")} data-testid="reminder-postit">
+    <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute -top-[150px] right-[-24px] z-20 h-[340px] w-[min(480px,calc(100vw-12px))]" />
+    <div className="postit-fly relative">
+    <span className="postit-dust" aria-hidden="true" />
+    <span className="postit-tape" aria-hidden="true" />
+    <button type="button" onClick={open} aria-label={`Recordatorios pendientes: ${pending.length}. Ver la lista`} className="postit-note cursor-pointer">
+      <span className="postit-fold" aria-hidden="true" />
+      <b className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#7a5f00]">Recordatorios · {pending.length}</b>
+      <ul className="m-0 list-none p-0 text-[13px] leading-tight">
+        {shown.map(item => <li key={item.id} className="border-b border-dashed border-[#785a0044] py-1">
+          <span className="line-clamp-2 break-words font-semibold">{item.text}</span>
+          <em className="block text-[11px] not-italic text-[#7a5f00]">{item.eventDay ? `${item.patientName ? item.patientName.split(" ")[0] + " · " : ""}${dayLabel(item.eventDay)}` : "Nota"}</em>
+        </li>)}
+        {more > 0 && <li className="pt-1 text-[11px] text-[#7a5f00]">y {more} más…</li>}
+      </ul>
+    </button>
+    </div>
+  </div>;
+}
+
+/** El vuelo se reproduce una sola vez por carga de la app (después, el post-it ya queda pegado). */
+let postItPlayed = false;

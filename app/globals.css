@@ -281,3 +281,61 @@ h1, h2, h3 { letter-spacing: -.01em; }
 /* iPhone: los campos de fecha y hora tienen un ancho propio que los monta sobre el de al lado. */
 input[data-slot="input"]:is([type="date"], [type="time"]) { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
 input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time-value { text-align: left; margin: 0; }
+
+/* Post-it de recordatorios en Inicio: vuela flexionándose desde fuera de la pantalla, se pega y deja la esquina enrollada. */
+@property --postit-f { syntax: "<length>"; inherits: true; initial-value: 20px; }
+@property --pt { syntax: "<percentage>"; inherits: true; initial-value: 0%; }   /* flexión del borde superior (hacia abajo) */
+@property --pb { syntax: "<percentage>"; inherits: true; initial-value: 100%; } /* flexión del borde inferior */
+@property --pl { syntax: "<percentage>"; inherits: true; initial-value: 0%; }   /* flexión del borde izquierdo */
+@property --pr { syntax: "<percentage>"; inherits: true; initial-value: 100%; } /* flexión del borde derecho */
+.postit-wrap { perspective: 800px; }
+/* Capa que vuela: movimiento, desenfoque leve y sombra proyectada (se afila y se alarga al acercarse a la superficie). */
+.postit-fly {
+  --postit-f: 22px; --pt: 0%; --pb: 100%; --pl: 0%; --pr: 100%; width: 158px; transform: rotate(3deg); transform-origin: 50% 0;
+  filter: blur(0) drop-shadow(4px 6px 4px rgba(70, 55, 0, .34)) drop-shadow(12px 18px 16px rgba(70, 55, 0, .16));
+  animation: postit-fly 3.2s linear .3s both;
+}
+/* Hoja: textura de papel, curvatura, esquina enrollada y borde apenas más oscuro. Los bordes se curvan con --pt/--pb/--pl/--pr. */
+.postit-note {
+  position: relative; display: block; width: 100%; padding: 18px 12px 12px; text-align: left; color: #4a3b00; border: 0; border-radius: 2px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .38), rgba(255, 255, 255, 0) 20%, rgba(255, 255, 255, 0) 68%, rgba(150, 110, 0, .2)),
+    repeating-linear-gradient(0deg, rgba(150, 120, 0, .035) 0 1px, transparent 1px 3px),
+    radial-gradient(rgba(150, 120, 0, .07) 1px, transparent 1.2px) 0 0 / 5px 5px,
+    linear-gradient(170deg, #fff3a0, #ffe760);
+  clip-path: polygon(0 0, 30% calc(var(--pt) * .6), 50% var(--pt), 70% calc(var(--pt) * .6), 100% 0,
+    var(--pr) 50%, 100% calc(100% - var(--postit-f)), calc(100% - var(--postit-f)) 100%,
+    50% var(--pb), 0 100%, var(--pl) 50%);
+}
+/* Franja adhesiva arriba (donde se pega). */
+.postit-note::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 12px; background: linear-gradient(180deg, rgba(190, 150, 0, .22), rgba(190, 150, 0, 0)); border-top: 1px solid rgba(255, 255, 255, .6); }
+/* Brillo que cruza el papel y sombreado de la flexión (desaparecen al pegarse). */
+.postit-note::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, rgba(120, 90, 0, .22) 0%, transparent 28%, rgba(255, 255, 255, .55) 50%, transparent 72%, rgba(120, 90, 0, .2) 100%); background-size: 260% 100%; animation: postit-sheen 3.2s ease-out .3s both; }
+.postit-tape { position: absolute; left: 50%; top: -7px; z-index: 1; width: 54px; height: 14px; transform: translateX(-50%) rotate(-3deg); background: rgba(255, 255, 255, .55); box-shadow: 0 1px 2px rgba(0, 0, 0, .15); pointer-events: none; animation: postit-appear 3.2s step-end .3s both; }
+/* Esquina inferior derecha enrollada hacia afuera: cuerpo curvo con sombreado cilíndrico y sombra propia. */
+.postit-fold { position: absolute; right: 0; bottom: 0; width: calc(var(--postit-f) * 1.15); height: calc(var(--postit-f) * 1.15); background: radial-gradient(circle at 0 0, #fffbe0 0%, #fff0a0 38%, #e4c43a 58%, #b99a14 66%, transparent 67%); clip-path: polygon(0 0, 100% 100%, 0 100%); border-bottom-left-radius: 60% 40%; }
+/* Motas de polvo que flotan durante el vuelo. */
+.postit-dust { position: absolute; inset: -60px -50px -40px -50px; pointer-events: none; opacity: 0; animation: postit-dust 3.2s ease-out .3s both;
+  background:
+    radial-gradient(circle, rgba(255, 244, 190, .9) 0 1.6px, transparent 2.2px) 12% 18% / 60px 60px,
+    radial-gradient(circle, rgba(255, 244, 190, .7) 0 1.2px, transparent 1.8px) 70% 8% / 80px 80px,
+    radial-gradient(circle, rgba(255, 244, 190, .8) 0 2px, transparent 2.6px) 40% 62% / 90px 90px,
+    radial-gradient(circle, rgba(255, 244, 190, .6) 0 1px, transparent 1.6px) 85% 70% / 50px 50px; }
+@keyframes postit-fly {
+  0% { opacity: 0; --postit-f: 90px; --pt: 8%; --pb: 92%; --pl: 6%; --pr: 94%; transform: translate(300px, -380px) rotateZ(60deg) rotateY(-80deg) rotateX(50deg) scale(.75); filter: blur(2px) drop-shadow(14px 40px 20px rgba(70, 55, 0, .1)) drop-shadow(30px 60px 30px rgba(70, 55, 0, .08)); animation-timing-function: cubic-bezier(.3, .1, .4, 1); }
+  10% { opacity: 1; }
+  22% { --postit-f: 80px; --pt: 14%; --pb: 84%; --pl: -4%; --pr: 104%; transform: translate(-70px, -250px) rotateZ(-34deg) rotateY(50deg) rotateX(-25deg) scale(.88); filter: blur(1.6px) drop-shadow(10px 30px 16px rgba(70, 55, 0, .13)) drop-shadow(22px 46px 24px rgba(70, 55, 0, .09)); animation-timing-function: cubic-bezier(.45, 0, .5, 1); }
+  44% { --postit-f: 62px; --pt: -4%; --pb: 108%; --pl: 7%; --pr: 93%; transform: translate(60px, -140px) rotateZ(26deg) rotateY(-42deg) rotateX(20deg) scale(.94); filter: blur(1px) drop-shadow(8px 22px 12px rgba(70, 55, 0, .18)) drop-shadow(16px 32px 18px rgba(70, 55, 0, .1)); animation-timing-function: cubic-bezier(.45, 0, .5, 1); }
+  64% { --postit-f: 46px; --pt: 9%; --pb: 94%; --pl: -3%; --pr: 103%; transform: translate(-26px, -58px) rotateZ(-14deg) rotateY(24deg) rotateX(-10deg) scale(.98); filter: blur(.5px) drop-shadow(6px 14px 8px rgba(70, 55, 0, .24)) drop-shadow(13px 24px 14px rgba(70, 55, 0, .12)); animation-timing-function: cubic-bezier(.45, 0, .5, 1); }
+  82% { --postit-f: 32px; --pt: 3%; --pb: 99%; --pl: 1%; --pr: 99%; transform: translate(10px, -12px) rotateZ(7deg) rotateY(-9deg) rotateX(4deg); filter: blur(0) drop-shadow(5px 8px 5px rgba(70, 55, 0, .3)) drop-shadow(12px 18px 15px rgba(70, 55, 0, .14)); animation-timing-function: cubic-bezier(.4, 0, .6, 1); }
+  91% { --postit-f: 25px; --pt: -1%; --pb: 100%; --pl: 0%; --pr: 100%; transform: translate(0, 3px) rotateZ(2.4deg) rotateY(0) rotateX(-2deg); filter: blur(0) drop-shadow(3px 4px 3px rgba(70, 55, 0, .38)) drop-shadow(10px 16px 14px rgba(70, 55, 0, .16)); animation-timing-function: ease-out; }
+  100% { opacity: 1; --postit-f: 22px; --pt: 0%; --pb: 100%; --pl: 0%; --pr: 100%; transform: translate(0, 0) rotateZ(3deg) rotateY(0) rotateX(0); filter: blur(0) drop-shadow(4px 6px 4px rgba(70, 55, 0, .34)) drop-shadow(12px 18px 16px rgba(70, 55, 0, .16)); }
+}
+@keyframes postit-sheen { 0% { opacity: 1; background-position: 140% 0; } 100% { opacity: 0; background-position: -40% 0; } }
+@keyframes postit-appear { 0%, 88% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes postit-dust { 0% { opacity: 0; transform: translate(40px, -60px); } 15% { opacity: .9; } 70% { opacity: .5; } 100% { opacity: 0; transform: translate(-30px, 50px); } }
+@media (prefers-reduced-motion: reduce) { .postit-fly, .postit-tape { animation: none; } .postit-note::after, .postit-dust { animation: none; display: none; } }
+
+/* Con el papel 3D activo, la versión CSS queda invisible (pero sigue siendo el botón táctil y accesible). */
+.postit-gl .postit-fly { animation: none; opacity: 0; }
+.postit-gl .postit-fly * { animation: none; }
