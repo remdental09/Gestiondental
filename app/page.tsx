@@ -649,7 +649,7 @@ export default function Home(){
   const openSection=(destination:string)=>{if(destination==="Pagos"){if(section==="Ficha clínica"&&patient)setPaymentLinkPatientId(patient.id);else if(section!=="Pagos")setPaymentLinkPatientId(null);setPaymentLinkBudgetId(null)}if(destination==="Imagenología recibida"||destination==="Exámenes y pases")void refreshImagingInboxCount();return destination==="Inicio"?goHome():navigateTo(destination)};
   const openPatient=(id:number,tab="evoluciones")=>navigateTo("Ficha clínica",id,tab);
   // Pantalla actual para Niza: cada herramienta le devuelve dónde quedó (sección, pestaña y ficha).
-  const liveScreen=section==="Ficha clínica"&&patient?{section,tab:PATIENT_TABS.find(item=>item.value===activeTab)?.label??activeTab,patient:patient.name,patientId:patient.id}:{section};
+  const liveScreen=section==="Ficha clínica"&&patient?{section,tab:PATIENT_TABS.find(item=>item.value===activeTab)?.label??activeTab,patient:patient.name,patientId:patient.id,patientSafety:{birthDate:patient.birthDate,allergies:patient.allergies,history:patient.history}}:{section};
   // Asistente de voz: muestra la sección o la ficha pedida, con los mismos permisos que el menú.
   const liveNavigate=(target:LiveNavigation)=>{
     if(target.kind==="received_file"){

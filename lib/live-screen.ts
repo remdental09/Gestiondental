@@ -5,7 +5,13 @@ import type { ScreenDetails } from "./live-ui.ts";
  * campos obligatorios faltan. Cada herramienta de pantalla lo devuelve en `state` y `get_screen_state` lo entrega a
  * pedido, para que Niza confirme dónde quedó y se corrija sola en vez de suponer.
  */
-export type LiveScreen = { section: string; tab?: string; patient?: string; patientId?: number };
+export type LiveScreen = {
+  section: string;
+  tab?: string;
+  patient?: string;
+  patientId?: number;
+  patientSafety?: { birthDate?: string; allergies?: string; history?: string };
+};
 export type LiveScreenState = LiveScreen & ScreenDetails;
 
 export const liveScreenNames = new Set(["get_screen_state"]);
