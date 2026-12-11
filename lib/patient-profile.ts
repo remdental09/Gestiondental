@@ -11,6 +11,8 @@ export type PatientProfile = {
   education: string;
   /** Profesión u ocupación, texto libre. */
   occupation: string;
+  /** Nacionalidad como gentilicio («Peruano/a»); texto libre si no está en la lista (lib/listas/nacionalidades.ts). */
+  nationality: string;
   taxId: string;
   gender: string;
   otherPhone: string;
@@ -48,7 +50,7 @@ const clean = (value: unknown, max: number) => typeof value === "string" ? value
 const oneOf = (value: unknown, options: readonly string[]) => { const v = clean(value, LIMITS.short); return options.includes(v) ? v : ""; };
 
 export const emptyProfile = (): PatientProfile => ({
-  socialName: "", maritalStatus: "", education: "", occupation: "", taxId: "", gender: "", otherPhone: "", homePhone: "", officePhone: "",
+  socialName: "", maritalStatus: "", education: "", occupation: "", nationality: "", taxId: "", gender: "", otherPhone: "", homePhone: "", officePhone: "",
   address2: "", city: "", holderType: "titular", patientType: "", institution: "", agreement: "", insurance: "", insurer: "",
   branch: "", attendingDentist: "", referral: "", companions: [], responsibles: [], documentType: "", documentCountry: "",
 });
@@ -71,6 +73,7 @@ export function normalizeProfile(input: unknown): PatientProfile {
     maritalStatus: oneOf(raw.maritalStatus, MARITAL_STATUS),
     education: oneOf(raw.education, EDUCATION_LEVELS),
     occupation: clean(raw.occupation, LIMITS.short),
+    nationality: clean(raw.nationality, LIMITS.short),
     taxId: clean(raw.taxId, 30),
     gender: oneOf(raw.gender, GENDERS),
     otherPhone: clean(raw.otherPhone, LIMITS.phone),

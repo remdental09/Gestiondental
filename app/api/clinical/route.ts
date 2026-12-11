@@ -1,3 +1,4 @@
+import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
 import { emailFromInput } from "@/lib/spoken-email";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
@@ -316,11 +317,11 @@ export async function GET() {
       db.select().from(paymentScheduleAllocations).where(eq(paymentScheduleAllocations.ownerId, ownerId)).orderBy(paymentScheduleAllocations.createdAt).catch(() => [] as (typeof paymentScheduleAllocations.$inferSelect)[]),
       profileP, touchP, authorsP, addressesP, profilesP, budgetAuthorsP, allocationRowsP, pieceRowsP, agendaSyncP,
       db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(() => [] as { patientId: number | null }[]),
-      db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, health: patientIntakeLinks.submittedHealth, receivedAt: patientIntakeLinks.usedAt })
+      db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, health: patientIntakeLinks.submittedHealth, extra: patientIntakeLinks.submittedExtra, receivedAt: patientIntakeLinks.usedAt })
         .from(patientIntakeLinks)
         .where(and(eq(patientIntakeLinks.ownerId, ownerId), isNull(patientIntakeLinks.patientId), isNotNull(patientIntakeLinks.usedAt), isNotNull(patientIntakeLinks.submittedName)))
         .orderBy(desc(patientIntakeLinks.usedAt))
-        .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; health: string | null; receivedAt: string | null }[]),
+        .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; health: string | null; extra: string | null; receivedAt: string | null }[]),
     ]);
     const intakePatientIds = new Set(intakeRows.flatMap(row => row.patientId === null ? [] : [row.patientId]));
     const installmentsBySchedule = new Map<string, typeof scheduleInstallmentRows>();
@@ -372,7 +373,7 @@ export async function GET() {
     }));
     return Response.json(filterClinicalLoad(spaceRole, {
       patients: ps.map(p => ({ ...p, rut: p.rut || "", intakeCompleted: intakePatientIds.has(p.id), address: addresses.get(p.id) ?? emptyAddress(), profile: profiles.get(p.id) ?? emptyProfile() })),
-      pendingPatientIntakes: pendingIntakes.map(row => ({ id: row.id, name: row.name || "", birthDate: row.birthDate || "", rut: row.rut || "", phone: row.phone || "", email: row.email || "", receivedAt: row.receivedAt || "", health: (() => { const d = readHealthDeclaration(row.health); return d ? { declaredAt: d.declaredAt, signer: d.signer, highlights: declarationHighlights(d) } : null; })() })),
+      pendingPatientIntakes: pendingIntakes.map(row => ({ id: row.id, name: row.name || "", birthDate: row.birthDate || "", rut: row.rut || "", phone: row.phone || "", email: row.email || "", receivedAt: row.receivedAt || "", extra: readIntakeExtra(row.extra), health: (() => { const d = readHealthDeclaration(row.health); return d ? { declaredAt: d.declaredAt, signer: d.signer, highlights: declarationHighlights(d) } : null; })() })),
       notes: ns.map(n => ({ id: n.id, patientId: n.patientId, date: displayDate(n.clinicalDate), clinicalDate: n.clinicalDate, recordedAt: n.recordedAt, title: n.title, body: n.body, sourceDocumentId: n.sourceDocumentId, backupStatus: n.backupStatus, diagnoses: diagnosesByNote.get(n.id) ?? [], pieces: piecesByNote.get(n.id) ?? [], ...annulView(n), ...authorView(n.id) })),
       budgets: await (async () => {
         // Quién armó cada presupuesto (en una clínica, el colega que lo estableció); los antiguos, del titular.
