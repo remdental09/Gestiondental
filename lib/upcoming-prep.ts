@@ -11,7 +11,7 @@ import { chileParts } from "./reminders.ts";
 export const UPCOMING_DAYS = 3;
 export type PrepKind = "corona" | "provisorio" | "protesis" | "implante" | "cirugia" | "endodoncia";
 
-type Rule = { kind: PrepKind; label: string; words: RegExp; checklist: string[] };
+type Rule = { kind: PrepKind; label: string; words: RegExp; checklist: string[]; stage?: RegExp };
 export const PREP_RULES: Rule[] = [
   { kind: "cirugia", label: "Cirugía", words: /\b(cirugia|exodoncia|extraccion|cordal|tercer molar|injerto|biopsia|frenectomia|apicectomia|colgajo)/, checklist: ["Revisar insumos e instrumental", "Revisar anestesia, suturas y material de hemostasia", "Revisar consentimiento firmado", "Revisar anamnesis y alertas de la ficha"] },
   { kind: "implante", label: "Implante", words: /\b(implante|implantes|pilar de cicatrizacion|segunda fase|rehabilitacion sobre implante)/, checklist: ["Revisar que estén el implante y el instrumental del sistema", "Revisar guía quirúrgica o estudio de imagen", "Revisar consentimiento firmado"] },
@@ -22,7 +22,27 @@ export const PREP_RULES: Rule[] = [
 ];
 
 /** Palabras de la última evolución que indican que lo siguiente es probar o entregar el trabajo. */
-const STAGE = /\b(impresion|impresiones|toma de impresion|escaneo|escaneado|tallado|preparacion|prueba|registro de mordida|toma de color|enviado al laboratorio|laboratorio|ajuste|cementacion|cementar|instalacion|instalar|segunda fase|control)/;
+/**
+ * Cirugía, implante y endodoncia solo se deducen de la evolución si la misma frase habla de algo POR HACER
+ * (programar, próxima sesión, pendiente…). Que se haya hecho una extracción o un control de implante no implica otra.
+ */
+const FUTURE = /\b(se programa|programar|programad[oa]|planificad[oa]|planificar|se planifica|se agenda|agendar|agendad[oa] para|a realizar|se realizara|derivad[oa] para|queda indicad[oa]|se indica)\b/;
+/** Si la frase niega o descarta, no se supone nada. */
+const NEGATION = /\b(sin|no|descarta|descartad[oa]|niega|ya se realizo|se realizo|realizad[oa])\b/;
+const FUTURE_KINDS = new Set<PrepKind>(["cirugia", "implante", "endodoncia"]);
+const stageFor = (rule: Rule) => FUTURE_KINDS.has(rule.kind) ? FUTURE : STAGE;
+/** En esas tres reglas la palabra del trabajo y la de «por hacer» deben estar juntas (≤ 60 letras) y sin negación. */
+function explicit(rule: Rule, sentence: string): boolean {
+  const text = fold(sentence);
+  if (!rule.words.test(text) || !stageFor(rule).test(text)) return false;
+  if (!FUTURE_KINDS.has(rule.kind)) return true;
+  const works = [...text.matchAll(new RegExp(rule.words.source, "g"))].map(match => ({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length }));
+  const cues = [...text.matchAll(new RegExp(FUTURE.source, "g"))].map(match => ({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length }));
+  // La negación o el «ya se realizó» cuentan solo si están pegados al plan (justo antes o entre el plan y el trabajo).
+  return works.some(work => cues.some(cue => Math.abs(cue.at - work.at) <= 60 && !NEGATION.test(text.slice(Math.max(0, Math.min(cue.at, work.at) - 20), Math.max(cue.end, work.end)))));
+}
+
+const STAGE = /\b(impresion|impresiones|toma de impresion|escaneo|escaneado|tallado|preparacion|prueba|registro de mordida|toma de color|enviado al laboratorio|laboratorio|ajuste|cementacion|cementar|instalacion|instalar|segunda fase)/;
 
 const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -115,9 +135,10 @@ export function upcomingPrep<P extends TodayPatient>(input: { events: TodayEvent
     const when = `Última atención ${dayLabelShort(noteDay(note))}`;
     let any = false;
     for (const rule of PREP_RULES) {
-      if (seen.has(rule.kind) || !rule.words.test(body) || !STAGE.test(body)) continue;
+      const stage = stageFor(rule);
+      if (seen.has(rule.kind) || !rule.words.test(body) || !stage.test(body)) continue;
       // Debe haber una etapa mencionada en la misma frase que el trabajo, para no suponer.
-      const sentences = collapse(`${note.title ?? ""}. ${note.body}`).split(/(?<=[.;\n])\s+/).filter(sentence => rule.words.test(fold(sentence)) && STAGE.test(fold(sentence)));
+      const sentences = collapse(`${note.title ?? ""}. ${note.body}`).split(/(?<=[.;\n])\s+/).filter(sentence => explicit(rule, sentence));
       if (!sentences.length) continue;
       any = true; seen.add(rule.kind);
       items.push({ ...base, key: `${event.id}|${rule.kind}`, kind: rule.kind, label: `Probable: ${rule.label.toLowerCase()}`, from: "evolucion", because: `${when}: «${snippetAround(sentences[0], rule.words)}»`, checklist: rule.checklist });
@@ -129,7 +150,9 @@ export function upcomingPrep<P extends TodayPatient>(input: { events: TodayEvent
 
 /** Frase para el recordatorio automático de un ítem (sin datos clínicos de más). */
 export function prepReminderText(item: PrepItem): string {
-  return `${item.label}${item.patientName ? ` de ${item.patientName}` : ""}: ${item.review ? "revisar la última evolución" : item.checklist[0].charAt(0).toLowerCase() + item.checklist[0].slice(1)}`.slice(0, 300);
+  const base = `${item.label}${item.patientName ? ` de ${item.patientName}` : ""}: ${item.review ? "revisar la última evolución" : item.checklist[0].charAt(0).toLowerCase() + item.checklist[0].slice(1)}`;
+  // Dice de dónde salió, para que nunca parezca una deducción sin motivo.
+  return (item.from === "evolucion" && !item.review ? `${base}. ${item.because}` : base).slice(0, 300);
 }
 
 /** Lo que se lee en voz alta o en la tarjeta: una línea por ítem. */
