@@ -134,7 +134,10 @@ export function classifyEvolution(text: string, tooth?: string | null, implantIn
   if (/\b(?:corona|carilla|incrustacion|inlay|onlay|puente|nucleo|munon|protesis\s+fija\s+plural)\b/.test(today) && /\b(?:cementa\w*|preparacion|impresion|prueba|provisori[ao]|escaneo|instala\w*|coloca\w*|toma\s+de)\b/.test(today) && performed) return make("protesis");
   if (/\b(?:obturacion|obtura|restauracion|restaura|resina|amalgama|ionomero)\w*\b/.test(today) && (performed || /\bse\s+(?:obtura|restaura)\b/.test(today))) return make("obturacion");
   if (/\b(?:protesis|ppr|placa\s+acrilica|rebasad\w*|prueba\s+de\s+(?:dientes|enfilado|metal)|enfilado|cubeta\s+individual)\b/.test(today)) return isControl && !performed && !/\b(?:cementa\w*|prueba|impresion|ajuste|instala\w*)\b/.test(today) ? make("control", undefined, true) : make("protesis", undefined, !performed);
-  if (/\b(?:ortodon\w*|ortoped\w*|brackets?|arco|elasticos?|alineador\w*|disyuntor|expansor\w*|placa\s+(?:de\s+)?(?:expansion|hawley|activa)|retenedor\w*|ligaduras?|quad\s*helix)\b/.test(today)) {
+  // «Arco» solo es ortodoncia cuando es el alambre («arco de niti 0.014», «cambio de arco»): «arco completo»,
+  // «arco parcial» o «arco superior» en una rehabilitación no lo son. Tampoco cuenta ortodoncia solo planificada o derivada.
+  const orthoWire = /\b(?:cambi\w*\s+(?:de(?:l)?\s+)?arco|se\s+cambia\s+(?:el\s+)?arco|arco\s+(?:de\s+)?(?:niti|ni-ti|acero|tma|beta|cromo|termoactivo|redondo|rectangular|cuadrado|0[.,]\d+|\d{2,3}\s*x\s*\d{2,3})|arco\s+(?:a|nuevo))\b/.test(today);
+  if (orthoWire || /\b(?:ortodon\w*|ortoped\w*|brackets?|elasticos?|alineador\w*|disyuntor|expansor\w*|placa\s+(?:de\s+)?(?:expansion|hawley|activa)|retenedor\w*|ligaduras?|quad\s*helix)\b/.test(today) && !/\b(?:deriva\w*|interconsulta|evaluar|evaluacion)\s+(?:a|con|por|de|para)?\s*(?:\w+\s+){0,2}ortodon\w*/.test(today)) {
     const detail = /\bcambi\w*\s+(?:de\s+)?arco|\barco\s+(?:a|nuevo)|\bse\s+cambia\s+(?:el\s+)?arco/.test(today) ? "cambio de arco"
       : /\bactiva\w*/.test(today) ? "activación"
       : /\b(?:instalacion|se\s+instala|se\s+cementa)\b/.test(today) ? "instalación"

@@ -3,6 +3,7 @@
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { dxStartsChecked, reviewableDiagnoses, withoutAutoProposal } from "@/lib/dictation/diagnosis-review";
 import { chileDay } from "@/lib/chile-day";
+import { formatRut, validRut } from "@/lib/clinician-profile";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -1183,8 +1184,13 @@ export function ClinicalDictation({
       <DialogContent data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{amend ? "Sumar a esta sesión" : "Dictado de una sesión nueva"}</DialogTitle>
-          <DialogDescription>Paciente: {patientName}. Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>
+          <DialogDescription>Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>
         </DialogHeader>
+        <div className="rounded-xl border-2 border-[#594775] bg-[#f3eef8] px-4 py-3 text-[#2d243d]" data-testid="dictation-patient-header">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#594775]">Evolucionando en la ficha de</p>
+          <p className="text-xl font-bold leading-tight sm:text-2xl" data-testid="dictation-patient-name">{patientName}</p>
+          {patient?.rut ? <p className="mt-0.5 text-sm font-semibold text-[#4b3f5e]" data-testid="dictation-patient-rut">{validRut(patient.rut) ? `RUT ${formatRut(patient.rut)}` : `Documento ${patient.rut}`}</p> : <p className="mt-0.5 text-sm text-[#646072]">Sin RUT registrado</p>}
+        </div>
         {amend
           ? <div className="rounded-xl border-2 border-[#594775] bg-[#f6efe8] p-3 text-sm text-[#4b3f5e]" role="status" data-testid="dictation-amend-banner">
               <p className="font-semibold">Estás sumando a la atención{amend.label ? ` del ${amend.label}` : ""}.</p>
@@ -1239,7 +1245,7 @@ export function ClinicalDictation({
             {patientVariants.length > 0 && patientWarnings.length === 0 && <p className="rounded-lg bg-[#f8f2ed] p-3 text-xs text-[#4b3f5e]" role="status" data-testid="dictation-patient-variant">{patientVariants.join(" ")}</p>}
             {patientWarnings.length > 0 && <section role="alert" className="rounded-xl border-2 border-rose-400 bg-rose-50 p-4 text-rose-950" data-testid="dictation-patient-warning">
               <h3 className="text-base font-semibold">¿Es el paciente correcto?</h3>
-              <p className="mt-1 text-sm">La ficha abierta es de <strong>{patientName}</strong>{patient?.rut ? ` (RUT ${patient.rut})` : ""}.</p>
+              <p className="mt-1 text-sm">La ficha abierta es de <strong>{patientName}</strong>{patient?.rut ? ` (${validRut(patient.rut) ? `RUT ${formatRut(patient.rut)}` : `documento ${patient.rut}`})` : ""}.</p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{patientWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
               <label className="mt-3 flex items-start gap-2 text-sm font-medium">
                 <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={patientConfirmed} onChange={(event) => setPatientConfirmed(event.target.checked)} data-testid="dictation-patient-confirm" />
