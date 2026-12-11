@@ -3,6 +3,7 @@ import { liveNavigationFunctions } from "@/lib/live-navigation";
 import { liveUiFunctions } from "@/lib/live-ui";
 import { livePatientFunctions } from "@/lib/live-patient-intake";
 import { liveManualFunctions } from "@/lib/niza-manual";
+import { liveVademecumFunctions } from "@/lib/vademecum";
 import { liveScreenFunctions } from "@/lib/live-screen";
 import { liveViewFunctions } from "@/lib/live-view";
 import { liveSpecialistFunctions } from "@/lib/live-specialists";
@@ -27,7 +28,7 @@ export async function clinicalRpc(ownerId: string, method: string, params: unkno
 
 type LiveFunction = { type: "function"; name: string; strict: boolean; description: string; parameters: Record<string, unknown> };
 
-export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]> {
+export async function clinicalFunctions(ownerId: string, options: { vademecum?: boolean } = {}): Promise<LiveFunction[]> {
   const catalog = await clinicalRpc(ownerId, "tools/list", {});
   return catalog.tools.filter((tool: {name:string}) => liveNames.has(tool.name))
     .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}): LiveFunction => ({
@@ -66,7 +67,7 @@ export async function clinicalFunctions(ownerId: string): Promise<LiveFunction[]
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions).map(withVoiceConfirmation);
+    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */

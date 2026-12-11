@@ -12,6 +12,7 @@ import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoic
 import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
+import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, NO_SPEECH_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
@@ -450,6 +451,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   let manualArgs: Record<string, unknown> = {};
                   try { manualArgs = JSON.parse(item.arguments || "{}"); } catch { manualArgs = {}; }
                   output = JSON.stringify(consultNizaManual({ query: typeof manualArgs.query === "string" ? manualArgs.query : "", screen: placeRef.current }));
+                } else if (liveVademecumNames.has(item.name)) {
+                  let vademecumArgs: Record<string, unknown> = {};
+                  try { vademecumArgs = JSON.parse(item.arguments || "{}"); } catch { vademecumArgs = {}; }
+                  output = JSON.stringify(await consultVademecum(vademecumArgs));
                 } else if (livePatientNames.has(item.name)) {
                   let patientArgs: Record<string, unknown> = {};
                   try { patientArgs = JSON.parse(item.arguments || "{}"); } catch { patientArgs = {}; }
