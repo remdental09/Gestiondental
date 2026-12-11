@@ -174,10 +174,11 @@ export function SignatureEditor({ compact = false, kind = "firma" }: { compact?:
     fit();
     const observer = new ResizeObserver(fit); observer.observe(canvas);
     // Safari antiguo: además de touch-action, se bloquea el desplazamiento mientras se firma.
+    // El timbre no se dibuja (se sube como imagen): su cuadro es solo vista y deja pasar el dedo para desplazar la ventana.
     const block = (event: TouchEvent) => event.preventDefault();
-    canvas.addEventListener("touchstart", block, { passive: false }); canvas.addEventListener("touchmove", block, { passive: false });
+    if (!isStamp) { canvas.addEventListener("touchstart", block, { passive: false }); canvas.addEventListener("touchmove", block, { passive: false }); }
     return () => { observer.disconnect(); canvas.removeEventListener("touchstart", block); canvas.removeEventListener("touchmove", block); };
-  }, [flatten, render]);
+  }, [flatten, render, isStamp]);
 
   // Pantalla completa: la página de atrás no se mueve; Escape vuelve.
   useEffect(() => {
@@ -313,8 +314,8 @@ export function SignatureEditor({ compact = false, kind = "firma" }: { compact?:
     <div className="flex items-start gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#f6efe8] text-[#594775]"><Pencil className="size-4" aria-hidden="true"/></span><div><h3 className="font-semibold">{words.title}</h3><p className="mt-0.5 text-sm text-[#646072]">{isStamp ? "Sube una foto o imagen de tu timbre. Se recorta sola y se imprime bajo tu firma (≈ 5 × 2,5 cm) en todos tus documentos." : "Firma con el dedo sobre la línea o sube una foto/imagen. Se recorta sola y se imprime grande (≈ 6,5 × 2,7 cm) en todos tus documentos."}</p></div></div>
     <div data-back={full ? "cerrar" : undefined} className={full ? "fixed inset-0 z-[70] flex flex-col gap-3 bg-[#f9f4ef] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" : "mt-3"} data-testid="signature-pad-area" role={full ? "dialog" : undefined} aria-modal={full ? true : undefined} aria-label={full ? "Firma en pantalla completa" : undefined}>
       {full && <p className="text-center text-sm text-[#646072]">Gira el teléfono para tener más espacio. Firma sobre la línea.</p>}
-      <div className={full ? "relative min-h-0 w-full flex-1" : "relative left-1/2 h-[clamp(220px,60vw,260px)] w-[min(94vw,720px)] -translate-x-1/2 sm:left-0 sm:w-full sm:max-w-[720px] sm:translate-x-0 lg:h-[300px]"} data-testid="signature-pad">
-        <canvas ref={canvasRef} aria-label={isStamp ? "Vista del timbre" : "Cuadro para firmar con el dedo"} onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} className={`absolute inset-0 block size-full touch-none select-none rounded-xl border-2 border-dashed border-[#beb9c8] bg-white ${locked ? "pointer-events-none" : "cursor-crosshair"}`} style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}/>
+      <div className={full ? "relative min-h-0 w-full flex-1" : isStamp ? "relative h-[clamp(140px,40vw,200px)] w-full sm:max-w-[720px]" : "relative left-1/2 h-[clamp(220px,60vw,260px)] w-[min(94vw,720px)] -translate-x-1/2 sm:left-0 sm:w-full sm:max-w-[720px] sm:translate-x-0 lg:h-[300px]"} data-testid="signature-pad">
+        <canvas ref={canvasRef} aria-label={isStamp ? "Vista del timbre" : "Cuadro para firmar con el dedo"} onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} className={`absolute inset-0 block size-full select-none rounded-xl border-2 border-dashed border-[#beb9c8] bg-white ${locked || isStamp ? "pointer-events-none" : "touch-none cursor-crosshair"}`} style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}/>
         {!locked && !isStamp && <div aria-hidden="true" className="pointer-events-none absolute inset-x-5 flex items-end gap-2 border-b-2 border-[#9c98a8] pb-1 text-[#9c98a8]" style={{ top: `calc(${BASELINE_RATIO * 100}% - 1.75rem)`, height: "1.75rem" }} data-testid="signature-baseline"><span className="text-xl font-semibold leading-none">✕</span><span className="text-sm font-medium uppercase tracking-wider">Firme aquí</span></div>}
       </div>
       {!locked && !isStamp && <div className="mt-3" role="group" aria-label="Color de la firma" data-testid="signature-inks">
