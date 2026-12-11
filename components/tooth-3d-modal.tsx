@@ -90,7 +90,8 @@ export function Tooth3DModal({
   const [videoFailed, setVideoFailed] = useState(false);
   const [face, setFace] = useState<ToothFace>("vestibular");
   const [view, setView] = useState<{ tooth: number; key: string } | null>(null);
-  const propCrownFoundation = crown?.foundation === "implant" ? "implant" : "tooth";
+  // Fichas antiguas sin soporte guardado: una pieza en estado implante lleva la corona sobre el implante.
+  const propCrownFoundation = crown?.foundation === "implant" || (!crown?.foundation && (status === "Implante" || status === "Implante con pilar")) ? "implant" : "tooth";
   const crownFoundationKey = `${tooth}|${propCrownFoundation}|${crown?.material ?? ""}|${crown?.shade ?? ""}|${crown?.source ?? ""}`;
   const [crownFoundationDraft, setCrownFoundationDraft] = useState<{ key: string; value: "tooth" | "implant" } | null>(null);
   const crownFoundation = crownFoundationDraft?.key === crownFoundationKey ? crownFoundationDraft.value : propCrownFoundation;
@@ -266,7 +267,7 @@ export function Tooth3DModal({
                 <option value="implant">Implante</option>
               </select>
             </label>
-            <button type="button" disabled={savingCrown || (crownFoundation === (crown.foundation === "implant" ? "implant" : "tooth") && crown.source !== "evolution")} onClick={() => void saveCrownFoundation()} className="mt-3 min-h-9 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" disabled={savingCrown || (crownFoundation === propCrownFoundation && crown.source !== "evolution")} onClick={() => void saveCrownFoundation()} className="mt-3 min-h-9 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
               {savingCrown ? "Guardando corrección…" : "Guardar corrección"}
             </button>
             {crownMessage && <p role="status" className="mt-2 text-xs text-amber-950">{crownMessage}</p>}

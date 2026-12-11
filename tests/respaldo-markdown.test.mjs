@@ -35,3 +35,17 @@ test("el respaldo en Drive lleva Markdown + JSON y además un archivo .md; la de
   assert.equal(drive.split("await writeMarkdownFile(").length - 1, 2, "cuenta principal y copias adicionales");
   assert.match(exp, /searchParams\.get\("format"\) === "md"/);
 });
+
+test("corona sin soporte guardado en una pieza implante figura sobre implante, no sobre diente natural", () => {
+  const md = fichaMarkdown({ ...record, odontogram: { teeth: { 24: "Implante" }, surfaces: {}, crowns: { 24: { material: "PMMA" } }, missingReason: {} } });
+  assert.ok(md.includes("| 2.4 | Implante · corona de PMMA sobre implante |"), md);
+});
+
+test("cambiar solo el material de la corona no anuncia «diente natural» en una pieza implante", () => {
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const fn = page.slice(page.indexOf("const updateCrownDetails="), page.indexOf("const updateMissingReason="));
+  assert.match(fn, /foundation\?\?\(onImplant\?"implant":"tooth"\)/, "sin soporte elegido usa el estado de la pieza");
+  assert.match(fn, /heading:foundation\?"Corregir soporte de corona":"Material de la corona"/);
+  const modal = readFileSync(new URL("../components/tooth-3d-modal.tsx", import.meta.url), "utf8");
+  assert.match(modal, /!crown\?\.foundation && \(status === "Implante" \|\| status === "Implante con pilar"\)/, "el selector de soporte parte en implante");
+});
