@@ -23,7 +23,7 @@ import { mountPrintCopy, printNode, PRINT_CLASS } from "@/lib/print-node";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
-import { applyLiveDocument, isLiveDocumentKind, liveDocumentNext, liveDocumentReady, liveDocumentSummary } from "@/lib/live-document";
+import { applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary } from "@/lib/live-document";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
@@ -577,6 +577,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         {kind === "consentimiento" && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Borrador editable. Revisa riesgos y alternativas con el paciente, adapta el contenido al procedimiento y explícalo al paciente. La aplicación no valida legalmente el texto. Al emitirlo, el paciente puede firmarlo en pantalla o desde un enlace, sin costo.</p>}
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {notice && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+        {kind === "receta" && (() => { const incomplete = editableMedications(content.medicamentos ?? "").filter(row => missingMedicationParts(row).length).length; return incomplete > 0 ? <p className="mt-4 rounded-lg bg-rose-50 p-3 text-sm font-semibold text-rose-800 ring-1 ring-rose-300" role="alert" data-testid="medication-incomplete">{incomplete === 1 ? "Hay 1 medicamento con datos por completar (marcado en rojo)." : `Hay ${incomplete} medicamentos con datos por completar (marcados en rojo).`} Complétalos antes de guardar la receta.</p> : null; })()}
         <button type="button" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:cursor-not-allowed disabled:opacity-50">
           {saving ? <LoaderCircle className="size-4 animate-spin"/> : <FileCheck2 className="size-4"/>}{saving ? "Guardando…" : editingDraftId ? "Guardar cambios del borrador" : "Guardar borrador"}
         </button>
@@ -603,6 +604,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
 }
 
 
+const PENDING_LABEL: Record<string, string> = { nombre: "el medicamento", dosis: "la dosis (cantidad y unidad)", cada: "cada cuánto", duracion: "la duración", via: "la vía" };
 const blankMedication = (): Medication => ({ nombre: "", dosis: "", via: "", cantidad: "", posologia: "1", unidad: "comprimido", cada: "", cadaUnidad: "hora", duracion: "", duracionUnidad: "día", indicaciones: "" });
 const MED_KEYS = ["nombre", "dosis", "via", "cantidad", "posologia", "unidad", "cada", "cadaUnidad", "duracion", "duracionUnidad", "indicaciones"] as const;
 /** Filas tal como se escriben (sin descartar las vacías); al guardar, el servidor limpia y descarta las sin nombre.
@@ -668,12 +670,14 @@ function MedicationEditor({ value, onChange }: { value: string; onChange: (next:
       const auto = autoQuantityText(row);
       const legacy = !row.unidad && row.dosis.trim();
       const line = medicationLine({ ...row, dosis: row.unidad ? medicationDosis(row) : row.dosis });
+      const missing = missingMedicationParts(row);
+      const red = (key: string) => missing.includes(key) ? " rounded-lg bg-rose-50 p-2 ring-2 ring-rose-400" : "";
       return <div key={index} className="space-y-3 rounded-xl border border-[#efe9e3] bg-[#fdfaf8] p-3 sm:p-4" data-testid="medication-row">
-        <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold uppercase tracking-wider text-[#736289]">Medicamento {index + 1}</p>{rows.length > 1 && <button type="button" onClick={() => emit(rows.filter((_, i) => i !== index))} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-rose-800 hover:bg-rose-50" aria-label={`Quitar medicamento ${index + 1}`}><Trash2 className="size-4"/>Quitar</button>}</div>
-        <div><p className={label}>Medicamento</p>
+        <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold uppercase tracking-wider text-[#736289]">Medicamento {index + 1}</p>{missing.length > 0 && <p className="text-sm font-bold text-rose-700" role="alert" data-testid="medication-missing">Te faltó: {missing.map(key => PENDING_LABEL[key]).join(", ")}</p>}{rows.length > 1 && <button type="button" onClick={() => emit(rows.filter((_, i) => i !== index))} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-rose-800 hover:bg-rose-50" aria-label={`Quitar medicamento ${index + 1}`}><Trash2 className="size-4"/>Quitar</button>}</div>
+        <div className={red("nombre")}><p className={label}>Medicamento</p>
           <MedicationNameInput value={row.nombre} className={field} onChange={text => update(index, "nombre", text)} onPick={suggestion => pick(index, suggestion)}/>
           {controlNotes[row.nombre] && <p className="mt-1 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-900 ring-1 ring-amber-200" role="note" data-testid="medication-control">{controlNotes[row.nombre]}</p>}</div>
-        <div><p className={label} id={`pos-${index}`}>Posología</p>
+        <div className={red("dosis")}><p className={label} id={`pos-${index}`}>Posología</p>
           <div className="grid grid-cols-[5.5rem_1fr] gap-2" role="group" aria-labelledby={`pos-${index}`}>
             {number(index, "posologia", row.posologia ?? "", "medication-posologia", "Cantidad por toma")}
             <select className={field} value={row.unidad ?? ""} aria-label="Unidad" onChange={event => update(index, "unidad", event.target.value)} data-testid="medication-unidad">
@@ -681,17 +685,17 @@ function MedicationEditor({ value, onChange }: { value: string; onChange: (next:
               {DOSE_UNIT_KEYS.map(unit => <option key={unit} value={unit}>{DOSE_UNITS[unit].label ?? unit}</option>)}
             </select>
           </div></div>
-        <div><p className={label} id={`cada-${index}`}>Cada</p>
+        <div className={red("cada")}><p className={label} id={`cada-${index}`}>Cada</p>
           <div className="grid grid-cols-[5.5rem_1fr] gap-2" role="group" aria-labelledby={`cada-${index}`}>
             {number(index, "cada", row.cada ?? "", "medication-cada", "Cada cuánto")}
             {timeSelect(index, "cadaUnidad", row.cadaUnidad || "hora", "medication-cada-unidad", "Unidad de frecuencia")}
           </div></div>
-        <div><p className={label} id={`dur-${index}`}>Duración</p>
+        <div className={red("duracion")}><p className={label} id={`dur-${index}`}>Duración</p>
           <div className="grid grid-cols-[5.5rem_1fr] gap-2" role="group" aria-labelledby={`dur-${index}`}>
             {number(index, "duracion", row.duracion ?? "", "medication-duracion", "Duración")}
             {timeSelect(index, "duracionUnidad", row.duracionUnidad || "día", "medication-duracion-unidad", "Unidad de duración")}
           </div></div>
-        <label className={label}>Vía
+        <label className={label + red("via")}>Vía
           <select className={field} value={row.via} onChange={event => update(index, "via", event.target.value)} data-testid="medication-via">
             <option value="">Seleccionar</option>
             {row.via && !VIAS.includes(row.via) && <option value={row.via}>{row.via}</option>}
