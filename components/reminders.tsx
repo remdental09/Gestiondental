@@ -314,14 +314,35 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
 export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date }) {
   const pending = items.filter(item => reminderState(item, now) !== "terminado")
     .sort((a, b) => (a.eventDay || "9999").localeCompare(b.eventDay || "9999") || a.time.localeCompare(b.time));
-  if (!pending.length) return null;
   const shown = pending.slice(0, 2);
   const more = pending.length - shown.length;
+  const rows = shown.map(item => ({ text: item.text, meta: item.eventDay ? `${item.patientName ? item.patientName.split(" ")[0] + " · " : ""}${dayLabel(item.eventDay)}` : "Nota" }));
+  const signature = JSON.stringify([pending.length, rows]);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [gl, setGl] = useState(false);
+  // Papel 3D (WebGL a mano, carga diferida solo en Inicio). Si no hay WebGL2 o falla, queda la versión CSS.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !pending.length) return;
+    let stop: (() => void) | null = null, cancelled = false;
+    void import("@/lib/postit-gl").then(mod => {
+      if (cancelled) return;
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      const animate = !postItPlayed;
+      const run = mod.startPostIt(canvas, { content: { title: `Recordatorios · ${pending.length}`, rows, more }, animate, reduceMotion, rightPad: 24, topPad: 150 });
+      if (!run) return;
+      postItPlayed = true; stop = run.stop; setGl(true);
+    }).catch(() => { /* queda la versión CSS */ });
+    return () => { cancelled = true; stop?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+  if (!pending.length) return null;
   const open = () => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("recordatorios-panel")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   };
-  return <div className="postit-wrap absolute right-0 top-0 z-10 md:static md:order-last md:self-start" data-testid="reminder-postit">
+  return <div className={"postit-wrap absolute right-0 top-0 z-10 md:static md:order-last md:self-start " + (gl ? "postit-gl" : "")} data-testid="reminder-postit">
+    <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute -top-[150px] right-[-24px] z-20 h-[340px] w-[min(480px,calc(100vw-12px))]" />
     <div className="postit-fly relative">
     <span className="postit-dust" aria-hidden="true" />
     <span className="postit-tape" aria-hidden="true" />
@@ -339,3 +360,6 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
     </div>
   </div>;
 }
+
+/** El vuelo se reproduce una sola vez por carga de la app (después, el post-it ya queda pegado). */
+let postItPlayed = false;

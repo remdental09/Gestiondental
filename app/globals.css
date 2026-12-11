@@ -335,3 +335,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 @keyframes postit-appear { 0%, 88% { opacity: 0; } 100% { opacity: 1; } }
 @keyframes postit-dust { 0% { opacity: 0; transform: translate(40px, -60px); } 15% { opacity: .9; } 70% { opacity: .5; } 100% { opacity: 0; transform: translate(-30px, 50px); } }
 @media (prefers-reduced-motion: reduce) { .postit-fly, .postit-tape { animation: none; } .postit-note::after, .postit-dust { animation: none; display: none; } }
+
+/* Con el papel 3D activo, la versión CSS queda invisible (pero sigue siendo el botón táctil y accesible). */
+.postit-gl .postit-fly { animation: none; opacity: 0; }
+.postit-gl .postit-fly * { animation: none; }
