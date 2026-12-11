@@ -33,7 +33,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 /** Guarda el control; el servidor lo agenda solo (cita en la agenda y, si hay permiso, en Google Calendar). */
-export const scheduleNewControl = (body: { patientId: number; dueOn: string; reason: string; note?: string; evolutionId?: number | null; time?: string }) =>
+export const scheduleNewControl = (body: { patientId: number; dueOn: string; reason: string; note?: string; evolutionId?: number | null; time?: string; minutes?: number; box?: string }) =>
   call<{ control: ControlView; calendar?: ControlCalendarStatus }>("/api/controles", { method: "POST", body: JSON.stringify(body) }).then(data => { announceControlsChanged(); return { control: data.control, calendar: data.calendar ?? "sin-cita" as ControlCalendarStatus }; });
 export const saveControl = (body: { patientId: number; dueOn: string; reason: string; note?: string; evolutionId?: number | null; time?: string }) => scheduleNewControl(body).then(data => data.control);
 const patchControl = (body: { id: number; status?: ControlStatus; note?: string; dueOn?: string; time?: string }) =>
@@ -142,7 +142,7 @@ export function ScheduleControlForm({ patientId, evolutions = [], defaultEvoluti
 }
 
 /** En la cabecera de la ficha: el próximo control abierto y un botón para programar otro. */
-export function PatientNextControl({ patientId, evolutions, onShowAgenda }: { patientId: number; evolutions: Array<{ id: number; title: string; date: string }>; onShowAgenda?: (day: string) => void }) {
+export function PatientNextControl({ patientId, evolutions, onShowAgenda, onSchedule }: { patientId: number; evolutions: Array<{ id: number; title: string; date: string }>; onShowAgenda?: (day: string) => void; onSchedule?: (evolutionId: number | null) => void }) {
   const { controls } = useControls(patientId);
   const [formFor, setFormFor] = useState<number | null>(null);
   const [notice, setNotice] = useState<{ patientId: number; status: ControlCalendarStatus; day: string; time?: string } | null>(null);
@@ -157,7 +157,7 @@ export function PatientNextControl({ patientId, evolutions, onShowAgenda }: { pa
           ? <span className={`font-semibold ${overdue ? "text-rose-800" : "text-[#342e44]"}`}>{longDate(next.dueOn)}{next.appointmentTime ? ` ${next.appointmentTime}` : ""} · {next.reason}{overdue ? " (vencido)" : ""} <WeekendHint day={next.dueOn} className="ml-1"/> <span className={`ml-1 rounded-full border px-1.5 text-[10px] font-semibold uppercase ${STATUS_STYLE[next.status]}`}>{next.status}</span></span>
           : <span className="text-[#6e6b7b]">Sin control programado</span>}
       </p>
-      {!showForm && <Button type="button" variant="outline" onClick={() => setFormFor(patientId)} data-testid="schedule-control" className="fx-shine fx-shine-hover min-h-12 rounded-xl border-[#594775] bg-white px-5 text-base font-semibold text-[#594775] shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-[#ef895f] hover:bg-[#fbf8f6] hover:shadow-[0_14px_28px_-18px_rgba(89,71,117,.62)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775]"><Plus className="mr-1 size-5"/>Programar próxima cita</Button>}
+      {!showForm && <Button type="button" variant="outline" onClick={() => onSchedule ? onSchedule(evolutions[0]?.id ?? null) : setFormFor(patientId)} data-testid="schedule-control" className="fx-shine fx-shine-hover min-h-12 rounded-xl border-[#594775] bg-white px-5 text-base font-semibold text-[#594775] shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-[#ef895f] hover:bg-[#fbf8f6] hover:shadow-[0_14px_28px_-18px_rgba(89,71,117,.62)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775]"><Plus className="mr-1 size-5"/>Programar próxima cita</Button>}
     </div>
     {showForm && <ScheduleControlForm patientId={patientId} evolutions={evolutions} defaultEvolutionId={evolutions[0]?.id ?? null} onDone={(control, status) => { setFormFor(null); setNotice({ patientId, status, day: control.dueOn, time: control.appointmentTime }); }} onCancel={() => setFormFor(null)}/>}
     {notice?.patientId === patientId && <ControlCalendarNotice status={notice.status} when={{ day: notice.day, time: notice.time }} onShowAgenda={onShowAgenda} onClose={() => setNotice(null)}/>}

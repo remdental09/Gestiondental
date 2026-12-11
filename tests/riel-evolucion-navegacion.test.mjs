@@ -45,7 +45,8 @@ test("cada botón del riel abre su sección real con el paciente elegido", () =>
   assert.match(rail, /onDocument:\(kind\)=>.*setDocStart\(\{patientId:patient\.id,kind,.*navigateTo\("Documentación"/);
   assert.match(rail, /onBudget:.*navigateTo\("Ficha clínica",patient\.id,"presupuestos"\).*startNewBudgetWith\(draftItemFor/);
   assert.match(rail, /onCharge:.*navigateTo\("Ficha clínica",patient\.id,"presupuestos"\).*openManualPayment\(target/);
-  assert.match(rail, /onControl:.*setControlStart\(\{patientId:patient\.id.*navigateTo\("Controles"/);
+  // «Control» abre el mismo diálogo de agendar de la agenda (duración, box, semana), con el paciente y la evolución puestos.
+  assert.match(rail, /onControl:\(\)=>openControlAppt\(patient,note\.id\)/);
   assert.match(rail, /onAppointment:.*navigateTo\("Agenda".*openNewApptFor\(patient/);
   assert.match(rail, /onMarkDone:.*markEvolutionDone\(pending/);
   assert.match(rail, /whatsappHref:wa\?`https:\/\/wa\.me\/\$\{wa\}`/);
