@@ -107,3 +107,16 @@ test("la X cierra el post-it solo hasta la próxima recarga y el vuelo se repite
   assert.match(post, /let postItPlayed = false/, "el vuelo es por carga de la app, así que se repite en cada inicio o recarga");
   assert.match(read("app/globals.css"), /\.postit-x \{ animation/);
 });
+
+test("el formulario de recordatorio muestra el mensaje completo: área de texto que crece, letra pequeña, sin una sola línea", () => {
+  const src = read("components/reminders.tsx");
+  const form = src.slice(src.indexOf("¿Qué hay que recordar?"), src.indexOf("reminder-dictate"));
+  assert.match(form, /<textarea/);
+  assert.match(form, /data-testid="reminder-text"/);
+  assert.match(form, /text-sm/);
+  assert.match(form, /overflow-hidden/);
+  assert.doesNotMatch(form, /<Input/);
+  assert.match(src, /box\.style\.height = `\$\{box\.scrollHeight/);
+  const row = src.slice(src.indexOf('data-testid="reminder-row"'), src.indexOf('data-testid="reminder-row-patient"'));
+  assert.doesNotMatch(row, /truncate|line-clamp/);
+});

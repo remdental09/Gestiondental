@@ -213,6 +213,9 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [showDone, setShowDone] = useState(false);
+  // El mensaje se ve completo: el área crece con el texto (sin recortar ni desplazar).
+  const textRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => { const box = textRef.current; if (box) { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`; } }, [draft?.text, draft !== null]);
   // Dictar el recordatorio: usa el motor de dictado de SpeakDent y separa lo dicho (texto, día, días antes, hora, frecuencia).
   const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
   const [listening, setListening] = useState(false), [transcribing, setTranscribing] = useState(false);
@@ -254,7 +257,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
     return <li key={item.id} className={"rounded-xl border p-3 " + (state === "ahora" ? "border-amber-400 bg-amber-50" : state === "terminado" ? "border-[#efe7df] bg-[#faf8f6] opacity-80" : "border-[#efe7df] bg-white")} data-testid="reminder-row">
       <div className="flex flex-col gap-2">
         <div className="min-w-0">
-          <p className={"break-words font-semibold text-[#37353e] " + (item.doneAt ? "line-through" : "")}>{item.text}</p>
+          <p className={"whitespace-pre-line break-words text-sm font-semibold leading-snug text-[#37353e] " + (item.doneAt ? "line-through" : "")}>{item.text}</p>
           {item.patientName && <p className="mt-0.5 text-xs font-semibold text-[#594775]" data-testid="reminder-row-patient">Paciente: {item.patientName}</p>}
           <p className="mt-0.5 text-xs text-[#6e6b7b]">{state === "nota" ? "Nota, sin aviso" : <>{dayLabel(item.eventDay)} · <strong className={state === "ahora" ? "text-amber-800" : ""}>{item.doneAt ? "✓ Hecho" : countdown(item.eventDay, now)}</strong> · {reminderSummary(item)}</>}</p>
         </div>
@@ -279,7 +282,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
       <div className="flex items-center justify-between"><p className="font-semibold">{draft.id ? "Editar recordatorio" : "Nuevo recordatorio"}</p><button type="button" aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg hover:bg-[#f1ebe5]" onClick={() => setDraft(null)}><X className="size-4" /></button></div>
       <div className="space-y-1">
         <label className="block space-y-1 text-sm font-medium">¿Qué hay que recordar?
-          <Input value={draft.text} maxLength={MAX_REMINDER_TEXT} placeholder="Revisar los insumos para la cirugía" onChange={event => setDraft({ ...draft, text: event.target.value })} data-testid="reminder-text" />
+          <textarea ref={textRef} rows={2} value={draft.text} maxLength={MAX_REMINDER_TEXT} placeholder="Revisar los insumos para la cirugía" onChange={event => setDraft({ ...draft, text: event.target.value })} data-testid="reminder-text" className="block w-full min-w-0 resize-none overflow-hidden whitespace-pre-wrap break-words rounded-md border border-input bg-transparent px-3 py-2 text-sm leading-snug shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50" />
         </label>
         <Button type="button" variant="outline" className={"min-h-11 w-full " + (listening ? "fx-mic-live border-[#a43542] text-[#a43542]" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d]")} disabled={transcribing || busy} onClick={listening ? stopDictation : startDictation} data-testid="reminder-dictate">
           {listening ? <MicOff className="mr-2 size-4" /> : <Mic className="mr-2 size-4" />}{listening ? "Detener" : transcribing ? "Transcribiendo…" : "Dictar el recordatorio"}
