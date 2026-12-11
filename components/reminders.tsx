@@ -314,35 +314,41 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
 export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date }) {
   const pending = items.filter(item => reminderState(item, now) !== "terminado")
     .sort((a, b) => (a.eventDay || "9999").localeCompare(b.eventDay || "9999") || a.time.localeCompare(b.time));
-  const shown = pending.slice(0, 2);
-  const more = pending.length - shown.length;
-  const rows = shown.map(item => ({ text: item.text, meta: item.eventDay ? `${item.patientName ? item.patientName.split(" ")[0] + " · " : ""}${dayLabel(item.eventDay)}` : "Nota" }));
-  const signature = JSON.stringify([pending.length, rows]);
+  const metaOf = (item: Reminder) => item.eventDay ? `${item.patientName ? item.patientName + " · " : ""}${dayLabel(item.eventDay)}` : "Nota";
+  const postItems = pending.map(item => ({ text: item.text, meta: metaOf(item) }));
+  const signature = JSON.stringify(postItems);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [gl, setGl] = useState(false);
-  // Papel 3D (WebGL a mano, carga diferida solo en Inicio). Si no hay WebGL2 o falla, queda la versión CSS.
+  const [glHeight, setGlHeight] = useState<number | null>(null);
+  // La X lo cierra solo hasta la próxima recarga o inicio de la app (no se guarda): ahí vuelve a aparecer.
+  const [dismissed, setDismissed] = useState(false);
+  // Papel 3D (WebGL a mano, carga diferida solo en Inicio). Su alto se ajusta al mensaje completo. Sin WebGL2 queda la versión CSS.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !pending.length) return;
+    if (!canvas || !postItems.length || dismissed) return;
     let stop: (() => void) | null = null, cancelled = false;
     void import("@/lib/postit-gl").then(mod => {
       if (cancelled) return;
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-      const animate = !postItPlayed;
-      const run = mod.startPostIt(canvas, { content: { title: `Recordatorios · ${pending.length}`, rows, more }, animate, reduceMotion, rightPad: 24, topPad: 150 });
+      const content = mod.measurePostIt(`Recordatorios · ${postItems.length}`, postItems);
+      canvas.style.height = `${content.height + 190}px`;
+      const run = mod.startPostIt(canvas, { content, animate: !postItPlayed, reduceMotion, rightPad: 24, topPad: 150 });
       if (!run) return;
-      postItPlayed = true; stop = run.stop; setGl(true);
+      postItPlayed = true; stop = run.stop; setGlHeight(content.height);
     }).catch(() => { /* queda la versión CSS */ });
     return () => { cancelled = true; stop?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature]);
-  if (!pending.length) return null;
+  }, [signature, dismissed]);
+  if (!pending.length || dismissed) return null;
+  const shown = pending.slice(0, 3);
+  const more = pending.length - shown.length;
   const open = () => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("recordatorios-panel")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   };
-  return <div className={"postit-wrap absolute right-0 top-0 z-10 md:static md:order-last md:self-start " + (gl ? "postit-gl" : "")} data-testid="reminder-postit">
-    <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute -top-[150px] right-[-24px] z-20 h-[340px] w-[min(480px,calc(100vw-12px))]" />
+  const gl = glHeight !== null;
+  return <div className={"postit-wrap relative z-10 self-start max-md:order-2 md:order-last " + (gl ? "postit-gl" : "")} style={gl ? { height: glHeight } : undefined} data-testid="reminder-postit">
+    <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute -top-[150px] right-[-24px] z-20 w-[min(480px,calc(100vw-12px))]" style={{ height: (glHeight ?? 176) + 190 }} />
+    <button type="button" onClick={() => setDismissed(true)} aria-label="Cerrar los recordatorios (vuelven a aparecer al recargar)" title="Cerrar" data-testid="reminder-postit-close" className="postit-x absolute -right-2 -top-3 z-30 grid size-8 place-items-center rounded-full border border-[#c9a420] bg-[#fff8c8] text-[#7a5f00] shadow-md hover:bg-white"><X className="size-4" aria-hidden="true" /></button>
     <div className="postit-fly relative">
     <span className="postit-dust" aria-hidden="true" />
     <span className="postit-tape" aria-hidden="true" />
@@ -351,8 +357,8 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
       <b className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#7a5f00]">Recordatorios · {pending.length}</b>
       <ul className="m-0 list-none p-0 text-[13px] leading-tight">
         {shown.map(item => <li key={item.id} className="border-b border-dashed border-[#785a0044] py-1">
-          <span className="line-clamp-2 break-words font-semibold">{item.text}</span>
-          <em className="block text-[11px] not-italic text-[#7a5f00]">{item.eventDay ? `${item.patientName ? item.patientName.split(" ")[0] + " · " : ""}${dayLabel(item.eventDay)}` : "Nota"}</em>
+          <span className="block whitespace-pre-line break-words font-semibold">{item.text}</span>
+          <em className="block break-words text-[11px] not-italic text-[#7a5f00]">{metaOf(item)}</em>
         </li>)}
         {more > 0 && <li className="pt-1 text-[11px] text-[#7a5f00]">y {more} más…</li>}
       </ul>
