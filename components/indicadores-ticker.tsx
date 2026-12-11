@@ -67,7 +67,7 @@ export function IndicadoresTicker({ portada = false }: { portada?: boolean } = {
   if (!visible) return null;
   if (!data) return problem ? (
     <p data-testid="indicadores" data-estado="sin-datos" title={`UF, dólar y bitcoin no disponibles por ahora: ${problem} Se reintenta solo.`} onClick={() => setShowProblem(open => !open)}
-      className="order-last flex w-full cursor-help flex-wrap justify-end gap-x-2 text-[11px] leading-tight text-[#6e6b7b] opacity-60 md:order-none md:w-auto print:hidden">
+      className="order-last flex w-full cursor-help flex-wrap justify-end gap-x-2 text-[11px] leading-tight text-[#6e6b7b] opacity-60 md:order-none md:w-auto md:shrink-0 md:flex-col md:items-end md:gap-0 min-[1700px]:flex-row min-[1700px]:gap-x-2 print:hidden">
       <span className="whitespace-nowrap"><span className="font-semibold uppercase tracking-wide">UF</span> —</span>
       <span className="whitespace-nowrap"><span className="font-semibold uppercase tracking-wide">Dólar</span> —</span>
       <span className="whitespace-nowrap"><span className="font-semibold uppercase tracking-wide">BTC</span> —</span>
@@ -83,7 +83,7 @@ export function IndicadoresTicker({ portada = false }: { portada?: boolean } = {
   const title = `UF y dólar del día; bitcoin en dólares. Actualizado ${time} (hora de Chile). Fuentes: ${data.fuentes.join(", ") || "—"}.${problem ? ` Último intento: ${problem}` : ""} Se puede ocultar en Configuración.`;
   return (
     <p data-testid="indicadores" title={title} aria-label={`Indicadores: ${items.map(item => `${item.label} ${item.value}`).join(", ")}. Actualizado ${time}.`}
-      className={portada ? "flex w-full flex-wrap justify-center gap-x-3 text-sm leading-tight tabular-nums text-[#5d5a6e] print:hidden" : `order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:flex-col md:items-end md:gap-0 xl:flex-row xl:items-center xl:gap-x-2 print:hidden`}>
+      className={portada ? "flex w-full flex-wrap justify-center gap-x-3 text-sm leading-tight tabular-nums text-[#5d5a6e] print:hidden" : `order-last flex w-full flex-wrap justify-end gap-x-2 text-[11px] leading-tight tabular-nums text-[#6e6b7b] md:order-none md:w-auto md:shrink-0 md:flex-col md:items-end md:gap-0 min-[1700px]:flex-row min-[1700px]:items-center min-[1700px]:gap-x-2 print:hidden`}>
       {items.map(item => <span key={item.label} className={`whitespace-nowrap ${item.stale ? "opacity-60" : ""}`}><span className="font-semibold uppercase tracking-wide">{item.label}</span> {item.value}</span>)}
       {oldest && <span className="whitespace-nowrap italic opacity-60" data-testid="indicadores-desactualizado">act. {time}</span>}
     </p>
