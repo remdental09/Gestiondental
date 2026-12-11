@@ -1,0 +1,10 @@
+Connecting to 200.54.12.61
+depth=0 CN=*.ispch.gob.cl
+verify error:num=20:unable to get local issuer certificate
+verify return:1
+depth=0 CN=*.ispch.gob.cl
+verify error:num=21:unable to verify the first certificate
+verify return:1
+depth=0 CN=*.ispch.gob.cl
+verify return:1
+DONE
