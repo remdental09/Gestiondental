@@ -138,3 +138,19 @@ test('con base real: agenda una vez, mueve, cierra y respeta owner_id', { skip: 
   assert.deepEqual(await db.controlsMissingAppointment('A', '2026-11-19'), []);
   assert.equal(google.length, 3);
 });
+
+test('programar próxima cita: la fecha no viene preelegida y se confirma escrita, con acceso a la agenda', () => {
+  const ui = src('components/next-controls.tsx');
+  // Antes la fecha quedaba «en 6 meses» por defecto: se agendaba lejos y no aparecía en la semana mirada.
+  assert.match(ui, /const \[dueOn, setDueOn\] = useState\(""\);/);
+  assert.doesNotMatch(ui, /useState\(addMonths\(today, 6\)\)/);
+  assert.match(ui, /disabled=\{busy \|\| !dueOn\}/);
+  assert.match(ui, /data-testid="control-summary">Se agendará el \{longDate\(dueOn\)\}/);
+  // La hora inválida no deja el botón bloqueado.
+  assert.ok(ui.indexOf('setError("Elige la hora de la cita."); return;') < ui.indexOf('setBusy(true); setError("");'));
+  // El aviso dice para cuándo quedó y lleva a esa semana de la agenda.
+  assert.match(ui, /Control agendado para el \$\{longDate\(when\.day\)\}/);
+  assert.match(ui, /data-testid="control-show-agenda">Ver en la agenda/);
+  const page = src('app/page.tsx');
+  assert.match(page, /<PatientNextControl patientId=\{patient\.id\}.*onShowAgenda=\{day=>\{setVoiceAgendaDay\(day\);setWeekStart\(mondayOfAgendaWeek\(day\)\);openSection\("Agenda"\)\}\}/);
+});

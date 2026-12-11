@@ -54,7 +54,7 @@ export function WeekendHint({ day, className = "" }: { day: string; className?: 
   return name ? <span className={`inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 ${className}`} data-testid="control-weekend">cae {name}</span> : null;
 }
 /** Qué pasó con la cita del control en la agenda y en Google Calendar; si falta permiso, ofrece reconectar. */
-export function ControlCalendarNotice({ status, onClose }: { status: ControlCalendarStatus; onClose?: () => void }) {
+export function ControlCalendarNotice({ status, onClose, when, onShowAgenda }: { status: ControlCalendarStatus; onClose?: () => void; when?: { day: string; time?: string }; onShowAgenda?: (day: string) => void }) {
   // Conectar Google Calendar es configuración del dueño: el personal (Recepción / Asistente) no ve el botón.
   const staff = isStaffRole(useSpaceRole());
   if (status === "sin-cita") return null;
@@ -63,8 +63,11 @@ export function ControlCalendarNotice({ status, onClose }: { status: ControlCale
     : status === "solo-lectura" ? "Control agendado en la agenda de la app. Tu Google Calendar está conectado solo para lectura, así que no se escribió allá."
     : status === "sin-conexion" ? "Control agendado en la agenda de la app (no hay Google Calendar conectado)."
     : "Control agendado en la agenda de la app; no se pudo escribir en Google Calendar.";
+  // La fecha va escrita: el control puede quedar meses adelante y no verse en la semana actual de la agenda.
+  const dated = when ? `${text.replace(/^Control agendado/, `Control agendado para el ${longDate(when.day)}${when.time ? ` a las ${when.time}` : ""}`)}` : text;
   return <div role="status" className={`flex flex-wrap items-center gap-2 rounded-lg border p-2 text-xs ${tone}`} data-testid="control-calendar-notice">
-    <span className="min-w-0 flex-1">{text}</span>
+    <span className="min-w-0 flex-1">{dated}</span>
+    {when && onShowAgenda && <button type="button" onClick={() => onShowAgenda(when.day)} className="min-h-9 rounded-lg border border-current px-3 font-semibold" data-testid="control-show-agenda">Ver en la agenda</button>}
     {!staff && (status === "solo-lectura" || status === "sin-conexion") && <a href={CONNECT_CALENDAR_WRITE_URL} className="inline-flex min-h-9 items-center rounded-lg bg-[#594775] px-3 font-semibold text-white" data-testid="connect-calendar-write">Conectar Google Calendar para escribir controles</a>}
     {onClose && <button type="button" onClick={onClose} className="min-h-9 px-2 underline">Cerrar</button>}
   </div>;
@@ -104,7 +107,8 @@ export function ScheduleControlForm({ patientId, evolutions = [], defaultEvoluti
   onCancel?: () => void;
 }) {
   const today = chileTodayIso();
-  const [dueOn, setDueOn] = useState(addMonths(today, 6));
+  // Sin fecha preelegida: antes quedaba «en 6 meses» sin que se notara y la cita no aparecía en la semana mirada.
+  const [dueOn, setDueOn] = useState("");
   const [reason, setReason] = useState("Control");
   const [time, setTime] = useState(DEFAULT_CONTROL_TIME);
   const [note, setNote] = useState("");
@@ -114,8 +118,8 @@ export function ScheduleControlForm({ patientId, evolutions = [], defaultEvoluti
   const shortcuts: Array<[string, string]> = [["2 semanas", addDays(today, 14)], ["1 mes", addMonths(today, 1)], ["3 meses", addMonths(today, 3)], ["6 meses", addMonths(today, 6)], ["1 año", addMonths(today, 12)]];
   const submit = async () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dueOn)) { setError("Elige la fecha del control."); return; }
-    setBusy(true); setError("");
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { setError("Elige la hora de la cita."); return; }
+    setBusy(true); setError("");
     try { const saved = await scheduleNewControl({ patientId, dueOn, reason: reason.trim() || "Control", note, evolutionId, time }); onDone?.(saved.control, saved.calendar); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar el control."); }
     finally { setBusy(false); }
@@ -129,17 +133,19 @@ export function ScheduleControlForm({ patientId, evolutions = [], defaultEvoluti
     </div>
     {evolutions.length > 0 && <label className="block space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Desde la evolución</span><select value={evolutionId ?? ""} onChange={event => setEvolutionId(event.target.value ? Number(event.target.value) : null)} className="h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2 text-base sm:text-sm"><option value="">Sin vincular</option>{evolutions.slice(0, 15).map(evolution => <option key={evolution.id} value={evolution.id}>{evolution.date} · {evolution.title.slice(0, 60)}</option>)}</select></label>}
     <label className="block space-y-1"><span className="text-xs font-semibold text-[#6e6b7b]">Nota</span><textarea value={note} maxLength={600} onChange={event => setNote(event.target.value)} className="min-h-14 w-full rounded-md border border-[#e9e0d8] bg-white p-2 text-base sm:text-sm" placeholder="Ej. Revisar cicatrización y sondaje del 3.6"/></label>
+    {dueOn ? <p className="rounded-lg bg-[#f7f1eb] px-2 py-1.5 text-sm font-semibold text-[#4b3b62]" data-testid="control-summary">Se agendará el {longDate(dueOn)}{time ? ` a las ${time}` : ""}</p>
+      : <p className="text-sm font-semibold text-[#8a4b2a]" data-testid="control-pick-date">Elige la fecha: un atajo o el calendario.</p>}
     <p className="text-xs text-[#6e6b7b]">Se agenda solo: queda como cita de 30 min en la agenda (y en Google Calendar si diste permiso para escribir).</p>
     {error && <p role="alert" className="text-xs text-rose-800">{error}</p>}
-    <div className="flex gap-2"><Button type="button" size="sm" disabled={busy} onClick={() => void submit()} data-testid="control-save">Guardar y agendar control</Button>{onCancel && <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancelar</Button>}</div>
+    <div className="flex gap-2"><Button type="button" size="sm" disabled={busy || !dueOn} onClick={() => void submit()} data-testid="control-save">Guardar y agendar control</Button>{onCancel && <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancelar</Button>}</div>
   </div>;
 }
 
 /** En la cabecera de la ficha: el próximo control abierto y un botón para programar otro. */
-export function PatientNextControl({ patientId, evolutions }: { patientId: number; evolutions: Array<{ id: number; title: string; date: string }> }) {
+export function PatientNextControl({ patientId, evolutions, onShowAgenda }: { patientId: number; evolutions: Array<{ id: number; title: string; date: string }>; onShowAgenda?: (day: string) => void }) {
   const { controls } = useControls(patientId);
   const [formFor, setFormFor] = useState<number | null>(null);
-  const [notice, setNotice] = useState<{ patientId: number; status: ControlCalendarStatus } | null>(null);
+  const [notice, setNotice] = useState<{ patientId: number; status: ControlCalendarStatus; day: string; time?: string } | null>(null);
   const showForm = formFor === patientId;
   const next = (controls ?? []).filter(control => isOpen(control.status)).sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0];
   const overdue = next ? controlBucket(next.dueOn, chileTodayIso()) === "vencido" : false;
@@ -153,8 +159,8 @@ export function PatientNextControl({ patientId, evolutions }: { patientId: numbe
       </p>
       {!showForm && <Button type="button" variant="outline" onClick={() => setFormFor(patientId)} data-testid="schedule-control" className="fx-shine fx-shine-hover min-h-12 rounded-xl border-[#594775] bg-white px-5 text-base font-semibold text-[#594775] shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-[#ef895f] hover:bg-[#fbf8f6] hover:shadow-[0_14px_28px_-18px_rgba(89,71,117,.62)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775]"><Plus className="mr-1 size-5"/>Programar próxima cita</Button>}
     </div>
-    {showForm && <ScheduleControlForm patientId={patientId} evolutions={evolutions} defaultEvolutionId={evolutions[0]?.id ?? null} onDone={(_, status) => { setFormFor(null); setNotice({ patientId, status }); }} onCancel={() => setFormFor(null)}/>}
-    {notice?.patientId === patientId && <ControlCalendarNotice status={notice.status} onClose={() => setNotice(null)}/>}
+    {showForm && <ScheduleControlForm patientId={patientId} evolutions={evolutions} defaultEvolutionId={evolutions[0]?.id ?? null} onDone={(control, status) => { setFormFor(null); setNotice({ patientId, status, day: control.dueOn, time: control.appointmentTime }); }} onCancel={() => setFormFor(null)}/>}
+    {notice?.patientId === patientId && <ControlCalendarNotice status={notice.status} when={{ day: notice.day, time: notice.time }} onShowAgenda={onShowAgenda} onClose={() => setNotice(null)}/>}
   </div>;
 }
 
