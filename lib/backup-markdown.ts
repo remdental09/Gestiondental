@@ -83,7 +83,7 @@ export function fichaMarkdown(record: MarkdownRecord, generatedAt = ""): string 
     const status = o?.teeth?.[tooth];
     if (status && status !== "Sin hallazgos") parts.push(status);
     const crown = o?.crowns?.[tooth];
-    if (crown) parts.push(`corona${crown.material ? " de " + crown.material : ""} ${crown.foundation === "implant" ? "sobre implante" : "sobre diente natural"}`);
+    if (crown) parts.push(`corona${crown.material ? " de " + crown.material : ""} ${crown.foundation === "implant" || (!crown.foundation && (status === "Implante" || status === "Implante con pilar")) ? "sobre implante" : "sobre diente natural"}`);
     const faces = Object.entries(o?.surfaces?.[tooth] ?? {}).filter(([, f]) => f && f.condition && f.condition !== "not_examined" && f.condition !== "sound")
       .map(([face, f]) => `${CONDITION[f!.condition!] ?? f!.condition} ${face}${f!.depth ? ` (${f!.depth.replace(/_/g, " ")})` : ""}${f!.restorationMaterial ? ` (${f!.restorationMaterial})` : ""}`);
     if (faces.length) parts.push(faces.join(", "));
