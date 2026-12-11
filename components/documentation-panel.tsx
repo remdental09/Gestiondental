@@ -22,7 +22,7 @@ import { useTrimmedMark } from "@/components/signature-editor";
 import { mountPrintCopy, printNode, PRINT_CLASS } from "@/lib/print-node";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
-import { isDictatableDocumentKind } from "@/lib/document-dictation";
+import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
 import { applyLiveDocument, isLiveDocumentKind, liveDocumentNext, liveDocumentReady, liveDocumentSummary } from "@/lib/live-document";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
@@ -567,7 +567,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           if (fields.consentimiento.some(field => content[field.key]?.trim()) && !window.confirm("¿Desea reemplazar lo que ya escribiste por esta plantilla?")) return;
           setContent(previous => ({ ...previous, ...template }));
         }}/>}
-        {isDictatableDocumentKind(kind) && <div className="mt-4"><DictateDocumentButton kind={kind} label={`Dictar ${CLINICAL_DOCUMENT_LABEL[kind].toLowerCase()}`} onFill={filled => setContent(previous => ({ ...previous, ...Object.fromEntries(Object.entries(filled).filter(([, value]) => value.trim())) }))}/></div>}
+        {isDictatableDocumentKind(kind) && <div className="mt-4"><DictateDocumentButton kind={kind} label={`Dictar ${CLINICAL_DOCUMENT_LABEL[kind].toLowerCase()}`} onFill={filled => setContent(previous => mergeDictation(previous, filled) as ClinicalDocumentContent)}/></div>}
         <div className="mt-4 space-y-3">
           {fields[kind].map(field => <Fragment key={field.key}>{kind === "receta" && field.key === "prescripcion" && <MedicationEditor value={content.medicamentos ?? ""} onChange={next => setContent(previous => ({ ...previous, medicamentos: next }))}/>}<label className="block text-sm font-semibold text-[#37353e]">{field.label}
             {field.rows ? <textarea rows={field.rows} value={content[field.key] ?? ""} onChange={event => setContent(previous => ({ ...previous, [field.key]: event.target.value }))} placeholder={field.hint} className={inputClass + " resize-y"}/> : <input id={kind === "consentimiento" ? `consent-${field.key}` : undefined} value={content[field.key] ?? ""} onChange={event => setContent(previous => ({ ...previous, [field.key]: event.target.value }))} placeholder={field.hint} className={inputClass}/>}

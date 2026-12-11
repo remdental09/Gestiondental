@@ -1,4 +1,4 @@
-import { cleanMedications } from "./clinical-documents.ts";
+import { cleanMedications, parseMedications, MEDICATION_MAX } from "./clinical-documents.ts";
 
 /**
  * Dictado de recetas y certificados médicos. El clínico dicta, la IA ordena el texto en los campos del documento y
@@ -59,4 +59,17 @@ export function writtenDocumentText(kind: DictatableDocumentKind, content: Recor
 /** Aplica la redacción de la IA sobre lo escrito: un campo que la IA devolvió vacío conserva el texto del clínico. */
 export function mergeRewrite(kind: DictatableDocumentKind, written: Record<string, string>, rewritten: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.keys(LIMITS[kind]).map(key => [key, rewritten[key]?.trim() ? rewritten[key]! : written[key] ?? ""]));
+}
+
+/**
+ * Mezcla un dictado con lo que ya está en el formulario. Los medicamentos dictados se AGREGAN a los que ya había (antes el dictado
+ * reemplazaba toda la lista y el borrador quedaba con un solo medicamento); los demás campos se reemplazan solo si el dictado trajo texto.
+ */
+export function mergeDictation(previous: Record<string, string>, filled: Record<string, string>): Record<string, string> {
+  const next = { ...previous, ...Object.fromEntries(Object.entries(filled).filter(([key, value]) => key !== "medicamentos" && value.trim())) };
+  if (filled.medicamentos?.trim()) {
+    const merged = [...parseMedications(previous.medicamentos), ...parseMedications(filled.medicamentos)].slice(0, MEDICATION_MAX);
+    next.medicamentos = merged.length ? JSON.stringify(merged) : previous.medicamentos ?? "";
+  }
+  return next;
 }
