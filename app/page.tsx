@@ -170,8 +170,7 @@ import { imageForVoice } from "@/lib/image-tree";
 import { INSTALLED_APP_COOKIE_VALUE, isInstalledDisplay, NIZA_LAUNCHER_KEY } from "@/lib/install-app";
 import { addDismissed, INTAKE_ALERT_DISMISSED_KEY, INTAKE_ALERT_SOUND_KEY, intakesToAnnounce, newArrivals, playIntakeChime, readDismissed, type IntakeAlertItem } from "@/lib/intake-alert";
 import { IntakeAlertBanner } from "@/components/intake-alert-banner";
-import { ReminderAlert, ReminderPostIt, RemindersPanel, useReminders } from "@/components/reminders";
-import { UpcomingPrep } from "@/components/upcoming-prep";
+import { LegacyAutoRemindersCleanup, ReminderAlert, ReminderPostIt, RemindersPanel, useReminders } from "@/components/reminders";
 
 type Patient = { id:number; name:string; birthDate:string; rut:string; phone:string; email:string; reason:string; status:string; allergies:string; history:string; intakeCompleted?:boolean; address?:PatientAddress; profile?:PatientProfile };
 type NoteDiagnosis = { id?:number; code:string; title:string; tooth:number|null; findings:string; suggestedFrom?:string|null };
@@ -1614,7 +1613,7 @@ export default function Home(){
         {section==="Inicio"&&<div className="space-y-8">
           {writesClinical(spaceRole)&&<Suspense fallback={null}><GlobalDictation patients={patients} notes={liveNotes} onUsePatient={openDictatedPatient} onCreatePatient={createDictatedPatient} onAnnul={annulEvolution} onOpenNewPatientForm={openNewPatientForm}/></Suspense>}
           {!needsRegistration&&<PatientSearch home patients={patients} activeId={0} onOpen={id=>openPatient(id)} onCreate={spaceRole==="asistente"?undefined:typed=>{openNewPatientForm("");setName(typed);patientDraftRef.current={...patientDraftRef.current,name:typed}}}/>}
-          {writesClinical(spaceRole)&&<UpcomingPrep events={agendaEvents} patients={patients} notes={liveNotes} reminders={reminders} onOpenPatient={id=>openPatient(id)}/>}
+          <LegacyAutoRemindersCleanup items={reminders.items} loaded={reminders.loaded} act={reminders.act}/>
           <RemindersPanel items={reminders.items} error={reminders.error} now={reminders.now} onAct={reminders.act} onOpenPatient={id=>openPatient(id)}/>
           <PriorityList mode="avisos" items={priorities.items} error={priorities.error} onEdit={spaceRole==="asistente"?undefined:editPriority} onOpenPatient={id=>openPatient(id)}/><TodayPanel spaceRole={spaceRole} patients={patients} events={agendaEvents} budgets={budgets.map(b=>({id:b.id,patientId:b.patientId,items:b.items,isAlternative:b.isAlternative}))} payments={payments} clinicName={clinicName} notes={notes} plans={budgets} onOpenPatient={id=>openPatient(id)} onOpenAgenda={()=>openSection("Agenda")}/>
           <ControlsHomeCard onOpen={()=>openSection("Controles")}/>

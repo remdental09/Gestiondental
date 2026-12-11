@@ -100,7 +100,7 @@ test("si no caben todos, el papel crece hasta un máximo y el resto queda en «y
 
 test("la X cierra el post-it solo hasta la próxima recarga y el vuelo se repite en cada inicio", () => {
   const src = read("components/reminders.tsx");
-  const post = src.slice(src.indexOf("export function ReminderPostIt"));
+  const post = src.slice(src.indexOf("export function ReminderPostIt"), src.indexOf("export function LegacyAutoRemindersCleanup"));
   assert.match(post, /data-testid="reminder-postit-close"/);
   assert.match(post, /setDismissed\(true\)/);
   assert.doesNotMatch(post, /localStorage|sessionStorage/, "el cierre no se guarda: reaparece al recargar");

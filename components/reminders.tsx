@@ -372,3 +372,28 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
 
 /** El vuelo se reproduce una sola vez por carga de la app (después, el post-it ya queda pegado). */
 let postItPlayed = false;
+
+/**
+ * Limpieza única de los avisos «automáticos» de la antigua función «Lo que viene» (ya eliminada): borra los recordatorios
+ * que esa función creó en este equipo (sus ids quedaron guardados en el navegador) y las marcas, para no dejar avisos fantasma.
+ */
+export function LegacyAutoRemindersCleanup({ items, loaded, act }: { items: Reminder[]; loaded: boolean; act: (body: Record<string, unknown>) => Promise<Reminder | null> }) {
+  const ran = useRef(false);
+  useEffect(() => {
+    if (!loaded || ran.current) return;
+    ran.current = true;
+    let ids: number[] = [];
+    try {
+      const raw = JSON.parse(window.localStorage.getItem("gd-prep-auto-map") || "{}") as Record<string, { id?: unknown }>;
+      ids = Object.values(raw ?? {}).map(entry => Number(entry?.id)).filter(id => Number.isInteger(id) && id > 0);
+    } catch { ids = []; }
+    const present = ids.filter(id => items.some(item => item.id === id));
+    void (async () => {
+      try { for (const id of present) await act({ action: "remove", id }); }
+      catch { return; /* se reintenta en la próxima carga */ }
+      try { window.localStorage.removeItem("gd-prep-auto-map"); window.localStorage.removeItem("gd-prep-auto"); } catch { /* sin almacenamiento */ }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  return null;
+}
