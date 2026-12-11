@@ -3,6 +3,7 @@
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
+import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
@@ -226,7 +227,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     channelRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
-    streamRef.current?.getTracks().forEach(track => track.stop());
+    releaseMicStream(streamRef.current);
     streamRef.current = null;
     if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current);
     viewHoldTimerRef.current = null;
@@ -403,7 +404,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     setVoiceStatus("starting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const stream = await acquireMicStream();
       streamRef.current = stream;
       const peer = new RTCPeerConnection();
       peerRef.current = peer;

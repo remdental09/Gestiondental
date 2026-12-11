@@ -1,5 +1,6 @@
 import { IS_IOS, type DictationHandlers, type TranscriptionEngine } from "./transcription.ts";
 import { AUDIO_CONFIG_TIMEOUT_MS, AUDIO_UPLOAD_TIMEOUT_MS } from "./audio-policy.ts";
+import { acquireMicStream, releaseMicStream } from "../mic-stream.ts";
 import { TOOTH_ANSWER_SILENCE_MS, updateVoiceSilence, VOICE_ACTIVITY_THRESHOLD } from "./voice-answer.ts";
 
 type PreviewResult = { isFinal: boolean; length: number; [index: number]: { transcript: string } };
@@ -104,7 +105,7 @@ export function createAudioTranscription(): TranscriptionEngine {
     const context = session.audioContext;
     session.audioContext = undefined;
     if (context && context.state !== "closed") void context.close().catch(() => {});
-    session.stream?.getTracks().forEach((track) => track.stop());
+    releaseMicStream(session.stream);
   };
   const monitorSilence = (session: Session, stream: MediaStream, recorder: MediaRecorder, silenceMs: number) => {
     if (silenceMs <= 0) return;
@@ -207,8 +208,8 @@ export function createAudioTranscription(): TranscriptionEngine {
             configurationAvailable = true;
           }
           if (!valid(session)) return;
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-          if (!valid(session)) { stream.getTracks().forEach((track) => track.stop()); return; }
+          const stream = await acquireMicStream();
+          if (!valid(session)) { releaseMicStream(stream); return; }
           session.stream = stream;
           const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((type) => MediaRecorder.isTypeSupported(type));
           const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 48_000 });

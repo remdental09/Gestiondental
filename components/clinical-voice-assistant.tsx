@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Volume2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ensureMicPermission, releaseMicHold } from "@/lib/mic-stream";
 
 type FieldKey = "name" | "birthDate" | "rut" | "reason";
 type PatientQuestion = { key: FieldKey; label: string; prompt: string };
@@ -185,6 +186,7 @@ export function ClinicalVoiceAssistant({
           setError("No alcancé a oír una respuesta. Repite la pregunta o responde por escrito.");
         }
       };
+      releaseMicHold();
       recognizer.start();
     } catch {
       recognizerRef.current = null;
@@ -232,8 +234,7 @@ export function ClinicalVoiceAssistant({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((track) => track.stop());
+      if (!(await ensureMicPermission())) throw new Error("micrófono no autorizado");
       const intro = "Te haré una pregunta a la vez. Responde después de escucharla. Si quieres dejar un dato pendiente, di pasar.";
       if ("speechSynthesis" in window) {
         setStageNow("speaking");

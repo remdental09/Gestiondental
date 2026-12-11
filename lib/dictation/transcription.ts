@@ -1,4 +1,5 @@
 import { DENTAL_SPEECH_HINTS } from "./dental-lexicon.ts";
+import { ensureMicPermission, releaseMicHold } from "../mic-stream.ts";
 
 /**
  * Motor de transcripción del dictado clínico.
@@ -175,6 +176,7 @@ export function createWebSpeechTranscription(lang = "es-CL"): TranscriptionEngin
           }
           finish();
         };
+        releaseMicHold();
         recognizer.start();
       };
       try {
@@ -200,16 +202,10 @@ export function createWebSpeechTranscription(lang = "es-CL"): TranscriptionEngin
   };
 }
 
-export const MIC_DENIED = "El navegador no autorizó el micrófono. En iPhone: Ajustes > Safari > Micrófono (o Ajustes > Chrome). En computador: el ícono del candado junto a la dirección. Puedes escribir o pegar el texto igual.";
+export const MIC_DENIED = "El navegador no autorizó el micrófono. En iPhone: en Safari toca «aA» > Configuración del sitio web > Micrófono > Permitir (o Ajustes > Apps > Safari > Micrófono > Permitir); en navegación privada Safari no lo recuerda. En computador: el ícono del candado junto a la dirección. Puedes escribir o pegar el texto igual.";
 
 /** Pide el micrófono antes de dictar (en iPhone lo pide Safari al empezar el reconocimiento). */
 export async function micAllowed(): Promise<boolean> {
   if (IS_IOS || !navigator.mediaDevices?.getUserMedia) return true;
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((track) => track.stop());
-    return true;
-  } catch {
-    return false;
-  }
+  return ensureMicPermission();
 }
