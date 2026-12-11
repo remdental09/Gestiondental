@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, MapPin, Plus, Trash2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { budgetItemTotal, budgetPhases, budgetProgress, budgetTotals, itemStatus, itemWhereText, ITEM_STATUS_LABEL, type BudgetItem, type ItemStatus } from "@/lib/budget-plans";
+import { budgetItemsProblem, budgetItemTotal, budgetPhases, budgetProgress, budgetTotals, itemStatus, itemWhereText, ITEM_STATUS_LABEL, type BudgetItem, type ItemStatus } from "@/lib/budget-plans";
 import type { Prestacion } from "@/lib/prestaciones-catalog";
 import { WherePicker } from "@/components/zone-picker";
 import { cartola, type Allocation } from "@/lib/payment-allocation";
@@ -98,7 +98,14 @@ export function arancelFor(item: Pick<BudgetItem, "code" | "label">, prices: Rec
   return customs.find(own => own.price && own.name.trim().toLowerCase() === label)?.price ?? null;
 }
 
-export function BudgetItemsEditor({ items, onChange }: { items: BudgetItem[]; onChange: (items: BudgetItem[]) => void }) {
+export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { items: BudgetItem[]; onChange: (items: BudgetItem[]) => void; /** Prestación que impidió guardar: se marca en rojo y se lleva a la vista. */ invalidIndex?: number | null }) {
+  const sectionRefs = useRef<Array<HTMLElement | null>>([]);
+  useEffect(() => {
+    if (invalidIndex === null) return;
+    const section = sectionRefs.current[invalidIndex];
+    section?.scrollIntoView({ block: "center", behavior: "smooth" });
+    section?.querySelector<HTMLInputElement>("input[aria-invalid='true']")?.focus({ preventScroll: true });
+  }, [invalidIndex]);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [customs, setCustoms] = useState<OwnPrestacion[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -142,17 +149,17 @@ export function BudgetItemsEditor({ items, onChange }: { items: BudgetItem[]; on
       <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6e6b7b]">Agrúpalas por etapa del tratamiento.</p></div>
       <Button type="button" variant="outline" size="sm" onClick={() => onChange([...items, { label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }])}><Plus className="mr-1 size-4"/>Agregar</Button>
     </div>
-    {items.map((item, index) => <section key={keyOf(index)} className="rounded-xl border border-[#efe9e3] bg-[#fcfaf8] p-3" aria-label={`Prestación ${index + 1}`}>
+    {items.map((item, index) => { const flagged = invalidIndex === index; const problem = flagged ? budgetItemsProblem([item], true)?.field ?? (item.amount < 1 ? "amount" : null) : null; return <section key={keyOf(index)} ref={element => { sectionRefs.current[index] = element; }} data-invalid={flagged || undefined} className={`rounded-xl border p-3 ${flagged ? "border-[#d88d96] bg-[#fff5f5] ring-2 ring-[#e4a0a7]" : "border-[#efe9e3] bg-[#fcfaf8]"}`} aria-label={`Prestación ${index + 1}`}>
       <div className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-semibold uppercase tracking-wide text-[#534f61]">Prestación {index + 1}</span>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined })} onPick={(label, code) => update(index, { label, code, ...(prices[code] && !item.amount ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} onPickCustom={own => update(index, { label: own.name, code: undefined, ...(own.price && !item.amount ? { amount: own.price } : {}) })}/></label>
         <WherePicker item={item} onChange={patch => update(index, patch)}/>
         <label className="space-y-1 text-sm font-medium">Fase<Input maxLength={80} value={item.phase ?? ""} onChange={event => update(index, { phase: event.target.value })} placeholder="Fase 1 · Resolución"/></label>
-        <label className="space-y-1 text-sm font-medium">Valor CLP<Input type="number" inputMode="numeric" min="1" step="1" value={item.amount || ""} onChange={event => update(index, { amount: Number(event.target.value) })} placeholder="790000"/>{arancelFor(item, prices, customs) ? <span className="block text-xs font-normal text-[#6e6b7b]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}</label>
-        <label className="space-y-1 text-sm font-medium">Descuento (%)<Input type="number" inputMode="numeric" min="0" max="100" step="1" value={item.discountPercent ?? 0} onChange={event => update(index, { discountPercent: Number(event.target.value) })}/></label>
+        <label className="space-y-1 text-sm font-medium">Valor CLP<Input type="number" inputMode="numeric" min="1" step="1" aria-invalid={problem === "amount" || undefined} value={item.amount || ""} onChange={event => update(index, { amount: Number(event.target.value) })} placeholder="790000"/>{arancelFor(item, prices, customs) ? <span className="block text-xs font-normal text-[#6e6b7b]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}</label>
+        <label className="space-y-1 text-sm font-medium">Descuento (%)<Input type="number" inputMode="decimal" min="0" max="100" step="0.01" aria-invalid={problem === "discount" || undefined} value={item.discountPercent ?? 0} onChange={event => update(index, { discountPercent: Number(event.target.value) })}/></label>
         <div className="flex items-end justify-between gap-3 pb-2 text-sm"><span className="text-[#6e6b7b]">Total de la prestación</span><strong>{money(budgetItemTotal(item))}</strong></div>
       </div>
-    </section>)}
+    </section>; })}
     <div className="rounded-xl bg-[#f7f1eb] p-4 text-sm">
       {(() => { const totals = budgetTotals(items); return <>
         <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
