@@ -1,6 +1,6 @@
 "use client";
 import { Input } from "@/components/ui/input";
-import { COUNTRIES } from "@/lib/clinician-profile";
+import { PredictiveInput } from "@/components/predictive-input";
 import { DOCUMENT_LABEL, asDocumentType, documentInvalidMessage, displayDocument, isForeignType, isValidDocument, type DocumentType } from "@/lib/patient-document";
 
 const PLACEHOLDER: Record<DocumentType, string> = {
@@ -9,7 +9,6 @@ const PLACEHOLDER: Record<DocumentType, string> = {
   extranjero: "Ej. 1-0234-0567 (Costa Rica), 8-123-456 (Panamá)…",
 };
 const NUMBER_LABEL: Record<DocumentType, string> = { rut: "RUN / RUT", pasaporte: "Número de pasaporte", extranjero: "Número de documento" };
-const FOREIGN_COUNTRIES = COUNTRIES.filter(country => country !== "Chile" && country !== "Otro país");
 
 /**
  * Tipo de documento + número. Chile: RUN/RUT con dígito verificador. Paciente extranjero sin RUT: pasaporte u otro
@@ -30,8 +29,7 @@ export function PatientDocumentField({ value, docType, onChange, inputRef, testI
     </label>
     {invalid && <p className="text-sm text-[#a43542]" role="alert">{documentInvalidMessage(docType)}</p>}
     {isForeignType(docType) && onCountryChange && <label className="block space-y-1.5 text-sm font-medium">{docType === "pasaporte" ? "País del pasaporte" : "País del documento"}
-      <Input value={country ?? ""} maxLength={60} list={`${testId}-countries`} autoComplete="off" onChange={(event) => onCountryChange(event.target.value)} placeholder="Ej. Perú, Venezuela, Haití…" data-testid={`${testId}-country`} />
-      <datalist id={`${testId}-countries`}>{FOREIGN_COUNTRIES.map(item => <option key={item} value={item} />)}</datalist>
+      <PredictiveInput kind="pais" value={country ?? ""} maxLength={60} onChange={(event) => onCountryChange(event.target.value)} placeholder="Ej. Perú, Venezuela, Haití…" data-testid={`${testId}-country`} />
     </label>}
   </div>;
 }

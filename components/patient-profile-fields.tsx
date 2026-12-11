@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { PredictiveInput } from "@/components/predictive-input";
 import {
   EDUCATION_LEVELS, GENDERS, INSURANCES, MARITAL_STATUS, MAX_CONTACTS, PATIENT_TYPES, REFERRALS,
   validExtraPhone, type PatientContact, type PatientProfile,
@@ -27,7 +28,8 @@ export function IdentityExtras({ profile, onChange }: { profile: PatientProfile;
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Género"><Select value={profile.gender} options={GENDERS} onChange={gender => onChange({ gender })} testId="patient-gender" /></Field>
       <Field label="Estado civil"><Select value={profile.maritalStatus} options={MARITAL_STATUS} onChange={maritalStatus => onChange({ maritalStatus })} testId="patient-marital-status" /></Field>
-      <Field label="Profesión u ocupación"><Input value={profile.occupation} maxLength={80} onChange={event => onChange({ occupation: event.target.value })} placeholder="Ej.: profesora, ingeniero, estudiante" data-testid="patient-occupation" /></Field>
+      <Field label="Profesión u ocupación"><PredictiveInput kind="ocupacion" value={profile.occupation} maxLength={80} onChange={event => onChange({ occupation: event.target.value })} placeholder="Ej.: profesora, ingeniero, estudiante" data-testid="patient-occupation" /></Field>
+      <Field label="Nacionalidad"><PredictiveInput kind="nacionalidad" value={profile.nationality} maxLength={80} onChange={event => onChange({ nationality: event.target.value })} onBlur={event => { void import("@/lib/listas/nacionalidades").then(({ normalizeNationality }) => { const next = normalizeNationality(event.target.value); if (next !== event.target.value) onChange({ nationality: next }); }); }} placeholder="Ej.: Chilena, Peruana, Venezolana" data-testid="patient-nationality" /></Field>
       <Field label="Nivel educacional"><Select value={profile.education} options={EDUCATION_LEVELS} onChange={education => onChange({ education })} testId="patient-education" /></Field>
     </div>
   </>;
@@ -36,7 +38,8 @@ export function IdentityExtras({ profile, onChange }: { profile: PatientProfile;
 /** Ciudad (calle, departamento, comuna y país están en la dirección principal). */
 export function AddressExtras({ profile, onChange }: { profile: PatientProfile; onChange: Change }) {
   return <div className="grid gap-3 sm:grid-cols-2">
-    <Field label="Ciudad"><Input value={profile.city} maxLength={80} onChange={event => onChange({ city: event.target.value })} placeholder="Santiago" data-testid="patient-city" /></Field>
+    <Field label="Región"><PredictiveInput kind="region" value={profile.region} maxLength={80} onChange={event => onChange({ region: event.target.value })} placeholder="Se completa al elegir la comuna" data-testid="patient-region" /></Field>
+    <Field label="Ciudad"><PredictiveInput kind="ciudad" value={profile.city} maxLength={80} onChange={event => onChange({ city: event.target.value })} placeholder="Santiago" data-testid="patient-city" /></Field>
   </div>;
 }
 

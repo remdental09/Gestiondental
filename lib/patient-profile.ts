@@ -11,6 +11,8 @@ export type PatientProfile = {
   education: string;
   /** Profesión u ocupación, texto libre. */
   occupation: string;
+  /** Nacionalidad como gentilicio («Peruano/a»); texto libre si no está en la lista (lib/listas/nacionalidades.ts). */
+  nationality: string;
   taxId: string;
   gender: string;
   otherPhone: string;
@@ -18,6 +20,8 @@ export type PatientProfile = {
   officePhone: string;
   address2: string;
   city: string;
+  /** Región de residencia (una de las 16 de Chile o texto libre). */
+  region: string;
   holderType: "titular" | "carga";
   patientType: string;
   institution: string;
@@ -48,8 +52,8 @@ const clean = (value: unknown, max: number) => typeof value === "string" ? value
 const oneOf = (value: unknown, options: readonly string[]) => { const v = clean(value, LIMITS.short); return options.includes(v) ? v : ""; };
 
 export const emptyProfile = (): PatientProfile => ({
-  socialName: "", maritalStatus: "", education: "", occupation: "", taxId: "", gender: "", otherPhone: "", homePhone: "", officePhone: "",
-  address2: "", city: "", holderType: "titular", patientType: "", institution: "", agreement: "", insurance: "", insurer: "",
+  socialName: "", maritalStatus: "", education: "", occupation: "", nationality: "", taxId: "", gender: "", otherPhone: "", homePhone: "", officePhone: "",
+  address2: "", city: "", region: "", holderType: "titular", patientType: "", institution: "", agreement: "", insurance: "", insurer: "",
   branch: "", attendingDentist: "", referral: "", companions: [], responsibles: [], documentType: "", documentCountry: "",
 });
 
@@ -71,6 +75,7 @@ export function normalizeProfile(input: unknown): PatientProfile {
     maritalStatus: oneOf(raw.maritalStatus, MARITAL_STATUS),
     education: oneOf(raw.education, EDUCATION_LEVELS),
     occupation: clean(raw.occupation, LIMITS.short),
+    nationality: clean(raw.nationality, LIMITS.short),
     taxId: clean(raw.taxId, 30),
     gender: oneOf(raw.gender, GENDERS),
     otherPhone: clean(raw.otherPhone, LIMITS.phone),
@@ -78,6 +83,7 @@ export function normalizeProfile(input: unknown): PatientProfile {
     officePhone: clean(raw.officePhone, LIMITS.phone),
     address2: clean(raw.address2, LIMITS.long),
     city: clean(raw.city, LIMITS.short),
+    region: clean(raw.region, LIMITS.short),
     holderType: raw.holderType === "carga" ? "carga" : "titular",
     patientType: oneOf(raw.patientType, PATIENT_TYPES),
     institution: clean(raw.institution, LIMITS.long),

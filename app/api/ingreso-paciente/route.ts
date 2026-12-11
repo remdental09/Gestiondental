@@ -7,6 +7,11 @@ import { isValidEmail } from "@/lib/appointment-mail";
 import { newVerifyToken } from "@/lib/document-verification";
 import { PHONE_COUNTRIES } from "@/lib/phone-countries";
 import { queueIntakeReceipt } from "@/app/intake-receipt-mail";
+import { normalizeIntakeExtra, intakeExtraHasData } from "@/lib/intake-extra";
+import { COMUNAS, REGIONES } from "@/lib/listas/comunas";
+import { CIUDADES_Y_COMUNAS } from "@/lib/listas/ciudades";
+import { OCUPACIONES } from "@/lib/listas/ocupaciones";
+import { PAISES } from "@/lib/listas/nacionalidades";
 import { HEALTH_CONSENT_TEXT, HEALTH_DECLARATION_TEXT, HEALTH_QUESTIONS, detailMax, PREGNANCY_OPTIONS, parseHealthDeclaration } from "@/lib/health-declaration";
 
 export const runtime = "edge";
@@ -93,6 +98,7 @@ function emailsMatch(){var a=email.value.trim().toLowerCase(),b=emailConfirm.val
 email.addEventListener('input',emailsMatch);emailConfirm.addEventListener('input',emailsMatch);
 ['givenNames','firstSurname','secondSurname'].forEach(function(id){document.getElementById(id).addEventListener('input',capitalizeField);});
 document.getElementById('rut').addEventListener('input',formatRutField);
+document.getElementById('commune').addEventListener('input',function(e){var v=e.target.value.trim().toLowerCase(),opts=document.getElementById('dl-commune').options;for(var i=0;i<opts.length;i++){if(opts[i].value.toLowerCase()===v){document.getElementById('region').value=opts[i].label;return;}}});
 function phoneValue(){
  var select=document.getElementById('phoneCountry'),raw=document.getElementById('phone').value.trim(),digits=raw.replace(/\D/g,''),international=/^(?:\+|00)/.test(raw);
  if(international){if(raw.startsWith('00'))digits=digits.slice(2);var options=Array.prototype.slice.call(select.options).sort(function(a,b){return b.getAttribute('data-dial-code').length-a.getAttribute('data-dial-code').length;});for(var i=0;i<options.length;i++){var dial=options[i].getAttribute('data-dial-code'),code=dial.replace(/\D/g,'');if(digits.startsWith(code)){select.value=options[i].value;var local=digits.slice(code.length);return dial+(local?' '+local:'');}}return '+'+digits;}
@@ -119,7 +125,7 @@ var health=healthValues();if(health.missing){show('Responde todas las preguntas 
 if(signer.value.trim().length<3){show('Escribe el nombre de quien declara.');signer.focus();return;}
 if(!health.value.accepted){show('Para enviar, marca la casilla de declaración y autorización.');document.getElementById('hAccept').focus();return;}
 if(!emailsMatch()){show('Los correos electrónicos deben ser iguales. Revísalos antes de enviar.');emailConfirm.focus();return;}
-var values={t:token,c:publicToken,names:capitalizeWords(document.getElementById('givenNames').value),firstSurname:capitalizeWords(document.getElementById('firstSurname').value),secondSurname:capitalizeWords(document.getElementById('secondSurname').value),rut:document.getElementById('rut').value,birthDate:document.getElementById('birth').value,email:email.value,emailConfirm:emailConfirm.value,phone:phoneValue(),website:document.getElementById('website').value,health:health.value};
+var values={t:token,c:publicToken,names:capitalizeWords(document.getElementById('givenNames').value),firstSurname:capitalizeWords(document.getElementById('firstSurname').value),secondSurname:capitalizeWords(document.getElementById('secondSurname').value),rut:document.getElementById('rut').value,birthDate:document.getElementById('birth').value,email:email.value,emailConfirm:emailConfirm.value,phone:phoneValue(),website:document.getElementById('website').value,health:health.value,extra:{commune:document.getElementById('commune').value,region:document.getElementById('region').value,city:document.getElementById('city').value,occupation:document.getElementById('occupation').value,nationality:document.getElementById('nationality').value}};
 values.name=[values.names,values.firstSurname,values.secondSurname].filter(Boolean).join(' ');
 if(!values.names||!values.firstSurname||!values.secondSurname){show('Completa nombres, primer apellido y segundo apellido.');return;}
  button.disabled=true;button.textContent='Enviando…';
@@ -137,8 +143,11 @@ export async function GET(request: Request) {
   const label = (id: string, title: string, type: string, auto: string, extra = "") => `<label for="${id}" style="display:block;margin-top:14px;font-size:14px;font-weight:700">${title}<input id="${id}" name="${id}" type="${type}" autocomplete="${auto}" ${extra} style="${input}"></label>`;
   const phoneOptions = PHONE_COUNTRIES.map((country, index) => `<option value="${country.code}" data-dial-code="${country.dialCode}"${index === 0 ? " selected" : ""}>${esc(country.name)} (${country.dialCode})</option>`).join("");
   const phoneField = `<label for="phone" style="display:block;margin-top:14px;font-size:14px;font-weight:700">Número de teléfono *<span style="display:flex;gap:8px;margin-top:5px"><select id="phoneCountry" aria-label="País y código telefónico" autocomplete="tel-country-code" style="box-sizing:border-box;width:46%;max-width:220px;flex:0 0 46%;padding:10px;border:1px solid #ded6cf;border-radius:8px;font-size:14px;background:#fff;color:#37353e">${phoneOptions}</select><input id="phone" name="phone" type="tel" autocomplete="tel-national" maxlength="24" required inputmode="tel" placeholder="9 1234 5678" style="${input};flex:1;min-width:0;margin-top:0"></span></label><p id="phoneCheck" role="status" style="font-size:13px;font-weight:700;color:#b45309;margin:5px 0 0"></p><p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">Chile (+56) aparece primero. Elige el país y escribe el número sin repetir el prefijo.</p>`;
+  const list = (id: string, items: readonly string[]) => `<datalist id="${id}">${items.map(item => `<option value="${esc(item)}">`).join("")}</datalist>`;
+  const suggest = (id: string, title: string, auto: string, listId: string, placeholder: string) => `<label for="${id}" style="display:block;margin-top:14px;font-size:14px;font-weight:700">${title}<input id="${id}" name="${id}" type="text" autocomplete="${auto}" list="${listId}" maxlength="80" placeholder="${esc(placeholder)}" autocapitalize="words" style="${input}"></label>`;
+  const extraFields = `<p style="margin:22px 0 0;font-size:13px;color:#6e6b7b">Datos opcionales</p>${suggest("commune", "Comuna", "off", "dl-commune", "Empieza a escribir…")}${suggest("region", "Región", "address-level1", "dl-region", "Se completa al elegir la comuna")}${suggest("city", "Ciudad", "address-level2", "dl-city", "Ej. Santiago")}${suggest("occupation", "Ocupación u oficio", "organization-title", "dl-occupation", "Ej. profesora, estudiante, gasfíter")}${suggest("nationality", "Nacionalidad", "off", "dl-nationality", "Ej. Chilena, Peruana, Venezolana")}<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">Elige una sugerencia o escribe lo tuyo.</p>${`<datalist id="dl-commune">${COMUNAS.map(c => `<option value="${esc(c.nombre)}" label="${esc(c.region)}">`).join("")}</datalist>`}${list("dl-region", REGIONES)}${list("dl-city", CIUDADES_Y_COMUNAS)}${list("dl-occupation", [...new Set(OCUPACIONES)])}${list("dl-nationality", PAISES.map(p => p.gentilicio))}`;
   return page("Datos de ingreso del paciente",
-    `${HEALTH_STYLE}<div id="card"><p style="margin:0 0 4px;font-size:13px;color:#6e6b7b">Formulario de ingreso · Paso 1 de 2</p><h1 style="font-size:22px;margin:0 0 8px">Completa tus datos y tu declaración de salud</h1><p style="font-size:14px;line-height:1.5;margin:0 0 16px">Así podremos preparar tu ficha antes de la atención. Toma unos 3 minutos.</p><form id="intake">${label("givenNames", "Nombres *", "text", "given-name", "maxlength=100 required autocapitalize=words")}${label("firstSurname", "Primer apellido *", "text", "family-name", "maxlength=60 required autocapitalize=words")}${label("secondSurname", "Segundo apellido *", "text", "off", "maxlength=60 required autocapitalize=words")}<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">La primera letra de cada palabra se pondrá en mayúscula automáticamente.</p>${label("rut", "RUT / RUN", "text", "off", "maxlength=13 inputmode=text autocapitalize=characters") }<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">El guion y los puntos se agregan automáticamente. Si no tienes RUT chileno, deja este campo vacío.</p>${label("birth", "Fecha de nacimiento *", "date", "bday", "required")}${label("email", "Correo electrónico *", "email", "email", "maxlength=254 required inputmode=email autocapitalize=none")}${label("email2", "Repite tu correo electrónico *", "email", "email", "maxlength=254 required inputmode=email autocapitalize=none") }<p id="emailCheck" aria-live="polite" style="font-size:12px;color:#6e6b7b;margin:5px 0 0">Escribe el mismo correo en ambos campos.</p>${phoneField}${healthSection(input)}<label aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">Sitio web<input id="website" name="website" tabindex="-1" autocomplete="off"></label><p id="msg" role="alert" style="display:none;margin:14px 0 0;padding:10px;border-radius:8px;background:#fee2e2;color:#7f1d1d;font-size:14px"></p><button id="submit" type="submit" style="width:100%;margin-top:18px;padding:14px;border:0;border-radius:9px;background:#594775;color:#fff;font-size:16px;font-weight:700">Enviar mis datos</button></form></div>`,
+    `${HEALTH_STYLE}<div id="card"><p style="margin:0 0 4px;font-size:13px;color:#6e6b7b">Formulario de ingreso · Paso 1 de 2</p><h1 style="font-size:22px;margin:0 0 8px">Completa tus datos y tu declaración de salud</h1><p style="font-size:14px;line-height:1.5;margin:0 0 16px">Así podremos preparar tu ficha antes de la atención. Toma unos 3 minutos.</p><form id="intake">${label("givenNames", "Nombres *", "text", "given-name", "maxlength=100 required autocapitalize=words")}${label("firstSurname", "Primer apellido *", "text", "family-name", "maxlength=60 required autocapitalize=words")}${label("secondSurname", "Segundo apellido *", "text", "off", "maxlength=60 required autocapitalize=words")}<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">La primera letra de cada palabra se pondrá en mayúscula automáticamente.</p>${label("rut", "RUT / RUN", "text", "off", "maxlength=13 inputmode=text autocapitalize=characters") }<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">El guion y los puntos se agregan automáticamente. Si no tienes RUT chileno, deja este campo vacío.</p>${label("birth", "Fecha de nacimiento *", "date", "bday", "required")}${label("email", "Correo electrónico *", "email", "email", "maxlength=254 required inputmode=email autocapitalize=none")}${label("email2", "Repite tu correo electrónico *", "email", "email", "maxlength=254 required inputmode=email autocapitalize=none") }<p id="emailCheck" aria-live="polite" style="font-size:12px;color:#6e6b7b;margin:5px 0 0">Escribe el mismo correo en ambos campos.</p>${phoneField}${extraFields}${healthSection(input)}<label aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">Sitio web<input id="website" name="website" tabindex="-1" autocomplete="off"></label><p id="msg" role="alert" style="display:none;margin:14px 0 0;padding:10px;border-radius:8px;background:#fee2e2;color:#7f1d1d;font-size:14px"></p><button id="submit" type="submit" style="width:100%;margin-top:18px;padding:14px;border:0;border-radius:9px;background:#594775;color:#fff;font-size:16px;font-weight:700">Enviar mis datos</button></form></div>`,
     200, FORM_SCRIPT);
 }
 
@@ -178,6 +187,8 @@ export async function POST(request: Request) {
   const health = parseHealthDeclaration(body.health);
   if (!health.ok) return fail(health.error);
   const submittedHealth = JSON.stringify(health.value);
+  const extra = normalizeIntakeExtra(body.extra);
+  const submittedExtra = intakeExtraHasData(extra) ? JSON.stringify(extra) : null;
 
   const rut = rutInput ? storedDocument(rutInput, "rut") : null;
   const db = getDb();
@@ -202,6 +213,7 @@ export async function POST(request: Request) {
         submittedPhone: phone,
         submittedEmail: email,
         submittedHealth,
+        submittedExtra,
       })
         .where(and(eq(patientIntakeLinks.id, found.id), isNull(patientIntakeLinks.usedAt), gt(patientIntakeLinks.expiresAt, usedAt)))
         .returning({ id: patientIntakeLinks.id });
@@ -220,6 +232,7 @@ export async function POST(request: Request) {
         submittedPhone: phone,
         submittedEmail: email,
         submittedHealth,
+        submittedExtra,
       }).returning({ id: patientIntakeLinks.id });
     }
   } catch {
