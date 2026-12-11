@@ -21,6 +21,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { LIVE_TASK_IDLE_SECONDS, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, TASK_IDLE_NOTICE, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
+import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { LIVE_SHOW_IDLE_SECONDS, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
@@ -527,7 +528,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
                   if (result.changed) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
-                    else { viewingRef.current = false; returnToMicRef.current = false; if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current); viewHoldTimerRef.current = null; setLauncher(true); }
+                    else { viewingRef.current = false; returnToMicRef.current = false; if (viewHoldTimerRef.current !== null) window.clearTimeout(viewHoldTimerRef.current); viewHoldTimerRef.current = null; closeFinishedDialogs(); setLauncher(true); }
                     await settle();
                   }
                   // El texto de result va para Niza (lleva instrucciones); al profesional solo se le muestra cuando algo no se pudo.
@@ -880,8 +881,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [compactView, navigationMessage]);
   useEffect(() => { sessionOpenRef.current = sessionOpen; }, [sessionOpen]);
   // Tras mostrar un resultado, al terminar la conversación se vuelve sola a la pantalla del micrófono.
+  // Al terminar la conversación con la pantalla del micrófono, no queda ninguna ventana de resultado encima (p. ej. «✓ Correo enviado»):
+  // las ventanas de la app se abren sobre el micrófono y obligaban a tocar «Cerrar» (lib/live-cleanup.ts).
+  const wasOpenRef = useRef(false);
   useEffect(() => {
+    const ended = wasOpenRef.current && !sessionOpen;
+    wasOpenRef.current = sessionOpen;
     if (!sessionOpen && returnToMicRef.current && launcherUsedRef.current) { returnToMicRef.current = false; setLauncher(true); }
+    if (ended && launcherUsedRef.current) closeFinishedDialogs();
   }, [sessionOpen]);
   useEffect(() => {
     if (!floating) return;

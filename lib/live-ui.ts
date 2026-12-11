@@ -1,6 +1,7 @@
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
+import { DIALOG_CLOSE } from "./live-cleanup.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { cleanLabel, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
@@ -63,7 +64,7 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -338,7 +339,12 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
       const error = dialog?.querySelector('[data-testid="appointment-mail-error"]')?.textContent?.trim();
       if (error) return { pressed: true, done: false, message: error };
       const sent = dialog?.querySelector('[data-testid="appointment-mail-sent"]')?.textContent?.trim();
-      if (sent) return { pressed: true, done: true, message: sent };
+      if (sent) {
+        // Enviado: la ventana ya solo muestra el resultado. Se cierra sola para no dejarla tapando la pantalla del micrófono.
+        const closer = dialog?.querySelector<HTMLElement>(DIALOG_CLOSE);
+        closer?.click();
+        return { pressed: true, done: true, closed: !!closer, message: sent + (closer ? " Cerré la ventana del correo; el envío queda marcado en la cita." : "") };
+      }
       const recipient = dialog?.querySelector('[data-testid="appointment-mail-recipient"]')?.textContent?.trim();
       if (recipient && !/\b(enviar|reenviar) a\b/.test(normalizeLabel(target.label))) {
         const email = dialog?.querySelector('[data-testid="appointment-mail-email"]')?.textContent?.trim() ?? "";
