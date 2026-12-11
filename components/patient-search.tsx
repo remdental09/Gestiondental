@@ -74,7 +74,7 @@ export function PatientSearch({ patients, activeId, onOpen, onCreate, home = fal
   };
   const create = () => { const name = typed; setQuery(""); close(); input.current?.blur(); onCreate?.(name); };
 
-  return <div ref={root} className={home ? "w-full rounded-2xl border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] p-3 shadow-[0_6px_18px_-10px_rgba(71,58,109,.45)]" : "ml-auto mr-1 shrink-0 xl:mx-4 xl:min-w-0 xl:max-w-md xl:flex-1 xl:shrink"} data-testid={home ? "patient-search-home" : "patient-search"}
+  return <div ref={root} className={home ? "w-full rounded-2xl border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] p-3 shadow-[0_6px_18px_-10px_rgba(71,58,109,.45)]" : "ml-auto mr-1 shrink-0 xl:mx-1 xl:min-w-[17rem] xl:max-w-xl xl:flex-[2_0_0%]"} data-testid={home ? "patient-search-home" : "patient-search"}
     onBlur={event => { if (!root.current?.contains(event.relatedTarget as Node | null)) close(); }}>
     {home && <p className="mb-2 flex items-center gap-2 text-base font-semibold text-[#473a6d]"><Search className="size-5" aria-hidden="true" />Buscar paciente</p>}
     {!home && <button type="button" className="flex size-10 items-center justify-center rounded-lg border border-[#e9e0d8] bg-white text-[#594775] hover:border-[#a29cbb] xl:hidden" aria-label="Buscar paciente" aria-expanded={panelOpen} onClick={() => (panelOpen ? close() : reveal())} data-testid="patient-search-toggle"><Search className="size-5" /></button>}
