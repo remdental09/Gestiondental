@@ -11,7 +11,7 @@ import json, re, sys, zipfile, unicodedata, pathlib, glob, collections
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 zips = sorted(glob.glob(str(pathlib.Path(sys.argv[1]) / "drug-label-*.json.zip")))
-out_path = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "data/vademecum/fda-extractos.json"
+out_path = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "public/datos/vademecum/fda-extractos.json"
 
 def fold(s):
     return re.sub(r"\s+", " ", "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()).strip()

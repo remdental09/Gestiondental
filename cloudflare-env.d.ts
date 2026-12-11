@@ -21,6 +21,8 @@ declare namespace Cloudflare {
     NIZA_DELEGATION_MODEL?: string;
     /** Esfuerzo de razonamiento de Niza: none, minimal, low, medium, high o xhigh; por defecto high. */
     NIZA_REASONING_EFFORT?: string;
+    /** «1» enciende el vademécum de Niza (dosis habituales con fuente). Borrador: apagado hasta que se revise la tabla. */
+    NIZA_VADEMECUM?: string;
     /** Correos (separados por coma) que usan el agente de dictado con herramientas; vacío = nadie. */
     DICTATION_AGENT_EMAILS?: string;
     /** Correos (separados por coma) con tope diario de IA más alto (desarrollo y lotes); vacío = nadie. */
