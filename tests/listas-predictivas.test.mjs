@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMUNAS, COMUNAS_POR_REGION } from "../lib/listas/comunas.ts";
+import { COMUNAS, COMUNAS_POR_REGION, REGIONES, regionDeComuna } from "../lib/listas/comunas.ts";
 import { CIUDADES_Y_COMUNAS } from "../lib/listas/ciudades.ts";
 import { OCUPACIONES } from "../lib/listas/ocupaciones.ts";
 import { PAISES, normalizeNationality } from "../lib/listas/nacionalidades.ts";
@@ -46,10 +46,17 @@ test("el perfil guarda nacionalidad como texto libre y los datos antiguos siguen
 });
 
 test("los datos opcionales del preingreso se limpian y aceptan texto fuera de la lista", () => {
-  const extra = normalizeIntakeExtra({ commune: " Providencia ", city: "Santiago", occupation: "Cuidadora de gatos", nationality: "colombiana", otra: "x" });
-  assert.deepEqual(extra, { commune: "Providencia", city: "Santiago", occupation: "Cuidadora de gatos", nationality: "Colombiano/a" });
+  const extra = normalizeIntakeExtra({ commune: " Providencia ", region: "Metropolitana de Santiago", city: "Santiago", occupation: "Cuidadora de gatos", nationality: "colombiana", otra: "x" });
+  assert.deepEqual(extra, { commune: "Providencia", region: "Metropolitana de Santiago", city: "Santiago", occupation: "Cuidadora de gatos", nationality: "Colombiano/a" });
   assert.equal(intakeExtraHasData(normalizeIntakeExtra(null)), false);
   assert.equal(readIntakeExtra(null), null);
   assert.equal(readIntakeExtra("{no es json"), null);
   assert.equal(readIntakeExtra(JSON.stringify(extra)).commune, "Providencia");
+});
+
+test("hay 16 regiones y la comuna da su región aunque falten tildes o mayúsculas", () => {
+  assert.equal(REGIONES.length, 16);
+  assert.equal(regionDeComuna("nunoa"), "Metropolitana de Santiago");
+  assert.equal(regionDeComuna("PUERTO VARAS"), "Los Lagos");
+  assert.equal(regionDeComuna("Lugar inventado"), "");
 });

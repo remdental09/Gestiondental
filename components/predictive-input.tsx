@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { Input } from "@/components/ui/input";
 
-export type PredictiveKind = "comuna" | "ciudad" | "ocupacion" | "nacionalidad" | "pais";
+export type PredictiveKind = "comuna" | "ciudad" | "ocupacion" | "nacionalidad" | "pais" | "region";
 type Option = { value: string; hint?: string };
 
 /** Las listas son datos estáticos grandes: se piden solo cuando alguien toca la caja, y se guardan en memoria. */
@@ -15,6 +15,7 @@ export function loadOptions(kind: PredictiveKind): Promise<Option[]> {
     if (kind === "ciudad") {
       return (await import("@/lib/listas/ciudades")).CIUDADES_Y_COMUNAS.map(value => ({ value }));
     }
+    if (kind === "region") return (await import("@/lib/listas/comunas")).REGIONES.map(value => ({ value }));
     if (kind === "ocupacion") return unique((await import("@/lib/listas/ocupaciones")).OCUPACIONES.map(value => ({ value })));
     const { PAISES } = await import("@/lib/listas/nacionalidades");
     return kind === "nacionalidad" ? PAISES.map(p => ({ value: p.gentilicio, hint: p.pais })) : PAISES.map(p => ({ value: p.pais }));

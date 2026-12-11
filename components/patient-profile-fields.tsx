@@ -38,6 +38,7 @@ export function IdentityExtras({ profile, onChange }: { profile: PatientProfile;
 /** Ciudad (calle, departamento, comuna y país están en la dirección principal). */
 export function AddressExtras({ profile, onChange }: { profile: PatientProfile; onChange: Change }) {
   return <div className="grid gap-3 sm:grid-cols-2">
+    <Field label="Región"><PredictiveInput kind="region" value={profile.region} maxLength={80} onChange={event => onChange({ region: event.target.value })} placeholder="Se completa al elegir la comuna" data-testid="patient-region" /></Field>
     <Field label="Ciudad"><PredictiveInput kind="ciudad" value={profile.city} maxLength={80} onChange={event => onChange({ city: event.target.value })} placeholder="Santiago" data-testid="patient-city" /></Field>
   </div>;
 }

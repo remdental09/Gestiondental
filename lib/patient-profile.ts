@@ -20,6 +20,8 @@ export type PatientProfile = {
   officePhone: string;
   address2: string;
   city: string;
+  /** Región de residencia (una de las 16 de Chile o texto libre). */
+  region: string;
   holderType: "titular" | "carga";
   patientType: string;
   institution: string;
@@ -51,7 +53,7 @@ const oneOf = (value: unknown, options: readonly string[]) => { const v = clean(
 
 export const emptyProfile = (): PatientProfile => ({
   socialName: "", maritalStatus: "", education: "", occupation: "", nationality: "", taxId: "", gender: "", otherPhone: "", homePhone: "", officePhone: "",
-  address2: "", city: "", holderType: "titular", patientType: "", institution: "", agreement: "", insurance: "", insurer: "",
+  address2: "", city: "", region: "", holderType: "titular", patientType: "", institution: "", agreement: "", insurance: "", insurer: "",
   branch: "", attendingDentist: "", referral: "", companions: [], responsibles: [], documentType: "", documentCountry: "",
 });
 
@@ -81,6 +83,7 @@ export function normalizeProfile(input: unknown): PatientProfile {
     officePhone: clean(raw.officePhone, LIMITS.phone),
     address2: clean(raw.address2, LIMITS.long),
     city: clean(raw.city, LIMITS.short),
+    region: clean(raw.region, LIMITS.short),
     holderType: raw.holderType === "carga" ? "carga" : "titular",
     patientType: oneOf(raw.patientType, PATIENT_TYPES),
     institution: clean(raw.institution, LIMITS.long),

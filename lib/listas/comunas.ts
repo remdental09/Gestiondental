@@ -27,3 +27,13 @@ export type Comuna = { nombre: string; region: string };
 export const COMUNAS: readonly Comuna[] = Object.entries(COMUNAS_POR_REGION)
   .flatMap(([region, nombres]) => nombres.map(nombre => ({ nombre, region })))
   .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+
+/** Las 16 regiones, de norte a sur, con el nombre usado en las comunas. */
+export const REGIONES: readonly string[] = Object.keys(COMUNAS_POR_REGION);
+
+/** Región de una comuna escrita (sin importar tildes ni mayúsculas); "" si no está en la lista. */
+export function regionDeComuna(texto: string): string {
+  const plano = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const buscado = plano(texto);
+  return buscado ? COMUNAS.find(c => plano(c.nombre) === buscado)?.region ?? "" : "";
+}
