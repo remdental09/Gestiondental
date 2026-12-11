@@ -1,5 +1,6 @@
 "use client";
 import { isAndroid } from "@/lib/android-back";
+import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
 import { AUDIO_CONFIG_TIMEOUT_MS } from "@/lib/dictation/audio-policy";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -92,7 +93,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
 
   const listen = useCallback(() => {
     if (!active.current || speaking.current || muted.current) return;
-    try { recognizer.current?.start(); setListening(true); } catch { /* ya estaba escuchando */ }
+    try { releaseMicHold(); recognizer.current?.start(); setListening(true); } catch { /* ya estaba escuchando */ }
     if (!clip.current.recorder) startClip();
   }, [startClip]);
   const speak = useCallback((text: string, then: () => void, shown = text) => {
@@ -191,7 +192,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
     speaking.current = false; setListening(false);
     dropClip();
-    clip.current.stream?.getTracks().forEach(track => track.stop());
+    releaseMicStream(clip.current.stream);
     clip.current.stream = null; clip.current.enabled = false;
   }, [dropClip]);
   useEffect(() => stopAll, [stopAll]);
@@ -201,8 +202,8 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     try {
       const config = await fetch("/api/audio-transcription", { cache: "no-store", signal: AbortSignal.timeout(AUDIO_CONFIG_TIMEOUT_MS) }).then(r => r.json()) as { available?: boolean };
       if (!config.available || !active.current) return;
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      if (!active.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      const stream = await acquireMicStream();
+      if (!active.current) { releaseMicStream(stream); return; }
       clip.current.stream = stream; clip.current.enabled = true;
       if (!speaking.current) startClip();
     } catch { clip.current.enabled = false; }
