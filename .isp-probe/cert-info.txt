@@ -1,5 +1,0 @@
-subject=CN=*.ispch.gob.cl
-issuer=C=BE, O=GlobalSign nv-sa, CN=GlobalSign GCC R46 AlphaSSL CA 2025
-notBefore=Nov 12 18:08:22 2026 GMT
-notAfter=May 30 18:08:22 2027 GMT
-AIA: http://secure.globalsign.com/cacert/gsgccr46alphasslca2025.crt

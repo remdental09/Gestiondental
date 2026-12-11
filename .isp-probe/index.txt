@@ -1,4 +1,0 @@
-home.html 200 text/html; charset=utf-8 https://registrosanitario.ispch.gob.cl/
-robots.txt 404 text/html https://registrosanitario.ispch.gob.cl/robots.txt
-ficha-F-5513-25.html 200 text/html; charset=utf-8 https://registrosanitario.ispch.gob.cl/Ficha.aspx?RegistroISP=F-5513/25
-ficha-F-7126-25.html 200 text/html; charset=utf-8 https://registrosanitario.ispch.gob.cl/Ficha.aspx?RegistroISP=F-7126/25
