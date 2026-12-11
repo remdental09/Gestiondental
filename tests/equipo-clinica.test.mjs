@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import {
   canChangeBudget, canChangeEvolution, canEditClinic, canManageTeam, checkInvite, checkRoleChange, chooseSpace, evolutionAuthor, inviteExpiry,
   chooseSpaceForEntry, clinicDisplayName, parseEntry, inviteEmail, inviteMessage, isExpired, visibleStatus, MAX_MEMBERS,
+  inviteLink, parseInviteRef, inviteCookieValue, readInviteCookie, INVITE_PATH,
 } from "../lib/clinic-team.ts";
+import { invitePage } from "../lib/invite-page.ts";
 
 const NOW = new Date("2026-11-16T12:00:00Z");
 const TITULAR = "titular-owner-0001";
@@ -97,11 +99,42 @@ test("cambio de rol: solo roles válidos y personas aún en el equipo", () => {
   assert.equal(checkRoleChange(member({ status: "revocada" }), "admin").ok, false);
 });
 
-test("el mensaje de invitación explica que se entra con el mismo Gmail y no trae enlace secreto", () => {
-  const text = inviteMessage("Clínica Sonrisa", "Dr. Luis Rodríguez", "https://speakdent.cl");
-  assert.ok(text.includes("Clínica Sonrisa") && text.includes("https://speakdent.cl") && text.includes("Gmail"));
-  assert.ok(!/token|codigo|código=/.test(text));
-  assert.ok(inviteMessage("", "", "https://speakdent.cl").includes("nuestra clínica"));
+test("el mensaje de invitación lleva el enlace de la invitación y el correo con que hay que entrar", () => {
+  const link = inviteLink("https://speakdent.cl", TITULAR, "Asistente@Gmail.com");
+  const text = inviteMessage({ clinicName: "Clínica Sonrisa", inviterName: "Dr. Luis Rodríguez", link, invitedEmail: "asistente@gmail.com", role: "asistente" });
+  assert.ok(text.includes("Clínica Sonrisa") && text.includes(link) && text.includes("asistente@gmail.com"));
+  assert.match(text, /trabajar en Clínica Sonrisa como asistente/);
+  assert.match(text, /sin crear una cuenta aparte/);
+  assert.ok(!/token|codigo=|código=/.test(text));
+  assert.ok(inviteMessage({ clinicName: "", inviterName: "", link, invitedEmail: "x@y.cl", role: "dentista" }).includes("atender pacientes de nuestra clínica"));
+});
+
+test("enlace de invitación: va a /invitacion con la clínica y el correo; la cookie guarda lo mismo y rechaza basura", () => {
+  const link = inviteLink("https://speakdent.cl/", "email:abc123", " Ana@Clinica.CL ");
+  assert.equal(link, `https://speakdent.cl${INVITE_PATH}?c=email%3Aabc123&e=ana%40clinica.cl`);
+  const url = new URL(link);
+  const ref = parseInviteRef(url.searchParams.get("c"), url.searchParams.get("e"));
+  assert.deepEqual(ref, { clinicId: "email:abc123", email: "ana@clinica.cl" });
+  assert.deepEqual(readInviteCookie(inviteCookieValue(ref)), ref);
+  for (const [c, e] of [["", "a@b.cl"], ["x", "sin-arroba"], [null, "a@b.cl"], ["a|b", "a@b.cl"], ["a b", "a@b.cl"]]) assert.equal(parseInviteRef(c, e), null, `${c} ${e}`);
+  assert.equal(readInviteCookie("%E0%A4%A"), null);
+  assert.equal(readInviteCookie(undefined), null);
+});
+
+test("página de invitación: sin «Comenzar gratis» ni «Entrar a mi consulta»; correo fijo, Google o código, siempre puerta de clínica", () => {
+  const html = invitePage({ kind: "pendiente", clinicName: "Clínica <Norte>", inviterName: "Dr. Luis", role: "asistente", email: "ana@clinica.cl", expiresAt: "2026-12-25T12:00:00Z" });
+  assert.match(html, /Clínica &#60;Norte&#62;/, "escapa el nombre de la clínica");
+  assert.match(html, /como <strong>asistente<\/strong>/);
+  assert.match(html, /href="\/auth\/google\?entrada=clinica&amp;correo=ana%40clinica\.cl"/, "Google con el correo sugerido y puerta de clínica");
+  assert.match(html, /<input type="hidden" name="correo" value="ana@clinica\.cl"><input type="hidden" name="entrada" value="clinica">/, "el código va al correo invitado, sin escribirlo");
+  assert.match(html, /No tienes que crear una cuenta ni una consulta propia/);
+  assert.doesNotMatch(html, /Comenzar gratis|Entrar a mi consulta|<script/);
+  const dentist = invitePage({ kind: "pendiente", clinicName: "C", inviterName: "L", role: "dentista", email: "d@c.cl", expiresAt: "2026-12-25T12:00:00Z" });
+  assert.match(dentist, /atender pacientes/);
+  assert.match(dentist, /sigue aparte/);
+  assert.match(invitePage({ kind: "vencida", clinicName: "C", inviterName: "Dr. Luis" }), /ya venció/);
+  assert.doesNotMatch(invitePage({ kind: "vencida", clinicName: "C", inviterName: "Dr. Luis" }), /auth\/google/, "vencida: no ofrece entrar");
+  assert.match(invitePage({ kind: "no-vigente" }), /ya no está vigente/);
 });
 
 const worker = readFileSync(new URL("../worker.ts", import.meta.url), "utf8");
@@ -221,24 +254,47 @@ test("presupuesto: lo modifican quien lo armó y el dueño de la clínica (o sus
   assert.ok(plan.includes("onEdit && budget.editable !== false") && plan.includes("onSelectPrimary && budget.editable !== false"));
 });
 
-test("la invitación se envía sola por correo desde el Gmail conectado y nunca bloquea si falla", () => {
-  const mail = inviteEmail({ clinicName: "Clínica <Norte>", inviterName: "Dr(a). Ana Pérez", appUrl: "https://speakdent.cl", invitedEmail: "colega@gmail.com", roleLabel: "Dentista" });
-  assert.match(mail.subject, /Dr\(a\)\. Ana Pérez te invitó a Clínica <Norte> en SpeakDent/);
-  assert.match(mail.text, /Entrar a una clínica/);
-  assert.match(mail.text, /Entrar a mi consulta/);
-  assert.match(mail.text, /colega@gmail\.com/);
-  assert.match(mail.html, /href="https:\/\/speakdent\.cl"/);
+test("la invitación se envía sola por correo desde el Gmail conectado, con un botón a su página, y nunca bloquea si falla", () => {
+  const link = inviteLink("https://speakdent.cl", TITULAR, "asistente@gmail.com");
+  const mail = inviteEmail({ clinicName: "Clínica <Norte>", inviterName: "Dr(a). Ana Pérez", link, invitedEmail: "asistente@gmail.com", role: "asistente" });
+  assert.match(mail.subject, /Dr\(a\)\. Ana Pérez te invitó a trabajar como asistente en Clínica <Norte>/);
+  assert.match(mail.text, /Entra con este correo: asistente@gmail\.com/);
+  assert.match(mail.text, /la invitación se acepta sola/);
+  assert.match(mail.text, /No tienes que crear una cuenta ni una consulta propia/);
+  assert.doesNotMatch(mail.text + mail.html, /Entrar a mi consulta|tu consulta personal/, "a una asistente no se le habla de una consulta propia");
+  assert.ok(mail.html.includes(`href="${link.replace(/&/g, "&amp;")}"`) && mail.html.includes(">Aceptar invitación</a>"), "un solo botón a la página de la invitación");
   assert.match(mail.html, /Clínica &lt;Norte&gt;/, "el HTML escapa el nombre de la clínica");
-  assert.doesNotMatch(mail.html, /token|codigo=|code=/i, "sin enlace secreto: el acceso lo da el Gmail invitado");
+  assert.doesNotMatch(mail.html, /token|codigo=|code=/i, "el enlace no es una llave: el acceso lo da el correo invitado");
+  const dentist = inviteEmail({ clinicName: "Clínica Norte", inviterName: "Dr. Luis", link, invitedEmail: "colega@gmail.com", role: "dentista" });
+  assert.match(dentist.subject, /te invitó a Clínica Norte en SpeakDent/);
+  assert.match(dentist.text, /atender pacientes de Clínica Norte como dentista/);
+  assert.match(dentist.text, /sigue aparte/);
 
   const route = readFileSync(new URL("../app/api/equipo/route.ts", import.meta.url), "utf8");
   assert.match(route, /const mail = await mailInvite\(clinicId, personalId, checked\.email/);
   assert.match(route, /const mail = await mailInvite\(clinicId, personalId, email, target\.role/, "renovar también reenvía el correo");
-  assert.match(route, /upsertInvite\(.*\);\n\s+const mail = await mailInvite/, "la invitación se guarda antes de intentar el correo");
+  assert.match(route, /upsertInvite\(.*\);\n\s+const inviter = .*\n\s+const mail = await mailInvite/, "la invitación se guarda antes de intentar el correo");
   assert.match(route, /catch \(error\) \{\n\s+return \{ sent: false, to, reason: "error"/, "un fallo de Gmail no rompe la invitación");
   const panel = readFileSync(new URL("../components/equipo-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /invite-mail-sent/);
   assert.match(panel, /invite-mail-none/);
+  assert.match(panel, /copy-invite-link/, "el administrador puede copiar el enlace para WhatsApp");
+});
+
+test("entrada por el enlace: se acepta sola si el correo coincide, avisa si no, y asistente/recepción no ven «Mi consulta»", () => {
+  const route = readFileSync(new URL("../app/api/equipo/route.ts", import.meta.url), "utf8");
+  assert.match(route, /match: link\.email === me/, "el servidor compara el correo de la sesión con el invitado");
+  assert.match(route, /\[spaceCookie\(target\), clearInviteCookie\]/, "al aceptar se olvida la invitación del enlace");
+  const panel = readFileSync(new URL("../components/equipo-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /invite-wrong-email/);
+  assert.match(panel, /act\(\{ action: "aceptar", clinicId: target\.clinicId \}\)/, "aceptación automática");
+  assert.match(panel, /!noPersonal && <a href="\/auth\/entrada\?tipo=personal"/, "la puerta de clínica no ofrece consulta propia a roles de apoyo");
+  assert.match(panel, /!support\(state\.space\.role\) && !state\.supportOnly/);
+  const inviteRoute = worker.slice(worker.indexOf("async function inviteRoute"), worker.indexOf("function portadaResponse") > worker.indexOf("async function inviteRoute") ? worker.indexOf("function portadaResponse") : undefined);
+  assert.ok(inviteRoute.includes("parseInviteRef(") && inviteRoute.includes("INVITE_COOKIE") && inviteRoute.includes("PORTADA_CSP"));
+  assert.match(worker, /path === INVITE_PATH && \(request\.method === "GET"/, "la página de invitación se abre sin sesión");
+  const switchEntry = worker.slice(worker.indexOf("async function switchEntry"), worker.indexOf("async function isSupportMember"));
+  assert.ok(switchEntry.includes("isSupportMember(") && switchEntry.includes('entryCookie("clinica")'), "recepción y asistente no pasan a una consulta personal");
 });
 
 test("dos puertas: la consulta personal y la clínica no se abren por la misma entrada", () => {

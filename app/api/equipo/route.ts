@@ -6,7 +6,8 @@ import {
   acceptInvite, declineInvite, leaveClinic, listMembers, membershipsOf, renewInvite, revokeMember, setMemberRole, upsertInvite, type TeamDb,
 } from "@/app/clinic-team-db";
 import {
-  ENTRY_COOKIE, ROLE_LABEL, isSupportRole, canManageTeam, checkInvite, clinicDisplayName, parseEntry, type Entry, checkRoleChange, inviteEmail, inviteExpiry, inviteMessage, isExpired, normalizeEmail, visibleStatus, type TeamRole,
+  ENTRY_COOKIE, INVITE_COOKIE, ROLE_LABEL, isSupportRole, canManageTeam, checkInvite, clinicDisplayName, parseEntry, type Entry, checkRoleChange, inviteEmail, inviteExpiry, inviteLink, inviteMessage,
+  isExpired, normalizeEmail, readInviteCookie, visibleStatus, type InviteRef, type TeamRole,
 } from "@/lib/clinic-team";
 import { getSender } from "@/app/appointment-mail-db";
 import { sendMailWithSender } from "@/app/drive-oauth";
@@ -22,10 +23,11 @@ const fail = (message: string, status = 400) => Response.json({ error: message }
 const teamDb = () => (env as unknown as { DB?: TeamDb }).DB;
 const spaceCookie = (value: string) => `${SPACE_COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${365 * 86_400}`;
 const entryCookie = (entry: Entry) => `${ENTRY_COOKIE}=${entry}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${30 * 86_400}`;
-const entryOf = (request: Request): Entry => {
-  const raw = (request.headers.get("Cookie") ?? "").split(";").map(part => part.trim()).find(part => part.startsWith(ENTRY_COOKIE + "="));
-  return parseEntry(raw?.slice(ENTRY_COOKIE.length + 1));
-};
+const cookieOf = (request: Request, name: string) => (request.headers.get("Cookie") ?? "").split(";").map(part => part.trim()).find(part => part.startsWith(name + "="))?.slice(name.length + 1);
+const entryOf = (request: Request): Entry => parseEntry(cookieOf(request, ENTRY_COOKIE));
+/** Invitación por la que se llegó con el enlace del correo (página /invitacion), si la hay. */
+const inviteRefOf = (request: Request): InviteRef | null => readInviteCookie(cookieOf(request, INVITE_COOKIE));
+const clearInviteCookie = `${INVITE_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 
 async function nameOf(ownerId: string, fallback: string) {
   const profile = await loadProfile(ownerId).catch(() => null);
@@ -37,7 +39,7 @@ async function clinicLabel(clinicId: string) {
   return clinicDisplayName(clinic?.clinicName, clinic?.clinicName?.trim() ? "" : await nameOf(clinicId, ""));
 }
 
-async function state(user: ChatGPTUser, db: TeamDb, origin: string, entry: Entry) {
+async function state(user: ChatGPTUser, db: TeamDb, entry: Entry, link: InviteRef | null = null) {
   const now = new Date();
   const personalId = personalIdOf(user);
   const ownProfile = await loadProfile(personalId).catch(() => null);
@@ -49,6 +51,9 @@ async function state(user: ChatGPTUser, db: TeamDb, origin: string, entry: Entry
   const manage = canManageTeam(role);
   const members = await listMembers(db, user.userId);
   const titularName = await nameOf(user.userId, "Titular");
+  const me = normalizeEmail(user.email);
+  // Llegó por el enlace de una invitación: si el correo coincide, la interfaz la acepta sola; si no, explica con qué correo entrar.
+  const linked = link && link.clinicId !== personalId ? (await listMembers(db, link.clinicId)).find(m => m.email === link.email && m.status === "invitada" && !isExpired(m, now)) : undefined;
   return {
     // Puerta por la que se entró: la consulta personal y las clínicas no comparten selector.
     entry,
@@ -59,6 +64,8 @@ async function state(user: ChatGPTUser, db: TeamDb, origin: string, entry: Entry
       ? await Promise.all(active.map(async m => ({ id: m.clinicId, name: await clinicLabel(m.clinicId), current: m.clinicId === user.userId })))
       : [{ id: personalId, name: "Mi consulta", current: personalId === user.userId }],
     hasClinics: active.length > 0,
+    supportOnly: mine.some(m => isSupportRole(m.role) && m.clinicId !== personalId),
+    link: linked && link ? { clinicId: link.clinicId, email: link.email, clinicName: await clinicLabel(link.clinicId), role: linked.role, roleLabel: ROLE_LABEL[linked.role], match: link.email === me } : null,
     invitations: await Promise.all(pending.map(async m => ({ clinicId: m.clinicId, clinicName: await clinicLabel(m.clinicId), invitedBy: await nameOf(m.invitedBy, "Un colega"), role: m.role, roleLabel: ROLE_LABEL[m.role], expiresAt: m.expiresAt }))),
     team: {
       titular: titularName,
@@ -66,7 +73,6 @@ async function state(user: ChatGPTUser, db: TeamDb, origin: string, entry: Entry
       members: await Promise.all(members
         .filter(m => manage || m.status === "activa")
         .map(async m => ({ email: m.email, name: m.name, specialty: m.memberId ? (await loadProfile(m.memberId).catch(() => null))?.specialty || "" : "", role: m.role, roleLabel: ROLE_LABEL[m.role], status: visibleStatus(m, now), invitedAt: m.invitedAt, acceptedAt: m.acceptedAt, expiresAt: m.expiresAt, isMe: m.email === normalizeEmail(user.email) }))),
-      message: manage ? inviteMessage(spaceName, await nameOf(personalId, user.displayName), origin) : "",
     },
   };
 }
@@ -83,7 +89,7 @@ async function mailInvite(clinicId: string, personalId: string, to: string, role
   if (!sender) return { sent: false, to, reason: "sin-correo" };
   try {
     const clinicName = await clinicLabel(clinicId);
-    const mail = inviteEmail({ clinicName: clinicName === "Clínica" ? "" : clinicName, inviterName, appUrl: origin, invitedEmail: to, roleLabel: ROLE_LABEL[role] });
+    const mail = inviteEmail({ clinicName: clinicName === "Clínica" ? "" : clinicName, inviterName, link: inviteLink(origin, clinicId, to), invitedEmail: to, role });
     await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: clinicName === "Clínica" ? "SpeakDent" : clinicName, to, replyTo: sender.google_email, ...mail }));
     return { sent: true, to, from: sender.google_email };
   } catch (error) {
@@ -91,12 +97,19 @@ async function mailInvite(clinicId: string, personalId: string, to: string, role
   }
 }
 
+/** Enlace y mensaje de una invitación, para avisar además por WhatsApp o copiarlo. */
+async function shareInvite(clinicId: string, email: string, role: TeamRole, inviterName: string, origin: string) {
+  const link = inviteLink(origin, clinicId, email);
+  const clinicName = await clinicLabel(clinicId);
+  return { inviteLink: link, inviteText: inviteMessage({ clinicName: clinicName === "Clínica" ? "" : clinicName, inviterName, link, invitedEmail: email, role }) };
+}
+
 export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return fail("Inicia sesión.", 401);
   const db = teamDb();
   if (!db) return fail("La base de datos no está disponible.", 503);
-  try { return Response.json(await state(user, db, new URL(request.url).origin, entryOf(request)), { headers }); }
+  try { return Response.json(await state(user, db, entryOf(request), inviteRefOf(request)), { headers }); }
   catch { return fail("No se pudo leer el equipo.", 500); }
 }
 
@@ -120,9 +133,9 @@ export async function POST(request: Request) {
   const manage = canManageTeam(spaceRoleOf(user));
   const action = body.action;
   const entry = entryOf(request);
-  const done = async (extra: Record<string, unknown> = {}, cookie?: string, nextEntry?: Entry) => {
-    const response = Response.json({ ...await state(user, db, origin, nextEntry ?? entry), ...extra }, { headers });
-    if (cookie) response.headers.append("Set-Cookie", cookie);
+  const done = async (extra: Record<string, unknown> = {}, cookie?: string | string[], nextEntry?: Entry) => {
+    const response = Response.json({ ...await state(user, db, nextEntry ?? entry, inviteRefOf(request)), ...extra }, { headers });
+    for (const value of typeof cookie === "string" ? [cookie] : cookie ?? []) response.headers.append("Set-Cookie", value);
     if (nextEntry) response.headers.append("Set-Cookie", entryCookie(nextEntry));
     return response;
   };
@@ -133,8 +146,9 @@ export async function POST(request: Request) {
       const checked = checkInvite({ email: body.email, role: body.role }, { inviterEmail: myEmail, existing: await listMembers(db, clinicId), now });
       if (!checked.ok) return fail(checked.error);
       await upsertInvite(db, clinicId, checked.email, checked.role, personalId, stamp, inviteExpiry(now));
-      const mail = await mailInvite(clinicId, personalId, checked.email, checked.role, await nameOf(personalId, user.displayName), origin);
-      return done({ invited: checked.email, mail });
+      const inviter = await nameOf(personalId, user.displayName);
+      const mail = await mailInvite(clinicId, personalId, checked.email, checked.role, inviter, origin);
+      return done({ invited: checked.email, mail, ...await shareInvite(clinicId, checked.email, checked.role, inviter, origin) });
     }
     if (action === "reenviar" || action === "revocar" || action === "rol") {
       if (!manage) return fail("Solo un administrador puede cambiar el equipo.", 403);
@@ -144,8 +158,9 @@ export async function POST(request: Request) {
       if (action === "reenviar") {
         if (target.status !== "invitada") return fail("Solo se reenvía una invitación pendiente.");
         await renewInvite(db, clinicId, email, inviteExpiry(now));
-        const mail = await mailInvite(clinicId, personalId, email, target.role, await nameOf(personalId, user.displayName), origin);
-        return done({ invited: email, mail });
+        const inviter = await nameOf(personalId, user.displayName);
+        const mail = await mailInvite(clinicId, personalId, email, target.role, inviter, origin);
+        return done({ invited: email, mail, ...await shareInvite(clinicId, email, target.role, inviter, origin) });
       } else if (action === "revocar") {
         if (email === myEmail) return fail("Para dejar la clínica usa «Salir de esta clínica».");
         await revokeMember(db, clinicId, email, stamp);
@@ -160,7 +175,7 @@ export async function POST(request: Request) {
       const target = typeof body.clinicId === "string" ? body.clinicId : "";
       const invite = (await membershipsOf(db, myEmail)).find(m => m.clinicId === target && m.status === "invitada");
       if (!invite || target === personalId) return fail("No hay una invitación pendiente para este correo.", 404);
-      if (action === "rechazar") { await declineInvite(db, target, myEmail); return done(); }
+      if (action === "rechazar") { await declineInvite(db, target, myEmail); return done({}, clearInviteCookie); }
       // Una invitación solo se activa cuando la identidad profesional del correo invitado está registrada.
       // Recepción y asistentes no tienen perfil profesional: entran sin él (no firman evoluciones).
       if (!isSupportRole(invite.role) && !(await loadProfile(personalId).catch(() => null))) return fail("Completa tu perfil profesional antes de aceptar la invitación.", 409);
@@ -168,7 +183,7 @@ export async function POST(request: Request) {
       const accepted = await acceptInvite(db, target, myEmail, personalId, await nameOf(personalId, user.displayName), stamp);
       if (!accepted) return fail("No se pudo aceptar la invitación. Pide que te la reenvíen.", 409);
       // Se entra directo a la clínica por su puerta; la página se recarga para leer sus fichas.
-      return done({ reload: true }, spaceCookie(target), "clinica");
+      return done({ reload: true }, [spaceCookie(target), clearInviteCookie], "clinica");
     }
     if (action === "salir") {
       if (personalId === clinicId) return fail("Estás en tu espacio personal.");

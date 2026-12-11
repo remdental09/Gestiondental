@@ -21,8 +21,14 @@ import { PASSKEY_ACTIVATE_PATH, PASSKEY_PATHS, PASSKEY_PATH } from "./lib/passke
 import { deletePasskeys, hasPasskey } from "./lib/passkey-store";
 import { normalizeEmail, EMAIL_LIMIT_SHORT, EMAIL_LIMIT_DAY } from "./lib/email-login";
 import { resolveOwner, resolveOwnerWithRegistration, type OwnerConfig, type ClinicOwner } from "./app/access-owners";
-import { activeMemberships, membershipsOf, type TeamDb } from "./app/clinic-team-db";
-import { ENTRY_COOKIE, chooseSpaceForEntry, isSupportRole, parseEntry, type Space } from "./lib/clinic-team";
+import { activeMemberships, listMembers, membershipsOf, type TeamDb } from "./app/clinic-team-db";
+import {
+  ENTRY_COOKIE, INVITE_COOKIE, INVITE_COOKIE_SECONDS, INVITE_PATH, chooseSpaceForEntry, clinicDisplayName, inviteCookieValue, isExpired, isSupportRole, parseEntry, parseInviteRef, type Space,
+} from "./lib/clinic-team";
+import { invitePage, type InvitePageState } from "./lib/invite-page";
+import { loadClinic } from "./app/clinic-profile-db";
+import { loadProfile } from "./app/clinician-profile-db";
+import { displayName } from "./lib/clinician-profile";
 import { apiDenied } from "./lib/role-policy";
 import { isBuildAssetPath, serveBuildAsset } from "./lib/build-assets";
 
@@ -238,7 +244,9 @@ async function startGoogleLogin(request: Request, env: OAuthEnv): Promise<Respon
   const entry = parseEntry(params.get("entrada"));
   const shared = params.get("equipo") === "compartido";
   const resume = safeMcpOAuthReturn(request, params.get("return_to"));
-  return redirect(googleAuthUrl(config.clientId, redirectUri, state), [
+  // Desde la página de una invitación: Google propone el correo invitado.
+  const hint = normalizeEmail(params.get("correo")) ?? "";
+  return redirect(googleAuthUrl(config.clientId, redirectUri, state, hint), [
     cookie(STATE_COOKIE, state, 600),
     cookie(SHARED_COOKIE, shared ? "1" : "", shared ? 600 : 0),
     entryCookie(entry, shared),
@@ -289,10 +297,65 @@ async function startEmailLogin(request: Request, env: OAuthEnv): Promise<Respons
   ]);
 }
 
-/** Cambiar de puerta sin volver a pasar por Google: la sesión es la misma persona; el acceso a cada clínica se valida en cada solicitud. */
-function switchEntry(request: Request): Response {
+/**
+ * Cambiar de puerta sin volver a pasar por Google: la sesión es la misma persona; el acceso a cada clínica se valida en cada solicitud.
+ * Recepción y asistentes no tienen consulta propia: para ellos la puerta personal no existe y se quedan en la de la clínica.
+ */
+async function switchEntry(request: Request, env: OAuthEnv): Promise<Response> {
   const entry = parseEntry(new URL(request.url).searchParams.get("tipo"));
+  if (entry === "personal") {
+    const identity = await sessionOwner(request, env, true).catch(() => null);
+    const team = (env as unknown as { DB?: TeamDb }).DB;
+    if (identity && identity !== "pending" && team && await isSupportMember(team, identity.email)) return redirect("/", [entryCookie("clinica")]);
+  }
   return redirect("/", [entryCookie(entry)]);
+}
+
+/** Tiene un rol de apoyo (recepción o asistente) en alguna clínica, activo o por aceptar. */
+async function isSupportMember(team: TeamDb, email: string): Promise<boolean> {
+  return membershipsOf(team, email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false);
+}
+
+/**
+ * Página de una invitación (/invitacion?c=<clínica>&e=<correo>), el destino del botón «Aceptar invitación» del correo.
+ * El enlace no es una llave: solo muestra la clínica y fija el correo con que hay que entrar (Google o código). Recuerda la
+ * invitación en una cookie para que, al terminar el ingreso, la app la acepte sola si el correo coincide o avise si no.
+ */
+async function inviteRoute(request: Request, env: OAuthEnv): Promise<Response> {
+  const url = new URL(request.url);
+  const ref = parseInviteRef(url.searchParams.get("c"), url.searchParams.get("e"));
+  const team = (env as unknown as { DB?: TeamDb }).DB;
+  const now = new Date();
+  const found = ref && team ? (await listMembers(team, ref.clinicId).catch(() => [])).find(m => m.email === ref.email) : undefined;
+  const nameOf = async (ownerId: string, fallback: string) => {
+    const profile = await loadProfile(ownerId).catch(() => null);
+    return profile ? displayName(profile) : fallback;
+  };
+  const clinicName = async (clinicId: string) => {
+    const clinic = await loadClinic(clinicId).catch(() => null);
+    return clinicDisplayName(clinic?.clinicName, clinic?.clinicName?.trim() ? "" : await nameOf(clinicId, ""));
+  };
+  let state: InvitePageState = { kind: "no-vigente" };
+  if (ref && found?.status === "invitada" && !isExpired(found, now)) {
+    state = { kind: "pendiente", clinicName: await clinicName(ref.clinicId), inviterName: await nameOf(found.invitedBy, "Un colega"), role: found.role, email: ref.email, expiresAt: found.expiresAt };
+  } else if (ref && found?.status === "invitada") {
+    state = { kind: "vencida", clinicName: await clinicName(ref.clinicId), inviterName: await nameOf(found.invitedBy, "quien te invitó") };
+  } else if (ref && found?.status === "activa") {
+    state = { kind: "aceptada", clinicName: await clinicName(ref.clinicId), role: found.role, email: ref.email };
+  }
+  const remember = ref && (state.kind === "pendiente" || state.kind === "aceptada") ? [cookie(INVITE_COOKIE, inviteCookieValue(ref), INVITE_COOKIE_SECONDS)] : [];
+  // Ya tiene una sesión abierta con ese mismo correo: entra directo por la puerta de la clínica (la app acepta sola).
+  if (remember.length) {
+    const identity = await sessionOwner(request, env, true).catch(() => null);
+    if (identity && identity !== "pending" && identity.email.trim().toLowerCase() === ref!.email) return redirect("/", [...remember, entryCookie("clinica", Boolean(identity.shared))]);
+  }
+  const headers = securePageHeaders();
+  headers.set("Content-Security-Policy", PORTADA_CSP);
+  // El formulario del código se envía con Origin: con «no-referrer» llegaría Origin: null y se rechazaría.
+  headers.set("Referrer-Policy", "same-origin");
+  headers.set("X-Robots-Tag", "noindex, nofollow");
+  for (const value of remember) headers.append("Set-Cookie", value);
+  return new Response(request.method === "HEAD" ? null : invitePage(state), { status: state.kind === "no-vigente" ? 404 : 200, headers });
 }
 
 async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Response> {
@@ -340,7 +403,7 @@ async function finishGoogleLogin(request: Request, env: OAuthEnv): Promise<Respo
     const delivery = usePasskey ? "passkey" as const : await deliverLoginCode(env, db, token, profile.email, resolved.owner.ownerId, true);
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
-    const support = team ? await membershipsOf(team, profile.email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
+    const support = team ? await isSupportMember(team, profile.email) : false;
     const next = delivery === "passkey" ? PASSKEY_PATH : delivery === "confirmed" ? resume ?? "/" : CODE_PATH + (delivery === "failed" ? "?m=envio" : "");
     return redirect(next, [
       clearState,
@@ -416,7 +479,7 @@ async function passkeyRoute(request: Request, env: OAuthEnv, path: string): Prom
     afterLogin: async () => {
       // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
       const team = (env as unknown as { DB?: TeamDb }).DB;
-      const support = team ? await membershipsOf(team, found.session.email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
+      const support = team ? await isSupportMember(team, found.session.email) : false;
       return support ? [entryCookie("clinica", found.shared)] : [];
     },
   });
@@ -458,7 +521,7 @@ async function loginCodeRoute(request: Request, env: OAuthEnv, resend: boolean):
     if (resume) return redirect(resume, [cookie(MCP_RETURN_COOKIE, "", 0)]);
     // Recepción y asistentes no tienen consulta propia: entran siempre por la puerta de la clínica que los invitó.
     const team = (env as unknown as { DB?: TeamDb }).DB;
-    const support = team ? await membershipsOf(team, email.trim().toLowerCase()).then(rows => rows.some(m => isSupportRole(m.role))).catch(() => false) : false;
+    const support = team ? await isSupportMember(team, email) : false;
     // Desde un teléfono propio sin Face ID activado (ni rechazado) se ofrece activarlo para la próxima vez.
     const hint = readCookie(request.headers.get("Cookie"), PASSKEY_HINT_COOKIE);
     const offer = passkeyAllowed(request.headers.get("User-Agent"), found.shared) && hint !== "1" && hint !== "no";
@@ -478,7 +541,7 @@ async function logout(request: Request, env: OAuthEnv): Promise<Response> {
   const viaEmail = readCookie(request.headers.get("Cookie"), VIA_COOKIE) === "correo";
   // Si aún se entró por Cloudflare Access, también se cierra esa sesión.
   const viaAccess = Boolean(request.headers.get("Cf-Access-Jwt-Assertion"));
-  const cleared = [cookie(SESSION_COOKIE, "", 0), cookie(ENTRY_COOKIE, "", 0), cookie(VIA_COOKIE, "", 0)];
+  const cleared = [cookie(SESSION_COOKIE, "", 0), cookie(ENTRY_COOKIE, "", 0), cookie(VIA_COOKIE, "", 0), cookie(INVITE_COOKIE, "", 0)];
   if (wasShared && !viaAccess) return sharedLogoutResponse(cleared, request.method, false, viaEmail);
   return redirect(viaAccess ? "/cdn-cgi/access/logout" : "/", cleared);
 }
@@ -868,7 +931,8 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
         if (path === CODE_PATH && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) return loginCodeRoute(request, env, false);
         if (path === CODE_RESEND_PATH && request.method === "POST") return loginCodeRoute(request, env, true);
         if ((PASSKEY_PATHS as readonly string[]).includes(path)) return passkeyRoute(request, env, path);
-        if (path === "/auth/entrada" && request.method === "GET") return switchEntry(request);
+        if (path === "/auth/entrada" && request.method === "GET") return switchEntry(request, env);
+        if (path === INVITE_PATH && (request.method === "GET" || request.method === "HEAD")) return inviteRoute(request, env);
         if (path === "/authorize") return authorize(request, env, context, multiUser);
         return privateAppFetch(request, env, context);
       },

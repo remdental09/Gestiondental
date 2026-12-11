@@ -25,14 +25,21 @@ type TeamState = {
   email: string;
   profileComplete: boolean;
   hasClinics: boolean;
+  /** Tiene rol de recepción o asistente en alguna clínica: no se le ofrece una consulta propia. */
+  supportOnly: boolean;
+  /** Invitación por la que llegó con el enlace del correo: se acepta sola si el correo coincide. */
+  link: { clinicId: string; email: string; clinicName: string; role: Role; roleLabel: string; match: boolean } | null;
   space: { name: string; role: "titular" | Role; roleLabel: string; inClinic: boolean; manage: boolean };
   spaces: Array<{ id: string; name: string; current: boolean }>;
   invitations: Array<{ clinicId: string; clinicName: string; invitedBy: string; role: Role; roleLabel: string; expiresAt: string }>;
-  team: { titular: string; members: Member[]; message: string };
+  team: { titular: string; members: Member[] };
   reload?: boolean;
   error?: string;
   /** Resultado del correo automático de invitación (solo en la respuesta a invitar o renovar). */
   mail?: { sent: true; to: string; from: string } | { sent: false; to: string; reason: "sin-correo" | "error"; detail?: string };
+  /** Enlace y mensaje de la invitación recién enviada (para WhatsApp o copiar). */
+  inviteLink?: string;
+  inviteText?: string;
 };
 
 const STATUS_LABEL: Record<Member["status"], string> = { invitada: "Invitación pendiente", activa: "Activo", revocada: "Sin acceso", rechazada: "Rechazó", vencida: "Invitación vencida" };
@@ -80,21 +87,49 @@ function useTeam() {
  *   la app y solo ofrece aceptar invitaciones o ir a la consulta personal.
  * - «Entrar a mi consulta»: invitaciones recibidas y, si ya pertenece a alguna clínica, el acceso a esa otra puerta.
  */
-function InvitationCards({ state, busy, act }: { state: TeamState; busy: boolean; act: (body: Record<string, unknown>) => Promise<boolean> }) {
-  const [identify, setIdentify] = useState(false);
+function InvitationCards({ state, busy, act, auto = null }: { state: TeamState; busy: boolean; act: (body: Record<string, unknown>) => Promise<boolean>; auto?: string | null }) {
+  const [identify, setIdentify] = useState<string | null>(null);
   const [profileComplete, setProfileComplete] = useState(state.profileComplete);
+  const [tried, setTried] = useState(false);
+  // Aceptación automática (entró por el enlace del correo o por la puerta de la clínica con una sola invitación):
+  // asistente y recepción entran sin más; un dentista sin perfil profesional primero lo completa y luego se acepta solo.
+  const target = auto ? state.invitations.find(inv => inv.clinicId === auto) : undefined;
+  useEffect(() => {
+    if (!target || tried || busy) return;
+    setTried(true);
+    if (!profileComplete && !support(target.role)) setIdentify(target.clinicId);
+    else void act({ action: "aceptar", clinicId: target.clinicId });
+  }, [target, tried, busy, profileComplete, act]);
   return <>{state.invitations.map(inv => (
     <section key={inv.clinicId} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#dbd2ca] bg-[#f8f2ec] p-4" aria-label="Invitación a una clínica" data-testid="clinic-invitation">
       <Building2 className="size-5 shrink-0 text-[#594775]" aria-hidden="true"/>
       <p className="min-w-0 flex-1 text-sm text-[#39304a]"><strong>{inv.invitedBy}</strong> te invitó a {support(inv.role) ? "trabajar en" : "atender pacientes de"} <strong>{inv.clinicName}</strong> como {inv.roleLabel.toLowerCase()}. Vence el {day(inv.expiresAt)}.</p>
       <div className="flex gap-2">
-        {!profileComplete && !support(inv.role)
-          ? <Button type="button" size="sm" disabled={busy} className="bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={() => setIdentify(true)}>Identificarme</Button>
-          : <Button type="button" size="sm" disabled={busy} className="bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={() => act({ action: "aceptar", clinicId: inv.clinicId })} data-testid="accept-invitation"><Check className="mr-1.5 size-4"/>Aceptar</Button>}
+        {inv.clinicId === target?.clinicId && busy
+          ? <span className="text-sm font-medium text-[#594775]" role="status" data-testid="auto-accepting">Entrando a la clínica…</span>
+          : !profileComplete && !support(inv.role)
+            ? <Button type="button" size="sm" disabled={busy} className="bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={() => setIdentify(inv.clinicId)}>Identificarme</Button>
+            : <Button type="button" size="sm" disabled={busy} className="bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={() => act({ action: "aceptar", clinicId: inv.clinicId })} data-testid="accept-invitation"><Check className="mr-1.5 size-4"/>Aceptar</Button>}
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => act({ action: "rechazar", clinicId: inv.clinicId })}>Rechazar</Button>
       </div>
     </section>
-  ))}{identify && <Suspense fallback={null}><ProfileDialog email={state.email} onClose={() => setIdentify(false)} onSaved={(_profile: ClinicianProfile) => setProfileComplete(true)}/></Suspense>}</>;
+  ))}{identify && <Suspense fallback={null}><ProfileDialog email={state.email} onClose={() => setIdentify(null)} onSaved={(_profile: ClinicianProfile) => {
+    setProfileComplete(true);
+    // Venía de la aceptación automática: con el perfil listo, entra a la clínica sin otro paso.
+    if (identify === target?.clinicId) void act({ action: "aceptar", clinicId: identify });
+  }}/></Suspense>}</>;
+}
+
+/** Entró con un correo distinto del invitado: se explica con cuál entrar, sin crear nada ni aceptar por error. */
+function WrongEmail({ link, email }: { link: NonNullable<TeamState["link"]>; email: string }) {
+  const again = `/invitacion?c=${encodeURIComponent(link.clinicId)}&e=${encodeURIComponent(link.email)}`;
+  return (
+    <div className="space-y-3" data-testid="invite-wrong-email">
+      <p className="text-sm text-[#39304a]">La invitación de <strong>{link.clinicName}</strong> como {link.roleLabel.toLowerCase()} es para <strong className="break-all">{link.email}</strong>, pero entraste como <strong className="break-all">{email}</strong>.</p>
+      <p className="text-sm text-[#646072]">Vuelve a entrar con el correo invitado. Si ese correo no es tuyo o no lo puedes abrir, pide que te inviten de nuevo con el correo correcto.</p>
+      <a href={again} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#c95f35] px-4 text-sm font-semibold text-white hover:bg-[#b2522c]" data-testid="invite-switch-email"><Mail className="size-4"/>Entrar con {link.email}</a>
+    </div>
+  );
 }
 
 export function ClinicSpaceBar() {
@@ -103,17 +138,24 @@ export function ClinicSpaceBar() {
   const errorLine = error && <p role="alert" className="text-sm text-rose-800">{error}</p>;
 
   if (state.entry === "clinica" && !state.space.inClinic) {
+    const wrongEmail = state.link && !state.link.match ? state.link : null;
+    // Aceptación automática: la invitación del enlace del correo o, sin enlace, la única pendiente (entró por la puerta de la clínica).
+    const auto = state.link?.match ? state.link.clinicId : state.invitations.length === 1 ? state.invitations[0].clinicId : null;
+    // Recepción y asistentes no tienen consulta propia: no se les ofrece.
+    const noPersonal = state.supportOnly || state.invitations.some(inv => support(inv.role)) || Boolean(state.link && support(state.link.role));
     return (
       <div role="dialog" aria-modal="true" aria-labelledby="puerta-clinica" data-back="ignorar" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#2b1d14]/75 p-4 sm:items-center" data-testid="clinic-entry-gate">
         <div className="my-6 w-full max-w-lg space-y-4 rounded-xl border-t-4 border-[#e07a50] bg-white p-6 shadow-xl">
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#c95f35]"><Building2 className="size-4"/>Entrada de clínica</p>
-          <h2 id="puerta-clinica" className="text-2xl font-semibold text-[#37353e]">{state.invitations.length ? "Acepta la invitación para entrar" : "Aún no perteneces a ninguna clínica"}</h2>
-          {state.invitations.length
-            ? <InvitationCards state={state} busy={busy} act={act}/>
-            : <p className="text-sm text-[#646072]">Pide al administrador de la clínica que te invite con este mismo Gmail. Cuando llegue la invitación, vuelve a entrar por «Entrar a una clínica».</p>}
+          <h2 id="puerta-clinica" className="text-2xl font-semibold text-[#37353e]">{wrongEmail ? "Entraste con otro correo" : state.invitations.length ? (auto ? "Entrando a la clínica" : "Acepta la invitación para entrar") : "Aún no perteneces a ninguna clínica"}</h2>
+          {wrongEmail
+            ? <WrongEmail link={wrongEmail} email={state.email}/>
+            : state.invitations.length
+              ? <InvitationCards state={state} busy={busy} act={act} auto={auto}/>
+              : <p className="text-sm text-[#646072]">Pide al administrador de la clínica que te invite con este mismo correo ({state.email}). Cuando llegue la invitación, pulsa «Aceptar invitación» en el correo.</p>}
           {errorLine}
           <div className="flex flex-wrap gap-2 pt-1">
-            <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#e9e0d8] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f8f2ec]"><Stethoscope className="size-4"/>Ir a mi consulta</a>
+            {!noPersonal && <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#e9e0d8] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f8f2ec]" data-testid="gate-go-personal"><Stethoscope className="size-4"/>Ir a mi consulta</a>}
             <a href="/auth/salir" className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-[#5b5769] hover:text-[#594775]"><LogOut className="size-4"/>Salir</a>
           </div>
         </div>
@@ -133,9 +175,9 @@ export function ClinicSpaceBar() {
               {state.spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           )}
-          {!support(state.space.role) && <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#f0b49a] bg-white px-3 text-sm font-semibold text-[#594775] hover:bg-[#f8f2ec]" data-testid="go-personal"><Stethoscope className="size-4"/>Ir a mi consulta</a>}
+          {!support(state.space.role) && !state.supportOnly && <a href="/auth/entrada?tipo=personal" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#f0b49a] bg-white px-3 text-sm font-semibold text-[#594775] hover:bg-[#f8f2ec]" data-testid="go-personal"><Stethoscope className="size-4"/>Ir a mi consulta</a>}
         </div>
-        <InvitationCards state={state} busy={busy} act={act}/>
+        <InvitationCards state={state} busy={busy} act={act} auto={state.link?.match ? state.link.clinicId : null}/>
         {errorLine}
       </div>
     );
@@ -190,19 +232,21 @@ export function EquipoPanel() {
   const [invited, setInvited] = useState("");
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"" | "mensaje" | "enlace">("");
 
   if (!state) return <section className="surface text-sm text-[#6e6b7b]" role="status">{error || "Cargando equipo…"}</section>;
   const { space, team } = state;
   const sentMail = state.mail && state.mail.to === invited ? state.mail : null;
+  const share = state.mail?.to === invited && state.inviteText && state.inviteLink ? { text: state.inviteText, link: state.inviteLink } : null;
 
   async function invite(event: React.FormEvent) {
     event.preventDefault();
     const target = email.trim().toLowerCase();
-    if (await act({ action: "invitar", email: target, role })) { setInvited(target); setEmail(""); setCopied(false); }
+    if (await act({ action: "invitar", email: target, role })) { setInvited(target); setEmail(""); setCopied(""); }
   }
-  async function copy() {
-    try { await navigator.clipboard.writeText(team.message); setCopied(true); } catch { setCopied(false); }
+  async function copy(what: "mensaje" | "enlace") {
+    if (!share) return;
+    try { await navigator.clipboard.writeText(what === "mensaje" ? share.text : share.link); setCopied(what); } catch { setCopied(""); }
   }
 
   const visible = team.members.filter(m => m.status !== "revocada" && m.status !== "rechazada");
@@ -214,7 +258,7 @@ export function EquipoPanel() {
         <h3 id="equipo-titulo" className="flex items-center gap-2 text-base font-semibold text-[#39304a]"><Users className="size-5 text-[#594775]"/>Equipo de la clínica</h3>
         <p className="mt-1 text-sm text-[#646072]">
           {space.manage
-            ? "Invita a tu recepcionista, asistente u otros dentistas. Cada uno entra con su propio Gmail y ve solo lo que su rol permite; cada evolución queda firmada por quien la escribe."
+            ? "Invita a tu recepcionista, asistente u otros dentistas. Cada uno entra con su propio correo y ve solo lo que su rol permite; cada evolución queda firmada por quien la escribe."
             : space.role === "recepcion" || space.role === "asistente" ? `Trabajas en ${space.name} como ${space.roleLabel.toLowerCase()}. ${ROLE_HELP[space.role]}` : `Trabajas en ${space.name} como ${space.roleLabel.toLowerCase()}. Ves a sus pacientes y tus evoluciones quedan a tu nombre.`}
         </p>
       </div>
@@ -229,7 +273,7 @@ export function EquipoPanel() {
                 <select aria-label={`Rol de ${m.email}`} className="min-h-9 rounded-lg border border-[#e9e0d8] bg-white px-2 text-sm" disabled={busy || m.status === "vencida"} value={m.role} onChange={e => act({ action: "rol", email: m.email, role: e.target.value })}>
                   {ROLE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-                {(m.status === "invitada" || m.status === "vencida") && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await (m.status === "vencida" ? act({ action: "invitar", email: m.email, role: m.role }) : act({ action: "reenviar", email: m.email }))) { setInvited(m.email); setCopied(false); } }}><RefreshCw className="mr-1 size-4"/>{m.status === "vencida" ? "Renovar plazo" : "Renovar y reenviar"}</Button>}
+                {(m.status === "invitada" || m.status === "vencida") && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await (m.status === "vencida" ? act({ action: "invitar", email: m.email, role: m.role }) : act({ action: "reenviar", email: m.email }))) { setInvited(m.email); setCopied(""); } }}><RefreshCw className="mr-1 size-4"/>{m.status === "vencida" ? "Renovar plazo" : "Renovar y reenviar"}</Button>}
                 {confirmRemove === m.email
                   ? <span className="flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-rose-900">¿Desea quitar el acceso a {m.name || m.email}?<Button type="button" size="sm" variant="ghost" className="text-rose-800" disabled={busy} onClick={async () => { await act({ action: "revocar", email: m.email }); setConfirmRemove(null); }}>Sí, quitar</Button><Button type="button" size="sm" variant="ghost" onClick={() => setConfirmRemove(null)}>No</Button></span>
                   : <Button type="button" size="sm" variant="ghost" className="text-[#a43542] hover:bg-rose-50" disabled={busy} onClick={() => setConfirmRemove(m.email)} data-testid="team-remove"><X className="mr-1 size-4"/>{m.status === "activa" ? "Quitar acceso" : "Anular invitación"}</Button>}
@@ -243,15 +287,15 @@ export function EquipoPanel() {
         <form onSubmit={invite} className="space-y-3 rounded-xl border border-[#efe9e3] bg-[#fbf8f5] p-4" data-testid="team-invite">
           <h4 className="flex items-center gap-2 text-sm font-semibold text-[#39304a]"><UserPlus className="size-4"/>Invitar a alguien del equipo</h4>
           <div className="flex flex-wrap gap-2">
-            <input type="email" required inputMode="email" autoComplete="off" placeholder="correo@gmail.com" value={email} onChange={e => setEmail(e.target.value)} aria-label="Gmail de la persona" className="min-h-11 min-w-[14rem] flex-1 rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm"/>
+            <input type="email" required inputMode="email" autoComplete="off" placeholder="correo que la persona revisa" value={email} onChange={e => setEmail(e.target.value)} aria-label="Correo de la persona" className="min-h-11 min-w-[14rem] flex-1 rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm"/>
             <select value={role} onChange={e => setRole(e.target.value as Role)} aria-label="Rol" className="min-h-11 rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm">
               {ROLE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
             <Button type="submit" disabled={busy || !email.trim()} className="min-h-11 bg-[#594775] text-white hover:bg-[#4b3b62]">Invitar</Button>
           </div>
           <p className="text-xs text-[#4e4b5b]" data-testid="role-help"><strong>{ROLE_OPTIONS.find(([value]) => value === role)?.[1]}:</strong> {ROLE_HELP[role]}</p>
-          <p className="text-xs text-[#6e6b7b]">La persona entra a la app con «Entrar con Google» usando ese mismo correo, elige «Entrar a una clínica» y acepta. No necesita configurar nada.</p>
-          {invited && team.message && (
+          <p className="text-xs text-[#6e6b7b]" data-testid="invite-how">Le llega un correo con el botón «Aceptar invitación». Entra con ese mismo correo (con Google o con un código) y queda dentro de la clínica con su rol, sin crear una cuenta aparte. Usa el correo que la persona revisa de verdad.</p>
+          {invited && share && (
             <div className="space-y-2 rounded-lg border border-[#dbd2ca] bg-white p-3 text-sm" role="status">
               {sentMail?.sent
                 ? <p className="text-[#39304a]" data-testid="invite-mail-sent"><Check className="mr-1 inline size-4 text-emerald-700"/>Correo de invitación enviado a <strong>{invited}</strong> desde {sentMail.from}. Si quieres, avísale también por:</p>
@@ -259,9 +303,10 @@ export function EquipoPanel() {
                   ? <p className="text-amber-900" data-testid="invite-mail-error">La invitación quedó lista, pero Gmail no envió el correo ({sentMail.detail}). Avísale por:</p>
                   : <p className="text-[#39304a]" data-testid="invite-mail-none">Invitación lista para <strong>{invited}</strong>. Para que el correo salga solo, conecta un Gmail en Agenda → «Correo de confirmación de citas». Por ahora avísale por:</p>}
               <div className="flex flex-wrap gap-2">
-                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]" href={`https://wa.me/?text=${encodeURIComponent(team.message)}`} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4"/>WhatsApp</a>
-                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]" href={`mailto:${encodeURIComponent(invited)}?subject=${encodeURIComponent("Invitación a SpeakDent")}&body=${encodeURIComponent(team.message)}`}><Mail className="size-4"/>Correo</a>
-                <button type="button" onClick={copy} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]"><Copy className="size-4"/>{copied ? "Copiado" : "Copiar mensaje"}</button>
+                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]" href={`https://wa.me/?text=${encodeURIComponent(share.text)}`} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4"/>WhatsApp</a>
+                <a className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]" href={`mailto:${encodeURIComponent(invited)}?subject=${encodeURIComponent("Invitación a SpeakDent")}&body=${encodeURIComponent(share.text)}`}><Mail className="size-4"/>Correo</a>
+                <button type="button" onClick={() => copy("mensaje")} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]"><Copy className="size-4"/>{copied === "mensaje" ? "Copiado" : "Copiar mensaje"}</button>
+                <button type="button" onClick={() => copy("enlace")} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#e9e0d8] px-3 font-medium text-[#594775] hover:bg-[#f8f2ec]" data-testid="copy-invite-link"><Copy className="size-4"/>{copied === "enlace" ? "Enlace copiado" : "Copiar enlace"}</button>
               </div>
             </div>
           )}
