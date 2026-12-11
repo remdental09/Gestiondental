@@ -1,0 +1,17 @@
+name: Sondeo ISP (folletos)
+# Temporal: explora el sitio del ISP desde GitHub (la nube de Claude no lo alcanza) y guarda lo que ve en .isp-probe/.
+on:
+  push:
+    branches: [claude/project-thread-csl4w1]
+    paths: ['.github/workflows/isp-probe.yml', 'scripts/isp/**']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/isp/probe.sh
+      - run: |
+          git config user.name "isp-probe"; git config user.email "isp-probe@users.noreply.github.com"
+          git add .isp-probe && git commit -m "Sondeo ISP: resultado [skip ci]" && git push || echo "sin cambios"
