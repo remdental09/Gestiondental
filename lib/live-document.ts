@@ -355,7 +355,7 @@ export const liveDocumentFunctions = [{
       emit: { type: "boolean", description: "true solo con el sí hablado del profesional: emite con QR el borrador recién guardado (queda bloqueado)" },
       print: { type: "boolean", description: "true con su sí hablado: abre el diálogo de impresión (si aún es borrador, va con emit=true)" },
       email: { type: "boolean", description: "true con su sí hablado: envía el PDF por correo al paciente desde el correo conectado, sin ventanas (si aún es borrador, va con emit=true). Dilo «enviado» solo si emailed=true" },
-      documentId: { type: "integer", minimum: 1, description: "documentId devuelto al guardar" },
+      documentId: { type: "integer", minimum: 1, description: "documentId devuelto al guardar, o el número del documento ya guardado de esta ficha (también sirve para emitir, imprimir o enviar una receta guardada antes o desde la pantalla)" },
     },
     required: ["kind"],
     additionalProperties: false,

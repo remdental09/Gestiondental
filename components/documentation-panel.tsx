@@ -319,9 +319,16 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const voice = voiceRef.current;
     // Emitir con QR e imprimir por voz: solo el borrador recién guardado, con el «sí» hablado del profesional (reemplaza los cuadros de confirmación).
     if (args.emit === true || args.print === true || args.email === true) {
-      const saved = savedByVoiceRef.current;
-      if (!saved || saved.patientId !== patient.id) return { done: false, emitted: false, message: "Primero guarda el borrador (save=true) y luego pide emitirlo." };
-      if (args.documentId !== undefined && Number(args.documentId) !== saved.id) return { done: false, emitted: false, message: `El documento guardado es el ${saved.id}, no el ${String(args.documentId)}. Confírmalo con el profesional.` };
+      // El documento a emitir/enviar: el que Niza guardó en esta llamada; si no (se guardó antes, desde la pantalla o la llamada se retomó),
+      // el que indica documentId entre los de esta ficha; y si no dio número, el que está abierto en pantalla del mismo tipo.
+      const known = documentsState.patientId === patient.id ? documentsState.documents : [];
+      const wanted = args.documentId !== undefined ? Number(args.documentId) : null;
+      const byVoice = savedByVoiceRef.current && savedByVoiceRef.current.patientId === patient.id ? savedByVoiceRef.current : null;
+      const onScreen = known.find(item => item.id === activeDocumentId && item.kind === docKind) ?? null;
+      const saved = wanted !== null ? (known.find(item => item.id === wanted) ?? (byVoice?.id === wanted ? byVoice : null)) : (byVoice ?? onScreen);
+      if (wanted !== null && !saved) return { done: false, emitted: false, message: `No encuentro el documento ${wanted} en esta ficha. Pregunta al profesional cuál es o guarda el borrador de nuevo (save=true).` };
+      if (!saved) return { done: false, emitted: false, message: "No hay una receta guardada para emitir: guarda el borrador (save=true) o abre en pantalla el documento que quiere enviar." };
+      if (saved.status === "anulado") return { done: false, emitted: false, message: "Ese documento está anulado; no se emite ni se envía." };
       let doc = saved;
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };

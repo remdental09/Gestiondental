@@ -140,5 +140,13 @@ test('emitir con QR e imprimir también por voz: pide el sí hablado y no usa cu
   assert.match(voice, /printNode\(/);
   assert.ok(!/window\.confirm/.test(voice), 'la voz no debe abrir cuadros de confirmación');
   assert.match(voice, /requiresHabilitacionQr\(doc\.kind\) && !canIssueReceta/);
-  assert.match(voice, /Number\(args\.documentId\) !== saved\.id/);
+  assert.match(voice, /No encuentro el documento \$\{wanted\}/);
+});
+
+test('emitir o enviar por voz reconoce una receta guardada antes o desde la pantalla, no solo la guardada en esa llamada', () => {
+  const panel = readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url), 'utf8');
+  const voice = panel.slice(panel.indexOf('const runVoice'), panel.indexOf('useEffect(() => { contentRef.current'));
+  assert.match(voice, /known\.find\(item => item\.id === wanted\)/, 'busca por documentId entre los documentos de la ficha');
+  assert.match(voice, /known\.find\(item => item\.id === activeDocumentId && item\.kind === docKind\)/, 'sin número, usa el abierto en pantalla del mismo tipo');
+  assert.match(voice, /status === "anulado"/, 'nunca emite ni envía un documento anulado');
 });
