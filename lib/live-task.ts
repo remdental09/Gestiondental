@@ -1,4 +1,4 @@
-// Tarea en curso de Niza (pedido de Luis, 10-dic-2026): mientras se llena una ficha o un formulario caja por caja,
+// Tarea en curso de Niza (pedido de Luis, 10-dic-2026): mientras se llena una ficha, un formulario caja por caja o un documento clínico,
 // la llamada no se corta a los 15 segundos de silencio (el dentista mira un dato, atiende algo); y si igual se corta,
 // al volver a activarla Niza retoma donde quedó. No guarda datos de pacientes: solo qué tipo de tarea era y cuándo.
 
@@ -8,7 +8,7 @@ export const LIVE_TASK_IDLE_SECONDS = 90;
 export const LIVE_TASK_TTL_MS = 10 * 60 * 1000;
 export const TASK_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_TASK_IDLE_SECONDS + " segundos de silencio. Al activarla de nuevo, retoma donde quedaron.";
 
-export type LiveTaskKind = "ingreso" | "formulario";
+export type LiveTaskKind = "ingreso" | "formulario" | "documento";
 export type LiveTask = { kind: LiveTaskKind; at: number };
 
 export const LIVE_TASK_KEY = "speakdent-niza-tarea";
@@ -32,6 +32,13 @@ export function liveTaskUpdate(name: string, output: string, args: Record<string
     if (value.inProgress === true || value.done === true || typeof value.nextQuestion === "string") return { kind: "formulario", action: "start" };
     return null;
   }
+  // Receta, certificado, orden o consentimiento guiado por voz (11-dic-2026): mientras falte una pregunta, la lectura
+  // del resumen o el «¿la emito?», el dentista puede tardar en contestar (busca la dosis, atiende al paciente).
+  if (name === "fill_clinical_document") {
+    if (value.emitted === true || value.emailed === true || value.printed === true) return { action: "clear" };
+    if (typeof value.nextQuestion === "string" || typeof value.summary === "string" || value.saved === true || value.ready === true) return { kind: "documento", action: "start" };
+    return null;
+  }
   if (name === "press_button" && value.pressed === true && END_BUTTON.test(String(args.label ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase())) return { action: "clear" };
   if (name === "press_key" && args.key === "Escape") return { action: "clear" };
   return null;
@@ -42,6 +49,7 @@ export const taskIsActive = (task: LiveTask | null | undefined, now = Date.now()
 /** Qué le dice Niza al retomar tras un corte: la tarea sigue abierta en pantalla; se lee de ahí, no de memoria. */
 export function resumeInstruction(task: LiveTask | null | undefined, now = Date.now()): string {
   if (!taskIsActive(task, now)) return "";
+  if (task.kind === "documento") return "RETOMAR: la llamada anterior se cortó mientras preparabas por voz un documento clínico (receta, certificado, orden o consentimiento) de la ficha abierta. Después de saludar en una frase, comprueba con get_screen_state que el documento sigue en pantalla (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_clinical_document con el mismo tipo y sin datos: te devuelve lo ya escrito y la siguiente pregunta (nextQuestion) o el summary. Continúa desde ahí, sin repetir lo ya escrito.";
   return task.kind === "ingreso"
     ? "RETOMAR: la llamada anterior se cortó mientras ingresabas un paciente nuevo y el formulario «Nuevo paciente» sigue abierto en pantalla. Después de saludar en una frase, comprueba con get_screen_state que ese formulario sigue abierto (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_new_patient_form sin datos: te devuelve lo que ya está escrito y la siguiente pregunta (nextQuestion). Continúa desde ahí, sin repetir lo ya escrito."
     : "RETOMAR: la llamada anterior se cortó mientras llenabas un formulario que sigue abierto en pantalla. Después de saludar en una frase, comprueba con get_screen_state que ese formulario sigue abierto (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_form sin datos: te devuelve las cajas con lo ya escrito y la siguiente pregunta (nextQuestion). Continúa desde ahí, sin repetir lo ya escrito.";
@@ -53,7 +61,7 @@ const store = (): Store | null => { try { return typeof sessionStorage === "unde
 export function readLiveTask(storage: Store | null = store()): LiveTask | null {
   try {
     const parsed = JSON.parse(storage?.getItem(LIVE_TASK_KEY) || "null") as Partial<LiveTask> | null;
-    return parsed && (parsed.kind === "ingreso" || parsed.kind === "formulario") && typeof parsed.at === "number" ? { kind: parsed.kind, at: parsed.at } : null;
+    return parsed && (parsed.kind === "ingreso" || parsed.kind === "formulario" || parsed.kind === "documento") && typeof parsed.at === "number" ? { kind: parsed.kind, at: parsed.at } : null;
   } catch { return null; }
 }
 export function writeLiveTask(task: LiveTask | null, storage: Store | null = store()) {

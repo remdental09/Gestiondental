@@ -13,8 +13,19 @@ test('mientras se llena una ficha la llamada espera mucho más que 15 segundos',
   assert.ok(LIVE_TASK_IDLE_SECONDS >= 60 && LIVE_TASK_IDLE_SECONDS <= 120);
   const panel = read('../components/gpt-live-panel.tsx');
   assert.match(panel, /taskIsActive\(taskRef\.current\) \? LIVE_TASK_IDLE_SECONDS/);
-  assert.match(panel, /if \(!holdWhileShowing\(\)\)/);
-  assert.match(panel, /Math\.max\(LIVE_IDLE_SECONDS \* 1000, holdSecondsNow\(\) \* 1000\)/);
+  assert.match(panel, /holdSeconds: holdSecondsNow\(\)/);
+});
+
+test('una receta o certificado guiado por voz también es tarea en curso (11-dic-2026)', () => {
+  assert.deepEqual(liveTaskUpdate('fill_clinical_document', JSON.stringify({ kind: 'receta', ready: false, nextQuestion: '¿Qué dosis?' })), { kind: 'documento', action: 'start' });
+  assert.deepEqual(liveTaskUpdate('fill_clinical_document', JSON.stringify({ kind: 'certificado', ready: true, summary: 'Certificado…' })), { kind: 'documento', action: 'start' });
+  assert.deepEqual(liveTaskUpdate('fill_clinical_document', JSON.stringify({ saved: true, documentId: 7 })), { kind: 'documento', action: 'start' }, 'tras guardar aún falta el «¿la emito?»');
+  assert.deepEqual(liveTaskUpdate('fill_clinical_document', JSON.stringify({ done: true, emitted: true, printed: true })), { action: 'clear' });
+  assert.deepEqual(liveTaskUpdate('fill_clinical_document', JSON.stringify({ done: true, emitted: true, emailed: true })), { action: 'clear' });
+  const store = memory();
+  writeLiveTask({ kind: 'documento', at: Date.now() }, store);
+  assert.equal(readLiveTask(store)?.kind, 'documento');
+  assert.match(resumeInstruction({ kind: 'documento', at: Date.now() }), /RETOMAR[\s\S]*fill_clinical_document/);
 });
 
 test('el ingreso y los formularios en curso inician la tarea y guardar o cancelar la terminan', () => {

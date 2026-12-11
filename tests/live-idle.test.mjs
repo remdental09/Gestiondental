@@ -1,36 +1,82 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { IDLE_NOTICE, isConversationActivity, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, shouldCloseOnPause } from '../lib/live-idle.ts';
+import { IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS, LIVE_WORK_MAX_SECONDS, silenceVerdict, WORK_LIMIT_NOTICE } from '../lib/live-idle.ts';
 
-test('Niza se desactiva a los 15 segundos de silencio, dentro de lo que permite la API (5 a 60)', () => {
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const S = 1000;
+const clock = (over = {}) => ({ now: 0, startedAt: 0, lastActivityAt: null, working: false, lastWorkAt: null, holdSeconds: 0, ...over });
+
+test('Niza se desactiva a los 15 segundos de silencio', () => {
   assert.equal(LIVE_IDLE_SECONDS, 15);
-  assert.ok(LIVE_IDLE_SECONDS >= 5 && LIVE_IDLE_SECONDS <= 60);
   assert.match(IDLE_NOTICE, /15 segundos de silencio/);
   assert.ok(LIVE_FIRST_WAKE_SECONDS > LIVE_IDLE_SECONDS);
 });
 
-test('el silencio solo cierra si ya hubo conversación y no hay una consulta en curso', () => {
-  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 0, responseBusy: false }), true);
-  assert.equal(shouldCloseOnPause({ activitySeen: false, pendingCalls: 0, responseBusy: false }), false);
-  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 1, responseBusy: false }), false);
-  assert.equal(shouldCloseOnPause({ activitySeen: true, pendingCalls: 0, responseBusy: true }), false, 'una búsqueda del modelo sigue siendo trabajo aunque aún no haya función');
+test('sin trabajo, 15 segundos de silencio después de lo último que se dijo la apagan', () => {
+  assert.deepEqual(silenceVerdict(clock({ now: 24 * S, lastActivityAt: 10 * S })), { close: false });
+  assert.deepEqual(silenceVerdict(clock({ now: 25 * S, lastActivityAt: 10 * S })), { close: true, reason: 'idle' });
 });
 
-test('transcripciones, respuestas y reanudación cuentan como actividad', () => {
-  for (const type of ['session.resumed', 'session.input_transcript.delta', 'session.output_transcript.done', 'response.event', 'response.output_item.done']) assert.equal(isConversationActivity(type), true, type);
+test('pedido de Luis (11-dic-2026): mientras Niza trabaja el silencio NO corre, aunque pasen minutos', () => {
+  // Pidió una receta y se quedó callado; Niza lleva 2 minutos usando las herramientas de SpeakDent.
+  for (const seconds of [16, 30, 60, 120, LIVE_WORK_MAX_SECONDS - 1]) {
+    assert.deepEqual(silenceVerdict(clock({ now: (10 + seconds) * S, lastActivityAt: 10 * S, working: true, lastWorkAt: (10 + seconds) * S })), { close: false }, seconds + ' s trabajando');
+  }
+});
+
+test('los 15 segundos cuentan recién desde que terminó el trabajo', () => {
+  // Habló a los 10 s, Niza trabajó hasta los 70 s: a los 80 s sigue, a los 85 s se apaga.
+  const after = now => silenceVerdict(clock({ now: now * S, lastActivityAt: 10 * S, lastWorkAt: 70 * S }));
+  assert.deepEqual(after(71), { close: false });
+  assert.deepEqual(after(84), { close: false });
+  assert.deepEqual(after(85), { close: true, reason: 'idle' });
+  // Si Niza dice el resultado, el silencio cuenta desde su última palabra.
+  assert.deepEqual(silenceVerdict(clock({ now: 85 * S, lastActivityAt: 78 * S, lastWorkAt: 70 * S })), { close: false });
+});
+
+test('mostrando algo o con una tarea guiada espera más (1 min / 90 s)', () => {
+  assert.deepEqual(silenceVerdict(clock({ now: 40 * S, lastActivityAt: 0, holdSeconds: 60 })), { close: false });
+  assert.deepEqual(silenceVerdict(clock({ now: 60 * S, lastActivityAt: 0, holdSeconds: 60 })), { close: true, reason: 'idle' });
+});
+
+test('tope de trabajo para cuidar los créditos: 3 minutos sin ninguna conversación', () => {
+  assert.ok(LIVE_WORK_MAX_SECONDS >= 120, 'margen razonable para una receta, un certificado o una búsqueda larga');
+  assert.deepEqual(silenceVerdict(clock({ now: (10 + LIVE_WORK_MAX_SECONDS) * S, lastActivityAt: 10 * S, working: true })), { close: true, reason: 'work_limit' });
+  assert.match(WORK_LIMIT_NOTICE, /3 minutos/);
+});
+
+test('si nadie habla en los primeros 30 s se apaga, salvo que esté trabajando', () => {
+  assert.deepEqual(silenceVerdict(clock({ now: 29 * S })), { close: false });
+  assert.deepEqual(silenceVerdict(clock({ now: 30 * S })), { close: true, reason: 'no_speech' });
+  assert.deepEqual(silenceVerdict(clock({ now: 30 * S, working: true })), { close: false });
+});
+
+test('trabajo = función de SpeakDent, respuesta del modelo o delegación aún sin respuesta', () => {
+  assert.equal(isLiveWorking({ pendingCalls: 0, responseBusy: false }), false);
+  assert.equal(isLiveWorking({ pendingCalls: 1, responseBusy: false }), true);
+  assert.equal(isLiveWorking({ pendingCalls: 0, responseBusy: true }), true);
+  assert.equal(isLiveWorking({ pendingCalls: 0, responseBusy: false, delegating: true }), true);
+});
+
+test('voz del profesional, voz de Niza y la conversación delegada reinician el silencio', () => {
+  for (const type of ['session.resumed', 'session.input_transcript.delta', 'session.output_transcript.delta', 'session.output_audio.delta', 'session.delegation.created', 'response.event']) assert.equal(isSilenceBreaker(type), true, type);
+  for (const type of ['session.started', 'session.paused', 'session.usage.updated', undefined]) assert.equal(isSilenceBreaker(type), false, String(type));
   for (const type of ['session.started', 'session.paused', 'session.usage.updated', undefined]) assert.equal(isConversationActivity(type), false, String(type));
 });
 
-test('la sesión se crea con ese silencio y el panel cierra de verdad al recibir la pausa', () => {
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
-  assert.match(session, /idle_timeout_s: LIVE_IDLE_SECONDS/);
-  assert.doesNotMatch(session, /idle_timeout_s: 20/);
-  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
-  assert.match(panel, /message\.type === "session\.paused"[\s\S]{0,520}finishSession\(\)/);
+test('la sesión se crea sin idle_timeout_s (OpenAI pausaba la voz en plena tarea) y el panel lleva el reloj', () => {
+  const session = read('../app/api/live/session/route.ts');
+  assert.doesNotMatch(session, /^\s*idle_timeout_s:/m);
+  const panel = read('../components/gpt-live-panel.tsx');
+  assert.match(panel, /startSilenceClock\(\)/);
+  assert.match(panel, /silenceVerdict\(\{/);
+  assert.match(panel, /session\.delegation\.created"\) \{ delegatingRef\.current = true/);
   assert.match(panel, /pendingCallsRef\.current \+= 1/);
+  assert.match(panel, /pendingCallsRef\.current - 1\);\s*markWork\(\)/);
   assert.match(panel, /response\.completed/);
-  assert.match(panel, /scheduleCloseAfterWork\(\)/);
-  assert.match(panel, /LIVE_IDLE_SECONDS \* 1000/);
+  assert.match(panel, /WORK_LIMIT_NOTICE/);
   assert.match(panel, /NO_SPEECH_NOTICE/);
+  // session.paused ya no cierra la llamada por sí sola.
+  assert.doesNotMatch(panel, /message\.type === "session\.paused"/);
 });
