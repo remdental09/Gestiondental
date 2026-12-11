@@ -291,7 +291,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .postit-wrap { perspective: 800px; }
 /* Capa que vuela: movimiento, desenfoque leve y sombra proyectada (se afila y se alarga al acercarse a la superficie). */
 .postit-fly {
-  --postit-f: 22px; --pt: 0%; --pb: 100%; --pl: 0%; --pr: 100%; width: 158px; transform: rotate(3deg); transform-origin: 50% 0;
+  --postit-f: 22px; --pt: 0%; --pb: 100%; --pl: 0%; --pr: 100%; width: 176px; transform: rotate(3deg); transform-origin: 50% 0;
   filter: blur(0) drop-shadow(4px 6px 4px rgba(70, 55, 0, .34)) drop-shadow(12px 18px 16px rgba(70, 55, 0, .16));
   animation: postit-fly 3.2s linear .3s both;
 }
@@ -337,5 +337,6 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 @media (prefers-reduced-motion: reduce) { .postit-fly, .postit-tape { animation: none; } .postit-note::after, .postit-dust { animation: none; display: none; } }
 
 /* Con el papel 3D activo, la versión CSS queda invisible (pero sigue siendo el botón táctil y accesible). */
-.postit-gl .postit-fly { animation: none; opacity: 0; }
+.postit-gl .postit-fly { animation: none; opacity: 0; position: absolute; inset: 0 auto auto 0; height: 100%; }
+.postit-gl .postit-note { height: 100%; }
 .postit-gl .postit-fly * { animation: none; }

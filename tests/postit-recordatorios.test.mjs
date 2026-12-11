@@ -12,7 +12,7 @@ test("Inicio muestra el post-it de recordatorios en la esquina y baja a la lista
   assert.match(src, /scrollIntoView/);
   assert.match(src, /id="recordatorios-panel"/);
   assert.match(src, /y \{more\} más…/);
-  assert.match(src, /slice\(0, 2\)/);
+  assert.match(src, /slice\(0, 3\)/);
 });
 
 test("el vuelo del post-it es CSS puro, con sombra que se afila, doblez y respeta «reducir movimiento»", () => {
@@ -24,13 +24,17 @@ test("el vuelo del post-it es CSS puro, con sombra que se afila, doblez y respet
   assert.doesNotMatch(css.slice(css.indexOf("Post-it de recordatorios")), /overflow-x:\s*(auto|scroll)/);
 });
 
-test("el post-it no tapa botones: en celular se reserva su alto y desde md va en la fila", () => {
+test("el post-it va en la fila del encabezado (su alto empuja los botones, no los tapa) y no recorta el mensaje", () => {
   const page = read("app/page.tsx");
-  assert.match(page, /max-md:min-h-\[176px\]/);
-  assert.match(read("components/reminders.tsx"), /md:static/);
+  assert.match(page, /max-md:order-1 max-md:self-start/);
+  assert.match(page, /max-md:order-3/);
+  const src = read("components/reminders.tsx");
+  assert.match(src, /max-md:order-2 md:order-last/);
+  assert.doesNotMatch(src.slice(src.indexOf("export function ReminderPostIt")), /line-clamp/);
+  assert.match(src, /measurePostIt/);
 });
 
-import { KEYS, sampleKeys, wrapText, startPostIt } from "../lib/postit-gl.ts";
+import { KEYS, MAX_HEIGHT, layoutPostIt, sampleKeys, wrapText, startPostIt } from "../lib/postit-gl.ts";
 
 test("el vuelo 3D empieza fuera de la pantalla y termina pegado, casi recto y sin flexión", () => {
   const start = sampleKeys(0), end = sampleKeys(1);
@@ -56,7 +60,7 @@ test("el texto del post-it se parte en 2 líneas como máximo y agrega «…» s
 
 test("sin WebGL2 el post-it devuelve null y queda la versión CSS", () => {
   const canvas = { getContext: () => null };
-  assert.equal(startPostIt(canvas, { content: { title: "x", rows: [], more: 0 }, animate: true, reduceMotion: false, rightPad: 24, topPad: 150 }), null);
+  assert.equal(startPostIt(canvas, { content: { title: "x", rows: [], more: 0, height: 176 }, animate: true, reduceMotion: false, rightPad: 24, topPad: 150 }), null);
 });
 
 test("el post-it 3D es diferido (import dinámico) y la versión CSS sigue como respaldo", () => {
@@ -65,4 +69,31 @@ test("el post-it 3D es diferido (import dinámico) y la versión CSS sigue como 
   assert.doesNotMatch(src, /from "@\/lib\/postit-gl"/);
   assert.match(src, /postit-gl/);
   assert.match(src, /reduceMotion/);
+});
+
+const measure = { body: value => value.length * 6, meta: value => value.length * 5 };
+
+test("el papel muestra el mensaje completo en varias líneas, con paciente y fecha, y su alto se ajusta al contenido", () => {
+  const largo = "Para que viene, recordar que tengo que llevar los insumos del implante y revisar el consentimiento firmado";
+  const uno = layoutPostIt("Recordatorios · 1", [{ text: largo, meta: "Ana Prueba Soto · mar 15 dic" }], measure);
+  assert.equal(uno.rows.length, 1);
+  assert.equal(uno.more, 0);
+  assert.ok(uno.rows[0].lines.length >= 3, "el mensaje se parte en varias líneas");
+  assert.ok(!uno.rows[0].lines.join(" ").includes("…"), "sin recortar con puntos suspensivos");
+  assert.equal(uno.rows[0].lines.join(" "), largo);
+  assert.ok(uno.rows[0].meta.join(" ").includes("Ana Prueba Soto"));
+  const corto = layoutPostIt("Recordatorios · 1", [{ text: "Llamar", meta: "mar 15 dic" }], measure);
+  assert.ok(uno.height > corto.height, "un mensaje largo agranda el papel");
+  assert.ok(corto.height < 120, "uno corto no deja papel vacío");
+});
+
+test("si no caben todos, el papel crece hasta un máximo y el resto queda en «y N más…»", () => {
+  const items = Array.from({ length: 8 }, (_, n) => ({ text: `Recordatorio número ${n + 1} con un texto bastante largo para ocupar varias líneas`, meta: "Juan Pérez · lun 14 dic" }));
+  const out = layoutPostIt("Recordatorios · 8", items, measure);
+  assert.ok(out.height <= MAX_HEIGHT);
+  assert.ok(out.rows.length >= 1 && out.rows.length < 8);
+  assert.equal(out.rows.length + out.more, 8);
+  const un = layoutPostIt("x", [{ text: "a ".repeat(400), meta: "b" }], measure);
+  assert.equal(un.rows.length, 1, "al menos uno se muestra aunque sea larguísimo");
+  assert.ok(un.height <= MAX_HEIGHT);
 });

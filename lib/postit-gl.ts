@@ -4,10 +4,13 @@
  * afila al acercarse y motas de polvo. Se carga de forma diferida (import dinámico) solo en Inicio; si el equipo no tiene
  * WebGL2, el componente deja la versión CSS.
  */
-export const PW = 158, PH = 176, DUR = 3.3, FOCAL = 900, WALL = -2;
+export const PW = 176, DUR = 3.3, FOCAL = 900, WALL = -2;
+/** Alto máximo del papel (px); si no caben todos los recordatorios, el resto va en «y N más…» y al tocarlo se abre la lista. */
+export const MAX_HEIGHT = 300;
 
-export type PostItRow = { text: string; meta: string };
-export type PostItContent = { title: string; rows: PostItRow[]; more: number };
+export type PostItRow = { lines: string[]; meta: string[] };
+export type PostItContent = { title: string; rows: PostItRow[]; more: number; height: number };
+export type PostItItem = { text: string; meta: string };
 export type PostItOptions = { content: PostItContent; animate: boolean; reduceMotion: boolean; rightPad: number; topPad: number };
 
 // ---------- Trayectoria (Catmull-Rom entre fotogramas clave) ----------
@@ -44,29 +47,64 @@ export function wrapText(text: string, maxWidth: number, maxLines: number, measu
   return lines.slice(0, maxLines);
 }
 
+/** Geometría de una fila: baselines del texto, de la línea de paciente/fecha, y dónde empieza la siguiente. */
+const rowHeight = (row: PostItRow) => (row.lines.length - 1) * 15 + 14 + (row.meta.length - 1) * 13 + 7 + 10;
+const FIRST_BASELINE = 44;
+const heightFor = (y: number, more: number) => Math.ceil(y + (more > 0 ? 18 : 0) + 22);
+
+/**
+ * Reparte los recordatorios en el papel: mensaje completo con saltos de línea (sin recortar), paciente y fecha;
+ * el alto se ajusta al contenido hasta MAX_HEIGHT y lo que no cabe queda en «y N más…».
+ */
+export function layoutPostIt(title: string, items: PostItItem[], measure: { body: (value: string) => number; meta: (value: string) => number }): PostItContent {
+  const rows: PostItRow[] = []; let y = FIRST_BASELINE;
+  for (let i = 0; i < items.length; i++) {
+    const row: PostItRow = { lines: wrapText(items[i].text, PW - 24, 10, measure.body), meta: wrapText(items[i].meta, PW - 24, 2, measure.meta) };
+    const next = y + rowHeight(row), remaining = items.length - (i + 1);
+    if (rows.length > 0 && heightFor(next, remaining) > MAX_HEIGHT) break;
+    rows.push(row); y = next;
+  }
+  const more = items.length - rows.length;
+  return { title, rows, more, height: Math.min(heightFor(y, more), MAX_HEIGHT) };
+}
+
+/** Mide con el canvas 2D del navegador (mismas fuentes que se dibujan en el papel). */
+export function measurePostIt(title: string, items: PostItItem[]): PostItContent {
+  const g = document.createElement("canvas").getContext("2d")!;
+  const hand = '"Bradley Hand","Segoe Print","Comic Sans MS",cursive';
+  return layoutPostIt(title, items, {
+    body: value => { g.font = `600 13px ${hand}`; return g.measureText(value).width; },
+    meta: value => { g.font = "11px system-ui,sans-serif"; return g.measureText(value).width; },
+  });
+}
+
 function paperTexture(content: PostItContent): HTMLCanvasElement {
+  const PH = content.height;
   const s = 2, c = document.createElement("canvas"); c.width = PW * s; c.height = PH * s;
   const g = c.getContext("2d")!; g.scale(s, s);
   const grad = g.createLinearGradient(0, 0, PW * .3, PH); grad.addColorStop(0, "#fff3a0"); grad.addColorStop(1, "#ffe45a");
   g.fillStyle = grad; g.fillRect(0, 0, PW, PH);
-  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${150 + Math.random() * 40},${110 + Math.random() * 40},0,${Math.random() * .06})`; g.fillRect(Math.random() * PW, Math.random() * PH, 1 + Math.random(), 1); }
+  for (let i = 0; i < 2600 * PH / 176; i++) { g.fillStyle = `rgba(${150 + Math.random() * 40},${110 + Math.random() * 40},0,${Math.random() * .06})`; g.fillRect(Math.random() * PW, Math.random() * PH, 1 + Math.random(), 1); }
   const adh = g.createLinearGradient(0, 0, 0, 14); adh.addColorStop(0, "rgba(190,150,0,.28)"); adh.addColorStop(1, "rgba(190,150,0,0)");
   g.fillStyle = adh; g.fillRect(0, 0, PW, 14);
   g.fillStyle = "#7a5f00"; g.font = "bold 10px system-ui,sans-serif"; g.fillText(content.title.toUpperCase(), 12, 24);
   const hand = '"Bradley Hand","Segoe Print","Comic Sans MS",cursive';
-  let y = 44;
+  let y = FIRST_BASELINE;
   for (const row of content.rows) {
     g.fillStyle = "#4a3b00"; g.font = `600 13px ${hand}`;
-    const lines = wrapText(row.text, PW - 24, 2, value => g.measureText(value).width);
-    lines.forEach((line, n) => g.fillText(line, 12, y + n * 15));
-    g.fillStyle = "#7a5f00"; g.font = "11px system-ui,sans-serif"; g.fillText(row.meta, 12, y + 29);
-    g.strokeStyle = "rgba(120,90,0,.3)"; g.setLineDash([3, 2]); g.beginPath(); g.moveTo(10, y + 36); g.lineTo(PW - 10, y + 36); g.stroke(); y += 46;
+    row.lines.forEach((line, n) => g.fillText(line, 12, y + n * 15));
+    const metaY = y + (row.lines.length - 1) * 15 + 14;
+    g.fillStyle = "#7a5f00"; g.font = "11px system-ui,sans-serif";
+    row.meta.forEach((line, n) => g.fillText(line, 12, metaY + n * 13));
+    const lineY = metaY + (row.meta.length - 1) * 13 + 7;
+    g.strokeStyle = "rgba(120,90,0,.3)"; g.setLineDash([3, 2]); g.beginPath(); g.moveTo(10, lineY); g.lineTo(PW - 10, lineY); g.stroke(); y += rowHeight(row);
   }
   if (content.more > 0) { g.fillStyle = "#7a5f00"; g.font = "11px system-ui,sans-serif"; g.fillText(`y ${content.more} más…`, 12, y + 2); }
   return c;
 }
 
 const DPR_PLACEHOLDER = "__DPR__";
+function shaderSources(PH: number) {
 const DEFORM = `
 uniform mat3 uR; uniform vec3 uT; uniform vec2 uBend; uniform vec2 uCurl; uniform vec2 uRes;
 const vec2 D = vec2(0.70710678, -0.70710678);
@@ -139,19 +177,24 @@ precision highp float; in float vA; out vec4 o;
 void main() { float d = length(gl_PointCoord - .5) * 2.0; float a = smoothstep(1.0, .0, d) * vA; o = vec4(1., .96, .72, 1.) * a; }`;
 
 
+return { VS_PAPER, FS_PAPER, VS_SHADOW, FS_SHADOW, VS_DUST, FS_DUST };
+}
+
 /** Arranca el post-it en `canvas`. Devuelve null si el equipo no tiene WebGL2 (entonces queda la versión CSS). */
 export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): { stop: () => void } | null {
   const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: true });
   if (!gl) return null;
   const dprNow = Math.min(window.devicePixelRatio || 1, 2);
+  const PH = options.content.height;
   try {
+    const { VS_PAPER, FS_PAPER, VS_SHADOW, FS_SHADOW, VS_DUST, FS_DUST } = shaderSources(PH);
     const program = (vs: string, fs: string) => {
       const mk = (type: number, source: string) => { const sh = gl.createShader(type)!; gl.shaderSource(sh, source); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) ?? "shader"); return sh; };
       const p = gl.createProgram()!; gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "programa"); return p;
     };
     const pPaper = program(VS_PAPER, FS_PAPER), pShadow = program(VS_SHADOW, FS_SHADOW), pDust = program(VS_DUST.replace(DPR_PLACEHOLDER, dprNow.toFixed(1)), FS_DUST);
-    const NX = 40, NY = 44, verts: number[] = [], idx: number[] = [];
+    const NX = 40, NY = Math.max(24, Math.min(80, Math.round(PH / 4))), verts: number[] = [], idx: number[] = [];
     for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) verts.push((i / NX - .5) * PW, (.5 - j / NY) * PH);
     for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
     const vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
