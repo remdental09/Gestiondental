@@ -163,40 +163,86 @@ export function checkRoleChange(target: Pick<TeamMember, "status">, role: unknow
   return { ok: true, role };
 }
 
-/** Mensaje listo para avisar al colega (WhatsApp o correo); el acceso real lo da su Gmail, no este texto. */
-export function inviteMessage(clinicName: string, inviterName: string, appUrl: string): string {
-  const clinic = clinicName.trim() || "nuestra clínica";
-  const who = inviterName.trim() || "Un colega";
-  return `${who} te invitó a atender pacientes de ${clinic} en SpeakDent. Entra a ${appUrl}, pulsa «Entrar a una clínica» con este mismo Gmail y acepta la invitación. Tu consulta personal sigue aparte, en «Entrar a mi consulta». Vence en ${INVITE_DAYS} días.`;
+/**
+ * Enlace de invitación: lleva a una página propia (no a la portada para dentistas) con el nombre de la clínica, el rol y el
+ * correo invitado ya escrito. No es una llave: quien lo abre igual tiene que demostrar que ese correo es suyo (Google o código).
+ */
+export const INVITE_PATH = "/invitacion";
+/** Recuerda, durante el ingreso, a qué invitación se llegó por el enlace (clínica y correo invitado). */
+export const INVITE_COOKIE = "gd_invitacion";
+export const INVITE_COOKIE_SECONDS = 86_400;
+
+export function inviteLink(appUrl: string, clinicId: string, email: string): string {
+  return `${appUrl.replace(/\/+$/, "")}${INVITE_PATH}?c=${encodeURIComponent(clinicId)}&e=${encodeURIComponent(normalizeEmail(email))}`;
+}
+
+export type InviteRef = { clinicId: string; email: string };
+
+/** Lee la clínica y el correo del enlace (o de la cookie); devuelve null si falta algo o no tiene forma válida. */
+export function parseInviteRef(clinicId: unknown, email: unknown): InviteRef | null {
+  const clinic = typeof clinicId === "string" ? clinicId.trim() : "";
+  const mail = normalizeEmail(email);
+  if (!clinic || clinic.length > 200 || /[\s|]/.test(clinic) || !EMAIL.test(mail) || mail.length > 200) return null;
+  return { clinicId: clinic, email: mail };
+}
+
+export const inviteCookieValue = (ref: InviteRef) => encodeURIComponent(`${ref.clinicId}|${ref.email}`);
+
+export function readInviteCookie(raw: string | null | undefined): InviteRef | null {
+  if (!raw) return null;
+  let value = "";
+  try { value = decodeURIComponent(raw); } catch { return null; }
+  const cut = value.lastIndexOf("|");
+  return cut > 0 ? parseInviteRef(value.slice(0, cut), value.slice(cut + 1)) : null;
+}
+
+/** Mensaje listo para avisar por WhatsApp o copiar; el acceso real lo da su correo, no este texto. */
+export function inviteMessage(input: { clinicName: string; inviterName: string; link: string; invitedEmail: string; role: TeamRole }): string {
+  const clinic = input.clinicName.trim() || "nuestra clínica";
+  const who = input.inviterName.trim() || "Un colega";
+  const role = ROLE_LABEL[input.role].toLowerCase();
+  const what = isSupportRole(input.role) ? `trabajar en ${clinic} como ${role}` : `atender pacientes de ${clinic} como ${role}`;
+  return `${who} te invitó a ${what} en SpeakDent. Abre este enlace y entra con tu correo ${input.invitedEmail} (con Google o con un código que te llega a ese correo): ${input.link} — Así quedas dentro de la clínica, sin crear una cuenta aparte. Vence en ${INVITE_DAYS} días.`;
 }
 
 const escHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Correo de invitación que la app envía sola desde el Gmail conectado de la clínica. No lleva enlace secreto: el acceso lo da el Gmail invitado. */
-export function inviteEmail(input: { clinicName: string; inviterName: string; appUrl: string; invitedEmail: string; roleLabel: string }): { subject: string; text: string; html: string } {
+/**
+ * Correo de invitación que la app envía sola desde el Gmail conectado de la clínica. Un solo botón, «Aceptar invitación»,
+ * que abre la página de la invitación; explica con qué correo entrar y, para asistente y recepción, que no se crea una cuenta propia.
+ */
+export function inviteEmail(input: { clinicName: string; inviterName: string; link: string; invitedEmail: string; role: TeamRole }): { subject: string; text: string; html: string } {
   const clinic = input.clinicName.trim() || "su clínica";
   const who = input.inviterName.trim() || "Un colega";
-  const role = input.roleLabel.trim().toLowerCase() || "dentista";
-  const subject = `${who} te invitó a ${clinic} en SpeakDent`;
+  const role = ROLE_LABEL[input.role].toLowerCase();
+  const supportRole = isSupportRole(input.role);
+  const what = supportRole ? `trabajar en ${clinic} como ${role}` : `atender pacientes de ${clinic} como ${role}`;
+  const subject = supportRole ? `${who} te invitó a trabajar como ${role} en ${clinic}` : `${who} te invitó a ${clinic} en SpeakDent`;
+  const after = supportRole
+    ? `Quedarás dentro de ${clinic} como ${role}. No tienes que crear una cuenta ni una consulta propia.`
+    : `Quedarás dentro de ${clinic} como ${role}. Si ya tienes tu consulta en SpeakDent, sigue aparte y no se mezcla.`;
   const text = [
     "Hola:",
     "",
-    `${who} te invitó a atender pacientes de ${clinic} en SpeakDent como ${role}.`,
+    `${who} te invitó a ${what} en SpeakDent.`,
     "",
-    `1. Entra a ${input.appUrl}`,
-    `2. Pulsa «Entrar a una clínica» con este mismo Gmail (${input.invitedEmail}).`,
-    "3. Acepta la invitación.",
+    `1. Abre este enlace: ${input.link}`,
+    `2. Entra con este correo: ${input.invitedEmail}. Puedes usar «Continuar con Google» o pedir un código que llega a este mismo correo.`,
+    "3. Listo: la invitación se acepta sola.",
     "",
-    "Tu consulta personal sigue aparte: entras a ella con «Entrar a mi consulta».",
-    `La invitación vence en ${INVITE_DAYS} días. No necesitas instalar ni configurar nada.`,
+    after,
+    `Si entras con otro correo, la app no encontrará tu invitación. La invitación vence en ${INVITE_DAYS} días.`,
   ].join("\n");
   const html = `<!doctype html><html lang="es"><body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f">
 <div style="max-width:520px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e4ee">
-<p style="margin:0 0 8px;font-size:12px;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:#473a6d">SpeakDent</p>
-<p style="margin:0 0 16px;font-size:16px;line-height:1.5"><strong>${escHtml(who)}</strong> te invitó a atender pacientes de <strong>${escHtml(clinic)}</strong> como ${escHtml(role)}.</p>
-<p style="margin:0 0 20px;font-size:14px;line-height:1.6">Pulsa <strong>«Entrar a una clínica»</strong> con este mismo Gmail (<strong>${escHtml(input.invitedEmail)}</strong>) y acepta la invitación. No necesitas instalar ni configurar nada.</p>
-<p style="margin:0 0 20px;font-size:13px;line-height:1.5;color:#57566a">Tu consulta personal sigue aparte: entras a ella con «Entrar a mi consulta».</p>
-<p style="margin:0 0 20px"><a href="${escHtml(input.appUrl)}" style="display:inline-block;background:#473a6d;color:#fff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">Entrar a SpeakDent</a></p>
+<p style="margin:0 0 8px;font-size:12px;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:#473a6d">SpeakDent · Invitación</p>
+<p style="margin:0 0 16px;font-size:17px;line-height:1.5"><strong>${escHtml(who)}</strong> te invitó a ${escHtml(supportRole ? "trabajar en" : "atender pacientes de")} <strong>${escHtml(clinic)}</strong> como <strong>${escHtml(role)}</strong>.</p>
+<p style="margin:0 0 22px"><a href="${escHtml(input.link)}" style="display:inline-block;background:#c95f35;color:#fff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 24px;border-radius:8px">Aceptar invitación</a></p>
+<p style="margin:0 0 8px;font-size:14px;line-height:1.6">Entra con este correo: <strong>${escHtml(input.invitedEmail)}</strong></p>
+<p style="margin:0 0 18px;font-size:14px;line-height:1.6">Puedes usar «Continuar con Google» o pedir un código que llega a este mismo correo. La invitación se acepta sola.</p>
+<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#57566a">${escHtml(after)} Si entras con otro correo, la app no encontrará tu invitación.</p>
+<p style="margin:0 0 6px;font-size:12px;color:#6b6a7c">Si el botón no funciona, copia este enlace en el navegador:</p>
+<p style="margin:0 0 18px;font-size:12px;word-break:break-all;color:#473a6d">${escHtml(input.link)}</p>
 <p style="margin:0;font-size:12px;color:#6b6a7c">La invitación vence en ${INVITE_DAYS} días.</p>
 </div></div></body></html>`;
   return { subject, text, html };

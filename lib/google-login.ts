@@ -87,7 +87,8 @@ export function randomToken(): string {
 }
 
 /** Pantalla de Google para elegir cuenta. Solo pide correo y nombre (openid email profile). */
-export function googleAuthUrl(clientId: string, redirectUri: string, state: string): string {
+/** `loginHint`: correo sugerido (enlace de una invitación); Google lo propone, pero la persona aún puede elegir otra cuenta. */
+export function googleAuthUrl(clientId: string, redirectUri: string, state: string, loginHint = ""): string {
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
@@ -97,6 +98,7 @@ export function googleAuthUrl(clientId: string, redirectUri: string, state: stri
     prompt: "select_account",
     access_type: "online",
   });
+  if (loginHint) params.set("login_hint", loginHint);
   return "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString();
 }
 

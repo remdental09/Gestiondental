@@ -154,7 +154,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: "equipo", title: "Invitar a mi equipo y configurar la clínica", notFor: ["recepcion", "asistente"], keywords: "equipo invitar recepcion asistente dentista colaborador box profesionales configuracion acceso",
-    steps: ["Abre «Configuración» → «Equipo de la clínica» → «Invitar a alguien del equipo», con su Gmail y su rol.", "La persona entra con ese mismo correo por «Entrar a una clínica» y acepta.", "En «Configuración» también están los profesionales, los box y el formato de presupuesto."],
+    steps: ["Abre «Configuración» → «Equipo de la clínica» → «Invitar a alguien del equipo», con su correo y su rol.", "Le llega un correo con «Aceptar invitación»: entra con ese mismo correo (Google o código) y queda dentro de la clínica con su rol.", "En «Configuración» también están los profesionales, los box y el formato de presupuesto."],
     go: { section: "Configuración" },
   },
   {

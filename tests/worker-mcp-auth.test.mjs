@@ -21,6 +21,8 @@ import * as passkeyPages from '../lib/passkey-pages.ts';
 import * as passkeyStore from '../lib/passkey-store.ts';
 import * as consentCsp from '../lib/oauth-consent-csp.ts';
 import * as installApp from '../lib/install-app.ts';
+import * as invitePageModule from '../lib/invite-page.ts';
+import * as clinicianProfile from '../lib/clinician-profile.ts';
 
 const source = readFileSync(new URL('../worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
@@ -55,6 +57,10 @@ function worker(options = {}) {
     './lib/install-app': installApp,
     './app/clinic-team-db': clinicTeamDb,
     './lib/clinic-team': clinicTeam,
+    './lib/invite-page': invitePageModule,
+    './lib/clinician-profile': clinicianProfile,
+    './app/clinic-profile-db': { loadClinic: async () => ({ clinicName: 'Clínica Norte' }) },
+    './app/clinician-profile-db': { loadProfile: async (id) => (id === CLINICA ? { firstName: 'Luis', lastName: 'Rodríguez', rut: '', specialty: '', extraTitles: '', clinicName: '', country: 'Chile', title: 'dr' } : null) },
     './lib/role-policy': rolePolicy,
     './lib/build-assets': buildAssets,
     './lib/login-code': loginCode,
@@ -200,6 +206,7 @@ function fakeDb(rows, { fail = false } = {}) {
       first: async () => null,
       all: async () => {
         if (fail) throw new Error('D1 caída');
+        if (/FROM clinic_members WHERE clinic_id = \?/.test(sql)) return { results: rows.filter(r => r.clinic_id === bound[0]) };
         if (!/FROM clinic_members WHERE email = \?/.test(sql)) return { results: [] };
         return { results: rows.filter(r => r.email === bound[0] && ['invitada', 'activa'].includes(r.status)) };
       },
@@ -236,6 +243,62 @@ test('equipo: puede volver a su espacio personal con la cookie; una invitación 
 test('equipo: revocado, la cookie de la clínica ya no abre sus fichas; ni se puede forjar espacio o rol por cabecera', async () => {
   const revoked = await worker().fetch(await clinicReq('; gd_espacio=' + CLINICA, { 'x-clinic-personal-id': 'forjado', 'x-clinic-space-role': 'admin', 'x-clinic-access-owner-id': CLINICA }), { ...googleEnv, DB: fakeDb([row({ status: 'revocada' })]) }, {});
   assert.deepEqual(await revoked.json(), { owner: null, clinic: ownerId, personal: ownerId, role: 'titular' });
+});
+
+test('invitación: la página del enlace muestra la clínica y el rol, fija el correo y recuerda la invitación; sin sesión no abre la app', async () => {
+  const future = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  const invited = 'asistente@example.test';
+  const db = fakeDb([row({ email: invited, role: 'asistente', status: 'invitada', accepted_at: null, member_id: null, expires_at: future })]);
+  const link = clinicTeam.inviteLink('https://example.test', CLINICA, invited);
+  const instance = worker();
+  const response = await instance.fetch(new Request(link, { headers: { Accept: 'text/html' } }), { ...googleEnv, DB: db }, {});
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Clínica Norte/);
+  assert.match(html, /como <strong>asistente<\/strong>/);
+  assert.match(html, /asistente@example\.test/);
+  assert.doesNotMatch(html, /Comenzar gratis|Entrar a mi consulta/);
+  assert.equal(instance.count(), 0, 'la página no delega a la app ni necesita sesión');
+  const remembered = response.headers.getSetCookie().find(value => value.startsWith('gd_invitacion='));
+  assert.ok(remembered && /HttpOnly/.test(remembered), 'recuerda la invitación para aceptarla al terminar el ingreso');
+  assert.deepEqual(clinicTeam.readInviteCookie(remembered.split(';')[0].slice('gd_invitacion='.length)), { clinicId: CLINICA, email: invited });
+  assert.match(response.headers.get('Content-Security-Policy'), /default-src 'none'/);
+
+  const expired = await worker().fetch(new Request(link), { ...googleEnv, DB: fakeDb([row({ email: invited, role: 'asistente', status: 'invitada', accepted_at: null, expires_at: '2020-01-01T00:00:00Z' })]) }, {});
+  assert.match(await expired.text(), /ya venció/);
+  assert.ok(!expired.headers.getSetCookie().some(value => value.startsWith('gd_invitacion=')), 'una vencida no se recuerda');
+  const unknown = await worker().fetch(new Request('https://example.test/invitacion?c=otra&e=nadie%40example.test'), { ...googleEnv, DB: db }, {});
+  assert.equal(unknown.status, 404);
+  assert.match(await unknown.text(), /ya no está vigente/);
+});
+
+test('invitación: con una sesión abierta del mismo correo entra directo por la puerta de la clínica', async () => {
+  const future = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  const db = fakeDb([row({ status: 'invitada', accepted_at: null, member_id: null, expires_at: future })]);
+  const link = clinicTeam.inviteLink('https://example.test', CLINICA, email);
+  const response = await worker().fetch(new Request(link, { headers: { Cookie: await sessionCookie(email) } }), { ...googleEnv, DB: db }, {});
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('Location'), '/');
+  const cookies = response.headers.getSetCookie();
+  assert.ok(cookies.some(value => value.startsWith('gd_entrada=clinica')) && cookies.some(value => value.startsWith('gd_invitacion=')));
+  const other = await worker().fetch(new Request(link, { headers: { Cookie: await sessionCookie('otra@example.test') } }), { ...googleEnv, DB: db }, {});
+  assert.equal(other.status, 200, 'con otra cuenta abierta muestra la página para entrar con el correo invitado');
+});
+
+test('invitación: Google recibe el correo invitado como sugerencia', async () => {
+  const response = await worker().fetch(new Request('https://example.test/auth/google?entrada=clinica&correo=Asistente%40Example.test'), googleEnv, {});
+  const target = new URL(response.headers.get('Location'));
+  assert.equal(target.searchParams.get('login_hint'), 'asistente@example.test');
+  assert.ok(response.headers.getSetCookie().some(value => value.startsWith('gd_entrada=clinica')));
+  const plain = await worker().fetch(new Request('https://example.test/auth/google?entrada=personal&correo=basura'), googleEnv, {});
+  assert.equal(new URL(plain.headers.get('Location')).searchParams.get('login_hint'), null);
+});
+
+test('recepción y asistente no pasan a una consulta personal; el dentista invitado sí puede', async () => {
+  const support = await worker().fetch(new Request('https://example.test/auth/entrada?tipo=personal', { headers: { Cookie: await sessionCookie(email) } }), { ...googleEnv, DB: fakeDb([row({ role: 'asistente' })]) }, {});
+  assert.ok(support.headers.getSetCookie().some(value => value.startsWith('gd_entrada=clinica')));
+  const dentist = await worker().fetch(new Request('https://example.test/auth/entrada?tipo=personal', { headers: { Cookie: await sessionCookie(email) } }), { ...googleEnv, DB: fakeDb([row()]) }, {});
+  assert.ok(dentist.headers.getSetCookie().some(value => value.startsWith('gd_entrada=personal')));
 });
 
 const apiReq = async (path, method = 'GET', cookieExtra = '; gd_entrada=clinica') => new Request('https://example.test' + path, { method, headers: { Cookie: (await sessionCookie(email)) + cookieExtra, ...(method !== 'GET' ? { Origin: 'https://example.test', 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' } : {}) }, ...(method !== 'GET' ? { body: '{}' } : {}) });
