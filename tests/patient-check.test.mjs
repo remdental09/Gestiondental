@@ -42,3 +42,19 @@ test("normaliza y valida el dígito verificador del RUT", () => {
   assert.equal(validRut("11.111.111-1"), true);
   assert.equal(validRut("12.345.678-9"), false);
 });
+
+test("verbos tras «la paciente» no son nombres (falso aviso «tome», «recordar»)", () => {
+  const ficha2 = { name: "Ana Rosa Vidal Pino", rut: "11.111.111-1" };
+  // Texto con mayúsculas, como lo entrega la transcripción.
+  assert.deepEqual(warns("Se planifica rehabilitación de pieza 8 y 9 hasta que la paciente tome la decisión de colocar implantes.", ficha2), []);
+  assert.deepEqual(warns("Sin complicaciones biológicas. La paciente, recordar que es diabética y controlar glicemia.", ficha2), []);
+  // Todo en minúsculas: se descartan verbos y palabras comunes.
+  assert.deepEqual(warns("hasta que la paciente tome la decisión", ficha2), []);
+  assert.deepEqual(warns("la paciente, recordar que es diabética", ficha2), []);
+  assert.deepEqual(warns("la paciente decida volver", ficha2), []);
+  assert.deepEqual(warns("el paciente debiendo reagendar", ficha2), []);
+  // Un nombre propio real distinto sigue avisando.
+  assert.equal(warns("La paciente Juana Pérez acude a control.", ficha2).length, 1);
+  assert.equal(warns("paciente juan pérez acude a control", ficha2).length, 1);
+  assert.deepEqual(warns("La paciente Ana Vidal acude a control.", ficha2), []);
+});

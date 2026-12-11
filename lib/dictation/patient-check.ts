@@ -35,10 +35,28 @@ nuevo nueva antiguo antigua habitual frecuente ambulatorio ambulatoria sano sana
 // Sufijos de adjetivos o verbos en minúscula (un apellido dictado en minúscula con estas terminaciones se pierde; se prefiere no alarmar).
 const ADJECTIVE = /(?:ico|ica|icos|icas|tivo|tiva|ente|ante|oso|osa|mente|cion|sion|ado|ada|ido|ida|aba|ian)$/
 
+// Verbos frecuentes tras «la paciente…» que no son nombres («hasta que la paciente tome la decisión»,
+// «la paciente, recordar que es diabética»): infinitivos (con o sin pronombre), gerundios y formas comunes.
+const VERB_FORM = /(?:ar|er|ir)(?:se|le|les|lo|la|los|las|me|te)?$|(?:ando|iendo|yendo)$/;
+const COMMON_VERBS = new Set(`
+tome tomen tomara tomaria decida decide decidio decidira vuelva vuelvan venga vengan traiga traigan llame llama llamo llamara
+recuerde recuerda recordo olvide olvida olvido use usen evite evita evito haga hace hizo hara tenga tengan este esten sea sean
+pueda puedan quiera quieran deba sepa sabe supo vaya vayan acuda acudira asista asistira confirme confirma confirmo
+complete completa completo termine termina termino inicie inicia inicio comience comienza comenzo continue sigua siga
+mejore empeore evolucione responda tolere rechace acepte cancele pague abone firme autorice consulte pregunte pregunta pregunto
+espera espere esperar debera podra quedara volvera vendra traera tendra necesitara iba vaya fuese fuera estuviera tuviera
+mostro muestra muestre presente indique explique explica explico entiende entendio comprende comprendio
+`.split(/\s+/).filter(Boolean));
+
 export const TRIGGER = /(?<![\p{L}\d])(?:(?:el|la|al|del|a\s+la)\s+)?(?:paciente|sr\.?|sra\.?|srta\.?|se[nñ]or(?:ita)?|se[nñ]ora|don|do[nñ]a|nombre(?:\s+del?\s+paciente)?(?:\s+es)?|se\s+llama|llamad[oa])\s*[:,]?\s+/giu;
 export const BLOCK_BEFORE = /(?:doctor|doctora|dr\.?|dra\.?|odont[oó]log[oa]|asistente|colega|derivad[oa]\s+por)\s*$/iu;
 
-export function nameTokensAfter(text: string, start: number): { tokens: string[]; raw: string } {
+/**
+ * Palabras que siguen al disparador y forman un nombre propio.
+ * cased: el texto trae mayúsculas (el reconocimiento de voz las pone a los nombres); entonces una palabra
+ * en minúscula no es un nombre. En un texto todo en minúsculas se descartan verbos y palabras comunes.
+ */
+export function nameTokensAfter(text: string, start: number, cased = false): { tokens: string[]; raw: string } {
   const rest = text.slice(start, start + 80);
   const words = rest.split(/\s+/);
   const tokens: string[] = [];
@@ -50,7 +68,7 @@ export function nameTokensAfter(text: string, start: number): { tokens: string[]
     const folded = fold(bare);
     if (NOT_NAME.has(folded)) break;
     const capital = /^\p{Lu}/u.test(bare);
-    if (!capital && (folded.length < 3 || ADJECTIVE.test(folded))) break;
+    if (!capital && (cased || folded.length < 3 || ADJECTIVE.test(folded) || VERB_FORM.test(folded) || COMMON_VERBS.has(folded))) break;
     if (folded.length < 2) break;
     tokens.push(folded);
     raw.push(bare);
@@ -143,6 +161,7 @@ export function checkPatientMentions(text: string, patient: { name: string; rut?
   const seen = new Set<string>();
   // «Quiero evolucionar la ficha de <nombre>»: el nombre del saludo se compara con tolerancia a errores de voz.
   const frame = stripDictationFrame(normalizedText);
+  const cased = /(?<![\p{L}\d])\p{Lu}\p{Ll}/u.test(normalizedText); // hay palabras con mayúscula inicial
   if (frame.spokenName && patient.name) {
     const mention: PatientMention = { kind: "name", mentioned: frame.spokenName, quote: clip(normalizedText, 0, frame.nameEnd) };
     const verdict = nameVariantOf(frame.spokenName, patient.name);
@@ -152,7 +171,7 @@ export function checkPatientMentions(text: string, patient: { name: string; rut?
     const index = match.index ?? 0;
     if (index < frame.nameEnd) continue;
     if (BLOCK_BEFORE.test(normalizedText.slice(Math.max(0, index - 25), index))) continue;
-    const { tokens, raw } = nameTokensAfter(normalizedText, index + match[0].length);
+    const { tokens, raw } = nameTokensAfter(normalizedText, index + match[0].length, cased);
     if (!tokens.length) continue;
     const key = `name:${tokens.join(" ")}`;
     if (seen.has(key)) continue;
