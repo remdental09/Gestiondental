@@ -1,0 +1,604 @@
+{
+ "version": 1,
+ "borrador": true,
+ "verificado": false,
+ "aviso": "Núcleo dental de dosis tomado de la guía SDCEP «Drug Prescribing for Dentistry» (Reino Unido). Transcrito desde la web; falta cotejarlo línea a línea con el original y revisarlo clínicamente antes de usarlo. No está conectado a Niza.",
+ "fuente": "https://sdcepdentalprescribing.nhs.scot/",
+ "consultado": "2026-12-11",
+ "pendientes": [
+  "Cotejar cada cifra con la fuente por un clínico",
+  "Aún sin cargar: azitromicina, amoxicilina+clavulánico, tope de anestésicos locales, corticoides, benzidamina, clorhexidina, flúor (no estaban en las páginas leídas)"
+ ],
+ "farmacos": [
+  {
+   "id": "amoxicilina-oral",
+   "principio": "Amoxicilina",
+   "via": "oral",
+   "forma": "cápsulas 500 mg; cápsulas 250 mg o suspensión 125 o 250 mg/5 mL (niños)",
+   "indicacion": "Infección dentoalveolar / absceso dental (cuando hay compromiso sistémico o diseminación)",
+   "adulto": {
+    "dosis": "500 mg",
+    "frecuencia": "3 veces al día",
+    "duracion": "5 días (sugerido 3 a 5; revisar al día 3)",
+    "cantidad": "15 cápsulas"
+   },
+   "pediatrico": [
+    {
+     "edad": "6–11 meses",
+     "dosis": "125 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "1–4 años",
+     "dosis": "250 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "5–11 años",
+     "dosis": "500 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "12–17 años",
+     "dosis": "500 mg",
+     "frecuencia": "3 veces al día"
+    }
+   ],
+   "grave": "Adultos y 12–17 años: duplicar la dosis. 6 meses–11 años: hasta 30 mg/kg (máx. 1 g) 3 veces al día.",
+   "contraindicaciones": [
+    "Antecedente de anafilaxia, urticaria o exantema inmediato tras penicilina"
+   ],
+   "precauciones": [
+    "Reacciones de hipersensibilidad (exantema, anafilaxia) y diarrea"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, amoxicilina",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/bacterial-infections/dental-abscess/first-line-antibiotics/amoxicillin/"
+   }
+  },
+  {
+   "id": "fenoximetilpenicilina-oral",
+   "principio": "Fenoximetilpenicilina (penicilina V)",
+   "via": "oral",
+   "forma": "comprimidos 250 mg; solución 125 o 250 mg/5 mL",
+   "indicacion": "Infección dentoalveolar (primera línea); sinusitis",
+   "adulto": {
+    "dosis": "500 mg (2 comprimidos de 250 mg)",
+    "frecuencia": "4 veces al día",
+    "duracion": "5 días (sugerido 3 a 5)",
+    "cantidad": "40 comprimidos"
+   },
+   "pediatrico": [
+    {
+     "edad": "6–11 meses",
+     "dosis": "62,5 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "1–5 años",
+     "dosis": "125 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "6–11 años",
+     "dosis": "250 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "12–17 años",
+     "dosis": "500 mg",
+     "frecuencia": "4 veces al día"
+    }
+   ],
+   "grave": "Adultos: duplicar. Hasta 11 años: hasta 12,5 mg/kg 4 veces al día. 12–17 años: hasta 1 g 4 veces al día.",
+   "contraindicaciones": [
+    "Antecedente de anafilaxia, urticaria o exantema inmediato tras penicilina"
+   ],
+   "precauciones": [
+    "Tomar con el estómago vacío: 30 min antes o 2 h después de comer"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, fenoximetilpenicilina",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/bacterial-infections/dental-abscess/first-line-antibiotics/phenoxymethylpenicillin/"
+   }
+  },
+  {
+   "id": "metronidazol-oral",
+   "principio": "Metronidazol",
+   "via": "oral",
+   "forma": "comprimidos 400 mg (adultos); 200 mg o suspensión 200 mg/5 mL (niños)",
+   "indicacion": "Absceso dental en alérgicos a penicilina o como adición en infección grave; pericoronaritis / GUN",
+   "adulto": {
+    "dosis": "400 mg",
+    "frecuencia": "3 veces al día",
+    "duracion": "5 días (absceso); 3 días (pericoronaritis, GUN)",
+    "cantidad": "15 comprimidos (5 días)"
+   },
+   "pediatrico": [
+    {
+     "edad": "1–2 años",
+     "dosis": "50 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "3–6 años",
+     "dosis": "100 mg",
+     "frecuencia": "2 veces al día"
+    },
+    {
+     "edad": "7–9 años",
+     "dosis": "100 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "10–17 años",
+     "dosis": "200 mg",
+     "frecuencia": "3 veces al día"
+    }
+   ],
+   "grave": "",
+   "contraindicaciones": [
+    "Warfarina (SDCEP indica no prescribir)"
+   ],
+   "precauciones": [
+    "No usar en menores de 1 año (sin licencia)",
+    "Evitar alcohol durante el tratamiento y 48 h después (reacción tipo disulfiram)"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, metronidazol",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/bacterial-infections/dental-abscess/first-line-antibiotics/metronidazole/"
+   }
+  },
+  {
+   "id": "clindamicina-oral",
+   "principio": "Clindamicina",
+   "via": "oral",
+   "forma": "cápsulas 300 mg",
+   "indicacion": "Segunda línea: sin respuesta a primera línea o infección grave con celulitis diseminada; consultar antes con especialista",
+   "adulto": {
+    "dosis": "300 mg",
+    "frecuencia": "4 veces al día",
+    "duracion": "5 días",
+    "cantidad": "20 cápsulas"
+   },
+   "pediatrico": [
+    {
+     "edad": "12–17 años",
+     "dosis": "300 mg",
+     "frecuencia": "4 veces al día (igual que adultos)"
+    }
+   ],
+   "grave": "Si es necesario: hasta 450 mg 4 veces al día.",
+   "contraindicaciones": [
+    "Estados diarreicos"
+   ],
+   "precauciones": [
+    "Suspender de inmediato si aparece diarrea o colitis",
+    "Mayor riesgo de colitis asociada a antibióticos que otros antibióticos",
+    "Sin dosis SDCEP para menores de 12 años"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, clindamicina",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/bacterial-infections/dental-abscess/second-line-antibiotics/clindamycin/"
+   }
+  },
+  {
+   "id": "claritromicina-oral",
+   "principio": "Claritromicina",
+   "via": "oral",
+   "forma": "comprimidos 500 mg (adultos); 250 mg o suspensión 125 o 250 mg/5 mL (niños)",
+   "indicacion": "Segunda línea (igual criterio que clindamicina)",
+   "adulto": {
+    "dosis": "500 mg",
+    "frecuencia": "2 veces al día",
+    "duracion": "5 días",
+    "cantidad": "10 comprimidos"
+   },
+   "pediatrico": [
+    {
+     "edad": "1–11 años, 8–11 kg",
+     "dosis": "62,5 mg",
+     "frecuencia": "2 veces al día"
+    },
+    {
+     "edad": "1–11 años, 12–19 kg",
+     "dosis": "125 mg",
+     "frecuencia": "2 veces al día"
+    },
+    {
+     "edad": "1–11 años, 20–29 kg",
+     "dosis": "187,5 mg",
+     "frecuencia": "2 veces al día"
+    },
+    {
+     "edad": "1–11 años, 30–40 kg",
+     "dosis": "250 mg",
+     "frecuencia": "2 veces al día"
+    },
+    {
+     "edad": "12–17 años",
+     "dosis": "250–500 mg",
+     "frecuencia": "2 veces al día"
+    }
+   ],
+   "grave": "",
+   "contraindicaciones": [
+    "Embarazo y lactancia",
+    "Warfarina o estatinas"
+   ],
+   "precauciones": [
+    "Precaución con QT largo o alteraciones electrolíticas",
+    "Precaución en insuficiencia hepática o renal",
+    "Comprimidos sin licencia bajo 12 años: usar suspensión"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, claritromicina",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/bacterial-infections/dental-abscess/second-line-antibiotics/clarithromycin/"
+   }
+  },
+  {
+   "id": "paracetamol-oral",
+   "principio": "Paracetamol",
+   "via": "oral",
+   "forma": "comprimidos 500 mg; suspensión 120 o 250 mg/5 mL",
+   "indicacion": "Dolor odontogénico o posoperatorio leve a moderado",
+   "adulto": {
+    "dosis": "1 g (2 comprimidos de 500 mg)",
+    "frecuencia": "4 veces al día",
+    "duracion": "5 días",
+    "cantidad": "40 comprimidos",
+    "maximo24h": "4 g (8 comprimidos de 500 mg)"
+   },
+   "pediatrico": [
+    {
+     "edad": "6–23 meses",
+     "dosis": "120 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "2–3 años",
+     "dosis": "180 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "4–5 años",
+     "dosis": "240 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "6–7 años",
+     "dosis": "240–250 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "8–9 años",
+     "dosis": "360–375 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "10–11 años",
+     "dosis": "480–500 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "12–15 años",
+     "dosis": "480–750 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "16–17 años",
+     "dosis": "500 mg–1 g",
+     "frecuencia": "4 veces al día"
+    }
+   ],
+   "grave": "",
+   "contraindicaciones": [],
+   "precauciones": [
+    "Máximo 4 dosis en 24 h; no superar la dosis diaria aunque se espacien",
+    "Sobredosis puede dañar el hígado y no verse hasta 4–6 días"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, paracetamol",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/odontogenic-pain/analgesics/paracetamol/"
+   }
+  },
+  {
+   "id": "ibuprofeno-oral",
+   "principio": "Ibuprofeno",
+   "via": "oral",
+   "forma": "comprimidos 400 mg; suspensión 100 mg/5 mL o comprimidos 200 mg (niños)",
+   "indicacion": "Dolor odontogénico o posoperatorio leve a moderado",
+   "adulto": {
+    "dosis": "400 mg",
+    "frecuencia": "4 veces al día, de preferencia después de comer",
+    "duracion": "5 días",
+    "cantidad": "20 comprimidos",
+    "maximo24h": "2,4 g"
+   },
+   "pediatrico": [
+    {
+     "edad": "6–11 meses",
+     "dosis": "50 mg",
+     "frecuencia": "4 veces al día"
+    },
+    {
+     "edad": "1–3 años",
+     "dosis": "100 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "4–6 años",
+     "dosis": "150 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "7–9 años",
+     "dosis": "200 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "10–11 años",
+     "dosis": "300 mg",
+     "frecuencia": "3 veces al día"
+    },
+    {
+     "edad": "12–17 años",
+     "dosis": "300–400 mg",
+     "frecuencia": "4 veces al día"
+    }
+   ],
+   "grave": "",
+   "maximo24h_ninos": "6 meses–6 años: 30 mg/kg; 7 años o más: 30 mg/kg sin superar 2,4 g",
+   "contraindicaciones": [
+    "Hipersensibilidad a aspirina u otros AINE (incluye asma, angioedema, urticaria o rinitis desencadenados)",
+    "Aspirina diaria en dosis baja",
+    "Úlcera péptica activa o previa, salvo con inhibidor de bomba de protones"
+   ],
+   "precauciones": [
+    "Precaución: adultos mayores, alergias, embarazo, lactancia, anticoagulantes orales, trastornos de coagulación, insuficiencia renal, cardíaca o hepática",
+    "Máximo 5 días si toma antihipertensivos"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, ibuprofeno",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/odontogenic-pain/analgesics/ibuprofen/"
+   }
+  },
+  {
+   "id": "diclofenaco-oral",
+   "principio": "Diclofenaco",
+   "via": "oral",
+   "forma": "comprimidos entéricos 50 mg (tragar enteros)",
+   "indicacion": "Dolor odontogénico (alternativa; no recomendado en niños)",
+   "adulto": {
+    "dosis": "50 mg",
+    "frecuencia": "3 veces al día",
+    "duracion": "5 días",
+    "cantidad": "15 comprimidos",
+    "maximo24h": "150 mg"
+   },
+   "pediatrico": [],
+   "grave": "",
+   "contraindicaciones": [
+    "Cardiopatía isquémica, enfermedad cerebrovascular, enfermedad arterial periférica, insuficiencia cardíaca",
+    "Hipersensibilidad a aspirina u otros AINE",
+    "Aspirina diaria en dosis baja",
+    "Embarazo",
+    "Úlcera péptica activa o previa, salvo con inhibidor de bomba de protones"
+   ],
+   "precauciones": [
+    "No recomendado en niños; comprimidos sobre 25 mg sin licencia pediátrica"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, diclofenaco",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/odontogenic-pain/analgesics/diclofenac/"
+   }
+  },
+  {
+   "id": "aspirina-oral",
+   "principio": "Ácido acetilsalicílico",
+   "via": "oral",
+   "forma": "comprimidos dispersables 300 mg",
+   "indicacion": "Dolor odontogénico (solo mayores de 16 años; no tras exodoncia ni cirugía menor)",
+   "adulto": {
+    "dosis": "600 mg (2 comprimidos)",
+    "frecuencia": "4 veces al día, de preferencia después de comer",
+    "duracion": "5 días",
+    "cantidad": "40 comprimidos",
+    "maximo24h": "4 g; hasta 900 mg por toma cada 4 h"
+   },
+   "pediatrico": [],
+   "grave": "",
+   "contraindicaciones": [
+    "Menores de 16 años (síndrome de Reye)",
+    "Alergia a aspirina o AINE",
+    "Úlcera péptica activa o previa",
+    "Después de exodoncia o cirugía menor"
+   ],
+   "precauciones": [
+    "Precaución: adultos mayores, alergias, embarazo, lactancia, anticoagulantes, trastornos de coagulación, insuficiencia renal, cardíaca o hepática"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, aspirina",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/odontogenic-pain/analgesics/aspirin/"
+   }
+  },
+  {
+   "id": "miconazol-gel-bucal",
+   "principio": "Miconazol",
+   "via": "bucal (gel oromucoso)",
+   "forma": "gel oromucoso 20 mg/g",
+   "indicacion": "Candidiasis oral leve y localizada",
+   "adulto": {
+    "dosis": "cantidad del tamaño de una arveja",
+    "frecuencia": "4 veces al día, después de comer",
+    "duracion": "7 días y continuar 7 días después de sanar las lesiones",
+    "cantidad": "tubo de 15 g"
+   },
+   "pediatrico": [
+    {
+     "edad": "2–17 años",
+     "dosis": "igual que adultos",
+     "frecuencia": ""
+    }
+   ],
+   "grave": "",
+   "contraindicaciones": [
+    "Warfarina o estatinas (absorción suficiente para interactuar incluso por vía tópica)"
+   ],
+   "precauciones": [],
+   "fuente": {
+    "titulo": "SDCEP, miconazol",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/fungal-infections/candidosis/miconazole/"
+   }
+  },
+  {
+   "id": "nistatina-suspension",
+   "principio": "Nistatina",
+   "via": "oral (enjuague y tragar)",
+   "forma": "suspensión oral 100.000 UI/mL",
+   "indicacion": "Candidiasis oral, si miconazol y fluconazol están contraindicados",
+   "adulto": {
+    "dosis": "1 mL",
+    "frecuencia": "4 veces al día, después de comer",
+    "duracion": "7 días (seguir 48 h tras sanar)",
+    "cantidad": "30 mL"
+   },
+   "pediatrico": [
+    {
+     "edad": "todas",
+     "dosis": "igual que adultos",
+     "frecuencia": ""
+    }
+   ],
+   "grave": "",
+   "contraindicaciones": [],
+   "precauciones": [
+    "Mantener cerca de la lesión 5 minutos antes de tragar"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, nistatina",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/fungal-infections/candidosis/nystatin/"
+   }
+  },
+  {
+   "id": "fluconazol-oral",
+   "principio": "Fluconazol",
+   "via": "oral",
+   "forma": "cápsulas 50 mg; suspensión 50 mg/5 mL",
+   "indicacion": "Candidiasis oral extensa o grave, o con tratamiento tópico inadecuado",
+   "adulto": {
+    "dosis": "200 mg el primer día (4 cápsulas), luego 100 mg (2 cápsulas) una vez al día",
+    "frecuencia": "1 vez al día",
+    "duracion": "7 días (máximo 14)",
+    "cantidad": "16 cápsulas"
+   },
+   "pediatrico": [
+    {
+     "edad": "6 meses–11 años",
+     "dosis": "primer día 6 mg/kg (máx. 400 mg); luego 3 mg/kg (máx. 200 mg)",
+     "frecuencia": "1 vez al día"
+    },
+    {
+     "edad": "12–17 años",
+     "dosis": "igual que adultos",
+     "frecuencia": ""
+    }
+   ],
+   "grave": "",
+   "contraindicaciones": [
+    "Warfarina o estatinas"
+   ],
+   "precauciones": [
+    "Derivar si no hay respuesta a los 14 días"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, fluconazol",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/fungal-infections/candidosis/fluconazole/"
+   }
+  },
+  {
+   "id": "aciclovir-oral",
+   "principio": "Aciclovir",
+   "via": "oral",
+   "forma": "comprimidos 200 mg; suspensión 200 mg/5 mL",
+   "indicacion": "Herpes simple (gingivoestomatitis)",
+   "adulto": {
+    "dosis": "200 mg",
+    "frecuencia": "5 veces al día",
+    "duracion": "5 días",
+    "cantidad": "25 comprimidos"
+   },
+   "pediatrico": [
+    {
+     "edad": "6 meses–1 año",
+     "dosis": "100 mg",
+     "frecuencia": "5 veces al día"
+    },
+    {
+     "edad": "2–17 años",
+     "dosis": "200 mg",
+     "frecuencia": "5 veces al día"
+    }
+   ],
+   "grave": "Adultos y niños: duplicar la dosis en inmunodeprimidos o con absorción alterada.",
+   "contraindicaciones": [],
+   "precauciones": [],
+   "fuente": {
+    "titulo": "SDCEP, aciclovir (herpes simple)",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/viral-infections/herpes-simplex/aciclovir/"
+   }
+  },
+  {
+   "id": "aciclovir-crema",
+   "principio": "Aciclovir",
+   "via": "tópica",
+   "forma": "crema 5%",
+   "indicacion": "Herpes labial, desde el pródromo",
+   "adulto": {
+    "dosis": "aplicar en la lesión",
+    "frecuencia": "cada 4 horas (5 veces al día)",
+    "duracion": "5 días (hasta 10 si hace falta)",
+    "cantidad": "2 g"
+   },
+   "pediatrico": [
+    {
+     "edad": "todas",
+     "dosis": "igual que adultos",
+     "frecuencia": ""
+    }
+   ],
+   "grave": "",
+   "contraindicaciones": [],
+   "precauciones": [
+    "Absorción limitada"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, aciclovir crema",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/viral-infections/herpes-labialis-cold-sores/aciclovir-cream/"
+   }
+  },
+  {
+   "id": "aciclovir-zoster",
+   "principio": "Aciclovir",
+   "via": "oral",
+   "forma": "comprimidos 800 mg",
+   "indicacion": "Herpes zóster",
+   "adulto": {
+    "dosis": "800 mg",
+    "frecuencia": "5 veces al día",
+    "duracion": "7 días",
+    "cantidad": "35 comprimidos"
+   },
+   "pediatrico": [],
+   "grave": "",
+   "contraindicaciones": [],
+   "precauciones": [
+    "Sin licencia para zóster en niños; no corresponde en odontología pediátrica"
+   ],
+   "fuente": {
+    "titulo": "SDCEP, aciclovir (zóster)",
+    "url": "https://sdcepdentalprescribing.nhs.scot/guidance/viral-infections/varicella-zoster-shingles/aciclovir/"
+   }
+  }
+ ]
+}
