@@ -183,6 +183,13 @@ export function medicationPending(m: Medication): string[] {
   return out;
 }
 
+/** Lo que le falta a un medicamento ya empezado (la pantalla lo marca en rojo). Una fila vacía o una receta antigua con pauta escrita no se marcan. */
+export function missingMedicationParts(row: Medication): string[] {
+  if (!(row.nombre.trim() || row.cada || row.duracion || row.via || row.indicaciones?.trim())) return [];
+  const legacy = !row.unidad && row.dosis.trim();
+  return medicationPending(row).filter(key => !(key === "dosis" && legacy));
+}
+
 export type LiveDocumentArgs = {
   kind?: unknown; medications?: unknown; removeMedication?: unknown; skip?: unknown; [field: string]: unknown;
 };
