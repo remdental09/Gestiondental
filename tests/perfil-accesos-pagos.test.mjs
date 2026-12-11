@@ -25,9 +25,20 @@ test("Mi perfil incluye los pagos de Mercado Pago y Transbank, con el mismo bloq
   assert.ok(!panel.includes('fetch("/api/payment-link", { cache'), "la lectura de links vive solo en el bloque compartido");
 });
 
-test("en computador el perfil es más ancho y los atajos quedan a la vista", () => {
-  assert.match(perfil, /sm:max-w-xl md:max-w-3xl/);
+test("en computador el perfil es ancho y los atajos quedan a la vista", () => {
+  assert.match(perfil, /md:max-w-3xl lg:max-w-5xl/);
   assert.match(perfil, /md:sticky md:top-0/);
+});
+
+test("Mi perfil se desplaza por dentro: no se corta arriba ni queda atrapado", () => {
+  // La ventana cabe en la pantalla y el contenido se desplaza dentro de ella, con la cabecera fija.
+  assert.match(perfil, /<form[^>]*flex max-h-full[^>]*flex-col overflow-hidden/);
+  assert.match(perfil, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
+  // Un contenedor que se desplaza y además centra en vertical deja la parte de arriba fuera de alcance.
+  const overlay = perfil.match(/data-testid="profile-dialog"/) && perfil.slice(perfil.indexOf('role="dialog"'), perfil.indexOf('data-testid="profile-dialog"'));
+  assert.ok(!/overflow-y-auto/.test(overlay), "el fondo no debe ser el que se desplaza");
+  // La página de atrás no se mueve mientras está abierto.
+  assert.match(perfil, /html\.style\.overflow = "hidden"/);
 });
 
 test("Enter en un link de pago guarda ese link y no envía el perfil", () => {
