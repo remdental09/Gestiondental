@@ -24,8 +24,11 @@ export function liveTaskUpdate(name: string, output: string, args: Record<string
   let value: Record<string, unknown> = {};
   try { const parsed = JSON.parse(output); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) value = parsed as Record<string, unknown>; } catch { return null; }
   if (name === "fill_new_patient_form") {
-    if (value.created === true || value.alreadyRegistered === true) return { action: "clear" };
-    if (value.filled === true || value.inProgress === true) return { kind: "ingreso", action: "start" };
+    if (value.alreadyRegistered === true || value.resumeUnavailable === true) return { action: "clear" };
+    // Una ficha puede estar creada y guardada, pero aún tener preguntas pendientes.
+    if (value.inProgress === true || typeof value.nextQuestion === "string") return { kind: "ingreso", action: "start" };
+    if (value.created === true && (value.inProgress === false || value.saved !== false)) return { action: "clear" };
+    if (value.filled === true) return { kind: "ingreso", action: "start" };
     return null;
   }
   if (name === "fill_form") {
@@ -35,6 +38,7 @@ export function liveTaskUpdate(name: string, output: string, args: Record<string
   // Receta, certificado, orden o consentimiento guiado por voz (11-dic-2026): mientras falte una pregunta, la lectura
   // del resumen o el «¿la emito?», el dentista puede tardar en contestar (busca la dosis, atiende al paciente).
   if (name === "fill_clinical_document") {
+    if (value.needsVoiceConfirmation === true || Array.isArray(value.candidates) && value.candidates.length > 0 && value.emailed !== true && value.printed !== true && value.emitted !== true) return { kind: "documento", action: "start" };
     if (value.emitted === true || value.emailed === true || value.printed === true) return { action: "clear" };
     if (typeof value.nextQuestion === "string" || typeof value.summary === "string" || value.saved === true || value.ready === true) return { kind: "documento", action: "start" };
     return null;
@@ -51,7 +55,7 @@ export function resumeInstruction(task: LiveTask | null | undefined, now = Date.
   if (!taskIsActive(task, now)) return "";
   if (task.kind === "documento") return "RETOMAR: la llamada anterior se cortó mientras preparabas por voz un documento clínico (receta, certificado, orden o consentimiento) de la ficha abierta. Después de saludar en una frase, comprueba con get_screen_state que el documento sigue en pantalla (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_clinical_document con el mismo tipo y sin datos: te devuelve lo ya escrito y la siguiente pregunta (nextQuestion) o el summary. Continúa desde ahí, sin repetir lo ya escrito.";
   return task.kind === "ingreso"
-    ? "RETOMAR: la llamada anterior se cortó mientras ingresabas un paciente nuevo y el formulario «Nuevo paciente» sigue abierto en pantalla. Después de saludar en una frase, comprueba con get_screen_state que ese formulario sigue abierto (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_new_patient_form sin datos: te devuelve lo que ya está escrito y la siguiente pregunta (nextQuestion). Continúa desde ahí, sin repetir lo ya escrito."
+    ? "RETOMAR: había un ingreso por voz en curso; la ficha puede estar ya creada y el formulario cerrado. Comprueba get_screen_state y llama fill_new_patient_form sin datos con resume=true: solo recupera un ingreso activo de esta pantalla, jamás crea otro. Si resumeUnavailable, pide identificar la ficha y no repitas el ingreso. Continúa únicamente desde nextQuestion."
     : "RETOMAR: la llamada anterior se cortó mientras llenabas un formulario que sigue abierto en pantalla. Después de saludar en una frase, comprueba con get_screen_state que ese formulario sigue abierto (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_form sin datos: te devuelve las cajas con lo ya escrito y la siguiente pregunta (nextQuestion). Continúa desde ahí, sin repetir lo ya escrito.";
 }
 

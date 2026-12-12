@@ -1345,26 +1345,30 @@ export default function Home(){
     if(modalRef.current&&modalRef.current!=="patient")return {filled:false,created:false,message:"Hay otra ventana abierta. Pide cerrarla antes del nuevo ingreso."};
     // Ingreso en curso: la ficha ya se creó con el nombre y el apellido; cada dato nuevo se guarda de inmediato en ella.
     const current=liveIntakeRef.current,currentPatient=current&&Date.now()-current.at<20*60_000?patients.find(item=>item.id===current.id):undefined;
+    if(intake.resume&&(Object.keys(intake.fields).length||intake.differentPerson||saveNow||intake.skip?.length))return {filled:false,inProgress:true,message:"Para retomar, llama solo con resume=true y sin otros datos."};
+    if(intake.resume&&!currentPatient&&modalRef.current!=="patient")return {resumeUnavailable:true,filled:false,message:"No hay un ingreso activo en esta pantalla. Identifica la ficha existente; no crees otra."};
+    if(currentPatient&&selectedId!==currentPatient.id&&!intake.differentPerson)return {filled:false,inProgress:true,message:"El ingreso sigue vinculado a otra ficha. Identifícala y vuelve a abrirla antes de continuar; no se escribió nada."};
     const sameName=!intake.differentPerson&&((intake.fields.name===undefined)||(currentPatient!==undefined&&namesMatch(currentPatient.name,intake.fields.name)));
     if(current&&currentPatient&&sameName){
       const f=intake.fields;
       if(intake.skip?.length)newPatientSkippedRef.current=[...new Set([...newPatientSkippedRef.current,...intake.skip])];
-      if(intake.problems.length)return {filled:false,created:true,saved:true,patientId:currentPatient.id,problems:intake.problems,message:"Antes de guardar, pregunta: "+intake.problems[0].message};
+      if(intake.problems.length)return {filled:false,created:true,saved:false,inProgress:true,patientId:currentPatient.id,problems:intake.problems,message:"Antes de guardar, pregunta: "+intake.problems[0].message};
       const written:string[]=[],payload:Record<string,unknown>={action:"updatePatient",patientId:currentPatient.id,name:currentPatient.name};
       if(f.name!==undefined&&f.name.trim()&&f.name.trim()!==currentPatient.name){payload.name=f.name.trim();written.push("nombre")}
       if(f.rut!==undefined){const type=f.docType??"rut";payload.rut=displayDocument(f.rut,type);payload.documentType=type;written.push(type==="rut"?"RUT":type==="pasaporte"?"pasaporte":"documento")}
       if(f.birthDate!==undefined){payload.birthDate=f.birthDate;written.push("fecha de nacimiento")}
       if(f.phone!==undefined){payload.phone=f.phone;written.push("teléfono")}
       if(f.email!==undefined){payload.email=f.email;written.push("correo")}
-      if(f.reason!==undefined){payload.reason=f.reason;current.reasonSet=true;written.push("motivo")}
+      if(f.reason!==undefined){payload.reason=f.reason;written.push("motivo")}
       const extras=liveProfilePatch(f);if(Object.keys(extras).length||f.documentCountry!==undefined){payload.profile={...emptyProfile(),...(currentPatient.profile??{}),...extras,...(f.documentCountry!==undefined?{documentCountry:f.documentCountry}:{})};written.push(...Object.keys(extras));if(f.documentCountry!==undefined)written.push("país del documento")}
       let latest=currentPatient;
       if(written.length){
         try{
           const data=await persist(payload);
           latest={...currentPatient,...data.patient} as Patient;
+          if(f.reason!==undefined)current.reasonSet=true;
           setPatients(previous=>previous.map(item=>item.id===latest.id?{...item,...data.patient}:item));
-        }catch(e){return {filled:false,created:true,saved:true,patientId:currentPatient.id,message:e instanceof Error?e.message:"No se pudo guardar ese dato."}}
+        }catch(e){return {filled:false,created:true,saved:false,inProgress:true,error:e instanceof Error?e.message:"No se pudo guardar ese dato.",patientId:currentPatient.id,message:e instanceof Error?e.message:"No se pudo guardar ese dato."}}
       }
       current.at=Date.now();
       const guide=newPatientGuide({name:latest.name,rut:latest.rut||"",phone:latest.phone||"",birthDate:latest.birthDate||"",...liveProfilePatch(latest.profile??{}),email:latest.email||"",reason:current.reasonSet?latest.reason:""},newPatientSkippedRef.current);
