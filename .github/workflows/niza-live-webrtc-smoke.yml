@@ -1,0 +1,41 @@
+name: Niza - cierre WebRTC real aislado
+on:
+  pull_request:
+    paths:
+      - 'lib/live-sideband.ts'
+      - 'scripts/test-live-webrtc-close.mjs'
+      - '.github/workflows/niza-live-webrtc-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'niza/live-cost-guard-v1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verificar credencial de prueba
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY || secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_LIVE_TEST_API_KEY" ]; then
+            echo "NO EJECUTADO: no existe una API key de OpenAI accesible al runner; el secreto de Cloudflare no se copia." >&2
+            exit 2
+          fi
+      - name: Instalar Chromium y adaptador WebSocket aislados
+        run: |
+          npm install --prefix "$RUNNER_TEMP/live-smoke" --no-save --package-lock=false playwright@1.51.1 ws@8.18.3
+          node "$RUNNER_TEMP/live-smoke/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Abrir una sesión sintética y verificar evento terminal real
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY || secrets.OPENAI_API_KEY }}
+        run: |
+          export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/live-smoke/node_modules/playwright/index.mjs"
+          export LIVE_TEST_WS_MODULE="$RUNNER_TEMP/live-smoke/node_modules/ws/wrapper.mjs"
+          node --experimental-strip-types scripts/test-live-webrtc-close.mjs
