@@ -17,7 +17,7 @@ const TOKEN = "T".repeat(32);
 const png = `data:image/png;base64,${"A".repeat(900)}`;
 const contentHash = "c".repeat(64);
 
-async function setup({ expired = false, docStatus = "emitido", content, copyFails = false } = {}) {
+async function setup({ expired = false, docStatus = "emitido", content, copyFails = false, document = "123456785" } = {}) {
   const tables = {
     consentSignatures: Object.fromEntries(["id", "documentId", "ownerId", "patientId", "status", "tokenHash", "tokenExpiresAt"].map(k => [k, k])),
     patientDocuments: Object.fromEntries(["id", "ownerId", "kind", "status", "patientId"].map(k => [k, k])),
@@ -27,7 +27,7 @@ async function setup({ expired = false, docStatus = "emitido", content, copyFail
     consentSignatures: [{ id: 1, documentId: 10, ownerId: "o1", patientId: 5, status: "pendiente", tokenHash: await sha256Hex(TOKEN), tokenExpiresAt: expired ? "2020-01-01T00:00:00.000Z" : signLinkExpiry(new Date()), signerName: "", image: "", signatureHash: "" }],
     patientDocuments: [{ id: 10, ownerId: "o1", patientId: 5, kind: "consentimiento", status: docStatus, contentHash, revokedAt: "", createdBy: "p1", createdByName: "Dr. Prueba",
       content: JSON.stringify(content ?? { procedimiento: "Exodoncia <b>simple</b>", descripcion: "Se retira la pieza.", riesgos: "Dolor e inflamación.", alternativas: "Observación.", declaracion: "Declaro haber sido informado." }) }],
-    patients: [{ id: 5, ownerId: "o1", name: "María José Pérez Soto", rut: "123456785" }],
+    patients: [{ id: 5, ownerId: "o1", name: "María José Pérez Soto", rut: document }],
   };
   const keyOf = table => Object.keys(tables).find(key => tables[key] === table);
   const flat = (c) => (Array.isArray(c) ? c.flatMap(flat) : [c]);
@@ -149,4 +149,33 @@ test("si la copia por correo falla, la firma igual queda registrada", async () =
   assert.equal(data.ok, true);
   assert.equal(data.copySent, false);
   assert.equal(route.rows.consentSignatures[0].status, "firmado");
+});
+
+test("Formulario público: el RUT se formatea automáticamente al escribir o pegar, incluyendo K", async () => {
+  const html = await (await get(await setup())).text();
+  const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)[1];
+  const handlers = {};
+  const ident = { dataset: { rut: "1" }, value: "", addEventListener: (type, fn) => { handlers[type] = fn; } };
+  const noop = { style: {}, addEventListener() {} };
+  const pad = { ...noop, getContext: () => ({}) };
+  runInNewContext(script, {
+    URLSearchParams, location: { search: "?t=ficticio" },
+    document: { getElementById: id => id === "ident" ? ident : id === "pad" ? pad : noop, querySelector: () => ({value:"paciente"}), querySelectorAll: () => [] },
+  });
+  for (const [raw, formatted] of [["", ""], ["1","1"], ["12","1-2"], ["123456785","12.345.678-5"], ["12.345.678-5","12.345.678-5"], ["1234567k","1.234.567-K"]]) {
+    ident.value = raw; handlers.input(); assert.equal(ident.value, formatted);
+  }
+  // Simula la escritura carácter a carácter después de cada reformateo.
+  ident.value = "";
+  for (const char of "123456785") { ident.value += char; handlers.input(); }
+  assert.equal(ident.value, "12.345.678-5");
+});
+test("Documento extranjero: exige el número completo sin aplicar máscara RUT", async () => {
+  const route = await setup({document:"AB-C789"});
+  const html = await (await get(route)).text();
+  assert.match(html, /Documento de identidad completo del paciente/);
+  assert.match(html, /data-rut="0"/);
+  assert.doesNotMatch(html, /AB-C789/);
+  assert.equal((await post(route,{identity:"C789"})).status,400);
+  assert.equal((await post(route,{identity:"ab-c789"})).status,200);
 });
