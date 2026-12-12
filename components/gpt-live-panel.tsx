@@ -32,6 +32,7 @@ import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
+import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
@@ -514,6 +515,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : { filled: false, created: false, message: "El ingreso de pacientes no está disponible en esta pantalla." };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify(result);
+                } else if (liveBudgetDeliveryNames.has(item.name)) {
+                  const args=withoutVoiceConfirmation(callArgs);
+                  const patientId=Number(args.patientId),budgetId=Number(args.budgetId);
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&screenRef.current?.patientId===patientId;
+                  if(!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(budgetId)||budgetId<1||!current())output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta."});
+                  else{
+                    const opened=item.name==="preview_budget_pdf"?await budgetActionRef.current?.(item.name,args):{ok:true};
+                    if(!opened?.ok)output=JSON.stringify(opened??{ok:false,message:"No se pudo abrir el presupuesto."});
+                    else{
+                      const handler=await waitBudgetDelivery(patientId,budgetId,current);
+                      if(!handler||!current())output=JSON.stringify({ok:false,message:"No está abierta la vista previa de ese presupuesto."});
+                      else{
+                        const result=await handler.run(item.name,args,voiceApproved);
+                        output=JSON.stringify(item.name==="send_budget_email"&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
+                      }
+                    }
+                  }
                 } else if (liveBudgetNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;

@@ -1275,6 +1275,14 @@ export default function Home(){
       if(args.budgetId!==undefined&&!list.length)return {ok:false,message:"No encontré ese presupuesto en esta ficha."};
       return {ok:true,patientId:selectedId,patientName:patient.name,budgets:list.slice(0,30).map(b=>({id:b.id,title:b.title,status:b.status,editable:b.editable!==false,alternative:b.isAlternative,totals:budgetTotals(b.items),...(args.budgetId!==undefined?{items:b.items}: {})})),count:list.length,more:list.length>30};
     }
+    if(name==="preview_budget_pdf"){
+      const existing=patientBudgets.find(b=>b.id===args.budgetId);
+      if(!existing)return {ok:false,message:"No encontré ese folio en la ficha abierta."};
+      if(modal||modalRef.current)return {ok:false,message:"Guarda o cierra primero el formulario en edición."};
+      if(printingBudgetId!==null&&printingBudgetId!==existing.id)return {ok:false,message:"Hay otro presupuesto abierto. Ciérralo antes de cambiar de folio."};
+      if(printingBudgetId===null){navigateTo("Ficha clínica",selectedId,"presupuestos");setPrintingBudgetId(existing.id);}
+      return {ok:true,opened:true,budgetId:existing.id};
+    }
     if(name==="open_budget_draft"){
       if(modal||modalRef.current)return {ok:false,message:"Hay un formulario abierto. Termínalo antes de abrir otro presupuesto."};
       const existing=args.budgetId===undefined?null:patientBudgets.find(b=>b.id===args.budgetId);
