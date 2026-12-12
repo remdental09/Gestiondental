@@ -51,7 +51,7 @@ test("voz: conserva cribado, confirmación ligada a huella, folio y destinatario
  const session=readFileSync(new URL("../app/api/live/session/route.ts",import.meta.url),"utf8");
  const delivery=readFileSync(new URL("../lib/live-document-delivery.ts",import.meta.url),"utf8");
  assert.match(panel,/prepareLiveDocumentDelivery\(args,saved,patient\)/);
- assert.match(delivery,/confirmArgs=\{\.\.\.args,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint\}/);
+ assert.match(delivery,/confirmArgs=\{\.\.\.args,deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint\}/);
  assert.match(delivery,/takeVoiceConfirmation\("fill_clinical_document",confirmArgs\)/);
  assert.match(delivery,/channel:"voice"/);
  assert.match(delivery,/clinicalAlerts=data.review.issues.filter\(i=>i.kind==="major"\)/);
