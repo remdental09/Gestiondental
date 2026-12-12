@@ -5,6 +5,7 @@ import { readDentalChart } from "@/app/mcp-chart-read";
 import { agendaAvailabilityTool, agendaReadTool, listAgenda, searchAgendaAvailability } from "@/app/mcp-agenda";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
+import { budgetTreatmentsTool, listBudgetTreatments } from "@/app/mcp-budget-treatments";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
 import { persistMcpToothStatus } from "@/app/mcp-tooth-status";
 import { persistMcpToothSurface } from "@/app/mcp-tooth-surface";
@@ -85,6 +86,7 @@ const tools = [
   agendaReadTool,
   agendaAvailabilityTool,
   ...evolutionReadTools,
+  budgetTreatmentsTool,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
     name: "find_patient",
@@ -846,6 +848,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);
+  if (name === "list_budget_treatments") return listBudgetTreatments(ownerId, input);
   if (name === "list_patient_evolutions") return listPatientEvolutions(ownerId, input);
   if (name === "get_evolution") return getEvolution(ownerId, input);
   if (name === "get_dental_chart") return readDentalChart(ownerId, input.patientId);

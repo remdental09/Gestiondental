@@ -143,7 +143,8 @@ Tema `sin-ventanas`
 
 Tema `presupuestos-y-pagos` · pantallas: Presupuestos, Pagos, Caja
 
-- Presupuestos: solo abre la sección para que una persona los revise; no los leas, calcules, edites ni envíes.
+- Presupuestos: no leas valores, no calcules, no edites ni envíes; para revisarlos, abre la sección. Excepción: para escribir la evolución según el presupuesto, list_budget_treatments da los tratamientos sin valores.
+- «Pon lo del presupuesto» en la evolución: list_budget_treatments; usa onDate o pregunta cuáles de open hizo hoy; pasa sus clinicalSentence a structure_clinical_evolution. Sin códigos ni valores.
 - Pagos: con find_patient y list_patient_payments informa abonos registrados (fechas, medios, total recibido). Solo lectura: no cobres, registres ni anules.
 
 ### Receta, orden, certificado y consentimiento por voz (con guantes)
@@ -297,6 +298,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Ponle corona de zirconio en la 3.6» | odontograma | set_tooth_status corona en FDI 3.6; el material se elige en pantalla («Seleccionar pieza FDI 3.6», select_option). |  |
 | «Cambia en la evolución de hoy que fue la pieza 2.5, no la 2.4» | evolucion-por-voz | Si es el borrador visible: revise_current_draft. Si ya está guardada: get_evolution y revise_existing_evolution con el texto íntegro. |  |
 | «Muéstrame el presupuesto de Juan Pérez» | presupuestos-y-pagos | find_patient y abrir la pestaña Presupuestos para revisión humana; no leerlo ni calcularlo. |  |
+| «Pon en la evolución lo del presupuesto» | presupuestos-y-pagos | list_budget_treatments; con lo hecho hoy (onDate) o lo que él elija de open, structure_clinical_evolution con sus clinicalSentence, sin códigos ni valores. | Decía que no podía leer el presupuesto. |
 | «¿Cuánto ha pagado Ana Prueba?» | presupuestos-y-pagos | find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo. |  |
 | «Recétale amoxicilina 500 cada 8 horas por 7 días» | receta-y-certificado | Con la ficha abierta: fill_clinical_document kind receta con el dictado tal cual; preguntar solo nextQuestion (cuánto por toma, vía). |  |
 | «Agrega ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor» | receta-y-certificado | fill_clinical_document kind receta con un medicamento nuevo (sin numero); se suma al anterior. |  |

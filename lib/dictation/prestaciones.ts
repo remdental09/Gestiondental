@@ -6,17 +6,23 @@
 import { isPmmaCrown } from "../../app/crown-evidence.ts";
 import { PRESTACIONES, matchPrestacion, prestacionLabel } from "../prestaciones-catalog.ts";
 import type { OdontogramChange, OdontogramSurface } from "./proposal.ts";
+import { clinicalProcedureText } from "../clinical-procedure-text.ts";
 import { actFamily, actForTooth, actIsInactivation, type ClinicalAct } from "./clinical-acts.ts";
 
 export type PrestacionItem = { id: string; code: string; name: string; tooth: number | null; evidence: string; /** Objeción del revisor de coherencia: se propone desmarcada, con el motivo a la vista. */ advisory?: string };
 
-export const PRESTACIONES_HEADER = "Prestaciones (arancel)";
+/** Sección de la nota con lo realizado, en lenguaje clínico y sin códigos del arancel (Luis, dic-2026). */
+export const PRESTACIONES_HEADER = "Prestaciones realizadas";
+/** Encabezado de las notas guardadas antes de dic-2026 (líneas «5001030 · … (FDI 1.1)»): se sigue reconociendo. */
+export const LEGACY_PRESTACIONES_HEADER = "Prestaciones (arancel)";
+const isPrestacionesHeader = (line: string) => line.trim() === PRESTACIONES_HEADER || line.trim() === LEGACY_PRESTACIONES_HEADER;
 
 const byCode = new Map(PRESTACIONES.map((item) => [item.code, item]));
 const fold = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+/** Línea de la nota: «Restauración de resina compuesta en pieza 2.1». Sin código del arancel (queda en la revisión). */
 export const prestacionText = (item: Pick<PrestacionItem, "code" | "name" | "tooth">): string =>
-  `${item.code} · ${prestacionLabel(item.name)}${item.tooth ? ` (FDI ${Math.floor(item.tooth / 10)}.${item.tooth % 10})` : ""}`;
+  `${clinicalProcedureText({ name: item.name, tooth: item.tooth })}.`;
 
 /** Nombre de la prestación para mostrar en pantalla: sin código, con la pieza si la hay. */
 export const prestacionName = (item: Pick<PrestacionItem, "name" | "tooth">): string =>
@@ -392,16 +398,17 @@ export function procedureLinesOf(body: string): string[] {
 /** Reemplaza la sección «Prestaciones (arancel)» de la nota por las prestaciones aceptadas. */
 export function withPrestacionesSection(body: string, items: Pick<PrestacionItem, "code" | "name" | "tooth">[]): string {
   const lines = body.replace(/\r\n/g, "\n").split("\n");
-  const at = lines.findIndex((line) => line.trim() === PRESTACIONES_HEADER);
-  if (at >= 0) {
+  for (let at = lines.findIndex(isPrestacionesHeader); at >= 0; at = lines.findIndex(isPrestacionesHeader)) {
     let stop = at + 1;
     while (stop < lines.length && lines[stop].trim() !== "") stop += 1;
     lines.splice(at, stop - at + (stop < lines.length ? 1 : 0));
   }
+  // Sin repetir: dos prestaciones iguales en la misma pieza se dicen una vez.
+  const texts = [...new Set(items.map(prestacionText))];
   if (!items.length) return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   const cut = lines.findIndex((line) => line.trim() === "Transcripción completa");
   const end = cut >= 0 ? cut : lines.length;
-  lines.splice(end, 0, ...(end > 0 && lines[end - 1].trim() !== "" ? [""] : []), PRESTACIONES_HEADER, ...items.map(prestacionText), "");
+  lines.splice(end, 0, ...(end > 0 && lines[end - 1].trim() !== "" ? [""] : []), PRESTACIONES_HEADER, ...texts, "");
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 

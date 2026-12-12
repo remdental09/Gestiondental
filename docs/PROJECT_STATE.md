@@ -6,6 +6,10 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## Evolución sin códigos y según el presupuesto (12 de diciembre de 2026)
+- Decisión de Luis: el texto guardado de la evolución va en lenguaje clínico, sin códigos de arancel ni CIE. Secciones «Prestaciones realizadas» («Restauración de resina compuesta en pieza 2.1.») y «Diagnósticos registrados» («Pieza 4.1: Caries dental»); el registro del odontograma tampoco lleva el CIE. Los códigos siguen en las etiquetas de diagnóstico y en los ítems del presupuesto. Las notas antiguas con «Prestaciones (arancel)» / «Diagnósticos (CIE-11)» se reconocen y se reemplazan al volver a guardarlas; no se reescriben solas. Fuente: `lib/clinical-procedure-text.ts`.
+- Niza puede escribir la evolución «según el presupuesto»: `list_budget_treatments` (MCP, solo lectura, sin valores; `lib/budget-treatments.ts`) da cada tratamiento con su frase clínica; lo hecho hoy (onDate) o lo que el profesional elija pasa a `structure_clinical_evolution`. Sigue prohibido leer valores, calcular, editar o enviar presupuestos por voz.
+
 ## Protocolos reutilizables (fase 4, 12 de diciembre de 2026)
 - Plantillas personales con nombre genérico, prestaciones, fases, cantidad y unidad; migración aditiva 0064. Ejemplos editables de implantología, rehabilitación por arcada, periodoncia y endodoncia/restauración. No trasladan datos de pacientes, zonas, descuentos, historial ni precios previos. Aplicación explícita al borrador, consulta arancel vigente y conserva filas existentes. Resumen de subtotales por etapa. Rama dependiente de #851; falta gate, revisión y prueba real.
 

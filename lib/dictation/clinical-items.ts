@@ -619,7 +619,7 @@ function noteTeeth(body: string, tools: ItemTools): number[] {
     const plain = fold(line).trim();
     // Lo que la app agrega (registro del odontograma, CIE-11, arancel, transcripción) no es redacción de la nota.
     if (/^transcripcion completa/.test(plain)) break;
-    if (/^(examen \(odontograma\)|diagnosticos \(cie-11\)|prestaciones \(arancel\))$/.test(plain)) { registry = true; continue; }
+    if (/^(examen \(odontograma\)|diagnosticos \(cie-11\)|prestaciones \(arancel\)|diagnosticos registrados|prestaciones realizadas)$/.test(plain)) { registry = true; continue; }
     if (!plain) { registry = false; continue; }
     if (registry) continue;
     const header = HEADER.exec(plain);
