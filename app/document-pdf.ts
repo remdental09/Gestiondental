@@ -133,7 +133,7 @@ export async function sendSignedCopy(ownerId: string, documentId: number, origin
   const pdf = await renderDocumentPdf(ownerId, documentId, origin);
   const { to, sender } = await mailTarget(ownerId, pdf.patient.email, pdf.patient.name);
   const mail = signedCopyEmail({ patientName: pdf.patient.name, clinicName: pdf.clinicName, doctorName: pdf.doctorName, code });
-  await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: pdf.clinicName || undefined, to, replyTo: sender.google_email, ...mail,
+  await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: pdf.clinicName || undefined, to, bcc: sender.google_email, replyTo: sender.google_email, ...mail,
     attachments: [{ filename: pdf.fileName, contentType: "application/pdf", base64: toBase64(pdf.bytes) }] }));
   return { to };
 }
