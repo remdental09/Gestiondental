@@ -7,6 +7,8 @@ import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
+import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
@@ -464,6 +466,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
+              const diagnosticStarted=performance.now();
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
@@ -778,6 +781,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
+              recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
               try {
                 const taskArgs = (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
@@ -1087,6 +1091,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <p className="text-xs text-[#6b6a7c]">Al agotarse los minutos, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
       </div>
 
+      <NizaDiagnostics />
       </>}
 
       <div className="flex flex-wrap items-center gap-3">
