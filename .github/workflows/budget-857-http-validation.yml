@@ -1,0 +1,57 @@
+name: Smart Budget 857 - backend real aislado
+on:
+  push:
+    branches: ['validation/budget-857-http']
+permissions:
+  contents: read
+jobs:
+  isolated-http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Crear D1 local temporal con estructura de staging
+        shell: bash
+        run: |
+          set -euo pipefail
+          cfg=wrangler.budget-857-test.jsonc
+          state="$RUNNER_TEMP/budget857-d1"
+          test ! -e "$state"
+          node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(c.workers_dev!==false||c.preview_urls!==false||c.d1_databases.length!==1||c.d1_databases[0].database_id!=="609ff2a7-42ed-44eb-8e9b-cf7cbacfd90c"||c.d1_databases[0].remote!==false)process.exit(1)' "$cfg"
+          pnpm exec wrangler d1 execute DB --config "$cfg" --local --persist-to "$state" --file scripts/staging/budget-857-schema.sql
+          pnpm exec wrangler d1 execute DB --config "$cfg" --local --persist-to "$state" --command "CREATE TABLE budget_857_test_marker (label TEXT PRIMARY KEY); INSERT INTO budget_857_test_marker VALUES ('857-local-only');"
+      - name: Ejecutar handlers HTTP reales, sin credenciales externas
+        shell: bash
+        run: |
+          set -euo pipefail
+          cfg=wrangler.budget-857-test.jsonc
+          state="$RUNNER_TEMP/budget857-d1"
+          pnpm exec wrangler dev --config "$cfg" --local --ip 127.0.0.1 --port 8789 --inspector-port 0 --persist-to "$state" > "$RUNNER_TEMP/budget857-worker.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/budget857-worker.log"' EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -s -o /dev/null http://127.0.0.1:8789/health; then ready=1; break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          status=$(curl --max-time 120 -sS -o "$RUNNER_TEMP/budget857-report.json" -w '%{http_code}' -X POST http://127.0.0.1:8789/run)
+          cat "$RUNNER_TEMP/budget857-report.json"
+          test "$status" = 200
+          node -e 'const r=require(process.argv[1]);if(!r.allPassed||r.outcomes.length<25||r.outcomes.some(x=>!x.pass))process.exit(1);console.log(r.outcomes.length+" escenarios reales aprobados")' "$RUNNER_TEMP/budget857-report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: budget-857-http-validation
+          path: |
+            ${{ runner.temp }}/budget857-report.json
+            ${{ runner.temp }}/budget857-worker.log
+          if-no-files-found: ignore
