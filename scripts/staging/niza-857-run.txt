@@ -7,3 +7,5 @@ Retry after a real session opened and draft appeared but confirmation observatio
 Third attempt: real session closed and final usage saved (37 s), no new budgets. Retry with short individually verified turns, real read routes and synthetic transcript diagnostics. No production changes.
 
 Fourth attempt: real model opened correct draft, added 50,000 CLP service and requested voice confirmation on its own; test waited for redundant save while question was spoken. Fifth attempt follows pending confirmation and verifies exact question and final persistence; original timeout unchanged.
+
+Fifth attempt: GPT Live transcribed 'Validación Niza' as 'Realización Niza'; editor correctly used the transcribed title and strict test stopped. Use a shorter distinct synthetic title 'Plan Alfa' with exact normalized equality; keep all confirmation and database assertions. No application changes.
