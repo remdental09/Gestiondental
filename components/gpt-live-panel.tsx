@@ -1093,9 +1093,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const adaptive = data.reasoning;
       // Atado al canal de esta sesión: un aviso tardío de una sesión anterior nunca llega a la siguiente.
       const boundChannel = channelRef.current;
-      reasoningRef.current = adaptive ? new AdaptiveReasoning(event => { if (!boundChannel || channelRef.current !== boundChannel || boundChannel.readyState !== "open") return false; boundChannel.send(JSON.stringify(event)); return true; }, adaptive.baseline, adaptive.adaptive) : null;
+      const sendEvent = (event: unknown) => { if (!boundChannel || channelRef.current !== boundChannel || boundChannel.readyState !== "open") return false; boundChannel.send(JSON.stringify(event)); return true; };
+      reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
-      const sendEvent = (event: unknown) => { const open = channelRef.current; if (!open || open.readyState !== "open") return false; open.send(JSON.stringify(event)); return true; };
       enginesRef.current = Array.isArray(data.engines) && data.engines.length ? new EngineSwitch(sendEvent, data.engines) : null;
       // Si la llamada anterior se cortó con una tarea abierta, Niza retoma donde quedó.
       greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
