@@ -16,8 +16,8 @@ test("sin abrir el detalle, pagos, citas, ficha, endodoncias previas y avance de
     const starts = [...source.matchAll(new RegExp(name + "\\(", "g"))].map((match) => match.index).filter((at) => /data\.proposal/.test(source.slice(at, at + 60)));
     assert.ok(starts.length > 0 && starts.every((at) => /detailRef\.current/.test(source.slice(at, at + 700))), name);
   }
-  assert.match(source, /for \(const advance of detail \? advances : \[\]\)/);
-  assert.match(source, /for \(const line of detail \? lines : \[\]\)/);
+  assert.match(source, /for \(const advance of detail && !voiceOriginRef\.current \? advances : \[\]\)/);
+  assert.match(source, /for \(const line of detail && !voiceOriginRef\.current \? lines : \[\]\)/);
 });
 
 test("el periodontograma queda a la vista en la revisión simple", () => {
@@ -30,5 +30,5 @@ test("el periodontograma queda a la vista en la revisión simple", () => {
 test("al guardar un dictado se abre la misma hoja y solo se aplica lo aprobado", () => {
   assert.match(source, /EvolutionChangesSheet cards=\{changesAsk\.cards\}/);
   assert.match(source, /approvedIds \? !approvedIds\.has\(item\.id\) : item\.decision !== "accepted"/);
-  assert.match(source, /decision\.action === "cancel"\) return;/);
+  assert.match(source, /decision\.action === "cancel"\) \{ updateVoiceReceipt\("proposal",[^}]+; return; \}/);
 });
