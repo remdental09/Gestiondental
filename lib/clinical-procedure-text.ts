@@ -19,38 +19,48 @@ function surfacesOf(tooth: number | null, surfaces: string[]): string {
     .map((s) => (s === "P" && lower ? "L" : s === "O" && anterior ? "I" : s)).join("");
 }
 
-/** Nombre clínico de una prestación (del arancel o escrita a mano en el presupuesto). */
+/**
+ * Traducciones exactas de nombres del arancel a lenguaje clínico. Van ancladas al nombre completo (o a su comienzo
+ * cuando el resto solo precisa el tipo de diente) para no cambiar el sentido: «Control de la especialidad (endodoncia)»,
+ * «Exodoncia de supernumerario incluido» o un «Retiro de resina» propio NO se traducen y quedan con su nombre.
+ */
+const TRANSLATIONS: Array<[RegExp, string | ((t: string) => string)]> = [
+  [/^destartraje supragingival y limpieza coronaria(?:,\s*ambas arcadas)?$/, "Destartraje supragingival y pulido coronario"],
+  [/^destartraje subgingival(?: y pulido radicular)?(?: por sextante)?$/, "Destartraje subgingival y pulido radicular"],
+  [/^profilaxis \(higiene\) adultos(?:,\s*ambas arcadas)?$/, "Profilaxis"],
+  [/^composite fotocurado (?:simple|compuesto|complejo) (?:anterior|posterior)(?: \(3 o mas caras\))?$/, "Restauración de resina compuesta"],
+  [/^obturacion de amalgama (?:simple|compuesta)$/, "Obturación de amalgama"],
+  [/^obturacion de vidrio-?\s?ionomero$/, "Obturación de vidrio ionómero"],
+  [/^sellante por pieza (?:definitiva|temporal)$/, "Sellante de fosas y fisuras"],
+  [/^tratamiento (?:de )?conductos (?:dientes anteriores|premolares|molares(?: superiores| inferiores)?) (?:vitales|con lesion apical)$/, (t) => /lesion apical/.test(t) ? "Tratamiento de conductos (pieza con lesión apical)" : "Tratamiento de conductos"],
+  [/^exodoncia simple$/, "Exodoncia"],
+  [/^exodoncia de terceros molares incluidos$/, "Exodoncia quirúrgica de tercer molar incluido"],
+  [/^instalacion de implante endo oseo \(no incluye implante\)$/, "Instalación de implante"],
+  [/^conexion de implante unitario$/, "Conexión de implante"],
+  [/^protesis fija unitaria o insercion pfp metal ceramica$/, "Corona metal-cerámica"],
+  [/^(?:informe de )?radiografia bitewing(?: unilateral| bilateral)?$/, "Radiografía bitewing"],
+];
+
+/** Nombre clínico de una prestación. Si no es un nombre conocido del arancel, se respeta el nombre tal cual. */
 export function clinicalProcedureName(name: string): string {
-  const t = fold(name);
-  if (/destartraje\s+subgingival|pulido\s+radicular|raspado/.test(t)) return "Destartraje subgingival y pulido radicular";
-  if (/destartraje|tartrectom/.test(t)) return "Destartraje supragingival y pulido coronario";
-  if (/profilaxis|higiene/.test(t)) return "Profilaxis";
-  if (/composite|resina/.test(t)) return "Restauración de resina compuesta";
-  if (/amalgama/.test(t)) return "Obturación de amalgama";
-  if (/ionomero/.test(t)) return "Obturación de vidrio ionómero";
-  if (/sellante/.test(t)) return "Sellante de fosas y fisuras";
-  if (/retratamiento/.test(t)) return "Retratamiento endodóntico";
-  if (/tratamiento\s+(?:de\s+)?conductos?|endodon/.test(t)) return /lesion apical|necro/.test(t) ? "Tratamiento de conductos (pieza con lesión apical)" : "Tratamiento de conductos";
-  if (/exodoncia|extraccion/.test(t)) return /tercer\w*\s+molar\w*\s+incluid|incluid/.test(t) ? "Exodoncia quirúrgica de tercer molar incluido" : /quirurg/.test(t) ? "Exodoncia quirúrgica" : "Exodoncia";
-  if (/instalacion\s+de\s+implante/.test(t)) return "Instalación de implante";
-  if (/conexion\s+de\s+implante/.test(t)) return "Conexión de implante";
-  if (/protesis fija unitaria|pfp metal ceramica|metal ceramica/.test(t) && !/puente|plural/.test(t)) return "Corona metal-cerámica";
-  if (/bitewing|bite wing/.test(t)) return "Radiografía bitewing";
-  return prestacionLabel(name)
-    .replace(/\s*\((?:no incluye[^)]*|implante cobrado aparte)\)/giu, "")
-    .replace(/,\s*ambas arcadas$/iu, "")
-    .trim();
+  const t = fold(name).replace(/\s+/g, " ").trim();
+  for (const [pattern, out] of TRANSLATIONS) if (pattern.test(t)) return typeof out === "string" ? out : out(t);
+  return prestacionLabel(name).replace(/,\s*ambas arcadas$/iu, "").trim();
 }
 
-/** Dónde: «en pieza 2.1, caras MO», «en sextante 2», «en ambas arcadas». */
+/** Dónde: «en pieza 2.1, cara M», «en piezas 1.6 (O), 2.6 (O)», «en sextante 2», «en ambas arcadas». */
 export function clinicalWhere(input: { teeth?: number[]; tooth?: number | null; surfaces?: string[]; zone?: string; name?: string }): string {
   const teeth = [...new Set([...(input.teeth ?? []), ...(input.tooth ? [input.tooth] : [])])];
+  const surfaces = input.surfaces ?? [];
   if (teeth.length === 1) {
-    const faces = surfacesOf(teeth[0], input.surfaces ?? []);
+    const faces = surfacesOf(teeth[0], surfaces);
     return ` en pieza ${formatTooth(teeth[0])}${faces ? `, ${faces.length > 1 ? "caras" : "cara"} ${faces}` : ""}`;
   }
   const zone = input.zone ? zoneLabel(input.zone) : "";
-  if (teeth.length > 1 && !zone) return ` en piezas ${teeth.map(formatTooth).join(", ")}`;
+  // Con caras registradas se nombra cada pieza con las suyas (no se pierde el detalle aunque haya zona).
+  if (teeth.length > 1 && (surfaces.length || !zone)) {
+    return ` en piezas ${teeth.map((tooth) => { const faces = surfacesOf(tooth, surfaces); return `${formatTooth(tooth)}${faces ? ` (${faces})` : ""}`; }).join(", ")}`;
+  }
   if (zone) return / boca/i.test(` ${zone}`) ? " en boca completa" : ` en ${zone.charAt(0).toLowerCase()}${zone.slice(1)}`;
   if (input.name && /ambas arcadas/i.test(fold(input.name))) return " en ambas arcadas";
   return "";

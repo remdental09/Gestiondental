@@ -67,3 +67,15 @@ test("Niza tiene la lectura del presupuesto y ya no se le dice que no lo lea", a
   const clinical = fs.readFileSync(new URL("../lib/live-clinical.ts", import.meta.url), "utf8");
   assert.match(clinical, /"list_budget_treatments"/);
 });
+
+test("no se cambia el sentido: controles, retiros o nombres propios quedan como están", () => {
+  assert.equal(clinicalProcedureText({ name: "CONTROL DE LA ESPECIALIDAD (ENDODONCIA)", tooth: 36 }), "Control de la especialidad (endodoncia) en pieza 3.6");
+  assert.doesNotMatch(clinicalProcedureText({ name: "EXODONCIA DE SUPERNUMERARIO INCLUIDO" }), /tercer molar/);
+  assert.match(clinicalProcedureText({ name: "Retiro de resina", tooth: 11 }), /^Retiro de resina en pieza 1\.1/);
+  assert.doesNotMatch(clinicalProcedureText({ name: "Retiro de resina" }), /Restauración/);
+});
+
+test("varias piezas con caras: cada pieza lleva las suyas", () => {
+  assert.equal(clinicalProcedureText({ name: "COMPOSITE FOTOCURADO SIMPLE POSTERIOR", teeth: [16, 26], surfaces: ["O"] }), "Restauración de resina compuesta en piezas 1.6 (O), 2.6 (O)");
+  assert.equal(clinicalProcedureText({ name: "COMPOSITE FOTOCURADO SIMPLE POSTERIOR", teeth: [16, 17], surfaces: ["O"], zone: "perm:cuad-1" }), "Restauración de resina compuesta en piezas 1.6 (O), 1.7 (O)");
+});
