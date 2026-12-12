@@ -14,7 +14,10 @@ const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"Cac
 export async function POST(request:Request) {
   const user=await getChatGPTUser();
   if(!user||!managesSpace(user)||request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Acceso no permitido."},403);
-  const developer=isDeveloperEmail(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS);
+  const wantsDeveloper=new URL(request.url).searchParams.get("view")==="developer";
+  const allowedDeveloper=isDeveloperEmail(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS);
+  if(wantsDeveloper&&!allowedDeveloper)return json({error:"Acceso no permitido."},403);
+  const developer=wantsDeveloper&&allowedDeveloper;
   const rows:DiagnosticRow[]=[];
   const probe=async(id:string,label:string,run:()=>Promise<boolean>,ok:string,failed:string)=>{
     const start=Date.now();
