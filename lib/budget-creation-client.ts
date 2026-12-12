@@ -28,3 +28,13 @@ export async function beginBudgetCreation(scope:string,patientId:number,input:Re
 export function clearBudgetCreation(scope:string,patientId:number,id:string,storage?:StorageLike){
  try{const store=storage??currentStorage();if(store&&readPendingBudgetCreation(scope,patientId,store)?.id===id)store.removeItem(storageKey(scope,patientId));}catch{/* the durable receipt remains recoverable */}
 }
+
+/** Store only a digest and UUID for a tooth dictation that has not been acknowledged. */
+export async function beginToothDictation(scope:string,patientId:number,tooth:number,payload:unknown,storage?:StorageLike):Promise<{id:string;key:string}>{
+ if(!validScope(scope,patientId)||!Number.isSafeInteger(tooth)||tooth<=0)throw new Error("No se pudo confirmar la ficha y pieza.");
+ const fingerprint=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify(payload)));
+ const key="gd-tooth-dictation-v1:"+scope+":"+patientId+":"+tooth+":"+fingerprint;
+ const claim=()=>{const store=storage??currentStorage();if(!store)throw new Error("No se pudo conservar la solicitud clínica.");const prior=store.getItem(key);if(prior&&/^[a-f0-9-]{36}$/.test(prior))return {id:prior,key};const id=crypto.randomUUID();store.setItem(key,id);if(store.getItem(key)!==id)throw new Error("No se pudo conservar la solicitud clínica.");return {id,key};};
+ return !storage&&typeof navigator!=="undefined"&&navigator.locks?navigator.locks.request(key,claim):claim();
+}
+export function clearToothDictation(pending:{id:string;key:string},storage?:StorageLike){try{const store=storage??currentStorage();if(store?.getItem(pending.key)===pending.id)store.removeItem(pending.key);}catch{/* retain safe retry key */}}
