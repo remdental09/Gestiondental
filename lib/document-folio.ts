@@ -18,6 +18,14 @@ export function describeDocumentFolio(doc: FolioDocument) {
   try { const value = JSON.parse(doc.content); if (value && typeof value === "object" && !Array.isArray(value)) content = value; } catch { /* contenido anterior ilegible */ }
   const prescription = typeof content.prescripcion === "string" ? content.prescripcion : "";
   const medications = doc.kind === "receta" ? [...parseMedications(content.medicamentos).map(m => m.nombre), ...splitPrescriptionLines(prescription).map(m => m.name)] : [];
-  const summary = medications.length ? medications.join(", ") : doc.kind === "receta_magistral" ? prescription : "";
+  const field = (key: string) => typeof content[key] === "string" ? (content[key] as string).replace(/\s+/g, " ").trim() : "";
+  const summary = medications.length ? medications.join(", ") : doc.kind === "receta_magistral" ? prescription : documentSummary(doc.kind, field);
   return { documentId: doc.id, folio: documentFolio(doc.id), title: doc.title, status: doc.status, date: doc.issuedAt || doc.createdAt, summary: summary.slice(0, 250) };
+}
+/** Lo que distingue un folio de otro del mismo tipo, para que Niza pueda leerlo al preguntar cuál enviar. */
+function documentSummary(kind: string, field: (key: string) => string) {
+  if (kind === "certificado") return [field("motivo"), field("vigencia") && `vigencia ${field("vigencia")}`].filter(Boolean).join(" · ");
+  if (kind === "orden") return [field("examenes"), field("diagnostico") && `diagnóstico ${field("diagnostico")}`].filter(Boolean).join(" · ");
+  if (kind === "consentimiento") return field("procedimiento");
+  return "";
 }

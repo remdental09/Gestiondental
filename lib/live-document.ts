@@ -331,7 +331,7 @@ export const liveDocumentFunctions = [{
   parameters: {
     type: "object",
     properties: {
-      list: { type: "boolean", description: "Consulta los documentos existentes de este tipo en la ficha abierta, con folio, fecha, estado y medicamentos; no crea, emite ni envía nada." },
+      list: { type: "boolean", description: "Consulta los documentos existentes de este tipo en la ficha abierta, con folio, fecha, estado y resumen (medicamentos, motivo del certificado, exámenes de la orden o procedimiento del consentimiento); no crea, emite ni envía nada." },
       kind: { type: "string", enum: [...LIVE_DOCUMENT_KINDS], description: "receta (receta médica), receta_magistral, orden (orden de exámenes o procedimientos), certificado (certificado médico) o consentimiento (consentimiento informado)" },
       medications: { type: "array", maxItems: MEDICATION_MAX, items: { type: "object", properties: {
         numero: { type: "integer", minimum: 1, description: "Medicamento a completar o corregir (1, 2…). Sin numero se agrega uno nuevo." },
