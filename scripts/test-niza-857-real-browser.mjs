@@ -22,7 +22,7 @@ if(!health.keyPresent){
 const tmp=mkdtempSync(join(tmpdir(),"niza-857-"));
 const clips=[
  "Busca al paciente Alfa Ficticio y abre sus presupuestos.",
- "Crea un presupuesto nuevo titulado Validación Niza.",
+ "Crea un presupuesto nuevo. El título es Plan Alfa.",
  "Agrega una prestación Control ficticio. Precio unitario cincuenta mil pesos.",
  "Guarda este presupuesto.",
  "Sí, confirmo el guardado."
@@ -102,7 +102,10 @@ try{
  await page.getByRole("button",{name:"Añadir plan",exact:true}).waitFor({timeout:25000});
  console.log("Patient budget screen reached.");
  await play(1);
- await page.waitForFunction(()=>Array.from(document.querySelectorAll("input")).some(x=>/Validación Niza/i.test(x.value)),{},{timeout:22000});
+ await page.waitForFunction(()=>window.nizaCalls.some(x=>x.name==="open_budget_draft"&&x.result?.ok===true),{},{timeout:22000});
+ const titleInput=page.getByPlaceholder("Plan de tratamiento",{exact:true});
+ await titleInput.waitFor({state:"visible"});
+ assert.equal((await titleInput.inputValue()).trim().toLocaleLowerCase("es"),"plan alfa","Voice transcription or title mismatch: inspect synthetic transcript");
  console.log("New draft title verified.");
  await play(2);
  await page.waitForFunction(()=>Array.from(document.querySelectorAll("input")).some(x=>/Control ficticio/i.test(x.value)),{},{timeout:22000});
@@ -118,7 +121,7 @@ try{
  }else console.log("Niza already requested confirmation; redundant save instruction omitted.");
  await page.waitForFunction(()=>window.nizaCalls.some(x=>x.name==="save_budget_draft"&&x.result?.needsVoiceConfirmation===true),{},{timeout:22000});
  const question=await page.evaluate(()=>window.nizaCalls.filter(x=>x.name==="save_budget_draft"&&x.result?.needsVoiceConfirmation===true).at(-1)?.result?.question);
- assert.match(question??"",/Alfa/i);assert.match(question??"",/50[.\s]?000/);assert.match(question??"",/validación Niza/i);
+ assert.match(question??"",/Alfa/i);assert.match(question??"",/50[.\s]?000/);assert.match(question??"",/plan alfa/i);
 
  console.log("Real voice confirmation requested; no prior write authorized.");
  assert.equal((await get("/report")).budgets.length,1);
@@ -126,7 +129,7 @@ try{
  console.log("Spoken confirmation delivered.");
  await page.waitForFunction(()=>window.nizaCalls.some(x=>x.name==="save_budget_draft"&&x.result?.saved===true&&x.result?.verified===true),{},{timeout:25000});
  const report=await get("/report");const newBudget=report.budgets.filter(x=>x.id!==9);
- assert.equal(newBudget.length,1);assert.equal(newBudget[0].patient_id,77);assert.match(newBudget[0].title,/Validación Niza/i);
+ assert.equal(newBudget.length,1);assert.equal(newBudget[0].patient_id,77);assert.equal(newBudget[0].title.trim().toLocaleLowerCase("es"),"plan alfa");
  const itemData=JSON.parse(newBudget[0].items),items=Array.isArray(itemData)?itemData:itemData.items;
  assert.equal(items.length,1);assert.match(items[0].label,/Control ficticio/i);assert.equal(items[0].amount,50000);
  assert.equal(report.budgets.find(x=>x.id===9).title,"Folio histórico ficticio");
