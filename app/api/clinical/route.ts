@@ -1043,15 +1043,16 @@ async function handlePost(request: Request) {
       const [saved]=await db.select().from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId),eq(budgets.id,record.budgetId))).limit(1);
       return saved?Response.json({creationStatus:"committed",budget:await budgetViewWithAuthor(saved,ownerId)}):Response.json({creationStatus:"archived",budgetId:record.budgetId});
     }
-    if (action === "addBudget") {
-      const creationRequestId = input.creationRequestId === undefined ? null : string(input.creationRequestId, 36);
-      if (creationRequestId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(creationRequestId)) return error("Identificador de guardado inválido.");
-      const title = string(input.title, 180);
+    const createFromItems = action === "addBudgetItems" && (input.budgetId === undefined || input.budgetId === null || input.budgetId === "");
+    if (action === "addBudget" || createFromItems) {
+      const creationRequestId = string(input.creationRequestId, 36);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(creationRequestId)) return error("Falta una clave segura de guardado. Actualiza la aplicación antes de crear el presupuesto.",409);
+      const title = string(input.title, 180) || (createFromItems ? "Presupuesto" : "");
       const rawItems = input.items === undefined ? [{ label: string(input.label, 180), amount: Number(input.amount), code: string(input.code, 7) }] : input.items;
-      const items = normalizeBudgetItems(rawItems, input.allowUndefinedValues === true);
+      const items = normalizeBudgetItems(rawItems, createFromItems || input.allowUndefinedValues === true);
       if (!title || !items) return error("Revisa el nombre del plan y cada prestación, su fase, valor y descuento.");
+      if (createFromItems && input.parentBudgetId != null && input.parentBudgetId !== "") return error("Un presupuesto creado desde prestaciones no puede ser una alternativa.");
       const recoverCreation=async():Promise<Response|null>=>{
-        if(!creationRequestId)return null;
         const [record]=await db.select().from(budgetCreationRequests).where(and(eq(budgetCreationRequests.ownerId,ownerId),eq(budgetCreationRequests.requestId,creationRequestId))).limit(1);
         if(!record)return null;
         if(record.patientId!==patientId)return error("Esta solicitud corresponde a otra ficha.",409);
@@ -1091,11 +1092,11 @@ async function handlePost(request: Request) {
       const insert=db.insert(budgets).values({ownerId,patientId,title,items:itemsData,status:"Borrador",createdAt,creationRequestId}).returning();
       const author=(await budgetAuthorStatement(db,ownerId)).statement;
       try{
-        const receipt=creationRequestId?db.insert(budgetCreationRequests).values({ownerId,patientId,requestId:creationRequestId,budgetId:sql<number>`(SELECT id FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND creation_request_id=${creationRequestId})`,createdAt:t}):null;
+        const receipt=db.insert(budgetCreationRequests).values({ownerId,patientId,requestId:creationRequestId,budgetId:sql<number>`(SELECT id FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND creation_request_id=${creationRequestId})`,createdAt:t});
         const guard=alternativeGuards[0];
         const [b]=guard
-          ? (receipt?await db.batch([guard,insert,author,receipt]):await db.batch([guard,insert,author]))[1]
-          : (receipt?await db.batch([insert,author,receipt]):await db.batch([insert,author]))[0];
+          ? (await db.batch([guard,insert,author,receipt]))[1]
+          : (await db.batch([insert,author,receipt]))[0];
         return Response.json({budget:await budgetViewWithAuthor(b,ownerId)},{status:201});
       }catch(e){const winner=await recoverCreation();if(winner)return winner;if(String(e).includes("integer overflow"))return error("El plan principal, sus abonos o alternativas cambiaron. Actualiza la ficha antes de crear otra alternativa.",409);throw e;}
     }
@@ -1256,14 +1257,6 @@ async function handlePost(request: Request) {
       const items = normalizeBudgetItems(input.items, true);
       if (!items || !items.length) return error("Revisa las prestaciones a presupuestar.");
       const budgetId = input.budgetId === undefined || input.budgetId === null || input.budgetId === "" ? null : Number(input.budgetId);
-      if (budgetId === null) {
-        const title = string(input.title, 180) || "Presupuesto";
-        const budgetDate = string(input.clinicalDate, 10);
-        const t = now();
-        const createdAt = /^\d{4}-\d{2}-\d{2}$/.test(budgetDate) && !Number.isNaN(Date.parse(budgetDate)) && budgetDate <= t.slice(0, 10) ? `${budgetDate}T12:00:00.000Z` : t;
-        const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: encodeBudgetData(withBudgetItemIds(items), { isAlternative: false, parentBudgetId: null }), status: "Borrador", createdAt }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
-        return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) }, { status: 201 });
-      }
       if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
       const [existing] = await db.select().from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
       if (!existing) return error("Presupuesto no encontrado.", 404);
