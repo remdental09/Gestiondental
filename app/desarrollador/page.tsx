@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { ContactInbox } from "@/components/contact-inbox";
 import { PrestadoresReview } from "@/components/prestadores-review";
+import { PharmacologyValidationPanel } from "@/components/pharmacology-validation-panel";
 import { dentistsCsv, type DashboardSummary, type DentistRow } from "@/lib/developer-dashboard";
 
 type Payload = { dentists: DentistRow[]; summary: DashboardSummary; generatedAt: string };
@@ -110,6 +111,7 @@ export default function PanelDesarrollador() {
         <ContactInbox refresh={refresh}/>
 
         <PrestadoresReview/>
+        {data && <PharmacologyValidationPanel/>}
 
         {data && (
           <section className="rounded-xl border border-[#e9e0d8] bg-white">
