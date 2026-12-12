@@ -18,7 +18,7 @@ try{
  const context=await browser.newContext({viewport:{width:1280,height:850}});
  const page=await context.newPage();page.setDefaultTimeout(35000);
  const A="a".repeat(64),B="b".repeat(64);
- let scope=A,next=100,posts=[];
+ let scope=A,next=100,posts=[],spaceWrites=0;
  const patient=(id,name)=>({id,name,birthDate:"1980-01-01",rut:"",phone:"",email:"",reason:"Control ficticio",status:"En tratamiento",allergies:"Sin registrar",history:"Sin registrar"});
  const patients=[patient(77,"Paciente Alfa Ficticio"),patient(78,"Paciente Beta Ficticio")];
  const old={id:9,patientId:77,title:"Folio antiguo de Alfa",items:[{label:"Control ficticio",amount:10000}],status:"Borrador",date:"12 dic 2026",isAlternative:false,parentBudgetId:null,editable:true};
@@ -37,6 +37,10 @@ try{
     const saved={id:++next,patientId:input.patientId,title:input.title,items:input.items,status:"Borrador",date:"12 dic 2026",isAlternative:false,parentBudgetId:null,editable:true};plans[scope].push(saved);return route.fulfill({json:{budget:saved}});
    }
    return route.fulfill({status:403,json:{error:"Escritura no prevista"}});
+  }
+  if(url.pathname==="/api/equipo"){
+   if(route.request().method()==="POST"){spaceWrites++;return route.fulfill({status:409,json:{error:"No se cambia de espacio en este fixture"}});}
+   return route.fulfill({json:{entry:"clinica",email:"dentista@example.test",profileComplete:true,hasClinics:true,supportOnly:false,link:null,space:{name:"Clínica ficticia",role:"admin",roleLabel:"Administrador",inClinic:true,manage:true},spaces:[{id:"clinic-a",name:"Clínica A",current:true},{id:"clinic-b",name:"Clínica B",current:false}],invitations:[],team:{titular:"Dentista ficticio",members:[]}}});
   }
   if(url.pathname==="/api/aranceles")return route.fulfill({json:{prices:{},hidden:[],names:{},preferences:{}}});
   if(url.pathname==="/api/aranceles/custom"||url.pathname==="/api/presupuesto/protocolos")return route.fulfill({json:{items:[]}});
@@ -66,6 +70,13 @@ try{
  assert.equal((await voice("save_budget_draft",78,{revision:d.revision},true)).ok,false);
  assert.equal((await voice("open_budget_draft",78,{title:"Otro"})).ok,false);
  assert.equal(posts.length,0);
+ // Explicitly declining a clinic switch must not change the server space or discard the parked draft.
+ let confirmText="";
+ page.once("dialog",async dialog=>{confirmText=dialog.message();await dialog.dismiss();});
+ await page.getByTestId("space-switcher").selectOption("clinic-b");
+ assert.match(confirmText,/Descartar el borrador no guardado/);
+ assert.equal(spaceWrites,0);
+ await parked.waitFor();
  const restored=await resume();
  assert.equal(restored.title,"Borrador exclusivo Alfa");assert.ok(restored.items.some(r=>r.label==="Corona Alfa ficticia"));
  assert.notEqual(restored.revision,d.revision);
