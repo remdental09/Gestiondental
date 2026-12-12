@@ -7,6 +7,7 @@ import qrcode from "qrcode-generator";
 import { ageFromBirthDate, parseMedications, MEDICATION_MAX, VIAS, VIAS_FRECUENTES, DOSE_UNITS, DOSE_UNIT_KEYS, TIME_UNITS, TIME_UNIT_KEYS, autoQuantityText, medicationDosis, medicationLine, type Medication, splitPrescriptionLines, isPrescriptionKind, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_KINDS, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
+import { askVoiceConfirmation, takeVoiceConfirmation } from "@/lib/live-voice-confirm";
 import { MedicationNameInput } from "@/components/medication-search";
 import { controlNotice, type MedicationSuggestion } from "@/lib/medication-catalog";
 import { ConsentSigningCard, PatientSignatureImage } from "@/components/consent-signing";
@@ -332,6 +333,13 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const saved = selection.selected;
       if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
       if (args.email === true && !selection.specified) return { done: false, emailed: false, candidates, message: `Confirma con el profesional el envío de ${saved.title}, folio ${documentFolio(saved.id)}, a ${patient.name} (${patient.email || "sin correo registrado"}). Repite con documentId ${saved.id} solo con su sí. No se envió nada.` };
+      if (args.email === true) {
+        if (!patient.email) return { done: false, emailed: false, message: "El paciente no tiene correo registrado." };
+        const confirmArgs = { ...args, patientId: patient.id, recipient: patient.email, documentId: saved.id };
+        if (!takeVoiceConfirmation("fill_clinical_document", confirmArgs)) return { ...askVoiceConfirmation("fill_clinical_document", confirmArgs, `¿Confirmas ${saved.status === "borrador" ? "emitir y " : ""}enviar ${saved.title}, folio ${documentFolio(saved.id)}, de ${patient.name} a ${patient.email}?`), candidates: [describeDocumentFolio(saved)], emailed: false };
+      }
+      // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
+      setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])] }));
       let doc = saved;
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
