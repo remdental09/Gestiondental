@@ -57,10 +57,18 @@ try{
   const done=await voice("send_budget_email",{reviewId:prep2.reviewId,confirmationId:q2.confirmationId});assert.equal(done.sent,true,JSON.stringify(done));assert.equal(sent,1);
   assert.equal(payload.mode,"total");assert.equal(payload.budgetId,99);assert.equal(payload.confirmation.digest,digest);assert.equal(payload.confirmation.to,"paciente@example.test");
   const replay=await voice("send_budget_email",{reviewId:prep2.reviewId,confirmationId:q2.confirmationId});assert.equal(replay.sent,false,JSON.stringify(replay));assert.equal(sent,1);
+  const closeReview=await voice("prepare_budget_email");assert.equal(closeReview.prepared,true,JSON.stringify(closeReview));
+  const closeQuestion=await voice("send_budget_email",{reviewId:closeReview.reviewId});assert.equal(closeQuestion.needsVoiceConfirmation,true);
+  const closed=await voice("close_budget_preview");assert.equal(closed.closed,true,JSON.stringify(closed));
+  await page.getByRole("button",{name:"Abrir PDF ficticio"}).waitFor({state:"visible"});
+  await page.getByRole("button",{name:"Abrir PDF ficticio"}).click();
+  await waitPreview("detailed");
+  const cancelled=await voice("send_budget_email",{reviewId:closeReview.reviewId,confirmationId:closeQuestion.confirmationId});assert.equal(cancelled.sent,false,JSON.stringify(cancelled));assert.equal(sent,1);
   const prep3=await voice("prepare_budget_email");assert.equal(prep3.prepared,true,JSON.stringify(prep3));
   const q3=await voice("send_budget_email",{reviewId:prep3.reviewId});assert.equal(q3.needsVoiceConfirmation,true,JSON.stringify(q3));uncertain=true;
   const failed=await voice("send_budget_email",{reviewId:prep3.reviewId,confirmationId:q3.confirmationId});assert.equal(failed.uncertain,true,JSON.stringify(failed));assert.equal(sent,2);
   const blocked=await voice("prepare_budget_email");assert.equal(blocked.uncertain,true);assert.equal(sent,2);
+  const unsafeClose=await voice("close_budget_preview");assert.equal(unsafeClose.closed,false);assert.equal(unsafeClose.uncertain,true);
   await page.screenshot({path:resolve(out,name+"-voz-pdf.png"),fullPage:true});
   console.log(name+": PDF visible, ficha exacta, autorización de un solo uso, cambio de modo, envío simulado e incertidumbre comprobados");
   await context.close();

@@ -66,6 +66,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const sending = useRef(false);
   const voiceReview=useRef<BudgetVoiceMailReview|null>(null);
   const uncertainDelivery=useRef(false);
+  const closingPreview=useRef(false);
   const [renderedKey, setRenderedKey] = useState("");
   const requestToken = useRef(0);
   const [problem, setProblem] = useState<string | null>(null);
@@ -221,6 +222,14 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   };
   useEffect(()=>registerBudgetDelivery({patientId:budget.patientId,budgetId,run:async(name,args,approved)=>{
     if(args.patientId!==budget.patientId||args.budgetId!==budgetId)return {ok:false,message:"La vista abierta no corresponde al presupuesto."};
+    if(closingPreview.current)return {ok:false,sent:false,message:"La vista previa se está cerrando."};
+    if(name==="close_budget_preview"){
+      if(preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,pending:true,closed:false,message:"Hay una operación en curso; espera a que termine antes de cerrar."};
+      if(uncertainDelivery.current)return {ok:false,closed:false,uncertain:true,message:"Hay un envío incierto. Revisa el correo enviado antes de cerrar la vista."};
+      if(dirty)return {ok:false,closed:false,message:"Hay cambios de diseño sin guardar; revísalos antes de cerrar."};
+      closingPreview.current=true;voiceReview.current=null;requestToken.current++;setTarget(null);onClose();
+      return {ok:true,closed:true,budgetId,message:"Vista previa cerrada. La autorización anterior quedó invalidada."};
+    }
     if(name==="preview_budget_pdf"){
       if(args.mode!=="detailed"&&args.mode!=="total"&&args.mode!=="no-prices")return {ok:false,message:"Elige un formato válido."};
       if(allUndefined&&args.mode!=="no-prices")return {ok:false,message:"Todas las prestaciones están sin precio. Usa el formato sin valores."};
@@ -243,7 +252,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     if(name!=="send_budget_email"||!target||!matchesBudgetMailReview(voiceReview.current,{id:args.reviewId,mode,...documentProof,...target,requestToken:requestToken.current}))return {sent:false,message:"Cambió el PDF o venció la revisión. Prepara nuevamente el correo."};
     if(!approved)return {sent:false,question:`¿Envío el presupuesto número ${budgetId}, formato ${modes.find(m=>m.value===mode)?.title}, al correo ${readEmailAloud(target.to)}?`};
     return sendNow();
-  }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,documentProof,busy,rendering,drawing,target,allUndefined]);
+  }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,documentProof,busy,rendering,drawing,target,allUndefined,dirty,onClose]);
   const blockSend = canEdit && dirty;
 
   return <>
