@@ -51,3 +51,19 @@ test("comparar plan almacenado detecta cambios concurrentes y permite asignar ID
  assert.equal(sameBudgetContents(plan.items,[{...plan.items[0],itemId:"abc"}]),true);
  assert.equal(sameBudgetContents(plan.items,[{label:"Control",amount:2000}]),false);
 });
+
+test("guardado por voz usa confirmación, versión de origen e idempotencia y relee el folio",()=>{
+ const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
+ const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+ const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
+ const migration=readFileSync(new URL("../drizzle/0065_budget_creation_request.sql",import.meta.url),"utf8");
+ assert.ok(liveBudgetNames.has("save_budget_draft"));
+ assert.match(panel,/askVoiceConfirmation\(item.name,callArgs,result.question\)/);
+ assert.match(page,/if\(!approved\)return \{ok:true,saved:false,question:/);
+ assert.match(page,/expectedBudgetVersion:budgetVoiceOriginal.current!.version/);
+ assert.match(page,/creationRequestId:request.id/);
+ assert.match(page,/saved:true,verified:true,budgetId:id/);
+ assert.match(route,/input.expectedBudgetVersion !== budgetVersionData/);
+ assert.match(route,/eq\(budgets.items,existing.items\)/);
+ assert.match(migration,/CREATE UNIQUE INDEX.*budgets_owner_creation_request_idx/);
+});
