@@ -4,15 +4,17 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Inicio muestra el post-it de recordatorios en la esquina y baja a la lista al tocarlo", () => {
+test("Inicio muestra una tarjeta por recordatorio y abre su texto completo al tocarla", () => {
   const page = read("app/page.tsx");
-  assert.match(page, /section==="Inicio"&&<ReminderPostIt items=\{reminders\.items\} now=\{reminders\.now\}\/>/);
+  assert.ok(page.includes('section==="Inicio"&&<ReminderPostIt items={reminders.items} now={reminders.now}/>'));
   const src = read("components/reminders.tsx");
   assert.match(src, /export function ReminderPostIt/);
-  assert.match(src, /scrollIntoView/);
-  assert.match(src, /id="recordatorios-panel"/);
-  assert.match(src, /y \{more\} más…/);
-  assert.match(src, /slice\(0, 3\)/);
+  assert.ok(src.includes("scrollIntoView"));
+  assert.ok(src.includes('id="recordatorios-panel"'));
+  assert.ok(src.includes('id={`recordatorio-${item.id}`}'));
+  assert.ok(src.includes('shown.map((item, slot) => <IndividualPostIt key={item.id}'));
+  assert.ok(src.includes('Ver recordatorio completo:'));
+  assert.ok(src.includes('+{more} más · Ver todos'));
 });
 
 test("el vuelo del post-it es CSS puro, con sombra que se afila, doblez y respeta «reducir movimiento»", () => {
@@ -24,14 +26,18 @@ test("el vuelo del post-it es CSS puro, con sombra que se afila, doblez y respet
   assert.doesNotMatch(css.slice(css.indexOf("Post-it de recordatorios")), /overflow-x:\s*(auto|scroll)/);
 });
 
-test("el post-it va en la fila del encabezado (su alto empuja los botones, no los tapa) y no recorta el mensaje", () => {
+test("los post-it quedan en una fila adaptable y el texto largo abre el recordatorio completo", () => {
   const page = read("app/page.tsx");
   assert.match(page, /max-md:order-1 max-md:self-start/);
   assert.match(page, /max-md:order-3/);
   const src = read("components/reminders.tsx");
   assert.match(src, /max-md:order-2 md:order-last/);
-  assert.doesNotMatch(src.slice(src.indexOf("export function ReminderPostIt")), /line-clamp/);
   assert.match(src, /measurePostIt/);
+  assert.ok(src.includes('title={item.text}'));
+  const css = read("app/globals.css");
+  assert.ok(css.includes('repeat(var(--paper-count), minmax(0, 144px))'));
+  assert.ok(css.includes('repeat(var(--paper-count), minmax(0, 1fr))'));
+  assert.ok(css.includes('max-width: 359px'));
 });
 
 import { KEYS, MAX_HEIGHT, layoutPostIt, sampleKeys, wrapText, startPostIt } from "../lib/postit-gl.ts";
@@ -98,14 +104,15 @@ test("si no caben todos, el papel crece hasta un máximo y el resto queda en «y
   assert.ok(un.height <= MAX_HEIGHT);
 });
 
-test("la X cierra el post-it solo hasta la próxima recarga y el vuelo se repite en cada inicio", () => {
+test("cada X solo oculta su tarjeta hasta la próxima recarga", () => {
   const src = read("components/reminders.tsx");
-  const post = src.slice(src.indexOf("export function ReminderPostIt"), src.indexOf("export function LegacyAutoRemindersCleanup"));
-  assert.match(post, /data-testid="reminder-postit-close"/);
-  assert.match(post, /setDismissed\(true\)/);
-  assert.doesNotMatch(post, /localStorage|sessionStorage/, "el cierre no se guarda: reaparece al recargar");
-  assert.match(post, /let postItPlayed = false/, "el vuelo es por carga de la app, así que se repite en cada inicio o recarga");
-  assert.match(read("app/globals.css"), /\.postit-x \{ animation/);
+  const post = src.slice(src.indexOf("const postItPlayed"), src.indexOf("export function LegacyAutoRemindersCleanup"));
+  assert.ok(post.includes('data-testid="reminder-postit-close"'));
+  assert.ok(post.includes("postItDismissed.add(item.id)"));
+  assert.ok(post.includes("setDismissed(previous => new Set([...previous, item.id]))"));
+  assert.doesNotMatch(post, /localStorage|sessionStorage|onAct\(/);
+  assert.ok(post.includes("const postItPlayed = new Set"));
+  assert.ok(read("app/globals.css").includes(".postit-card .postit-card-close"));
 });
 
 test("el formulario de recordatorio muestra el mensaje completo: área de texto que crece, letra pequeña, sin una sola línea", () => {
@@ -122,22 +129,68 @@ test("el formulario de recordatorio muestra el mensaje completo: área de texto 
 });
 
 
-test("al agregar o editar otro recordatorio, el papel HTML no queda oculto por el contexto WebGL anterior", () => {
+test("al agregar o editar otro recordatorio, un canvas anterior no puede ocultar el texto nuevo", () => {
   const src = read("components/reminders.tsx");
-  const post = src.slice(src.indexOf("export function ReminderPostIt"), src.indexOf("export function LegacyAutoRemindersCleanup"));
-  assert.ok(post.includes("dismissed || postItPlayed"), "no se reinicia WebGL tras el primer vuelo");
-  assert.ok(post.includes("glFrame?.signature === signature"), "un dibujo viejo no oculta el texto nuevo");
-  assert.ok(post.includes("key={signature} ref={canvasRef}"), "cada contenido tiene un lienzo distinto");
+  const post = src.slice(src.indexOf("const postItPlayed"), src.indexOf("export function LegacyAutoRemindersCleanup"));
+  assert.ok(post.includes("postItPlayed.has(item.id)"));
+  assert.ok(post.includes("glFrame?.signature === signature"));
+  assert.ok(post.includes("key={signature} ref={canvasRef}"));
   assert.ok(post.includes('addEventListener("webglcontextlost", fallback)'));
-  assert.ok(post.includes("setGlFrame(null)"), "al fallar o terminar el vuelo vuelve el HTML");
-  assert.ok(post.includes("setTimeout(fallback, mod.DUR * 1000 + 350)"));
-  assert.ok(post.includes('visibility: gl ? "visible" : "hidden"'), "el lienzo inactivo no tapa la nota");
-  assert.match(read("app/globals.css"), /\.postit-static \.postit-fly, \.postit-static \.postit-tape, \.postit-static \.postit-x \{ animation: none; \}/);
-  const first = { text: "Llamar al laboratorio", meta: "Nota" };
-  const second = { text: "Revisar insumos", meta: "Nota" };
-  const before = layoutPostIt("Recordatorios · 1", [first], measure);
-  const after = layoutPostIt("Recordatorios · 2", [first, second], measure);
-  assert.equal(before.rows.length, 1);
-  assert.equal(after.rows.length, 2);
-  assert.equal(after.rows[1].lines.join(" "), second.text);
+  assert.ok(post.includes("setGlFrame(null)"));
+  assert.ok(post.includes("setSettled(true)"));
+  assert.ok(post.includes('visibility: gl ? "visible" : "hidden"'));
+  assert.ok(post.includes('durationMs: POSTIT_DURATION_MS, delayMs: delay'));
+  assert.ok(post.includes('if (!run) return;'));
+  assert.ok(post.includes('onClose={() => {'));
+});
+
+
+import { POSTIT_COLORS, POSTIT_DURATION_MS, postItDelay, postItPreview, visiblePostIts } from "../lib/postit-display.ts";
+
+test("dos y tres recordatorios usan tarjetas separadas y colores distintos desde el segundo", () => {
+  const one = [{ id: 1, text: "Llamar al laboratorio" }];
+  const two = [...one, { id: 2, text: "Revisar instrumental" }];
+  const three = [...two, { id: 3, text: "Confirmar entrega" }];
+  for (const pending of [one, two, three]) {
+    const { shown, more } = visiblePostIts(pending, new Set());
+    assert.equal(shown.length, pending.length);
+    assert.equal(more, 0);
+    assert.equal(new Set(shown.map((_, slot) => POSTIT_COLORS[slot].light)).size, shown.length);
+  }
+  assert.ok(postItDelay(0) < postItDelay(1) && postItDelay(1) < postItDelay(2));
+  assert.ok(POSTIT_DURATION_MS + postItDelay(2) <= 2300);
+});
+
+test("cerrar una tarjeta no borra el recordatorio ni oculta las otras; aparecen los siguientes pendientes", () => {
+  const pending = Array.from({ length: 5 }, (_, index) => ({ id: index + 1 }));
+  const before = visiblePostIts(pending, new Set());
+  assert.deepEqual(before.shown.map(i => i.id), [1, 2, 3]);
+  assert.equal(before.more, 2);
+  const after = visiblePostIts(pending, new Set([2]));
+  assert.deepEqual(after.shown.map(i => i.id), [1, 3, 4]);
+  assert.equal(after.more, 1);
+  assert.equal(pending.length, 5);
+  assert.equal(visiblePostIts(pending, new Set([1,2,3,4,5])).shown.length, 0);
+});
+
+test("la vista compacta no altera el recordatorio completo y limita el texto largo", () => {
+  const long = "Revisar instrumental y documentación ".repeat(12);
+  const preview = postItPreview(long);
+  assert.ok(preview.endsWith("…"));
+  assert.ok(Array.from(preview).length <= 110);
+  assert.equal(postItPreview("Llamar al laboratorio"), "Llamar al laboratorio");
+  assert.ok(long.length > preview.length);
+});
+
+
+test("WebGL se intenta también en móviles y se escala al ancho de cada papel", () => {
+  const src = read("components/reminders.tsx");
+  const post = src.slice(src.indexOf("const postItPlayed"), src.indexOf("export function LegacyAutoRemindersCleanup"));
+  assert.ok(post.includes("canvas.parentElement?.clientWidth"));
+  assert.ok(post.includes("cardWidth / mod.PW"));
+  assert.ok(post.includes("if (!canvas)"));
+  assert.ok(!post.includes("(min-width: 768px)"));
+  const css = read("app/globals.css");
+  assert.ok(!css.includes(".postit-card-canvas { display: none; }"));
+  assert.ok(post.includes("prefers-reduced-motion: reduce"));
 });

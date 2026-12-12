@@ -1,0 +1,40 @@
+name: Pósits · prueba Chromium
+on:
+  pull_request:
+    paths:
+      - 'components/reminders.tsx'
+      - 'lib/postit-gl.ts'
+      - 'lib/postit-display.ts'
+      - 'app/globals.css'
+      - 'tests/browser/postit*'
+      - 'scripts/test-postit-browser.mjs'
+      - '.github/workflows/postit-browser.yml'
+permissions:
+  contents: read
+jobs:
+  postit-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Instalar Chromium de prueba
+        run: |
+          npm install --prefix "$RUNNER_TEMP/postit-browser" --no-package-lock playwright@1.56.1
+          node "$RUNNER_TEMP/postit-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Probar vuelo y cierre en escritorio y móvil
+        run: |
+          export POSTIT_PLAYWRIGHT_MODULE="$RUNNER_TEMP/postit-browser/node_modules/playwright/index.mjs"
+          node scripts/test-postit-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postit-browser
+          path: artifacts/postit-browser/
+          if-no-files-found: ignore
