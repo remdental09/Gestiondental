@@ -1,4 +1,10 @@
 /** Puente local entre el orquestador y el único revisor clínico de la ficha. No guarda ni llama a IA por su cuenta. */
+/** Fecha explícita inválida nunca se sustituye silenciosamente por hoy. */
+export function validClinicalDictationDate(value: unknown, today: string): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value > today) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
+}
 export type LiveDictationRequest = { patientId: number; transcript: string; clinicalDate?: string; isCurrent: () => boolean };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
 export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean };

@@ -2,6 +2,7 @@
 
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { dxStartsChecked, reviewableDiagnoses, withoutAutoProposal } from "@/lib/dictation/diagnosis-review";
+import { icd10For } from "@/lib/icd10";
 import { chileDay } from "@/lib/chile-day";
 import { formatRut, validRut } from "@/lib/clinician-profile";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -757,7 +758,7 @@ export function ClinicalDictation({
       acceptedAppointments.push({ key: `cita:${item.id}:${item.dayValue}:${item.timeValue}`, day: item.dayValue, time: item.timeValue, reason: item.reason.trim() });
     }
     let acceptedControl: { dueOn: string; reason: string; note: string } | null = null;
-    if (controlItem?.decision === "accepted") {
+    if (!voiceOriginRef.current && controlItem?.decision === "accepted") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(controlItem.dueOn)) reviewWarnings.push(`Próximo control «${controlItem.said}»: revisa la fecha; no se programó.`);
       else acceptedControl = { dueOn: controlItem.dueOn, reason: controlItem.reason.trim() || "Control", note: controlItem.note.trim() };
     }
@@ -1061,7 +1062,7 @@ export function ClinicalDictation({
     setOpen(true);
     const data = await structure(request.transcript, true);
     if (!data || data.aiError) return {prepared:false,shown:true,saved:false,motorFailed:true,message:"El motor clínico informó un fallo. Revisa el aviso en la hoja de dictado; nada se guardó. No abras otro borrador automáticamente."};
-    return {prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
+    return {prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
   };
   useEffect(() => {
     if (!prominent) return;

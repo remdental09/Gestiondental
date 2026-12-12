@@ -36,3 +36,8 @@ test('usa exclusivamente el motor de la ficha con contexto y bloquea acciones ad
  assert.match(review,/voiceOriginRef.current \|\| item.decision !== "accepted"/);
  assert.match(review,/budgetize && !voiceOriginRef.current/);
 });
+
+test('un control futuro originado por dictado de voz no crea citas por la vía clínica',()=>{
+ const review=readFileSync(new URL('../components/clinical-dictation.tsx',import.meta.url),'utf8');
+ assert.match(review,/!voiceOriginRef.current && controlItem\?\.decision === "accepted"/);
+});
