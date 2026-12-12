@@ -10,7 +10,7 @@ const clock = (over = {}) => ({ now: 0, startedAt: 0, lastActivityAt: null, work
 test('Niza se desactiva a los 15 segundos de silencio', () => {
   assert.equal(LIVE_IDLE_SECONDS, 15);
   assert.match(IDLE_NOTICE, /15 segundos de silencio/);
-  assert.ok(LIVE_FIRST_WAKE_SECONDS > LIVE_IDLE_SECONDS);
+  assert.equal(LIVE_FIRST_WAKE_SECONDS, LIVE_IDLE_SECONDS);
 });
 
 test('sin trabajo, 15 segundos de silencio después de lo último que se dijo la apagan', () => {
@@ -35,9 +35,11 @@ test('los 15 segundos cuentan recién desde que terminó el trabajo', () => {
   assert.deepEqual(silenceVerdict(clock({ now: 85 * S, lastActivityAt: 78 * S, lastWorkAt: 70 * S })), { close: false });
 });
 
-test('mostrando algo o con una tarea guiada espera más (1 min / 90 s)', () => {
-  assert.deepEqual(silenceVerdict(clock({ now: 40 * S, lastActivityAt: 0, holdSeconds: 60 })), { close: false });
-  assert.deepEqual(silenceVerdict(clock({ now: 60 * S, lastActivityAt: 0, holdSeconds: 60 })), { close: true, reason: 'idle' });
+test('mostrar algo o esperar una tarea no amplía el silencio', () => {
+  for (const holdSeconds of [0, 60, 90]) {
+    assert.deepEqual(silenceVerdict(clock({ now: 14 * S, lastActivityAt: 0, holdSeconds })), { close: false });
+    assert.deepEqual(silenceVerdict(clock({ now: 15 * S, lastActivityAt: 0, holdSeconds })), { close: true, reason: 'idle' });
+  }
 });
 
 test('tope de trabajo para cuidar los créditos: 3 minutos sin ninguna conversación', () => {
@@ -46,9 +48,9 @@ test('tope de trabajo para cuidar los créditos: 3 minutos sin ninguna conversac
   assert.match(WORK_LIMIT_NOTICE, /3 minutos/);
 });
 
-test('si nadie habla en los primeros 30 s se apaga, salvo que esté trabajando', () => {
-  assert.deepEqual(silenceVerdict(clock({ now: 29 * S })), { close: false });
-  assert.deepEqual(silenceVerdict(clock({ now: 30 * S })), { close: true, reason: 'no_speech' });
+test('si nadie habla en los primeros 15 s se apaga, salvo que esté trabajando', () => {
+  assert.deepEqual(silenceVerdict(clock({ now: 14 * S })), { close: false });
+  assert.deepEqual(silenceVerdict(clock({ now: 15 * S })), { close: true, reason: 'no_speech' });
   assert.deepEqual(silenceVerdict(clock({ now: 30 * S, working: true })), { close: false });
 });
 
@@ -59,9 +61,9 @@ test('trabajo = función de SpeakDent, respuesta del modelo o delegación aún s
   assert.equal(isLiveWorking({ pendingCalls: 0, responseBusy: false, delegating: true }), true);
 });
 
-test('voz del profesional, voz de Niza y la conversación delegada reinician el silencio', () => {
-  for (const type of ['session.resumed', 'session.input_transcript.delta', 'session.output_transcript.delta', 'session.output_audio.delta', 'session.delegation.created', 'response.event']) assert.equal(isSilenceBreaker(type), true, type);
-  for (const type of ['session.started', 'session.paused', 'session.usage.updated', undefined]) assert.equal(isSilenceBreaker(type), false, String(type));
+test('solo eventos de voz reinician el silencio', () => {
+  for (const type of ['session.input_transcript.delta', 'session.output_transcript.delta', 'session.output_audio.delta', 'input_audio_buffer.speech_started', 'input_audio_buffer.speech_stopped']) assert.equal(isSilenceBreaker(type), true, type);
+  for (const type of ['session.started', 'session.paused', 'session.usage.updated', 'session.resumed', 'session.delegation.created', 'response.event', undefined]) assert.equal(isSilenceBreaker(type), false, String(type));
   for (const type of ['session.started', 'session.paused', 'session.usage.updated', undefined]) assert.equal(isConversationActivity(type), false, String(type));
 });
 
@@ -80,3 +82,11 @@ test('la sesión se crea sin idle_timeout_s (OpenAI pausaba la voz en plena tare
   // session.paused ya no cierra la llamada por sí sola.
   assert.doesNotMatch(panel, /message\.type === "session\.paused"/);
 });
+
+ test('cierre automático cancela el reloj antes de cerrar el transporte',()=>{
+ const panel=read('../components/gpt-live-panel.tsx');
+ assert.match(panel,/voiceStatusRef\.current === "closing"\) return/);
+ assert.match(panel,/holdSeconds: 0/);
+ assert.match(panel,/response\.done/);
+ assert.match(panel,/response\.cancelled/);
+ });

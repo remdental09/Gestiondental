@@ -6,10 +6,10 @@ import { LIVE_IDLE_SECONDS } from "../lib/live-idle.ts";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("mostrando un resultado Niza espera un minuto, no los 15 segundos de siempre", () => {
-  assert.equal(LIVE_SHOW_IDLE_SECONDS, 60);
+test("mostrar un resultado respeta el límite de 15 segundos", () => {
+  assert.equal(LIVE_SHOW_IDLE_SECONDS, 15);
   assert.equal(LIVE_IDLE_SECONDS, 15);
-  assert.match(VIEW_IDLE_NOTICE, /60 segundos/);
+  assert.match(VIEW_IDLE_NOTICE, /15 segundos/);
 });
 
 test("las dos órdenes existen, no piden datos y están en las herramientas de Niza", () => {
@@ -53,19 +53,19 @@ test("con un borrador de evolución abierto no se dice que se volvió al micróf
   assert.match(read("../components/gpt-live-panel.tsx"), /launcherUsedRef\.current, !!draftRef\.current,/);
 });
 
-test("el panel espera un minuto mientras muestra y vuelve solo al micrófono al terminar", () => {
+test("el panel conserva el límite de 15 segundos mientras muestra y vuelve al micrófono al terminar", () => {
   const panel = read("../components/gpt-live-panel.tsx");
   assert.match(panel, /liveViewNames\.has\(item\.name\)/);
-  assert.match(panel, /holdSeconds: holdSecondsNow\(\)/);
-  assert.match(panel, /viewingRef\.current \? LIVE_SHOW_IDLE_SECONDS : taskIsActive/);
-  assert.match(panel, /silenceVerdict\([\s\S]{0,600}idleNoticeNow\(\)[\s\S]{0,40}finishSession\(\)/);
+  assert.match(panel, /holdSeconds: 0/);
+  assert.doesNotMatch(panel, /viewingRef\.current \? LIVE_SHOW_IDLE_SECONDS/);
+  assert.match(panel, /silenceVerdict\([\s\S]{0,600}IDLE_NOTICE[\s\S]{0,40}finishSession\(\)/);
   assert.match(panel, /!sessionOpen && returnToMicRef\.current && launcherUsedRef\.current\) \{ returnToMicRef\.current = false; setLauncher\(true\)/);
   assert.match(panel, /isSilenceBreaker\(message\.type\)\) lastActivityAtRef\.current = Date\.now\(\)/);
 });
 
 test("el profesional sabe qué decir para volver: aviso en pantalla y Niza se lo recuerda", () => {
   assert.match(VIEW_RETURN_HINT, /vuelve al micrófono/);
-  assert.match(VIEW_RETURN_HINT, /1 minuto/);
+  assert.match(VIEW_RETURN_HINT, /15 segundos/);
   assert.match(LIVE_VIEW_INSTRUCTION, /recuérdale que puede decir «vuelve al micrófono»/);
   assert.match(liveViewResult("show_app", true).message, /vuelve al micrófono/);
   assert.match(read("../components/gpt-live-panel.tsx"), /niza-return-hint/);

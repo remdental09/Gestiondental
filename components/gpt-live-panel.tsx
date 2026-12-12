@@ -32,10 +32,10 @@ import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { santiagoToday } from "@/lib/dictation/spoken";
-import { LIVE_TASK_IDLE_SECONDS, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, TASK_IDLE_NOTICE, writeLiveTask, type LiveTask } from "@/lib/live-task";
+import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
-import { LIVE_SHOW_IDLE_SECONDS, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE, VIEW_RETURN_HINT } from "@/lib/live-view";
+import { liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -196,16 +196,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const streamRef = useRef<MediaStream | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
-  // «Muéstrame» / «vuelve al micrófono»: ver lib/live-view.ts. viewing = Niza está mostrando algo (espera 1 min en silencio);
+  // «Muéstrame» / «vuelve al micrófono»: ver lib/live-view.ts. viewing = Niza está mostrando algo;
   // returnToMic = al terminar la conversación se vuelve a la pantalla del micrófono; launcherRef/launcherUsedRef = estado de esa pantalla.
   const viewingRef = useRef(false);
   const returnToMicRef = useRef(false);
-  // Tarea en curso (ingreso o formulario caja por caja): no se corta a los 15 s y, si se corta, se retoma (lib/live-task.ts).
+  // Tarea en curso: se conserva para retomar tras cerrar la voz por silencio (lib/live-task.ts).
   const taskRef = useRef<LiveTask | null>(null);
   useEffect(() => { taskRef.current = readLiveTask(); }, []);
   const setTask = (task: LiveTask | null) => { taskRef.current = task; writeLiveTask(task); };
-  const holdSecondsNow = () => viewingRef.current ? LIVE_SHOW_IDLE_SECONDS : taskIsActive(taskRef.current) ? LIVE_TASK_IDLE_SECONDS : 0;
-  const idleNoticeNow = () => viewingRef.current ? VIEW_IDLE_NOTICE : taskIsActive(taskRef.current) ? TASK_IDLE_NOTICE : IDLE_NOTICE;
   const launcherRef = useRef(false);
   const launcherUsedRef = useRef(false);
   const sessionIdRef = useRef("");
@@ -360,6 +358,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [releaseMedia]);
 
   const finishSession = () => {
+    if (voiceStatusRef.current === "closing") return;
+    voiceStatusRef.current = "closing";
+    if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
+    silenceTimerRef.current = null;
     orchestratorRef.current.endSession();
     stopCreditTimer();
     const channel = channelRef.current;
@@ -393,7 +395,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const workingNow = () => liveDictationBridge.isSaving(screenRef.current?.patientId) || isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, delegating: delegatingRef.current });
   const markWork = () => { lastWorkAtRef.current = Date.now(); };
 
-  // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s (1 min mostrando, 90 s en una tarea guiada).
+  // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s en todas las vistas.
   const startSilenceClock = () => {
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
     connectedAtRef.current = Date.now();
@@ -402,9 +404,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const now = Date.now();
       const working = workingNow();
       if (working) lastWorkAtRef.current = now;
-      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: holdSecondsNow() });
+      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0 });
       if (!verdict.close) return;
-      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : idleNoticeNow());
+      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : IDLE_NOTICE);
       finishSession();
     }, 1000);
   };
@@ -851,8 +853,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
             });
           }
-          if (inner?.type === "response.completed" || inner?.type === "response.failed" || inner?.type === "response.incomplete") {
-            activeResponseIdsRef.current.delete(inner.response?.id ?? "unknown");
+          if (inner?.type === "response.completed" || inner?.type === "response.done" || inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") {
+            if (inner.response?.id) activeResponseIdsRef.current.delete(inner.response.id);
+            else activeResponseIdsRef.current.clear();
+            if (inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") awaitingToolReplyRef.current = false;
             responseBusyRef.current = activeResponseIdsRef.current.size > 0 || awaitingToolReplyRef.current;
             markWork();
           }
@@ -862,11 +866,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; markWork(); }
-        if (message.type === "error") delegatingRef.current = false;
+        if (message.type === "error") {
+          delegatingRef.current = false;
+          awaitingToolReplyRef.current = false;
+          activeResponseIdsRef.current.clear();
+          responseBusyRef.current = false;
+          markWork();
+        }
         // session.paused ya no debería llegar (la sesión se crea sin idle_timeout_s); si llega, no se cierra: decide el reloj de silencio.
         if (message.type === "session.started") {
+          if (voiceStatusRef.current === "closing") return;
+          voiceStatusRef.current = "connected";
           setVoiceStatus("connected");
-          startSilenceClock(); // si nadie habla en 30 s se apaga; después, 15 s de silencio sin trabajo en curso
+          startSilenceClock(); // 15 s de silencio sin trabajo en curso
           // Habla primero para que se note que ya está activa (una sola vez por sesión).
           const greeting = greetingRef.current;
           greetingRef.current = "";
