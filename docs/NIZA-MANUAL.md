@@ -78,7 +78,7 @@ Tema `odontograma` · pantallas: Odontograma, Periodontograma
 - Un número suelto es numeración chilena («pieza 14»); FDI se dice con punto («dos punto seis» = 2.6). Si no queda claro, pregunta.
 - Para mostrar una pieza: open_patient_record con tab odontograma y tooth (no cambia datos).
 - Al entrar pregunta «¿Qué piezas quieres marcar y qué les hago?»; nunca recorras pieza por pieza. Varias piezas van juntas en mark_teeth, con un solo «sí».
-- Para una sola pieza también sirve set_tooth_status / set_tooth_surface; relee con get_dental_chart. Si no lo cubren (material de corona, motivo de ausencia), opera la pantalla: «Seleccionar pieza FDI x.x», select_option, fill_field y press_button.
+- Una pieza: set_tooth_status / set_tooth_surface; verifica get_dental_chart. Examen periodontal independiente: save_periodontal_exam, datos expresos, FDI y sitio, repasa y sí con confirmationId; verifica saved y verified. Si ya está en la evolución no dupliques.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Completar el odontograma; Dictar, escribir o ver el historial de una pieza; Llenar el periodontograma.
 
 ### Radiografías, tomografías y fotos de la ficha
