@@ -25,9 +25,10 @@ test("migraciones 0065-0067 preservan planes, alternativas, abonos, cuotas, asig
   const columns="id,owner_id,patient_id,title,items,status,created_at",tables=["payments","payment_allocations","payment_schedules","payment_schedule_installments","payment_schedule_allocations","budget_trash"];
   const before=rows(db,"budgets",columns),other=Object.fromEntries(tables.map(table=>[table,rows(db,table)]));
   const pending=planMigrations(names,names.filter(x=>x<"0065")).run;
-  assert.deepEqual(pending,["0065_budget_creation_request.sql","0066_budget_mail_delivery.sql","0067_budget_creation_receipts.sql"]);
-  apply(db,pending[0]);db.prepare("UPDATE budgets SET creation_request_id=? WHERE id=3").run("previous-key");
-  for(const name of pending.slice(1))apply(db,name);
+  const budgetMigrations=["0065_budget_creation_request.sql","0066_budget_mail_delivery.sql","0067_budget_creation_receipts.sql"];
+  // Main may acquire independent additive migrations in parallel. Require the budget order without ignoring any additional SQL.
+  assert.deepEqual(pending.filter(name=>budgetMigrations.includes(name)),budgetMigrations);
+  for(const name of pending){apply(db,name);if(name===budgetMigrations[0])db.prepare("UPDATE budgets SET creation_request_id=? WHERE id=3").run("previous-key");}
   assert.deepEqual(rows(db,"budgets",columns),before);for(const table of tables)assert.deepEqual(rows(db,table),other[table],table);
   assert.equal(db.prepare("SELECT count(*) n FROM budgets WHERE creation_request_id IS NULL").get().n,2);
   assert.deepEqual({...db.prepare("SELECT owner_id,patient_id,budget_id FROM budget_creation_requests WHERE request_id='previous-key'").get()},{owner_id:"other",patient_id:8,budget_id:3});
