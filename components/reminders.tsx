@@ -341,8 +341,8 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
       if (finishTimer !== undefined) window.clearTimeout(finishTimer);
       const release = stop; stop = null; release?.();
     };
-    // En pantallas pequeñas se usa el mismo vuelo CSS existente: menos contextos GPU.
-    if (!canvas || !window.matchMedia?.("(min-width: 768px)").matches) {
+    // WebGL también en móviles; CSS solo cuando el lienzo o el contexto no está disponible.
+    if (!canvas) {
       finishTimer = window.setTimeout(fallback, POSTIT_DURATION_MS + delay + 50);
       return () => { cancelled = true; window.clearTimeout(finishTimer); };
     }
@@ -350,7 +350,8 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
     finishTimer = window.setTimeout(fallback, POSTIT_DURATION_MS + delay + 150);
     void import("@/lib/postit-gl").then(mod => {
       if (cancelled || lost) return;
-      const scale = 144 / mod.PW;
+      const cardWidth = canvas.parentElement?.clientWidth ?? 144;
+      const scale = Math.max(0.25, cardWidth / mod.PW);
       const content = mod.measurePostIt("Recordatorio", [{ text: preview, meta }]);
       const height = Math.ceil(content.height * scale + 140);
       canvas.style.height = `${height}px`;
@@ -369,7 +370,8 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, signature]);
-  const gl = glFrame?.signature === signature;
+  const activeFrame = glFrame?.signature === signature ? glFrame : null;
+  const gl = activeFrame !== null;
   const style = {
     "--paper-light": palette.light, "--paper-dark": palette.dark,
     "--paper-ink": palette.ink, "--paper-accent": palette.accent, "--paper-fold": palette.fold,
@@ -377,7 +379,7 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
     "--paper-delay": `${delay}ms`, "--paper-duration": `${POSTIT_DURATION_MS}ms`,
   } as CSSProperties;
   return <article className={"postit-wrap postit-card relative min-w-0 " + (gl ? "postit-gl" : settled ? "postit-static" : "")} style={style} data-testid="reminder-postit-card" data-color={palette.light}>
-    <canvas key={signature} ref={canvasRef} aria-hidden="true" className="postit-card-canvas pointer-events-none absolute z-20" style={{ height: gl ? glFrame.height : 270, visibility: gl ? "visible" : "hidden" }} />
+    <canvas key={signature} ref={canvasRef} aria-hidden="true" className="postit-card-canvas pointer-events-none absolute z-20" style={{ height: activeFrame?.height ?? 270, visibility: gl ? "visible" : "hidden" }} />
     <button type="button" onClick={onClose} aria-label={`Ocultar recordatorio: ${item.text}`} title="Ocultar por ahora" data-testid="reminder-postit-close" className="postit-x postit-card-close absolute z-30 grid place-items-center"><X className="size-4" aria-hidden="true" /></button>
     <div className="postit-fly relative">
       <span className="postit-dust" aria-hidden="true" />
