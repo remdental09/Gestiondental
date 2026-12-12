@@ -113,7 +113,7 @@ export async function GET(request: Request) {
         amountUsd: (Number(summary?.estimated_cost_micros) || 0) / 1_000_000,
       },
       officialOrganizationCost: developerView ? official : null,
-      officialCostConfigured: Boolean(adminKey && managesSpace(user)),
+      officialCostConfigured: Boolean(adminKey && developerView),
       recentSessions: recent.results.map(row => ({
         createdAt: row.created_at,
         finalizedAt: row.finalized_at,
