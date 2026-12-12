@@ -29,7 +29,9 @@ try{
   if(url.origin!==origin)return route.abort();
   if(url.pathname==="/api/clinical"){
    if(route.request().method()==="GET")return route.fulfill({json:read()});
-   const input=route.request().postDataJSON();posts.push(input);
+   const input=route.request().postDataJSON();
+   if(!["addBudget","updateBudget","addBudgetItems","resolveBudgetCreation"].includes(input.action)){console.log("POST ajeno al presupuesto, simulado:",input.action);return route.fulfill({status:403,json:{error:"Fixture aislado"}});}
+   posts.push(input);
    if(input.expectedBudgetScope!==scope)return route.fulfill({status:409,json:{error:"Espacio distinto"}});
    if(input.action==="addBudget"){
     const saved={id:++next,patientId:input.patientId,title:input.title,items:input.items,status:"Borrador",date:"12 dic 2026",isAlternative:false,parentBudgetId:null,editable:true};plans[scope].push(saved);return route.fulfill({json:{budget:saved}});
