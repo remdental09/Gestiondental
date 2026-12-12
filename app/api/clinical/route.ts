@@ -121,10 +121,17 @@ const NOT_BUDGET_OWNER = "Este presupuesto lo armó otro profesional: solo él o
 async function budgetViewWithAuthor(b: typeof budgets.$inferSelect, spaceId: string, authors?: Map<number, { author_id: string; author_name: string }>) {
   const db = teamDb();
   const rows = authors ?? (db ? await budgetAuthorsOf(db, spaceId).catch(() => null) : new Map());
+  const clinicalDb=getDb();
+  const scheduleData=await Promise.all([
+    clinicalDb.select().from(paymentSchedules).where(and(eq(paymentSchedules.ownerId,spaceId),eq(paymentSchedules.patientId,b.patientId),eq(paymentSchedules.budgetId,b.id))).orderBy(desc(paymentSchedules.createdAt)),
+    clinicalDb.select().from(paymentScheduleInstallments).where(and(eq(paymentScheduleInstallments.ownerId,spaceId),eq(paymentScheduleInstallments.patientId,b.patientId),eq(paymentScheduleInstallments.budgetId,b.id))).orderBy(paymentScheduleInstallments.number),
+  ]).then(([schedules,installments])=>({paymentSchedules:schedules.map(row=>({
+    id:row.id,patientId:row.patientId,budgetId:row.budgetId,totalAmount:row.totalAmount,installmentCount:row.installmentCount,frequency:row.frequency as PaymentScheduleFrequency,firstDueOn:row.firstDueOn,status:row.status==="replaced"?"replaced" as const:"active" as const,createdAt:row.createdAt,installments:installments.filter(item=>item.scheduleId===row.id).map(item=>({id:item.id,scheduleId:item.scheduleId,number:item.number,amount:item.amount,dueOn:item.dueOn}))
+  }))})).catch(()=>({}));
   // Si no se pudo leer el autor, la ficha no ofrece editar (el servidor igual lo valida al guardar).
-  if (!rows) return { ...budgetView(b), authorName: "", mine: false, editable: false };
+  if (!rows) return { ...budgetView(b), ...scheduleData, authorName: "", mine: false, editable: false };
   const access = await budgetAccess(spaceId, b.id, rows).catch(() => ({ editable: false, mine: false }));
-  return { ...budgetView(b), authorName: rows.get(b.id)?.author_name || "", ...access };
+  return { ...budgetView(b), ...scheduleData, authorName: rows.get(b.id)?.author_name || "", ...access };
 }
 // This snapshot is supplied by a private runtime secret, never committed to Git.
 function calendarSnapshot(email: string, persisted: typeof calendarEvents.$inferSelect[]) {
@@ -1257,7 +1264,7 @@ async function handlePost(request: Request) {
       const items = normalizeBudgetItems(input.items, true);
       if (!items || !items.length) return error("Revisa las prestaciones a presupuestar.");
       const budgetId = input.budgetId === undefined || input.budgetId === null || input.budgetId === "" ? null : Number(input.budgetId);
-      if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
+      if (budgetId === null || !Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
       const [existing] = await db.select().from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
       if (!existing) return error("Presupuesto no encontrado.", 404);
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
@@ -1354,6 +1361,7 @@ async function handlePost(request: Request) {
       const paid = existingPayments.reduce((sum, payment) => sum + payment.amount, 0);
       const balance = Math.max(0, budgetTotals(budgetData.items).total - paid);
       if (balance <= 0) return error("Este presupuesto ya no tiene saldo pendiente.", 409);
+      if (input.expectedBalance !== balance || input.expectedActiveScheduleId !== (activeSchedules[0]?.id ?? null)) return error("El saldo o el plan de cuotas cambió desde la vista previa. Actualiza la ficha y revisa las cuotas antes de confirmar.",409);
       const planned = buildPaymentInstallments(balance, installmentCount, firstDueOn, frequency);
       if (planned.length !== installmentCount) return error("El saldo no permite crear esa cantidad de cuotas iguales.");
       const raw = (env as unknown as { DB?: { prepare(sql: string): { bind(...values: unknown[]): unknown }; batch(statements: unknown[]): Promise<unknown[]> } }).DB;
