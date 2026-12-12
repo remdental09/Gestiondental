@@ -8,6 +8,7 @@ import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNiza
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
+import { NizaTrace, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
@@ -465,12 +466,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
+            const enqueuedAt=performance.now();
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               const diagnosticStarted=performance.now();
+              const trace=new NizaTrace(item.name,diagnosticStarted-enqueuedAt);
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
-              try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) callArgs = parsed; } catch { callArgs = {}; }
+              try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
               const voiceApproved = liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs);
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
@@ -528,7 +531,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if (item.name === "delete_reminder" && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, "¿Elimino ese recordatorio?"));
                   else {
                     const call = async (body: Record<string, unknown> | null) => {
-                      const response = await fetch("/api/recordatorios", body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store", credentials: "same-origin" });
+                      const response = await trace.run("http",()=>fetch("/api/recordatorios", body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store", credentials: "same-origin" }),r=>traceHttp(r.status));
                       const data = await response.json().catch(() => ({})) as Record<string, unknown>;
                       return { ok: response.ok, data };
                     };
@@ -554,7 +557,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   } else {
                     const results: unknown[] = [];
                     for (const action of plan.actions) {
-                      const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:action.name,args:action.args,approved:true})});
+                      const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:action.name,args:action.args,approved:true})}),r=>traceHttp(r.status));
                       results.push(response.ok ? await response.json().catch(() => null) : null);
                     }
                     window.dispatchEvent(new Event("gd-clinical-updated"));
@@ -579,28 +582,31 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   let navArgs: unknown = {};
                   try { navArgs = JSON.parse(item.arguments || "{}"); target = parseLiveNavigation(item.name, navArgs); } catch { target = null; }
                   const navigate = navigateRef.current;
+                  trace.add("context",target&&navigate?"ok":"blocked");
                   // Destino fuera del mapa: se rechaza con la lista válida para que Niza se corrija sola.
                   const result: NavigationResult & { validDestinations?: string[] } = !target
                     ? { shown: false, ...liveNavigationProblem(item.name, navArgs) }
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
+                  trace.add("navigation",result.shown?"ok":"failed");
                   setNavigationMessage(result.message);
                   if (result.shown) await settle();
                   const exactImage = result.shown && target && (target.kind==="received_file" || target.kind==="patient"&&target.imageId!==undefined) ? await verifyVoiceImage(target.kind==="received_file"?"received":"patient",target.imageId!) : null;
-                  if(exactImage)setNavigationMessage(exactImage.message);
+                  if(exactImage){trace.add("viewer",exactImage.shown?"ok":"failed");setNavigationMessage(exactImage.message);}
                   output = JSON.stringify({ ...result, ...exactImage, state: screenState() });
                 } else if (item.name === "review_patient_image") {
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;imageId?:unknown;mode?:unknown};
                   const patientId=args.patientId, imageId=args.imageId;
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId;
                   if (typeof patientId!=="number"||!Number.isSafeInteger(patientId)||patientId<=0||typeof imageId!=="number"||!Number.isSafeInteger(imageId)||imageId<=0||!current()||!(args.mode==="recover"||args.mode==="photo_quality")) {
+                    trace.add("context","blocked");
                     output=JSON.stringify({retrieved:false,analyzed:false,message:"Abre primero la ficha e imagen exactas. No se recuperó ningún archivo."});
                   } else {
-                    const selected=await verifyVoiceImage("patient",imageId);
+                    const selected=await trace.run("viewer",()=>verifyVoiceImage("patient",imageId),v=>v.contentLoaded===true?"ok":"failed");
                     if(selected.contentLoaded!==true||!current()) output=JSON.stringify({retrieved:false,analyzed:false,message:"No pude verificar la imagen raster exacta en la ficha abierta."});
                     else {
-                      const response=await fetch("/api/live/visual",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId,imageId,mode:args.mode})});
+                      const response=await trace.run("http",()=>fetch("/api/live/visual",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId,imageId,mode:args.mode})}),r=>traceHttp(r.status));
                       const result=await response.json() as Record<string,unknown>;
-                      const sameImage=await verifyVoiceImage("patient",imageId);
+                      const sameImage=await trace.run("viewer",()=>verifyVoiceImage("patient",imageId),v=>v.contentLoaded===true?"ok":"failed");
                       output=JSON.stringify(current()&&sameImage.contentLoaded===true?result:{retrieved:false,analyzed:false,message:"Cambió la ficha o imagen durante la consulta; resultado descartado."});
                     }
                   }
@@ -610,7 +616,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const payload = item.name === "consult_dental_knowledge" || item.name === "consult_clinical_catalog" ? {query:specialistArgs.query,...(item.name === "consult_clinical_catalog" ? {catalog:specialistArgs.catalog} : {})} : item.name === "structure_patient_anamnesis"
                     ? {transcript:specialistArgs.transcript,mode:specialistArgs.mode === "interview" ? "interview" : "dictation"}
                     : {kind:specialistArgs.kind,transcript:specialistArgs.transcript};
-                  const response = await fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+                  const response = await trace.run("http",()=>fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}),r=>traceHttp(r.status));
                   const result = await response.json() as Record<string, unknown>;
                   if (item.name === "structure_patient_anamnesis" && response.ok && result.anamnesis && typeof result.anamnesis === "object") {
                     const patientId = Number(specialistArgs.patientId);
@@ -647,11 +653,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     if (args.clinicalDate !== undefined && !validClinicalDictationDate(args.clinicalDate, santiagoToday())) {
                       output = JSON.stringify({prepared:false,saved:false,message:"La fecha clínica es inválida o futura. Confirma la fecha antes de preparar el dictado."});
                     } else if (screenRef.current?.patientId !== patientId) {
+                      trace.add("context","blocked");
                       output = JSON.stringify({prepared:false,saved:false,message:"Abre primero la ficha identificada con open_patient_record. Así el motor usa su contexto real; no se procesó el relato."});
                     } else {
                       const date = validClinicalDictationDate(args.clinicalDate, santiagoToday()) ? args.clinicalDate : undefined;
                       motorTriedRef.current.delete(patientId);
-                      const result = await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId});
+                      const result = await trace.run("motor",()=>liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.motorFailed===true?"failed":"ok");
                       if (result.motorFailed === true) motorTriedRef.current.add(patientId);
                       output = JSON.stringify(result);
                     }
@@ -668,7 +675,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output=JSON.stringify({saved:false,message:"Cambió la ficha o la sesión; no se inició ninguna escritura."});
                   } else {
                     try {
-                      const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs),approved:true})});
+                      const response=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs),approved:true})}),r=>traceHttp(r.status));
                       const data=response.ok?await response.json() as {saved?:boolean;verified?:boolean}|null:null;
                       output=JSON.stringify(data && typeof data==="object" ? data : {saved:false,verificationFailed:true,message:"No se pudo confirmar el examen. Relee la ficha; no reintentes automáticamente."});
                       window.dispatchEvent(new Event("gd-clinical-updated"));
@@ -716,18 +723,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output = JSON.stringify({updated:false,message:"Indica la ficha, el ID de la evolución y su texto íntegro anterior y corregido."});
                   } else {
                     const read = async () => {
-                      const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})});
+                      const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})}),r=>traceHttp(r.status));
                       if (!response.ok) throw new Error("No se pudo leer la evolución de la ficha.");
                       return await response.json() as {found?:boolean;evolution?:{id:number;title:string;body:string;status:string}};
                     };
-                    const previous = await read();
+                    const previous = await trace.run("pre_read",read,v=>v.found&&v.evolution?.status!=="anulada"?"ok":"failed");
                     if (!previous.found || !previous.evolution || previous.evolution.status === "anulada") throw new Error("No encontré una evolución vigente con ese ID en esta ficha.");
-                    if (previous.evolution.body !== args.expectedBody) throw new Error("La evolución cambió. Léela otra vez antes de editarla.");
+                    if (previous.evolution.body !== args.expectedBody) {trace.add("pre_read","blocked");throw new Error("La evolución cambió. Léela otra vez antes de editarla.");}
                     const title = typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0,180) : previous.evolution.title;
-                    const response = await fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"updateEvolution",patientId,evolutionId,title,body:args.body,expectedBody:args.expectedBody})});
+                    const response = await trace.run("write",()=>fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"updateEvolution",patientId,evolutionId,title,body:args.body,expectedBody:args.expectedBody})}),r=>traceHttp(r.status));
                     const result = await response.json() as {error?:string;note?:{id:number}};
                     if (!response.ok || result.note?.id !== evolutionId) throw new Error(result.error || "No se pudo confirmar la corrección.");
-                    const verified = await read();
+                    const verified = await trace.run("post_read",read,v=>v.found&&v.evolution?.body===args.body&&v.evolution?.title===title?"ok":"failed");
                     if (!verified.found || verified.evolution?.body !== args.body || verified.evolution?.title !== title) throw new Error("La corrección no pudo verificarse en la ficha.");
                     window.dispatchEvent(new Event("gd-clinical-updated"));
                     void fetch("/api/drive/sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId}),keepalive:true}).catch(() => undefined);
@@ -761,7 +768,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (label && !approved) output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
                 else {
-                  const response = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(args),approved})});
+                  const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(args),approved})}),r=>traceHttp(r.status));
                   if (response.ok) {
                     const data = await response.json() as unknown;
                     output = JSON.stringify(scoped.fromScreen && data && typeof data === "object" && !Array.isArray(data) ? { ...data, patientIdFrom: "ficha abierta" } : data);
@@ -782,6 +789,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
+              recordNizaTrace(trace.finish(output));
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
               try {
                 const taskArgs = (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
