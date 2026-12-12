@@ -2,7 +2,7 @@ import {env} from "cloudflare:workers";
 import {getChatGPTUser,managesSpace} from "@/app/chatgpt-auth";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
 import {parseDiagnosticIncident,INCIDENT_RETENTION_DAYS} from "@/lib/live-diagnostic-history";
-import {addDiagnosticIncident,listDiagnosticIncidents} from "@/app/niza-history-db";
+import {addDiagnosticIncident,listDiagnosticIncidents,listDiagnosticPatterns} from "@/app/niza-history-db";
 export const runtime="edge";
 export const dynamic="force-dynamic";
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -10,7 +10,7 @@ const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache
 export async function GET(){
  const user=await getChatGPTUser();
  if(!user||!managesSpace(user)||!isDeveloperEmail(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS))return json({error:"Acceso no permitido."},403);
- try{return json({...await listDiagnosticIncidents(),retentionDays:INCIDENT_RETENTION_DAYS});}catch{return json({error:"Historial no disponible."},503);}
+ try{const [history,patterns]=await Promise.all([listDiagnosticIncidents(),listDiagnosticPatterns()]);return json({...history,patterns,retentionDays:INCIDENT_RETENTION_DAYS});}catch{return json({error:"Historial no disponible."},503);}
 }
 /** Cualquier usuario autorizado a usar Niza puede aportar un contador cerrado, pero no consultar el historial. */
 export async function POST(request:Request){
