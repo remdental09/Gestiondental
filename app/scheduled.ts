@@ -2,6 +2,7 @@
 import { syncCalendarFromIcs, type CalendarSyncEnv } from "./calendar-sync";
 import { runJob, type HealthDb } from "@/lib/cron-health";
 
+export const LIVE_GUARD_CRON = "* * * * *";
 export const CALENDAR_CRON = "0 11,16,21 * * *"; // 08/13/18 Chile (UTC-3)
 export const BACKUP_CRON = "*/10 2 * * *"; // 23:00-23:50 Chile (UTC-3), a few fichas per run
 // Revisión cada hora: lo pendiente (p. ej. una cuenta adicional recién conectada) no espera hasta la noche.
@@ -16,6 +17,12 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
   const db = env.DB as unknown as HealthDb;
   // Cada tarea queda registrada en cron_health (última ejecución, éxito y error) y en los logs del Worker.
   const job = <T,>(name: string, task: () => Promise<T>) => runJob(db, name, task);
+  if(cron===LIVE_GUARD_CRON){
+    const {sweepLiveGuards}=await import("./live-guard");
+    const liveEnv=env as unknown as {DB:Parameters<typeof sweepLiveGuards>[0];OPENAI_API_KEY?:string};
+    if(!liveEnv.OPENAI_API_KEY?.trim())return {skipped:"live key unavailable"};
+    return job("niza-live-guard",()=>sweepLiveGuards(liveEnv.DB,liveEnv.OPENAI_API_KEY!.trim()));
+  }
   if (cron === CALENDAR_CRON) {
     const { syncGoogleCalendars } = await import("./drive-oauth");
     console.log("google-calendars", JSON.stringify(await job("google-calendars", () => syncGoogleCalendars())));
