@@ -60,7 +60,7 @@ test("guardado por voz usa confirmación, versión de origen e idempotencia y re
  assert.ok(liveBudgetNames.has("save_budget_draft"));
  assert.match(panel,/askVoiceConfirmation\(item.name,callArgs,result.question\)/);
  assert.match(page,/if\(!approved\)return \{ok:true,saved:false,question:/);
- assert.match(page,/expectedBudgetVersion:budgetVoiceOriginal.current!.version/);
+ assert.match(page,/expectedBudgetVersion:origin.version/);
  assert.match(page,/creationRequestId:request.id/);
  assert.match(page,/saved:true,verified:true,budgetId:id/);
  assert.match(route,/input.expectedBudgetVersion !== budgetVersionData/);
@@ -120,9 +120,22 @@ test("edición manual conserva la versión al abrir y todas las mutaciones direc
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
  const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
  assert.match(page,/const editBudget=.*budgetVoiceOriginal.current=\{budgetId:budget.id,version:budgetVersionData\(budget\)\}/);
- assert.match(page,/action:"updateBudget"[^\n]*expectedBudgetVersion:budgetVoiceOriginal.current.version/);
+ assert.match(page,/action:"updateBudget"[^\n]*patientId:origin.patientId[^\n]*expectedBudgetScope:origin.scope[^\n]*expectedBudgetVersion:origin.version/);
  for(const action of ["setBudgetItemStatus","setBudgetItemDone","removeBudgetItem","setBudgetStatus","addBudgetItems"]){const i=route.indexOf('if (action === "'+action+'")');const j=route.indexOf('\n    if (action === "',i+1);const block=route.slice(i,j);assert.match(block,/eq\(budgets.items,existing.items\)/);assert.match(block,/if\(!b\)return error/);}
  for(const action of ["setBudgetItemStatus","setBudgetItemDone","removeBudgetItem","setBudgetStatus","addPayment"]){const line=page.split("\n").find(x=>x.includes('action:"'+action+'"')&&x.includes("expectedBudgetVersion"));assert.ok(line,action);}
 });
 
 test("la creación manual y de voz conservan la solicitud y el servidor recupera el folio",()=>{const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");assert.match(page,/creation=input.action==="addBudget"\|\|fromItems\?await beginBudgetCreation/);assert.match(page,/if\(!originalId\)\{const operation=await beginBudgetCreation/);assert.match(route,/db.insert\(budgetCreationRequests\).values/);assert.match(route,/const winner=await recoverCreation\(\)/);assert.match(route,/action==="resolveBudgetCreation"/);});
+
+
+test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>{
+ const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
+ const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
+ assert.match(page,/Object.freeze\(\{scope:budgetCreationScope,patientId:selectedId,mode,budgetId,parentId,version\}\)/);
+ assert.match(page,/origin.scope!==budgetScopeRef.current\|\|origin.patientId!==selectedIdRef.current/);
+ assert.match(page,/if\(selectedIdRef.current!==id\)\{parkBudgetDraft\(\)/);
+ assert.match(page,/if\(budgetScopeRef.current!==scope\)\{parkBudgetDraft\(\)/);
+ assert.match(page,/checkDraftOrigin\(origin\);\s*const input=\{action:originalId/);
+ assert.match(page,/beforePost\?\.\(\);\s*const response=await fetch\("\/api\/clinical"/);
+ assert.match(route,/input.expectedBudgetScope!==actualScope/);
+});
