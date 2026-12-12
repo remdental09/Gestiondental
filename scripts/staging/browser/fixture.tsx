@@ -2,13 +2,14 @@ import React,{useState} from "react";
 import {createRoot} from "react-dom/client";
 import {PrescriptionIssuanceReview} from "../../../components/prescription-issuance-review";
 import {PharmacologyTransferCard} from "../../../components/pharmacology-transfer-card";
+import {prepareLiveDocumentDelivery} from "../../../lib/live-document-delivery";
 import {runLiveUi} from "../../../lib/live-ui";
 import {runLiveComputer} from "../../../lib/live-computer";
 import type {ClinicalDocumentContent} from "../../../lib/clinical-documents";
 import "./fixture.css";
 // Solo fixture local: sin sesión, paciente real ni claves. Los endpoints se interceptan en el navegador.
 const initialContent=JSON.stringify({prescripcion:"Texto ficticio sin pauta clínica"});
-Object.assign(window,{stagingLiveUi:runLiveUi,stagingLiveComputer:runLiveComputer});
+Object.assign(window,{stagingPrepareDelivery:prepareLiveDocumentDelivery,stagingLiveUi:runLiveUi,stagingLiveComputer:runLiveComputer});
 function Fixture(){
  const [patientId,setPatientId]=useState(1),[issued,setIssued]=useState(false),[revision,setRevision]=useState(0);
  const [draft,setDraft]=useState<ClinicalDocumentContent>({medicamentos:""});
