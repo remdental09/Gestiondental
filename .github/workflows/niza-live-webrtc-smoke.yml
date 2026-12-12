@@ -1,9 +1,11 @@
 name: Niza - cierre WebRTC real aislado
 on:
+  pull_request:
+    paths: ['.github/workflows/niza-live-webrtc-smoke.yml']
   workflow_dispatch:
     inputs:
       mode:
-        description: 'close, standby, reasoning o evaluation (18 sesiones sintéticas secuenciales)'
+        description: 'close, standby, reasoning, evaluation o tools (hasta 18 sesiones sintéticas)'
         type: choice
         options: [close, standby, reasoning, evaluation, tools]
         default: close
@@ -11,7 +13,7 @@ permissions:
   contents: read
 jobs:
   smoke:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'niza/tool-evaluation-v1' && github.run_attempt == 1)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -48,7 +50,7 @@ jobs:
           if [ "${{ inputs.mode }}" = standby ]; then
             export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/niza-standby.wav"
           fi
-          if [ "${{ inputs.mode }}" = tools ]; then
+          if [ "${{ inputs.mode }}" = tools ] || [ "${{ github.event_name }}" = pull_request ]; then
             export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-tools.json"
             node --experimental-strip-types scripts/test-live-tool-evaluation.mjs
           elif [ "${{ inputs.mode }}" = evaluation ]; then
