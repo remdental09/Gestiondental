@@ -7,7 +7,7 @@ export type ReviewEvent={id:number;candidate_id:string;candidate_hash:string;dec
 export function parseValidation(value:unknown){
  if(!value||typeof value!=="object"||Array.isArray(value))return null;
  const v=value as Record<string,unknown>;
- if(typeof v.id!=="string"||v.id.length>150||typeof v.hash!=="string"||!/^\w{64}$/.test(v.hash)||!Number.isSafeInteger(v.previousId)||Number(v.previousId)<0||!(v.decision==="reviewed"||v.decision==="correction_requested"))return null;
+ if(typeof v.id!=="string"||v.id.length>150||typeof v.hash!=="string"||!/^[a-f0-9]{64}$/.test(v.hash)||!Number.isSafeInteger(v.previousId)||Number(v.previousId)<0||!(v.decision==="reviewed"||v.decision==="correction_requested"))return null;
  const clean=(x:unknown,max:number)=>typeof x==="string"&&x.length<=max?x.trim():"";
  const note=clean(v.note,2000),scope=clean(v.scope,1000),evidence=clean(v.evidence,1000);
  if(!note)return null;
