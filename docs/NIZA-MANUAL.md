@@ -65,9 +65,9 @@ Tema `evoluciones` · pantallas: Evoluciones, Historial
 
 Tema `evolucion-por-voz` · pantallas: Evoluciones
 
-- Atención nueva: append_clinical_evolution deja un borrador visible; para corregirlo, get_current_evolution_draft y revise_current_draft (no otro borrador).
+- Atención nueva: abre la ficha y usa structure_clinical_evolution una vez; revisa la hoja. Para corregir un borrador de respaldo, get_current_evolution_draft y revise_current_draft.
 - Evolución ya guardada: list_patient_evolutions + get_evolution y revise_existing_evolution con el texto íntegro. Nunca append para corregir.
-- Guarda con save_reviewed_evolution solo si lo ordena explícitamente; confirma solo con saved=true.
+- Guarda la hoja tras el sí y verifica la relectura. save_reviewed_evolution solo guarda el borrador de respaldo; confirma solo con saved=true.
 - Antes de append, get_current_evolution_draft: si ya hay borrador, corrígelo (no crees otro). created=true = quedó en pantalla sin guardar.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Dictar una evolución; Rectificar, corregir o eliminar un dictado o una evolución.
 
@@ -318,7 +318,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Editar datos de Ana Prueba» | datos-de-contacto | find_patient y open_patient_record; «Editar datos» está arriba de la ficha. Si hay una ventana encima, terminarla o cerrarla antes; con el formulario abierto, fill_form. | Pulsaba «Editar datos» con otra ventana encima y repetía «No veo un botón». |
 | «Envíale el correo de confirmación de la cita a Juan Pérez» | agenda | Ficha abierta: press_button «Enviar confirmación» da la vista previa; decir a quién y cuándo y, con su sí, pulsar «Enviar a…». Si no aparece, list_buttons query «correo». | Repetía press_button «Enviar confirmación» en Evoluciones sin encontrarlo, y la vista previa quedaba como fallo. |
 | «Cierra la ventana de la anamnesis» | botones | press_button «Cerrar»: los dos «Cerrar» de la ventana hacen lo mismo y la app pulsa uno. Si hay cambios sin guardar, preguntar antes si los guarda. | Preguntaba entre dos «Cerrar» iguales y después repetía «Cerrar (Anamnesis médico-odontológica)» sin encontrarlo. |
-| «Anota la evolución de hoy: control de implante sin molestias» | evolucion-por-voz | get_current_evolution_draft primero; si no hay borrador, append_clinical_evolution (created=true: queda en pantalla sin guardar). Si ya había uno, corregirlo con revise_current_draft, no crear otro. | Llamaba append_clinical_evolution con un borrador ya abierto y no lo leía. |
+| «Anota la evolución de hoy: control de implante sin molestias» | evolucion-por-voz | get_current_evolution_draft primero; si no hay revisión pendiente, abre la ficha y usa structure_clinical_evolution. Si hay borrador de respaldo, revise_current_draft; no crees otro. | Llamaba append_clinical_evolution con un borrador ya abierto y no lo leía. |
 | «¿Tengo hora libre hoy a las siete?» | agenda | get_appointment_availability de hoy a las 19:00 si es de tarde (si dudas, preguntar «¿de la mañana o de la tarde?»). Si responde que la hora debe ser futura, usar la hora de Chile que trae para corregir; no repetir la misma consulta. | Consultaba una hora ya pasada y recibía «La fecha y la hora deben ser futuras». |
 | «¿Qué radiografías tiene?» | imagenes | list_patient_images con la ficha abierta; decir los tipos y preguntar «¿Cuál abro?». | Respondía «Ficha inválida» al listar sin el número de ficha. |
 | «Muéstramelo en la pantalla grande» | mostrar | Abrir antes lo pedido y llamar show_app una vez; con changed=false la app ya se ve: decir qué está viendo y no repetir show_app. | Repetía show_app en Imagenología y respondía «Ya está a la vista la aplicación» cuatro veces. |
