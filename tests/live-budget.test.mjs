@@ -20,3 +20,17 @@ test("no inventa valor ni permite claves o piezas ambiguas",()=>{
  assert.equal(result.items[0].amount,0);
  assert.equal(liveBudgetNames.has("send_budget"),false);
 });
+
+import {readFileSync} from "node:fs";
+test("las herramientas están registradas, se exigen ficha y revisión y no escriben en D1",()=>{
+ const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+ const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
+ const route=readFileSync(new URL("../app/api/live/budget-tariffs/route.ts",import.meta.url),"utf8");
+ const tools=readFileSync(new URL("../lib/live-clinical.ts",import.meta.url),"utf8");
+ assert.match(tools,/liveBudgetFunctions/);
+ assert.match(panel,/screenRef\.current\?\.patientId!==args\.patientId/);
+ assert.match(page,/args\.revision!==revision/);
+ assert.match(page,/onBudgetAction=\{liveBudgetAction\}/);
+ assert.match(route,/personalIdOf\(user\)/);
+ assert.match(route,/!hidden\.includes\(item\.code\)/);
+});

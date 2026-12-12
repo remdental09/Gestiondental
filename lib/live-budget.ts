@@ -50,8 +50,8 @@ export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<stri
  if("teeth" in patch){if(!Array.isArray(patch.teeth)||!patch.teeth.every(validTooth))return error("Piezas FDI inválidas.");next.teeth=patch.teeth as number[];delete next.zone;}
  if("zone" in patch){if(typeof patch.zone!=="string"||!parseZone(patch.zone))return error("Zona inválida.");next.zone=patch.zone;if(!("teeth" in patch))delete next.teeth;}
  if("discountPercent" in patch&&"discountAmount" in patch)return error("Elige un solo tipo de descuento.");
- if("discountPercent" in patch){next.discountPercent=Number(patch.discountPercent);delete next.discountAmount;}
- if("discountAmount" in patch){next.discountAmount=Number(patch.discountAmount);delete next.discountPercent;}
+ if("discountPercent" in patch){if(typeof patch.discountPercent!=="number"||!Number.isFinite(patch.discountPercent))return error("Descuento inválido.");next.discountPercent=patch.discountPercent;delete next.discountAmount;}
+ if("discountAmount" in patch){if(typeof patch.discountAmount!=="number"||!Number.isSafeInteger(patch.discountAmount))return error("Descuento inválido.");next.discountAmount=patch.discountAmount;delete next.discountPercent;}
  if(op==="add"||tariff||"quantity" in patch||"unitPrice" in patch){
   const quantity="quantity" in patch?parseBudgetDecimal(patch.quantity,3):old.quantity??1;
   const price="unitPrice" in patch?parseBudgetDecimal(patch.unitPrice,2,true):tariff?tariff.price??0:old.unitPrice??old.amount;

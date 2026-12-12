@@ -1278,6 +1278,8 @@ export default function Home(){
       const existing=args.budgetId===undefined?null:patientBudgets.find(b=>b.id===args.budgetId);
       if(args.budgetId!==undefined&&(!existing||existing.editable===false))return {ok:false,message:"Ese presupuesto no está disponible para editar."};
       navigateTo("Ficha clínica",selectedId,"presupuestos");
+      modalRef.current=existing?"editBudget":"budget";
+      budgetVoiceRevision.current={snapshot:"",revision:""};
       if(existing)editBudget(existing);else {startNewBudget();if(typeof args.title==="string")setBudgetTitle(args.title.trim().slice(0,180));}
       return {ok:true,opened:true,prepared:true,saved:false,patientId:selectedId,budgetId:existing?.id??null,message:"Editor abierto. Consulta get_budget_draft para obtener la revisión."};
     }
@@ -1291,7 +1293,7 @@ export default function Home(){
     const result=editVoiceBudget(budgetTitle,budgetItems,args,tariff);
     if(!result.ok)return result;
     // Invalidate immediately: replayed calls cannot append the same row twice.
-    budgetVoiceRevision.current={snapshot:"",revision:crypto.randomUUID()};
+    budgetVoiceRevision.current={snapshot,revision:crypto.randomUUID()};
     setBudgetTitle(result.title);setBudgetItems(result.items);
     return {ok:true,changed:true,prepared:true,saved:false,totals:budgetTotals(result.items),message:"Borrador actualizado. Lee la revisión nueva antes de otra edición."};
   };
