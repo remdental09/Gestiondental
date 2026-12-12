@@ -495,6 +495,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   let manualArgs: Record<string, unknown> = {};
                   try { manualArgs = JSON.parse(item.arguments || "{}"); } catch { manualArgs = {}; }
                   output = JSON.stringify(consultNizaManual({ query: typeof manualArgs.query === "string" ? manualArgs.query : "", screen: placeRef.current }));
+                } else if (item.name === "assess_reviewed_regimen") {
+                  const pid=screenRef.current?.patientId;
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===pid;
+                  if(typeof pid!=="number"||!Number.isSafeInteger(pid)||pid<1||!current()){
+                    output=JSON.stringify({found:false,proposalAllowed:false,message:"Abre y verifica primero la ficha del paciente."});
+                  }else{
+                    try{
+                      const args=JSON.parse(item.arguments||"{}") as Record<string,unknown>;
+                      const payload={patientId:pid,drug:args.drug,indication:args.indication,presentation:args.presentation};
+                      const res=await fetch("/api/documentos/adecuacion-farmacologica",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
+                      const assessment=await res.json();
+                      output=JSON.stringify(current()&&res.ok?assessment:{found:false,proposalAllowed:false,message:"No se pudo confirmar el cribado para la ficha abierta. No utilices un resultado anterior."});
+                    }catch{output=JSON.stringify({found:false,proposalAllowed:false,message:"Cribado no disponible; no se ha evaluado la adecuación."});}
+                  }
                 } else if (item.name === "consult_reviewed_regimen") {
                   try {
                     const args=JSON.parse(item.arguments||"{}") as Record<string,unknown>;

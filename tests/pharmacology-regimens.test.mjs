@@ -29,7 +29,8 @@ test("barrera de voz: referencia revisada no devuelve posología ni autoriza pro
  const route=readFileSync(new URL("../app/api/documentos/referencia-farmacologica/route.ts",import.meta.url),"utf8");
  const db=readFileSync(new URL("../app/pharmacology-regimen-db.ts",import.meta.url),"utf8");
  const ui=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
- assert.match(route,/matchReviewedReference/);assert.match(route,/validRegimen/);assert.match(route,/proposalAllowed:false/);
+ const lookup=readFileSync(new URL("../app/pharmacology-reference.ts",import.meta.url),"utf8");
+ assert.match(route,/findReviewedReferences/);assert.match(lookup,/matchReviewedReference/);assert.match(lookup,/validRegimen/);assert.match(route,/proposalAllowed:false/);
  assert.doesNotMatch(route,/proposalAllowed:true|dose:r\.dose|regimen:r/);
  assert.match(db,/review_id INTEGER NOT NULL UNIQUE/);assert.match(db,/e.reviewer_email=\?/);
  assert.match(ui,/item.name === "consult_reviewed_regimen"/);

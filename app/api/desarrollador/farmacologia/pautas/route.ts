@@ -14,7 +14,8 @@ const authorized=(email:string|null|undefined)=>isDeveloperEmail(email,(env as u
 export async function GET(){
  const user=await getChatGPTUser();if(!user||!authorized(user.email))return json({error:"Acceso no permitido."},403);
  try{
-  const [candidates,events,rows]=await Promise.all([validationCandidates(),validationHistory(),currentRegimens()]);
+  const [candidates,events]=await Promise.all([validationCandidates(),validationHistory()]);
+  const rows=await currentRegimens();
   return json({rows:rows.flatMap(row=>{const c=candidates.find(x=>x.id===row.candidate_id);const r=c?validRegimen(c,currentReview(c,events),row):null;return r?[{candidateId:row.candidate_id,reviewId:row.review_id,regimen:r,createdAt:row.created_at,reviewer:row.reviewer_email}]:[];}),proposalEnabled:false});
  }catch{return json({error:"No se pudieron cargar las pautas."},503);}
 }
