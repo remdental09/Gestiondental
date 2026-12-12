@@ -30,7 +30,7 @@ try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
  page.setDefaultTimeout(10000);
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
- const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200;
+ const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200,voiceRecipient="fiction@example.invalid",voiceFingerprint=fingerprint,voiceMajor=false;
  // Sin red externa ni APIs reales, únicamente servidor de assets local y respuestas ficticias.
  await page.route("**/*",async route=>{
   const url=new URL(route.request().url());
@@ -38,9 +38,10 @@ try{
   if(!url.pathname.startsWith("/api/"))return route.continue();
   const body=route.request().postDataJSON();requests.push({path:url.pathname,body});
   const respond=(status,value)=>route.fulfill({status,json:value});
+  if(url.pathname==="/api/documentos/enviar")return respond(200,{preview:{patientName:"Paciente ficticio",to:voiceRecipient,from:"doctor@example.invalid"}});
   if(url.pathname==="/api/documentos/revision-emision"){
    if(holdPreview)await holdPreview;
-   return respond(previewStatus,previewStatus===200?{documentId:7,patientId:body.patientId,content:initial,fingerprint,requiresReason:true,review:{issues:[{kind:"coverage",message:"Límite ficticio"}]}}:{error:"Revisión ficticia no disponible"});
+   return respond(previewStatus,previewStatus===200?{documentId:7,patientId:body.patientId,content:initial,fingerprint:voiceFingerprint,requiresReason:true,review:{issues:[{kind:"coverage",message:"Límite ficticio"},...(voiceMajor?[{kind:"major",message:"Alerta ficticia"}]:[])]}}:{error:"Revisión ficticia no disponible"});
   }
   if(url.pathname==="/api/documentos/emitir")return respond(emitStatus,emitStatus===200?{document:{id:7,status:"emitido",verifyToken:"fiction-only"}}:{error:"La receta cambió. Repite el cribado."});
   if(url.pathname==="/api/documentos/traslado-farmacologico"){
@@ -93,6 +94,23 @@ try{
  await confirm.check();await presentation.fill("Otro criterio");assert.equal(await apply.count(),0);pass("Cambiar criterios invalida pauta revisada");
  await see.click();await apply.waitFor();await confirm.check();transferStatus=409;await apply.click();await transfer.getByRole("alert").waitFor();assert.equal(await page.getByTestId("draft-state").textContent(),"Receta vacía");pass("Traslado rechazado no modifica borrador");
  transferStatus=200;await see.click();await apply.waitFor();await confirm.check();await apply.click();await page.waitForFunction(()=>document.querySelector('[data-testid="draft-state"]')?.textContent==="Pauta ficticia incorporada");assert.equal(await transfer.count(),0);assert.equal(count("/emitir"),2);pass("Traslado confirmado solo rellena borrador");
+ // La misma función de preparación usada en Documentación, con endpoints ficticios.
+ const voiceArgs={kind:"receta",documentId:7,emit:true,email:true};
+ const voiceDoc={id:7,patientId:1,kind:"receta",status:"borrador",title:"Receta ficticia",content:initial,createdAt:"2026-12-12"};
+ const voicePatient={id:1,name:"Paciente ficticio"};
+ const prepare=(args)=>page.evaluate(({args,doc,patient})=>window.stagingPrepareDelivery(args,doc,patient),{args,doc:voiceDoc,patient:voicePatient});
+ for(const width of [390,1280]){
+  await page.setViewportSize({width,height:844});
+  const first=await prepare(voiceArgs);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,false);assert.match(first.result.question,/00007.*fiction@example.invalid/);
+  const approved=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(approved.ok,true);assert.equal(approved.rxReview.channel,"voice");assert.equal(approved.rxReview.reason,"");assert.equal(approved.confirmedTo,"fiction@example.invalid");
+  const replay=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(replay.ok,false);pass("Voz: una confirmación y token no reutilizable, ancho "+width);
+ }
+ const first=await prepare(voiceArgs);voiceRecipient="other@example.invalid";
+ const changed=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(changed.ok,false);assert.match(changed.result.question,/other@example.invalid/);pass("Voz: cambio de destinatario obliga a confirmar de nuevo");
+ voiceMajor=true;voiceFingerprint="b".repeat(64);const major=await prepare(voiceArgs);assert.equal(major.result.requiresClinicalReason,true);assert.deepEqual(major.result.clinicalAlerts,["Alerta ficticia"]);
+ const missing=await prepare({...voiceArgs,confirmationId:major.result.confirmationId});assert.equal(missing.ok,false);
+ const authorized=await prepare({...voiceArgs,confirmationId:missing.result.confirmationId,answer:"Fundamento ficticio"});assert.equal(authorized.ok,true);assert.equal(authorized.rxReview.reason,"Fundamento ficticio");pass("Voz: alerta mayor requiere fundamento");
+ assert.equal(count("/emitir"),2);pass("Voz: la preparación nunca emite ni envía");
  assert.equal(errors.length,0,errors.join("; "));
  console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
  if(visible){console.log("Pruebas aprobadas. Puedes observar el resultado final; Chromium se cerrará en 8 segundos.");await delay(8000);}
