@@ -3,6 +3,7 @@ import { spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
 import { DIALOG_CLOSE } from "./live-cleanup.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
+import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
 import { cleanLabel, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
@@ -393,26 +394,30 @@ let formGuide: FormGuide = newGuide("");
 // El diálogo donde empezó la guía: otro diálogo (otra ficha, aunque tenga el mismo título y las mismas cajas) empieza de cero,
 // para que nada pendiente de un paciente termine en el formulario de otro.
 let formScope: WeakRef<Element> | null = null;
+let additionalProfileScope = false;
 
-function formBoxes(): Array<{ box: FormBox; element: Control }> {
-  return visibleControls().filter(({ label, element }) => (element as HTMLInputElement).type !== "search" && !element.closest("[data-live-form-skip]") && !SEARCH_BOX.test(normalizeLabel(label)) && !SEARCH_BOX.test(normalizeLabel(element.getAttribute("placeholder") || ""))).slice(0, 40).map(({ label, element }) => {
+function formBoxes(additional = false): Array<{ box: FormBox; element: Control }> {
+  return visibleControls().filter(({ label, element }) => (!additional || Boolean(element.closest("[data-testid=patient-edit-profile]") && profileKeyForLabel(label))) && (element as HTMLInputElement).type !== "search" && !element.closest("[data-live-form-skip]") && !SEARCH_BOX.test(normalizeLabel(label)) && !SEARCH_BOX.test(normalizeLabel(element.getAttribute("placeholder") || ""))).slice(0, 40).map(({ label, element }) => {
     const type = (element as HTMLInputElement).type;
     const select = element instanceof HTMLSelectElement ? element : null;
     const kind: FormBox["kind"] = select ? "lista" : type === "date" ? "fecha" : type === "time" ? "hora" : type === "number" ? "numero" : "texto";
     const value = select ? (select.value ? select.selectedOptions[0]?.textContent?.trim() || select.value : "") : String(element.value ?? "");
     const required = !isOptionalLabel(label) && (element.hasAttribute("required") || element.getAttribute("aria-required") === "true" || /\*\s*$/.test(label));
-    return { box: { label, value, kind, ...(required ? { required: true } : {}), ...(select ? { options: Array.from(select.options).map(option => option.textContent?.trim() || option.value).slice(0, 12) } : {}) }, element };
+    return { box: { label, value, kind, ...(required ? { required: true } : {}), ...(select ? { options: Array.from(select.options).filter(option => Boolean(option.value)).map(option => option.textContent?.trim() || option.value).slice(0, 12) } : {}) }, element };
   });
 }
 
 async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
-  const entries = formBoxes();
-  if (!entries.length) return { done: false, message: "No veo cajas para llenar en esta pantalla. Abre antes el formulario (por ejemplo la anamnesis o la cita)." };
   const dialog = activeDialog();
+  const scope = dialog ?? document.body;
+  if (formScope?.deref() !== scope) additionalProfileScope = false;
+  if (args.section === "todo") additionalProfileScope = false;
+  if (args.section === "datos_adicionales") additionalProfileScope = true;
+  const entries = formBoxes(additionalProfileScope);
+  if (!entries.length) return { done: false, message: "No veo cajas para llenar en esta pantalla. Abre antes el formulario (por ejemplo la anamnesis o la cita)." };
   const title = dialog ? (dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent || "") : "";
   const description = dialog ? ((dialog.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || "").join(" ") || dialog.querySelector("[data-slot='dialog-description']")?.textContent || "") : "";
-  const key = formKey(title + " " + description.slice(0, 120), entries.map(entry => entry.box));
-  const scope = dialog ?? document.body;
+  const key = formKey(title + " " + description.slice(0, 120) + (additionalProfileScope ? " datos adicionales" : ""), entries.map(entry => entry.box));
   if (formGuide.form !== key || formScope?.deref() !== scope) { formGuide = newGuide(key); formScope = scope ? new WeakRef(scope) : null; }
   const plan = planForm(entries.map(entry => entry.box), args, formGuide);
   const written: string[] = [];
@@ -422,17 +427,20 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     const entry = entries.find(candidate => candidate.box.label === item.label);
     if (!entry || !entry.element.isConnected) { problems.push(`La caja «${cleanLabel(item.label)}» ya no está en pantalla.`); continue; }
     const name = cleanLabel(item.label);
+    const profileKey = profileKeyForLabel(name);
+    const normalizedProfile = profileKey && item.text ? normalizeLiveProfileValue(profileKey, item.text) : null;
     if (entry.element instanceof HTMLSelectElement) {
       const options = Array.from(entry.element.options);
       const optionItems = options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index }));
-      let picked = pickButton(item.text, optionItems);
-      if (!picked.match && !picked.ambiguous) picked = pickButton(spokenOption(item.text), optionItems);
+      if (!item.text) { setNativeValue(entry.element, ""); written.push(name); continue; }
+      let picked = pickButton(normalizedProfile ?? item.text, optionItems.filter(option => Boolean(options[option.index].value)));
+      if (!picked.match && !picked.ambiguous) picked = pickButton(spokenOption(item.text), optionItems.filter(option => Boolean(options[option.index].value)));
       if (!picked.match) { problems.push(picked.ambiguous ? `En «${name}» hay varias opciones parecidas: ${picked.ambiguous.join(", ")}. Pregunta cuál.` : `«${item.text}» no está entre las opciones de «${name}»: ${options.map(option => option.textContent?.trim()).filter(Boolean).slice(0, 10).join(", ")}.`); continue; }
       setNativeValue(entry.element as Control, options[picked.match.index].value);
       written.push(name);
       continue;
     }
-    const value = fieldValue(entry.element as unknown as { type?: string }, entry.box.label, item.text);
+    const value = fieldValue(entry.element as unknown as { type?: string }, entry.box.label, normalizedProfile ?? item.text);
     if (value === null) { problems.push(isEmailField(entry.element as unknown as { type?: string }, entry.box.label) ? `No entendí el correo «${item.text}». ${EMAIL_SPELL_HINT}` : `No entendí «${item.text}» para «${name}». Pregunta ${entry.box.kind === "hora" ? "la hora (por ejemplo «diez y media»)" : "la fecha (día, mes y año)"}.`); continue; }
     if (value && isEmailField(entry.element as unknown as { type?: string }, entry.box.label)) emailWritten = value;
     const previous = String(entry.element.value ?? "").trim();
@@ -440,11 +448,11 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     written.push(value ? name : `${name}: vacía`);
   }
   if (plan.writes.length) await new Promise(resolve => setTimeout(resolve, 150));
-  const after = formBoxes().map(entry => entry.box);
+  const after = formBoxes(additionalProfileScope).map(entry => entry.box);
   const progress = formProgress(after, plan.guide, args.finish === true);
   formGuide = { ...progress.guide, ...(plan.guide.pending ? { pending: plan.guide.pending } : {}) };
   if (plan.askTarget) formGuide.asked = undefined;
-  const first = entries.find(entry => entry.box.label === (written.length ? plan.writes[0]?.label : progress.asked));
+  const first = entries.find(entry => entry.box.label === (progress.asked ?? plan.writes[0]?.label));
   first?.element.scrollIntoView({ block: "center", behavior: "smooth" });
   const message = plan.askTarget ? `¿En qué caja lo pongo? ${plan.askTarget.options.join(", ")}.`
     : problems.length ? problems[0]
