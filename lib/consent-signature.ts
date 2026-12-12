@@ -56,17 +56,14 @@ export const SIGN_PATH = "/api/firmar";
 export const signUrl = (origin: string, token: string) => `${origin.replace(/\/+$/, "")}${SIGN_PATH}?t=${token}`;
 
 const alnum = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-export const IDENTITY_TAIL = 4;
-
-/** Verificación de identidad en el enlace: el firmante escribe los últimos 4 caracteres del documento de identidad del paciente.
- *  Si la ficha no tiene documento, no se puede exigir y solo queda el secreto del enlace. */
+/** Comprueba el documento completo, nunca un sufijo. Las fichas sin documento conservan el flujo anterior. */
 export function identityRequired(storedDocument: string | null | undefined): boolean {
-  return alnum(storedDocument ?? "").length >= IDENTITY_TAIL;
+  return alnum(storedDocument ?? "").length >= 4;
 }
 export function identityMatches(typed: unknown, storedDocument: string | null | undefined): boolean {
   if (!identityRequired(storedDocument)) return true;
-  const typedTail = alnum(typeof typed === "string" ? typed : "").slice(-IDENTITY_TAIL);
-  return typedTail.length === IDENTITY_TAIL && typedTail === alnum(storedDocument!).slice(-IDENTITY_TAIL);
+  if (typeof typed !== "string" || typed.length > 80 || !/^[\p{L}\d.\s-]+$/u.test(typed)) return false;
+  return alnum(typed) === alnum(storedDocument!);
 }
 
 /** Nombre abreviado para la página pública del enlace: nombre de pila e inicial del apellido. */
