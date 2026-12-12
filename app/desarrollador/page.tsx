@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { NizaDeveloperPanel } from "@/components/niza-developer-panel";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { ContactInbox } from "@/components/contact-inbox";
@@ -51,6 +53,7 @@ export default function PanelDesarrollador() {
       if (!response.ok) throw new Error(body.error || "No se pudo cargar el panel.");
       setData(body as Payload);
     } catch (e) {
+      setData(null);
       setError(e instanceof Error ? e.message : "No se pudo cargar el panel.");
     } finally { setLoading(false); }
   }
@@ -78,7 +81,7 @@ export default function PanelDesarrollador() {
       <header className="sticky top-0 z-10 border-b border-[#e9e0d8] bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-8">
           <div className="flex min-w-0 items-center gap-2">
-            <a href="/" aria-label="Volver a la aplicación" title="Volver a la aplicación" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium text-[#594775] hover:bg-[#efe9e3]"><ArrowLeft className="size-4" /><span>Volver</span></a>
+            <Link href="/" aria-label="Volver a la aplicación" title="Volver a la aplicación" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium text-[#594775] hover:bg-[#efe9e3]"><ArrowLeft className="size-4" /><span>Volver</span></Link>
             <span className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold"><ShieldCheck className="size-4 shrink-0 text-[#594775]" />Panel del desarrollador</span>
           </div>
           <div className="flex items-center gap-2">
@@ -90,8 +93,8 @@ export default function PanelDesarrollador() {
 
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8">
         <div>
-          <h1 className="text-2xl font-semibold">Dentistas en SpeakDent</h1>
-          <p className="mt-1 text-sm text-[#726e7f]">Quién entró con Google y quién completó su registro profesional. Solo tú ves esta página.{data && <> Actualizado: {fmt(data.generatedAt)}</>}</p>
+          <h1 className="text-2xl font-semibold">Administración de SpeakDent</h1>
+          <p className="mt-1 text-sm text-[#726e7f]">Acceso exclusivo para el equipo de desarrollo.{data && <> Actualizado: {fmt(data.generatedAt)}</>}</p>
         </div>
 
         {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
@@ -108,10 +111,7 @@ export default function PanelDesarrollador() {
           </section>
         )}
 
-        <ContactInbox refresh={refresh}/>
-
-        <PrestadoresReview/>
-        {data && <PharmacologyValidationPanel/>}
+        {data && <><NizaDeveloperPanel/><ContactInbox refresh={refresh}/><PrestadoresReview/><PharmacologyValidationPanel/></>}
 
         {data && (
           <section className="rounded-xl border border-[#e9e0d8] bg-white">
