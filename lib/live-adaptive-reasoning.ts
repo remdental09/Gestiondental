@@ -14,7 +14,7 @@ export const below = (a: ReasoningProfile, b: ReasoningProfile) => RANK[a] < RAN
 const lowest = (a: ReasoningProfile, b: ReasoningProfile) => below(a, b) ? a : b;
 
 const READS = ["list_agenda","list_patient_evolutions","get_evolution","find_evolutions_by_date","find_patient","get_patient_record","get_dental_chart","list_received_imaging","list_received_medical","list_patient_images","list_patient_payments","get_appointment_availability","search_agenda_availability","list_app_appointments","consult_speakdent_manual","list_reminders","get_budget_draft","list_budget_protocols","list_patient_budgets","search_budget_tariffs","consult_clinical_catalog","consult_dental_knowledge","get_current_evolution_draft","get_clinical_review_plan","get_clinical_review_status"];
-const NAVIGATION = ["open_agenda_date","open_patient_record","open_received_file","open_section","shift_agenda","get_screen_state","show_app","show_microphone","list_buttons","scroll_screen","look_at_screen","open_budget_draft","close_budget_preview","preview_budget_pdf"];
+const NAVIGATION = ["select_engine","open_agenda_date","open_patient_record","open_received_file","open_section","shift_agenda","get_screen_state","show_app","show_microphone","list_buttons","scroll_screen","look_at_screen","open_budget_draft","close_budget_preview","preview_budget_pdf"];
 /** Clínico: escribe o propone datos clínicos, o consulta farmacología. Lo que siga a estas funciones se piensa en alto. */
 const CLINICAL = ["structure_clinical_evolution","save_clinical_review","revise_current_draft","revise_existing_evolution","save_reviewed_evolution","append_clinical_evolution","set_tooth_status","set_tooth_surface","mark_teeth","save_periodontal_exam","fill_clinical_document","structure_patient_anamnesis","structure_document_dictation","review_patient_image","consult_vademecum","consult_reviewed_regimen","assess_reviewed_regimen"];
 const KINDS = new Map<string, ToolKind>([...READS.map(n => [n, "read"] as const), ...NAVIGATION.map(n => [n, "navigate"] as const), ...CLINICAL.map(n => [n, "clinical"] as const)]);
@@ -42,6 +42,8 @@ export function isAmbiguous(value: Record<string, unknown> | null): boolean {
 
 /** Nivel para la respuesta que sigue a una función, según qué función fue y qué devolvió. Nunca sube por encima de alto. */
 export function nextReasoning(name: string, output: string, baseline: ReasoningProfile): ReasoningProfile {
+  // Cargar un motor no es la tarea: lo que sigue (usar sus funciones) parte del nivel base.
+  if (name === "select_engine") return baseline;
   const kind = toolKind(name);
   const value = parse(output);
   const phase = value ? operationPhase(value) : "unknown";

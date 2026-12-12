@@ -9,6 +9,7 @@ import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dict
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
+import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
 import { DictationHandoff, HANDOFF_TEXT, handoffPhase, speakHandoffNotice, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
@@ -125,6 +126,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Razonamiento según la tarea: nivel de la delegación por sesión y el nivel con que se decidió la respuesta en curso.
   const reasoningRef = useRef<AdaptiveReasoning | null>(null);
   const responseFloorRef = useRef<ReasoningProfile>("medium");
+  // Tres motores: el orquestador (select_engine) carga las funciones del motor que pide Niza.
+  const enginesRef = useRef<EngineSwitch | null>(null);
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
   const handoffSequence=useRef(0);
   const handoffInProgress=useRef(false);
@@ -280,6 +283,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     activeResponseIdsRef.current.clear();
     awaitingToolReplyRef.current = false;
     reasoningRef.current = null;
+    enginesRef.current = null;
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
     channelRef.current?.close();
@@ -484,6 +488,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           message = parsed as Record<string, unknown>;
         } catch { return; }
         reasoningRef.current?.handle(message);
+        enginesRef.current?.handle(message);
 
         if (message.type === "response.event") {
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
@@ -514,9 +519,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const reasoning = reasoningRef.current;
               const retryReasoning = !!reasoning?.mustRetry(item.name, decidedWith);
               if (retryReasoning) output = reasoningRetryOutput();
-              const voiceApproved = !retryReasoning && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
+              const engineCall = !retryReasoning && item.name === SELECT_ENGINE;
+              if (engineCall) {
+                const requested = (callArgs as { engine?: unknown }).engine;
+                const engines = enginesRef.current;
+                output = JSON.stringify(!isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
+                  : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." });
+                if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
+              }
+              const voiceApproved = !retryReasoning && !engineCall && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
-              if (!retryReasoning) try {
+              if (!retryReasoning && !engineCall) try {
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
@@ -927,10 +940,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               // Una llamada devuelta para pensarla de nuevo no es un resultado: no entra al diagnóstico.
-              if(!retryReasoning)recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
+              if(!retryReasoning&&!engineCall)recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
               const finishedTrace=trace.finish(output);
-              if(!retryReasoning)recordNizaTrace(finishedTrace);
-              const incident=retryReasoning?null:incidentFromTrace(finishedTrace,diagnosticSample(item.name,output,performance.now()-diagnosticStarted));
+              if(!retryReasoning&&!engineCall)recordNizaTrace(finishedTrace);
+              const incident=retryReasoning||engineCall?null:incidentFromTrace(finishedTrace,diagnosticSample(item.name,output,performance.now()-diagnosticStarted));
               // Telemetría técnica de mejor esfuerzo: nunca bloquea una respuesta clínica ni reintenta.
               if(incident)void fetch("/api/live/diagnostic-history",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(incident),keepalive:true}).catch(()=>undefined);
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
@@ -1068,7 +1081,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sdp: peer.localDescription?.sdp }),
       });
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null };
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { name: string }[] | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
         return;
@@ -1080,6 +1093,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const adaptive = data.reasoning;
       reasoningRef.current = adaptive ? new AdaptiveReasoning(event => { const open = channelRef.current; if (!open || open.readyState !== "open") return false; open.send(JSON.stringify(event)); return true; }, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
+      const sendEvent = (event: unknown) => { const open = channelRef.current; if (!open || open.readyState !== "open") return false; open.send(JSON.stringify(event)); return true; };
+      enginesRef.current = Array.isArray(data.engines) && data.engines.length ? new EngineSwitch(sendEvent, data.engines) : null;
       // Si la llamada anterior se cortó con una tarea abierta, Niza retoma donde quedó.
       greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });

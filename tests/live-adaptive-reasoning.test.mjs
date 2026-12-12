@@ -132,6 +132,6 @@ test("la ruta y el panel usan el razonamiento según la tarea", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /reasoningRef\.current\?\.handle\(message\)/);
   assert.match(panel, /mustRetry\(item\.name, decidedWith\)/);
-  assert.match(panel, /if \(!retryReasoning\) try \{/);
+  assert.match(panel, /if \(!retryReasoning( && !engineCall)?\) try \{/);
   assert.match(panel, /nextReasoning\(item\.name, output, reasoning\.baseline\)/);
 });
