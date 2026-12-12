@@ -1,12 +1,13 @@
 import {env} from "cloudflare:workers";
-import {getChatGPTUser,managesSpace} from "@/app/chatgpt-auth";
+import {getChatGPTUser,personalIdOf,spaceRoleOf} from "@/app/chatgpt-auth";
 import {closeGuard,heartbeatLive,reportEfficiency,type GuardDb} from "@/app/live-guard";
+import {readLiveCredit} from "@/app/live-credit-db";
 export const runtime="edge";
 export const dynamic="force-dynamic";
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 export async function POST(request:Request){
  const user=await getChatGPTUser();
- if(!user||!managesSpace(user))return json({error:"Acceso no permitido."},403);
+ if(!user||!["titular","admin","dentista"].includes(spaceRoleOf(user)))return json({error:"Acceso no permitido."},403);
  if(request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Origen no permitido."},403);
  if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({error:"Se requiere JSON."},415);
  const raw=await request.text();
@@ -20,12 +21,14 @@ export async function POST(request:Request){
  if(!db||!key)return json({error:"Control de voz no disponible."},503);
  try{
   if(input.action==="heartbeat"){
-   const active=await heartbeatLive(db,user.userId,id,input.metrics);
+   const owner=personalIdOf(user);
+   const active=await heartbeatLive(db,owner,id,input.metrics);
+   if(active&&(await readLiveCredit(owner)).remainingSeconds<=0){await closeGuard(db,owner,id,key,"credit_exhausted");return json({active:false,creditExhausted:true},409);}
    return json({active},active?200:409);
   }
   if(input.action==="close"){
-   await reportEfficiency(db,user.userId,id,input.metrics).catch(()=>undefined);
-   const closed=await closeGuard(db,user.userId,id,key,"client_close");
+   await reportEfficiency(db,personalIdOf(user),id,input.metrics).catch(()=>undefined);
+   const closed=await closeGuard(db,personalIdOf(user),id,key,"client_close");
    return json({closed},closed?200:409);
   }
   return json({error:"Acción inválida."},400);
