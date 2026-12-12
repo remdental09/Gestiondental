@@ -15,7 +15,7 @@ test('classifies speech, internal work and silence without double counting or fa
  assert.equal(normalizeEfficiency({...m,observed:500},4),null);
  assert.ok(LIVE_LEASE_MS>LIVE_HEARTBEAT_MS*3);
 });
-test('migration preserves old usage and unique owner serializes sessions across devices',()=>{
+test('migration preserves old usage and every guard, then allows independent sessions per owner',()=>{
  const db=new DatabaseSync(':memory:');
  db.exec(read('../drizzle/0058_gpt_live_usage.sql'));db.exec(read('../drizzle/0065_niza_live_guard.sql'));
  db.prepare("INSERT INTO live_session_usage(session_id,owner_id,model,day,created_at,updated_at,billable_seconds) VALUES ('old','a','gpt-live-1.1','2026-12-12','t','t',20)").run();
@@ -23,9 +23,14 @@ test('migration preserves old usage and unique owner serializes sessions across 
  assert.equal(Number(insert.run('a','one',100,100).changes),1);
  assert.equal(Number(insert.run('a','two',100,100).changes),0);
  assert.equal(Number(insert.run('b','three',100,100).changes),1);
- db.prepare("UPDATE live_session_guard SET session_id='session_a',state='active' WHERE owner_id='a'").run();
+ db.exec(read('../drizzle/0068_live_multi_session_guard.sql'));
+ assert.equal(Number(db.prepare('SELECT COUNT(*) n FROM live_session_guard').get().n),2);
+ assert.equal(Number(insert.run('a','two',100,100).changes),1);
+ assert.equal(Number(insert.run('b','three',100,100).changes),0);
+ db.prepare("UPDATE live_session_guard SET session_id='session_a',state='active' WHERE owner_id='a' AND token='one'").run();
  db.prepare("DELETE FROM live_session_guard WHERE owner_id=? AND session_id IS NULL AND lease_until<=?").run('a',200);
- assert.equal(Number(insert.run('a','two',300,300).changes),0);
+ assert.equal(Number(insert.run('a','two',300,300).changes),1);
+ assert.equal(Number(db.prepare("SELECT COUNT(*) n FROM live_session_guard WHERE owner_id='a'").get().n),2);
  assert.equal(Number(db.prepare("SELECT billable_seconds AS n FROM live_session_usage WHERE session_id='old'").get().n),20);
  db.close();
 });
@@ -42,7 +47,7 @@ test('server-side close only after owner and session match; cron and client fall
 
 function fixture(){
  const sql=new DatabaseSync(':memory:');
- sql.exec(read('../drizzle/0058_gpt_live_usage.sql'));sql.exec(read('../drizzle/0065_niza_live_guard.sql'));sql.exec(AI_USAGE_DDL);
+ sql.exec(read('../drizzle/0058_gpt_live_usage.sql'));sql.exec(read('../drizzle/0065_niza_live_guard.sql'));sql.exec(read('../drizzle/0068_live_multi_session_guard.sql'));sql.exec(AI_USAGE_DDL);
  const db={prepare(query){const stmt=sql.prepare(query);return {bind(...args){return {async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}}}}}};
  return {sql,db};
 }
@@ -51,8 +56,8 @@ test('real guard: two concurrent starts, owner isolation, expiry, provider failu
  try{
   const now=Date.now();
   const results=await Promise.all([reserveLive(db,'owner','t1',now),reserveLive(db,'owner','t2',now)]);
-  assert.equal(results.filter(Boolean).length,1);
-  const token=results[0]?'t1':'t2';
+  assert.equal(results.filter(Boolean).length,2);
+  const token='t1';
   assert.equal(await attachLive(db,'owner',token,'s1',120,now),true);
   sql.prepare("INSERT INTO live_session_usage(session_id,owner_id,model,day,created_at,updated_at) VALUES ('s1','owner','gpt-live-1.1','2026-12-12','t','t')").run();
   assert.equal(await heartbeatLive(db,'other','s1',emptyEfficiency(),now+1000),false);
@@ -63,7 +68,11 @@ test('real guard: two concurrent starts, owner isolation, expiry, provider failu
   assert.equal(calls,0);
   assert.equal(await closeGuard(db,'owner','s1','fake','server_timeout',now+47000,failed),false);
   assert.equal(calls,1);
-  assert.equal(await reserveLive(db,'owner','t3',now+50000),false);
+  assert.equal(await reserveLive(db,'owner','t3',now+50000),true);
+  assert.equal(await reserveLive(db,'another-owner','t4-other',now+50000),true);
+  assert.equal(await attachLive(db,'owner','t3','s3',120,now+50000),true);
+  assert.equal(await attachLive(db,'another-owner','t4-other','s4',120,now+50000),true);
+  assert.equal(await heartbeatLive(db,'owner','s4',emptyEfficiency(),now+51000),false);
   assert.equal(await heartbeatLive(db,'owner','s1',emptyEfficiency(),now+50000),false);
   const success=async()=>socketResponse('s1');
   assert.equal(await closeGuard(db,'owner','s1','fake','server_timeout',now+50000,success),true);
@@ -125,10 +134,27 @@ test('already-final browser record unlocks without a second provider call; expir
   sql.prepare("INSERT INTO live_session_usage(session_id,owner_id,model,day,created_at,updated_at) VALUES ('s2','a','gpt-live-1.1','2026-12-12','t','t')").run();
   const notFound=async()=>new Response(null,{status:404});
   assert.equal(await closeGuard(db,'a','s2','fake','client_close',now+20000,notFound),false);
-  assert.equal(await reserveLive(db,'a','t3',now+20000),false);
+  assert.equal(await reserveLive(db,'a','t3',now+20000),true);
   assert.equal(await closeGuard(db,'a','s2','fake','server_timeout',now+71000,notFound),true);
   assert.equal(sql.prepare("SELECT close_reason FROM live_session_usage WHERE session_id='s2'").get().close_reason,'provider_expired_unconfirmed');
   assert.equal(Number(sql.prepare("SELECT fallback_seconds FROM live_session_efficiency WHERE session_id='s2'").get().fallback_seconds),60);
   assert.equal(Number(sql.prepare("SELECT server_closed FROM live_session_efficiency WHERE session_id='s2'").get().server_closed),0);
  }finally{sql.close()}
+});
+
+test('personal identity is used consistently for guards, billing and quota; clinical data remains scoped to the authorized space',()=>{
+ const session=read('../app/api/live/session/route.ts');
+ assert.match(session,/const voiceOwner = personalIdOf\(user\)/);
+ assert.match(session,/clinicalFunctions\(user\.userId,/);
+ assert.match(session,/reserveLive\(guardDb,voiceOwner,/);
+ assert.match(session,/readLiveCredit\(voiceOwner\)/);
+ assert.match(session,/\.bind\(sessionId, voiceOwner,/);
+ const guard=read('../app/api/live/guard/route.ts');
+ assert.match(guard,/const owner=personalIdOf\(user\)/);
+ assert.match(guard,/heartbeatLive\(db,owner,id,/);
+ assert.match(guard,/readLiveCredit\(owner\)/);
+ assert.match(guard,/closeGuard\(db,personalIdOf\(user\),id,/);
+ const usage=read('../app/api/live/usage/route.ts');
+ assert.match(usage,/readLiveCredit\(personalIdOf\(user\)/);
+ assert.doesNotMatch(usage,/\.bind\([^\n]*user\.userId/);
 });
