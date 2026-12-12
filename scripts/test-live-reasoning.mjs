@@ -4,7 +4,7 @@ import {candidateReasoning,reasoningUpdate,confirmedReasoning} from "../lib/live
 const key=process.env.OPENAI_LIVE_TEST_API_KEY;
 if(!key)throw Error("Missing isolated test credential");
 const {default:WebSocket}=await import(process.env.LIVE_TEST_WS_MODULE);
-const socket=new WebSocket("wss://api.openai.com/v1/live",{headers:{Authorization:"Bearer "+key},handshakeTimeout:8000,followRedirects:false});
+const socket=new WebSocket("wss://api.openai.com/v1/live/sessions",{headers:{Authorization:"Bearer "+key},handshakeTimeout:8000,followRedirects:false});
 const events=[];let phase="connect",closed=false,sessionId=null;
 socket.on("message",raw=>{try{const e=JSON.parse(raw.toString());if(events.length<500)events.push(e);}catch{}});
 socket.on("error",()=>{});
@@ -28,7 +28,7 @@ const cases=[
 try{
  await new Promise((resolve,reject)=>{socket.once("open",resolve);socket.once("error",reject);});
  phase="start";
- send({type:"session.start",event_id:"reasoning_start",session:{model:"gpt-live-1.1",store:false,instructions:"Silent synthetic transport test. Do not initiate any work or speak unless explicitly requested.",audio:{format:{type:"pcm",rate:24000}},delegation:{type:"responses",responses:{model:"gpt-6-luna",reasoning:{effort:"medium"},instructions:"For each synthetic test return exactly the requested single uppercase token, no punctuation. No tools.",parallel_tool_calls:false,max_output_tokens:512}}}});
+ send({type:"session.start",event_id:"reasoning_start",session:{model:"gpt-live-1.1",store:false,instructions:"Silent synthetic transport test. Do not initiate any work or speak unless explicitly requested.",audio:{format:{type:"audio/pcm",rate:24000}},delegation:{type:"responses",responses:{model:"gpt-6-luna",reasoning:{effort:"medium"},instructions:"For each synthetic test return exactly the requested single uppercase token, no punctuation. No tools.",parallel_tool_calls:false,max_output_tokens:512}}}});
  const started=await wait(e=>e.type==="session.started");sessionId=started.session?.id;assert.ok(sessionId);
  for(let i=0;i<cases.length;i++){
   const test=cases[i],effort=candidateReasoning(test.task),eventId="effort_"+i;
