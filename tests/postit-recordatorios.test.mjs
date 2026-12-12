@@ -32,7 +32,7 @@ test("los post-it quedan en una fila adaptable y el texto largo abre el recordat
   assert.match(page, /max-md:order-3/);
   const src = read("components/reminders.tsx");
   assert.match(src, /max-md:order-2 md:order-last/);
-  assert.match(src, /measurePostIt/);
+  assert.match(src, /makeCardTexture/);
   assert.ok(src.includes('title={item.text}'));
   const css = read("app/globals.css");
   assert.ok(css.includes('repeat(var(--paper-count), minmax(0, 144px))'));
@@ -134,13 +134,13 @@ test("al agregar o editar otro recordatorio, un canvas anterior no puede ocultar
   const post = src.slice(src.indexOf("const postItPlayed"), src.indexOf("export function LegacyAutoRemindersCleanup"));
   assert.ok(post.includes("postItPlayed.has(item.id)"));
   assert.ok(post.includes("glFrame?.signature === signature"));
-  assert.ok(post.includes("key={signature} ref={canvasRef}"));
+  assert.ok(post.includes("key={`${signature}:${layoutVersion}`} ref={canvasRef}"));
   assert.ok(post.includes('addEventListener("webglcontextlost", fallback)'));
   assert.ok(post.includes("setGlFrame(null)"));
   assert.ok(post.includes("setSettled(true)"));
   assert.ok(post.includes('visibility: gl ? "visible" : "hidden"'));
-  assert.ok(post.includes('durationMs: POSTIT_DURATION_MS, delayMs: delay'));
-  assert.ok(post.includes('if (!run) return;'));
+  assert.ok(post.includes('durationMs: POSTIT_DURATION_MS, delayMs: animate ? delay : 0'));
+  assert.ok(post.includes('if (!run) { fallback(); return; }'));
   assert.ok(post.includes('onClose={() => {'));
 });
 
@@ -188,7 +188,7 @@ test("WebGL se intenta también en móviles y se escala al ancho de cada papel",
   const post = src.slice(src.indexOf("const postItPlayed"), src.indexOf("export function LegacyAutoRemindersCleanup"));
   assert.ok(post.includes("canvas.parentElement?.clientWidth"));
   assert.ok(post.includes("cardWidth / mod.PW"));
-  assert.ok(post.includes("if (!canvas)"));
+  assert.ok(post.includes("if (!canvas || !snapshot || !note)"));
   assert.ok(!post.includes("(min-width: 768px)"));
   const css = read("app/globals.css");
   assert.ok(!css.includes(".postit-card-canvas { display: none; }"));
@@ -204,4 +204,18 @@ test("el texto del pósit fijo es completo, con tipografía compacta y sin recor
   assert.ok(rules.some(rule => rule.includes("font-size: 11px")));
   assert.ok(rules.some(rule => rule.includes("font-size: 10px")));
   assert.ok(rules.every(rule => !/line-clamp|overflow:\s*hidden/.test(rule)));
+});
+
+
+test("al aterrizar, se conserva el último fotograma WebGL y se libera el contexto sin sustituirlo por CSS", () => {
+  const src = read("components/reminders.tsx");
+  const engine = read("lib/postit-gl.ts");
+  const css = read("app/globals.css");
+  assert.ok(src.includes("ctx.drawImage(source, 0, 0)"));
+  assert.ok(src.includes('phase: "frozen"'));
+  assert.ok(src.includes("postit-static postit-frozen"));
+  assert.ok(src.includes("makeCardTexture(note, palette)"));
+  assert.ok(src.includes("canvas.removeEventListener(\"webglcontextlost\", fallback)"));
+  assert.ok(engine.includes("else options.onSettled?.(canvas)"));
+  assert.ok(css.includes(".postit-card.postit-frozen .postit-fly { opacity: 0; animation: none; }"));
 });
