@@ -721,7 +721,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."});
                     else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,`¿Confirmas guardar la evolución de ${plan.patientName}, fecha ${plan.clinicalDate}${plan.noteOnly ? ", únicamente la nota clínica, sin aplicar cambios estructurados" : ", y únicamente los cambios clínicos aceptados que acabamos de revisar"}?${plan.warnings?.length ? ` Se mantienen estos avisos: ${plan.warnings.join("; ")}. ¿Deseas guardar igualmente?` : ""}`));
                     else {
-                      const result=await trace.run("write",()=>liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
+                      const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
                       output=JSON.stringify(result);
                     }
