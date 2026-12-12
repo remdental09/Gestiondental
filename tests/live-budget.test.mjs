@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { editVoiceBudget,draftBudgetView,liveBudgetNames } from "../lib/live-budget.ts";
+const tariff={key:"custom:42",label:"Corona ficticia",price:120000,unit:"pieza",favorite:true};
+test("agrega arancel exacto con cálculo del motor, sin multiplicar por zona",()=>{
+ const result=editVoiceBudget("Plan",[{label:"",amount:0}],{operation:"add",row:{tariffKey:"custom:42",quantity:1.5,teeth:[11,12,13]}},tariff);
+ assert.equal(result.ok,true);assert.equal(result.items.length,1);assert.equal(result.items[0].amount,180000);assert.equal(result.items[0].customTariffId,42);
+ assert.equal(draftBudgetView(1,"Plan",result.items,"revision",null).saved,false);
+});
+test("corrige la misma fila y conserva identificador y estado",()=>{
+ const old={label:"Corona",amount:100000,itemId:"old",phase:"Fase 1",doneOn:"2026-12-01",teeth:[36]};
+ const result=editVoiceBudget("Plan",[old],{operation:"update",index:0,row:{unitPrice:110000,discountAmount:1000}});
+ assert.equal(result.ok,true);assert.equal(result.items.length,1);assert.equal(result.items[0].itemId,"old");assert.equal(result.items[0].doneOn,old.doneOn);assert.equal(result.items[0].amount,110000);
+ assert.equal(editVoiceBudget("Plan",[old,{label:"Control",amount:1}],{operation:"remove",index:0}).ok,false);
+});
+test("no inventa valor ni permite claves o piezas ambiguas",()=>{
+ assert.equal(editVoiceBudget("Plan",[],{operation:"add",row:{tariffKey:"custom:42"}}).ok,false);
+ assert.equal(editVoiceBudget("Plan",[],{operation:"add",row:{label:"Control",teeth:[8]}}).ok,false);
+ const result=editVoiceBudget("Plan",[],{operation:"add",row:{label:"Control"}});
+ assert.equal(result.items[0].amount,0);
+ assert.equal(liveBudgetNames.has("send_budget"),false);
+});

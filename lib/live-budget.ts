@@ -1,0 +1,67 @@
+import { budgetItemsProblem, budgetTotals, normalizeBudgetItems, type BudgetItem } from "./budget-plans.ts";
+import { BILLING_UNITS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "./budget-pricing.ts";
+import { parseZone } from "./treatment-zones.ts";
+import { validTariffKey } from "./arancel-smart.ts";
+
+export type VoiceTariff = {key:string;label:string;price:number|null;unit:BillingUnit;favorite:boolean};
+export const liveBudgetNames = new Set(["search_budget_tariffs","list_patient_budgets","open_budget_draft","get_budget_draft","edit_budget_draft"]);
+export const LIVE_BUDGET_INSTRUCTION = "Presupuestos: usa herramientas específicas de Smart Budget. Primero identifica y abre la ficha correcta. list_patient_budgets lee planes y totales calculados por SpeakDent; search_budget_tariffs consulta el arancel personal, no inventes precios. open_budget_draft abre un plan existente por ID o crea un borrador nuevo; get_budget_draft devuelve la revisión actual. edit_budget_draft cambia solo una prestación indicada o el título, con la revisión exacta. No confundas zona anatómica con cantidad de cobro. No dupliques filas al corregir. Los cambios quedan en el editor visible, aún sin guardar. En esta entrega el guardado definitivo, la emisión, el envío, los pagos y las anulaciones siguen a cargo del profesional. No uses clics genéricos para eludir esa limitación. Informa qué quedó preparado y qué falta; nunca digas que un borrador está guardado.";
+const patientId={type:"integer",minimum:1,description:"ID exacto de la ficha abierta"} as const;
+const revision={type:"string",description:"Revisión exacta de get_budget_draft"} as const;
+const rowProperties={label:{type:"string"},tariffKey:{type:"string",description:"Clave exacta devuelta por search_budget_tariffs; no adivinar"},phase:{type:"string"},quantity:{type:"number",minimum:0.001,maximum:10000},unitPrice:{type:"number",minimum:0,description:"Solo precio unitario indicado explícitamente por el profesional"},billingUnit:{type:"string",enum:[...BILLING_UNITS]},teeth:{type:"array",items:{type:"integer"},description:"Piezas FDI enteras, no numeración chilena"},zone:{type:"string",description:"Clave anatómica exacta, ej. perm:arc-sup o perm:sext-1"},discountPercent:{type:"number",minimum:0,maximum:100},discountAmount:{type:"integer",minimum:0}} as const;
+export const liveBudgetFunctions=[
+ {type:"function" as const,name:"search_budget_tariffs",strict:false,description:"Busca prestaciones del arancel personal, incluyendo favoritas y precios vigentes, por nombre o código. Devuelve claves exactas; no modifica nada.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}},
+ {type:"function" as const,name:"list_patient_budgets",strict:false,description:"Lee planes de la ficha abierta, IDs, estado y totales del motor. budgetId opcional para leer prestaciones de un plan concreto.",parameters:{type:"object",properties:{patientId,budgetId:{type:"integer",minimum:1}},required:["patientId"],additionalProperties:false}},
+ {type:"function" as const,name:"open_budget_draft",strict:false,description:"Abre un presupuesto existente para editarlo por ID exacto o un borrador nuevo con título. No guarda; no reemplaza un formulario abierto.",parameters:{type:"object",properties:{patientId,budgetId:{type:"integer",minimum:1},title:{type:"string"}},required:["patientId"],additionalProperties:false}},
+ {type:"function" as const,name:"get_budget_draft",strict:false,description:"Lee el borrador visible y su revisión. Devuelve filas y total calculado. Úsalo antes de cada edición.",parameters:{type:"object",properties:{patientId},required:["patientId"],additionalProperties:false}},
+ {type:"function" as const,name:"edit_budget_draft",strict:false,description:"Edita el borrador actual: title, add, update o remove. Para update/remove usa index exacto de get_budget_draft (desde 0). Solo envía campos que cambian. Una fila sin precio queda por definir. No guarda.",parameters:{type:"object",properties:{patientId,revision,operation:{type:"string",enum:["title","add","update","remove"]},title:{type:"string"},index:{type:"integer",minimum:0},row:{type:"object",properties:rowProperties,additionalProperties:false}},required:["patientId","revision","operation"],additionalProperties:false}}
+];
+const error=(message:string)=>({ok:false,changed:false,message});
+const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:null;
+const validTooth=(t:unknown)=>typeof t==="number"&&Number.isInteger(t)&&((Math.floor(t/10)>=1&&Math.floor(t/10)<=4&&t%10>=1&&t%10<=8)||(Math.floor(t/10)>=5&&Math.floor(t/10)<=8&&t%10>=1&&t%10<=5));
+export function draftBudgetView(patientId:number,title:string,items:BudgetItem[],revision:string,budgetId:number|null){
+ return {ok:true,prepared:true,saved:false,patientId,budgetId,title,revision,items:items.map((item,index)=>({...item,index})),totals:budgetTotals(items),undefinedPrices:items.filter(i=>i.amount===0).length,message:"Borrador visible, todavía no guardado."};
+}
+/** Deterministic edits. No price inferred from anatomy; preserve status, ID and other fields on update. */
+export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<string,unknown>,tariff?:VoiceTariff){
+ const op=args.operation;
+ if(op==="title"){
+  const name=typeof args.title==="string"?args.title.trim().slice(0,180):"";
+  return name?{ok:true as const,title:name,items}:error("Falta el título del plan.");
+ }
+ const index=args.index;
+ if(op!=="add"&&(!(typeof index==="number"&&Number.isInteger(index)&&index>=0&&index<items.length)))return error("Usa el índice exacto de la prestación.");
+ if(op==="remove"){
+  if(items.length===1)return error("El plan necesita al menos una prestación.");
+  if(items[index as number].doneOn||items[index as number].status)return error("No quites una prestación con historial clínico por voz.");
+  return {ok:true as const,title,items:items.filter((_,i)=>i!==index)};
+ }
+ if(op!=="add"&&op!=="update")return error("Operación no válida.");
+ const patch=record(args.row);
+ if(!patch)return error("Faltan los datos de la prestación.");
+ if("tariffKey" in patch&&(!validTariffKey(patch.tariffKey)||!tariff||tariff.key!==patch.tariffKey))return error("Selecciona una prestación exacta del arancel vigente.");
+ const old:BudgetItem=op==="update"?items[index as number]:{label:"",amount:0,phase:"Fase 1",itemId:crypto.randomUUID()};
+ const next:BudgetItem={...old};
+ if("label" in patch){if(typeof patch.label!=="string"||!patch.label.trim())return error("Falta el nombre de la prestación.");next.label=patch.label.trim().slice(0,180);if(next.label!==old.label){delete next.code;delete next.customTariffId;}}
+ if(tariff){next.label=tariff.label;delete next.code;delete next.customTariffId;if(tariff.key.startsWith("catalog:"))next.code=tariff.key.slice(8);else next.customTariffId=Number(tariff.key.slice(7));next.billingUnit=tariff.unit;}
+ if(!next.label.trim())return error("Indica la prestación o elige una del arancel.");
+ if("phase" in patch){if(typeof patch.phase!=="string")return error("Etapa inválida.");next.phase=patch.phase.trim().slice(0,80)||"Fase 1";}
+ if("billingUnit" in patch){if(!BILLING_UNITS.includes(patch.billingUnit as BillingUnit))return error("Unidad de cobro inválida.");next.billingUnit=patch.billingUnit as BillingUnit;}
+ if("teeth" in patch){if(!Array.isArray(patch.teeth)||!patch.teeth.every(validTooth))return error("Piezas FDI inválidas.");next.teeth=patch.teeth as number[];delete next.zone;}
+ if("zone" in patch){if(typeof patch.zone!=="string"||!parseZone(patch.zone))return error("Zona inválida.");next.zone=patch.zone;if(!("teeth" in patch))delete next.teeth;}
+ if("discountPercent" in patch&&"discountAmount" in patch)return error("Elige un solo tipo de descuento.");
+ if("discountPercent" in patch){next.discountPercent=Number(patch.discountPercent);delete next.discountAmount;}
+ if("discountAmount" in patch){next.discountAmount=Number(patch.discountAmount);delete next.discountPercent;}
+ if(op==="add"||tariff||"quantity" in patch||"unitPrice" in patch){
+  const quantity="quantity" in patch?parseBudgetDecimal(patch.quantity,3):old.quantity??1;
+  const price="unitPrice" in patch?parseBudgetDecimal(patch.unitPrice,2,true):tariff?tariff.price??0:old.unitPrice??old.amount;
+  const amount=budgetLineAmount(quantity,price);
+  if(amount===null||quantity===null||price===null)return error("Cantidad o precio inválidos.");
+  next.quantity=quantity;next.unitPrice=price;next.amount=amount;
+ }
+ const blank=items.length===1&&!items[0].label.trim()&&items[0].amount===0&&!items[0].zone&&!items[0].teeth?.length;
+ const updated=op==="add"?[...(blank?[]:items),next]:items.map((item,i)=>i===index?next:item);
+ const problem=budgetItemsProblem(updated,true);
+ const normalized=problem?null:normalizeBudgetItems(updated,true);
+ return normalized?{ok:true as const,title,items:normalized}:error(problem?.message??"Revisa el plan.");
+}
