@@ -19,8 +19,8 @@ export class ReviewRevision {
   clear(): void { this.fingerprint=""; this.token=""; }
 }
 export type VoiceReviewPlan = {
-  found: boolean; ready: boolean; reviewId: string; revision?: string; patientName?: string; clinicalDate?: string;
-  title?: string; body?: string; changes?: unknown; blockedReasons?: string[]; message: string;
+  found: boolean; ready: boolean; inProgress?: boolean; reviewId: string; revision?: string; patientName?: string; clinicalDate?: string;
+  title?: string; body?: string; changes?: unknown; warnings?: string[]; noteOnly?: boolean; blockedReasons?: string[]; message: string;
 };
 export type VoiceSaveRequest = {patientId:number;reviewId:string;revision:string;isCurrent:()=>boolean};
 export function chartReviewState(chart: {teeth?:unknown;surfaces?:unknown;crowns?:unknown;extras?:unknown;missingReason?:unknown} | undefined): string {

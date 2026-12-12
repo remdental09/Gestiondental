@@ -28,7 +28,7 @@ export class NizaTrace{
   try{const p=JSON.parse(output);if(p&&typeof p==="object"&&!Array.isArray(p))v=p;}catch{/* no almacenar texto */}
   const contradiction=v.saved===true&&v.verificationFailed===true||v.analyzed===true&&v.retrieved!==true;
   const fail=typeof v.error==="string"||v.updated===false||v.shown===false||v.retrieved===false||v.prepared===false||v.verificationFailed===true||v.done===false;
-  const waiting=v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string"||Array.isArray(v.questions)&&v.questions.length>0;
+  const waiting=v.cancelled===true||v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string"||Array.isArray(v.questions)&&v.questions.length>0;
   this.add("result",contradiction||v.partial===true?"uncertain":fail?"failed":waiting?"waiting":v.verified===true&&v.saved===true||v.found===true||v.shown===true||v.retrieved===true?"ok":"uncertain");
   return {group:this.group,points:this.points.slice()};
  }
