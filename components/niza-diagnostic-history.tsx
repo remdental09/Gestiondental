@@ -2,8 +2,11 @@
 import {useState} from "react";
 import {incidentCodeLabels,parseDiagnosticIncident,type IncidentBucket} from "@/lib/live-diagnostic-history";
 import {stageLabels} from "@/lib/live-diagnostic-trace";
+import type {IncidentPattern} from "@/lib/live-diagnostic-patterns";
 const labels={dictation:"Dictado",chart:"Odontograma",periodontal:"Periodonto",agenda:"Agenda",images:"Imágenes",records:"Fichas",specialists:"Motores especializados",navigation:"Navegación"};
-type History={from:string;to:string;retentionDays:number;rows:IncidentBucket[];truncated:boolean};
+type History={from:string;to:string;retentionDays:number;rows:IncidentBucket[];truncated:boolean;patterns?:{recentFrom:string;recentTo:string;previousFrom:string;previousTo:string;total:number;patterns:IncidentPattern[]}};
+const trendLabels={increased:"Más reportes",decreased:"Menos reportes",stable:"Sin variación",new:"Sin reportes en período anterior"};
+const priorityLabels={critical:"Crítica",high:"Alta",medium:"Media"};
 export function NizaDiagnosticHistory(){
  const [history,setHistory]=useState<History|null>(null);
  const [busy,setBusy]=useState(false);
@@ -23,6 +26,20 @@ export function NizaDiagnosticHistory(){
   <p className="text-xs text-[#6b6a7c]">Contadores diarios de dispositivos que lograron reportar. Sin pacientes, usuarios ni textos. Registro de mejor esfuerzo, no auditoría clínica. Retención de 90 días.</p>
   {error&&<p role="alert" className="text-xs text-red-800">{error}</p>}
   {history&&<>
+    <section className="space-y-2 rounded-lg border border-[#e2dfea] p-3" data-testid="niza-recurring-patterns">
+      <h5 className="text-sm font-semibold">Patrones recurrentes y concentraciones</h5>
+      <p className="text-xs text-[#6b6a7c]">Compara siete días completos con los siete anteriores; excluye hoy. Son reportes, no tasas de fallos ni causas confirmadas.</p>
+      {history.patterns?<><p className="text-xs text-[#6b6a7c]">{history.patterns.recentFrom} a {history.patterns.recentTo} frente a {history.patterns.previousFrom} a {history.patterns.previousTo}.</p>
+      {!history.patterns.patterns.length&&<p className="text-xs">No se alcanzaron los umbrales de recurrencia. Esto no prueba ausencia de errores.</p>}
+      {history.patterns.total>history.patterns.patterns.length&&<p className="text-xs">Mostrando los 20 patrones prioritarios de {history.patterns.total}.</p>}
+      {history.patterns.patterns.map(p=><article key={[p.group,p.stage,p.code].join("/")} className="space-y-1 rounded-lg border border-[#e2dfea] p-2 text-xs">
+        <div className="flex flex-wrap justify-between gap-2"><strong>{labels[p.group]} · {stageLabels[p.stage]}</strong><span>Prioridad {priorityLabels[p.priority].toLowerCase()}</span></div>
+        <p>{incidentCodeLabels[p.code]} · {p.kind==="recurrent"?"Recurrente":"Concentración en un día"}</p>
+        <p className="font-medium">{p.recent} reportes en {p.days} días · {p.previous} en período anterior</p>
+        <p>{p.capped?"Contadores saturados: comparación limitada.":trendLabels[p.trend]}</p>
+        <p><strong>Comprobación sugerida:</strong> {p.recommendation}</p>
+      </article>)}</>:<p className="text-xs">Análisis no disponible.</p>}
+    </section>
     <p className="text-xs text-[#6b6a7c]">{history.from} a {history.to} · {history.rows.length} grupos diarios{history.truncated?" · listado parcial (últimos 300 grupos)":""}</p>
     {!history.rows.length&&<p className="text-xs">No hay incidencias registradas en este período; no certifica disponibilidad.</p>}
     {history.rows.map(r=><div key={[r.day,r.group,r.stage,r.code].join("-")} className="min-w-0 rounded-lg border border-[#e2dfea] p-2 text-xs">
