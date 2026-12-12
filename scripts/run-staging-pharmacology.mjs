@@ -1,4 +1,4 @@
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -7,13 +7,16 @@ import {createServer} from "node:net";
 import {setTimeout as delay} from "node:timers/promises";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const folder=await mkdtemp(join(tmpdir(),"speakdent-staging-"));
+const emptyEnv=join(folder,"empty.env");
+await writeFile(emptyEnv,"");
 const server=createServer();
 await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
 const port=server.address().port;
 await new Promise(resolve=>server.close(resolve));
-const child=spawn(process.execPath,[join(root,"node_modules/wrangler/bin/wrangler.js"),"dev","--local","--config",join(root,"wrangler.staging.jsonc"),"--persist-to",folder,"--ip","127.0.0.1","--port",String(port),"--inspector-port","0"],{cwd:root,env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,HOME:folder,USERPROFILE:folder,TMP:folder,TEMP:folder,CI:"true",WRANGLER_SEND_METRICS:"false",WRANGLER_LOG_PATH:join(folder,"wrangler.log")},stdio:["ignore","pipe","pipe"]});
+const child=spawn(process.execPath,[join(root,"node_modules/wrangler/bin/wrangler.js"),"dev","--local","--env-file",emptyEnv,"--config",join(root,"wrangler.staging.jsonc"),"--persist-to",folder,"--ip","127.0.0.1","--port",String(port),"--inspector-port","0"],{cwd:root,env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,HOME:folder,USERPROFILE:folder,TMP:folder,TEMP:folder,CI:"true",CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:"false",CLOUDFLARE_INCLUDE_PROCESS_ENV:"false",WRANGLER_SEND_METRICS:"false",WRANGLER_LOG_PATH:join(folder,"wrangler.log")},stdio:["ignore","pipe","pipe"]});
 let logs="",exited=false;
 child.on("exit",()=>{exited=true;});
+child.on("error",error=>{exited=true;logs+=String(error);});
 child.stdout.on("data",b=>{logs=(logs+b.toString()).slice(-8000);});
 child.stderr.on("data",b=>{logs=(logs+b.toString()).slice(-8000);});
 try{
