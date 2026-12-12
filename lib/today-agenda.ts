@@ -2,7 +2,7 @@ import { chileDay } from "./chile-day.ts";
 import { chileMobile } from "./celular.ts";
 import { budgetProgress, type BudgetItem } from "./budget-plans.ts";
 
-export type TodayEvent = { id: number; title: string; startAt: string; endAt: string; status: string; allDay: boolean; patientId: number | null };
+export type TodayEvent = { id: number; title: string; startAt: string; endAt: string; status: string; allDay: boolean; patientId: number | null; appointmentId?: number };
 export type TodayPatient = { id: number; name: string; rut?: string; phone?: string; email?: string };
 /** Contactos hallados en la descripción o los invitados de cada cita (celulares y correos ya extraídos; no se guarda el texto). */
 export type EventHints = Record<number, string>;
@@ -161,4 +161,14 @@ export function phoneForEvent(title: string, patient: TodayPatient | null, hint 
   if (chileMobile(patient?.phone)) return patient?.phone;
   const written = contactTokens(`${title} ${hint}`).filter(token => /^9\d{8}$/.test(token));
   return written.length === 1 ? written[0] : patient?.phone;
+}
+
+/** Estado visible en Inicio, con la misma referencia de la ficha y de Google que usa la agenda. */
+export function todayConfirmation(event: Pick<TodayEvent, "id" | "appointmentId">, attendance: Record<string, string>, confirmed: Record<number, string>, declined: ReadonlySet<number>) {
+  const ownId = event.id < 0 ? -event.id : event.appointmentId;
+  const status = attendance[event.id > 0 ? `cal:${event.id}` : `app:${-event.id}`] ?? (ownId ? attendance[`app:${ownId}`] : undefined) ?? "agendada";
+  const closed = ["cancelada", "reagendada", "inasistida"].includes(status);
+  const refused = declined.has(event.id) || (ownId !== undefined && declined.has(-ownId));
+  const done = !closed && (["confirmada", "confirmada_email", "confirmada_whatsapp", "en_espera", "ingresada", "atendida"].includes(status) || Boolean(confirmed[event.id] || (ownId && confirmed[-ownId])));
+  return { status, done, closed, declined: !done && refused, canConfirm: !done && !closed && !refused && ["agendada", "notificada_email", "notificada_whatsapp"].includes(status) };
 }
