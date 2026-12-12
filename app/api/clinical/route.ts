@@ -38,6 +38,7 @@ import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
 import { icd10For } from "@/lib/icd10";
 import { EVOLUTION_PIECES_DDL, sanitizeChips, type PieceChip } from "@/lib/evolution-lines";
+import { BUDGET_PAYMENT_INSERT_SQL, BUDGET_PAYMENT_ALLOCATION_SQL, BUDGET_SCHEDULE_ALLOCATION_SQL } from "@/lib/budget-payment-atomic";
 import { PAYMENT_ALLOCATIONS_DDL, PAYMENT_ALLOCATIONS_INDEX, sanitizeAllocations, type Allocation } from "@/lib/payment-allocation";
 import { buildPaymentInstallments, distributePaymentAcrossPlan, PAYMENT_SCHEDULE_FREQUENCIES, type PaymentSchedule, type PaymentScheduleAllocation, type PaymentScheduleFrequency, type PaymentScheduleInstallment } from "@/lib/payment-schedule";
 import type { OdontogramData, OdontogramSurface, SurfaceFinding } from "@/app/clinical-data";
@@ -1073,8 +1074,8 @@ async function handlePost(request: Request) {
       if (linkedPayments.length && !preservesPaidBudgetRows(relationship.items, items)) return error("Este plan tiene abonos. Para conservar sus asignaciones, mantén las prestaciones originales en su posición; puedes editar precios y etapas o agregar prestaciones al final.", 409);
       const paid = linkedPayments.reduce((sum, payment) => sum + payment.amount, 0);
       if (updatedTotal < budgetTotals(relationship.items).total && updatedTotal < paid) return error("El total del plan no puede quedar por debajo de los pagos ya registrados. Revisa los abonos antes de reducirlo.", 409);
-      const [b] = await db.update(budgets).set({ title, items: encodeBudgetData(withBudgetItemIds(items), relationship) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status))).returning();
-      if(!b)return error("El presupuesto cambió durante el guardado. Revisa la versión actual.",409);
+      const [b] = await db.update(budgets).set({ title, items: encodeBudgetData(withBudgetItemIds(items), relationship) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status),sql`(SELECT COUNT(*) FROM payments WHERE owner_id = ${ownerId} AND patient_id = ${patientId} AND budget_id = ${budgetId}) = ${linkedPayments.length}`,sql`(SELECT COALESCE(SUM(amount),0) FROM payments WHERE owner_id = ${ownerId} AND patient_id = ${patientId} AND budget_id = ${budgetId}) = ${paid}`)).returning();
+      if(!b)return error("El presupuesto o sus abonos cambiaron durante el guardado. Revisa la versión actual.",409);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "setBudgetStatus") {
@@ -1334,6 +1335,8 @@ async function handlePost(request: Request) {
       const budgetId = input.budgetId === undefined || input.budgetId === null || input.budgetId === "" ? null : Number(input.budgetId);
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000000 || !PAYMENT_METHODS.has(method) || !validDate(paidOn) || paidOn > dateInChile()) return error("Revisa el monto, el medio de pago y la fecha.");
       let budgetTotal: number | null = null;
+      let budgetItemsSnapshot: string | null = null;
+      let paymentCountSnapshot=0, paidSnapshot=0;
       let allocations: Allocation[] = [];
       let activePaymentSchedule: typeof paymentSchedules.$inferSelect | null = null;
       let plannedPaymentAllocations: Array<{ installmentId: string; amount: number }> = [];
@@ -1344,6 +1347,7 @@ async function handlePost(request: Request) {
         const budgetData = decodeBudgetData(budget.items);
         if (budgetData.isAlternative) return error("No se pueden asociar pagos a una alternativa. Establécela primero como plan principal.", 409);
         budgetTotal = budgetTotals(budgetData.items).total;
+        budgetItemsSnapshot=budget.items;
         const parsed = sanitizeAllocations(input.allocations, budgetData.items, amount);
         if (!parsed) return error("Revisa los ítems a los que se aplica el abono.");
         allocations = parsed;
@@ -1360,6 +1364,7 @@ async function handlePost(request: Request) {
       if (budgetId !== null && budgetTotal !== null) {
         const existingPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
         const paid = existingPayments.reduce((sum, payment) => sum + payment.amount, 0);
+        paymentCountSnapshot=existingPayments.length;paidSnapshot=paid;
         const balance = Math.max(0, budgetTotal - paid);
         if (amount > balance) return error("El monto supera el saldo pendiente del tratamiento. Revisa el total y los abonos ya registrados.", 409);
       }
@@ -1374,6 +1379,33 @@ async function handlePost(request: Request) {
           const planned: PaymentScheduleInstallment[] = plannedRows.map(row => ({ id: row.id, scheduleId: row.scheduleId, number: row.number, amount: row.amount, dueOn: row.dueOn }));
           plannedPaymentAllocations = distributePaymentAcrossPlan(amount, planned, priorAllocations.map(paymentScheduleAllocationView));
         }
+      }
+      if(budgetId!==null&&budgetTotal!==null&&budgetItemsSnapshot!==null){
+        // D1 batch is transactional. A failed guard makes amount NULL (NOT NULL), aborting the whole batch, including allocations.
+        const raw=(env as unknown as { DB?: {prepare(sql:string):{bind(...v:unknown[]):unknown;run():Promise<unknown>};batch(stmts:unknown[]):Promise<unknown[]>} }).DB;
+        if(!raw)return error("No se pudo guardar el abono de forma atómica.",503);
+        const key=requestId??crypto.randomUUID(), t=now();
+        const scheduleRows=activePaymentSchedule?plannedPaymentAllocations.map(a=>({...a,id:crypto.randomUUID(),scheduleId:activePaymentSchedule!.id})):[];
+        if(allocations.length){await raw.prepare(PAYMENT_ALLOCATIONS_DDL).run();await raw.prepare(PAYMENT_ALLOCATIONS_INDEX).run();}
+        const statements=[raw.prepare(BUDGET_PAYMENT_INSERT_SQL).bind(ownerId,patientId,budgetId,ownerId,patientId,budgetId,budgetItemsSnapshot,ownerId,patientId,budgetId,paymentCountSnapshot,ownerId,patientId,budgetId,paidSnapshot,amount,budgetTotal,paidSnapshot,ownerId,patientId,budgetId,activePaymentSchedule?.id??"",amount,method,concept,paidOn,key,t),
+          ...allocations.map(a=>raw.prepare(BUDGET_PAYMENT_ALLOCATION_SQL).bind(ownerId,budgetId,a.index,a.label,a.amount,t,ownerId,patientId,budgetId,key)),
+          ...scheduleRows.map(a=>raw.prepare(BUDGET_SCHEDULE_ALLOCATION_SQL).bind(a.id,ownerId,patientId,budgetId,a.scheduleId,a.installmentId,a.amount,t,ownerId,patientId,budgetId,key))];
+        try{await raw.batch(statements);}catch{
+          // A repeated request may already have committed on another device. Never create another payment automatically.
+          const [prior]=await db.select().from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,key))).limit(1);
+          if(prior&&prior.patientId===patientId&&prior.budgetId===budgetId&&prior.amount===amount&&prior.method===method&&prior.paidOn===paidOn&&prior.concept===concept){
+            const rows=await db.select().from(paymentScheduleAllocations).where(and(eq(paymentScheduleAllocations.ownerId,ownerId),eq(paymentScheduleAllocations.paymentId,prior.id)));
+            return Response.json({payment:{...paymentView(prior),...(rows.length?{scheduleAllocations:rows.map(paymentScheduleAllocationView)}:{})},replayed:true});
+          }
+          const [fresh]=await db.select({items:budgets.items}).from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId),eq(budgets.id,budgetId)));
+          const current=await db.select({amount:payments.amount}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.patientId,patientId),eq(payments.budgetId,budgetId)));
+          if(!fresh||fresh.items!==budgetItemsSnapshot||current.length!==paymentCountSnapshot||current.reduce((sum,x)=>sum+x.amount,0)!==paidSnapshot)return error("El presupuesto o sus abonos cambiaron. Revisa el saldo antes de registrar otro abono.",409);
+          return error("No se pudo verificar el abono. Revisa la cartola antes de reintentar.",503);
+        }
+        const [saved]=await db.select().from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,key))).limit(1);
+        if(!saved||saved.patientId!==patientId||saved.budgetId!==budgetId)return error("No se pudo verificar el abono. Revisa la cartola.",503);
+        const savedScheduleAllocations=scheduleRows.map(a=>({id:a.id,scheduleId:a.scheduleId,installmentId:a.installmentId,paymentId:saved.id,amount:a.amount}));
+        return Response.json({payment:{...paymentView(saved),...(allocations.length?{allocations}:{}),...(savedScheduleAllocations.length?{scheduleAllocations:savedScheduleAllocations}:{})}},{status:201});
       }
       const [p] = await db.insert(payments).values({ ownerId, patientId, budgetId, amount, method, concept, paidOn, requestId, createdAt: now() }).returning();
       const savedScheduleAllocations: PaymentScheduleAllocation[] = activePaymentSchedule && budgetId !== null
