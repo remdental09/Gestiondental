@@ -1,0 +1,1 @@
+Explicit owner authorization for isolated real voice validation after protected project credential was configured. 2026-12-12.
