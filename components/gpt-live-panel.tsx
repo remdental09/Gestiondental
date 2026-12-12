@@ -470,7 +470,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const voiceApproved = liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs);
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               try {
-                const { dialogs } = await withVoiceDialogs(voiceApproved, async () => {
+                const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review", async () => {
                 if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
@@ -632,6 +632,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       if (result.motorFailed === true) motorTriedRef.current.add(patientId);
                       output = JSON.stringify(result);
                     }
+                  }
+                } else if (item.name === "get_clinical_review_plan" || item.name === "save_clinical_review") {
+                  const patientId=Number(callArgs.patientId), reviewId=callArgs.reviewId;
+                  if (!Number.isSafeInteger(patientId)||patientId<=0||screenRef.current?.patientId!==patientId||typeof reviewId!=="string"||reviewId.length>80) {
+                    output=JSON.stringify({saved:false,message:"Abre la ficha y usa el ID exacto de revisión."});
+                  } else {
+                    const plan=liveDictationBridge.inspect(patientId,reviewId);
+                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(plan);
+                    else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."});
+                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,`¿Confirmas guardar la evolución de ${plan.patientName}, fecha ${plan.clinicalDate}, y únicamente los cambios clínicos aceptados que acabamos de revisar?`));
+                    else output=JSON.stringify(await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}));
                   }
                 } else if (item.name === "get_clinical_review_status") {
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;reviewId?:unknown};

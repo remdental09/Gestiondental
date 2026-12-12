@@ -1,3 +1,4 @@
+import type { VoiceReviewPlan, VoiceSaveRequest } from "./live-review-revision.ts";
 import { reviewStatusOutput, type ReviewReceipt } from "./live-review-receipt.ts";
 
 /** Puente local entre el orquestador y el único revisor clínico de la ficha. No guarda ni llama a IA por su cuenta. */
@@ -9,7 +10,7 @@ export function validClinicalDictationDate(value: unknown, today: string): value
 }
 export type LiveDictationRequest = { patientId: number; transcript: string; clinicalDate?: string; isCurrent: () => boolean };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
-export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null };
+export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>> };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
 export class LiveDictationBridge {
   private handler: LiveDictationHandler | null = null;
@@ -26,6 +27,22 @@ export class LiveDictationBridge {
     const receipt = handler?.patientId === patientId ? handler.receipt?.() : null;
     if (!receipt || receipt.reviewId !== reviewId) return {found:false,message:"No hay un comprobante de esa revisión en la ficha abierta. Relee la evolución por su ID antes de reintentar."};
     return reviewStatusOutput(receipt);
+  }
+  inspect(patientId:number, reviewId:string): VoiceReviewPlan {
+    const handler=this.handler;
+    const plan=handler?.patientId===patientId ? handler.plan?.() : undefined;
+    return plan?.reviewId===reviewId ? plan : {found:false,ready:false,reviewId,message:"No está abierta esa revisión exacta; identifica la ficha y no vuelvas a guardar sin verificar."};
+  }
+  async saveReview(request:VoiceSaveRequest): Promise<Record<string,unknown>> {
+    const handler=this.handler;
+    const plan=this.inspect(request.patientId,request.reviewId);
+    if (!request.isCurrent() || !handler?.save || this.busy || !plan.ready || plan.revision!==request.revision) return {saved:false,message:"Revisión no disponible, ocupada o modificada; vuelve a leer la propuesta. No se inició otra escritura."};
+    this.busy=true;
+    try {
+      const result=await handler.save(request);
+      if (this.handler!==handler || !request.isCurrent()) return {saved:false,verified:false,verificationFailed:true,message:"Cambió la sesión o ficha durante el guardado. Comprueba el registro antes de reintentar."};
+      return result;
+    } finally {this.busy=false;}
   }
   isSaving(patientId?: number): boolean {
     return patientId !== undefined && this.handler?.patientId === patientId && this.handler.receipt?.()?.stage === "saving";

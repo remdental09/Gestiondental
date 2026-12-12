@@ -45,6 +45,14 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
         clinicalDate: { type: "string", description: "Fecha de atención YYYY-MM-DD; omitir si es hoy" },
       }, required: ["patientId", "fullName", "transcript"], additionalProperties: false },
     }, {
+      type: "function", name: "get_clinical_review_plan", strict: false,
+      description:"Lee la propuesta exacta en la ficha abierta: texto, fecha, cambios aceptados y advertencias. Devuelve revision para confirmar el guardado directo. Si ready=false, resuelve los bloqueos sin escribir. No guarda ni usa IA.",
+      parameters:{type:"object",properties:{patientId:{type:"integer",minimum:1},reviewId:{type:"string"}},required:["patientId","reviewId"],additionalProperties:false},
+    },{
+      type:"function",name:"save_clinical_review",strict:false,
+      description:"Guarda directamente la propuesta clínica exacta tras leer get_clinical_review_plan y confirmar por voz. Repite con confirmationId solo tras el sí. No abre otro borrador ni aprueba cambios dudosos. Devuelve el comprobante de relectura; no reintentes automáticamente.",
+      parameters:{type:"object",properties:{patientId:{type:"integer",minimum:1},reviewId:{type:"string"},revision:{type:"string"}},required:["patientId","reviewId","revision"],additionalProperties:false},
+    },{
       type: "function", name: "get_clinical_review_status", strict: false,
       description: "Consulta el comprobante del revisor clínico de la ficha abierta tras preparar o guardar. Usa patientId y reviewId exactos devueltos por structure_clinical_evolution. Solo verified=true y saved=true prueban guardado completo. Si partial=true se verificó la evolución pero hay pendientes. Si saving o awaiting_review, todavía no hay resultado final. No escribe ni vuelve a ejecutar IA.",
       parameters: {type:"object",properties:{patientId:{type:"integer",minimum:1},reviewId:{type:"string"}},required:["patientId","reviewId"],additionalProperties:false},
@@ -77,7 +85,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
 function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const parameters = fn.parameters as { properties?: Record<string, unknown> };
-  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution") || fn.name === "delete_reminder" || fn.name === "mark_teeth";
+  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution") || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
   return {
     ...fn,
     description: asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
