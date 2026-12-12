@@ -25,6 +25,7 @@ import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
 import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
 import { ageYearsFromBirthDate } from "@/lib/drug-safety";
+import { countEfficiency, emptyEfficiency, LIVE_HEARTBEAT_MS } from "@/lib/live-efficiency";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, NO_SPEECH_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
@@ -213,6 +214,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const lastActivityAtRef = useRef<number | null>(null);
   const lastWorkAtRef = useRef<number | null>(null);
   const [idleNotice, setIdleNotice] = useState("");
+  const efficiencyRef=useRef(emptyEfficiency());
+  const efficiencyTickRef=useRef(0);
+  const heartbeatAtRef=useRef(0);
+  const heartbeatBusyRef=useRef(false);
   const usageRef = useRef<LiveUsageSeconds | null>(null);
   const lastReportedRef = useRef("");
   const finalizedRef = useRef(false);
@@ -243,6 +248,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, []);
 
   const releaseMedia = useCallback(() => {
+    const closingId=sessionIdRef.current;
+    sessionIdRef.current="";
+    if(closingId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:closingId,metrics:efficiencyRef.current})}).catch(()=>undefined);
     orchestratorRef.current.endSession();
     if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
     creditTimerRef.current = null;
@@ -303,6 +311,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     }, 1000);
   };
   useEffect(() => stopCreditTimer, [stopCreditTimer]);
+  useEffect(()=>{
+    const onPageHide=()=>{
+      if(sessionIdRef.current||voiceStatusRef.current==="starting"){
+        const id=sessionIdRef.current,latest=usageRef.current;
+        if(id&&latest&&!finalizedRef.current)void fetch("/api/live/usage",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:id,usage:latest,final:false,incomplete:true,reason:"connection_lost"})}).catch(()=>undefined);
+        releaseMedia();setVoiceStatus("unconfirmed");
+      }
+    };
+    window.addEventListener("pagehide",onPageHide);
+    return ()=>window.removeEventListener("pagehide",onPageHide);
+  },[releaseMedia]);
 
 
   useEffect(() => () => {
@@ -366,10 +385,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const startSilenceClock = () => {
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
     connectedAtRef.current = Date.now();
+    efficiencyTickRef.current=connectedAtRef.current;
+    heartbeatAtRef.current=0;
     silenceTimerRef.current = window.setInterval(() => {
       if (voiceStatusRef.current !== "connected") return;
       const now = Date.now();
       const working = workingNow();
+      const speaking=lastActivityAtRef.current!==null && now-lastActivityAtRef.current<1500;
+      efficiencyRef.current=countEfficiency(efficiencyRef.current,now-efficiencyTickRef.current,speaking,working);
+      efficiencyTickRef.current=now;
+      const id=sessionIdRef.current;
+      if(id && !heartbeatBusyRef.current && now-heartbeatAtRef.current>=LIVE_HEARTBEAT_MS){
+        heartbeatAtRef.current=now;
+        heartbeatBusyRef.current=true;
+        void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"heartbeat",sessionId:id,metrics:efficiencyRef.current}),signal:AbortSignal.timeout(5000)})
+          .then(r=>{if(r.status===409 && sessionIdRef.current===id){setIdleNotice("La sesión de voz venció. Revisa el resultado antes de reintentar.");finishRef.current();}})
+          .catch(()=>undefined).finally(()=>{if(sessionIdRef.current===id)heartbeatBusyRef.current=false;});
+      }
       if (working) lastWorkAtRef.current = now;
       const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0 });
       if (!verdict.close) return;
@@ -379,7 +411,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
 
   const startSession = async () => {
+    if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
+    voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
+    efficiencyRef.current=emptyEfficiency();
+    heartbeatBusyRef.current=false;
     motorTriedRef.current.clear();
     setError("");
     setUsage(null);
@@ -403,6 +439,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
       const stream = await acquireMicStream();
+      if(!orchestratorRef.current.isCurrent(operationEpoch)){releaseMicStream(stream);return;}
       streamRef.current = stream;
       const peer = new RTCPeerConnection();
       peerRef.current = peer;
@@ -418,6 +455,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const channel = peer.createDataChannel("oai-events");
       channelRef.current = channel;
       channel.addEventListener("message", event => {
+        if(channelRef.current!==channel)return;
         let message: Record<string, unknown>;
         try {
           const parsed: unknown = JSON.parse(String(event.data));
@@ -869,9 +907,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               lastReportedRef.current = signature;
               if (isFinal) finalizedRef.current = true;
               void persistUsage(sessionId, normalized, isFinal, false, reason)
-                .then(() => { if (isFinal) { releaseMedia(); setVoiceStatus("closed"); void refreshSummary(); } })
+                .then(() => { if (isFinal && sessionIdRef.current===sessionId) { releaseMedia(); setVoiceStatus("closed"); void refreshSummary(); } })
                 .catch(() => {
-                  if (isFinal) {
+                  if (isFinal && sessionIdRef.current===sessionId) {
                     releaseMedia();
                     setVoiceStatus("unconfirmed");
                     setError("La sesión cerró, pero no se pudo guardar su consumo. Revisa el gasto en OpenAI Platform.");
@@ -881,8 +919,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           }
         }
       });
-      channel.addEventListener("open", () => setVoiceStatus("starting"));
+      channel.addEventListener("open", () => {if(channelRef.current===channel && voiceStatusRef.current!=="closing")setVoiceStatus("starting");});
       peer.addEventListener("connectionstatechange", () => {
+        if(peerRef.current!==peer)return;
         if (peer.connectionState === "failed" && !finalizedRef.current) {
           const current = usageRef.current;
           const sessionId = sessionIdRef.current;
@@ -917,6 +956,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         body: JSON.stringify({ sdp: peer.localDescription?.sdp }),
       });
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit };
+      if(!orchestratorRef.current.isCurrent(operationEpoch)){
+        if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
+        return;
+      }
       if (data.credit) setCredit(data.credit);
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       if (data.credit) startCreditTimer(data.credit);
@@ -925,6 +968,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
     } catch (cause) {
+      if(!orchestratorRef.current.isCurrent(operationEpoch))return;
       releaseMedia();
       setVoiceStatus("error");
       setError(cause instanceof Error ? cause.message : "No se pudo iniciar GPT-Live.");

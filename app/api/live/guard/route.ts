@@ -1,0 +1,33 @@
+import {env} from "cloudflare:workers";
+import {getChatGPTUser,managesSpace} from "@/app/chatgpt-auth";
+import {closeGuard,heartbeatLive,reportEfficiency,type GuardDb} from "@/app/live-guard";
+export const runtime="edge";
+export const dynamic="force-dynamic";
+const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
+export async function POST(request:Request){
+ const user=await getChatGPTUser();
+ if(!user||!managesSpace(user))return json({error:"Acceso no permitido."},403);
+ if(request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Origen no permitido."},403);
+ if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({error:"Se requiere JSON."},415);
+ const raw=await request.text();
+ if(raw.length>2048)return json({error:"Solicitud demasiado grande."},413);
+ let input:Record<string,unknown>;
+ try{input=JSON.parse(raw);if(!input||typeof input!=="object")throw Error();}catch{return json({error:"JSON inválido."},400);}
+ const id=typeof input.sessionId==="string"?input.sessionId:"";
+ if(!/^[A-Za-z0-9_-]{1,160}$/.test(id))return json({error:"Sesión inválida."},400);
+ const db=(env as unknown as {DB?:GuardDb}).DB;
+ const key=env.OPENAI_API_KEY?.trim();
+ if(!db||!key)return json({error:"Control de voz no disponible."},503);
+ try{
+  if(input.action==="heartbeat"){
+   const active=await heartbeatLive(db,user.userId,id,input.metrics);
+   return json({active},active?200:409);
+  }
+  if(input.action==="close"){
+   await reportEfficiency(db,user.userId,id,input.metrics).catch(()=>undefined);
+   const closed=await closeGuard(db,user.userId,id,key,"client_close");
+   return json({closed},closed?200:409);
+  }
+  return json({error:"Acción inválida."},400);
+ }catch{return json({error:"No se pudo verificar la sesión."},503);}
+}
