@@ -82,6 +82,16 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const [undrawnUrl, setUndrawnUrl] = useState<string | null>(null);
   const budgetId = budget.id;
 
+  // La incertidumbre vive en el servidor, no en la ventana: recuperarla al volver a abrir.
+  useEffect(() => {
+    const controller=new AbortController(),token=requestToken.current;
+    fetch(`/api/presupuesto/enviar?budgetId=${budgetId}`,{cache:"no-store",signal:controller.signal})
+      .then(r=>r.json() as Promise<{uncertain?:boolean;pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean};error?:string}>)
+      .then(result=>{if(!controller.signal.aborted&&token===requestToken.current&&result.uncertain){markUncertain(result.pending);setNotice({kind:"error",text:result.error||"Hay un envío pendiente de comprobar."});}})
+      .catch(()=>{/* Preparar/enviar vuelve a consultar el servidor; no asumir un envío. */});
+    return ()=>controller.abort();
+  },[budgetId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     let live = true;
     fetch("/api/presupuesto/formato").then(r => r.ok ? r.json() as Promise<{ format: BudgetFormat; hasLogo: boolean; logoEmbeddable: boolean; profileClinic?: BudgetClinicData | null }> : Promise.reject(new Error("formato")))
@@ -249,10 +259,10 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     if(closingPreview.current)return {ok:false,sent:false,message:"La vista previa se está cerrando."};
     if(name==="close_budget_preview"){
       if(preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,pending:true,closed:false,message:"Hay una operación en curso; espera a que termine antes de cerrar."};
-      if(uncertainDelivery.current)return {ok:false,closed:false,uncertain:true,message:"Hay un envío incierto. Revisa el correo enviado antes de cerrar la vista."};
-      if(dirty)return {ok:false,closed:false,message:"Hay cambios de diseño sin guardar; revísalos antes de cerrar."};
-      closingPreview.current=true;voiceReview.current=null;requestToken.current++;setTarget(null);onClose();
-      return {ok:true,closed:true,budgetId,message:"Vista previa cerrada. La autorización anterior quedó invalidada."};
+       if(dirty)return {ok:false,closed:false,message:"Hay cambios de diseño sin guardar; revísalos antes de cerrar."};
+      const uncertain=uncertainDelivery.current;
+      closingPreview.current=true;voiceReview.current=null;requestToken.current++;setTarget(null);setResend(null);onClose();
+      return {ok:true,closed:true,budgetId,uncertain,message:uncertain?"Vista previa cerrada sin reenviar. El envío sigue pendiente de verificar; puedes continuar trabajando.":"Vista previa cerrada. La autorización anterior quedó invalidada."};
     }
     if(name==="preview_budget_pdf"){
       if(args.mode!=="detailed"&&args.mode!=="total"&&args.mode!=="no-prices")return {ok:false,message:"Elige un formato válido."};
