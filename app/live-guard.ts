@@ -1,4 +1,4 @@
-import {LIVE_LEASE_MS,LIVE_START_LEASE_MS,normalizeEfficiency} from "@/lib/live-efficiency";
+import {LIVE_LEASE_MS,LIVE_START_LEASE_MS,normalizeEfficiency} from "../lib/live-efficiency.ts";
 type Statement={bind(...args:unknown[]):Statement;run():Promise<{meta?:{changes?:number}}>;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>};
 export type GuardDb={prepare(sql:string):Statement};
 type Guard={owner_id:string;token:string;session_id:string|null;lease_until:number;hard_until:number;state:string};
@@ -12,8 +12,9 @@ export async function abandonStart(db:GuardDb,owner:string,token:string){
 }
 export async function attachLive(db:GuardDb,owner:string,token:string,id:string,remaining:number,now=Date.now()){
  const hard=now+Math.max(1,remaining)*1000;
- await db.prepare("INSERT INTO live_session_efficiency(session_id,owner_id,created_ms) VALUES(?,?,?)").bind(id,owner,now).run();
- return changed(await db.prepare("UPDATE live_session_guard SET session_id=?,state='active',lease_until=?,hard_until=? WHERE owner_id=? AND token=? AND session_id IS NULL AND lease_until>?").bind(id,Math.min(hard,now+LIVE_LEASE_MS),hard,owner,token,now).run());
+ const attached=changed(await db.prepare("UPDATE live_session_guard SET session_id=?,state='active',lease_until=?,hard_until=? WHERE owner_id=? AND token=? AND session_id IS NULL AND lease_until>?").bind(id,Math.min(hard,now+LIVE_LEASE_MS),hard,owner,token,now).run());
+ if(attached)await db.prepare("INSERT INTO live_session_efficiency(session_id,owner_id,created_ms) VALUES(?,?,?)").bind(id,owner,now).run();
+ return attached;
 }
 export async function reportEfficiency(db:GuardDb,owner:string,id:string,metrics:unknown,now=Date.now()){
  const row=await db.prepare("SELECT created_ms FROM live_session_efficiency WHERE session_id=? AND owner_id=?").bind(id,owner).first<{created_ms:number}>();
@@ -32,12 +33,12 @@ export async function hangupLive(id:string,key:string,fetcher:typeof fetch=fetch
   return response.ok||response.status===404||response.status===410;
  }catch{return false;}
 }
-export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,reason:string,now=Date.now()){
+export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,reason:string,now=Date.now(),fetcher:typeof fetch=fetch){
  const row=await db.prepare("SELECT owner_id,token,session_id,lease_until,hard_until,state FROM live_session_guard WHERE owner_id=? AND session_id=?").bind(owner,id).first<Guard>();
  if(!row)return false;
  const claimed=changed(await db.prepare("UPDATE live_session_guard SET state='closing',lease_until=? WHERE owner_id=? AND token=? AND session_id=? AND (state='closing' OR ?!='server_timeout' OR lease_until<=? OR hard_until<=?)").bind(now,owner,row.token,id,reason,now,now).run());
  if(!claimed)return false;
- if(!await hangupLive(id,key))return false; // fail closed; do not allow a second billed session.
+ if(!await hangupLive(id,key,fetcher))return false; // fail closed; do not allow a second billed session.
  const closedAt=Date.now();
  await db.prepare("UPDATE live_session_efficiency SET server_closed=1,fallback_seconds=MAX(fallback_seconds,MAX(0,CAST((?-created_ms+999)/1000 AS INTEGER))) WHERE owner_id=? AND session_id=?").bind(closedAt,owner,id).run();
  await db.prepare("UPDATE live_session_usage SET status='unconfirmed',close_reason=?,updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(reason,new Date(closedAt).toISOString(),owner,id).run();

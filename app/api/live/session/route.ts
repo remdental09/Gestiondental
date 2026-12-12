@@ -107,6 +107,7 @@ export async function POST(request: Request) {
   let upstreamId="";
   let attached=false;
   let delivered=false;
+  let upstreamUncertain=false;
   try {
     if(!await reserveLive(guardDb,user.userId,guardToken))return json({error:"Niza ya está activa en otro dispositivo o está cerrando. Intenta después del cierre."},409);
   }catch{return json({error:"No se pudo reservar la sesión de voz."},503);}
@@ -146,6 +147,7 @@ export async function POST(request: Request) {
 
     // Niza razona en el nivel configurado (high por defecto). Si el proyecto de OpenAI no acepta ese
     // modelo o el razonamiento, se reintenta una vez con la configuración anterior para no dejarla sin voz.
+    upstreamUncertain=true;
     let upstream = await openSession(liveIntelligence(env));
     if (!upstream.ok) {
       let rejection: Record<string, unknown> = {};
@@ -159,6 +161,7 @@ export async function POST(request: Request) {
     }
 
     if (!upstream.ok) {
+      upstreamUncertain=false;
       // Keep the provider response private; expose only safe diagnostic fields.
       let providerError: unknown = null;
       try { providerError = await upstream.json(); } catch { /* non-JSON provider response */ }
@@ -198,6 +201,10 @@ export async function POST(request: Request) {
     };
     const sessionId = typeof result.session?.id === "string" ? result.session.id : "";
     upstreamId=sessionId;
+    if(sessionId){
+      attached=await attachLive(guardDb,user.userId,guardToken,sessionId,credit.remainingSeconds);
+      if(!attached)return json({error:"La reserva de voz venció. Vuelve a activar Niza."},503);
+    }
     const answer = result.transport?.sdp;
     if (!sessionId || typeof answer !== "string" || !answer.startsWith("v=")) return json({ error: "OpenAI no devolvió una respuesta WebRTC válida." }, 502);
 
@@ -218,8 +225,6 @@ export async function POST(request: Request) {
       return json({ error: "No se pudo registrar la sesión para medir el consumo. Vuelve a intentar." }, 503);
     }
 
-    attached=await attachLive(guardDb,user.userId,guardToken,sessionId,credit.remainingSeconds);
-    if(!attached)return json({error:"La reserva de voz venció. Vuelve a activar Niza."},503);
     await trackAi(user.userId, { calls: 1 });
     delivered=true;
     return json({
@@ -237,7 +242,8 @@ export async function POST(request: Request) {
     if(!delivered){
       if(attached)await closeGuard(guardDb,user.userId,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
       else if(upstreamId)await hangupLive(upstreamId,env.OPENAI_API_KEY.trim());
-      await abandonStart(guardDb,user.userId,guardToken).catch(()=>undefined);
+      // A lost create response can conceal a remote session. Keep the startup lease until it expires.
+      if(!upstreamUncertain||upstreamId)await abandonStart(guardDb,user.userId,guardToken).catch(()=>undefined);
     }
   }
 }
