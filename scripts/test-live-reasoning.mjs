@@ -36,7 +36,7 @@ try{
   phase="update_"+effort;let cursor=events.length;
   send(reasoningUpdate(effort,eventId));
   await wait(e=>confirmedReasoning(e,eventId,effort),cursor);
-  console.log("PASS configuration acknowledged effort="+effort);
+  console.log("PASS configuration acknowledged effort="+effort+"; awaiting correlated backend output");
   phase="response_"+effort;
   cursor=events.length;const begin=performance.now();
   send({type:"response.item.create",event_id:"input_"+i,item:{type:"message",role:"user",content:[{type:"input_text",text:test.prompt}]}});
