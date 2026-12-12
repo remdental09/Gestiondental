@@ -366,6 +366,10 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
   animation-duration: var(--paper-duration); animation-delay: var(--paper-delay);
 }
 .postit-card.postit-gl .postit-fly { position: relative; inset: auto; height: auto; }
+/* El papel fijo es una copia del último fotograma 3D, no un cambio de apariencia a CSS. */
+.postit-card.postit-frozen .postit-fly { opacity: 0; animation: none; }
+.postit-card.postit-frozen:focus-within { outline: 2px solid #594775; outline-offset: 3px; }
+.postit-final-frame { animation: none; }
 .postit-card .postit-note {
   min-height: 114px; height: auto; padding: 14px 9px 15px;
   color: var(--paper-ink); overflow-wrap: anywhere;
