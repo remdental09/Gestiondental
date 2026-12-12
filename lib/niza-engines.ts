@@ -59,9 +59,11 @@ export function confirmedEngine(event: unknown, eventId: string): boolean {
 
 type Send = (event: unknown) => boolean;
 
-/** Motor cargado en la delegación. Si OpenAI no confirma un cambio, se cargan todas las funciones y se deja de cambiar (igual que antes de esta mejora). */
+/** Motor cargado en la delegación. Si OpenAI no confirma un cambio, se intenta cargar todas las funciones (igual que antes de esta mejora);
+ * solo se deja de cambiar cuando esa carga completa se confirma. Si tampoco se confirma, el estado queda «desconocido» y se puede reintentar.
+ */
 export class EngineSwitch {
-  private current: NizaEngine | "todos";
+  private current: NizaEngine | "todos" | "desconocido";
   private pending: { id: string; done: (ok: boolean) => void } | null = null;
   private on = true;
   private seq = 0;
@@ -85,28 +87,25 @@ export class EngineSwitch {
       if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
     }
   }
-  /** Carga un motor y devuelve el resultado para el modelo. */
-  async select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
-    if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
-    if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
+  private request(tools: readonly Named[]): Promise<boolean> {
     const id = "speakdent_engine_" + (++this.seq);
-    const ok = await new Promise<boolean>(resolve => {
+    return new Promise<boolean>(resolve => {
       const timer = setTimeout(() => finish(false), this.timeoutMs);
       const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
       this.pending = { id, done: finish };
       let sent = false;
-      try { sent = this.send(engineUpdate(engineTools(this.all, engine), id)); } catch { sent = false; }
+      try { sent = this.send(engineUpdate(tools, id)); } catch { sent = false; }
       if (!sent) finish(false);
     });
-    if (ok) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
-    this.fallback();
-    return { loaded: true, engine: "todos", message: "Se cargaron todas las funciones de SpeakDent." };
   }
-  /** Sin confirmación no se sabe qué funciones quedaron: se piden todas y se deja de cambiar. */
-  fallback(): void {
-    if (!this.on) return;
-    this.on = false;
-    this.current = "todos";
-    try { this.send(engineUpdate(this.all, "speakdent_engine_all")); } catch { /* el canal ya cerró */ }
+  /** Carga un motor y devuelve el resultado para el modelo. */
+  async select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+    if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
+    if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
+    if (await this.request(engineTools(this.all, engine))) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
+    // Sin confirmación no se sabe qué funciones quedaron: se piden todas.
+    if (await this.request(this.all)) { this.on = false; this.current = "todos"; return { loaded: true, engine: "todos", message: "Se cargaron todas las funciones de SpeakDent." }; }
+    this.current = "desconocido";
+    return { loaded: false, engine, message: "No se pudieron cargar esas funciones. Reintenta select_engine una vez; si vuelve a fallar, dile al profesional que no se hizo y que cierre y vuelva a abrir Niza." };
   }
 }

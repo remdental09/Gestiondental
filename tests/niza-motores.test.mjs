@@ -86,22 +86,43 @@ test("el motor solo cuenta como cargado cuando OpenAI lo confirma", async () => 
   assert.equal(c.sent.length, 1);
 });
 
-test("sin confirmación se cargan todas las funciones y se deja de cambiar (como antes)", async () => {
+test("sin confirmación se piden todas las funciones y, confirmadas, se deja de cambiar (como antes)", async () => {
   const c = channel();
-  const s = new EngineSwitch(c.send, all, 20);
-  const result = await s.select("clinico");
+  const s = new EngineSwitch(c.send, all, 50);
+  const pending = s.select("clinico");
+  await new Promise(resolve => setTimeout(resolve, 70)); // vence el cambio de motor
+  assert.equal(c.sent.length, 2);
+  assert.equal(c.sent[1].session.delegation.responses.tools.length, all.length);
+  s.handle({ type: "session.updated", client_event_id: c.sent[1].event_id });
+  const result = await pending;
   assert.equal(result.engine, "todos");
+  assert.equal(result.loaded, true);
   assert.equal(s.enabled, false);
-  assert.equal(c.sent.at(-1).session.delegation.responses.tools.length, all.length);
   assert.equal((await s.select("gestion")).engine, "todos");
 });
 
-test("un error de OpenAI para ese cambio también carga todas", async () => {
+test("si tampoco se confirma la carga completa, no se dice cargado y se puede reintentar", async () => {
+  const c = channel();
+  const s = new EngineSwitch(c.send, all, 20);
+  const result = await s.select("clinico");
+  assert.equal(result.loaded, false);
+  assert.equal(s.engine, "desconocido");
+  assert.equal(s.enabled, true);
+  const retry = s.select("clinico");
+  await Promise.resolve();
+  s.handle({ type: "session.updated", client_event_id: c.sent.at(-1).event_id });
+  assert.deepEqual(await retry, { loaded: true, engine: "clinico", message: "Motor cargado: ya puedes usar sus funciones." });
+});
+
+test("un error de OpenAI para ese cambio pasa a pedir todas", async () => {
   const c = channel();
   const s = new EngineSwitch(c.send, all, 500);
   const pending = s.select("clinico");
   await Promise.resolve();
   s.handle({ type: "error", error: { event_id: c.sent[0].event_id } });
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(c.sent.length, 2);
+  s.handle({ type: "session.updated", client_event_id: c.sent[1].event_id });
   assert.equal((await pending).engine, "todos");
 });
 
