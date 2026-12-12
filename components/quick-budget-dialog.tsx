@@ -18,12 +18,12 @@ type Own = { name: string; price: number | null };
 const money = (amount: number) => "$" + amount.toLocaleString("es-CL");
 const whereOf = (row: QuickRow) => row.zone ? zoneSummary(row.zone) : row.teeth.length ? `FDI ${row.teeth.map(formatFdiTooth).join(", ")} · Ch. ${row.teeth.map(fdiToChile).join(", ")}` : "General";
 
-export function QuickBudgetDialog({ open, onOpenChange, onCreate }: { open: boolean; onOpenChange: (open: boolean) => void; onCreate: (title: string, items: BudgetItem[]) => Promise<void> }) {
+export function QuickBudgetDialog({ open, onOpenChange, onCreate, originMismatch=false }: { open: boolean; onOpenChange: (open: boolean) => void; onCreate: (title: string, items: BudgetItem[]) => Promise<void>; originMismatch?: boolean }) {
   const busy = useRef(false);
-  return <Dialog open={open} onOpenChange={next => { if (!next && busy.current) return; onOpenChange(next); }}>{open && <QuickBudgetBody busy={busy} onClose={() => onOpenChange(false)} onCreate={onCreate} />}</Dialog>;
+  return <Dialog open={open} onOpenChange={next => { if (!next && busy.current) return; onOpenChange(next); }}>{open && <QuickBudgetBody busy={busy} onClose={() => onOpenChange(false)} onCreate={onCreate} originMismatch={originMismatch} />}</Dialog>;
 }
 
-function QuickBudgetBody({ busy, onClose, onCreate }: { busy: MutableRefObject<boolean>; onClose: () => void; onCreate: (title: string, items: BudgetItem[]) => Promise<void> }) {
+function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: MutableRefObject<boolean>; onClose: () => void; onCreate: (title: string, items: BudgetItem[]) => Promise<void>; originMismatch: boolean }) {
   const engine = useRef(createAudioTranscription());
   const [text, setText] = useState("");
   const [numbering, setNumbering] = useState<ToothNumbering>("fdi");
@@ -85,6 +85,7 @@ function QuickBudgetBody({ busy, onClose, onCreate }: { busy: MutableRefObject<b
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo crear el presupuesto."); setSaving(false); busy.current = false; }
   };
 
+  if(originMismatch)return <DialogContent data-live-human-only><DialogHeader><DialogTitle>Borrador de otra ficha o espacio</DialogTitle><DialogDescription>El dictado permanece en su ficha original y no se guardará aquí. Puedes volver a la ficha original mediante navegación o descartar este borrador.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={saving} onClick={onClose}>Descartar borrador rápido</Button></DialogFooter></DialogContent>;
   return <DialogContent data-live-human-only data-back={listening || transcribing ? "retener" : undefined} className="max-h-[92vh] overflow-y-auto sm:max-w-7xl">
     <DialogHeader>
       <DialogTitle>Presupuesto rápido por dictado</DialogTitle>
