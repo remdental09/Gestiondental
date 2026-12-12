@@ -1,0 +1,25 @@
+{
+  "name": "speakdent-budget-857-http-local",
+  "main": "scripts/staging/budget-857-worker.ts",
+  "compatibility_date": "2026-05-22",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "STAGING_SYNTHETIC_ONLY": "857"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speakdent-budget-857-synthetic",
+      "database_id": "609ff2a7-42ed-44eb-8e9b-cf7cbacfd90c",
+      "remote": false
+    }
+  ],
+  "alias": {
+    "next/headers": "./scripts/staging/request-headers.ts",
+    "next/navigation": "./scripts/staging/request-navigation.ts"
+  }
+}
