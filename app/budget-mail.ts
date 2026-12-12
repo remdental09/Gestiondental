@@ -12,7 +12,7 @@ import { decodeBudgetData } from "@/lib/budget-plans";
 import { displayName } from "@/lib/clinician-profile";
 import { BudgetDocumentChanged, budgetPdfDigest, verifyBudgetDocument, type BudgetSendConfirmation } from "@/lib/budget-document-proof";
 
-import { BudgetDeliveryPending, reserveBudgetDelivery, settleBudgetDelivery, pendingBudgetDelivery } from "@/app/budget-delivery-db";
+import { BudgetDeliveryPending, reserveBudgetDelivery, settleBudgetDelivery, pendingBudgetDelivery, reconcileBudgetDelivery } from "@/app/budget-delivery-db";
 const toBase64 = (bytes: Uint8Array) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 const displayDate = (value: string) => {
   const [y, m, d] = value.slice(0, 10).split("-").map(Number);
@@ -78,7 +78,7 @@ async function mailTarget(ownerId: string, budgetId: number) {
 /** A quién y desde dónde se enviaría, para que el profesional lo confirme antes de enviar. */
 export async function previewBudgetMail(ownerId: string, budgetId: number) {
   const { patient, email, sender } = await mailTarget(ownerId, budgetId);
-  if(await pendingBudgetDelivery(ownerId,budgetId))throw new BudgetDeliveryPending();
+  const pending=await pendingBudgetDelivery(ownerId,budgetId);if(pending)throw new BudgetDeliveryPending(pending);
   return { patientName: patient.name, to: email, from: sender.google_email };
 }
 
@@ -95,14 +95,19 @@ export async function sendBudgetPdf(ownerId: string, budgetId: number, mode: Bud
   });
   const documentKey=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([pdf.versionDigest,mode,email.toLowerCase(),sender.google_email.toLowerCase()])));
   const reserved=await reserveBudgetDelivery(ownerId,pdf.patient.id,budgetId,documentKey,confirmation.digest,resendOf);
-  if(reserved.replayed)return {to:email,from:sender.google_email,issuedAt:confirmation.issuedAt,digest:confirmation.digest,receiptId:reserved.receiptId,replayed:true};
+  if(reserved.replayed)return {to:email,from:sender.google_email,issuedAt:confirmation.issuedAt,digest:confirmation.digest,receiptId:reserved.receiptId,replayed:true,manualVerified:reserved.manualVerified};
   try{
     const providerId=await sendMailWithSender(sender,raw);
     await settleBudgetDelivery(ownerId,reserved.receiptId,"sent",providerId);
   }catch{
     // If even the status write fails, the persisted reservation still prevents an automatic resend.
     await settleBudgetDelivery(ownerId,reserved.receiptId,"uncertain",null).catch(()=>undefined);
-    throw new BudgetDeliveryPending();
+    throw new BudgetDeliveryPending(await pendingBudgetDelivery(ownerId,budgetId).catch(()=>null)??undefined);
   }
   return { to: email, from: sender.google_email, issuedAt: confirmation.issuedAt, digest: confirmation.digest, receiptId:reserved.receiptId,replayed:false };
+}
+
+export async function reconcileBudgetMail(ownerId:string,budgetId:number,receiptId:string,actor:string,resolution:"sent"|"not_sent"){
+ const {patient}=await load(ownerId,budgetId);
+ return reconcileBudgetDelivery(ownerId,patient.id,budgetId,receiptId,actor,resolution);
 }
