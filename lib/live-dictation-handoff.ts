@@ -10,7 +10,10 @@ export const HANDOFF_TEXT:Record<HandoffPhase,string>={
 /** A motor, not the voice transport, must acknowledge actual acceptance. Scope remains mandatory after handoff. */
 export class DictationHandoff {
  private accepted=false;
- constructor(private readonly voiceCurrent:()=>boolean,private readonly scopeCurrent:()=>boolean,private readonly allowed:boolean){}
+ private readonly voiceCurrent:()=>boolean;
+ private readonly scopeCurrent:()=>boolean;
+ private readonly allowed:boolean;
+ constructor(voiceCurrent:()=>boolean,scopeCurrent:()=>boolean,allowed:boolean){this.voiceCurrent=voiceCurrent;this.scopeCurrent=scopeCurrent;this.allowed=allowed;}
  accept():void {if(this.allowed&&this.voiceCurrent()&&this.scopeCurrent())this.accepted=true;}
  get detached(){return this.accepted;}
  isCurrent=()=>this.scopeCurrent()&&(this.accepted||this.voiceCurrent());
