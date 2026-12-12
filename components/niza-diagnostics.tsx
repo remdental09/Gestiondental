@@ -8,30 +8,49 @@ const statusText={ok:"Comprobado",warning:"Validación pendiente",error:"Fallo",
 const statusClass={ok:"text-green-800",warning:"text-amber-800",error:"text-red-800",untested:"text-[#6b6a7c]"} as const;
 const empty:DiagnosticSample[]=[];
 const order=["live","orchestrator","db","r2","catalog","dictation","chart","periodontal","agenda","images","records","specialists","navigation","vision","calendar"];
-export function NizaDiagnostics(){
+export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
  const samples=useSyncExternalStore(subscribeNizaDiagnostics,readNizaDiagnostics,()=>empty);
  const [rows,setRows]=useState<DiagnosticRow[]>([]);
+ const [basic,setBasic]=useState<DiagnosticRow[]>([]);
+ const [serverDeveloper,setServerDeveloper]=useState(false);
+ const [reportStatus,setReportStatus]=useState("");
+ const technical=canDevelop&&serverDeveloper;
  const [at,setAt]=useState("");
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
  const run=async()=>{
-   setBusy(true);setError("");setRows([]);setAt("");
+   setBusy(true);setError("");setRows([]);setBasic([]);setAt("");setServerDeveloper(false);setReportStatus("");
    try{
      const res=await fetch("/api/live/diagnostics",{method:"POST",credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});
-     const body=await res.json() as {rows?:DiagnosticRow[];checkedAt?:string};
+     const body=await res.json() as {mode?:"developer"|"user";rows?:DiagnosticRow[];basic?:DiagnosticRow[];checkedAt?:string};
      if(!res.ok||!Array.isArray(body.rows)||typeof body.checkedAt!=="string")throw Error("diagnostic");
-     setRows(body.rows);setAt(body.checkedAt);
+     const dev=canDevelop&&body.mode==="developer";
+     setServerDeveloper(dev);setRows(dev?body.rows:[]);
+     setBasic(body.mode==="developer"?(Array.isArray(body.basic)?body.basic:[]):body.rows);
+     setAt(body.checkedAt);
    }catch{setError("No se pudo completar el diagnóstico. No se verificó el estado de los motores.");}
    finally{setBusy(false);}
  };
  const summary=summarizeDiagnosticSamples(samples);
+ const copyReport=async()=>{
+   const report=["Reporte de disponibilidad de Niza",at?"Comprobación: "+at:"Sin comprobación ejecutada.",...basic.map(row=>row.label+": "+statusText[row.status]),"Describe el problema sin incluir nombres, RUT ni información clínica."].join("\n");
+   try{await navigator.clipboard.writeText(report);setReportStatus("Reporte copiado. Puedes compartirlo con soporte.");}catch{setReportStatus("No se pudo copiar el reporte. Informa a soporte sin incluir datos clínicos.");}
+ };
  return <section className="min-w-0 space-y-3 rounded-xl border border-[#e2dfea] p-4" data-testid="niza-diagnostics">
   <div className="flex flex-wrap items-start justify-between gap-2">
-    <div className="min-w-0"><h3 className="font-semibold text-[#2b2540]">Autodiagnóstico de Niza</h3><p className="text-xs text-[#6b6a7c]">Pruebas internas sin abrir fichas, gastar IA ni modificar citas.</p></div>
-    <button type="button" onClick={()=>void run()} disabled={busy} className="rounded-lg bg-[#473a6d] px-3 py-2 text-sm font-medium text-white disabled:opacity-50" data-testid="niza-diagnostics-run">{busy?"Comprobando…":"Ejecutar diagnóstico"}</button>
+    <div className="min-w-0"><h3 className="font-semibold text-[#2b2540]">Estado de Niza</h3><p className="text-xs text-[#6b6a7c]">Comprueba la disponibilidad de los servicios, sin modificar fichas ni citas.</p></div>
+    <button type="button" onClick={()=>void run()} disabled={busy} className="rounded-lg bg-[#473a6d] px-3 py-2 text-sm font-medium text-white disabled:opacity-50" data-testid="niza-diagnostics-run">{busy?"Comprobando…":"Comprobar estado"}</button>
   </div>
   {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
   {at&&<p className="text-xs text-[#6b6a7c]" role="status">Última comprobación: {new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago"})}</p>}
+  {basic.length>0&&<ul className="space-y-1" aria-label="Estado de servicios">
+   {basic.map(row=><li key={row.id} className="min-w-0 rounded-lg bg-[#f7f6fa] p-2.5">
+     <div className="flex flex-wrap items-baseline justify-between gap-x-2"><strong className="text-sm text-[#2b2540]">{row.label}</strong><span className={"text-xs font-semibold "+statusClass[row.status]}>{statusText[row.status]}</span></div>
+     <p className="text-xs text-[#6b6a7c]">{row.detail}</p>
+   </li>)}
+  </ul>}
+  <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={()=>void copyReport()} className="rounded-lg border border-[#d9d5e4] px-3 py-2 text-xs font-medium text-[#473a6d]">Copiar reporte para soporte</button>{reportStatus&&<span role="status" className="text-xs text-[#6b6a7c]">{reportStatus}</span>}</div>
+  {technical&&<details className="space-y-3 border-t border-[#e2dfea] pt-3" data-testid="niza-diagnostics-developer"><summary className="cursor-pointer text-sm font-semibold text-[#2b2540]">Autodiagnóstico técnico · desarrollador</summary>
   {rows.length>0&&<ul className="space-y-1" aria-label="Comprobaciones internas">
     {[...rows].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(row=><li key={row.id} className="min-w-0 rounded-lg bg-[#f7f6fa] p-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2"><strong className="text-sm text-[#2b2540]">{labels[row.id]??row.label}</strong><span className={"text-xs font-semibold "+statusClass[row.status]}>{statusText[row.status]}{typeof row.ms==="number"?" · "+row.ms+" ms":""}</span></div>
@@ -46,5 +65,6 @@ export function NizaDiagnostics(){
        {s.count>0&&<p className="mt-1 text-[#6b6a7c]">{s.verified} guardados verificados · {s.failures} fallos · {s.conflicts} contradicciones · {s.partial} parciales · {s.unverified} sin verificar</p>}
     </div>)}
   </div>
+  </details>}
  </section>;
 }
