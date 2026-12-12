@@ -10,6 +10,7 @@ import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
+import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
 import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -581,7 +582,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
                   setNavigationMessage(result.message);
                   if (result.shown) await settle();
-                  output = JSON.stringify({ ...result, state: screenState() });
+                  const exactImage = result.shown && target && (target.kind==="received_file" || target.kind==="patient"&&target.imageId!==undefined) ? await verifyVoiceImage(target.kind==="received_file"?"received":"patient",target.imageId!) : null;
+                  if(exactImage)setNavigationMessage(exactImage.message);
+                  output = JSON.stringify({ ...result, ...exactImage, state: screenState() });
                 } else if (liveSpecialistNames.has(item.name)) {
                   const specialistArgs = JSON.parse(item.arguments || "{}") as Record<string, unknown>;
                   const endpoint = item.name === "consult_dental_knowledge" || item.name === "consult_clinical_catalog" ? "/api/live/knowledge" : item.name === "structure_patient_anamnesis" ? "/api/anamnesis" : "/api/documentos/dictado";

@@ -1,4 +1,5 @@
 import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
+import { pageLiveRead, splitLiveReadArgs, validResponseOffset } from "@/lib/live-read-pagination";
 import { clinicalRpc, liveNames, liveWrites } from "@/lib/live-clinical";
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
@@ -7,14 +8,15 @@ export async function POST(request: Request) {
   if (!body || typeof body !== "object") return new Response(null,{status:400});
   const data = body as {name:string;args:Record<string,unknown>;approved?:boolean};
   if (!liveNames.has(data.name) || !data.args || typeof data.args !== "object" || Array.isArray(data.args)) return new Response(null,{status:400});
-  const { offset = 0, ...args } = data.args;
-  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) return new Response(null,{status:400});
+  const {responseOffset,responseVersion,clinicalArgs:args}=splitLiveReadArgs(data.args);
+  const offset=args.offset??0;
+  if (!validResponseOffset(offset)||!validResponseOffset(responseOffset)) return new Response(null,{status:400});
   if (liveWrites.includes(data.name)) {
-    if (offset !== 0) return new Response(null,{status:400}); // nunca repetir una escritura por paginación
+    if (offset !== 0 || responseOffset !== 0 || responseVersion !== undefined) return new Response(null,{status:400}); // nunca repetir una escritura por paginación
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
   }
-  const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:data.name === "list_agenda" ? {...args,offset} : args});
+  const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:args});
   const value = result.structuredContent ?? result.content;
   // El motor periodontal ya releyó la instantánea exacta. Conserva el ID aunque el examen sea extenso.
   if (data.name === "save_periodontal_exam" && value && typeof value === "object" && !Array.isArray(value)) {
@@ -30,6 +32,6 @@ export async function POST(request: Request) {
     const compact = Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, item]) => item === null || ["string", "number", "boolean"].includes(typeof item) || (Array.isArray(item) && item.every(entry => typeof entry === "string"))));
     return Response.json({ ...compact, compact: true }, { headers: { "Cache-Control": "no-store" } });
   }
-  const output = serialized.length > 6000 ? { fragment: serialized.slice(offset,offset+6000), nextOffset: offset+6000 < serialized.length ? offset+6000 : null } : value;
+  const output = liveWrites.includes(data.name) ? value : await pageLiveRead(data.name,value,responseOffset,responseVersion);
   return Response.json(output,{headers:{"Cache-Control":"no-store"}});
 }

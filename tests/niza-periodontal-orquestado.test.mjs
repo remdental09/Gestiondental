@@ -27,6 +27,6 @@ test("conecta el motor único, bloquea revisión paralela y conserva ID sin pagi
  assert.match(block,/draftRef.current \|\| liveDictationBridge.isReviewOpen\(\)/);
  assert.match(block,/askVoiceConfirmation\(item.name,callArgs,plan.question\)/);
  assert.match(block,/data\?\.saved===true&&data\?\.verified===true/);
- assert.match(route,/if \(offset !== 0\) return new Response/);
+ assert.match(route,/if \(offset !== 0 \|\| responseOffset !== 0 \|\| responseVersion !== undefined\) return new Response/);
  assert.match(route,/examId:exam.id/);
 });

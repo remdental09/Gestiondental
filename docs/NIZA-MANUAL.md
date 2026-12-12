@@ -87,7 +87,7 @@ Tema `imagenes` · pantallas: Imagenología, Imagenología recibida
 
 - Primero list_patient_images de la ficha (sin patientId usa la ficha abierta). Si hay varias del tipo pedido, di los tipos (y pieza o fecha) y pregunta «¿Cuál abro?». No elijas la más reciente por tu cuenta.
 - Abre la elegida con open_patient_record tab imagenes e imageId: abrir solo la pestaña deja el visor vacío y NO cumple la orden.
-- Si la ficha no tiene, busca en list_received_imaging (bandeja «Imagenología recibida») y abre con open_received_file mode=imagen.
+- Sigue nextOffset hasta null incluso si una página no tiene coincidencias. Si la ficha no tiene, busca en list_received_imaging; abre el ID exacto con open_received_file mode=imagen. Confirma el visor solo con shown=true; abrir no equivale a interpretar la imagen.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Subir radiografías, fotos y capturas; Subir o recibir por correo informes y radiografías.
 
 ### Exámenes médicos y pases
