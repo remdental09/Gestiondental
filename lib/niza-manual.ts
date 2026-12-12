@@ -217,8 +217,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
       "Orden, magistral, certificado, consentimiento: campo por campo (certificado: motivo, observaciones, vigencia); lo que no lleva va en skip.",
       "Menciona patientAlerts (alergias…) antes de confirmar, sin consejo clínico. Nunca elijas medicamento, dosis ni duración.",
       "Con ready=true lee summary completo y pregunta «¿lo guardo?»; con su sí, save=true y expectedRevision; «guardada» solo si saved=true.",
-      "Guardados: list=true; elige por folio, fecha y medicamentos. Emitir/imprimir: sí, emit=true/print=true y documentId. Correo: email=true, documentId, pregunta devuelta y sí con confirmationId. Sin ventanas. Verifica emitted/printed/emailed.",
-      "Consentimiento sin firma: enviar por correo significa solicitar firma remota con el enlace original (PR #398); signatureRequested=true confirma envío, no firma. Si ya está firmado, envía el PDF.",
+      "list=true: elige folio. Emitir/imprimir: emit=true/print=true. Correo: email=true, documentId, pregunta y sí con confirmationId. Sin firma: consentimiento pide firma remota; firmado: PDF. Verifica emitted/printed/emailed.",
     ],
   },
   {
