@@ -53,7 +53,7 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
   {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
   {at&&<p className="text-xs text-[#6b6a7c]" role="status">Última comprobación: {new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago"})}</p>}
   {basic.length>0&&<ul className="space-y-1" aria-label="Estado de servicios">
-   {basic.map(row=><li key={row.id} className={"min-w-0 rounded-lg p-2.5 "+(row.id==="pharmacology"?"border border-[#ccb7a6] bg-[#f3eae4]":"bg-[#f7f6fa]")}>
+   {basic.map(row=><li key={row.id} className={"min-w-0 rounded-lg p-2.5 "+((row.id==="pharmacology"||row.id.startsWith("pharma")||row.id==="prescription_review_receipts")?"border border-[#ccb7a6] bg-[#f3eae4]":"bg-[#f7f6fa]")}>
      <div className="flex flex-wrap items-baseline justify-between gap-x-2"><strong className="text-sm text-[#2b2540]">{row.label}</strong><span className={"text-xs font-semibold "+statusClass[row.status]}>{statusText[row.status]}</span></div>
      <p className="text-xs text-[#6b6a7c]">{row.detail}</p>
    </li>)}
