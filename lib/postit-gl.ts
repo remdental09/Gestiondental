@@ -270,7 +270,10 @@ export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): 
     // Centro final del papel (origen al centro del canvas, Y hacia arriba).
     const finalCenter = () => [W - options.rightPad - PW / 2 - W / 2, -((options.topPad + PH / 2) - H / 2)];
     const render = (t: number) => {
-      const u = options.animate && !options.reduceMotion ? t / DUR : 1, s = sampleKeys(u), fin = finalCenter();
+      const raw = options.animate && !options.reduceMotion ? Math.min(1, t / DUR) : 1;
+      const tail = Math.max(0, (raw - .8) / .2);
+      const u = raw <= .8 ? raw : .8 + .2 * (1 - (1 - tail) ** 2);
+      const s = sampleKeys(u), fin = finalCenter();
       // La inclinación definitiva pertenece a la trayectoria 3D, no a una transformación CSS posterior.
       const settle = Math.max(0, Math.min(1, (u - .76) / .24));
       const ease = settle * settle * (3 - 2 * settle);
@@ -300,12 +303,13 @@ export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): 
       }
     };
     resize();
-    const onResize = () => { resize(); render(DUR); };
+    let lastT = options.animate ? 0 : DUR;
+    const onResize = () => { resize(); render(lastT); };
     window.addEventListener("resize", onResize);
-    if (!options.animate || options.reduceMotion) { render(DUR); options.onSettled?.(canvas); }
+    if (!options.animate || options.reduceMotion) { raf = requestAnimationFrame(() => { if (!dead) { render(DUR); options.onSettled?.(canvas); } }); }
     else {
       const t0 = performance.now() + (options.delayMs ?? 300);
-      const tick = (now: number) => { if (dead) return; const t = Math.max(0, (now - t0) / 1000); render(Math.min(t / duration * DUR, DUR)); if (t < duration) raf = requestAnimationFrame(tick); else options.onSettled?.(canvas); };
+      const tick = (now: number) => { if (dead) return; const t = Math.max(0, (now - t0) / 1000); lastT = Math.min(t / duration * DUR, DUR); render(lastT); if (t < duration) raf = requestAnimationFrame(tick); else options.onSettled?.(canvas); };
       raf = requestAnimationFrame(tick);
     }
     return { stop: () => { dead = true; cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
