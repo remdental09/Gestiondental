@@ -4,6 +4,7 @@ import {createServer} from "node:net";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
+import {setup as setupPublicConsent, TOKEN as PUBLIC_TOKEN} from "../tests/fixtures/consent-public-route.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const visible=process.argv.includes("--visible");
 const modulePath=process.env.STAGING_PLAYWRIGHT_MODULE;
@@ -226,6 +227,52 @@ try{
  const signedPdf=await consentCall({...consentArgs,confirmationId:question.confirmationId});
  assert.equal(signedPdf.emailed,true,JSON.stringify(signedPdf));assert.equal(signatureCount(),2);assert.equal(pdfCount(),1);
  pass("Consentimiento firmado: relectura automática y envío PDF sin crear otro enlace");
+ // Página pública real, con base en memoria y correo simulado: no se conecta a producción.
+ for(const mobile of [true,false]){
+  const publicRoute=await setupPublicConsent();
+  const publicPage=await browser.newPage({viewport:{width:mobile?390:1280,height:844},isMobile:mobile,hasTouch:mobile});
+  publicPage.on("pageerror",e=>errors.push(e.message));
+  await publicPage.route("**/*",async route=>{
+   const req=route.request(),u=new URL(req.url());
+   if(u.origin!==origin||u.pathname!=="/api/firmar")return route.abort();
+   const response=await publicRoute[req.method()](new Request(req.url(),{method:req.method(),headers:req.headers(),...(req.method()==="POST"?{body:req.postData()}: {})}));
+   return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  });
+  await publicPage.goto(origin+"/api/firmar?t="+PUBLIC_TOKEN);
+  const rut=publicPage.getByLabel("RUT completo del paciente");
+  assert.equal(await rut.inputValue(),"");
+  await rut.pressSequentially("123456785");
+  assert.equal(await rut.inputValue(),"12.345.678-5");
+  await rut.press("Backspace");assert.equal(await rut.inputValue(),"1.234.567-8");
+  await rut.fill("1234567k");assert.equal(await rut.inputValue(),"1.234.567-K");
+  await rut.fill("6785");assert.equal(await rut.inputValue(),"678-5");
+  await publicPage.locator("#accept").check();
+  const pad=publicPage.locator("#pad");await pad.scrollIntoViewIfNeeded();
+  const rect=await pad.boundingBox();assert.ok(rect);
+  const points=[[.1,.65],[.3,.25],[.5,.75],[.7,.2],[.88,.65]].map(([x,y])=>({x:rect.x+x*rect.width,y:rect.y+y*rect.height}));
+  if(mobile){
+   const cdp=await publicPage.context().newCDPSession(publicPage);
+   await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[points[0]]});
+   for(const point of points.slice(1))await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point]});
+   await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+   await cdp.detach();
+  }else{
+   await publicPage.mouse.move(points[0].x,points[0].y);await publicPage.mouse.down();
+   for(const point of points.slice(1))await publicPage.mouse.move(point.x,point.y,{steps:5});
+   await publicPage.mouse.up();
+  }
+  await publicPage.locator("#send").click();
+  await publicPage.getByRole("alert").filter({hasText:"no coincide con la ficha"}).waitFor();
+  assert.equal(publicRoute.rows.consentSignatures[0].status,"pendiente");
+  assert.equal(publicRoute.copies.length,0);
+  await rut.fill("123456785");assert.equal(await rut.inputValue(),"12.345.678-5");
+  assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  await publicPage.locator("#send").click();
+  await publicPage.getByText("Firma registrada ✔",{exact:true}).waitFor();
+  assert.equal(publicRoute.rows.consentSignatures[0].status,"firmado");assert.equal(publicRoute.copies.length,1);
+  await publicPage.close();
+  pass("Firma pública "+(mobile?"táctil móvil":"escritorio")+": RUT completo, máscara, K, rechazo de sufijo y firma registrada");
+ }
  assert.equal(errors.length,0,errors.join("; "));
  console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
  if(visible){console.log("Pruebas aprobadas. Puedes observar el resultado final; Chromium se cerrará en 8 segundos.");await delay(8000);}
