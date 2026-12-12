@@ -120,8 +120,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const handoffSequence=useRef(0);
   const handoffInProgress=useRef(false);
   const handoffScope=useRef(0);
-  const handoffPatient=useRef(screenRef.current?.patientId);
-  if(handoffPatient.current!==screenRef.current?.patientId){handoffPatient.current=screenRef.current?.patientId;handoffScope.current++;}
+  const handoffPatient=useRef(screen?.patientId);
+  if(handoffPatient.current!==screen?.patientId){handoffPatient.current=screen?.patientId;handoffScope.current++;}
   const panelMounted=useRef(true);
   useEffect(()=>{panelMounted.current=true;return ()=>{panelMounted.current=false;handoffScope.current++;};},[]);
   const draftRevision = useRef(0);
@@ -704,7 +704,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const date = validClinicalDictationDate(args.clinicalDate, santiagoToday()) ? args.clinicalDate : undefined;
                       motorTriedRef.current.delete(patientId);
                       const scope=handoffScope.current;
-                      const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,pendingCallsRef.current===1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
+                      const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
                       const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
                       if(handoff.detached){
                         const id=++handoffSequence.current;

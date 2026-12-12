@@ -507,7 +507,7 @@ export function ClinicalDictation({
     }, { stopOnSilenceMs: 8_000 });
   };
 
-  const structure = async (text = transcript, newVoice = false, current:()=>boolean=()=>true): Promise<StructureOutcome | null> => {
+  const structure = async (text = transcript, newVoice = false, current:()=>boolean=()=>true, onAccepted?:()=>void): Promise<StructureOutcome | null> => {
     if (transcribing || answering || structureBusyRef.current || saveInFlightRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return null;
     structureBusyRef.current = true;
     updateVoiceReceipt("processing","El motor clínico está preparando la revisión.");
@@ -520,7 +520,7 @@ export function ClinicalDictation({
     setPatientConfirmed(false);
     setContradictionAck(false);
     try {
-      const response = await fetch("/api/dictation/structure", {
+      const pendingResponse = fetch("/api/dictation/structure", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -532,6 +532,8 @@ export function ClinicalDictation({
           chart: Object.entries(odontogram.teeth).map(([tooth, status]) => ({ tooth: Number(tooth), status, ...(odontogram.crowns?.[Number(tooth)]?.foundation ? { foundation: odontogram.crowns[Number(tooth)]!.foundation } : {}), ...(odontogram.extras?.[Number(tooth)]?.length ? { extras: odontogram.extras[Number(tooth)] } : {}) })),
         }),
       });
+      onAccepted?.(); // La solicitud al motor ya fue enviada, nunca si salió antes por ocupado.
+      const response=await pendingResponse;
       const data = await response.json() as StructureOutcome & { error?: string };
       if (!current()) return null; // La ficha original ya no está disponible: no aplicar una respuesta tardía.
       if (!response.ok) throw new Error(data.error || "No se pudo corregir el dictado.");
@@ -1111,10 +1113,7 @@ export function ClinicalDictation({
     setAttentionDate(request.clinicalDate ?? "");
     setOpen(true);
     const current=()=>request.isCurrent()&&voiceReceiptRef.current?.reviewId===reviewId;
-    const processing=structure(request.transcript, true, current);
-    // La hoja y el motor ya están iniciados. A partir de aquí el audio no es necesario.
-    request.onAccepted?.();
-    const data = await processing;
+    const data = await structure(request.transcript, true, current, request.onAccepted);
     if(!current())return {prepared:false,shown:false,saved:false,message:"Cambió la ficha o la revisión; comprueba el dictado antes de repetirlo."};
     if (!data || data.aiError) return {reviewId,prepared:true,shown:true,saved:false,motorFailed:true,handedToFicha:true,message:"El motor clínico no corrigió el texto. Consulta get_clinical_review_plan del mismo reviewId para ofrecer guardar el dictado literal con advertencia y confirmación profesional. No abras otro borrador ni apliques campos estructurados."};
     return {reviewId,prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
