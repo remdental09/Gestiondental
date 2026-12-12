@@ -4,16 +4,17 @@ import { readFileSync } from 'node:fs';
 import { LIVE_TASK_IDLE_SECONDS, LIVE_TASK_TTL_MS, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask } from '../lib/live-task.ts';
 import { LIVE_IDLE_SECONDS } from '../lib/live-idle.ts';
 
-// Pedido de Luis (10-dic-2026): al llenar una ficha no cortar la llamada a los 15 s, y si se corta, retomar donde quedó.
+// Regla actual: cerrar la voz a los 15 s sin trabajo activo y retomar la tarea donde quedó.
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const memory = () => { const data = {}; return { getItem: key => data[key] ?? null, setItem: (key, value) => { data[key] = String(value); }, removeItem: key => { delete data[key]; } }; };
 
-test('mientras se llena una ficha la llamada espera mucho más que 15 segundos', () => {
+test('una ficha pendiente no prolonga la conexión de voz', () => {
   assert.equal(LIVE_IDLE_SECONDS, 15);
-  assert.ok(LIVE_TASK_IDLE_SECONDS >= 60 && LIVE_TASK_IDLE_SECONDS <= 120);
+  assert.equal(LIVE_TASK_IDLE_SECONDS, LIVE_IDLE_SECONDS);
   const panel = read('../components/gpt-live-panel.tsx');
-  assert.match(panel, /taskIsActive\(taskRef\.current\) \? LIVE_TASK_IDLE_SECONDS/);
-  assert.match(panel, /holdSeconds: holdSecondsNow\(\)/);
+  assert.doesNotMatch(panel, /taskIsActive\(taskRef\.current\) \? LIVE_TASK_IDLE_SECONDS/);
+  assert.match(panel, /holdSeconds: 0/);
+  assert.match(panel, /const working = workingNow\(\)/);
 });
 
 test('una receta o certificado guiado por voz también es tarea en curso (11-dic-2026)', () => {
