@@ -102,7 +102,7 @@ test('resumen mínimo bajo la evolución guardada', () => {
 });
 
 const actionBlock = (route, name) => {
-  const start = route.indexOf(`action === "${name}"`);
+  const start = route.indexOf(`if (action === "${name}"`);
   assert.ok(start > 0, name);
   const next = route.indexOf('if (action ===', start + 10);
   return route.slice(start, next > 0 ? next : undefined);
