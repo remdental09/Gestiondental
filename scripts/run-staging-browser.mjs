@@ -217,8 +217,10 @@ try{
  pass("Consentimiento móvil: confirmación, error de correo, enlace pendiente y no reenvío de confirmación consumida");
  // Simula que el paciente firmó en el endpoint público; la tarjeta debe releer el estado.
  const consent=syntheticDocs.find(d=>d.id===52);
- consent.signature={...consent.signature,status:"firmado",linkActive:false,signerName:"Paciente ficticio",signerRole:"paciente",signedAt:"2026-12-12T12:00:00Z",method:"remota",signatureHash:"d".repeat(64),image:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="};
+ const syntheticSignature=await page.evaluate(()=>{const canvas=document.createElement("canvas");canvas.width=240;canvas.height=90;const ctx=canvas.getContext("2d");ctx.strokeStyle="#173c7a";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(12,63);ctx.lineTo(64,22);ctx.lineTo(91,61);ctx.lineTo(145,30);ctx.lineTo(205,60);ctx.stroke();return canvas.toDataURL("image/png");});
+ consent.signature={...consent.signature,status:"firmado",linkActive:false,signerName:"Paciente ficticio",signerRole:"paciente",signedAt:"2026-12-12T12:00:00Z",method:"remota",signatureHash:"d".repeat(64),image:syntheticSignature};
  await page.getByTestId("consent-signed").waitFor({timeout:18000});
+ await page.waitForFunction(()=>{const image=document.querySelector('[data-testid="patient-signature-image"]');return image instanceof HTMLImageElement&&image.complete&&image.naturalWidth===240;});
  await page.setViewportSize({width:1280,height:844});
  question=await consentCall(consentArgs);assert.equal(question.needsVoiceConfirmation,true);assert.doesNotMatch(question.question,/firma remota/);
  const signedPdf=await consentCall({...consentArgs,confirmationId:question.confirmationId});
