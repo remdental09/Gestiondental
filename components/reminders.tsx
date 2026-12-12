@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { POSTIT_COLORS, POSTIT_DURATION_MS, postItDelay, postItPreview, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
+import { POSTIT_COLORS, POSTIT_DURATION_MS, postItDelay, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
 import { BellRing, Check, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
@@ -316,16 +316,31 @@ const postItPlayed = new Set<number>();
 const postItDismissed = new Set<number>();
 function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Reminder; palette: PostItPalette; slot: number; onClose: () => void; onOpen: () => void }) {
   const meta = item.eventDay ? `${item.patientName ? item.patientName + " · " : ""}${dayLabel(item.eventDay)}` : "Nota";
-  const preview = postItPreview(item.text);
   const signature = JSON.stringify([item.text, meta, palette.light]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const frozenRef = useRef<HTMLCanvasElement | null>(null);
+  const noteRef = useRef<HTMLButtonElement | null>(null);
+  const [layoutVersion, setLayoutVersion] = useState(0);
   const [settled, setSettled] = useState(() => postItPlayed.has(item.id));
-  const [glFrame, setGlFrame] = useState<{ signature: string; height: number } | null>(null);
+  const [glFrame, setGlFrame] = useState<{ signature: string; height: number; phase: 'flight' | 'frozen' } | null>(null);
   const delay = postItDelay(slot);
-  // El HTML conserva siempre el texto real y es el respaldo de WebGL.
+  // Si cambia el ancho o el alto (rotación, fuente, texto), regeneramos la imagen 3D fija.
+  useEffect(() => {
+    const note = noteRef.current;
+    if (!note || typeof ResizeObserver === 'undefined') return;
+    let width = note.offsetWidth, height = note.offsetHeight;
+    const observer = new ResizeObserver(() => {
+      const w = note.offsetWidth, h = note.offsetHeight;
+      if (w === width && h === height) return;
+      width = w; height = h; setLayoutVersion(v => v + 1);
+    });
+    observer.observe(note);
+    return () => observer.disconnect();
+  }, []);
+  // El HTML conserva el texto real, accesibilidad y respaldo si WebGL falla.
   useEffect(() => {
     setGlFrame(null);
-    if (postItPlayed.has(item.id)) { setSettled(true); return; }
+    const animate = !postItPlayed.has(item.id);
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     postItPlayed.add(item.id);
     if (reduceMotion) { setSettled(true); return; }
@@ -333,6 +348,8 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
     let stop: (() => void) | null = null;
     let finishTimer: number | undefined;
     const canvas = canvasRef.current;
+    const snapshot = frozenRef.current;
+    const note = noteRef.current;
     const fallback = () => {
       if (cancelled || lost) return;
       lost = true;
@@ -342,26 +359,41 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
       const release = stop; stop = null; release?.();
     };
     // WebGL también en móviles; CSS solo cuando el lienzo o el contexto no está disponible.
-    if (!canvas) {
+    if (!canvas || !snapshot || !note) {
       finishTimer = window.setTimeout(fallback, POSTIT_DURATION_MS + delay + 50);
       return () => { cancelled = true; window.clearTimeout(finishTimer); };
     }
     canvas.addEventListener("webglcontextlost", fallback);
-    finishTimer = window.setTimeout(fallback, POSTIT_DURATION_MS + delay + 150);
+    finishTimer = window.setTimeout(fallback, 8000);
     void import("@/lib/postit-gl").then(mod => {
       if (cancelled || lost) return;
       const cardWidth = canvas.parentElement?.clientWidth ?? 144;
       const scale = Math.max(0.25, cardWidth / mod.PW);
-      const content = mod.measurePostIt("Recordatorio", [{ text: preview, meta }]);
+      const { content, texture } = mod.makeCardTexture(note, palette);
       const height = Math.ceil(content.height * scale + 140);
       canvas.style.height = `${height}px`;
-      const run = mod.startPostIt(canvas, { content, animate: true, reduceMotion: false, palette, scale, durationMs: POSTIT_DURATION_MS, delayMs: delay, rightPad: 20 / scale, topPad: 110 / scale });
-      if (!run) return; // el vuelo CSS sigue hasta el final
+      const onSettled = (source: HTMLCanvasElement) => {
+        if (cancelled || lost) return;
+        try {
+          snapshot.width = source.width; snapshot.height = source.height;
+          const ctx = snapshot.getContext("2d");
+          if (!ctx) { fallback(); return; }
+          // Copiar dentro del último RAF, antes de que WebGL descarte el drawing buffer.
+          ctx.drawImage(source, 0, 0);
+          lost = true;
+          if (finishTimer !== undefined) window.clearTimeout(finishTimer);
+          canvas.removeEventListener("webglcontextlost", fallback);
+          setGlFrame({ signature, height, phase: "frozen" });
+          setSettled(true);
+          // El fotograma queda intacto en 2D, sin RAF ni contexto GPU activo.
+          const release = stop; stop = null; release?.();
+        } catch { fallback(); }
+      };
+      const run = mod.startPostIt(canvas, { content, texture, animate, reduceMotion: false, palette, scale, durationMs: POSTIT_DURATION_MS, delayMs: animate ? delay : 0, rightPad: 20 / scale, topPad: 110 / scale, finalAngle: (slot % 2 ? 2 : -2) * Math.PI / 180, onSettled });
+      if (!run) { fallback(); return; }
       stop = run.stop;
-      setGlFrame({ signature, height });
-      if (finishTimer !== undefined) window.clearTimeout(finishTimer);
-      finishTimer = window.setTimeout(fallback, POSTIT_DURATION_MS + delay + 50);
-    }).catch(() => { /* sigue el vuelo CSS */ });
+      setGlFrame({ signature, height, phase: "flight" });
+    }).catch(fallback);
     return () => {
       cancelled = true;
       canvas.removeEventListener("webglcontextlost", fallback);
@@ -369,22 +401,24 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
       stop?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, signature]);
+  }, [item.id, signature, layoutVersion]);
   const activeFrame = glFrame?.signature === signature ? glFrame : null;
-  const gl = activeFrame !== null;
+  const gl = activeFrame?.phase === "flight";
+  const frozen = activeFrame?.phase === "frozen";
   const style = {
     "--paper-light": palette.light, "--paper-dark": palette.dark,
     "--paper-ink": palette.ink, "--paper-accent": palette.accent, "--paper-fold": palette.fold,
     "--paper-angle": slot % 2 ? "-2deg" : "2deg",
     "--paper-delay": `${delay}ms`, "--paper-duration": `${POSTIT_DURATION_MS}ms`,
   } as CSSProperties;
-  return <article className={"postit-wrap postit-card relative min-w-0 " + (gl ? "postit-gl" : settled ? "postit-static" : "")} style={style} data-testid="reminder-postit-card" data-color={palette.light}>
-    <canvas key={signature} ref={canvasRef} aria-hidden="true" className="postit-card-canvas pointer-events-none absolute z-20" style={{ height: activeFrame?.height ?? 270, visibility: gl ? "visible" : "hidden" }} />
+  return <article className={"postit-wrap postit-card relative min-w-0 " + (gl ? "postit-gl" : frozen ? "postit-static postit-frozen" : settled ? "postit-static" : "")} style={style} data-testid="reminder-postit-card" data-color={palette.light}>
+    <canvas key={`${signature}:${layoutVersion}`} ref={canvasRef} aria-hidden="true" className="postit-card-canvas pointer-events-none absolute z-20" style={{ height: activeFrame?.height ?? 270, visibility: gl ? "visible" : "hidden" }} />
+    <canvas ref={frozenRef} aria-hidden="true" data-testid="postit-final-frame" className="postit-card-canvas postit-final-frame pointer-events-none absolute z-20" style={{ height: activeFrame?.height ?? 270, visibility: frozen ? "visible" : "hidden" }} />
     <button type="button" onClick={onClose} aria-label={`Ocultar recordatorio: ${item.text}`} title="Ocultar por ahora" data-testid="reminder-postit-close" className="postit-x postit-card-close absolute z-30 grid place-items-center"><X className="size-4" aria-hidden="true" /></button>
     <div className="postit-fly relative">
       <span className="postit-dust" aria-hidden="true" />
       <span className="postit-tape" aria-hidden="true" />
-      <button type="button" onClick={onOpen} aria-label={`Ver recordatorio completo: ${item.text}. ${meta}`} title={item.text} className="postit-note cursor-pointer">
+      <button ref={noteRef} type="button" onClick={onOpen} aria-label={`Ver recordatorio completo: ${item.text}. ${meta}`} title={item.text} className="postit-note cursor-pointer">
         <span className="postit-fold" aria-hidden="true" />
         <b className="postit-card-label">Recordatorio</b>
         <span className="postit-card-preview">{item.text}</span>

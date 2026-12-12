@@ -12,7 +12,7 @@ export type PostItRow = { lines: string[]; meta: string[] };
 export type PostItContent = { title: string; rows: PostItRow[]; more: number; height: number };
 export type PostItItem = { text: string; meta: string };
 import type { PostItPalette } from "./postit-display";
-export type PostItOptions = { content: PostItContent; animate: boolean; reduceMotion: boolean; rightPad: number; topPad: number; palette?: PostItPalette; scale?: number; durationMs?: number; delayMs?: number };
+export type PostItOptions = { content: PostItContent; animate: boolean; reduceMotion: boolean; rightPad: number; topPad: number; palette?: PostItPalette; scale?: number; durationMs?: number; delayMs?: number; texture?: HTMLCanvasElement; finalAngle?: number; onSettled?: (canvas: HTMLCanvasElement) => void };
 
 // ---------- Trayectoria (Catmull-Rom entre fotogramas clave) ----------
 // [t, x, y, z, rx, ry, rz, flexión k, dirección de flexión, tamaño del enrollado]
@@ -102,6 +102,62 @@ function paperTexture(content: PostItContent, palette?: PostItPalette): HTMLCanv
   }
   if (content.more > 0) { g.fillStyle = palette?.accent ?? "#7a5f00"; g.font = "11px system-ui,sans-serif"; g.fillText(`y ${content.more} más…`, 12, y + 2); }
   return c;
+}
+
+/**
+ * Reproduce el texto del botón real (fuente, líneas, altura y color) en la textura.
+ * La copia de medición es invisible, sin transformación ni efecto sobre el layout.
+ */
+export function makeCardTexture(note: HTMLElement, palette: PostItPalette): { texture: HTMLCanvasElement; content: PostItContent } {
+  const width = note.offsetWidth, height = note.offsetHeight;
+  if (!width || !height) throw new Error("Papel sin dimensiones");
+  const clone = note.cloneNode(true) as HTMLElement;
+  clone.setAttribute("aria-hidden", "true");
+  clone.setAttribute("inert", "");
+  Object.assign(clone.style, { position: "absolute", left: "0", top: "0", width: `${width}px`, height: `${height}px`, visibility: "hidden", transform: "none", animation: "none", pointerEvents: "none" });
+  note.closest(".postit-card")!.appendChild(clone);
+  try {
+    const texture = document.createElement("canvas");
+    texture.width = width * 2; texture.height = height * 2;
+    const g = texture.getContext("2d");
+    if (!g) throw new Error("Textura no disponible");
+    g.scale(2, 2);
+    const grad = g.createLinearGradient(0, 0, width * .3, height);
+    grad.addColorStop(0, palette.light); grad.addColorStop(1, palette.dark);
+    g.fillStyle = grad; g.fillRect(0, 0, width, height);
+    // Grano discreto y adhesivo integrado en la misma textura 3D.
+    g.fillStyle = "rgba(0,0,0,.035)";
+    for (let y = 1; y < height; y += 4) for (let x = 1; x < width; x += 4) g.fillRect(x, y, 1, 1);
+    g.fillStyle = "rgba(255,255,255,.40)"; g.fillRect(width * .28, 0, width * .44, 8);
+    const origin = clone.getBoundingClientRect();
+    for (const selector of [".postit-card-label", ".postit-card-preview", ".postit-card-meta"]) {
+      const el = clone.querySelector<HTMLElement>(selector);
+      if (!el) continue;
+      const node = el.firstChild;
+      if (!node || node.nodeType !== Node.TEXT_NODE) continue;
+      const style = getComputedStyle(el);
+      g.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      g.fillStyle = style.color;
+      g.textBaseline = "middle";
+      const range = document.createRange();
+      const lines: { text: string; left: number; top: number; height: number }[] = [];
+      let offset = 0;
+      for (const char of Array.from(node.textContent ?? "")) {
+        range.setStart(node, offset); offset += char.length; range.setEnd(node, offset);
+        const rect = range.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        const last = lines[lines.length - 1];
+        const top = rect.top - origin.top;
+        if (last && Math.abs(last.top - top) < 1) last.text += char;
+        else lines.push({ text: char, left: rect.left - origin.left, top, height: rect.height });
+      }
+      const bounds = el.getBoundingClientRect();
+      g.save(); g.beginPath(); g.rect(bounds.left - origin.left, bounds.top - origin.top, bounds.width, bounds.height); g.clip();
+      for (const line of lines) g.fillText(style.textTransform === "uppercase" ? line.text.toUpperCase() : line.text, line.left, line.top + line.height / 2);
+      g.restore();
+    }
+    return { texture, content: { title: "", rows: [], more: 0, height: height * PW / width } };
+  } finally { clone.remove(); }
 }
 
 const DPR_PLACEHOLDER = "__DPR__";
@@ -203,7 +259,7 @@ export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): 
     const dust: number[] = []; for (let i = 0; i < 26; i++) dust.push(Math.random(), Math.random(), i + Math.random());
     const dbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dbo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dust), gl.STATIC_DRAW);
     const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paperTexture(options.content, options.palette));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, options.texture ?? paperTexture(options.content, options.palette));
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const loc = (p: WebGLProgram, name: string) => gl.getUniformLocation(p, name);
 
@@ -214,8 +270,15 @@ export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): 
     // Centro final del papel (origen al centro del canvas, Y hacia arriba).
     const finalCenter = () => [W - options.rightPad - PW / 2 - W / 2, -((options.topPad + PH / 2) - H / 2)];
     const render = (t: number) => {
-      const u = options.animate && !options.reduceMotion ? t / DUR : 1, s = sampleKeys(u), fin = finalCenter();
-      const R = mul(Rz(s[5]), mul(Rx(s[3]), Ry(s[4])));
+      const raw = options.animate && !options.reduceMotion ? Math.min(1, t / DUR) : 1;
+      const tail = Math.max(0, (raw - .8) / .2);
+      const u = raw <= .8 ? raw : .8 + .2 * (1 - (1 - tail) ** 2);
+      const s = sampleKeys(u), fin = finalCenter();
+      // La inclinación definitiva pertenece a la trayectoria 3D, no a una transformación CSS posterior.
+      const settle = Math.max(0, Math.min(1, (u - .76) / .24));
+      const ease = settle * settle * (3 - 2 * settle);
+      const angle = s[5] + ((options.finalAngle ?? -.052) + .052) * ease;
+      const R = mul(Rz(angle), mul(Rx(s[3]), Ry(s[4])));
       const T = [fin[0] + s[0], fin[1] + s[1], s[2]];
       gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -240,12 +303,13 @@ export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): 
       }
     };
     resize();
-    const onResize = () => { resize(); render(DUR); };
+    let lastT = options.animate ? 0 : DUR;
+    const onResize = () => { resize(); render(lastT); };
     window.addEventListener("resize", onResize);
-    if (!options.animate || options.reduceMotion) render(DUR);
+    if (!options.animate || options.reduceMotion) { raf = requestAnimationFrame(() => { if (!dead) { render(DUR); options.onSettled?.(canvas); } }); }
     else {
       const t0 = performance.now() + (options.delayMs ?? 300);
-      const tick = (now: number) => { if (dead) return; const t = Math.max(0, (now - t0) / 1000); render(Math.min(t / duration * DUR, DUR)); if (t < duration) raf = requestAnimationFrame(tick); };
+      const tick = (now: number) => { if (dead) return; const t = Math.max(0, (now - t0) / 1000); lastT = Math.min(t / duration * DUR, DUR); render(lastT); if (t < duration) raf = requestAnimationFrame(tick); else options.onSettled?.(canvas); };
       raf = requestAnimationFrame(tick);
     }
     return { stop: () => { dead = true; cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
