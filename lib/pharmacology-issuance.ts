@@ -1,0 +1,36 @@
+import {reviewPrescription,PHARMACOLOGY_REVIEW_VERSION} from "./pharmacology-review.ts";
+import {parseMedications,type ClinicalDocumentContent} from "./clinical-documents.ts";
+import {normalizeAnamnesis} from "./anamnesis.ts";
+import {ageYearsFromBirthDate} from "./drug-safety.ts";
+export const ISSUANCE_REVIEW_VERSION="rx-issuance-v1";
+export type RxSnapshot={id:number;owner_id:string;patient_id:number;kind:string;content:string;created_by:string;status:string;birth_date:string;allergies:string;history:string;patient_updated_at:string;anamnesis_data:string|null;anamnesis_updated_at:string|null};
+export type RxDecision={fingerprint:string;confirmed:true;reason:string;source:string};
+export function parseRxDecision(value:unknown):RxDecision|null{
+ if(!value||typeof value!=="object"||Array.isArray(value))return null;
+ const r=value as Record<string,unknown>;
+ if(r.confirmed!==true||typeof r.fingerprint!=="string"||!/^[a-f0-9]{64}$/.test(r.fingerprint)||typeof r.reason!=="string"||r.reason.length>2000||typeof r.source!=="string"||r.source.length>1000)return null;
+ return {fingerprint:r.fingerprint,confirmed:true,reason:r.reason.trim(),source:r.source.trim()};
+}
+export function screenRx(snapshot:RxSnapshot,date:string){
+ const raw:unknown=JSON.parse(snapshot.content);
+ if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.values(raw).some(v=>typeof v!=="string"))throw Error("Contenido de receta inválido.");
+ const content=raw as ClinicalDocumentContent;
+ // No ocultar filas inválidas ni aceptar una receta sin medicamentos o fórmula.
+ if(content.medicamentos?.trim()){
+  const list:unknown=JSON.parse(content.medicamentos);
+  if(!Array.isArray(list)||list.length!==parseMedications(content.medicamentos).length)throw Error("Revisa los medicamentos incompletos del borrador.");
+ }
+ const meds=parseMedications(content.medicamentos);
+ if(!meds.length&&!content.prescripcion?.trim())throw Error("La receta no contiene una prescripción.");
+ const a=snapshot.anamnesis_data===null?null:normalizeAnamnesis(JSON.parse(snapshot.anamnesis_data));
+ const review=reviewPrescription(content,{ageYears:ageYearsFromBirthDate(snapshot.birth_date,date),legacyAllergies:snapshot.allergies,legacyHistory:snapshot.history,anamnesis:a});
+ if(!a)review.issues.push({row:null,kind:"coverage",message:"No hay anamnesis estructurada disponible."});
+ if(snapshot.kind==="receta_magistral")review.issues.push({row:null,kind:"coverage",message:"Fórmula magistral: composición, concentración, compatibilidad y preparación requieren revisión manual."});
+ const counts={major:review.issues.filter(x=>x.kind==="major").length,precaution:review.issues.filter(x=>x.kind==="precaution").length,coverage:review.issues.filter(x=>x.kind==="coverage").length};
+ return {review,counts,requiresReason:review.issues.length>0,version:ISSUANCE_REVIEW_VERSION,engineVersion:PHARMACOLOGY_REVIEW_VERSION,canCertifySafety:false as const};
+}
+export async function rxFingerprint(snapshot:RxSnapshot,date:string,actor:string){
+ const bytes=new TextEncoder().encode(JSON.stringify([ISSUANCE_REVIEW_VERSION,PHARMACOLOGY_REVIEW_VERSION,date,actor,snapshot]));
+ const digest=await crypto.subtle.digest("SHA-256",bytes);
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+}
