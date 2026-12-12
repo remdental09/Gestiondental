@@ -25,3 +25,16 @@ test("cambiar monto, modo o datos impresos invalida la huella",async()=>{
   assert.ok(await verifyBudgetDocument(proof,await buildBudgetPdf(input)));
   for(const modified of [{...input,mode:"total"},{...input,patientName:"Otro nombre"},{...input,budget:{...input.budget,items:[{label:"Prestación",amount:2000}]}}]) assert.equal(await verifyBudgetDocument(proof,await buildBudgetPdf(modified)),false);
 });
+
+import {readFileSync} from "node:fs";
+test("correo exige confirmación del destinatario y huella; compartir usa archivo privado",()=>{
+  const mail=readFileSync(new URL("../app/budget-mail.ts",import.meta.url),"utf8");
+  const route=readFileSync(new URL("../app/api/presupuesto/enviar/route.ts",import.meta.url),"utf8");
+  const dialog=readFileSync(new URL("../components/budget-print-dialog.tsx",import.meta.url),"utf8");
+  assert.match(route,/readSendConfirmation\(body\?\.confirmation\)/);
+  assert.match(mail,/email !== confirmation\.to/);
+  assert.ok(mail.indexOf("verifyBudgetDocument(confirmation, pdf.bytes)") < mail.indexOf("await sendMailWithSender(sender"));
+  assert.match(dialog,/navigator\.share\(shareData\)/);
+  assert.match(dialog,/files:\[pdfFile\]/);
+  assert.match(dialog,/confirmation:\{\.\.\.documentProof,\.\.\.target\}/);
+});
