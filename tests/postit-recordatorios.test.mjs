@@ -181,3 +181,16 @@ test("la vista compacta no altera el recordatorio completo y limita el texto lar
   assert.equal(postItPreview("Llamar al laboratorio"), "Llamar al laboratorio");
   assert.ok(long.length > preview.length);
 });
+
+
+test("WebGL se intenta también en móviles y se escala al ancho de cada papel", () => {
+  const src = read("components/reminders.tsx");
+  const post = src.slice(src.indexOf("const postItPlayed"), src.indexOf("export function LegacyAutoRemindersCleanup"));
+  assert.ok(post.includes("canvas.parentElement?.clientWidth"));
+  assert.ok(post.includes("cardWidth / mod.PW"));
+  assert.ok(post.includes("if (!canvas)"));
+  assert.ok(!post.includes("(min-width: 768px)"));
+  const css = read("app/globals.css");
+  assert.ok(!css.includes(".postit-card-canvas { display: none; }"));
+  assert.ok(post.includes("prefers-reduced-motion: reduce"));
+});
