@@ -62,6 +62,7 @@ export function basicDiagnostics(rows:DiagnosticRow[]):BasicDiagnosticRow[]{
   };
   group("service","Servicio de Niza",["live","orchestrator","db","catalog"],"Comprobación básica superada.");
   group("clinical","Ficha clínica",["dictation","chart","periodontal","records","specialists"],"Herramientas disponibles; comprueba las acciones al utilizarlas.");
+  if(rows.some(row=>row.id==="pharma_clinical_validation"))group("pharmacology","Farmacología y recetas",["pharma_catalog","pharmacology_validation_events","pharmacology_regimens","prescription_review_receipts","pharma_reference_guard","pharma_review_guard","pharma_transfer_guard","pharma_issuance_guard","pharma_clinical_validation"],"Comprobación técnica superada; no certifica seguridad clínica.");
   group("agenda","Agenda",["agenda"],"Herramientas disponibles; comprueba las citas al utilizarlas.");
   group("images","Imágenes",["r2","images"],"Herramientas disponibles; comprueba la carga al abrirlas.");
   result.push({id:"calendar",label:"Sincronización de agenda",status:"untested",detail:"La sincronización requiere verificar una cita; este diagnóstico no modifica citas."});

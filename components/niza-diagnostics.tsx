@@ -12,7 +12,7 @@ const statusText={ok:"Comprobado",warning:"Validación pendiente",error:"Fallo",
 const statusClass={ok:"text-green-800",warning:"text-amber-800",error:"text-red-800",untested:"text-[#6b6a7c]"} as const;
 const empty:DiagnosticSample[]=[];
 const emptyTraces:DiagnosticTrace[]=[];
-const order=["live","orchestrator","db","r2","catalog","dictation","chart","periodontal","agenda","images","records","specialists","navigation","vision","calendar"];
+const order=["live","orchestrator","db","r2","catalog","dictation","chart","periodontal","agenda","images","records","specialists","navigation","vision","calendar","pharma_catalog","pharmacology_validation_events","pharmacology_regimens","prescription_review_receipts","pharma_reference_guard","pharma_review_guard","pharma_transfer_guard","pharma_issuance_guard","pharma_clinical_validation"];
 export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
  const samples=useSyncExternalStore(subscribeNizaDiagnostics,readNizaDiagnostics,()=>empty);
  const traces=useSyncExternalStore(subscribeNizaTraces,readNizaTraces,()=>emptyTraces);
@@ -53,7 +53,7 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
   {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
   {at&&<p className="text-xs text-[#6b6a7c]" role="status">Última comprobación: {new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago"})}</p>}
   {basic.length>0&&<ul className="space-y-1" aria-label="Estado de servicios">
-   {basic.map(row=><li key={row.id} className="min-w-0 rounded-lg bg-[#f7f6fa] p-2.5">
+   {basic.map(row=><li key={row.id} className={"min-w-0 rounded-lg p-2.5 "+((row.id==="pharmacology"||row.id.startsWith("pharma")||row.id==="prescription_review_receipts")?"border border-[#ccb7a6] bg-[#f3eae4]":"bg-[#f7f6fa]")}>
      <div className="flex flex-wrap items-baseline justify-between gap-x-2"><strong className="text-sm text-[#2b2540]">{row.label}</strong><span className={"text-xs font-semibold "+statusClass[row.status]}>{statusText[row.status]}</span></div>
      <p className="text-xs text-[#6b6a7c]">{row.detail}</p>
    </li>)}
@@ -61,7 +61,7 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
   <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={()=>void copyReport()} className="rounded-lg border border-[#d9d5e4] px-3 py-2 text-xs font-medium text-[#473a6d]">Copiar reporte para soporte</button>{reportStatus&&<span role="status" className="text-xs text-[#6b6a7c]">{reportStatus}</span>}</div>
   {technical&&<details className="space-y-3 border-t border-[#e2dfea] pt-3" data-testid="niza-diagnostics-developer"><summary className="cursor-pointer text-sm font-semibold text-[#2b2540]">Autodiagnóstico técnico · desarrollador</summary>
   {rows.length>0&&<ul className="space-y-1" aria-label="Comprobaciones internas">
-    {[...rows].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(row=><li key={row.id} className="min-w-0 rounded-lg bg-[#f7f6fa] p-2.5">
+    {[...rows].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(row=><li key={row.id} className={"min-w-0 rounded-lg p-2.5 "+(row.id.startsWith("pharma")||row.id==="prescription_review_receipts"?"border border-[#ccb7a6] bg-[#f3eae4]":"bg-[#f7f6fa]")}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2"><strong className="text-sm text-[#2b2540]">{labels[row.id]??row.label}</strong><span className={"text-xs font-semibold "+statusClass[row.status]}>{statusText[row.status]}{typeof row.ms==="number"?" · "+row.ms+" ms":""}</span></div>
       <p className="break-words text-xs text-[#6b6a7c]">{row.detail}</p>
     </li>)}

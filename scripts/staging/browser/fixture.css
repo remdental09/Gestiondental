@@ -1,0 +1,5 @@
+@import "tailwindcss" source(none);
+@source "../../../components/prescription-issuance-review.tsx";
+@source "../../../components/pharmacology-transfer-card.tsx";
+@source "./fixture.tsx";
+body { margin:0; font-family:Arial,sans-serif; }

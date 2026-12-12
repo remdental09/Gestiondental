@@ -1,0 +1,25 @@
+{
+  "name": "speakdent-staging-synthetic",
+  "main": "scripts/staging/pharmacology-worker.ts",
+  "compatibility_date": "2026-05-22",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "STAGING_SYNTHETIC_ONLY": "1"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speakdent-staging-synthetic",
+      "database_id": "72b1374c-927a-4977-8e75-e230485bf51a",
+      "remote": false
+    }
+  ],
+  "alias": {
+    "next/headers": "./scripts/staging/request-headers.ts",
+    "next/navigation": "./scripts/staging/request-navigation.ts"
+  }
+}
