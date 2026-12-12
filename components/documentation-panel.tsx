@@ -7,7 +7,7 @@ import qrcode from "qrcode-generator";
 import { ageFromBirthDate, parseMedications, MEDICATION_MAX, VIAS, VIAS_FRECUENTES, DOSE_UNITS, DOSE_UNIT_KEYS, TIME_UNITS, TIME_UNIT_KEYS, autoQuantityText, medicationDosis, medicationLine, type Medication, splitPrescriptionLines, isPrescriptionKind, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_KINDS, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
-import { askVoiceConfirmation, takeVoiceConfirmation } from "@/lib/live-voice-confirm";
+import { prepareLiveDocumentDelivery } from "@/lib/live-document-delivery";
 import { MedicationNameInput } from "@/components/medication-search";
 import { PharmacologyReviewCard } from "@/components/pharmacology-review-card";
 import { PrescriptionIssuanceReview } from "@/components/prescription-issuance-review";
@@ -378,34 +378,9 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.list === true) return { done: true, patient: patient.name, email: patient.email, candidates, message: candidates.length ? "Lee los folios, fechas y resúmenes; pregunta cuál quiere. No se ha emitido ni enviado nada." : "No hay documentos vigentes de este tipo en esta ficha." };
       const saved = selection.selected;
       if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
-      const rxDraft=saved.status==="borrador"&&isPrescriptionKind(saved.kind);
-      let confirmedTo: string | undefined;
-      let rxReview: {fingerprint:string;confirmed:true;reason:string;source:string;channel:"voice"} | undefined;
-      if (args.email === true || rxDraft && (args.emit === true || args.print === true)) {
-        try {
-          let recipientName=patient.name;
-          if (args.email === true) {
-            const response = await fetch(`/api/documentos/enviar?id=${saved.id}`, { cache: "no-store" });
-            const data = await response.json() as { preview?: { patientName: string; to: string; from: string }; error?: string };
-            if (!response.ok || !data.preview) throw new Error(data.error || "No se pudo preparar el correo.");
-            confirmedTo=data.preview.to;recipientName=data.preview.patientName;
-          }
-          let fingerprint="",clinicalAlerts:string[]=[],requiresClinicalReason=false;
-          if(rxDraft){
-            const response=await fetch("/api/documentos/revision-emision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:saved.id,patientId:patient.id}),cache:"no-store"});
-            const data=await response.json() as {documentId?:number;patientId?:number;content?:string;fingerprint?:string;review?:{issues:{kind:string;message:string}[]};error?:string};
-            if(!response.ok||data.documentId!==saved.id||data.patientId!==patient.id||data.content!==saved.content||!data.fingerprint||!Array.isArray(data.review?.issues))throw Error(data.error||"No se pudo comprobar la receta; verifica el borrador.");
-            fingerprint=data.fingerprint;
-            clinicalAlerts=data.review.issues.filter(i=>i.kind==="major").map(i=>i.message);
-            requiresClinicalReason=clinicalAlerts.length>0;
-          }
-          const confirmArgs={...args,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint};
-          const question=`¿Confirmas ${saved.status==="borrador"?"emitir":args.email===true?"enviar":"imprimir"}${saved.status==="borrador"&&args.email===true?" y enviar":saved.status==="borrador"&&args.print===true?" e imprimir":""} ${saved.title}, folio ${documentFolio(saved.id)}, de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?${requiresClinicalReason?" Hay una alerta clínica importante; indica tu fundamento.":""}`;
-          const reason=requiresClinicalReason&&typeof args.answer==="string"?args.answer.trim():"";
-          if ((requiresClinicalReason&&!reason) || !takeVoiceConfirmation("fill_clinical_document",confirmArgs)) return {...askVoiceConfirmation("fill_clinical_document",confirmArgs,question),clinicalAlerts,requiresClinicalReason,documentId:saved.id,candidates:[describeDocumentFolio(saved)],emitted:false,emailed:false};
-          if(rxDraft)rxReview={fingerprint,confirmed:true,reason,source:"",channel:"voice"};
-        } catch (failure) { return { done:false,emitted:false,emailed:false,message:failure instanceof Error?failure.message:"No se pudo preparar la operación." }; }
-      }
+      const preparation=await prepareLiveDocumentDelivery(args,saved,patient);
+      if(!preparation.ok)return preparation.result;
+      const {confirmedTo,rxReview}=preparation;
       // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
       setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])].sort((a, b) => b.id - a.id) }));
       let doc = saved;
