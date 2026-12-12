@@ -1,0 +1,71 @@
+name: Niza real 857 - conversación WebRTC aislada
+on:
+  push:
+    branches: ['validation/budget-857-http']
+    paths:
+      - '.github/workflows/niza-857-real-browser.yml'
+      - 'scripts/staging/niza-857-run.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-conversation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Preparar D1 local nueva
+        run: |
+          set -euo pipefail
+          cfg=wrangler.niza-857-test.jsonc
+          state="$RUNNER_TEMP/niza857-d1"
+          test ! -e "$state"
+          node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(c.workers_dev!==false||c.preview_urls!==false||c.d1_databases.length!==1||c.d1_databases[0].database_id!=="609ff2a7-42ed-44eb-8e9b-cf7cbacfd90c"||c.d1_databases[0].remote!==false)process.exit(1)' "$cfg"
+          pnpm exec wrangler d1 execute DB --config "$cfg" --local --persist-to "$state" --file scripts/staging/budget-857-schema.sql
+          pnpm exec wrangler d1 execute DB --config "$cfg" --local --persist-to "$state" --command "CREATE TABLE budget_857_test_marker (label TEXT PRIMARY KEY); INSERT INTO budget_857_test_marker VALUES ('857-niza-local-only');"
+      - name: Instalar navegador y voz sintética
+        run: |
+          npm install --prefix "$RUNNER_TEMP/niza-browser" --no-package-lock playwright@1.56.1
+          node "$RUNNER_TEMP/niza-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng
+      - name: Validar sesión real si existe secreto dedicado
+        env:
+          TEST_LIVE_KEY: ${{ secrets.SPEAKDENT_STAGING_OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test ! -e .dev.vars
+          cfg=wrangler.niza-857-test.jsonc
+          state="$RUNNER_TEMP/niza857-d1"
+          if [ -n "$TEST_LIVE_KEY" ]; then
+            printf 'OPENAI_API_KEY=%s\n' "$TEST_LIVE_KEY" > .dev.vars
+          else
+            echo "No hay clave de staging; se verificará solo aislamiento y rechazo seguro."
+          fi
+          unset TEST_LIVE_KEY
+          pnpm exec wrangler dev --config "$cfg" --local --ip 127.0.0.1 --port 8790 --inspector-port 0 --persist-to "$state" > "$RUNNER_TEMP/niza857-worker.log" 2>&1 &
+          pid=$!
+          cleanup() {
+            curl --max-time 12 -s -o /dev/null -X POST http://127.0.0.1:8790/hangup || true
+            kill "$pid" 2>/dev/null || true
+            rm -f .dev.vars
+          }
+          trap cleanup EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fs -o /dev/null http://127.0.0.1:8790/health; then ready=1; break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          export BUDGET_PLAYWRIGHT_MODULE="$RUNNER_TEMP/niza-browser/node_modules/playwright/index.mjs"
+          timeout 170s node scripts/test-niza-857-real-browser.mjs
