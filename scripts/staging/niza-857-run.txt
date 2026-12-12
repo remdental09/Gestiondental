@@ -5,3 +5,5 @@ Retry after correcting the synthetic personal-space entry fixture; first attempt
 Retry after a real session opened and draft appeared but confirmation observation timed out; add turn synchronization and diagnostics.
 
 Third attempt: real session closed and final usage saved (37 s), no new budgets. Retry with short individually verified turns, real read routes and synthetic transcript diagnostics. No production changes.
+
+Fourth attempt: real model opened correct draft, added 50,000 CLP service and requested voice confirmation on its own; test waited for redundant save while question was spoken. Fifth attempt follows pending confirmation and verifies exact question and final persistence; original timeout unchanged.
