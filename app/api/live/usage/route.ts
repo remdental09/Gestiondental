@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
+import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { trackAi } from "@/app/ai-guard";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, normalizeLiveUsage } from "@/lib/live-usage";
 import { readLiveCredit, saveLiveCredit } from "@/app/live-credit-db";
@@ -72,9 +72,11 @@ async function officialOrganizationCost(adminKey: string, month: string, now: Da
 }
 
 /** Resumen mensual: estimación por sesión de SpeakDent y, si hay Admin API key, gasto facturado en la organización. */
-export async function GET() {
+export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
+  const developerView = new URL(request.url).searchParams.get("view") === "developer";
+  if (developerView && !isDeveloper(user.email)) return json({ error: "Acceso no permitido." }, 403);
   const db = dbFromEnv();
   if (!db) return json({ error: "La base de datos no está disponible." }, 503);
 
@@ -94,11 +96,11 @@ export async function GET() {
 
     const adminKey = (env as unknown as { OPENAI_ADMIN_KEY?: string }).OPENAI_ADMIN_KEY?.trim();
     let official: { amountUsd: number; currency: string } | null = null;
-    if (adminKey && managesSpace(user)) official = await officialOrganizationCost(adminKey, month, now).catch(() => null);
+    if (adminKey && developerView) official = await officialOrganizationCost(adminKey, month, now).catch(() => null);
     const credit = await readLiveCredit(user.userId, now).catch(() => null);
     return json({
       credit,
-      canEditCredit: isDeveloper(user.email),
+      canEditCredit: developerView,
       model: GPT_LIVE_MODEL,
       month,
       rates: { activeUsdPerMinute: 0.05, standbyUsdPerMinute: 0.02 },
@@ -110,7 +112,7 @@ export async function GET() {
         standbySeconds: Number(summary?.standby_seconds) || 0,
         amountUsd: (Number(summary?.estimated_cost_micros) || 0) / 1_000_000,
       },
-      officialOrganizationCost: managesSpace(user) ? official : null,
+      officialOrganizationCost: developerView ? official : null,
       officialCostConfigured: Boolean(adminKey && managesSpace(user)),
       recentSessions: recent.results.map(row => ({
         createdAt: row.created_at,
