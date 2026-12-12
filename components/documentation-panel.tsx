@@ -138,6 +138,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const [recentFilter, setRecentFilter] = useState<RecentDocumentFilter>("todos");
   const [recentHasMore, setRecentHasMore] = useState(false);
   const [recentLoadingMore, setRecentLoadingMore] = useState(false);
+  const [recentMoreError, setRecentMoreError] = useState("");
   const [recentCounts, setRecentCounts] = useState<{ counts: Record<RecentDocumentFilter, number>; days: number } | null>(null);
   const recentTargetRef = useRef<{ patientId: number; id: number } | null>(null);
   const [clinic, setClinic] = useState<ClinicInfo | null>(null);
@@ -204,18 +205,23 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     return () => controller.abort();
   }, [embedded, patientId, recentReload, recentFilter]);
 
+  // Cada cambio de filtro o «Actualizar» sube la generación: una página que llega tarde se descarta.
+  const recentGenerationRef = useRef(0);
   const loadMoreRecent = () => {
     if (!recentDocuments || recentLoadingMore) return;
-    setRecentLoadingMore(true);
-    const filter = recentFilter;
-    void fetch(`/api/documentos?recientes=1&tipo=${filter}&desde=${recentDocuments.length}`, { cache: "no-store" }).then(async response => {
+    const generation = recentGenerationRef.current;
+    setRecentLoadingMore(true); setRecentMoreError("");
+    void fetch(`/api/documentos?recientes=1&tipo=${recentFilter}&desde=${recentDocuments.length}`, { cache: "no-store" }).then(async response => {
       const data = await response.json() as RecentResponse;
       if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar más documentos.");
+      if (generation !== recentGenerationRef.current) return;
       setRecentDocuments(previous => previous ? [...previous, ...data.documents!.filter(doc => !previous.some(item => item.id === doc.id))] : data.documents!);
       setRecentHasMore(Boolean(data.hasMore));
-    }).catch(reason => setRecentError(reason instanceof Error ? reason.message : "No se pudieron cargar más documentos.")).finally(() => setRecentLoadingMore(false));
+    }).catch(reason => { if (generation === recentGenerationRef.current) setRecentMoreError(reason instanceof Error ? reason.message : "No se pudieron cargar más documentos."); })
+      .finally(() => { if (generation === recentGenerationRef.current) setRecentLoadingMore(false); });
   };
-  const chooseRecentFilter = (filter: RecentDocumentFilter) => { if (filter === recentFilter) return; setRecentFilter(filter); setRecentDocuments(null); setRecentHasMore(false); setRecentError(""); };
+  const resetRecent = () => { recentGenerationRef.current += 1; setRecentDocuments(null); setRecentHasMore(false); setRecentLoadingMore(false); setRecentMoreError(""); setRecentError(""); };
+  const chooseRecentFilter = (filter: RecentDocumentFilter) => { if (filter === recentFilter) return; resetRecent(); setRecentFilter(filter); };
 
   useEffect(() => {
     if (!patientId) return;
@@ -523,7 +529,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     {!embedded && !patient && <section className="surface" aria-label="Últimos documentos emitidos" data-testid="documentation-recent">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2"><ScrollText className="size-5 shrink-0 text-[#594775]"/><h2 className="text-lg font-semibold text-[#37353e]">Últimos documentos emitidos</h2></div>
-        <button type="button" onClick={() => { setRecentDocuments(null); setRecentHasMore(false); setRecentError(""); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
+        <button type="button" onClick={() => { resetRecent(); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
       </div>
       <p className="mt-1 text-sm text-[#646072]">Recetas, certificados y demás documentos de todos tus pacientes, del más nuevo al más antiguo. Toca uno para abrirlo.</p>
       {recentCounts && <p className="mt-2 text-xs font-semibold text-[#594775]" data-testid="documentation-recent-summary">{recentSummaryText(recentCounts.counts, recentCounts.days)}</p>}
@@ -541,6 +547,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
             </button></li>; })}
           </ul>
         </Fragment>)}
+        {recentMoreError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentMoreError}</p>}
         {recentHasMore && <button type="button" onClick={loadMoreRecent} disabled={recentLoadingMore} data-testid="documentation-recent-more" className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-60 sm:w-auto">{recentLoadingMore && <LoaderCircle className="size-4 animate-spin"/>}Ver más</button>}
       </div>}
     </section>}

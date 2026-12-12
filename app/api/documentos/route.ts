@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { RECENT_PAGE_SIZE, RECENT_SUMMARY_DAYS, isRecentDocumentFilter, kindsForFilter, parseRecentOffset, summarizeKindCounts } from "@/lib/recent-documents";
+import { RECENT_MAX_OFFSET, RECENT_PAGE_SIZE, RECENT_SUMMARY_DAYS, isRecentDocumentFilter, kindsForFilter, parseRecentOffset, summarizeKindCounts } from "@/lib/recent-documents";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { loadSignatureViews } from "@/app/consent-signature-db";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
@@ -40,7 +40,8 @@ export async function GET(request: Request) {
         .innerJoin(patients, and(eq(patients.id, patientDocuments.patientId), eq(patients.ownerId, patientDocuments.ownerId)))
         .where(and(issued, kinds.length ? inArray(patientDocuments.kind, kinds) : undefined))
         .orderBy(desc(patientDocuments.issuedAt), desc(patientDocuments.id)).limit(RECENT_PAGE_SIZE + 1).offset(offset);
-      const hasMore = rows.length > RECENT_PAGE_SIZE;
+      // Al llegar al tope de páginas no se ofrece «Ver más» (la siguiente sería rechazada).
+      const hasMore = rows.length > RECENT_PAGE_SIZE && offset + RECENT_PAGE_SIZE <= RECENT_MAX_OFFSET;
       const documents = rows.slice(0, RECENT_PAGE_SIZE);
       // Conteo por tipo de los últimos días: solo en la primera página (los filtros no lo cambian).
       let counts: ReturnType<typeof summarizeKindCounts> | null = null;

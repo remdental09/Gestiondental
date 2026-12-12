@@ -55,6 +55,11 @@ test('documentos recientes: el panel filtra por tipo y pide más páginas sin re
   assert.match(panel, /recientes=1&tipo=\$\{recentFilter\}/);
   assert.match(panel, /&desde=\$\{recentDocuments.length\}/);
   assert.match(panel, /!previous.some\(item => item.id === doc.id\)/);
+  // Una página que llega después de cambiar el filtro se descarta.
+  assert.match(panel, /if \(generation !== recentGenerationRef.current\) return;/);
+  assert.match(panel, /chooseRecentFilter = \(filter: RecentDocumentFilter\) => \{ if \(filter === recentFilter\) return; resetRecent\(\);/);
+  const route = read('app/api/documentos/route.ts');
+  assert.match(route, /hasMore = rows.length > RECENT_PAGE_SIZE && offset \+ RECENT_PAGE_SIZE <= RECENT_MAX_OFFSET/);
   assert.match(panel, /aria-pressed=\{recentFilter === item.value\}/);
   assert.doesNotMatch(panel.slice(panel.indexOf('aria-label="Últimos documentos emitidos"'), panel.indexOf('aria-label="Vista previa del documento"')), /overflow-x-(auto|scroll)/);
 });
