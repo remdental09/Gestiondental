@@ -26,7 +26,7 @@ try{
  if(!ready)throw Error("Worker local no disponible: "+logs);
  const res=await fetch(url+"/run",{method:"POST",signal:AbortSignal.timeout(60000)});
  const result=await res.json();
- if(!res.ok||!result.allPassed||result.outcomes?.length!==29)throw Error("Falló staging: "+JSON.stringify(result)+"\n"+logs);
+ if(!res.ok||!result.allPassed||result.outcomes?.length!==30)throw Error("Falló staging: "+JSON.stringify(result)+"\n"+logs);
  console.log(JSON.stringify(result,null,2));
 }finally{
  child.kill();
