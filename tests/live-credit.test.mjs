@@ -53,8 +53,12 @@ test('el servidor no abre una sesión sin minutos y el panel corta a Niza al ago
   assert.match(panel, /floating \? <><h2[^]*?\{creditBar\}/);
   const usage = readFileSync(new URL('../app/api/live/usage/route.ts', import.meta.url), 'utf8');
   assert.match(usage, /export async function PUT[^]*?if \(!isDeveloper\(user\.email\)\) return json\(\{ error: "Solo el desarrollador/);
-  assert.match(usage, /canEditCredit: isDeveloper\(user\.email\)/);
-  assert.match(panel, /summary\?\.canEditCredit \? <>[^]*?<form/);
+  assert.match(usage, /if \(developerView && !isDeveloper\(user\.email\)\) return json[^]*?403/);
+  assert.match(usage, /canEditCredit: developerView/);
+  assert.doesNotMatch(panel, /gpt-live-credit-input|canEditCredit/);
+  const developer = readFileSync(new URL('../components/niza-developer-panel.tsx', import.meta.url), 'utf8');
+  assert.match(developer, /summary\?\.canEditCredit&&<>[^]*?<form/);
+  assert.match(developer, /gpt-live-credit-input/);
   const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
   assert.match(db, /SUM\(billable_seconds\)[^"]*owner_id = \? AND day >= \?/);
 });
