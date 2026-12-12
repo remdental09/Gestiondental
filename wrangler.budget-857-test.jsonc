@@ -8,7 +8,9 @@
   "workers_dev": false,
   "preview_urls": false,
   "vars": {
-    "STAGING_SYNTHETIC_ONLY": "857"
+    "STAGING_SYNTHETIC_ONLY": "857",
+    "GOOGLE_DRIVE_CLIENT_ID": "fixture-only-not-real",
+    "GOOGLE_DRIVE_CLIENT_SECRET": "only-fixture-not-a-real-secret"
   },
   "d1_databases": [
     {
