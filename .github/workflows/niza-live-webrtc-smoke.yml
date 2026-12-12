@@ -1,10 +1,5 @@
 name: Niza - cierre WebRTC real aislado
 on:
-  pull_request:
-    paths:
-      - 'lib/live-sideband.ts'
-      - 'scripts/test-live-webrtc-close.mjs'
-      - '.github/workflows/niza-live-webrtc-smoke.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -16,7 +11,7 @@ permissions:
   contents: read
 jobs:
   smoke:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'niza/standby-lab-v1' && github.run_attempt == 1)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -39,7 +34,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/live-smoke" --no-save --package-lock=false playwright@1.51.1 ws@8.18.3
           node "$RUNNER_TEMP/live-smoke/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Preparar audio sintético de laboratorio
-        if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'standby') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'niza/standby-lab-v1')
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'standby'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y espeak-ng
@@ -50,7 +45,7 @@ jobs:
         run: |
           export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/live-smoke/node_modules/playwright/index.mjs"
           export LIVE_TEST_WS_MODULE="$RUNNER_TEMP/live-smoke/node_modules/ws/wrapper.mjs"
-          if [ "${{ inputs.mode }}" = standby ] || [ "${{ github.event_name }}" = pull_request ]; then
+          if [ "${{ inputs.mode }}" = standby ]; then
             export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/niza-standby.wav"
           fi
           node --experimental-strip-types scripts/test-live-webrtc-close.mjs
