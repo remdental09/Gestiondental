@@ -32,6 +32,7 @@ const ofAppointments = (table: string, has: (table: string) => boolean) => {
 };
 
 export const EXTRA_SOURCES: ExtraSource[] = [
+  { key: "prescriptionReviewReceipts", label: "revisiones farmacológicas de recetas emitidas", table: "prescription_review_receipts", sql: own("prescription_review_receipts"), json: ["alert_counts"] },
   { key: "profile", label: "ficha ampliada", table: "patient_profiles", sql: own("patient_profiles", "patient_id"), omit: ["updated_at"], json: ["data"] },
   { key: "alerts", label: "alertas", table: "patient_alerts", sql: own("patient_alerts"), omit: ["updated_at"] },
   // appointment_id es el enlace con la cita de la agenda (cambia al sincronizar).
