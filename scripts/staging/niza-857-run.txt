@@ -3,3 +3,5 @@ Explicit owner authorization for isolated real voice validation after protected 
 Retry after correcting the synthetic personal-space entry fixture; first attempt never reached microphone startup.
 
 Retry after a real session opened and draft appeared but confirmation observation timed out; add turn synchronization and diagnostics.
+
+Third attempt: real session closed and final usage saved (37 s), no new budgets. Retry with short individually verified turns, real read routes and synthetic transcript diagnostics. No production changes.
