@@ -1063,6 +1063,10 @@ async function handlePost(request: Request) {
       };
       const prior=await recoverCreation();if(prior)return prior;
       const parentBudgetId = input.parentBudgetId === undefined || input.parentBudgetId === null || input.parentBudgetId === "" ? null : Number(input.parentBudgetId);
+      const alternativeGuards: ReturnType<typeof makeAlternativeGuard>[] = [];
+      function makeAlternativeGuard(parent: typeof budgets.$inferSelect) {
+        return db.select({checked:sql<number>`CASE WHEN EXISTS (SELECT 1 FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND id=${parent.id} AND title=${parent.title} AND items=${parent.items} AND status=${parent.status}) AND NOT EXISTS (SELECT 1 FROM payments WHERE owner_id=${ownerId} AND patient_id=${patientId} AND budget_id=${parent.id}) AND (SELECT COUNT(*) FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND json_extract(items,'$.version')=1 AND json_type(items,'$.isAlternative')='true' AND CAST(json_extract(items,'$.parentBudgetId') AS INTEGER)=${parent.id})<12 THEN 1 ELSE abs(-9223372036854775808) END`}).from(sql`(SELECT 1) AS checked`);
+      }
       if (parentBudgetId !== null) {
         if (!Number.isSafeInteger(parentBudgetId) || parentBudgetId < 1) return error("Plan principal inválido.");
         const [parent] = await db.select().from(budgets).where(and(eq(budgets.id, parentBudgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).limit(1);
@@ -1077,6 +1081,7 @@ async function handlePost(request: Request) {
           return data.isAlternative && data.parentBudgetId === parent.id;
         }).length;
         if (alternativeCount >= 12) return error("Este plan ya tiene el máximo de 12 alternativas.", 409);
+        alternativeGuards.push(makeAlternativeGuard(parent));
       }
       const t = now();
       const itemsData = encodeBudgetData(withBudgetItemIds(items), { isAlternative: parentBudgetId !== null, parentBudgetId });
@@ -1086,9 +1091,13 @@ async function handlePost(request: Request) {
       const insert=db.insert(budgets).values({ownerId,patientId,title,items:itemsData,status:"Borrador",createdAt,creationRequestId}).returning();
       const author=(await budgetAuthorStatement(db,ownerId)).statement;
       try{
-        const [[b]]=creationRequestId?await db.batch([insert,author,db.insert(budgetCreationRequests).values({ownerId,patientId,requestId:creationRequestId,budgetId:sql<number>`(SELECT id FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND creation_request_id=${creationRequestId})`,createdAt:t})]):await db.batch([insert,author]);
+        const receipt=creationRequestId?db.insert(budgetCreationRequests).values({ownerId,patientId,requestId:creationRequestId,budgetId:sql<number>`(SELECT id FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND creation_request_id=${creationRequestId})`,createdAt:t}):null;
+        const guard=alternativeGuards[0];
+        const [b]=guard
+          ? (receipt?await db.batch([guard,insert,author,receipt]):await db.batch([guard,insert,author]))[1]
+          : (receipt?await db.batch([insert,author,receipt]):await db.batch([insert,author]))[0];
         return Response.json({budget:await budgetViewWithAuthor(b,ownerId)},{status:201});
-      }catch(e){const winner=await recoverCreation();if(winner)return winner;throw e;}
+      }catch(e){const winner=await recoverCreation();if(winner)return winner;if(String(e).includes("integer overflow"))return error("El plan principal, sus abonos o alternativas cambiaron. Actualiza la ficha antes de crear otra alternativa.",409);throw e;}
     }
     if (action === "updateBudget") {
       const budgetId = Number(input.budgetId), title = string(input.title, 180);
