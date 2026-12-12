@@ -64,7 +64,8 @@ test("la API y el botón quedan cerrados a quien no es desarrollador", () => {
   assert.match(clinical, /touchAppUser\([^)]*\)\.catch\(/, "anotar el ingreso nunca debe romper la carga de fichas");
   assert.match(clinical, /developer: isDeveloperEmail\(/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /\{isDeveloper&&<Link href="\/desarrollador"/);
+  assert.match(page, /\{isDeveloper&&<a href="\/desarrollador" data-testid="open-developer-panel"/);
+  assert.doesNotMatch(page, /<Link href="\/desarrollador"/, "la navegación usa una solicitud de documento nativa con la sesión del navegador");
   const wrangler = readFileSync(new URL("../wrangler.cloudflare.jsonc", import.meta.url), "utf8");
   const configured = wrangler.match(/"DEVELOPER_EMAILS"\s*:\s*"([^"]+)"/)?.[1];
   assert.ok(configured);

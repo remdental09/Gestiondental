@@ -50,6 +50,18 @@ export async function runRouteCases(db:D1Database,reset:()=>Promise<void>,state:
  await reject("HTTP huella desactualizada",async()=>{const d=await decision();await db.prepare("UPDATE patients SET allergies='Cambio ficticio' WHERE id=1").run();return emit(d);},409);
  await reject("HTTP profesional no habilitado",async()=>{const d=await decision();await db.prepare("UPDATE professional_registrations SET status='pendiente'").run();return emit(d);},403);
  await reset();
+ const voice=await decision();
+ const voiceResult=await emit({...voice,rxReview:{...voice.rxReview,reason:"",channel:"voice"}});
+ out.push({label:"HTTP voz: cobertura sin fundamento adicional",http:voiceResult.status,pass:voiceResult.status===200&&(await state()).status==="emitido"&&(await state()).receipts===1});
+ await reset();
+ await db.prepare("UPDATE patients SET allergies='Alergia a penicilina' WHERE id=1").run();
+ await db.prepare("UPDATE patient_documents SET content=? WHERE id=1").bind(JSON.stringify({medicamentos:JSON.stringify([{nombre:"Amoxicilina",dosis:"Pauta ficticia",via:"oral",cantidad:"Cantidad ficticia"}])})).run();
+ const major=await decision();
+ const missing=await emit({...major,rxReview:{...major.rxReview,reason:"",channel:"voice"}});
+ out.push({label:"HTTP voz: alerta mayor exige fundamento",http:missing.status,pass:missing.status===409&&(await state()).status==="borrador"&&(await state()).receipts===0});
+ const approved=await emit({...major,rxReview:{...major.rxReview,reason:"Fundamento ficticio de prueba",channel:"voice"}});
+ out.push({label:"HTTP voz: registra fundamento de alerta mayor",http:approved.status,pass:approved.status===200&&(await state()).status==="emitido"&&(await state()).receipts===1});
+ await reset();
  const d=await decision(),before=await state();
  out.push({label:"HTTP vista previa no emite",pass:before.status==="borrador"&&before.receipts===0});
  const res=await emit(d);

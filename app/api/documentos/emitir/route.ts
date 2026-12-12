@@ -4,7 +4,7 @@ import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { isStaffRole } from "@/lib/role-policy";
 import { clinicalReviewer } from "@/lib/pharmacology-validation";
 import { loadRxSnapshot, issueReviewedRx } from "@/app/pharmacology-issuance-db";
-import { screenRx, rxFingerprint, parseRxDecision } from "@/lib/pharmacology-issuance";
+import { screenRx, rxFingerprint, parseRxDecision, needsRxReason } from "@/lib/pharmacology-issuance";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { getDb } from "@/db";
 import { patientDocuments } from "@/db/schema";
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     const prescription = isPrescriptionKind(doc.kind);
     const actor = personalIdOf(user);
     const decision = prescription ? parseRxDecision(body?.rxReview) : null;
-    if (prescription && (!decision || doc.createdBy !== actor)) return fail("El autor profesional debe completar personalmente la revisión farmacológica en la vista previa antes de emitir.", 409);
+    if (prescription && (!decision || doc.createdBy !== actor)) return fail("El autor profesional debe confirmar la receta antes de emitir.", 409);
     const issuedAt = new Date().toISOString();
     const verifyToken = newVerifyToken();
     const contentHash = await documentHash({ ownerId: doc.ownerId, patientId: doc.patientId, kind: doc.kind, title: doc.title, content: doc.content, createdBy: doc.createdBy, createdByName: doc.createdByName, issuedAt });
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
       const date = santiagoToday();
       const result = screenRx(s,date);
       if (await rxFingerprint(s,date,actor) !== decision.fingerprint) return fail("La receta o los antecedentes cambiaron. Repite el cribado.",409);
-      if (result.requiresReason && !decision.reason) return fail("Registra el fundamento clínico de tu decisión ante las alertas o límites.",409);
+      if (needsRxReason(result,decision) && !decision.reason) return fail("Indica el fundamento clínico ante las alertas que lo requieren.",409);
       if (!await issueReviewedRx(s,actor,decision,result.counts,issuedAt,verifyToken,contentHash)) return fail("No se emitió la receta: cambió la revisión o los antecedentes.",409);
       issued = (await db.select().from(patientDocuments).where(and(eq(patientDocuments.id,id),eq(patientDocuments.ownerId,user.userId),eq(patientDocuments.verifyToken,verifyToken))).limit(1))[0];
     } else {
