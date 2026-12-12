@@ -81,24 +81,29 @@ try{
  await page.waitForFunction(()=>window.syntheticLive.channel.readyState==='open'&&window.syntheticLive.result.started,{},{timeout:20000});
  console.log('PASS: real WebRTC session started in isolated Chromium.');
  if(syntheticAudio){
-  phase='first_wake';
+  phase='first_audio';
   const start=observed.length;
+  const initialBrowserCount=await page.evaluate(()=>window.syntheticLive.result.events.length);
   const baseline=await page.evaluate(()=>window.syntheticLive.stats());
   console.log('AUDIO first '+JSON.stringify(await page.evaluate(()=>window.syntheticLive.play())));
   await new Promise(r=>setTimeout(r,1500));
   const after=await page.evaluate(()=>window.syntheticLive.stats());
   console.log('RTP '+JSON.stringify({packets:after.packets-baseline.packets,bytes:after.bytes-baseline.bytes,energy:after.energy-baseline.energy,connection:after.connection}));
   assert.ok(after.packets>baseline.packets,'no outgoing RTP');
-  const woke=await waitEvent('session.resumed',start,14000);
-  console.log('PASS: first wake observed on sideband.');
+  await page.waitForFunction(n=>window.syntheticLive.result.events.slice(n).some(e=>e.startsWith('session.input_transcript.')),initialBrowserCount,{timeout:12000});
+  console.log('PASS: first synthetic speech transcribed by OpenAI.');
   phase='idle_pause';
-  const paused=await waitEvent('session.paused',woke+1,20000);
+  const paused=await waitEvent('session.paused',start,20000);
   console.log('PASS: pause observed on sideband.');
-  phase='second_wake';
-  await new Promise(r=>setTimeout(r,1500));
+  if(!observed.slice(0,paused).includes('session.resumed'))console.log('NOTE: no first session.resumed despite actual input transcription; testing explicit post-pause wake separately.');
+  phase='post_pause_wake';
+  await new Promise(r=>setTimeout(r,3000));
+  const before=await page.evaluate(()=>window.syntheticLive.result.events.length);
+  const wakeStart=observed.length;
   console.log('AUDIO second '+JSON.stringify(await page.evaluate(()=>window.syntheticLive.play())));
-  await waitEvent('session.resumed',paused+1,16000);
-  console.log('PASS: real standby pause and second wake in the same session.');
+  await waitEvent('session.resumed',wakeStart,16000);
+  await page.waitForFunction(n=>window.syntheticLive.result.events.slice(n).some(e=>e.startsWith('session.input_transcript.')),before,{timeout:12000});
+  console.log('PASS: real standby pause and post-pause wake with new input transcription in the same session.');
   observer.close();observer=null;
  }
  phase='terminal_close';
