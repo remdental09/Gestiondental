@@ -1,0 +1,7 @@
+@import "tailwindcss" source(none);
+@source "../../../components/clinical-dictation.tsx";
+@source "../../../components/documentation-panel.tsx";
+@source "../../../components/ui/dialog.tsx";
+@source "../../../components/ui/button.tsx";
+@source "./continuity.tsx";
+body { margin:0; font-family:Arial,sans-serif; }
