@@ -237,7 +237,7 @@ export function ClinicalDictation({
   /** Prestaciones del plan con pieza, para enlazar la evolución con el tratamiento que avanza. */
   plannedItems?: (PlannedLink & { tooth: number })[];
   /** Presupuestos abiertos con sus ítems, para que cada línea por pieza avance el ítem que corresponde. */
-  openBudgets?: OpenBudget[];
+  openBudgets?: (OpenBudget & { version?: string })[];
   onApplied: (data: Reload) => void;
   /** Guarda en el endograma las endodoncias previas confirmadas (caso «Previamente tratado»). Sin esto, la propuesta no se muestra. */
   onPriorEndo?: (items: { tooth: number; year: string }[]) => Promise<void>;
@@ -884,6 +884,7 @@ export function ClinicalDictation({
     const savedAppointments: { day: string; time: string; reason: string; savedId?: number }[] = [];
     let examId: number | undefined;
     const lineMessages: string[] = [];
+    let lineBudgetFailed = false;
     const once = async (key: string, run: () => Promise<number | undefined>) => {
       const known = savedOnce.current.get(key);
       if (known !== undefined) return known;
@@ -945,12 +946,15 @@ export function ClinicalDictation({
       if (toBudget.length) {
         const prices = arancel ?? await fetch("/api/aranceles", { credentials: "same-origin" }).then((r) => r.ok ? r.json() as Promise<{ prices?: Record<string, number> }> : { prices: {} }).then((d) => d.prices ?? {}).catch(() => ({}));
         const items = toBudget.flatMap((line) => budgetItemsFor(line, prices, lineDate));
-        const target = lineTarget !== "new" && openBudgets.some((b) => String(b.id) === lineTarget) ? Number(lineTarget) : null;
+        const selectedBudget = lineTarget === "new" ? null : openBudgets.find((b) => String(b.id) === lineTarget);
+        const target = selectedBudget?.id ?? null;
         try {
-          await once(`line-budget:${target ?? "new"}:${items.map((i) => i.label).join("|")}`, async () => (await persist({ action: "addBudgetItems", patientId, budgetId: target, items, title: `Presupuesto ${lineDate.split("-").reverse().join("-")}`, clinicalDate: lineDate })).budget?.id);
+          if (lineTarget !== "new" && (!selectedBudget || selectedBudget.editable === false || !selectedBudget.version)) throw new Error("El presupuesto seleccionado ya no está disponible para editar. Revisa el plan antes de añadir prestaciones.");
+          const savedId = await once(`line-budget:${target ?? "new"}:${items.map((i) => i.label).join("|")}`, async () => (await persist({ action: "addBudgetItems", patientId, budgetId: target, items, title: `Presupuesto ${lineDate.split("-").reverse().join("-")}`, clinicalDate: lineDate, ...(selectedBudget ? { expectedBudgetVersion: selectedBudget.version } : {}) })).budget?.id);
+          if (!savedId || (target !== null && savedId !== target)) throw new Error("No se pudo confirmar el folio de las prestaciones añadidas.");
           const noPrice = items.filter((i) => !i.amount).length;
           lineMessages.push(`${items.length} prestación(es) presupuestada(s) ${target ? `en «${openBudgets.find((b) => b.id === target)?.title}»` : "en un presupuesto nuevo"}${noPrice ? `; ${noPrice} sin valor en tu arancel (complétalo en el presupuesto)` : ""}.`);
-        } catch (lineError) { lineMessages.push(`No se pudo presupuestar: ${lineError instanceof Error ? lineError.message : "error"}`); }
+        } catch (lineError) { lineBudgetFailed = true; lineMessages.push(`No se pudo presupuestar: ${lineError instanceof Error ? lineError.message : "error"}`); }
       }
       if (savedNote?.id && lines.length) {
         const evolutionId = savedNote.id;
@@ -1031,7 +1035,7 @@ export function ClinicalDictation({
         ? { ...check, messages: [...check.messages, `Próximo control programado y agendado para el ${acceptedControl.dueOn.split("-").reverse().join("-")} a las 09:00 (${acceptedControl.reason}).`] }
         : { ok: false, messages: [...check.messages, "No se pudo confirmar el próximo control."] };
       if (chartFailures.length) check = { ok: false, messages: [...check.messages, ...chartFailures] };
-      if (lineMessages.length) check = { ...check, messages: [...check.messages, ...lineMessages] };
+      if (lineMessages.length) check = { ...check, ok: check.ok && !lineBudgetFailed, messages: [...check.messages, ...lineMessages] };
       if (reviewWarnings.length) check = { ...check, messages: [...check.messages, `${saveEvolution ? "La evolución" : "La ficha"} quedó guardada; algunos campos opcionales siguen pendientes de revisión.`] };
       onApplied(finalRead);
       savedSinceOpen.current = true;
