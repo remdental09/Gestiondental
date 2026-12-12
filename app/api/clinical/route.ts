@@ -29,7 +29,8 @@ import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { cementedCrownFromEvolution } from "@/app/crown-evidence";
 import { hasMinimumPatientName, minimumNameRequiredMessage } from "@/app/patient-identity";
 import { getDb } from "@/db";
-import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses } from "@/db/schema";
+import { appointments, budgets, budgetCreationRequests, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses } from "@/db/schema";
+import { budgetPdfDigest } from "@/lib/budget-document-proof";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { isToothBlank, removableEvents, toothNotes } from "@/lib/tooth-clear";
 import { hasBudgetClinicalHistory, preservesBudgetClinicalHistory, budgetVersionData, sameBudgetContents, budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, preservesPaidBudgetRows, validIsoDate, withBudgetItemIds, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
@@ -395,7 +396,7 @@ export async function GET() {
       calendarEvents: [...ces.filter(e => e.status !== "cancelled").map(e => ({ id: e.id, title: e.title, startAt: e.startAt, endAt: e.endAt, sourceTimeZone: e.sourceTimeZone, htmlLink: e.htmlLink, status: e.status, allDay: e.allDay, patientId: e.patientId, ...(agendaSync.links[e.id] ? { appointmentId: agendaSync.links[e.id] } : {}) })), ...snapshot.events],
       calendarSnapshotAt: snapshot.events.length ? snapshot.capturedAt : null,
       calendarSyncedAt: agendaSyncedAt(ces, await calendarAccountsP),
-      viewer: { name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
+      viewer: { budgetCreationScope:await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalId]))), name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
       periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
       toothStatuses: charts,
       clinicalImages: imgs.map(i => ({ id: i.id, patientId: i.patientId, url: "/api/images/" + i.id, name: i.name, kind: i.kind, tooth: i.tooth ?? null, note: i.note, addedAt: displayDate(i.addedAt.slice(0, 10)), addedOn: chileDay(i.addedAt), size: i.size, contentType: i.contentType })),
@@ -1030,6 +1031,18 @@ async function handlePost(request: Request) {
       const chart = await syncInstalledImplants(ownerId, patientId, note.body, note.recordedAt, note.id, note.clinicalDate);
       return Response.json({ chart });
     }
+    if(action==="resolveBudgetCreation"){
+      const key=string(input.creationRequestId,36);
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key))return error("Identificador de guardado inválido.");
+      // Explicitly cancel only a missing key. If an earlier request commits first, recover its folio instead.
+      if(input.cancelMissing===true)await db.insert(budgetCreationRequests).values({ownerId,patientId,requestId:key,budgetId:0,createdAt:now()}).onConflictDoNothing();
+      const [record]=await db.select().from(budgetCreationRequests).where(and(eq(budgetCreationRequests.ownerId,ownerId),eq(budgetCreationRequests.requestId,key))).limit(1);
+      if(!record)return Response.json({creationStatus:"missing"});
+      if(record.patientId!==patientId)return error("Esta solicitud corresponde a otra ficha.",409);
+      if(record.budgetId===0)return Response.json({creationStatus:"cancelled"});
+      const [saved]=await db.select().from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId),eq(budgets.id,record.budgetId))).limit(1);
+      return saved?Response.json({creationStatus:"committed",budget:await budgetViewWithAuthor(saved,ownerId)}):Response.json({creationStatus:"archived",budgetId:record.budgetId});
+    }
     if (action === "addBudget") {
       const creationRequestId = input.creationRequestId === undefined ? null : string(input.creationRequestId, 36);
       if (creationRequestId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(creationRequestId)) return error("Identificador de guardado inválido.");
@@ -1037,13 +1050,18 @@ async function handlePost(request: Request) {
       const rawItems = input.items === undefined ? [{ label: string(input.label, 180), amount: Number(input.amount), code: string(input.code, 7) }] : input.items;
       const items = normalizeBudgetItems(rawItems, input.allowUndefinedValues === true);
       if (!title || !items) return error("Revisa el nombre del plan y cada prestación, su fase, valor y descuento.");
-      if (creationRequestId) {
-        const [prior] = await db.select().from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.creationRequestId,creationRequestId))).limit(1);
-        if (prior) {
-          if (prior.patientId !== patientId || prior.title !== title || !sameBudgetContents(decodeBudgetData(prior.items).items,items) || decodeBudgetData(prior.items).parentBudgetId !== (input.parentBudgetId == null ? null : Number(input.parentBudgetId))) return error("El identificador corresponde a otro guardado. Revisa el presupuesto existente.",409);
-          return Response.json({budget:await budgetViewWithAuthor(prior,ownerId),replayed:true});
-        }
-      }
+      const recoverCreation=async():Promise<Response|null>=>{
+        if(!creationRequestId)return null;
+        const [record]=await db.select().from(budgetCreationRequests).where(and(eq(budgetCreationRequests.ownerId,ownerId),eq(budgetCreationRequests.requestId,creationRequestId))).limit(1);
+        if(!record)return null;
+        if(record.patientId!==patientId)return error("Esta solicitud corresponde a otra ficha.",409);
+        if(record.budgetId===0)return error("Esta solicitud fue cancelada. Inicia un nuevo guardado.",409);
+        const [prior]=await db.select().from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId),eq(budgets.id,record.budgetId))).limit(1);
+        if(!prior)return error("El presupuesto número "+record.budgetId+" ya fue creado y luego archivado o eliminado. No se creará otro automáticamente.",409);
+        if(prior.title!==title||!sameBudgetContents(decodeBudgetData(prior.items).items,items)||decodeBudgetData(prior.items).parentBudgetId!==(input.parentBudgetId==null||input.parentBudgetId===""?null:Number(input.parentBudgetId)))return error("La solicitud ya creó el presupuesto número "+prior.id+". Su contenido difiere del borrador actual. Revisa el folio antes de crear otro.",409);
+        return Response.json({budget:await budgetViewWithAuthor(prior,ownerId),replayed:true});
+      };
+      const prior=await recoverCreation();if(prior)return prior;
       const parentBudgetId = input.parentBudgetId === undefined || input.parentBudgetId === null || input.parentBudgetId === "" ? null : Number(input.parentBudgetId);
       if (parentBudgetId !== null) {
         if (!Number.isSafeInteger(parentBudgetId) || parentBudgetId < 1) return error("Plan principal inválido.");
@@ -1065,8 +1083,12 @@ async function handlePost(request: Request) {
       // La fecha de la atención dictada (hoy o pasada) es la del presupuesto.
       const budgetDate = string(input.clinicalDate, 10);
       const createdAt = /^\d{4}-\d{2}-\d{2}$/.test(budgetDate) && !Number.isNaN(Date.parse(budgetDate)) && budgetDate <= t.slice(0, 10) ? `${budgetDate}T12:00:00.000Z` : t;
-      const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: itemsData, status: "Borrador", createdAt, creationRequestId }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
-      return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) }, { status: 201 });
+      const insert=db.insert(budgets).values({ownerId,patientId,title,items:itemsData,status:"Borrador",createdAt,creationRequestId}).returning();
+      const author=(await budgetAuthorStatement(db,ownerId)).statement;
+      try{
+        const [[b]]=creationRequestId?await db.batch([insert,author,db.insert(budgetCreationRequests).values({ownerId,patientId,requestId:creationRequestId,budgetId:sql<number>`(SELECT id FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND creation_request_id=${creationRequestId})`,createdAt:t})]):await db.batch([insert,author]);
+        return Response.json({budget:await budgetViewWithAuthor(b,ownerId)},{status:201});
+      }catch(e){const winner=await recoverCreation();if(winner)return winner;throw e;}
     }
     if (action === "updateBudget") {
       const budgetId = Number(input.budgetId), title = string(input.title, 180);

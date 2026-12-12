@@ -72,7 +72,7 @@ export function apiDenied(role: string | null | undefined, method: string, path:
 
 /** Acciones de POST /api/clinical que Recepción puede hacer (administrativas, presupuestos, pagos y agenda). */
 const RECEPTION_ACTIONS = new Set([
-  "createPatient", "updatePatient", "addBudget", "updateBudget", "setBudgetStatus", "addBudgetItems", "selectBudgetAlternative",
+  "createPatient", "updatePatient", "addBudget", "resolveBudgetCreation", "updateBudget", "setBudgetStatus", "addBudgetItems", "selectBudgetAlternative",
   "addPayment", "savePaymentSchedule", "addAppointment", "updateAppointment", "deleteAppointment", "updateAppointmentReason", "importCalendarEvents",
 ]);
 
