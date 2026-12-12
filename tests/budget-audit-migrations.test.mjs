@@ -86,3 +86,22 @@ test("alternativas: SQL de creación y restauración rechaza el cupo agotado, ab
  b.exec("DELETE FROM payments; UPDATE budgets SET title='Editado' WHERE id=1");assert.throws(create,/overflow/);
  }finally{b?.close();a?.close();rmSync(temp,{recursive:true,force:true});}
 });
+
+
+test("reorganizar cuotas exige saldo y plan visto y conserva historial de asignaciones",()=>{
+ const source=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
+ const save=source.slice(source.indexOf('if (action === "savePaymentSchedule")'),source.indexOf('if (action === "addPayment")'));
+ assert.ok(save.includes('input.expectedBalance !== balance'));
+ assert.ok(save.includes('input.expectedActiveScheduleId !== (activeSchedules[0]?.id ?? null)'));
+ assert.ok(save.indexOf('raw.prepare(BUDGET_SCHEDULE_GUARD_SQL)')<save.indexOf("UPDATE payment_schedules SET status = 'replaced'"));
+ assert.ok(!save.includes('DELETE FROM payment_schedule'));
+ const db=new DatabaseSync(":memory:",{enableForeignKeyConstraints:false});
+ try{baseline(db);patient(db,7,"clinic");plan(db,1,7,"clinic",[{label:"Corona",amount:120000}]);
+  db.exec("INSERT INTO payment_schedules(id,owner_id,patient_id,budget_id,total_amount,installment_count,frequency,first_due_on,status,created_at) VALUES('old','clinic',7,1,100000,2,'monthly','2026-12-15','active','2026-12-12'); INSERT INTO payment_schedule_installments(id,owner_id,schedule_id,patient_id,budget_id,number,amount,due_on,created_at) VALUES('i','clinic','old',7,1,1,50000,'2026-12-15','2026-12-12'); INSERT INTO payments(id,owner_id,patient_id,budget_id,amount,method,concept,paid_on,created_at) VALUES(1,'clinic',7,1,30000,'efectivo','','2026-12-12','2026-12-12'); INSERT INTO payment_schedule_allocations(id,owner_id,patient_id,budget_id,schedule_id,installment_id,payment_id,amount,created_at) VALUES('a','clinic',7,1,'old','i',1,30000,'2026-12-12');");
+  const history=rows(db,"payment_schedule_allocations"),installments=rows(db,"payment_schedule_installments"),payments=rows(db,"payments");
+  const snap=db.prepare("SELECT items,title,status FROM budgets WHERE id=1").get();
+  db.exec("BEGIN");db.prepare(BUDGET_SCHEDULE_GUARD_SQL).get("clinic",7,1,snap.items,snap.title,snap.status,"clinic",7,1,1,"clinic",7,1,30000,"clinic",7,1,1,"clinic",7,1,"old");
+  db.exec("UPDATE payment_schedules SET status='replaced' WHERE id='old'; INSERT INTO payment_schedules(id,owner_id,patient_id,budget_id,total_amount,installment_count,frequency,first_due_on,status,created_at) VALUES('new','clinic',7,1,90000,2,'monthly','2026-12-15','active','2026-12-12'); COMMIT");
+  assert.deepEqual(rows(db,"payment_schedule_allocations"),history);assert.deepEqual(rows(db,"payment_schedule_installments"),installments);assert.deepEqual(rows(db,"payments"),payments);assert.equal(db.prepare("SELECT total_amount FROM payment_schedules WHERE status='active'").get().total_amount,90000);
+ }finally{db.close();}
+});
