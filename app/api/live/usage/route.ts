@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { trackAi } from "@/app/ai-guard";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, normalizeLiveUsage } from "@/lib/live-usage";
 import { readLiveCredit, saveLiveCredit } from "@/app/live-credit-db";
@@ -85,12 +85,12 @@ export async function GET(request: Request) {
   try {
     const summary = await db.prepare(
       "SELECT COUNT(*) AS sessions, SUM(CASE WHEN status = 'final' THEN 1 ELSE 0 END) AS finalized, SUM(billable_seconds) AS seconds, SUM(active_seconds) AS active_seconds, SUM(standby_seconds) AS standby_seconds, SUM(estimated_cost_micros) AS estimated_cost_micros FROM live_session_usage WHERE owner_id = ? AND day >= ? AND day < ?",
-    ).bind(user.userId, from, to).first<{
+    ).bind(personalIdOf(user), from, to).first<{
       sessions: number; finalized: number; seconds: number; active_seconds: number; standby_seconds: number; estimated_cost_micros: number;
     }>();
     const recent = await db.prepare(
       "SELECT session_id, created_at, finalized_at, billable_seconds, active_seconds, standby_seconds, estimated_cost_micros, status, close_reason FROM live_session_usage WHERE owner_id = ? AND day >= ? AND day < ? ORDER BY created_at DESC LIMIT 12",
-    ).bind(user.userId, from, to).all<{
+    ).bind(personalIdOf(user), from, to).all<{
       session_id: string; created_at: string; finalized_at: string; billable_seconds: number; active_seconds: number; standby_seconds: number; estimated_cost_micros: number; status: string; close_reason: string;
     }>();
 
@@ -98,7 +98,7 @@ export async function GET(request: Request) {
     const adminKey = (env as unknown as { OPENAI_ADMIN_KEY?: string }).OPENAI_ADMIN_KEY?.trim();
     let official: { amountUsd: number; currency: string } | null = null;
     if (adminKey && developerView) official = await officialOrganizationCost(adminKey, month, now).catch(() => null);
-    const credit = await readLiveCredit(user.userId, now).catch(() => null);
+    const credit = await readLiveCredit(personalIdOf(user), now).catch(() => null);
     return json({
       credit,
       efficiency:efficiency?{measured:Number(efficiency.measured)||0,observed:Number(efficiency.observed)||0,speech:Number(efficiency.speech)||0,work:Number(efficiency.work)||0,quiet:Number(efficiency.quiet)||0,unconfirmed:Number(efficiency.unconfirmed)||0}:null,
@@ -144,7 +144,7 @@ export async function PUT(request: Request) {
   const input = body as Record<string, unknown>;
   try {
     await saveLiveCredit(input.minutes, input.period);
-    return json({ saved: true, credit: await readLiveCredit(user.userId) });
+    return json({ saved: true, credit: await readLiveCredit(personalIdOf(user)) });
   } catch {
     return json({ error: "No se pudieron guardar los minutos de Niza." }, 500);
   }
@@ -175,13 +175,13 @@ export async function POST(request: Request) {
   try {
     const result = await db.prepare(
       "UPDATE live_session_usage SET billable_seconds = MAX(billable_seconds, ?), active_seconds = MAX(active_seconds, ?), standby_seconds = MAX(standby_seconds, ?), estimated_cost_micros = MAX(estimated_cost_micros, ?), status = ?, close_reason = CASE WHEN ? != '' THEN ? ELSE close_reason END, finalized_at = CASE WHEN ? = 'final' THEN ? ELSE finalized_at END, updated_at = ? WHERE session_id = ? AND owner_id = ? AND status != 'final'",
-    ).bind(usage.seconds, usage.active_seconds, usage.paused_seconds, estimatedCostMicros, status, reason, reason, status, now, now, sessionId, user.userId).run();
+    ).bind(usage.seconds, usage.active_seconds, usage.paused_seconds, estimatedCostMicros, status, reason, reason, status, now, now, sessionId, personalIdOf(user)).run();
     if (!result.meta?.changes) {
-      const existing=await db.prepare("SELECT status FROM live_session_usage WHERE session_id=? AND owner_id=? AND status='final'").bind(sessionId,user.userId).first<{status:string}>();
+      const existing=await db.prepare("SELECT status FROM live_session_usage WHERE session_id=? AND owner_id=? AND status='final'").bind(sessionId,personalIdOf(user)).first<{status:string}>();
       if(existing)return json({saved:true,status:"final",alreadyFinal:true});
       return json({ error: "No encontramos una sesión pendiente de tu cuenta." }, 404);
     }
-    if (final) await trackAi(user.userId, { calls: 0, audioSeconds: usage.seconds });
+    if (final) await trackAi(personalIdOf(user), { calls: 0, audioSeconds: usage.seconds });
     return json({ saved: true, status, amountUsd: estimatedCostMicros / 1_000_000 });
   } catch {
     return json({ error: "No se pudo registrar el uso de GPT-Live." }, 500);
