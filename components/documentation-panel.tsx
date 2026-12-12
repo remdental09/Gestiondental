@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { CheckCircle2, PenLine, Mail, FileDown, Search, ArrowLeft, ChevronRight, ClipboardCheck, ClipboardList, FlaskConical, Pill, FileCheck2, FilePlus2, FileText, LoaderCircle, Pencil, Printer, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
 import Image from "next/image";
 import qrcode from "qrcode-generator";
@@ -362,6 +363,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
     const docKind = args.kind;
     const voice = voiceRef.current;
+    if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.list === true)) return {saved:false,emitted:false,emailed:false,message:"Guarda primero el borrador; emisión, impresión y envío requieren una operación separada."};
     // Consultar documentos guardados de esta ficha; no confiar en una selección antigua de pantalla.
     if (args.list === true || args.emit === true || args.print === true || args.email === true) {
       const params = new URLSearchParams({ patientId: String(patient.id), kind: docKind });
@@ -411,28 +413,40 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     }
     let base = contentRef.current;
     const opening = !composingRef.current || kindRef.current !== docKind;
+    if (opening && args.save === true) return {saved:false,message:"No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar."};
     if (opening) {
-      base = blankContent(); voice.skipped = []; voice.revision = 0; voice.key = "";
-      setKind(docKind); setComposing(true); setReplacingId(null); setEditingDraftId(null); setActiveDocumentId(null); setError(""); setNotice("");
-      window.setTimeout(() => scrollBelowHeader(composeRef.current), 120);
+      base = blankContent(); voice.skipped = []; voice.key = "";
     }
     const change = applyLiveDocument(docKind, base, args, voice.skipped);
+    const key = JSON.stringify([patient.id, docKind, change.content, change.skipped]);
+    // Una petición de guardado obsoleta no debe editar ni abrir un borrador.
+    if (args.save === true && (Number(args.expectedRevision) !== voice.revision || key !== voice.key)) {
+      return {saved:false,revision:voice.revision,summary:liveDocumentSummary(docKind,base,patient.name),message:"El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar."};
+    }
     voice.skipped = change.skipped;
     contentRef.current = change.content; kindRef.current = docKind; composingRef.current = true;
-    setContent(change.content);
-    const key = JSON.stringify([docKind, change.content, change.skipped]);
+    // El puente de voz es externo a React. Antes de responder, sincroniza el formulario
+    // para que una llamada inmediata no lea el render anterior desde el efecto.
+    flushSync(() => {
+      if (opening) { setKind(docKind); setComposing(true); setReplacingId(null); setEditingDraftId(null); setActiveDocumentId(null); setError(""); setNotice(""); }
+      setContent(change.content);
+    });
+    if (opening) window.setTimeout(() => scrollBelowHeader(composeRef.current), 120);
     if (key !== voice.key) { voice.key = key; voice.revision += 1; }
     const next = liveDocumentNext(docKind, change.content, change.skipped);
     const ready = liveDocumentReady(docKind, change.content, change.skipped);
     const summary = liveDocumentSummary(docKind, change.content, patient.name);
-    const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready };
+    const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready, summary, canSaveDraft: contentHas(docKind, change.content) };
     if (change.problems.length) return { ...info, saved: false, problems: change.problems, nextQuestion: change.problems[0], message: "Pregunta: " + change.problems[0] };
     if (args.save === true) {
-      if (!ready) return { ...info, saved: false, nextQuestion: next?.question, message: "Aún falta: " + (next?.question ?? "completar el documento") + " No se guardó." };
+      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, lee el resumen, confirma y usa allowIncompleteDraft=true." };
       if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
+      if (!ready && !info.canSaveDraft) return { ...info, saved: false, message: "El documento está vacío; dicta al menos un dato." };
       const result = await saveDraft({ kind: docKind, content: change.content });
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
-      voice.key = ""; voice.revision = 0; voice.skipped = [];
+      voice.key = ""; voice.skipped = []; voice.revision += 1;
+      contentRef.current = blankContent(); composingRef.current = false;
+      if (!ready) return { ...info, saved: true, incompleteDraft: true, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
       return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next

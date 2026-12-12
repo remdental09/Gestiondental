@@ -1,5 +1,5 @@
 import {reviewPrescription,PHARMACOLOGY_REVIEW_VERSION} from "./pharmacology-review.ts";
-import {parseMedications,parseAmount,type ClinicalDocumentContent} from "./clinical-documents.ts";
+import {parseMedications,parseAmount,hasStructuredMedicationData,TIME_UNITS,type ClinicalDocumentContent} from "./clinical-documents.ts";
 import {normalizeAnamnesis} from "./anamnesis.ts";
 import {ageYearsFromBirthDate} from "./drug-safety.ts";
 export const ISSUANCE_REVIEW_VERSION="rx-issuance-v1";
@@ -29,7 +29,7 @@ export function screenRx(snapshot:RxSnapshot,date:string){
  const review=reviewPrescription(content,{ageYears:ageYearsFromBirthDate(snapshot.birth_date,date),legacyAllergies:snapshot.allergies,legacyHistory:snapshot.history,anamnesis:a});
  for(const [index,med] of meds.entries()){
   if(!med.dosis.trim()||!med.via.trim())throw Error("Completa dosis y vía de cada medicamento.");
-  if(med.unidad&&(!parseAmount(med.posologia)||!parseAmount(med.cada)||!parseAmount(med.duracion)))throw Error("Completa la pauta estructurada de cada medicamento.");
+  if(hasStructuredMedicationData(med)&&(!med.unidad||!parseAmount(med.posologia)||!parseAmount(med.cada)||!parseAmount(med.duracion)||!med.cadaUnidad||!TIME_UNITS[med.cadaUnidad]||!med.duracionUnidad||!TIME_UNITS[med.duracionUnidad]))throw Error("Completa la pauta estructurada de cada medicamento.");
   if(!med.cantidad.trim())review.issues.push({row:index+1,kind:"coverage",message:"Cantidad a dispensar no registrada; confirmar antes de emitir."});
   if(!med.unidad)review.issues.push({row:index+1,kind:"coverage",message:"Pauta de texto libre; comprobar dosis, frecuencia y duración manualmente."});
  }

@@ -110,6 +110,8 @@ const formatAmount = (n: number) => String(Math.round(n * 100) / 100).replace(".
 const unitWord = (n: number, forms: { singular: string; plural: string }) => n > 1 ? forms.plural : forms.singular;
 
 const isStructured = (m: Medication) => Boolean(m.unidad && DOSE_UNITS[m.unidad] && parseAmount(m.posologia));
+/** Datos estructurados realmente consignados; las unidades de tiempo por defecto, solas, no constituyen una pauta. */
+export const hasStructuredMedicationData = (m: Medication) => Boolean(m.unidad || m.posologia || m.cada || m.duracion);
 
 /** Cantidad total de unidades para medicamentos que se dispensan por unidad (ej. 1 comprimido cada 8 horas por 7 días = 21). */
 export function computeQuantity(m: Medication): number | null {
@@ -167,7 +169,11 @@ export function parseMedications(value: unknown): Medication[] {
       indicaciones: typeof source.indicaciones === "string" ? source.indicaciones.normalize("NFC").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, MEDICATION_FIELD_MAX.indicaciones) : "",
     };
     // Recetas antiguas (texto libre) se conservan tal cual; las nuevas guardan la pauta generada desde los campos.
-    if (!isStructured(structured)) return structured.indicaciones ? { ...base, indicaciones: structured.indicaciones } : base;
+    if (!isStructured(structured)) {
+      // Un borrador parcial conserva campos válidos para continuar después, sin generar una dosis ni una cantidad.
+      if (hasStructuredMedicationData(structured)) return structured;
+      return structured.indicaciones ? { ...base, indicaciones: structured.indicaciones } : base;
+    }
     return { ...structured, dosis: medicationDosis(structured).slice(0, MEDICATION_FIELD_MAX.dosis), cantidad: structured.cantidad || autoQuantityText(structured) };
   }).filter(item => item.nombre);
 }

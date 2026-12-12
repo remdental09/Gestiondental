@@ -29,7 +29,10 @@ try{
  if(visible)console.log("Chromium visible · pruebas sintéticas. Observa sin intervenir para no alterar los resultados.");
  const page=await browser.newPage({viewport:{width:390,height:844}});
  page.setDefaultTimeout(10000);
- const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("PAGEERROR",e.message);});
+ page.on("console",msg=>{if(msg.type()==="error")console.error("BROWSER",msg.text());});
+ page.on("response",response=>{if(response.status()>=500&&!new URL(response.url()).pathname.startsWith("/api/"))console.error("ASSET",response.status(),response.url());});
+ let continuityMode=false,localFailure=null,syntheticNotes=[],syntheticDocs=[];
  const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200,voiceRecipient="fiction@example.invalid",voiceFingerprint=fingerprint,voiceMajor=false;
  // Sin red externa ni APIs reales, únicamente servidor de assets local y respuestas ficticias.
  await page.route("**/*",async route=>{
@@ -38,6 +41,27 @@ try{
   if(!url.pathname.startsWith("/api/"))return route.continue();
   const body=route.request().postDataJSON();requests.push({path:url.pathname,body});
   const respond=(status,value)=>route.fulfill({status,json:value});
+  if(continuityMode){
+   if(url.pathname==="/api/dictation/structure")return localFailure?respond(200,localFailure):respond(503,{error:"Motor sintético no disponible"});
+   if(url.pathname==="/api/clinical"){
+    if(route.request().method()==="GET")return respond(200,{patients:[{id:1,name:"Paciente ficticio de prueba",history:"",allergies:""}],notes:syntheticNotes,budgets:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{1:{teeth:{},surfaces:{},missingReason:{},crowns:{},history:[]}},clinicalImages:[]});
+    if(body.action!=="addNote"||body.patientId!==1)return respond(403,{error:"Acción ajena a la prueba"});
+    const note={id:syntheticNotes.length+1,patientId:1,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:"vigente"};
+    syntheticNotes.push(note);return respond(200,{note});
+   }
+   if(url.pathname==="/api/documentos"){
+    if(route.request().method()==="GET")return respond(200,{documents:syntheticDocs});
+    if(body.patientId!==1||body.kind!=="certificado")return respond(403,{error:"Documento fuera del fixture"});
+    const document={id:syntheticDocs.length+1,patientId:1,kind:body.kind,title:"Certificado ficticio",status:"borrador",content:JSON.stringify(body.content),createdBy:"fixture",createdByName:"Profesional ficticio",createdAt:"2026-12-01",documentMark:""};
+    syntheticDocs.push(document);return respond(200,{document});
+   }
+   if(url.pathname==="/api/clinica")return respond(200,{clinic:{clinicName:"Clínica ficticia",address:"",city:"",phone:"",email:"",logo:""}});
+   if(url.pathname==="/api/prestador")return respond(200,{registration:null});
+   if(url.pathname==="/api/documentos/imagen")return respond(200,{documentMark:""});
+   if(url.pathname==="/api/aranceles")return respond(200,{prices:{}});
+   // No se simula una emisión exitosa ni se permite salir de la red local.
+   return respond(403,{error:"API no autorizada en fixture de continuidad"});
+  }
   if(url.pathname==="/api/documentos/enviar")return respond(200,{preview:{patientName:"Paciente ficticio",to:voiceRecipient,from:"doctor@example.invalid"}});
   if(url.pathname==="/api/documentos/revision-emision"){
    if(holdPreview)await holdPreview;
@@ -111,7 +135,51 @@ try{
  const missing=await prepare({...voiceArgs,confirmationId:major.result.confirmationId});assert.equal(missing.ok,false);
  const authorized=await prepare({...voiceArgs,confirmationId:missing.result.confirmationId,answer:"Fundamento ficticio"});assert.equal(authorized.ok,true);assert.equal(authorized.rxReview.reason,"Fundamento ficticio");pass("Voz: alerta mayor requiere fundamento");
  assert.equal(count("/emitir"),2);pass("Voz: la preparación nunca emite ni envía");
+
+ // Continuidad: componentes reales de SpeakDent, API exclusivamente sintética.
+ continuityMode=true;await page.goto(origin+"/continuity.html");
+ await page.getByTestId("dictation-open").waitFor();
+ const original="Control clínico ficticio. Pieza 2.4.";
+ const corrected="Control clínico ficticio. Pieza 2.5.";
+ const prepareClinical=(text)=>page.evaluate(t=>window.stagingPrepareClinical(t),text);
+ const inspectClinical=(id)=>page.evaluate(id=>window.stagingClinicalPlan(id),id);
+ const saveClinical=(reviewId,revision)=>page.evaluate(({reviewId,revision})=>window.stagingSaveClinical(reviewId,revision),{reviewId,revision});
+ const prepared=await prepareClinical(original);assert.equal(prepared.motorFailed,true);
+ await page.getByTestId("dictation-save-literal").waitFor();
+ const plan=await inspectClinical(prepared.reviewId);assert.equal(plan.ready,true);assert.equal(plan.noteOnly,true);assert.equal(plan.body,original);
+ await page.getByTestId("dictation-transcript").fill(corrected);
+ const current=await inspectClinical(prepared.reviewId);assert.equal(current.ready,true);assert.equal(current.body,corrected);assert.notEqual(current.revision,plan.revision);
+ const stale=await saveClinical(prepared.reviewId,plan.revision);assert.equal(stale.saved,false);assert.equal(syntheticNotes.length,0);
+ const savedNote=await saveClinical(prepared.reviewId,current.revision);assert.equal(savedNote.saved,true);assert.equal(savedNote.verified,true);assert.equal(savedNote.noteOnly,true);
+ assert.equal(syntheticNotes.length,1);assert.ok(syntheticNotes[0].body.startsWith(corrected+"\n\n"));assert.ok(!syntheticNotes[0].body.includes("Pieza 2.4."));
+ assert.equal(syntheticNotes[0].clinicalDate,"2026-12-01");
+ const duplicate=await saveClinical(prepared.reviewId,current.revision);assert.equal(duplicate.saved,false);assert.equal(syntheticNotes.length,1);
+ pass("Fallo HTTP: texto editado confirmado, revisión anterior rechazada, relectura exacta y sin duplicados");
+ await page.reload();await page.getByTestId("dictation-open").waitFor();
+ localFailure=await page.evaluate(t=>window.stagingLocalFailure(t),original);
+ await page.getByTestId("dictation-open").click();
+ await page.getByTestId("dictation-transcript").fill(original);
+ await page.getByTestId("dictation-structure").click();
+ await page.getByTestId("dictation-ai-failed").waitFor();
+ assert.equal(await page.getByTestId("dictation-evolution-body").count(),0);
+ await page.getByTestId("dictation-transcript").fill(corrected);
+ await page.getByTestId("dictation-save-literal").click();
+ await page.getByText("Guardado y releído.",{exact:true}).waitFor();
+ assert.equal(syntheticNotes.length,2);assert.ok(syntheticNotes[1].body.startsWith(corrected+"\n\n"));
+ const clinicalWrites=requests.filter(r=>r.path==="/api/clinical"&&r.body);
+ assert.equal(clinicalWrites.length,2);assert.ok(clinicalWrites.every(r=>r.body.action==="addNote"));
+ pass("Fallo IA con propuesta local: una sola caja editable y dos guardados de nota sin cambios estructurados");
+ await page.goto(origin+"/continuity.html?documents=1");await page.waitForFunction(()=>window.stagingDocumentReady?.());
+ const docCall=(args)=>page.evaluate(args=>window.stagingDocument(args),{kind:"certificado",...args});
+ const partial=await docCall({motivo:"Control ficticio"});assert.equal(partial.ready,false);assert.equal(partial.canSaveDraft,true);assert.match(partial.summary,/Control ficticio/);
+ const blocked=await docCall({save:true,expectedRevision:partial.revision});assert.equal(blocked.saved,false);assert.equal(syntheticDocs.length,0);
+ const edited=await docCall({observaciones:"Pendiente de completar"});assert.notEqual(edited.revision,partial.revision);
+ const staleDoc=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:partial.revision});assert.equal(staleDoc.saved,false);assert.equal(syntheticDocs.length,0);
+ const combined=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision,emit:true});assert.equal(combined.saved,false);assert.equal(syntheticDocs.length,0);
+ const draft=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(draft.saved,true,JSON.stringify(draft));assert.equal(draft.incompleteDraft,true,JSON.stringify(draft));assert.equal(syntheticDocs.length,1);assert.equal(syntheticDocs[0].status,"borrador");assert.equal(JSON.parse(syntheticDocs[0].content).observaciones,"Pendiente de completar");
+ const repeated=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(repeated.saved,false,JSON.stringify(repeated));assert.equal(syntheticDocs.length,1);
+ assert.equal(count("/emitir"),2);pass("Borrador incompleto: revisión exacta y autorización separada de emisión");
  assert.equal(errors.length,0,errors.join("; "));
  console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
  if(visible){console.log("Pruebas aprobadas. Puedes observar el resultado final; Chromium se cerrará en 8 segundos.");await delay(8000);}
-}finally{if(browser)await browser.close();child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}
+}catch(error){console.error("Servidor Vite (diagnóstico de prueba):",logs);throw error;}finally{if(browser)await browser.close();child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}

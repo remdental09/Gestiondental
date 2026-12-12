@@ -8,6 +8,9 @@ on:
       - 'components/pharmacology-transfer-card.tsx'
       - 'lib/live-document-delivery.ts'
       - 'components/documentation-panel.tsx'
+      - 'components/clinical-dictation.tsx'
+      - 'lib/live-document.ts'
+      - 'lib/live-dictation-bridge.ts'
       - 'lib/live-ui.ts'
       - 'lib/live-computer.ts'
       - '.github/workflows/staging-pharmacology-browser.yml'
@@ -31,7 +34,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/speakdent-browser"
           npm install --prefix "$RUNNER_TEMP/speakdent-browser" --no-save --package-lock=false playwright@1.51.1
           node "$RUNNER_TEMP/speakdent-browser/node_modules/playwright/cli.js" install --with-deps chromium
-      - name: Verificar flujo de autorizacion humana
+      - name: Verificar autorización y continuidad clínica sintéticas
         run: |
           export STAGING_PLAYWRIGHT_MODULE="$RUNNER_TEMP/speakdent-browser/node_modules/playwright/index.mjs"
           node scripts/run-staging-browser.mjs
