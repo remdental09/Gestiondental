@@ -23,10 +23,10 @@ export function parseDiagnosticIncident(raw:unknown):DiagnosticIncident|null{
 export function incidentFromTrace(trace:DiagnosticTrace|null,sample:DiagnosticSample|null):DiagnosticIncident|null{
  if(!trace||!sample||trace.group!==sample.group||sample.outcome==="waiting")return null;
  if(sample.outcome==="conflict"||sample.outcome==="partial")return {group:trace.group,stage:"result",code:sample.outcome};
- const point=trace.points.find(p=>codes.has(p.code));
+ const point=trace.points.find(p=>p.stage!=="result"&&codes.has(p.code));
  if(point)return parseDiagnosticIncident({group:trace.group,stage:point.stage,code:point.code});
  if(trace.points.some(p=>p.code==="blocked"))return null;
- if(sample.outcome==="failed")return {group:trace.group,stage:"result",code:"failed"};
+ if(sample.outcome==="failed"||trace.points.some(p=>p.stage==="result"&&p.code==="failed"))return {group:trace.group,stage:"result",code:"failed"};
  return null;
 }
 export function incidentDay(now=new Date()):string{return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);}
