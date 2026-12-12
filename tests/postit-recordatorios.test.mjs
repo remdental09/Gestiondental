@@ -194,3 +194,14 @@ test("WebGL se intenta también en móviles y se escala al ancho de cada papel",
   assert.ok(!css.includes(".postit-card-canvas { display: none; }"));
   assert.ok(post.includes("prefers-reduced-motion: reduce"));
 });
+
+
+test("el texto del pósit fijo es completo, con tipografía compacta y sin recorte de líneas", () => {
+  const src = read("components/reminders.tsx");
+  assert.ok(src.includes('<span className="postit-card-preview">{item.text}</span>'));
+  const css = read("app/globals.css");
+  const rules = [...css.matchAll(/\.postit-card \.postit-card-preview\s*\{([^}]+)\}/g)].map(m => m[1]);
+  assert.ok(rules.some(rule => rule.includes("font-size: 11px")));
+  assert.ok(rules.some(rule => rule.includes("font-size: 10px")));
+  assert.ok(rules.every(rule => !/line-clamp|overflow:\s*hidden/.test(rule)));
+});

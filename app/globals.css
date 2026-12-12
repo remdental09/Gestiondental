@@ -379,7 +379,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
   background: radial-gradient(circle at 0 0, #fffef4 0%, var(--paper-light) 38%, var(--paper-fold) 58%, var(--paper-accent) 66%, transparent 67%);
 }
 .postit-card .postit-card-label { display: block; margin-bottom: 3px; font-size: 9px; letter-spacing: .035em; text-transform: uppercase; color: var(--paper-accent); }
-.postit-card .postit-card-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 12px; line-height: 1.2; font-weight: 650; }
+.postit-card .postit-card-preview { display: block; white-space: pre-line; overflow-wrap: anywhere; font-size: 11px; line-height: 1.18; font-weight: 600; }
 .postit-card .postit-card-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; margin-top: 5px; padding-right: 12px; font-size: 10px; line-height: 1.2; color: var(--paper-accent); }
 .postit-card .postit-card-close {
   right: -6px; top: -7px; width: 30px; height: 30px; border: 1px solid var(--paper-fold);
@@ -399,7 +399,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
   .postit-card { min-height: 101px; }
   .postit-card .postit-note { min-height: 101px; padding: 13px 7px 12px; }
   .postit-card .postit-card-label { font-size: 8px; }
-  .postit-card .postit-card-preview { font-size: 11px; -webkit-line-clamp: 3; }
+  .postit-card .postit-card-preview { font-size: 10px; line-height: 1.18; }
   .postit-card .postit-card-meta { font-size: 10px; }
   .postit-card .postit-card-close { width: 34px; height: 34px; }
   .postit-card-canvas { width: min(380px, calc(100vw - 24px)); }
