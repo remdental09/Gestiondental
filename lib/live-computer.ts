@@ -178,7 +178,7 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
       if (style?.display !== "contents") return;
     }
     if (el.matches(HUMAN_ONLY)) {
-      if (!budgetNoted && where(el)) { push("[presupuestos: los revisa una persona]"); budgetNoted = true; }
+      if (!budgetNoted && where(el)) { push("[presupuestos: usar herramientas de Smart Budget]"); budgetNoted = true; }
       return;
     }
     if (isInteractive(el)) {

@@ -182,7 +182,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
       "Sin función específica, o si falla, opera como persona: look_at_screen (textos y elementos con referencia e1, e2…) y luego click, type_text, press_key o choose_option con esa referencia. Lee changed y view de cada respuesta y sigue hasta terminar.",
       "Íconos, menús de tres puntos, filas, tarjetas, horas de la agenda y piezas también se pulsan. Si no lo ves: scroll_screen o look_at_screen con all=true/query antes de decir que no está.",
       "Si scroll_screen devuelve atEdge, ya está al inicio o al final: díselo en una frase («ya estás al final») y no vuelvas a mover hacia allá.",
-      "Mismas reglas: presupuestos solo para revisión humana; lo delicado pide el «sí» hablado; contraseñas y archivos del dispositivo no se hacen por voz.",
+      "Mismas reglas: presupuestos mediante herramientas específicas de Smart Budget; lo delicado pide el «sí» hablado; contraseñas y archivos del dispositivo no se hacen por voz.",
     ],
   },
   {
@@ -198,11 +198,11 @@ export const NIZA_TOPICS: NizaTopic[] = [
     ],
   },
   {
-    id: "presupuestos-y-pagos", title: "Presupuestos y pagos (límites de Niza)",
+    id: "presupuestos-y-pagos", title: "Presupuestos y pagos (Smart Budget)",
     keywords: "presupuesto presupuestos plan tratamiento cotizacion pago pagos abono saldo deuda cobro",
     screens: ["Presupuestos", "Pagos", "Caja"],
     rules: [
-      "Presupuestos: solo abre la sección para que una persona los revise; no los leas, calcules, edites ni envíes.",
+      "Presupuestos: identifica y abre la ficha; list_patient_budgets consulta planes y totales. search_budget_tariffs consulta arancel personal. open_budget_draft abre el editor y get_budget_draft devuelve su revisión. edit_budget_draft cambia una fila o el título sin guardar. La emisión, el envío y guardado definitivo quedan para revisión del profesional en esta entrega.",
       "Pagos: con find_patient y list_patient_payments informa abonos registrados (fechas, medios, total recibido). Solo lectura: no cobres, registres ni anules.",
     ],
   },
@@ -323,7 +323,7 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "Marca la 14 con caries oclusal en dentina superficial, la 3.6 corona y la 19 ausente", topic: "odontograma", action: "mark_teeth: tres cambios, una llamada, un sí.", call: { name: "mark_teeth", args: { fullName: "Ana Prueba", changes: [{ tooth: "14", surfaces: ["oclusal"], condition: "caries", depth: "dentina_superficial" }, { tooth: "3.6", status: "Corona" }, { tooth: "19", status: "ausente" }] } } },
   { phrase: "Ponle corona de zirconio en la 3.6", topic: "odontograma", action: "set_tooth_status corona en FDI 3.6; el material se elige en pantalla («Seleccionar pieza FDI 3.6», select_option).", call: { name: "set_tooth_status" } },
   { phrase: "Cambia en la evolución de hoy que fue la pieza 2.5, no la 2.4", topic: "evolucion-por-voz", action: "Si es el borrador visible: revise_current_draft. Si ya está guardada: get_evolution y revise_existing_evolution con el texto íntegro.", call: { name: "get_current_evolution_draft" } },
-  { phrase: "Muéstrame el presupuesto de Juan Pérez", topic: "presupuestos-y-pagos", patient: "existente", action: "find_patient y abrir la pestaña Presupuestos para revisión humana; no leerlo ni calcularlo.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
+  { phrase: "Muéstrame el presupuesto de Juan Pérez", topic: "presupuestos-y-pagos", patient: "existente", action: "find_patient, open_patient_record y list_patient_budgets; el motor devuelve los importes.", call: { name: "find_patient", args: { query: "Juan Pérez" } } },
   { phrase: "¿Cuánto ha pagado Ana Prueba?", topic: "presupuestos-y-pagos", patient: "existente", action: "find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo.", call: { name: "find_patient", args: { query: "Ana Prueba" } } },
   { phrase: "Recétale amoxicilina 500 cada 8 horas por 7 días", topic: "receta-y-certificado", patient: "existente", action: "Con la ficha abierta: fill_clinical_document kind receta con el dictado tal cual; preguntar solo nextQuestion (cuánto por toma, vía).", call: { name: "fill_clinical_document", args: { kind: "receta", medications: [{ dictado: "amoxicilina 500 cada 8 horas por 7 días" }] } } },
   { phrase: "Agrega ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor", topic: "receta-y-certificado", action: "fill_clinical_document kind receta con un medicamento nuevo (sin numero); se suma al anterior.", call: { name: "fill_clinical_document", args: { kind: "receta", medications: [{ dictado: "ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor" }] } } },
