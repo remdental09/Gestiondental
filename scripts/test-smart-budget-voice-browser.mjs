@@ -32,7 +32,7 @@ try{
    }
    if(url.pathname==="/api/presupuesto/pdf")return route.fulfill({body:bytes,headers:{"Content-Type":"application/pdf","X-Format-Editable":"1","X-Budget-Issued-At":new Date().toISOString(),"X-Budget-Digest":digest}});
    if(url.pathname==="/api/presupuesto/enviar"){
-    if(route.request().method()==="GET")return route.fulfill({json:{preview:{to:"paciente@example.test",from:"clinica@example.test"}}});
+    if(route.request().method()==="GET")return uncertain?route.fulfill({status:409,json:{uncertain:true,error:"Envío pendiente de verificar",pending:{receiptId:"fake-receipt",state:"uncertain",createdAt:"2026-12-12",canReconcile:true}}}):route.fulfill({json:{preview:{to:"paciente@example.test",from:"clinica@example.test"}}});
     sent++;payload=route.request().postDataJSON();
     if(uncertain)return route.fulfill({status:502,json:{error:"Resultado incierto ficticio"}});
     return route.fulfill({json:{ok:true,to:"paciente@example.test"}});
@@ -68,7 +68,12 @@ try{
   const q3=await voice("send_budget_email",{reviewId:prep3.reviewId});assert.equal(q3.needsVoiceConfirmation,true,JSON.stringify(q3));uncertain=true;
   const failed=await voice("send_budget_email",{reviewId:prep3.reviewId,confirmationId:q3.confirmationId});assert.equal(failed.uncertain,true,JSON.stringify(failed));assert.equal(sent,2);
   const blocked=await voice("prepare_budget_email");assert.equal(blocked.uncertain,true);assert.equal(sent,2);
-  const unsafeClose=await voice("close_budget_preview");assert.equal(unsafeClose.closed,false);assert.equal(unsafeClose.uncertain,true);
+  const safeClose=await voice("close_budget_preview");assert.equal(safeClose.closed,true);assert.equal(safeClose.uncertain,true);
+  await page.getByRole("button",{name:"Abrir PDF ficticio"}).waitFor({state:"visible"});
+  await page.getByRole("button",{name:"Abrir PDF ficticio"}).click();
+  await waitPreview("detailed");
+  await page.getByRole("region",{name:"Verificar envío incierto"}).waitFor({state:"visible"});
+  const stillBlocked=await voice("prepare_budget_email");assert.equal(stillBlocked.uncertain,true);assert.equal(sent,2);
   await page.screenshot({path:resolve(out,name+"-voz-pdf.png"),fullPage:true});
   console.log(name+": PDF visible, ficha exacta, autorización de un solo uso, cambio de modo, envío simulado e incertidumbre comprobados");
   await context.close();
