@@ -337,3 +337,12 @@ export function itemWhereText(item: BudgetItem, options: { chile?: boolean } = {
   if (item.area?.trim()) parts.push(item.area.trim());
   return parts.join(" — ");
 }
+
+/** Exact stored-plan version for optimistic concurrency. Excludes display metadata and payments. */
+export function budgetVersionData(budget:{title:string;status:string;items:BudgetItem[];isAlternative?:boolean;parentBudgetId?:number|null}):string {
+  return JSON.stringify([budget.title,budget.status,normalizeBudgetItems(budget.items,true)??budget.items,!!budget.isAlternative,budget.parentBudgetId??null]);
+}
+export function sameBudgetContents(a:BudgetItem[],b:BudgetItem[]):boolean {
+  const canonical=(items:BudgetItem[])=>JSON.stringify((normalizeBudgetItems(items,true)??items).map(({itemId:_id,...item})=>item));
+  return canonical(a)===canonical(b);
+}

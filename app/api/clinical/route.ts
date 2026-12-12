@@ -32,7 +32,7 @@ import { getDb } from "@/db";
 import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { isToothBlank, removableEvents, toothNotes } from "@/lib/tooth-clear";
-import { budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, preservesPaidBudgetRows, validIsoDate, withBudgetItemIds, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
+import { budgetVersionData, sameBudgetContents, budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, preservesPaidBudgetRows, validIsoDate, withBudgetItemIds, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
 import { budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, trashGroup, type TrashDb } from "@/app/budget-trash";
 import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
@@ -1020,10 +1020,19 @@ async function handlePost(request: Request) {
       return Response.json({ chart });
     }
     if (action === "addBudget") {
+      const creationRequestId = input.creationRequestId === undefined ? null : string(input.creationRequestId, 36);
+      if (creationRequestId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(creationRequestId)) return error("Identificador de guardado inválido.");
       const title = string(input.title, 180);
       const rawItems = input.items === undefined ? [{ label: string(input.label, 180), amount: Number(input.amount), code: string(input.code, 7) }] : input.items;
       const items = normalizeBudgetItems(rawItems, input.allowUndefinedValues === true);
       if (!title || !items) return error("Revisa el nombre del plan y cada prestación, su fase, valor y descuento.");
+      if (creationRequestId) {
+        const [prior] = await db.select().from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.creationRequestId,creationRequestId))).limit(1);
+        if (prior) {
+          if (prior.patientId !== patientId || prior.title !== title || !sameBudgetContents(decodeBudgetData(prior.items).items,items) || decodeBudgetData(prior.items).parentBudgetId !== (input.parentBudgetId == null ? null : Number(input.parentBudgetId))) return error("El identificador corresponde a otro guardado. Revisa el presupuesto existente.",409);
+          return Response.json({budget:await budgetViewWithAuthor(prior,ownerId),replayed:true});
+        }
+      }
       const parentBudgetId = input.parentBudgetId === undefined || input.parentBudgetId === null || input.parentBudgetId === "" ? null : Number(input.parentBudgetId);
       if (parentBudgetId !== null) {
         if (!Number.isSafeInteger(parentBudgetId) || parentBudgetId < 1) return error("Plan principal inválido.");
@@ -1045,7 +1054,7 @@ async function handlePost(request: Request) {
       // La fecha de la atención dictada (hoy o pasada) es la del presupuesto.
       const budgetDate = string(input.clinicalDate, 10);
       const createdAt = /^\d{4}-\d{2}-\d{2}$/.test(budgetDate) && !Number.isNaN(Date.parse(budgetDate)) && budgetDate <= t.slice(0, 10) ? `${budgetDate}T12:00:00.000Z` : t;
-      const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: itemsData, status: "Borrador", createdAt }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
+      const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: itemsData, status: "Borrador", createdAt, creationRequestId }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) }, { status: 201 });
     }
     if (action === "updateBudget") {
@@ -1057,12 +1066,14 @@ async function handlePost(request: Request) {
       if (!existing) return error("Presupuesto no encontrado.", 404);
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
       const relationship = decodeBudgetData(existing.items);
+      if (input.expectedBudgetVersion !== undefined && (typeof input.expectedBudgetVersion !== "string" || input.expectedBudgetVersion !== budgetVersionData({title:existing.title,status:existing.status,...relationship}))) return error("El presupuesto cambió desde que lo abriste. Revisa la versión actual antes de guardar.",409);
       const updatedTotal = budgetTotals(items).total;
       const linkedPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
       if (linkedPayments.length && !preservesPaidBudgetRows(relationship.items, items)) return error("Este plan tiene abonos. Para conservar sus asignaciones, mantén las prestaciones originales en su posición; puedes editar precios y etapas o agregar prestaciones al final.", 409);
       const paid = linkedPayments.reduce((sum, payment) => sum + payment.amount, 0);
       if (updatedTotal < budgetTotals(relationship.items).total && updatedTotal < paid) return error("El total del plan no puede quedar por debajo de los pagos ya registrados. Revisa los abonos antes de reducirlo.", 409);
-      const [b] = await db.update(budgets).set({ title, items: encodeBudgetData(withBudgetItemIds(items), relationship) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ title, items: encodeBudgetData(withBudgetItemIds(items), relationship) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status))).returning();
+      if(!b)return error("El presupuesto cambió durante el guardado. Revisa la versión actual.",409);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "setBudgetStatus") {

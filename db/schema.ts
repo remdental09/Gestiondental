@@ -151,7 +151,8 @@ export const budgets = sqliteTable("budgets", {
   items: text("items").notNull(),
   status: text("status").notNull(),
   createdAt: text("created_at").notNull(),
-}, table => [index("budgets_patient_idx").on(table.patientId), index("budgets_owner_id_idx").on(table.ownerId, table.id)]);
+  creationRequestId: text("creation_request_id"),
+}, table => [index("budgets_patient_idx").on(table.patientId), index("budgets_owner_id_idx").on(table.ownerId, table.id), uniqueIndex("budgets_owner_creation_request_idx").on(table.ownerId, table.creationRequestId)]);
 
 /** Presupuestos eliminados: se pueden restaurar durante 30 días y después se borran (lib/budget-trash). */
 export const budgetTrash = sqliteTable("budget_trash", {
