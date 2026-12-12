@@ -31,3 +31,13 @@ test("ejemplos son editables y sin precios ni zonas clínicas",()=>{
     assert.ok(instantiateProtocol(protocol,()=>null).every(row=>row.amount===0 && !row.teeth && !row.zone));
   }
 });
+
+import { readFileSync } from "node:fs";
+test("selector conecta arancel y aplicación explícita al borrador",()=>{
+  const editor=readFileSync(new URL("../components/budget-plan.tsx",import.meta.url),"utf8");
+  const panel=readFileSync(new URL("../components/budget-protocols.tsx",import.meta.url),"utf8");
+  assert.match(editor,/renderPrestacion=\{\(row,patch\)=><PrestacionField/);
+  assert.match(editor,/Filtrar por etapa clínica/);
+  assert.match(panel,/onApply\(merged\)/);
+  assert.match(panel,/Agregar no guarda ni emite/);
+});
