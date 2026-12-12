@@ -104,9 +104,10 @@ export async function previewDocumentMail(ownerId: string, documentId: number) {
 }
 
 /** Genera el PDF y lo envía de inmediato al correo registrado del paciente. */
-export async function sendDocumentPdf(ownerId: string, documentId: number, origin: string) {
+export async function sendDocumentPdf(ownerId: string, documentId: number, origin: string, expectedTo?: string) {
   const pdf = await renderDocumentPdf(ownerId, documentId, origin);
   const { to, sender } = await mailTarget(ownerId, pdf.patient.email, pdf.patient.name);
+  if (expectedTo !== undefined && to !== expectedTo) throw new Error("El correo del paciente cambió. Confirma el destinatario nuevamente.");
   const mail = documentEmail({ patientName: pdf.patient.name, clinicName: pdf.clinicName, doctorName: pdf.doctorName, kind: pdf.kind, folio: pdf.folio });
   await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: pdf.clinicName || undefined, to, replyTo: sender.google_email, ...mail,
     attachments: [{ filename: pdf.fileName, contentType: "application/pdf", base64: toBase64(pdf.bytes) }] }));

@@ -154,8 +154,7 @@ export function budgetEmail(input: BudgetEmailInput): { subject: string; text: s
   const what = input.isAlternative ? "alternativa de tratamiento" : "plan de tratamiento";
   const who = header(input.professionalName ?? "");
   const note = cleanMessage(input.message);
-  const folio = /^\d+$/.test(input.folio ?? "") ? ` · Folio ${input.folio}` : "";
-  const subject = `Su ${what}${folio}${clinic ? ` · ${clinic}` : ""}`;
+  const subject = `Su ${what}${clinic ? ` · ${clinic}` : ""}`;
   const text = [
     `Estimado(a) ${first}:`,
     "",
@@ -184,7 +183,8 @@ export function documentEmail(input: DocumentEmailInput): { subject: string; tex
   const clinic = header(input.clinicName ?? "");
   const who = header(input.doctorName ?? "");
   const what = DOCUMENT_EMAIL_NAME[input.kind ?? ""] ?? "receta médica";
-  const subject = `Su ${what}${clinic ? ` · ${clinic}` : ""}`;
+  const folio = /^\d+$/.test(input.folio ?? "") ? ` · Folio ${input.folio}` : "";
+  const subject = `Su ${what}${folio}${clinic ? ` · ${clinic}` : ""}`;
   const text = [`Estimado(a) ${first}:`, "", `Adjuntamos en PDF su ${what}${clinic ? ` de ${clinic}` : ""}.`, "Puede verificar su autenticidad escaneando el código QR del documento.", "", who ? `Saludos cordiales,\n${who}` : "Saludos cordiales."].join("\n");
   const html = `<!doctype html><html lang="es"><body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f">
 <div style="max-width:520px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e4ee">

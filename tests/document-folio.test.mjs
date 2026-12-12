@@ -24,3 +24,22 @@ test('listado muestra folio y medicamento; asunto identifica el mismo folio', ()
   assert.equal(described.summary,'Medicamento ficticio');
   assert.match(documentEmail({patientName:'Persona Ficticia',kind:'receta',folio:'00012'}).subject,/Folio 00012/);
 });
+
+import { readFileSync } from 'node:fs';
+import { askVoiceConfirmation, takeVoiceConfirmation } from '../lib/live-voice-confirm.ts';
+test('confirmación de envío: solo una vez y ligada al folio, ficha, destinatario y contenido', () => {
+  const scope={kind:'receta',email:true,documentId:12,patientId:10,recipient:'prueba@example.invalid',content:'ficticio',status:'emitido'};
+  for(const changes of [{documentId:14},{patientId:11},{recipient:'otro@example.invalid'},{content:'modificado'}]) {
+    const c=askVoiceConfirmation('fill_clinical_document',scope,'¿Enviar folio 00012?');
+    assert.equal(takeVoiceConfirmation('fill_clinical_document',{...scope,...changes,confirmationId:c.confirmationId}),false);
+  }
+  const c=askVoiceConfirmation('fill_clinical_document',scope,'¿Enviar folio 00012?');
+  const approved={...scope,confirmationId:c.confirmationId};
+  assert.equal(takeVoiceConfirmation('fill_clinical_document',approved),true);
+  assert.equal(takeVoiceConfirmation('fill_clinical_document',approved),false);
+  const live=readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url),'utf8');
+  assert.match(live,/liveChartNames\.has\(item\.name\) \|\| liveDocumentNames\.has\(item\.name\) \? false : takeVoiceConfirmation/);
+  const panel=readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url),'utf8');
+  assert.match(panel,/emailDocumentPdf\(doc, true, confirmedTo\)/);
+  assert.match(panel,/expectedTo: previewData\.preview\.to/);
+});

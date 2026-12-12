@@ -231,16 +231,17 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     finally { setBusy(false); }
   };
   /** Correo: el servidor arma el PDF y lo envía desde el correo conectado del profesional, previa confirmación. */
-  const emailDocumentPdf = async (doc: SavedDocument, confirmed = false): Promise<{ sent: boolean; to?: string; message: string }> => {
+  const emailDocumentPdf = async (doc: SavedDocument, confirmed = false, expectedTo?: string): Promise<{ sent: boolean; to?: string; message: string }> => {
     if (busy) return { sent: false, message: "La pantalla está ocupada; intenta de nuevo en un momento." };
     setBusy(true); setError(""); setNotice("");
     try {
       const preview = await fetch(`/api/documentos/enviar?id=${doc.id}`, { cache: "no-store" });
       const previewData = await preview.json().catch(() => null) as { preview?: { patientName: string; to: string; from: string }; error?: string } | null;
       if (!preview.ok || !previewData?.preview) throw new Error(previewData?.error || "No se pudo preparar el correo.");
+      if (expectedTo !== undefined && previewData.preview.to !== expectedTo) throw new Error("El correo del paciente cambió. Confirma el destinatario nuevamente.");
       // Por voz (Niza) el «sí» ya fue hablado: no aparece ninguna ventana que obligue a tocar la pantalla.
       if (!confirmed && !window.confirm(`¿Enviar ${doc.title}, folio ${documentFolio(doc.id)}, a ${previewData.preview.patientName} (${previewData.preview.to}) desde ${previewData.preview.from}?`)) return { sent: false, message: "Envío cancelado." };
-      const response = await fetch("/api/documentos/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
+      const response = await fetch("/api/documentos/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id, expectedTo: previewData.preview.to }) });
       const data = await response.json().catch(() => null) as { to?: string; error?: string } | null;
       if (!response.ok) throw new Error(data?.error || "No se pudo enviar el correo.");
       const to = data?.to ?? previewData.preview.to;
@@ -332,14 +333,21 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.list === true) return { done: true, patient: patient.name, email: patient.email, candidates, message: candidates.length ? "Lee los folios, fechas y resúmenes; pregunta cuál quiere. No se ha emitido ni enviado nada." : "No hay documentos vigentes de este tipo en esta ficha." };
       const saved = selection.selected;
       if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
-      if (args.email === true && !selection.specified) return { done: false, emailed: false, candidates, message: `Confirma con el profesional el envío de ${saved.title}, folio ${documentFolio(saved.id)}, a ${patient.name} (${patient.email || "sin correo registrado"}). Repite con documentId ${saved.id} solo con su sí. No se envió nada.` };
+      if (args.email === true && !selection.specified) return { done: false, emailed: false, candidates, message: `Confirma con el profesional el envío de ${saved.title}, folio ${documentFolio(saved.id)}, a ${patient.name} (${patient.email || "sin correo registrado"}). Usa documentId ${saved.id} y sigue la confirmación por voz. No se envió nada.` };
+      let confirmedTo: string | undefined;
       if (args.email === true) {
-        if (!patient.email) return { done: false, emailed: false, message: "El paciente no tiene correo registrado." };
-        const confirmArgs = { ...args, patientId: patient.id, recipient: patient.email, documentId: saved.id };
-        if (!takeVoiceConfirmation("fill_clinical_document", confirmArgs)) return { ...askVoiceConfirmation("fill_clinical_document", confirmArgs, `¿Confirmas ${saved.status === "borrador" ? "emitir y " : ""}enviar ${saved.title}, folio ${documentFolio(saved.id)}, de ${patient.name} a ${patient.email}?`), candidates: [describeDocumentFolio(saved)], emailed: false };
+        if (saved.status === "borrador" && args.emit !== true) return { done: false, emailed: false, candidates: [describeDocumentFolio(saved)], message: "Es un borrador. Si el profesional solicita emitir y enviar, repite con emit=true para preparar la confirmación." };
+        try {
+          const response = await fetch(`/api/documentos/enviar?id=${saved.id}`, { cache: "no-store" });
+          const data = await response.json() as { preview?: { patientName: string; to: string; from: string }; error?: string };
+          if (!response.ok || !data.preview) throw new Error(data.error || "No se pudo preparar el correo.");
+          confirmedTo = data.preview.to;
+          const confirmArgs = { ...args, patientId: patient.id, recipient: confirmedTo, documentId: saved.id, status: saved.status, content: saved.content };
+          if (!takeVoiceConfirmation("fill_clinical_document", confirmArgs)) return { ...askVoiceConfirmation("fill_clinical_document", confirmArgs, `¿Confirmas ${saved.status === "borrador" ? "emitir y " : ""}enviar ${saved.title}, folio ${documentFolio(saved.id)}, de ${data.preview.patientName} a ${confirmedTo}?`), candidates: [describeDocumentFolio(saved)], emailed: false };
+        } catch (failure) { return { done: false, emailed: false, message: failure instanceof Error ? failure.message : "No se pudo preparar el correo." }; }
       }
       // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
-      setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])] }));
+      setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])].sort((a, b) => b.id - a.id) }));
       let doc = saved;
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
@@ -355,7 +363,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.email === true) {
         if (!patient.email) return { done: false, emitted: doc.status === "emitido", emailed: false, documentId: doc.id, message: "El paciente no tiene correo registrado. Pregunta si se lo agregas (update_patient_contact) o si prefieres imprimirlo." };
         if (printBlocked(doc)) return { done: false, emitted: true, emailed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede enviar sin el QR de habilitación de la Superintendencia de Salud.` };
-        const sent = await emailDocumentPdf(doc, true);
+        const sent = await emailDocumentPdf(doc, true, confirmedTo);
         return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.message };
       }
       if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true o envíalo por correo con email=true." };
