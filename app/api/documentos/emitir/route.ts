@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     if (!doc) return fail("Documento no encontrado.", 404);
     // La habilitación (y su QR) acompaña al documento en la respuesta, para que la vista e impresión la tengan sin recargar.
     const withRegistration = async <T extends { createdBy: string }>(row: T) => ({ ...row, registration: (await loadApprovedRegistrations([row.createdBy]).catch(() => new Map())).get(row.createdBy) ?? null, authorTitle: (await loadProfileTitles([row.createdBy]).catch(() => new Map())).get(row.createdBy) ?? null });
-    if (doc.verifyToken && doc.issuedAt) return Response.json({ document: await withRegistration(doc) }, { headers: { "Cache-Control": "no-store" } });
+    if (doc.verifyToken && doc.issuedAt) return Response.json({ document: await withRegistration(doc), replacedId: doc.replacesId ?? null }, { headers: { "Cache-Control": "no-store" } });
     // Receta y consentimiento solo los emite un prestador individual habilitado, con el QR de la Superintendencia de Salud.
     if (requiresHabilitacionQr(doc.kind)) {
       const reg = await loadRegistration(doc.createdBy).catch(() => null);
@@ -53,12 +53,12 @@ export async function POST(request: Request) {
     if (prescription && decision) {
       if (!clinicalReviewer(await loadRegistration(actor))) return fail("Se requiere inscripción aprobada como cirujano dentista.", 403);
       const s = await loadRxSnapshot(user.userId,id,doc.patientId);
-      if (!s || s.created_by !== actor || s.status !== "borrador" || s.content !== doc.content) return fail("La receta cambió; vuelve a revisarla.",409);
+      if (!s || s.created_by !== actor || s.status !== "borrador" || s.content !== doc.content || s.title !== doc.title || s.created_by_name !== doc.createdByName || s.replaces_id !== doc.replacesId || s.kind !== doc.kind) return fail("La receta cambió; vuelve a revisarla.",409);
       const date = santiagoToday();
       const result = screenRx(s,date);
       if (await rxFingerprint(s,date,actor) !== decision.fingerprint) return fail("La receta o los antecedentes cambiaron. Repite el cribado.",409);
       if (result.requiresReason && !decision.reason) return fail("Registra el fundamento clínico de tu decisión ante las alertas o límites.",409);
-      if (!await issueReviewedRx(s,actor,decision,result.counts,issuedAt,verifyToken,contentHash)) return fail("No se emitió la receta: cambió la revisión o los antecedentes.",409);
+      if (!await issueReviewedRx(s,actor,decision,result.counts,issuedAt,verifyToken,contentHash)) return fail("No se emitió la receta: cambió la revisión, los antecedentes o la vigencia del documento anterior.",409);
       issued = (await db.select().from(patientDocuments).where(and(eq(patientDocuments.id,id),eq(patientDocuments.ownerId,user.userId),eq(patientDocuments.verifyToken,verifyToken))).limit(1))[0];
     } else {
       [issued] = await db.update(patientDocuments).set({ status: "emitido", issuedAt, verifyToken, contentHash })
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       const [again] = await db.select().from(patientDocuments).where(and(eq(patientDocuments.id, id), eq(patientDocuments.ownerId, user.userId))).limit(1);
       return again?.status === "emitido" ? Response.json({ document: await withRegistration(again) }, { headers: { "Cache-Control": "no-store" } }) : fail("Documento no encontrado.", 404);
     }
-    if (doc.replacesId) {
+    if (doc.replacesId && !prescription) {
       await db.update(patientDocuments).set({ revokedAt: issuedAt, revokedReason: "reemplazado", status: "reemplazado" })
         .where(and(eq(patientDocuments.id, doc.replacesId), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, doc.patientId), eq(patientDocuments.status, "emitido")));
     }
