@@ -566,6 +566,17 @@ async function handlePost(request: Request) {
       const rawEvolution = input.evolution && typeof input.evolution === "object" && !Array.isArray(input.evolution) ? input.evolution as Record<string, unknown> : null;
       const evolutionTitle = string(rawEvolution?.title, 180), evolutionBody = string(rawEvolution?.body, 30000), evolutionRequestId = string(rawEvolution?.requestId, 80);
       if (!evolutionTitle || !evolutionBody || !evolutionRequestId) return error("El diagnóstico y el plan deben guardarse juntos en la evolución general del paciente.");
+      // A retry must resolve the original clinical transaction, never execute it again.
+      const recoverDictation=async():Promise<Response|null>=>{
+        const [existing]=await db.select().from(evolutions).where(and(eq(evolutions.ownerId,ownerId),eq(evolutions.requestId,evolutionRequestId))).limit(1);
+        if(!existing){
+          const [receipt]=await db.select().from(budgetCreationRequests).where(and(eq(budgetCreationRequests.ownerId,ownerId),eq(budgetCreationRequests.requestId,evolutionRequestId))).limit(1);
+          return receipt?error("Esta solicitud ya creó un presupuesto. Revisa la ficha y la papelera antes de repetir la atención.",409):null;
+        }
+        if(existing.patientId!==patientId||existing.title!==evolutionTitle||existing.body!==evolutionBody||existing.status==="anulada")return error("La solicitud clínica anterior no coincide o fue anulada. Revisa la ficha.",409);
+        return Response.json({replayed:true,noteId:existing.id});
+      };
+      const replay=await recoverDictation();if(replay)return replay;
       type DictationOperation =
         | { kind: "status"; status: string; missingReason?: "caries" | "other" | "unknown" }
         | { kind: "surface"; surface: OdontogramSurface; finding: SurfaceFinding }
@@ -716,6 +727,7 @@ async function handlePost(request: Request) {
       }
       const chartWrite = db.insert(toothStatuses).values({ ownerId, patientId, data: JSON.stringify(data), updatedAt })
         .onConflictDoUpdate({ target: toothStatuses.patientId, set: { data: JSON.stringify(data), updatedAt } });
+      const chartGuard=db.select({checked:sql<number>`CASE WHEN ${old?sql`EXISTS (SELECT 1 FROM tooth_statuses WHERE owner_id=${ownerId} AND patient_id=${patientId} AND data=${old.data} AND updated_at=${old.updatedAt})`:sql`NOT EXISTS (SELECT 1 FROM tooth_statuses WHERE owner_id=${ownerId} AND patient_id=${patientId})`} THEN 1 ELSE abs(-9223372036854775808) END`}).from(sql`(SELECT 1) AS checked`);
       let savedBudget: typeof budgets.$inferSelect | undefined;
       let savedNote: typeof evolutions.$inferSelect | undefined;
       const clinicalDate = dateInChile();
@@ -744,10 +756,12 @@ async function handlePost(request: Request) {
       if (budgetToInsert && budgetToInsert.length) {
         const itemsData = encodeBudgetData(budgetToInsert.map(item => ({ ...item, teeth: [tooth] })), { isAlternative: false, parentBudgetId: null });
         const budgetAuthor = await budgetAuthorStatement(db, ownerId);
-        const [, inserted, , insertedNote] = await db.batch([
+        const [, , inserted, , , insertedNote] = await db.batch([
+          chartGuard,
           chartWrite,
-          db.insert(budgets).values({ ownerId, patientId, title: budgetTitle, items: itemsData, status: "Borrador", createdAt: updatedAt }).returning(),
+          db.insert(budgets).values({ ownerId, patientId, title: budgetTitle, items: itemsData, status: "Borrador", createdAt: updatedAt, creationRequestId:evolutionRequestId }).returning(),
           budgetAuthor.statement,
+          db.insert(budgetCreationRequests).values({ownerId,patientId,requestId:evolutionRequestId,budgetId:sql<number>`(SELECT id FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND creation_request_id=${evolutionRequestId})`,createdAt:updatedAt}),
           evolutionWrite,
           evolutionAuthorWrite,
           ...settlementGuards,...settlementWrites,
@@ -755,10 +769,10 @@ async function handlePost(request: Request) {
         savedBudget = inserted[0];
         savedNote = insertedNote[0];
       } else {
-        const [, insertedNote] = await db.batch([chartWrite, evolutionWrite, evolutionAuthorWrite,...settlementGuards,...settlementWrites]);
+        const [, , insertedNote] = await db.batch([chartGuard,chartWrite, evolutionWrite, evolutionAuthorWrite,...settlementGuards,...settlementWrites]);
         savedNote = insertedNote[0];
       }
-      }catch(e){if(String(e).includes("integer overflow"))return error("Un presupuesto cambió mientras se guardaba la atención. No se guardaron cambios; actualiza la ficha.",409);throw e;}
+      }catch(e){const winner=await recoverDictation();if(winner)return winner;if(String(e).includes("integer overflow"))return error("El odontograma o un presupuesto cambió mientras se guardaba la atención. No se guardaron cambios; actualiza la ficha.",409);throw e;}
       const [verified] = await db.select({ data: toothStatuses.data }).from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
       if (!verified) return error("No se pudo verificar el odontograma actualizado.", 503);
       if (budgetToInsert && budgetToInsert.length) {
@@ -1269,6 +1283,7 @@ async function handlePost(request: Request) {
       if (!existing) return error("Presupuesto no encontrado.", 404);
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
       const data = decodeBudgetData(existing.items);
+      if(typeof input.expectedBudgetVersion!=="string"||input.expectedBudgetVersion!==budgetVersionData({title:existing.title,status:existing.status,...data}))return error("El presupuesto cambió o la versión no fue confirmada. Actualiza la ficha antes de añadir prestaciones.",409);
       if (data.isAlternative) return error("Las alternativas son solo cotizaciones; agrega la prestación al plan principal.", 409);
       const merged = normalizeBudgetItems([...data.items, ...items], true);
       if (!merged) return error("El presupuesto quedaría con más prestaciones de las permitidas; crea uno nuevo.", 409);
