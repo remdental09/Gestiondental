@@ -1,9 +1,9 @@
 // Tarea en curso de Niza (pedido de Luis, 10-dic-2026): mientras se llena una ficha, un formulario caja por caja o un documento clínico,
-// la llamada no se corta a los 15 segundos de silencio (el dentista mira un dato, atiende algo); y si igual se corta,
+// la llamada se corta a los 15 segundos de silencio sin trabajo real;
 // al volver a activarla Niza retoma donde quedó. No guarda datos de pacientes: solo qué tipo de tarea era y cuándo.
 
-/** Silencio máximo mientras hay una tarea en curso (sin tarea: LIVE_IDLE_SECONDS). La espera se factura a tarifa reducida. */
-export const LIVE_TASK_IDLE_SECONDS = 90;
+/** Silencio máximo mientras el profesional revisa una tarea sin trabajo activo. */
+export const LIVE_TASK_IDLE_SECONDS = 15;
 /** Una tarea sin novedades por más de esto ya no se retoma sola. */
 export const LIVE_TASK_TTL_MS = 10 * 60 * 1000;
 export const TASK_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_TASK_IDLE_SECONDS + " segundos de silencio. Al activarla de nuevo, retoma donde quedaron.";

@@ -1,7 +1,7 @@
 // Silencio de la voz: Niza se desactiva tras 15 segundos si no está respondiendo ni usando herramientas.
 // El reloj lo lleva el panel (silenceVerdict, más abajo), no OpenAI: ver la nota «Reloj de silencio propio».
 export const LIVE_IDLE_SECONDS = 15;
-export const LIVE_FIRST_WAKE_SECONDS = 30; // si nadie habla tras activarla, se cierra igual
+export const LIVE_FIRST_WAKE_SECONDS = LIVE_IDLE_SECONDS; // mismo límite si nadie habla tras activarla
 export const IDLE_NOTICE = "Niza se desactivó tras " + LIVE_IDLE_SECONDS + " segundos de silencio. Púlsala para activarla de nuevo.";
 export const NO_SPEECH_NOTICE = "Niza se desactivó porque no escuchó nada. Púlsala para activarla de nuevo.";
 
@@ -37,14 +37,14 @@ export type SilenceClock = {
   working: boolean;
   /** Último momento en que hubo trabajo en curso (al terminar, desde ahí corre el silencio). */
   lastWorkAt: number | null;
-  /** Espera extra si Niza muestra algo (60 s) o hay una tarea guiada en curso (90 s); 0 = los 15 s de siempre. */
+  /** Compatibilidad: mostrar o esperar una decisión ya no prolonga la conexión. */
   holdSeconds: number;
 };
 export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" };
 
 /** ¿Hay que apagar a Niza ahora? Pura: el panel la consulta una vez por segundo. */
 export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
-  const { now, startedAt, lastActivityAt, working, lastWorkAt, holdSeconds } = clock;
+  const { now, startedAt, lastActivityAt, working, lastWorkAt } = clock;
   if (working) {
     // Trabajando nunca se corta por silencio; solo por el tope, contado desde la última conversación.
     const since = Math.max(startedAt, lastActivityAt ?? startedAt);
@@ -52,10 +52,11 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
   }
   if (lastActivityAt === null) return now - Math.max(startedAt, lastWorkAt ?? startedAt) >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
   const quietSince = Math.max(lastActivityAt, lastWorkAt ?? 0);
-  return now - quietSince >= Math.max(LIVE_IDLE_SECONDS, holdSeconds) * 1000 ? { close: true, reason: "idle" } : { close: false };
+  return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
 }
 
 /** Mensajes que reinician el silencio: voz del profesional, voz de Niza y la conversación delegada. */
 export function isSilenceBreaker(type: unknown): boolean {
-  return isConversationActivity(type) || type === "session.output_audio.delta" || type === "session.delegation.created";
+  // Los eventos de control response.event, uso, reanudación y delegación no son voz.
+  return typeof type === "string" && (/^session\.(input|output)_transcript\.(delta|done|completed)$/.test(type) || type === "session.output_audio.delta" || type === "input_audio_buffer.speech_started" || type === "input_audio_buffer.speech_stopped");
 }
