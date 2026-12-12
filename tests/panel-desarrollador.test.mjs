@@ -66,5 +66,9 @@ test("la API y el botón quedan cerrados a quien no es desarrollador", () => {
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(page, /\{isDeveloper&&<a href="\/desarrollador"/);
   const wrangler = readFileSync(new URL("../wrangler.cloudflare.jsonc", import.meta.url), "utf8");
-  assert.match(wrangler, /"DEVELOPER_EMAILS": "remdental09@gmail.com"/);
+  const configured = wrangler.match(/"DEVELOPER_EMAILS"\s*:\s*"([^"]+)"/)?.[1];
+  assert.ok(configured);
+  assert.deepEqual([...developerEmails(configured)].sort(), ["aleretamal@gmail.com", "remdental09@gmail.com"]);
+  assert.equal(isDeveloperEmail("aleretamal@gmail.com", configured), true);
+  assert.equal(isDeveloperEmail("otro.dentista@gmail.com", configured), false);
 });

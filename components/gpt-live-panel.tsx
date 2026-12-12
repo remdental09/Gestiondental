@@ -7,6 +7,8 @@ import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
+import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
@@ -464,6 +466,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
+              const diagnosticStarted=performance.now();
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
@@ -778,6 +781,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
+              recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
               try {
                 const taskArgs = (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
@@ -1087,6 +1091,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <p className="text-xs text-[#6b6a7c]">Al agotarse los minutos, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
       </div>
 
+      <NizaDiagnostics canDevelop={summary?.canEditCredit === true} />
       </>}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -1113,7 +1118,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
       {summary && !floating && <p className="text-xs leading-5 text-[#6b6a7c]">Tarifa publicada: US$0,05/min activa y US$0,02/min en espera. La estimación de SpeakDent usa el evento de uso final de la sesión; el costo oficial puede tardar en aparecer. El uso de herramientas o de un modelo backend se factura aparte.</p>}
-      {!floating && <details className="rounded-lg border border-[#e2dfea] p-3 text-sm" data-testid="niza-failures">
+      {!floating && summary?.canEditCredit === true && <details className="rounded-lg border border-[#e2dfea] p-3 text-sm" data-testid="niza-failures">
         <summary className="cursor-pointer font-medium text-[#2b2540]">Fallos recientes de Niza ({failures.length})</summary>
         <p className="mt-2 text-xs leading-5 text-[#6b6a7c]">Cuando Niza no logra algo (pantalla que no existe, botón que no encuentra, formulario incompleto), queda anotado aquí, solo en este navegador y sin nombres, RUT ni datos clínicos. Cópialo y compártelo para convertir cada caso en un ejemplo que Niza aprenda.</p>
         {failures.length ? <ol className="mt-2 space-y-1.5">{failures.slice().reverse().slice(0, 20).map((item, index) => <li key={item.at + item.tool + index} className="break-words text-xs text-[#4f4e62]"><span className="font-medium text-[#473a6d]">{new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"short",timeStyle:"short"}).format(new Date(item.at))} · {item.tool}</span> · {item.screen} · {item.reason}</li>)}</ol> : <p className="mt-2 text-xs text-[#6b6a7c]">Sin fallos registrados.</p>}
