@@ -1,0 +1,5 @@
+# Niza — trazas diagnósticas por etapa
+
+Capa sobre #820. Desde la entrada al orquestador mide tiempo de cola, entrada JSON, pasos seleccionados de contexto/navegación, visor, HTTP, preparación del dictado, lectura previa y relectura de edición de evolución. La respuesta HTTP exitosa no equivale a guardado. Se distingue excepción o timeout de respuesta 4xx/5xx, sin adjudicar causas internas no observadas. Las operaciones sin instrumentación de un paso solo muestran los pasos registrados, no se inventan mediciones.
+
+Conserva en memoria hasta 100 trazas (máximo 32 puntos por traza), muestra las últimas 20 al desarrollador autorizado en el panel técnico. Solo categoría fija, etapa, código y duración; no guarda argumentos, nombres, IDs, URL, mensaje de excepción ni contenido clínico. No hay llamadas adicionales, persistencia ni reintentos. Las métricas son locales a la pestaña y no constituyen una auditoría de todas las cuentas. Para una atribución precisa dentro del motor o del servidor se requiere instrumentación interna futura. Validar con fallos simulados y ficha ficticia; no usar datos reales en pruebas.

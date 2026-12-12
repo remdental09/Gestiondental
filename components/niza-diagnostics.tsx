@@ -1,6 +1,7 @@
 "use client";
 import {useState,useSyncExternalStore} from "react";
 import {intelligentDiagnostics} from "@/lib/live-diagnostic-intelligence";
+import {readNizaTraces,subscribeNizaTraces,clearNizaTraces,stageLabels,traceCodeLabels,traceFinding,type DiagnosticTrace} from "@/lib/live-diagnostic-trace";
 import {summarizeDiagnosticSamples,type DiagnosticRow,type DiagnosticSample} from "@/lib/live-diagnostics";
 import {clearNizaDiagnostics,readNizaDiagnostics,subscribeNizaDiagnostics} from "@/lib/live-diagnostic-memory";
 
@@ -8,9 +9,11 @@ const labels:Record<string,string>={dictation:"Motor de dictado clínico",chart:
 const statusText={ok:"Comprobado",warning:"Validación pendiente",error:"Fallo",untested:"Sin probar"} as const;
 const statusClass={ok:"text-green-800",warning:"text-amber-800",error:"text-red-800",untested:"text-[#6b6a7c]"} as const;
 const empty:DiagnosticSample[]=[];
+const emptyTraces:DiagnosticTrace[]=[];
 const order=["live","orchestrator","db","r2","catalog","dictation","chart","periodontal","agenda","images","records","specialists","navigation","vision","calendar"];
 export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
  const samples=useSyncExternalStore(subscribeNizaDiagnostics,readNizaDiagnostics,()=>empty);
+ const traces=useSyncExternalStore(subscribeNizaTraces,readNizaTraces,()=>emptyTraces);
  const [rows,setRows]=useState<DiagnosticRow[]>([]);
  const [basic,setBasic]=useState<DiagnosticRow[]>([]);
  const [serverDeveloper,setServerDeveloper]=useState(false);
@@ -72,6 +75,16 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
       <p><strong>Origen posible:</strong> {finding.cause}</p>
       <p><strong>Acción sugerida:</strong> {finding.recommendation}</p>
     </article>)}
+  </div>
+  <div className="space-y-2 border-t border-[#e2dfea] pt-3" data-testid="niza-diagnostic-traces">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold text-[#2b2540]">Trazas por etapa</h4><button type="button" disabled={!traces.length} onClick={clearNizaTraces} className="text-xs text-[#473a6d] underline disabled:opacity-50">Limpiar trazas</button></div>
+    <p className="text-xs text-[#6b6a7c]">Últimas 20 de hasta 100 operaciones de la pestaña. Solo etapas, códigos y tiempos; no se conservan pacientes ni textos. Un paso sin instrumentación no prueba su éxito ni su fallo.</p>
+    {!traces.length&&<p className="text-xs text-[#6b6a7c]">Todavía no hay trazas observadas.</p>}
+    {traces.slice(-20).reverse().map((trace,index)=>{const finding=traceFinding(trace);return <details key={index} className="min-w-0 rounded-lg border border-[#e2dfea] p-2 text-xs">
+      <summary className="cursor-pointer font-medium">{labels[trace.group]} · {finding?finding.stage+" — "+finding.code:"Sin fallo detectado en pasos registrados"}</summary>
+      {finding&&<p className="mt-1 text-[#6b6a7c]">{finding.recommendation}</p>}
+      <ol className="mt-2 space-y-1">{trace.points.map((point,i)=><li key={i} className="flex flex-wrap justify-between gap-x-2"><span>{stageLabels[point.stage]}: {traceCodeLabels[point.code]}</span><span>{point.ms} ms</span></li>)}</ol>
+    </details>;})}
   </div>
   <div className="space-y-2 border-t border-[#e2dfea] pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold text-[#2b2540]">Actividad observada en esta pestaña</h4><button type="button" onClick={clearNizaDiagnostics} disabled={!samples.length} className="text-xs text-[#473a6d] underline disabled:opacity-50">Limpiar métricas</button></div>
