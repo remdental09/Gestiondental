@@ -120,3 +120,24 @@ test("el formulario de recordatorio muestra el mensaje completo: área de texto 
   const row = src.slice(src.indexOf('data-testid="reminder-row"'), src.indexOf('data-testid="reminder-row-patient"'));
   assert.doesNotMatch(row, /truncate|line-clamp/);
 });
+
+
+test("al agregar o editar otro recordatorio, el papel HTML no queda oculto por el contexto WebGL anterior", () => {
+  const src = read("components/reminders.tsx");
+  const post = src.slice(src.indexOf("export function ReminderPostIt"), src.indexOf("export function LegacyAutoRemindersCleanup"));
+  assert.ok(post.includes("dismissed || postItPlayed"), "no se reinicia WebGL tras el primer vuelo");
+  assert.ok(post.includes("glFrame?.signature === signature"), "un dibujo viejo no oculta el texto nuevo");
+  assert.ok(post.includes("key={signature} ref={canvasRef}"), "cada contenido tiene un lienzo distinto");
+  assert.ok(post.includes('addEventListener("webglcontextlost", fallback)'));
+  assert.ok(post.includes("setGlFrame(null)"), "al fallar o terminar el vuelo vuelve el HTML");
+  assert.ok(post.includes("setTimeout(fallback, mod.DUR * 1000 + 350)"));
+  assert.ok(post.includes('visibility: gl ? "visible" : "hidden"'), "el lienzo inactivo no tapa la nota");
+  assert.match(read("app/globals.css"), /\.postit-static \.postit-fly, \.postit-static \.postit-tape, \.postit-static \.postit-x \{ animation: none; \}/);
+  const first = { text: "Llamar al laboratorio", meta: "Nota" };
+  const second = { text: "Revisar insumos", meta: "Nota" };
+  const before = layoutPostIt("Recordatorios · 1", [first], measure);
+  const after = layoutPostIt("Recordatorios · 2", [first, second], measure);
+  assert.equal(before.rows.length, 1);
+  assert.equal(after.rows.length, 2);
+  assert.equal(after.rows[1].lines.join(" "), second.text);
+});
