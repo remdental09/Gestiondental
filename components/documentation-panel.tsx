@@ -9,6 +9,7 @@ import { shortCode, verificationUrl } from "@/lib/document-verification";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
 import { askVoiceConfirmation, takeVoiceConfirmation } from "@/lib/live-voice-confirm";
 import { MedicationNameInput } from "@/components/medication-search";
+import { PharmacologyReviewCard } from "@/components/pharmacology-review-card";
 import { controlNotice, type MedicationSuggestion } from "@/lib/medication-catalog";
 import { ConsentSigningCard, PatientSignatureImage } from "@/components/consent-signing";
 import { ConsentTemplatePicker } from "@/components/consent-template-picker";
@@ -654,6 +655,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
             {field.rows ? <textarea rows={field.rows} value={content[field.key] ?? ""} onChange={event => setContent(previous => ({ ...previous, [field.key]: event.target.value }))} placeholder={field.hint} className={inputClass + " resize-y"}/> : <input id={kind === "consentimiento" ? `consent-${field.key}` : undefined} value={content[field.key] ?? ""} onChange={event => setContent(previous => ({ ...previous, [field.key]: event.target.value }))} placeholder={field.hint} className={inputClass}/>}
           </label></Fragment>)}
         </div>
+        {kind === "receta" && <PharmacologyReviewCard key={patient.id} patientId={patient.id} content={content}/>}
         {kind === "certificado" && isDictatableDocumentKind(kind) && <RewriteDocumentButton key={`${patient.id}-${kind}-${editingDraftId ?? 0}`} kind={kind} content={content} onApply={next => setContent(previous => ({ ...previous, ...next }))}/>}
         {kind === "consentimiento" && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Borrador editable. Revisa riesgos y alternativas con el paciente, adapta el contenido al procedimiento y explícalo al paciente. La aplicación no valida legalmente el texto. Al emitirlo, el paciente puede firmarlo en pantalla o desde un enlace, sin costo.</p>}
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}

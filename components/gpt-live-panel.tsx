@@ -22,6 +22,7 @@ import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, ty
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
+import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
 import { ageYearsFromBirthDate } from "@/lib/drug-safety";
 import { IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, NO_SPEECH_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
@@ -503,11 +504,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     const anamnesis = await readActiveAnamnesis(pid);
                     const pSafe = curScreen?.patientSafety;
                     const ageYears = ageYearsFromBirthDate(pSafe?.birthDate, santiagoToday());
-                    output = JSON.stringify(await consultVademecum(vademecumArgs, {
+                    output = JSON.stringify(pharmacologyVoiceReference(await consultVademecum(vademecumArgs, {
                       safety: { ageYears, anamnesis, legacyAllergies: pSafe?.allergies, legacyHistory: pSafe?.history },
-                    }));
+                    })));
                   } else {
-                    output = JSON.stringify(await consultVademecum(vademecumArgs));
+                    output = JSON.stringify(pharmacologyVoiceReference(await consultVademecum(vademecumArgs)));
                   }
                 } else if (livePatientNames.has(item.name)) {
                   let patientArgs: Record<string, unknown> = {};
