@@ -585,6 +585,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const exactImage = result.shown && target && (target.kind==="received_file" || target.kind==="patient"&&target.imageId!==undefined) ? await verifyVoiceImage(target.kind==="received_file"?"received":"patient",target.imageId!) : null;
                   if(exactImage)setNavigationMessage(exactImage.message);
                   output = JSON.stringify({ ...result, ...exactImage, state: screenState() });
+                } else if (item.name === "review_patient_image") {
+                  const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;imageId?:unknown;mode?:unknown};
+                  const patientId=args.patientId, imageId=args.imageId;
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId;
+                  if (typeof patientId!=="number"||!Number.isSafeInteger(patientId)||patientId<=0||typeof imageId!=="number"||!Number.isSafeInteger(imageId)||imageId<=0||!current()||!(args.mode==="recover"||args.mode==="photo_quality")) {
+                    output=JSON.stringify({retrieved:false,analyzed:false,message:"Abre primero la ficha e imagen exactas. No se recuperó ningún archivo."});
+                  } else {
+                    const selected=await verifyVoiceImage("patient",imageId);
+                    if(selected.contentLoaded!==true||!current()) output=JSON.stringify({retrieved:false,analyzed:false,message:"No pude verificar la imagen raster exacta en la ficha abierta."});
+                    else {
+                      const response=await fetch("/api/live/visual",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId,imageId,mode:args.mode})});
+                      const result=await response.json() as Record<string,unknown>;
+                      const sameImage=await verifyVoiceImage("patient",imageId);
+                      output=JSON.stringify(current()&&sameImage.contentLoaded===true?result:{retrieved:false,analyzed:false,message:"Cambió la ficha o imagen durante la consulta; resultado descartado."});
+                    }
+                  }
                 } else if (liveSpecialistNames.has(item.name)) {
                   const specialistArgs = JSON.parse(item.arguments || "{}") as Record<string, unknown>;
                   const endpoint = item.name === "consult_dental_knowledge" || item.name === "consult_clinical_catalog" ? "/api/live/knowledge" : item.name === "structure_patient_anamnesis" ? "/api/anamnesis" : "/api/documentos/dictado";

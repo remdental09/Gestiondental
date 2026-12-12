@@ -1,0 +1,10 @@
+# Niza fase 5B: recuperación visual
+
+Flujo de lectura: find_patient → list_patient_images → open_patient_record (tab imagenes, imageId) → review_patient_image. Solo se admite una imagen asociada a la ficha abierta; se comprueba el visor antes y después de consultar. El backend reutiliza get_patient_image con preview:false, que restringe el acceso a propietario, ficha e imagen. Se verifica el MIME, la firma del formato y tamaño; se aceptan JPEG, PNG y WebP hasta 8 MiB. La respuesta al canal de voz no lleva bytes ni URL.
+
+- recover: recupera el original y devuelve un comprobante, no interpretación.
+- photo_quality: únicamente ante solicitud expresa sobre una fotografía clasificada. Devuelve nitidez, iluminación y encuadre (adecuada, limitada, incierta). No es diagnóstico. Radiografías, CBCT, PDF, formatos no admitidos y bandeja sin asignar quedan fuera del motor de IA.
+- El envío de una fotografía a OpenAI queda desactivado por defecto. Para activar: revisar condiciones de tratamiento de datos clínicos, disponibilidad del modelo de visión compatible con Responses y configurar NIZA_VISUAL_ANALYSIS=1 y NIZA_VISUAL_MODEL en el Worker; usa el secreto OPENAI_API_KEY existente. store:false no equivale por sí solo a ausencia de retención. No se envían metadatos de la ficha ni se guarda el resultado. Una imagen puede contener identificadores visibles: usar únicamente si el tratamiento está autorizado.
+- El gasto usa aiLimitResponse y trackAi. No hay repetición automática ante error; no se modifica la base clínica.
+- Pruebas con datos ficticios, revisión de código y Gate obligatorios. Verificar en sesión real con imágenes ficticias antes de activar con pacientes. La comprobación del original no certifica la integridad de cada píxel ni la calidad diagnóstica; el visor confirma que cargó el raster.
+- Referencia de limitación: https://developers.openai.com/api/docs/guides/images-vision (modelos generales no apropiados para interpretar imágenes médicas especializadas). El análisis radiológico requeriría un motor clínicamente validado y una integración separada.
