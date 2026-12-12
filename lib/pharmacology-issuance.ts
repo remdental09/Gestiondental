@@ -4,12 +4,13 @@ import {normalizeAnamnesis} from "./anamnesis.ts";
 import {ageYearsFromBirthDate} from "./drug-safety.ts";
 export const ISSUANCE_REVIEW_VERSION="rx-issuance-v1";
 export type RxSnapshot={id:number;owner_id:string;patient_id:number;kind:string;content:string;created_by:string;status:string;birth_date:string;allergies:string;history:string;patient_updated_at:string;anamnesis_data:string|null;anamnesis_updated_at:string|null};
-export type RxDecision={fingerprint:string;confirmed:true;reason:string;source:string};
+export type RxDecision={fingerprint:string;confirmed:true;reason:string;source:string;channel?:"voice"};
 export function parseRxDecision(value:unknown):RxDecision|null{
  if(!value||typeof value!=="object"||Array.isArray(value))return null;
  const r=value as Record<string,unknown>;
  if(r.confirmed!==true||typeof r.fingerprint!=="string"||!/^[a-f0-9]{64}$/.test(r.fingerprint)||typeof r.reason!=="string"||r.reason.length>2000||typeof r.source!=="string"||r.source.length>1000)return null;
- return {fingerprint:r.fingerprint,confirmed:true,reason:r.reason.trim(),source:r.source.trim()};
+ if(r.channel!==undefined&&r.channel!=="voice")return null;
+ return {fingerprint:r.fingerprint,confirmed:true,reason:r.reason.trim(),source:r.channel==="voice"?"Confirmación por voz declarada por el profesional autenticado":r.source.trim(),...(r.channel==="voice"?{channel:"voice" as const}:{})};
 }
 export function screenRx(snapshot:RxSnapshot,date:string){
  const raw:unknown=JSON.parse(snapshot.content);
@@ -44,3 +45,6 @@ export async function rxFingerprint(snapshot:RxSnapshot,date:string,actor:string
  const digest=await crypto.subtle.digest("SHA-256",bytes);
  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
 }
+
+/** Los límites de cobertura no son alertas mayores. En voz, basta la autorización expresa del folio; si hay alerta mayor se registra el fundamento dictado. */
+export function needsRxReason(result:{requiresReason:boolean;counts:{major:number}},decision:RxDecision){return decision.channel==="voice"?result.counts.major>0:result.requiresReason;}
