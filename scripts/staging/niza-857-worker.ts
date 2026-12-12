@@ -1,3 +1,4 @@
+import {GET as anamnesisGet} from "../../app/api/anamnesis/route";
 import {GET as clinicalGet,POST as clinicalPost} from "../../app/api/clinical/route";
 import {POST as liveSession} from "../../app/api/live/session/route";
 import {GET as usageGet,POST as usagePost} from "../../app/api/live/usage/route";
@@ -46,9 +47,10 @@ export default {async fetch(request:Request,env:TestEnv){
   if(url.pathname==="/api/clinical"){
    if(request.method==="GET")return clinicalGet();
    const b=await request.clone().json().catch(()=>null) as {action?:string;patientId?:number}|null;
-   if(!b||![77,78].includes(Number(b.patientId))||!["addBudget","updateBudget","addBudgetItems","resolveBudgetCreation"].includes(b.action??""))return reply("Acción ajena a la prueba");
+   if(!b||![77,78].includes(Number(b.patientId))||!["addBudget","updateBudget","addBudgetItems","resolveBudgetCreation","listBudgetTrash"].includes(b.action??""))return reply("Acción ajena a la prueba");
    return clinicalPost(request);
   }
+  if(url.pathname==="/api/anamnesis"&&request.method==="GET")return anamnesisGet(request);
   if(url.pathname==="/api/live/session"&&request.method==="POST"){
    if(opened)return reply("Una sola sesión de prueba",429);
    opened=true;return liveSession(request);
