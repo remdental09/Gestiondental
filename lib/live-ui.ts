@@ -24,7 +24,7 @@ export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(
 const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carrito de prestaciones)\b/;
 export const isHumanBudgetControl = (label: string) => HUMAN_BUDGET.test(normalizeLabel(label));
 export const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
-export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; emisión y envío siguen reservados al profesional.";
+export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto.";
 
 
 export const liveUiFunctions = [

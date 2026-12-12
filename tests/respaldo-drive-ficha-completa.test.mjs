@@ -47,7 +47,7 @@ test('toda tabla de la base está decidida: se copia a Drive o se anota por qué
  * internos de usuarios, llaves de enlaces y marcas que cambian solas.
  */
 const NOT_WRITTEN = {
-  patients: ['drive_folder_id', 'updated_at'], evolutions: ['source_document_id', 'backup_status', 'request_id'],
+  patients: ['drive_folder_id', 'updated_at'], evolutions: ['source_document_id', 'backup_status', 'request_id'], budgets: ['creation_request_id'],
   tooth_statuses: ['updated_at'], clinical_images: ['object_key'], patient_documents: ['created_by', 'verify_token'],
   // La imagen de la firma se copia como archivo (se comprueba aparte).
   consent_signatures: ['image', 'token_hash', 'token_expires_at', 'created_at', 'status', 'id', 'document_id'],
@@ -128,7 +128,7 @@ test('cada columna de cada parte de la ficha llega a la copia, y nada de otra fi
   }
   assert.deepEqual(missing, []);
   assert.doesNotMatch(text, /OTRAFICHA|AJENA/);
-  assert.doesNotMatch(text, /PROPIA-(evolutions-request_id|payments-request_id|consent_signatures-token_hash|calendar_events-google_event_id|clinical_images-object_key)/);
+  assert.doesNotMatch(text, /PROPIA-(evolutions-request_id|budgets-creation_request_id|payments-request_id|consent_signatures-token_hash|calendar_events-google_event_id|clinical_images-object_key)/);
   assert.ok(!text.includes(PNG.split(',')[1]), 'la imagen de la firma no va dentro del documento');
   assert.match(text, /Firma 150 - documento 105\.png/);
 });

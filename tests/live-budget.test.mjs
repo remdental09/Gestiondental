@@ -78,3 +78,22 @@ test("protocolo conserva filas originales y no copia datos clínicos",()=>{
  assert.equal(applyVoiceProtocol([previous],[{...row,teeth:[36]}]).ok,false);
  assert.ok(liveBudgetNames.has("list_budget_protocols"));assert.ok(liveBudgetNames.has("apply_budget_protocol"));
 });
+
+import {matchesBudgetMailReview,liveBudgetDeliveryNames} from "../lib/live-budget-delivery.ts";
+test("confirmación de correo vinculada al PDF, destinatario, revisión y expiración",()=>{
+ const expected={id:"review",mode:"detailed",digest:"hash",issuedAt:"date",to:"ficticio@example.test",from:"clinica@example.test",requestToken:2};
+ const review={...expected,expires:1000};
+ assert.equal(matchesBudgetMailReview(review,expected,999),true);
+ for(const change of [{id:"other"},{mode:"total"},{digest:"new"},{to:"other@example.test"},{requestToken:3}])assert.equal(matchesBudgetMailReview(review,{...expected,...change},999),false);
+ assert.equal(matchesBudgetMailReview(review,expected,1000),false);
+ assert.ok(liveBudgetDeliveryNames.has("send_budget_email"));
+});
+test("voz reutiliza PDF y envío reales, no llama a un motor alternativo",()=>{
+ const dialog=readFileSync(new URL("../components/budget-print-dialog.tsx",import.meta.url),"utf8");
+ const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+ assert.match(dialog,/matchesBudgetMailReview\(voiceReview.current/);
+ assert.match(dialog,/if\(!approved\)return \{sent:false,question:/);
+ assert.match(dialog,/return sendNow\(\)/);
+ assert.match(dialog,/uncertainDelivery.current=true/);
+ assert.match(panel,/waitBudgetDelivery\(patientId,budgetId,current\)/);
+});
