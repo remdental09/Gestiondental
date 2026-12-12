@@ -25,7 +25,9 @@ export async function POST(request:Request) {
   const who = await owner(request);
   if (who instanceof Response) return who;
   try {
-    const body = await request.json();
+    const raw: unknown = await request.json();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return fail("Solicitud inválida.");
+    const body = raw as Record<string, unknown>;
     const draft = normalizeProtocol(body);
     if (!draft) return fail("Revisa el nombre, las prestaciones, fases, cantidades y unidades.");
     const customs = draft.rows.some(row => row.customTariffId) ? await listCustom(who) : [];
@@ -41,7 +43,9 @@ export async function DELETE(request:Request) {
   const who = await owner(request);
   if (who instanceof Response) return who;
   try {
-    const {id} = await request.json();
+    const raw: unknown = await request.json();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return fail("Solicitud inválida.");
+    const {id} = raw as Record<string, unknown>;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) return fail("Protocolo inválido.");
     await removeProtocol(who,id);
     return Response.json({ok:true},{headers});
