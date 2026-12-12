@@ -426,8 +426,8 @@ export function ClinicalDictation({
     if (savedSinceOpen.current) {
       voiceOriginRef.current = false;
       savedSinceOpen.current = false;
-      noteOnlyAttempt.current = false;
       setTranscript("");
+      noteOnlyAttempt.current = false;
       setEvolutionTitle("");
       setEvolutionBody("");
       setAttentionDate("");
