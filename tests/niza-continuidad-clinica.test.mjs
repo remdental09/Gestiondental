@@ -15,6 +15,9 @@ test("guardar borrador incompleto exige solicitud explícita, revisión exacta y
  assert.match(ui,/!ready && args.allowIncompleteDraft !== true/);
  assert.match(ui,/Number\(args.expectedRevision\) !== voice.revision/);
  assert.match(ui,/!ready && !info.canSaveDraft/);
+ assert.match(ui,/if \(opening && args.save === true\)/);
+ assert.match(ui,/key !== voice.key/);
+ assert.match(ui,/flushSync\(\(\) =>/);
  assert.match(ui,/saved: true, incompleteDraft: true/);
  assert.match(ui,/No se emitió ni se envió/);
  const emit=read("app/api/documentos/emitir/route.ts");

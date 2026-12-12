@@ -176,7 +176,8 @@ try{
  const edited=await docCall({observaciones:"Pendiente de completar"});assert.notEqual(edited.revision,partial.revision);
  const staleDoc=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:partial.revision});assert.equal(staleDoc.saved,false);assert.equal(syntheticDocs.length,0);
  const combined=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision,emit:true});assert.equal(combined.saved,false);assert.equal(syntheticDocs.length,0);
- const draft=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(draft.saved,true);assert.equal(draft.incompleteDraft,true);assert.equal(syntheticDocs.length,1);assert.equal(syntheticDocs[0].status,"borrador");assert.equal(JSON.parse(syntheticDocs[0].content).observaciones,"Pendiente de completar");
+ const draft=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(draft.saved,true,JSON.stringify(draft));assert.equal(draft.incompleteDraft,true,JSON.stringify(draft));assert.equal(syntheticDocs.length,1);assert.equal(syntheticDocs[0].status,"borrador");assert.equal(JSON.parse(syntheticDocs[0].content).observaciones,"Pendiente de completar");
+ const repeated=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(repeated.saved,false,JSON.stringify(repeated));assert.equal(syntheticDocs.length,1);
  assert.equal(count("/emitir"),2);pass("Borrador incompleto: revisión exacta y autorización separada de emisión");
  assert.equal(errors.length,0,errors.join("; "));
  console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
