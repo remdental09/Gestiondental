@@ -321,24 +321,44 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
   const postItems = pending.map(item => ({ text: item.text, meta: metaOf(item) }));
   const signature = JSON.stringify(postItems);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [glHeight, setGlHeight] = useState<number | null>(null);
+  const [glFrame, setGlFrame] = useState<{ signature: string; height: number } | null>(null);
   // La X lo cierra solo hasta la próxima recarga o inicio de la app (no se guarda): ahí vuelve a aparecer.
   const [dismissed, setDismissed] = useState(false);
-  // Papel 3D (WebGL a mano, carga diferida solo en Inicio). Su alto se ajusta al mensaje completo. Sin WebGL2 queda la versión CSS.
+  // WebGL solo decora el primer vuelo. Después, el papel HTML es la fuente visible
+  // y se actualiza sin volver a usar un contexto gráfico destruido.
   useEffect(() => {
+    setGlFrame(null);
     const canvas = canvasRef.current;
-    if (!canvas || !postItems.length || dismissed) return;
-    let stop: (() => void) | null = null, cancelled = false;
+    if (!canvas || !postItems.length || dismissed || postItPlayed) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    let stop: (() => void) | null = null, cancelled = false, lost = false;
+    let finishTimer: number | undefined;
+    const fallback = () => {
+      if (cancelled || lost) return;
+      lost = true;
+      setGlFrame(null);
+      if (finishTimer !== undefined) window.clearTimeout(finishTimer);
+      const release = stop; stop = null; release?.();
+    };
+    canvas.addEventListener("webglcontextlost", fallback);
     void import("@/lib/postit-gl").then(mod => {
-      if (cancelled) return;
-      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      if (cancelled || lost) return;
       const content = mod.measurePostIt(`Recordatorios · ${postItems.length}`, postItems);
       canvas.style.height = `${content.height + 190}px`;
-      const run = mod.startPostIt(canvas, { content, animate: !postItPlayed, reduceMotion, rightPad: 24, topPad: 150 });
-      if (!run) return;
-      postItPlayed = true; stop = run.stop; setGlHeight(content.height);
-    }).catch(() => { /* queda la versión CSS */ });
-    return () => { cancelled = true; stop?.(); };
+      const run = mod.startPostIt(canvas, { content, animate: true, reduceMotion: false, rightPad: 24, topPad: 150 });
+      if (!run) { fallback(); return; }
+      stop = run.stop;
+      postItPlayed = true;
+      setGlFrame({ signature, height: content.height });
+      // La animación dura DUR segundos más la espera inicial de 300 ms.
+      finishTimer = window.setTimeout(fallback, mod.DUR * 1000 + 350);
+    }).catch(fallback);
+    return () => {
+      cancelled = true;
+      canvas.removeEventListener("webglcontextlost", fallback);
+      if (finishTimer !== undefined) window.clearTimeout(finishTimer);
+      stop?.();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, dismissed]);
   if (!pending.length || dismissed) return null;
@@ -348,9 +368,10 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("recordatorios-panel")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   };
+  const glHeight = glFrame?.signature === signature ? glFrame.height : null;
   const gl = glHeight !== null;
-  return <div className={"postit-wrap relative z-10 self-start max-md:order-2 md:order-last " + (gl ? "postit-gl" : "")} style={gl ? { height: glHeight } : undefined} data-testid="reminder-postit">
-    <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute -top-[150px] right-[-24px] z-20 w-[min(480px,calc(100vw-12px))]" style={{ height: (glHeight ?? 176) + 190 }} />
+  return <div className={"postit-wrap relative z-10 self-start max-md:order-2 md:order-last " + (gl ? "postit-gl" : postItPlayed ? "postit-static" : "")} style={gl ? { height: glHeight } : undefined} data-testid="reminder-postit">
+    <canvas key={signature} ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute -top-[150px] right-[-24px] z-20 w-[min(480px,calc(100vw-12px))]" style={{ height: (glHeight ?? 176) + 190, visibility: gl ? "visible" : "hidden" }} />
     <button type="button" onClick={() => setDismissed(true)} aria-label="Cerrar los recordatorios (vuelven a aparecer al recargar)" title="Cerrar" data-testid="reminder-postit-close" className="postit-x absolute -right-2 -top-3 z-30 grid size-8 place-items-center rounded-full border border-[#c9a420] bg-[#fff8c8] text-[#7a5f00] shadow-md hover:bg-white"><X className="size-4" aria-hidden="true" /></button>
     <div className="postit-fly relative">
     <span className="postit-dust" aria-hidden="true" />
