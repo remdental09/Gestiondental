@@ -31,7 +31,9 @@ export async function readLiveCredit(ownerId: string, now = new Date()): Promise
   if (since) {
     const row = await db.prepare("SELECT SUM(billable_seconds) AS seconds FROM live_session_usage WHERE owner_id = ? AND day >= ? AND created_at >= ?")
       .bind(ownerId, since, countFrom).first<{ seconds: number | null }>();
-    used = Number(row?.seconds) || 0;
+    // Conservative fallback for closed sessions without provider final event; separate from billing.
+    const fallback=await db.prepare("SELECT SUM(MAX(0,e.fallback_seconds-u.billable_seconds)) AS seconds FROM live_session_efficiency e JOIN live_session_usage u ON u.session_id=e.session_id AND u.owner_id=e.owner_id WHERE u.owner_id=? AND u.day>=? AND u.created_at>=? AND u.status!='final' AND e.server_closed=1").bind(ownerId,since,countFrom).first<{seconds:number|null}>();
+    used = (Number(row?.seconds) || 0)+(Number(fallback?.seconds)||0);
   }
   return { ...liveCreditStatus(limitMinutes, used), period, since };
 }

@@ -6,7 +6,7 @@ import { clearLiveFailures, liveFailuresReport, readLiveFailures, type NizaFailu
 import { formatLiveUsd, LIVE_PERIOD_LABEL, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
 
 type Credit = { limitMinutes: number; period: LiveCreditPeriod };
-type Summary = { canEditCredit: boolean; credit: Credit | null; officialOrganizationCost: {amountUsd:number;currency:string}|null; officialCostConfigured:boolean };
+type Summary = { efficiency?:{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}|null; canEditCredit: boolean; credit: Credit | null; officialOrganizationCost: {amountUsd:number;currency:string}|null; officialCostConfigured:boolean };
 
 export function NizaDeveloperPanel() {
   const [summary,setSummary]=useState<Summary|null>(null);
@@ -52,6 +52,16 @@ export function NizaDeveloperPanel() {
         <p className="text-xs text-[#6b6a7c]">{summary.officialOrganizationCost?"Costo reportado para el mes":summary.officialCostConfigured?"No se pudo consultar el costo oficial.":"Falta configurar OPENAI_ADMIN_KEY en el Worker."}</p>
         <p className="mt-2 text-xs text-[#6b6a7c]">Tarifa estimada: US$0,05/min activa y US$0,02/min en espera. Las herramientas y el modelo backend se facturan aparte.</p>
       </div>
+      {summary.efficiency&&<div className="rounded-lg border border-[#dbd2ca] bg-white p-4" data-testid="niza-efficiency">
+        <h3 className="font-semibold">Eficiencia de voz · todas las cuentas</h3>
+        <p className="text-xs text-[#6b6a7c]">Estimaciones por actividad observada, no facturación oficial. {summary.efficiency.measured} sesiones instrumentadas este mes.</p>
+        <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
+          <div>Voz detectada: {Math.round(summary.efficiency.speech/60*10)/10} min</div>
+          <div>Trabajo sin voz: {Math.round(summary.efficiency.work/60*10)/10} min</div>
+          <div>Silencio: {Math.round(summary.efficiency.quiet/60*10)/10} min</div>
+          <div>Cierre servidor sin evento final: {summary.efficiency.unconfirmed}</div>
+        </div>
+      </div>}
       <form className="space-y-2 rounded-lg border border-[#dbd2ca] bg-white p-4" onSubmit={e=>{e.preventDefault();void save();}}>
         <h3 className="font-semibold">Crédito global de Niza</h3>
         <p className="text-xs text-[#6b6a7c]">El límite se aplica a todas las cuentas; cada usuario consume sus propios minutos.</p>

@@ -85,3 +85,12 @@ La estimación de SpeakDent muestra solo sesiones registradas por SpeakDent para
 - La migración `0058_gpt_live_usage.sql` crea `live_session_usage` en D1. Se ejecuta automáticamente antes del despliegue del Worker.
 
 Si no aparece el costo oficial después de publicar, pulsa **Actualizar gasto**. Un error de consulta puede significar que la Admin API key no tiene el permiso de Costs o que OpenAI todavía no ha publicado los datos del periodo. La prueba de voz requiere HTTPS, el secreto de proyecto y acceso del proyecto al modelo.
+
+## Protección económica (fase 1–3)
+
+- Se conserva el apagado local a los 15 s y la protección de trabajo existente. Standby automático sigue deshabilitado.
+- Una reserva D1 por cuenta impide abrir sesiones simultáneas. Se vuelve a leer el crédito con la reserva adquirida.
+- Heartbeat cada 10 s, vigencia de 45 s, límite duro según crédito; cron de un minuto verifica sesiones vencidas y llama hangup oficial. La reserva no se reutiliza hasta confirmar el cierre de una sesión conocida. Si OpenAI no responde, se reintenta.
+- El cierre normal sigue esperando el evento final; releaseMedia y pagehide solicitan también el cierre desde servidor. El cierre no garantiza que un trabajo clínico enviado se haya cancelado; no se repite automáticamente.
+- Métricas aproximadas: tiempo observado, eventos de voz recientes, trabajo sin voz y silencio. No almacenan audio ni texto ni identificadores de pacientes. El panel Desarrollador muestra agregados, no costos facturados. Los cierres sin evento final cuentan conservadoramente para el crédito mediante duración de pared; el gasto oficial no se modifica.
+- Limitaciones: el cron no es un temporizador de precisión de segundos; inicio con respuesta perdida antes de obtener ID no se puede colgar por ID; se requiere validar los cierres reales con OpenAI y en iOS. La independencia de trabajos y el standby son fases posteriores.
