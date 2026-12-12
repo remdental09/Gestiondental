@@ -15,7 +15,7 @@ import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } fr
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
-import { completeReviewReceipt, exactReviewNote, reviewStatusOutput, type ReviewReceipt } from "@/lib/live-review-receipt";
+import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { liveDictationBridge, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
 import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
@@ -1141,7 +1141,7 @@ export function ClinicalDictation({
       const exactId = exactReviewNote(saved.note ? {...saved.note,title,body} : null,date,patientId,reread.notes);
       if (!exactId) throw new Error("No se pudo confirmar la nota por ID, fecha y texto.");
       savedSinceOpen.current = true;
-      if (reviewId) voiceReceiptRef.current = completeReviewReceipt(reviewId,exactId,false,Math.max(1,warnings.length));
+      if (reviewId) voiceReceiptRef.current = completeNoteOnlyReceipt(reviewId,exactId);
       setResult({ok:true,messages:["Evolución guardada y releída. No se aplicaron cambios estructurados."]});
       setNotRecorded(["Los cambios estructurados quedaron pendientes por decisión del profesional."]);
     } catch (cause) {
@@ -1157,7 +1157,7 @@ export function ClinicalDictation({
   const getVoicePlan = (): VoiceReviewPlan => {
     const receipt=voiceReceiptRef.current;
     if (!voiceOriginRef.current || !receipt || !open) return {found:false,ready:false,reviewId:receipt?.reviewId ?? "",message:"No hay una revisión de voz abierta."};
-    if (!outcome) return {found:true,ready:false,reviewId:receipt.reviewId,message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
+    if (!outcome) return {found:true,ready:false,inProgress:structureBusyRef.current,reviewId:receipt.reviewId,message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
     const blockedReasons:string[]=[];
     if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering) blockedReasons.push("La revisión está ocupada, pendiente o ya fue guardada.");
     if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
