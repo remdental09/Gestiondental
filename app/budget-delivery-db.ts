@@ -9,7 +9,7 @@ export async function reserveBudgetDelivery(owner:string,patientId:number,budget
  const row=await db.prepare(BUDGET_DELIVERY_RESERVE_SQL).bind(owner,patientId,budgetId,receipt,documentKey,pdfDigest,previous,now,now,owner,budgetId,previous,previous,owner,patientId,budgetId,documentKey).first<{receipt_id:string}>();
  if(row?.receipt_id===receipt)return {receiptId:receipt,replayed:false};
  if(await pendingBudgetDelivery(owner,budgetId))throw new BudgetDeliveryPending();
- const prior=await db.prepare("SELECT receipt_id,state FROM budget_mail_deliveries WHERE owner_id=? AND patient_id=? AND budget_id=? AND document_key=? AND previous_id=?").bind(owner,patientId,budgetId,documentKey,previous).first<{receipt_id:string;state:string}>();
+ const prior=await (previous?db.prepare("SELECT receipt_id,state FROM budget_mail_deliveries WHERE owner_id=? AND patient_id=? AND budget_id=? AND document_key=? AND previous_id=?").bind(owner,patientId,budgetId,documentKey,previous):db.prepare("SELECT receipt_id,state FROM budget_mail_deliveries WHERE owner_id=? AND patient_id=? AND budget_id=? AND document_key=? AND state='sent' ORDER BY seq DESC LIMIT 1").bind(owner,patientId,budgetId,documentKey)).first<{receipt_id:string;state:string}>();
  if(prior?.state==="sent")return {receiptId:prior.receipt_id,replayed:true};
  throw new BudgetResendChanged();
 }
