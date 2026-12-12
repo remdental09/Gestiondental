@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { budgetLineAmount, parseBudgetDecimal } from "../lib/budget-pricing.ts";
 import { budgetItemsProblem, budgetTotals, normalizeBudgetItems, encodeBudgetData, decodeBudgetData, withBudgetItemIds, preservesPaidBudgetRows } from "../lib/budget-plans.ts";
 import { cartola } from "../lib/payment-allocation.ts";
@@ -37,4 +38,13 @@ test("no se desasocia un abono al editar un plan con pagos", () => {
   assert.equal(preservesPaidBudgetRows(old, [old[1],old[0]]), false);
   assert.equal(preservesPaidBudgetRows(old, [old[0]]), false);
   assert.equal(preservesPaidBudgetRows(old, [{...old[0],amount:120},old[1],{label:"Control",amount:10}]), true);
+});
+
+test("editor compacto mantiene índices reales y selección anatómica", () => {
+  const editor = readFileSync(new URL("../components/budget-plan.tsx", import.meta.url), "utf8");
+  const picker = readFileSync(new URL("../components/zone-picker.tsx", import.meta.url), "utf8");
+  assert.match(editor, /aria-label="Filtrar prestaciones por zona"/);
+  assert.match(editor, /items\.map\(\(item, index\)/);
+  assert.match(editor, /Precio unitario CLP/);
+  assert.match(picker, /aria-label="Selector visual de piezas"/);
 });

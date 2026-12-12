@@ -195,14 +195,20 @@ export function preservesPaidBudgetRows(previous: BudgetItem[], next: BudgetItem
   });
 }
 
+/** Preserve the exact rounding of historical rows; new structured prices use integer basis points. */
+function budgetItemDiscount(item: BudgetItem): number {
+  const percent = item.discountPercent ?? 0;
+  return item.quantity === undefined ? Math.round(item.amount * percent / 100) : Math.round(item.amount * Math.round(percent * 100) / 10000);
+}
+
 export function budgetTotals(items: BudgetItem[]): BudgetTotals {
   const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
-  const discount = items.reduce((sum, item) => sum + Math.round(item.amount * Math.round((item.discountPercent ?? 0) * 100) / 10000), 0);
+  const discount = items.reduce((sum, item) => sum + budgetItemDiscount(item), 0);
   return { subtotal, discount, total: Math.max(0, subtotal - discount) };
 }
 
 export function budgetItemTotal(item: BudgetItem): number {
-  return Math.max(0, item.amount - Math.round(item.amount * Math.round((item.discountPercent ?? 0) * 100) / 10000));
+  return Math.max(0, item.amount - budgetItemDiscount(item));
 }
 
 export function budgetPhases(items: BudgetItem[]): Array<{ name: string; items: BudgetItem[] }> {

@@ -25,6 +25,6 @@ export function budgetLineAmount(quantity: unknown, unitPrice: unknown): number 
   const q = parseBudgetDecimal(quantity, 3), p = parseBudgetDecimal(unitPrice, 2, true);
   if (q === null || p === null || q <= 0 || q > 10000 || p > 1000000000) return null;
   const product = BigInt(Math.round(q * 1000)) * BigInt(Math.round(p * 100));
-  const amount = Number((product + 50000n) / 100000n);
+  const amount = Number((product + BigInt(50000)) / BigInt(100000));
   return amount <= 1000000000 ? amount : null;
 }
