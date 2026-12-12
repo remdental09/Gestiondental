@@ -1,5 +1,5 @@
 import {reviewPrescription,PHARMACOLOGY_REVIEW_VERSION} from "./pharmacology-review.ts";
-import {parseMedications,type ClinicalDocumentContent} from "./clinical-documents.ts";
+import {parseMedications,parseAmount,type ClinicalDocumentContent} from "./clinical-documents.ts";
 import {normalizeAnamnesis} from "./anamnesis.ts";
 import {ageYearsFromBirthDate} from "./drug-safety.ts";
 export const ISSUANCE_REVIEW_VERSION="rx-issuance-v1";
@@ -22,8 +22,18 @@ export function screenRx(snapshot:RxSnapshot,date:string){
  }
  const meds=parseMedications(content.medicamentos);
  if(!meds.length&&!content.prescripcion?.trim())throw Error("La receta no contiene una prescripción.");
- const a=snapshot.anamnesis_data===null?null:normalizeAnamnesis(JSON.parse(snapshot.anamnesis_data));
+ const rawAnamnesis:unknown=snapshot.anamnesis_data===null?null:JSON.parse(snapshot.anamnesis_data);
+ if(snapshot.anamnesis_data!==null&&(!rawAnamnesis||typeof rawAnamnesis!=="object"||Array.isArray(rawAnamnesis)))throw Error("Anamnesis inválida.");
+ const a=rawAnamnesis===null?null:normalizeAnamnesis(rawAnamnesis);
  const review=reviewPrescription(content,{ageYears:ageYearsFromBirthDate(snapshot.birth_date,date),legacyAllergies:snapshot.allergies,legacyHistory:snapshot.history,anamnesis:a});
+ for(const [index,med] of meds.entries()){
+  if(!med.dosis.trim()||!med.via.trim())throw Error("Completa dosis y vía de cada medicamento.");
+  if(med.unidad&&(!parseAmount(med.posologia)||!parseAmount(med.cada)||!parseAmount(med.duracion)))throw Error("Completa la pauta estructurada de cada medicamento.");
+  if(!med.cantidad.trim())review.issues.push({row:index+1,kind:"coverage",message:"Cantidad a dispensar no registrada; confirmar antes de emitir."});
+  if(!med.unidad)review.issues.push({row:index+1,kind:"coverage",message:"Pauta de texto libre; comprobar dosis, frecuencia y duración manualmente."});
+ }
+ if(a&&!a.pregnancy)review.issues.push({row:null,kind:"coverage",message:"Estado de embarazo/lactancia no consignado; confirmar si corresponde."});
+ if(a&&!a.anticoagulants)review.issues.push({row:null,kind:"coverage",message:"Uso de anticoagulantes no confirmado en anamnesis."});
  if(!a)review.issues.push({row:null,kind:"coverage",message:"No hay anamnesis estructurada disponible."});
  if(snapshot.kind==="receta_magistral")review.issues.push({row:null,kind:"coverage",message:"Fórmula magistral: composición, concentración, compatibilidad y preparación requieren revisión manual."});
  const counts={major:review.issues.filter(x=>x.kind==="major").length,precaution:review.issues.filter(x=>x.kind==="precaution").length,coverage:review.issues.filter(x=>x.kind==="coverage").length};
