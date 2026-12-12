@@ -719,7 +719,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     const plan=liveDictationBridge.inspect(patientId,reviewId);
                     if (item.name==="get_clinical_review_plan") output=JSON.stringify(plan);
                     else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."});
-                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,`¿Confirmas guardar la evolución de ${plan.patientName}, fecha ${plan.clinicalDate}, y únicamente los cambios clínicos aceptados que acabamos de revisar?${plan.warnings?.length ? ` Se mantienen estos avisos: ${plan.warnings.join("; ")}. ¿Deseas guardar igualmente?` : ""}`));
+                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,`¿Confirmas guardar la evolución de ${plan.patientName}, fecha ${plan.clinicalDate}${plan.noteOnly ? ", únicamente la nota clínica, sin aplicar cambios estructurados" : ", y únicamente los cambios clínicos aceptados que acabamos de revisar"}?${plan.warnings?.length ? ` Se mantienen estos avisos: ${plan.warnings.join("; ")}. ¿Deseas guardar igualmente?` : ""}`));
                     else output=JSON.stringify(await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}));
                   }
                 } else if (item.name === "get_clinical_review_status") {
