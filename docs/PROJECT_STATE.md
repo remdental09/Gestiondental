@@ -6,6 +6,9 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## Protocolos reutilizables (fase 4, 12 de diciembre de 2026)
+- Plantillas personales con nombre genérico, prestaciones, fases, cantidad y unidad; migración aditiva 0064. Ejemplos editables de implantología, rehabilitación por arcada, periodoncia y endodoncia/restauración. No trasladan datos de pacientes, zonas, descuentos, historial ni precios previos. Aplicación explícita al borrador, consulta arancel vigente y conserva filas existentes. Resumen de subtotales por etapa. Rama dependiente de #851; falta gate, revisión y prueba real.
+
 ## Aranceles inteligentes (fase 3, 12 de diciembre de 2026)
 - Preferencias individuales por código del catálogo o ID de prestación propia: favorito y unidad de cobro editable. Migración aditiva 0063. Búsqueda del presupuesto prioriza favoritos y prestaciones con precio; respeta las ocultas y nombres propios. Se muestra el arancel al seleccionar, sin recalcular presupuestos anteriores ni multiplicar por piezas automáticamente. Pendientes: gate y prueba funcional, fusión autorizada.
 
