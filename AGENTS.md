@@ -35,7 +35,8 @@ El usuario es un dentista que quiere dedicarse a la clínica, no a la administra
 ## Control de calidad (gate)
 - `npm run check` (tipos + pruebas) debe pasar antes de abrir un PR; en GitHub, `.github/workflows/gate.yml` ejecuta tipos, pruebas y compilación en cada PR y el despliegue a Cloudflare repite tipos y pruebas antes de publicar.
 - Todo cambio clínico lleva su caso en `tests/`. Los cambios al odontograma, COP-D, presupuestos o respaldos se validan con una segunda revisión independiente contra la especificación antes de fusionar.
-- Fusionar a `main` solo cuando el usuario lo pida («fusiona»).
+- Fusionar a `main` solo con autorización expresa del usuario («fusiona» o «modo autónomo completo» para un alcance concreto), y únicamente tras superar los controles obligatorios.
+- Para «modo autónomo completo», cargar `.agents/skills/speakdent-autonomous-development/SKILL.md` y completar su ciclo de extremo a extremo sin aprobaciones intermedias innecesarias. La autorización no se extiende a PR ajenos ni a cambios de alcance. En modo diagnóstico o desarrollo sin autorización de publicación, no fusionar.
 - `docs/PROJECT_STATE.md` guarda lo vigente; lo histórico se resume, no se acumula.
 
 ## Entrega con prueba
