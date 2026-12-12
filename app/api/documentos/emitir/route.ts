@@ -1,9 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
+import { isStaffRole } from "@/lib/role-policy";
+import { clinicalReviewer } from "@/lib/pharmacology-validation";
+import { loadRxSnapshot, issueReviewedRx } from "@/app/pharmacology-issuance-db";
+import { screenRx, rxFingerprint, parseRxDecision } from "@/lib/pharmacology-issuance";
+import { santiagoToday } from "@/lib/dictation/spoken";
 import { getDb } from "@/db";
 import { patientDocuments } from "@/db/schema";
-import { habilitacionNoun, requiresHabilitacionQr } from "@/lib/clinical-documents";
+import { habilitacionNoun, requiresHabilitacionQr, isPrescriptionKind } from "@/lib/clinical-documents";
 import { documentHash, newVerifyToken } from "@/lib/document-verification";
 import { loadApprovedRegistrations, loadRegistration, publicRegistration } from "@/app/prestador-db";
 import { loadProfileTitles } from "@/app/clinician-profile-db";
@@ -17,8 +22,9 @@ export async function POST(request: Request) {
   await ensureDocumentIssuanceColumns();
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión para emitir documentos.", 401);
+  if (isStaffRole(spaceRoleOf(user))) return fail("Acceso no permitido.", 403);
   if (request.headers.get("origin") !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
-  const body = await request.json().catch(() => null) as { id?: unknown } | null;
+  const body = await request.json().catch(() => null) as { id?: unknown; rxReview?: unknown } | null;
   const id = Number(body?.id);
   if (!Number.isSafeInteger(id) || id < 1) return fail("Documento no válido.");
   try {
@@ -35,15 +41,32 @@ export async function POST(request: Request) {
       if (reg?.status !== "aprobado") return fail(`Para emitir ${noun}, sube tu certificado de inscripción de la Superintendencia de Salud y espera su aprobación.`, 403);
       if (!publicRegistration(reg).qrUrl) return fail(`Para emitir ${noun} falta el QR de tu certificado de la Superintendencia. Vuelve a subir el certificado (PDF).`, 403);
     }
+    const prescription = isPrescriptionKind(doc.kind);
+    const actor = personalIdOf(user);
+    const decision = prescription ? parseRxDecision(body?.rxReview) : null;
+    if (prescription && (!decision || doc.createdBy !== actor)) return fail("El autor profesional debe completar personalmente la revisión farmacológica en la vista previa antes de emitir.", 409);
     const issuedAt = new Date().toISOString();
     const verifyToken = newVerifyToken();
     const contentHash = await documentHash({ ownerId: doc.ownerId, patientId: doc.patientId, kind: doc.kind, title: doc.title, content: doc.content, createdBy: doc.createdBy, createdByName: doc.createdByName, issuedAt });
     // Solo emite si sigue siendo borrador (evita doble emisión simultánea).
-    const [issued] = await db.update(patientDocuments).set({ status: "emitido", issuedAt, verifyToken, contentHash })
-      .where(and(eq(patientDocuments.id, id), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.status, "borrador"))).returning();
+    let issued: typeof doc | undefined;
+    if (prescription && decision) {
+      if (!clinicalReviewer(await loadRegistration(actor))) return fail("Se requiere inscripción aprobada como cirujano dentista.", 403);
+      const s = await loadRxSnapshot(user.userId,id,doc.patientId);
+      if (!s || s.created_by !== actor || s.status !== "borrador" || s.content !== doc.content) return fail("La receta cambió; vuelve a revisarla.",409);
+      const date = santiagoToday();
+      const result = screenRx(s,date);
+      if (await rxFingerprint(s,date,actor) !== decision.fingerprint) return fail("La receta o los antecedentes cambiaron. Repite el cribado.",409);
+      if (result.requiresReason && !decision.reason) return fail("Registra el fundamento clínico de tu decisión ante las alertas o límites.",409);
+      if (!await issueReviewedRx(s,actor,decision,result.counts,issuedAt,verifyToken,contentHash)) return fail("No se emitió la receta: cambió la revisión o los antecedentes.",409);
+      issued = (await db.select().from(patientDocuments).where(and(eq(patientDocuments.id,id),eq(patientDocuments.ownerId,user.userId),eq(patientDocuments.verifyToken,verifyToken))).limit(1))[0];
+    } else {
+      [issued] = await db.update(patientDocuments).set({ status: "emitido", issuedAt, verifyToken, contentHash })
+        .where(and(eq(patientDocuments.id, id), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.status, "borrador"),eq(patientDocuments.content,doc.content))).returning();
+    }
     if (!issued) {
       const [again] = await db.select().from(patientDocuments).where(and(eq(patientDocuments.id, id), eq(patientDocuments.ownerId, user.userId))).limit(1);
-      return again ? Response.json({ document: await withRegistration(again) }, { headers: { "Cache-Control": "no-store" } }) : fail("Documento no encontrado.", 404);
+      return again?.status === "emitido" ? Response.json({ document: await withRegistration(again) }, { headers: { "Cache-Control": "no-store" } }) : fail("Documento no encontrado.", 404);
     }
     if (doc.replacesId) {
       await db.update(patientDocuments).set({ revokedAt: issuedAt, revokedReason: "reemplazado", status: "reemplazado" })
