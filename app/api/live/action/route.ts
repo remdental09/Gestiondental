@@ -1,9 +1,9 @@
-import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
+import { getChatGPTUser, managesSpace, spaceRoleOf } from "@/app/chatgpt-auth";
 import { pageLiveRead, splitLiveReadArgs, validResponseOffset } from "@/lib/live-read-pagination";
 import { clinicalRpc, liveNames, liveWrites } from "@/lib/live-clinical";
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
-  if (!user || !managesSpace(user) || request.headers.get("origin") !== new URL(request.url).origin) return new Response(null,{status:403});
+  if (!user || !["titular","admin","dentista"].includes(spaceRoleOf(user)) || request.headers.get("origin") !== new URL(request.url).origin) return new Response(null,{status:403});
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return new Response(null,{status:400});
   const data = body as {name:string;args:Record<string,unknown>;approved?:boolean};
@@ -12,6 +12,8 @@ export async function POST(request: Request) {
   const offset=args.offset??0;
   if (!validResponseOffset(offset)||!validResponseOffset(responseOffset)) return new Response(null,{status:400});
   if (liveWrites.includes(data.name)) {
+    // The legacy MCP write path uses the clinical owner as author. Do not silently attribute an invited dentist’s write to the clinic owner.
+    if (!managesSpace(user)) return Response.json({error:"Realiza esta escritura mediante el formulario clínico de tu cuenta."},{status:403});
     if (offset !== 0 || responseOffset !== 0 || responseVersion !== undefined) return new Response(null,{status:400}); // nunca repetir una escritura por paginación
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
