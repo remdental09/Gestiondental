@@ -495,6 +495,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   let manualArgs: Record<string, unknown> = {};
                   try { manualArgs = JSON.parse(item.arguments || "{}"); } catch { manualArgs = {}; }
                   output = JSON.stringify(consultNizaManual({ query: typeof manualArgs.query === "string" ? manualArgs.query : "", screen: placeRef.current }));
+                } else if (item.name === "consult_reviewed_regimen") {
+                  try {
+                    const args=JSON.parse(item.arguments||"{}") as Record<string,unknown>;
+                    const params=new URLSearchParams();
+                    for(const key of ["drug","indication","presentation"])if(typeof args[key]==="string")params.set(key,String(args[key]).slice(0,500));
+                    const res=await fetch("/api/documentos/referencia-farmacologica?"+params,{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(10000)});
+                    const reference=await res.json();
+                    output=JSON.stringify(res.ok?reference:{found:false,proposalAllowed:false,message:"Referencia no disponible; el profesional dicta la pauta."});
+                  }catch{output=JSON.stringify({found:false,proposalAllowed:false,message:"Referencia no disponible; el profesional dicta la pauta."});}
                 } else if (liveVademecumNames.has(item.name)) {
                   let vademecumArgs: Record<string, unknown> = {};
                   try { vademecumArgs = JSON.parse(item.arguments || "{}"); } catch { vademecumArgs = {}; }
