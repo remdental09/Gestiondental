@@ -9,6 +9,8 @@ import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dict
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { NizaTrace, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
+import { incidentFromTrace } from "@/lib/live-diagnostic-history";
+import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
@@ -789,7 +791,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
-              recordNizaTrace(trace.finish(output));
+              const finishedTrace=trace.finish(output);
+              recordNizaTrace(finishedTrace);
+              const incident=incidentFromTrace(finishedTrace,diagnosticSample(item.name,output,performance.now()-diagnosticStarted));
+              // Telemetría técnica de mejor esfuerzo: nunca bloquea una respuesta clínica ni reintenta.
+              if(incident)void fetch("/api/live/diagnostic-history",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(incident),keepalive:true}).catch(()=>undefined);
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
               try {
                 const taskArgs = (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();

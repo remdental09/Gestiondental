@@ -41,6 +41,6 @@ test("instrumentación conectada al orquestador y vista técnica",()=>{
  const ui=readFileSync(new URL("../components/niza-diagnostics.tsx",import.meta.url),"utf8");
  assert.match(panel,/new NizaTrace\(item.name,diagnosticStarted-enqueuedAt\)/);
  assert.match(panel,/trace.run\("post_read"/);
- assert.match(panel,/recordNizaTrace\(trace.finish\(output\)\)/);
+ assert.match(panel,/const finishedTrace=trace.finish\(output\)/);assert.match(panel,/recordNizaTrace\(finishedTrace\)/);
  assert.match(ui,/technical&&<details/);assert.match(ui,/niza-diagnostic-traces/);
 });
