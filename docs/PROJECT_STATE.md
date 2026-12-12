@@ -6,6 +6,9 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## Smart Budget (12 de diciembre de 2026)
+- PR #849 en desarrollo: precios unitarios y cantidades decimales, CLP enteros, descuentos fijos o porcentuales, selector de zonas/piezas y resumen lateral. Mantiene formato anterior y pagos históricos; no permite reordenar ni quitar filas con pagos hasta migrar asignaciones de forma segura. Ver `docs/SMART-BUDGET-FASES-1-2.md`. Pendientes: gate del SHA final, revisión independiente, prueba funcional, fusión autorizada y publicación.
+
 ## Desarrollo autónomo (12 de diciembre de 2026)
 - El protocolo `speakdent-autonomous-development` vive en `.agents/skills/` y se activa mediante «modo autónomo completo» con alcance autorizado. Conserva el gate, la revisión independiente aplicable, la trazabilidad por SHA y la verificación de publicación. Los modos diagnóstico y desarrollo no autorizan fusionar.
 - PR #841 fusionado: Configuración conserva ajustes y consumo personales; `/desarrollador` concentra créditos globales, gasto oficial, diagnóstico técnico, fallos y estado de tareas. Autorización en servidor para las dos cuentas configuradas; 3.016 pruebas aprobadas. Verificación de despliegue y navegador por separado.

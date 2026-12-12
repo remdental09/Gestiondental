@@ -48,3 +48,13 @@ test("editor compacto mantiene índices reales y selección anatómica", () => {
   assert.match(editor, /Precio unitario CLP/);
   assert.match(picker, /aria-label="Selector visual de piezas"/);
 });
+
+test("descuento fijo excluyente y cartola con pesos enteros", () => {
+  const row = {label:"Prueba", amount:1500, quantity:1.5, unitPrice:1000, discountAmount:250};
+  const normalized = normalizeBudgetItems([row]);
+  assert.deepEqual(normalized, [row]);
+  assert.deepEqual(budgetTotals(normalized), {subtotal:1500, discount:250, total:1250});
+  assert.equal(cartola(normalized, []).total, 1250);
+  for (const discountAmount of [-1, 1501, 1.5, null]) assert.equal(budgetItemsProblem([{...row,discountAmount}]).field,"discount");
+  assert.equal(budgetItemsProblem([{...row,discountPercent:10}]).field,"discount");
+});

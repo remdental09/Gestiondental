@@ -168,7 +168,8 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     });
     if (changed) onChange(next);
   }, [items, prices, customs, onChange]);
-  return <div className="space-y-3">
+  return <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(220px,0.42fr)]">
+    <div className="min-w-0 space-y-3">
     <div className="flex items-center justify-between gap-3">
       <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6e6b7b]">Selecciona una zona y abre solo la prestación que quieras editar.</p></div>
       <Button type="button" variant="outline" size="sm" disabled={items.length >= MAX_BUDGET_ITEMS} onClick={() => { setFilter("Todas"); setExpanded(rowKeys.next); onChange([...items, { itemId: crypto.randomUUID(), label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }]); }}><Plus className="mr-1 size-4"/>Agregar</Button>
@@ -184,17 +185,20 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
         <label className="min-w-0 space-y-1 text-sm font-medium">Unidad de cobro<select value={item.billingUnit ?? priceUnitFromName(item.label) ?? "prestación"} onChange={event => update(index, { billingUnit: event.target.value as BillingUnit })} className="block min-h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2">{BILLING_UNITS.map(unit => <option key={unit}>{unit}</option>)}</select></label>
         <BudgetDecimalField label="Precio unitario CLP" value={item.unitPrice ?? item.amount} scale={2} grouped onChange={value => updatePricing(index, item.quantity ?? 1, value ?? NaN)} invalid={problem === "amount"}/>
         {arancelFor(item, prices, customs) ? <span className="self-end text-xs text-[#6e6b7b]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}
-        <BudgetDecimalField label="Descuento (%)" value={item.discountPercent ?? 0} scale={2} onChange={value => update(index, { discountPercent: value ?? NaN })} invalid={problem === "discount"}/>
+        <div className="space-y-2"><div className="flex flex-wrap gap-1" role="group" aria-label="Tipo de descuento">{(["%", "$"] as const).map(mode => <button type="button" key={mode} aria-pressed={mode === "$" ? item.discountAmount !== undefined : item.discountAmount === undefined} className="rounded-md border border-[#e9e0d8] px-3 py-1.5 text-xs aria-pressed:bg-[#594775] aria-pressed:text-white" onClick={() => { if (mode === "$" && item.discountAmount === undefined) update(index, { discountAmount: 0, discountPercent: undefined }); if (mode === "%" && item.discountAmount !== undefined) update(index, { discountAmount: undefined, discountPercent: 0 }); }}>{mode === "$" ? "Monto fijo" : "Porcentaje"}</button>)}</div>{item.discountAmount !== undefined ? <BudgetDecimalField key="fixed" label="Descuento CLP" value={item.discountAmount} scale={0} grouped onChange={value => update(index, { discountAmount: value ?? NaN, discountPercent: undefined })} invalid={problem === "discount"}/> : <BudgetDecimalField key="percent" label="Descuento (%)" value={item.discountPercent ?? 0} scale={2} onChange={value => update(index, { discountPercent: value ?? NaN, discountAmount: undefined })} invalid={problem === "discount"}/>}</div>
         <div className="flex items-end justify-between gap-3 pb-2 text-sm"><span className="text-[#6e6b7b]">Total de la prestación</span><strong>{money(budgetItemTotal(item))}</strong></div>
       </div>}
     </section>; })}
-    <div className="rounded-xl bg-[#f7f1eb] p-4 text-sm">
+    </div>
+    <aside className="min-w-0 rounded-xl bg-[#f7f1eb] p-4 text-sm lg:sticky lg:top-0" aria-label="Resumen del presupuesto">
+      <h4 className="mb-3 font-semibold text-[#534f61]">Resumen del plan</h4>
       {(() => { const totals = budgetTotals(items); return <>
         <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
         <div className="mt-1 flex justify-between text-[#646072]"><span>Descuentos</span><span>−{money(totals.discount)}</span></div>
         <div className="mt-3 flex justify-between border-t border-[#d2e7e2] pt-3 text-base font-semibold"><span>Total del plan</span><span className="text-[#594775]">{money(totals.total)}</span></div>
+        <p className="mt-3 text-xs text-[#6e6b7b]">El total incluye todas las zonas, aunque estés filtrando una.</p>
       </>; })()}
-    </div>
+    </aside>
   </div>;
 }
 
@@ -292,7 +296,7 @@ export function BudgetCard({
             <span className="min-w-0 flex-1 basis-56">
               <span className={done ? "font-medium" : ""}>{item.label}</span>
               {item.code ? <span className="ml-2 text-xs text-[#6e6b7b]">Cód. {item.code}</span> : null}
-              {item.discountPercent ? <span className="ml-2 text-xs text-[#4b3b62]">−{item.discountPercent}%</span> : null}
+              {item.discountAmount ? <span className="ml-2 text-xs text-[#4b3b62]">−{money(item.discountAmount)}</span> : item.discountPercent ? <span className="ml-2 text-xs text-[#4b3b62]">−{item.discountPercent}%</span> : null}
               {itemWhereText(item) && <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#4b3b62]" data-testid={`budget-where-${budget.id}-${index}`}><MapPin className="size-3.5 shrink-0 text-[#c95f35]" aria-hidden="true"/>{itemWhereText(item)}</span>}
               {payments.length > 0 && (money2.items[index]?.paid ?? 0) > 0 && <span className="mt-0.5 block text-xs text-[#646072]" data-testid={`budget-item-paid-${budget.id}-${index}`}>Pagado {money(money2.items[index].paid)}{money2.items[index].saldo > 0 ? ` · saldo ${money(money2.items[index].saldo)}` : " · pagado completo"}</span>}
               {state === "iniciada" && <span className="mt-0.5 block text-xs font-medium text-sky-800" data-testid={`budget-started-${budget.id}-${index}`}>Iniciada{item.startedOn ? ` el ${displayIso(item.startedOn)}` : ""}</span>}

@@ -1134,6 +1134,7 @@ async function handlePost(request: Request) {
         await trashBudgets(trash, ownerId, patientId, [budgetId], (await getChatGPTUser())?.email ?? "");
         return Response.json({ removedBudgetId: budgetId });
       }
+      if (linkedPayments.length && !preservesPaidBudgetRows(data.items, items)) return error("Este plan tiene abonos. Quitar una prestación podría cambiar su asignación; revisa los abonos antes.", 409);
       if (budgetTotals(items).total < paid) return error("Al quitar esta prestación el total quedaría bajo los pagos ya registrados. Revisa los abonos antes.", 409);
       const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
@@ -1197,7 +1198,7 @@ async function handlePost(request: Request) {
         const budgetDate = string(input.clinicalDate, 10);
         const t = now();
         const createdAt = /^\d{4}-\d{2}-\d{2}$/.test(budgetDate) && !Number.isNaN(Date.parse(budgetDate)) && budgetDate <= t.slice(0, 10) ? `${budgetDate}T12:00:00.000Z` : t;
-        const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: encodeBudgetData(items, { isAlternative: false, parentBudgetId: null }), status: "Borrador", createdAt }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
+        const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: encodeBudgetData(withBudgetItemIds(items), { isAlternative: false, parentBudgetId: null }), status: "Borrador", createdAt }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
         return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) }, { status: 201 });
       }
       if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
@@ -1208,7 +1209,7 @@ async function handlePost(request: Request) {
       if (data.isAlternative) return error("Las alternativas son solo cotizaciones; agrega la prestación al plan principal.", 409);
       const merged = normalizeBudgetItems([...data.items, ...items], true);
       if (!merged) return error("El presupuesto quedaría con más prestaciones de las permitidas; crea uno nuevo.", 409);
-      const [b] = await db.update(budgets).set({ items: encodeBudgetData(merged, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ items: encodeBudgetData(withBudgetItemIds(merged), data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "selectBudgetAlternative") {

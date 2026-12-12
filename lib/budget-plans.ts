@@ -12,6 +12,8 @@ export type BudgetItem = {
   billingUnit?: BillingUnit;
   phase?: string;
   discountPercent?: number;
+  /** Descuento fijo en pesos enteros. Excluyente con el descuento porcentual. */
+  discountAmount?: number;
   /** Código del catálogo de prestaciones (7 dígitos), si la prestación se eligió o reconoció allí. */
   code?: string;
   /** Piezas FDI a las que corresponde la prestación (11–48 permanentes, 51–85 temporales). */
@@ -138,7 +140,9 @@ export function budgetItemsProblem(value: unknown, allowZero = false): BudgetIte
     if (!Number.isFinite(amount) || amount < (allowZero ? 0 : 1)) return { index, field: "amount", message: `Prestación ${n} ${name}: falta el valor en pesos.` };
     if (!Number.isSafeInteger(amount)) return { index, field: "amount", message: `Prestación ${n} ${name}: el valor debe ser en pesos enteros, sin decimales.` };
     if (amount > 1_000_000_000) return { index, field: "amount", message: `Prestación ${n} ${name}: el valor supera $1.000.000.000.` };
-    if (readDiscount(item.discountPercent) === null) return { index, field: "discount", message: `Prestación ${n} ${name}: el descuento debe ser un porcentaje entre 0 y 100.` };
+    const percent = readDiscount(item.discountPercent);
+    if (percent === null) return { index, field: "discount", message: `Prestación ${n} ${name}: el descuento debe ser un porcentaje entre 0 y 100.` };
+    if (item.discountAmount !== undefined && (typeof item.discountAmount !== "number" || !Number.isSafeInteger(item.discountAmount) || item.discountAmount < 0 || item.discountAmount > amount || percent > 0)) return { index, field: "discount", message: `Prestación ${n} ${name}: el descuento fijo no puede superar el importe ni combinarse con un porcentaje.` };
     subtotal += amount;
     if (subtotal > 1_000_000_000) return { index: null, field: "total", message: "El total del plan supera $1.000.000.000." };
   }
@@ -173,7 +177,7 @@ export function normalizeBudgetItems(value: unknown, allowZero = false): BudgetI
     const derivedTeeth = !teeth.length && !zone ? labelTeeth(label) : [];
     const pricing = item.quantity !== undefined && item.unitPrice !== undefined
       ? { quantity: parseBudgetDecimal(item.quantity, 3)!, unitPrice: parseBudgetDecimal(item.unitPrice, 2, true)! } : {};
-    items.push({ label, amount, ...pricing, ...(typeof item.itemId === "string" ? { itemId: item.itemId } : {}), ...(item.billingUnit ? { billingUnit: item.billingUnit as BillingUnit } : {}), ...(phase ? { phase } : {}), ...(discountPercent ? { discountPercent } : {}), ...(code ? { code } : {}), ...(teeth.length ? { teeth } : derivedTeeth.length ? { teeth: derivedTeeth } : {}), ...(zone ? { zone } : {}), ...(area ? { area } : {}), ...(doneOn ? { doneOn } : {}), ...(surfaces.length ? { surfaces } : {}), ...(status ? { status } : {}), ...(startedOn ? { startedOn } : {}), ...(professional ? { professional } : {}) });
+    items.push({ label, amount, ...pricing, ...(typeof item.itemId === "string" ? { itemId: item.itemId } : {}), ...(item.billingUnit ? { billingUnit: item.billingUnit as BillingUnit } : {}), ...(phase ? { phase } : {}), ...(discountPercent ? { discountPercent } : {}), ...(typeof item.discountAmount === "number" ? { discountAmount: item.discountAmount } : {}), ...(code ? { code } : {}), ...(teeth.length ? { teeth } : derivedTeeth.length ? { teeth: derivedTeeth } : {}), ...(zone ? { zone } : {}), ...(area ? { area } : {}), ...(doneOn ? { doneOn } : {}), ...(surfaces.length ? { surfaces } : {}), ...(status ? { status } : {}), ...(startedOn ? { startedOn } : {}), ...(professional ? { professional } : {}) });
   }
   return items;
 }
@@ -196,7 +200,8 @@ export function preservesPaidBudgetRows(previous: BudgetItem[], next: BudgetItem
 }
 
 /** Preserve the exact rounding of historical rows; new structured prices use integer basis points. */
-function budgetItemDiscount(item: BudgetItem): number {
+export function budgetItemDiscount(item: BudgetItem): number {
+  if (item.discountAmount !== undefined) return item.discountAmount;
   const percent = item.discountPercent ?? 0;
   return item.quantity === undefined ? Math.round(item.amount * percent / 100) : Math.round(item.amount * Math.round(percent * 100) / 10000);
 }

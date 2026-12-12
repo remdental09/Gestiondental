@@ -72,3 +72,11 @@ test('el PDF profesional con todos los datos y varias fases se genera en los tre
     assert.equal((await PDFDocument.load(bytes)).getTitle(), 'Presupuesto de tratamiento N° 783');
   }
 });
+
+test("PDF con cantidades, precios decimales y descuento fijo", async () => {
+  const items = [{label:"Prestación de prueba", amount:1500, quantity:1.5, unitPrice:1000.1, billingUnit:"sesión", discountAmount:250}];
+  for (const mode of ["detailed","total","no-prices"]) {
+    const bytes = await buildBudgetPdf({...base, mode, budget:{title:"Plan ficticio",date:"12 dic 2026",items}});
+    assert.ok(await pageCount(bytes) >= 1);
+  }
+});
