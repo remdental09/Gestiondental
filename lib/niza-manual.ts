@@ -113,7 +113,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
     rules: [
       "Atención nueva: abre la ficha y usa structure_clinical_evolution una vez; revisa la hoja. Para corregir un borrador de respaldo, get_current_evolution_draft y revise_current_draft.",
       "Evolución ya guardada: list_patient_evolutions + get_evolution y revise_existing_evolution con el texto íntegro. Nunca append para corregir.",
-      "Guarda la hoja tras el sí y consulta get_clinical_review_status con reviewId y patientId. Solo verified=true y saved=true prueban guardado completo. save_reviewed_evolution solo guarda el respaldo.",
+      "Lee get_clinical_review_plan; si ready, save_clinical_review con revision y sí con confirmationId. Si hay bloqueos, acláralos, no pulses Guardar. Comprueba verified y saved; save_reviewed_evolution solo es respaldo.",
       "Antes de append, get_current_evolution_draft: si ya hay borrador, corrígelo (no crees otro). created=true = quedó en pantalla sin guardar.",
     ],
     help: ["dictar", "rectificar"],
