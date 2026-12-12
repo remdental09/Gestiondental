@@ -36,5 +36,7 @@ test("correo exige confirmación del destinatario y huella; compartir usa archiv
   assert.ok(mail.indexOf("verifyBudgetDocument(confirmation, pdf.bytes)") < mail.indexOf("await sendMailWithSender(sender"));
   assert.match(dialog,/navigator\.share\(shareData\)/);
   assert.match(dialog,/files:\[pdfFile\]/);
-  assert.match(dialog,/confirmation:\{\.\.\.documentProof,\.\.\.target\}/);
+  assert.match(dialog,/confirmation:\{\.\.\.documentProof,to:target.to,from:target.from\}/);
+  assert.ok(mail.indexOf("await reserveBudgetDelivery(")<mail.indexOf("await sendMailWithSender(sender"));
+  assert.match(dialog,/resendOf:deliberate.receiptId/);
 });
