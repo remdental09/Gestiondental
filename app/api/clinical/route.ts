@@ -441,7 +441,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
   const action = input.action, patientId = Number(input.patientId);
   try {
     // The browser's immutable origin must agree with the authenticated space, even if another tab switched it during save.
-    if(action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"){
+    if(action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"){
       const actualScope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalIdOf(actor)])));
       if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen del presupuesto no coincide. Actualiza la ficha antes de guardar.",409);
     }
