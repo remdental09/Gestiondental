@@ -11,6 +11,7 @@ import {
   SIGN_ACCEPTANCE, SIGN_LINK_HOURS, cleanSignatureImage, cleanSignerText, identityMatches, identityRequired, isSignLinkActive, isSignerRole,
   sha256Hex, shortPatientName, signatureHash,
 } from "@/lib/consent-signature";
+import { documentTypeOf } from "@/lib/patient-document";
 import { isVerifyToken, shortCode } from "@/lib/document-verification";
 import { sendSignedCopy } from "@/app/document-pdf";
 
@@ -68,10 +69,19 @@ document.getElementById('clear').addEventListener('click',function(){ctx.clearRe
 var rep=document.getElementById('rep');
 function roleChanged(){rep.style.display=document.querySelector('input[name=role]:checked').value==='representante'?'block':'none';}
 document.querySelectorAll('input[name=role]').forEach(function(r){r.addEventListener('change',roleChanged);});roleChanged();
+var ident=document.getElementById('ident');
+if(ident&&ident.dataset.rut==='1'){
+ ident.addEventListener('input',function(){
+  var raw=ident.value.toUpperCase().replace(/[^0-9K]/g,'').slice(0,10);
+  var body=raw.slice(0,-1).replace(/K/g,''),dv=raw.slice(-1);
+  ident.value=body?body.replace(/\\B(?=(\\d{3})+(?!\\d))/g,'.')+'-'+dv:dv;
+ });
+}
 var msg=document.getElementById('msg'),btn=document.getElementById('send');
 function say(t){msg.textContent=t;msg.style.display='block';}
 btn.addEventListener('click',function(){
  msg.style.display='none';
+ if(ident&&!ident.value.trim()){say('Escribe el documento completo del paciente.');ident.focus();return;}
  if(!document.getElementById('accept').checked){say('Marca la declaración antes de firmar.');return;}
  if(length<120){say('Dibuja tu firma en el recuadro.');return;}
  var role=document.querySelector('input[name=role]:checked').value;
@@ -97,8 +107,9 @@ export async function GET(request: Request) {
   const clinic = profile?.clinicName ?? "";
   const section = ([key, label]: [string, string]) => content[key]?.trim() ? `<h2 style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#736289;margin:16px 0 4px">${esc(label)}</h2><p style="margin:0;font-size:14px;line-height:1.55;white-space:pre-wrap">${esc(content[key]!.trim())}</p>` : "";
   const input = "width:100%;box-sizing:border-box;padding:11px;border:1px solid #ded6cf;border-radius:8px;font-size:16px;margin-top:4px";
+  const rut = documentTypeOf(patient.rut) === "rut";
   const identity = identityRequired(patient.rut)
-    ? `<label style="display:block;margin-top:14px;font-size:14px;font-weight:bold">Para confirmar tu identidad, escribe los últimos 4 caracteres del documento de identidad del paciente (sin puntos ni guion; en el RUT incluye el dígito verificador)<input id="ident" autocomplete="off" maxlength="12" style="${input}"></label>` : "";
+    ? `<label style="display:block;margin-top:14px;font-size:14px;font-weight:bold">${rut ? "RUT completo del paciente" : "Documento de identidad completo del paciente"}<input id="ident" data-rut="${rut ? "1" : "0"}" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="${rut ? 14 : 40}" required style="${input}"></label>` : "";
   return page("Firma del consentimiento informado",
     `<div id="card"><p style="margin:0;font-size:13px;color:#6e6b7b">${esc(clinic)}${clinic && doc.createdByName ? " · " : ""}${esc(doc.createdByName)}</p>` +
     `<h1 style="font-size:20px;margin:4px 0 2px">Consentimiento informado</h1><p style="margin:0;font-size:14px">Paciente: <strong>${esc(shortPatientName(patient.name))}</strong></p>` +
@@ -128,7 +139,7 @@ export async function POST(request: Request) {
   if (body?.accept !== true) return json({ error: "Marca la declaración antes de firmar." }, 400);
   const image = cleanSignatureImage(body.image);
   if (!image) return json({ error: "La firma no es válida. Vuelve a firmar en el recuadro." }, 400);
-  if (!identityMatches(body.identity, patient.rut)) return json({ error: "Los últimos 4 caracteres del documento no coinciden con la ficha." }, 400);
+  if (!identityMatches(body.identity, patient.rut)) return json({ error: "El documento completo ingresado no coincide con la ficha." }, 400);
   const role = isSignerRole(body.signerRole) ? body.signerRole : "paciente";
   const relation = role === "representante" ? cleanSignerText(body.signerRelation, 60) : "";
   const signerName = role === "representante" ? cleanSignerText(body.signerName, 120) : patient.name;
