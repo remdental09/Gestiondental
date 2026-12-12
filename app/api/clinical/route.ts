@@ -718,12 +718,21 @@ async function handlePost(request: Request) {
       const performed = input.performed === true;
       let settled: Settled | null = null;
       const storedBudgetData = new Map<number, ReturnType<typeof decodeBudgetData>>();
+      let storedBudgetRows: (typeof budgets.$inferSelect)[] = [];
       if (performed && normalizedBudget) {
         const stored = await db.select().from(budgets).where(and(eq(budgets.ownerId, ownerId), eq(budgets.patientId, patientId)));
+        storedBudgetRows=stored;
         const views = stored.flatMap(row => { try { const decoded = decodeBudgetData(row.items); storedBudgetData.set(row.id, decoded); return [{ id: row.id, items: decoded.items, isAlternative: decoded.isAlternative }]; } catch { return []; } });
         settled = settlePerformed(views, tooth, normalizedBudget.map(item => ({ ...item, teeth: [tooth] })), clinicalDate);
       }
       const budgetToInsert = settled ? settled.remaining : normalizedBudget;
+      // Guards and clinical writes must commit together; no stale JSON may replace a newer plan.
+      const settlementGuards=settled ? [
+        db.select({checked:sql<number>`CASE WHEN (SELECT COUNT(*) FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId})=${storedBudgetRows.length+(budgetToInsert?.length?1:0)} THEN 1 ELSE abs(-9223372036854775808) END`}).from(sql`(SELECT 1) AS checked`),
+        ...storedBudgetRows.map(row=>db.select({checked:sql<number>`CASE WHEN EXISTS (SELECT 1 FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND id=${row.id} AND title=${row.title} AND items=${row.items} AND status=${row.status}) THEN 1 ELSE abs(-9223372036854775808) END`}).from(sql`(SELECT 1) AS checked`))
+      ]:[];
+      const settlementWrites=(settled?.updates??[]).map(update=>{const previous=storedBudgetData.get(update.budgetId)!;return db.update(budgets).set({items:encodeBudgetData(update.items,previous)}).where(and(eq(budgets.id,update.budgetId),eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId)));});
+      try{
       if (budgetToInsert && budgetToInsert.length) {
         const itemsData = encodeBudgetData(budgetToInsert.map(item => ({ ...item, teeth: [tooth] })), { isAlternative: false, parentBudgetId: null });
         const budgetAuthor = await budgetAuthorStatement(db, ownerId);
@@ -733,13 +742,15 @@ async function handlePost(request: Request) {
           budgetAuthor.statement,
           evolutionWrite,
           evolutionAuthorWrite,
+          ...settlementGuards,...settlementWrites,
         ]);
         savedBudget = inserted[0];
         savedNote = insertedNote[0];
       } else {
-        const [, insertedNote] = await db.batch([chartWrite, evolutionWrite, evolutionAuthorWrite]);
+        const [, insertedNote] = await db.batch([chartWrite, evolutionWrite, evolutionAuthorWrite,...settlementGuards,...settlementWrites]);
         savedNote = insertedNote[0];
       }
+      }catch(e){if(String(e).includes("integer overflow"))return error("Un presupuesto cambió mientras se guardaba la atención. No se guardaron cambios; actualiza la ficha.",409);throw e;}
       const [verified] = await db.select({ data: toothStatuses.data }).from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
       if (!verified) return error("No se pudo verificar el odontograma actualizado.", 503);
       if (budgetToInsert && budgetToInsert.length) {
@@ -749,8 +760,7 @@ async function handlePost(request: Request) {
       }
       const closedBudgets: Awaited<ReturnType<typeof budgetViewWithAuthor>>[] = [];
       for (const update of settled?.updates ?? []) {
-        const base = storedBudgetData.get(update.budgetId);
-        const [row] = await db.update(budgets).set({ items: encodeBudgetData(update.items, { isAlternative: base?.isAlternative ?? false, parentBudgetId: base?.parentBudgetId ?? null }) }).where(and(eq(budgets.id, update.budgetId), eq(budgets.ownerId, ownerId), eq(budgets.patientId, patientId))).returning();
+        const [row] = await db.select().from(budgets).where(and(eq(budgets.id,update.budgetId),eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId)));
         if (!row) return error("La evolución se guardó, pero no se pudo cerrar la prestación en el presupuesto.", 503);
         closedBudgets.push(await budgetViewWithAuthor(row, ownerId));
       }
@@ -1263,7 +1273,11 @@ async function handlePost(request: Request) {
           return db.update(budgets).set({ items: encodeBudgetData(data.items, { isAlternative: true, parentBudgetId: selected.id }) }).where(and(eq(budgets.id, row.id), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
         }),
       ];
-      await db.batch(updates as [typeof updates[number], ...Array<typeof updates[number]>]);
+      const alternativeGuards=[
+        db.select({checked:sql<number>`CASE WHEN (SELECT COUNT(*) FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId})=${patientBudgets.length} AND NOT EXISTS (SELECT 1 FROM payments WHERE owner_id=${ownerId} AND patient_id=${patientId} AND budget_id=${currentPrimary.id}) THEN 1 ELSE abs(-9223372036854775808) END`}).from(sql`(SELECT 1) AS checked`),
+        ...[currentPrimary,selected,...siblings].map(row=>db.select({checked:sql<number>`CASE WHEN EXISTS (SELECT 1 FROM budgets WHERE owner_id=${ownerId} AND patient_id=${patientId} AND id=${row.id} AND title=${row.title} AND items=${row.items} AND status=${row.status}) THEN 1 ELSE abs(-9223372036854775808) END`}).from(sql`(SELECT 1) AS checked`))
+      ];
+      try{await db.batch([alternativeGuards[0],...alternativeGuards.slice(1),...updates]);}catch(e){if(String(e).includes("integer overflow"))return error("El grupo de alternativas o sus abonos cambió. Actualiza la ficha; no se cambió el plan principal.",409);throw e;}
       const refreshed = await db.select().from(budgets).where(and(eq(budgets.ownerId, ownerId), eq(budgets.patientId, patientId))).orderBy(desc(budgets.id));
       const authorsDb = teamDb();
       const authorMap = authorsDb ? await budgetAuthorsOf(authorsDb, ownerId).catch(() => undefined) : new Map();
