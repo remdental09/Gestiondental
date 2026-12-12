@@ -27,7 +27,7 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
  const run=async()=>{
    setBusy(true);setError("");setRows([]);setBasic([]);setAt("");setServerDeveloper(false);setReportStatus("");
    try{
-     const res=await fetch("/api/live/diagnostics",{method:"POST",credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});
+     const res=await fetch(canDevelop?"/api/live/diagnostics?view=developer":"/api/live/diagnostics",{method:"POST",credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});
      const body=await res.json() as {mode?:"developer"|"user";rows?:DiagnosticRow[];basic?:DiagnosticRow[];checkedAt?:string};
      if(!res.ok||!Array.isArray(body.rows)||typeof body.checkedAt!=="string")throw Error("diagnostic");
      const dev=canDevelop&&body.mode==="developer";
@@ -47,18 +47,18 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
  };
  return <section className="min-w-0 space-y-3 rounded-xl border border-[#e2dfea] p-4" data-testid="niza-diagnostics">
   <div className="flex flex-wrap items-start justify-between gap-2">
-    <div className="min-w-0"><h3 className="font-semibold text-[#2b2540]">Estado de Niza</h3><p className="text-xs text-[#6b6a7c]">Comprueba la disponibilidad de los servicios, sin modificar fichas ni citas.</p></div>
+    <div className="min-w-0"><h3 className="font-semibold text-[#2b2540]">{canDevelop?"Autodiagnóstico de Niza":"Estado de Niza"}</h3><p className="text-xs text-[#6b6a7c]">Comprueba la disponibilidad de los servicios, sin modificar fichas ni citas.</p></div>
     <button type="button" onClick={()=>void run()} disabled={busy} className="rounded-lg bg-[#473a6d] px-3 py-2 text-sm font-medium text-white disabled:opacity-50" data-testid="niza-diagnostics-run">{busy?"Comprobando…":"Comprobar estado"}</button>
   </div>
   {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
   {at&&<p className="text-xs text-[#6b6a7c]" role="status">Última comprobación: {new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago"})}</p>}
-  {basic.length>0&&<ul className="space-y-1" aria-label="Estado de servicios">
+  {!canDevelop&&basic.length>0&&<ul className="space-y-1" aria-label="Estado de servicios">
    {basic.map(row=><li key={row.id} className={"min-w-0 rounded-lg p-2.5 "+((row.id==="pharmacology"||row.id.startsWith("pharma")||row.id==="prescription_review_receipts")?"border border-[#ccb7a6] bg-[#f3eae4]":"bg-[#f7f6fa]")}>
      <div className="flex flex-wrap items-baseline justify-between gap-x-2"><strong className="text-sm text-[#2b2540]">{row.label}</strong><span className={"text-xs font-semibold "+statusClass[row.status]}>{statusText[row.status]}</span></div>
      <p className="text-xs text-[#6b6a7c]">{row.detail}</p>
    </li>)}
   </ul>}
-  <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={()=>void copyReport()} className="rounded-lg border border-[#d9d5e4] px-3 py-2 text-xs font-medium text-[#473a6d]">Copiar reporte para soporte</button>{reportStatus&&<span role="status" className="text-xs text-[#6b6a7c]">{reportStatus}</span>}</div>
+  {!canDevelop&&<div className="flex flex-wrap items-center gap-2"><button type="button" onClick={()=>void copyReport()} className="rounded-lg border border-[#d9d5e4] px-3 py-2 text-xs font-medium text-[#473a6d]">Copiar reporte para soporte</button>{reportStatus&&<span role="status" className="text-xs text-[#6b6a7c]">{reportStatus}</span>}</div>}
   {technical&&<details className="space-y-3 border-t border-[#e2dfea] pt-3" data-testid="niza-diagnostics-developer"><summary className="cursor-pointer text-sm font-semibold text-[#2b2540]">Autodiagnóstico técnico · desarrollador</summary>
   {rows.length>0&&<ul className="space-y-1" aria-label="Comprobaciones internas">
     {[...rows].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(row=><li key={row.id} className={"min-w-0 rounded-lg p-2.5 "+(row.id.startsWith("pharma")||row.id==="prescription_review_receipts"?"border border-[#ccb7a6] bg-[#f3eae4]":"bg-[#f7f6fa]")}>
