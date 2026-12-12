@@ -1,10 +1,11 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { loadSignatureViews } from "@/app/consent-signature-db";
-import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
+import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { loadProfile, loadProfileTitles } from "@/app/clinician-profile-db";
 import { displayName } from "@/lib/clinician-profile";
 import { getDb } from "@/db";
+import { isStaffRole } from "@/lib/role-policy";
 import { patientDocuments, patients, professionalDocumentSettings } from "@/db/schema";
 import { loadDocumentMark, loadPrintableStamp, loadStampLayout, loadStampLayouts, loadStampMarks } from "@/app/document-mark-db";
 import { loadApprovedRegistrations } from "@/app/prestador-db";
@@ -19,6 +20,21 @@ export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión para ver los documentos.", 401);
   const params = new URL(request.url).searchParams;
+  // Portada de Documentación: solo metadatos de documentos emitidos del espacio autorizado.
+  if (params.get("recientes") === "1") {
+    if (isStaffRole(spaceRoleOf(user))) return fail("No tienes permiso para consultar documentos recientes.", 403);
+    try {
+      const documents = await getDb().select({
+        id: patientDocuments.id, patientId: patientDocuments.patientId, patientName: patients.name,
+        title: patientDocuments.title, kind: patientDocuments.kind, issuedAt: patientDocuments.issuedAt,
+        createdByName: patientDocuments.createdByName,
+      }).from(patientDocuments)
+        .innerJoin(patients, and(eq(patients.id, patientDocuments.patientId), eq(patients.ownerId, patientDocuments.ownerId)))
+        .where(and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.status, "emitido")))
+        .orderBy(desc(patientDocuments.issuedAt), desc(patientDocuments.id)).limit(10);
+      return Response.json({ documents }, { headers: { "Cache-Control": "private, no-store" } });
+    } catch { return fail("No se pudieron cargar los documentos recientes.", 500); }
+  }
   const patientId = Number(params.get("patientId"));
   const kindFilter = params.get("kind");
   const idFilter = params.has("id") ? Number(params.get("id")) : null;

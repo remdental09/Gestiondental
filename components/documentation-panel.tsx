@@ -30,6 +30,7 @@ import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts,
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
 type SavedDocument = { id: number; patientId: number; kind: ClinicalDocumentKind; title: string; content: string; status: string; createdBy: string; createdByName: string; authorTitle?: string | null; createdAt: string; documentMark: string; stampMark?: string; stampLayout?: PrintableStampLayout | null; verifyToken?: string | null; contentHash?: string; issuedAt?: string; revokedAt?: string; revokedReason?: string; replacesId?: number | null; registration?: PublicRegistration | null; signature?: SignatureView | null };
+type RecentDocument = { id: number; patientId: number; patientName: string; title: string; kind: ClinicalDocumentKind; issuedAt: string; createdByName: string };
 type ClinicInfo = { clinicName: string; address: string; city: string; phone: string; email: string; logo: string };
 type Field = { key: string; label: string; hint: string; rows?: number };
 const fields: Record<ClinicalDocumentKind, Field[]> = {
@@ -122,6 +123,10 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const [content, setContent] = useState<ClinicalDocumentContent>(() => ({ ...blankContent(), ...Object.fromEntries(Object.entries(start?.content ?? {}).filter(([, v]) => typeof v === "string")) as ClinicalDocumentContent }));
   const [documentsState, setDocumentsState] = useState<{ patientId: number; documents: SavedDocument[]; error: string }>({ patientId: 0, documents: [], error: "" });
   const [activeDocumentId, setActiveDocumentId] = useState<number | null>(null);
+  const [recentDocuments, setRecentDocuments] = useState<RecentDocument[] | null>(null);
+  const [recentError, setRecentError] = useState("");
+  const [recentReload, setRecentReload] = useState(0);
+  const recentTargetRef = useRef<{ patientId: number; id: number } | null>(null);
   const [clinic, setClinic] = useState<ClinicInfo | null>(null);
   const [documentMark, setDocumentMark] = useState("");
   const [saving, setSaving] = useState(false);
@@ -174,16 +179,51 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   }, []);
 
   useEffect(() => {
+    if (embedded || patientId) return;
+    const controller = new AbortController();
+    void fetch("/api/documentos?recientes=1", { cache: "no-store", signal: controller.signal }).then(async response => {
+      const data = await response.json() as { documents?: RecentDocument[]; error?: string };
+      if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar los documentos recientes.");
+      if (!controller.signal.aborted) { setRecentDocuments(data.documents); setRecentError(""); }
+    }).catch(reason => { if (!controller.signal.aborted) setRecentError(reason instanceof Error ? reason.message : "No se pudieron cargar los documentos recientes."); });
+    return () => controller.abort();
+  }, [embedded, patientId, recentReload]);
+
+  useEffect(() => {
     if (!patientId) return;
+    const target = recentTargetRef.current?.patientId === patientId ? recentTargetRef.current : null;
     const controller = new AbortController();
     void fetch(`/api/documentos?patientId=${patientId}`, { cache: "no-store", signal: controller.signal }).then(async response => {
       const data = await response.json() as { documents?: SavedDocument[]; error?: string };
       if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar los documentos.");
-      setDocumentsState({ patientId, documents: data.documents, error: "" });
+      let rows = data.documents;
+      if (target && !rows.some(item => item.id === target.id)) {
+        // La receta puede ser antigua aunque se haya emitido recientemente; consulta por ID exacto.
+        const exact = await fetch(`/api/documentos?patientId=${patientId}&id=${target.id}`, { cache: "no-store", signal: controller.signal });
+        const detail = await exact.json() as { documents?: SavedDocument[] };
+        if (!exact.ok || !detail.documents) throw new Error("No se pudo abrir el documento seleccionado.");
+        const found = detail.documents.find(item => item.id === target.id && item.patientId === patientId);
+        if (found) rows = [found, ...rows];
+      }
+      if (controller.signal.aborted) return;
+      setDocumentsState({ patientId, documents: rows, error: "" });
+      if (target && recentTargetRef.current === target) {
+        recentTargetRef.current = null;
+        const selected = rows.find(item => item.id === target.id && item.patientId === patientId && item.status === "emitido");
+        if (!selected) { setError("Ese documento ya no está emitido o no está disponible. Revisa el historial de la ficha."); return; }
+        setActiveDocumentId(selected.id);
+        window.setTimeout(() => { if (!controller.signal.aborted) previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150);
+      }
     }).catch(reason => { if (!controller.signal.aborted) setDocumentsState({ patientId, documents: [], error: reason instanceof Error ? reason.message : "No se pudieron cargar los documentos." }); });
     return () => controller.abort();
   }, [patientId]);
 
+
+  const openRecentDocument = (doc: RecentDocument) => {
+    if (!patients.some(item => item.id === doc.patientId)) { setRecentError("La ficha no está disponible en la lista actual. Actualiza la página e inténtalo de nuevo."); return; }
+    recentTargetRef.current = { patientId: doc.patientId, id: doc.id };
+    setPatientId(doc.patientId); setQuery(""); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setReplacingId(null); setEditingDraftId(null); setError(""); setNotice("");
+  };
 
   const patchDocument = (updated: SavedDocument, previousId?: number | null) => setDocumentsState(previous => ({ ...previous, documents: previous.documents.map(item => item.id === updated.id ? { ...item, ...updated, documentMark: item.documentMark } : item.id === previousId ? { ...item, status: "reemplazado", revokedReason: "reemplazado", revokedAt: updated.issuedAt ?? "" } : item) }));
   const patchSignature = (documentId: number, signature: SignatureView | null) => setDocumentsState(previous => ({ ...previous, documents: previous.documents.map(item => item.id === documentId ? { ...item, signature } : item) }));
@@ -430,14 +470,29 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           <Search className="pointer-events-none absolute left-3 top-1/2 mt-0.5 size-4 -translate-y-1/2 text-[#6e6b7b]"/>
           <input id="documentation-patient-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Ej.: Ana Pérez o 12.345.678-5" autoComplete="off" className={inputClass + " pl-9"} data-testid="documentation-patient-search"/>
         </div>
-        {patient && !query.trim() && <p className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-[#f9f4ef] px-3 py-2 font-normal text-[#594775]"><span>Paciente: <strong className="font-semibold">{patient.name}</strong>{patient.rut ? ` · ${patient.rut}` : ""}</span><button type="button" onClick={() => { setPatientId(0); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="font-semibold underline">Cambiar</button></p>}
+        {patient && !query.trim() && <p className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-[#f9f4ef] px-3 py-2 font-normal text-[#594775]"><span>Paciente: <strong className="font-semibold">{patient.name}</strong>{patient.rut ? ` · ${patient.rut}` : ""}</span><button type="button" onClick={() => { recentTargetRef.current = null; setPatientId(0); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="font-semibold underline">Cambiar</button></p>}
         {query.trim() && <ul className="mt-2 max-h-72 divide-y divide-[#f6ede6] overflow-auto rounded-lg border border-[#efe9e3] bg-white font-normal" role="listbox" aria-label="Resultados">
-          {searchResults.map(item => <li key={item.id}><button type="button" role="option" aria-selected={item.id === patientId} onClick={() => { setPatientId(item.id); setQuery(""); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="flex min-h-11 w-full flex-col items-start px-3 py-2 text-left hover:bg-[#fbf8f5]"><span className="font-semibold text-[#37353e]">{item.name}</span><span className="text-xs text-[#6e6b7b]">{item.rut || "Sin RUT"}</span></button></li>)}
+          {searchResults.map(item => <li key={item.id}><button type="button" role="option" aria-selected={item.id === patientId} onClick={() => { recentTargetRef.current = null; setPatientId(item.id); setQuery(""); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setNotice(""); }} className="flex min-h-11 w-full flex-col items-start px-3 py-2 text-left hover:bg-[#fbf8f5]"><span className="font-semibold text-[#37353e]">{item.name}</span><span className="text-xs text-[#6e6b7b]">{item.rut || "Sin RUT"}</span></button></li>)}
           {!searchResults.length && <li className="px-3 py-3 text-[#6e6b7b]">Sin resultados para esa búsqueda.</li>}
         </ul>}
       </div>
       {!patients.length && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Registra o importa un paciente para crear documentos en su ficha.</p>}
       {!!patients.length && !patient && !query.trim() && <p className="mt-3 text-sm text-[#646072]">Escribe el nombre o el RUT para abrir los documentos del paciente.</p>}
+    </section>}
+
+    {!embedded && !patient && <section className="surface" aria-label="Últimos documentos emitidos" data-testid="documentation-recent">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2"><ScrollText className="size-5 shrink-0 text-[#594775]"/><h2 className="text-lg font-semibold text-[#37353e]">Últimos documentos emitidos</h2></div>
+        <button type="button" onClick={() => { setRecentDocuments(null); setRecentError(""); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
+      </div>
+      <p className="mt-1 text-sm text-[#646072]">Abre directamente los últimos 10 documentos, sin buscar al paciente.</p>
+      {recentError ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentError}</p> : recentDocuments === null ? <p role="status" className="mt-3 text-sm text-[#646072]">Cargando documentos recientes…</p> : recentDocuments.length === 0 ? <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos emitidos.</p> : <ul className="mt-3 divide-y divide-[#efe9e3]">
+        {recentDocuments.map(doc => <li key={doc.id}><button type="button" data-testid="documentation-recent-open" onClick={() => openRecentDocument(doc)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-[#fbf8f5]">
+          <FileText className="size-5 shrink-0 text-[#594775]"/>
+          <span className="min-w-0 flex-1 break-words"><strong className="block text-sm text-[#37353e]">{doc.patientName}</strong><span className="block text-sm text-[#594775]">{doc.title} · Folio {documentFolio(doc.id)}</span><span className="block text-xs text-[#646072]">{formatDate(doc.issuedAt)}{doc.createdByName ? ` · ${doc.createdByName}` : ""}</span></span>
+          <ChevronRight className="size-4 shrink-0 text-[#594775]" aria-hidden="true"/>
+        </button></li>)}
+      </ul>}
     </section>}
 
     {patient && activeDocument && activeContent && <section className="surface" aria-label="Vista previa del documento" ref={previewRef}>
