@@ -19,7 +19,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
 import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
-import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
+import { liveFailureMessage, recordLiveFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
 import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
@@ -39,17 +39,14 @@ import { liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
-import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
-import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
+import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
+import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
   model: string;
   month: string;
   appEstimate: { sessions: number; finalized: number; seconds: number; activeSeconds: number; standbySeconds: number; amountUsd: number };
-  officialOrganizationCost: { amountUsd: number; currency: string } | null;
-  officialCostConfigured: boolean;
   credit?: LiveCredit | null;
-  canEditCredit?: boolean;
 };
 type LiveCredit = { limitMinutes: number; usedSeconds: number; remainingSeconds: number; period: LiveCreditPeriod };
 type VoiceStatus = "idle" | "starting" | "connected" | "closing" | "closed" | "unconfirmed" | "error";
@@ -109,10 +106,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     }
   };
   const screenState = () => liveScreenState(screenRef.current, readScreenDetails());
-  // Fallos de Niza (sin datos de pacientes), visibles en Configuración para convertirlos en ejemplos.
-  const [failures, setFailures] = useState<NizaFailure[]>([]);
-  const [failuresCopied, setFailuresCopied] = useState(false);
-  useEffect(() => { if (!floating) setFailures(readLiveFailures()); }, [floating]);
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
@@ -275,32 +268,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => { if (!floating) void refreshSummary(); }, [floating, refreshSummary]);
   const [credit, setCredit] = useState<LiveCredit | null>(null);
   useEffect(() => { if (summary?.credit) setCredit(summary.credit); }, [summary]);
-  const [creditMinutes, setCreditMinutes] = useState("");
-  const [creditPeriod, setCreditPeriod] = useState<LiveCreditPeriod | "">("");
-  const [creditMessage, setCreditMessage] = useState("");
-  const [savingCredit, setSavingCredit] = useState(false);
-  const saveCredit = async () => {
-    setSavingCredit(true);
-    setCreditMessage("");
-    try {
-      const response = await fetch("/api/live/usage", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ minutes: normalizeLiveMinutes(creditMinutes || credit?.limitMinutes), period: creditPeriod || credit?.period || "mes" }),
-      });
-      const data = await response.json() as { credit?: LiveCredit; error?: string };
-      if (!response.ok || !data.credit) throw new Error(data.error || "No se pudieron guardar los minutos de Niza.");
-      setCredit(data.credit);
-      setCreditMinutes("");
-      setCreditPeriod("");
-      setCreditMessage("Guardado: " + data.credit.limitMinutes + " min " + LIVE_PERIOD_LABEL[data.credit.period] + ".");
-    } catch (cause) {
-      setCreditMessage(cause instanceof Error ? cause.message : "No se pudieron guardar los minutos de Niza.");
-    } finally {
-      setSavingCredit(false);
-    }
-  };
   // Cronómetro del crédito: corta a Niza al agotarse los minutos y avisa a los 5 y a 1 minuto del corte.
   const [elapsed, setElapsed] = useState(0);
   const [creditNotice, setCreditNotice] = useState("");
@@ -838,8 +805,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const failure = liveFailureMessage(output);
               if (failure) {
                 const current = screenRef.current;
-                const list = recordLiveFailure({ tool: item.name, screen: describeScreen(current), message: failure, names: current?.patient ? [current.patient] : [] });
-                setFailures(list);
+                recordLiveFailure({ tool: item.name, screen: describeScreen(current), message: failure, names: current?.patient ? [current.patient] : [] });
               }
               if (channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
@@ -1099,53 +1065,29 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     <section className={floating ? "fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+52px)] right-3 z-30 max-h-[min(46dvh,420px)] w-[min(calc(100vw-5.5rem),300px)] space-y-2.5 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-3 shadow-xl print:hidden sm:bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] sm:right-4 sm:max-h-[70vh] sm:w-[min(calc(100vw-2rem),380px)] sm:space-y-3 sm:p-4" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
       {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2>{sessionOpen && !launcher && launcherUsedRef.current && <p role="status" className="rounded-lg bg-[#f3eae0] px-3 py-2 text-sm font-medium text-[#473a6d]" data-testid="niza-return-hint">{VIEW_RETURN_HINT}</p>}{creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">GPT-Live 1.1 · consumo</h2>
+          <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">Niza · mi consumo</h2>
           <p className="mt-1 text-sm text-[#6b6a7c]">Consulta fichas, historial clínico y agenda por voz. Sin ventanas: Niza te dice qué hará y espera tu «sí» hablado.</p>
         </div>
         <button type="button" onClick={() => void refreshSummary()} disabled={loadingSummary} className="rounded-lg border border-[#d9d5e4] px-3 py-2 text-sm font-medium text-[#473a6d] disabled:opacity-50">
-          {loadingSummary ? "Actualizando…" : "Actualizar gasto"}
+          {loadingSummary ? "Actualizando…" : "Actualizar consumo"}
         </button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3">
         <div className="rounded-lg bg-[#f7f6fa] p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]">Estimación de SpeakDent · {summary?.month ?? "mes en curso"}</p>
           <p className="mt-1 text-2xl font-semibold text-[#2b2540]">{money(summary?.appEstimate.amountUsd ?? 0)}</p>
           <p className="mt-1 text-xs text-[#6b6a7c]">{summary?.appEstimate.sessions ?? 0} sesiones · {duration(summary?.appEstimate.seconds ?? 0)} facturables</p>
         </div>
-        <div className="rounded-lg border border-[#e2dfea] p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#6b6a7c]">Gasto oficial de la organización</p>
-          <p className="mt-1 text-2xl font-semibold text-[#2b2540]">
-            {summary?.officialOrganizationCost ? money(summary.officialOrganizationCost.amountUsd, summary.officialOrganizationCost.currency.toUpperCase()) : "Pendiente de conectar"}
-          </p>
-          <p className="mt-1 text-xs text-[#6b6a7c]">
-            {summary?.officialOrganizationCost
-              ? "OpenAI Platform · " + GPT_LIVE_MODEL + " · costo reportado para el mes"
-              : summary?.officialCostConfigured
-                ? "No se pudo consultar el costo oficial; revisa la clave Admin API."
-                : "Configura OPENAI_ADMIN_KEY como secreto del Worker para consultar Usage & Costs."}
-          </p>
-        </div>
+
       </div>
 
       <div className="space-y-2 rounded-lg border border-[#e2dfea] p-4">
         {creditBar}
-        {summary?.canEditCredit ? <>
-        <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void saveCredit(); }}>
-          <label className="text-xs text-[#6b6a7c]" htmlFor="gpt-live-credit-input">Minutos de Niza</label>
-          <input id="gpt-live-credit-input" inputMode="numeric" placeholder={String(credit?.limitMinutes ?? 60)} value={creditMinutes} onChange={event => setCreditMinutes(event.target.value.replace(/[^0-9]/g, ""))} className="h-9 w-20 rounded-lg border border-[#d9d5e4] px-2 text-sm" />
-          <select aria-label="Cada cuánto se renuevan" value={creditPeriod || credit?.period || "mes"} onChange={event => setCreditPeriod(event.target.value as LiveCreditPeriod)} className="h-9 rounded-lg border border-[#d9d5e4] px-2 text-sm">
-            <option value="mes">al mes</option><option value="dia">al día</option><option value="conversacion">por conversación</option>
-          </select>
-          <button type="submit" disabled={savingCredit || (!creditMinutes && !creditPeriod)} className="h-9 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white disabled:opacity-50">{savingCredit ? "Guardando…" : "Guardar"}</button>
-          {creditMessage && <span role="status" className="text-xs text-[#473a6d]">{creditMessage}</span>}
-        </form>
-        <p className="text-xs text-[#6b6a7c]">Solo tú, como desarrollador, ves este ajuste: el tope vale para todas las cuentas y cada usuario cuenta sus propios minutos.</p>
-        </> : null}
         <p className="text-xs text-[#6b6a7c]">Al agotarse los minutos, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
       </div>
 
-      <NizaDiagnostics canDevelop={summary?.canEditCredit === true} />
+      <NizaDiagnostics />
       </>}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -1171,16 +1113,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
-      {summary && !floating && <p className="text-xs leading-5 text-[#6b6a7c]">Tarifa publicada: US$0,05/min activa y US$0,02/min en espera. La estimación de SpeakDent usa el evento de uso final de la sesión; el costo oficial puede tardar en aparecer. El uso de herramientas o de un modelo backend se factura aparte.</p>}
-      {!floating && summary?.canEditCredit === true && <details className="rounded-lg border border-[#e2dfea] p-3 text-sm" data-testid="niza-failures">
-        <summary className="cursor-pointer font-medium text-[#2b2540]">Fallos recientes de Niza ({failures.length})</summary>
-        <p className="mt-2 text-xs leading-5 text-[#6b6a7c]">Cuando Niza no logra algo (pantalla que no existe, botón que no encuentra, formulario incompleto), queda anotado aquí, solo en este navegador y sin nombres, RUT ni datos clínicos. Cópialo y compártelo para convertir cada caso en un ejemplo que Niza aprenda.</p>
-        {failures.length ? <ol className="mt-2 space-y-1.5">{failures.slice().reverse().slice(0, 20).map((item, index) => <li key={item.at + item.tool + index} className="break-words text-xs text-[#4f4e62]"><span className="font-medium text-[#473a6d]">{new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"short",timeStyle:"short"}).format(new Date(item.at))} · {item.tool}</span> · {item.screen} · {item.reason}</li>)}</ol> : <p className="mt-2 text-xs text-[#6b6a7c]">Sin fallos registrados.</p>}
-        {failures.length > 0 && <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className="rounded-lg border border-[#d9d4e4] px-3 py-1.5 text-xs font-medium text-[#473a6d]" onClick={() => { void navigator.clipboard?.writeText(liveFailuresReport(failures)).then(() => setFailuresCopied(true), () => setFailuresCopied(false)); }}>{failuresCopied ? "Copiado" : "Copiar fallos"}</button>
-          <button type="button" className="rounded-lg border border-[#d9d4e4] px-3 py-1.5 text-xs font-medium text-[#6b6a7c]" onClick={() => { clearLiveFailures(); setFailures([]); setFailuresCopied(false); }}>Vaciar lista</button>
-        </div>}
-      </details>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
   );
