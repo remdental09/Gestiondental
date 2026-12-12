@@ -10,6 +10,7 @@ import { budgetEmail, buildRawMessage, isValidEmail } from "@/lib/appointment-ma
 import { buildBudgetPdf, budgetPdfFileName, type BudgetPdfMode } from "@/lib/budget-pdf";
 import { decodeBudgetData } from "@/lib/budget-plans";
 import { displayName } from "@/lib/clinician-profile";
+import { BudgetDocumentChanged, verifyBudgetDocument, type BudgetSendConfirmation } from "@/lib/budget-document-proof";
 
 const toBase64 = (bytes: Uint8Array) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 const displayDate = (value: string) => {
@@ -34,7 +35,7 @@ async function load(ownerId: string, budgetId: number) {
  * Arriba van nombre, especialidad y RUT de quien ARMÓ el presupuesto (en una clínica, el colega que lo estableció),
  * lo descargue o envíe quien sea. Los presupuestos sin autor registrado son del titular del espacio.
  */
-export async function renderBudgetPdf(ownerId: string, budgetId: number, mode: BudgetPdfMode, draft?: { viewerId: string; format: BudgetFormat }) {
+export async function renderBudgetPdf(ownerId: string, budgetId: number, mode: BudgetPdfMode, draft?: { viewerId: string; format: BudgetFormat }, issuedAt = new Date()) {
   const { budget, patient } = await load(ownerId, budgetId);
   // Solo una fila ausente significa «titular»; si la lectura falla, mejor avisar que firmar con el profesional equivocado.
   const authorDb = mailDb();
@@ -55,10 +56,10 @@ export async function renderBudgetPdf(ownerId: string, budgetId: number, mode: B
     budget: { id: budget.id, title: budget.title, date: displayDate(budget.createdAt), isAlternative: data.isAlternative, items: data.items },
     patientName: patient.name, patientDocument: patient.rut?.trim() || undefined,
     professionalName: profile ? displayName(profile) : undefined, professionalSpecialty: profile?.specialty || undefined, professionalDocument: profile?.rut || undefined,
-    clinicName, contactEmail: sender?.google_email, mode,
+    clinicName, contactEmail: sender?.google_email, mode, issuedAt,
     format: clinicForBudget(pdfFormat, professionalId === ownerId, clinic), professionalTitles: profile?.extraTitles || undefined, logo: clinic?.logo || undefined, documentMark: documentMark || undefined, stampMark: stampMark || undefined, stampLayout,
   });
-  return { bytes, editable, fileName: budgetPdfFileName({ id: budget.id, isAlternative: data.isAlternative }), isAlternative: data.isAlternative, title: budget.title, patient, profile, sender, clinicName: clinicName || "" };
+  return { bytes, issuedAt: issuedAt.toISOString(), editable, fileName: budgetPdfFileName({ id: budget.id, isAlternative: data.isAlternative }), isAlternative: data.isAlternative, title: budget.title, patient, profile, sender, clinicName: clinicName || "" };
 }
 
 /** Destino del correo: correo registrado del paciente y cuenta de envío. Lanza un error claro si no se puede enviar. */
@@ -77,14 +78,15 @@ export async function previewBudgetMail(ownerId: string, budgetId: number) {
 }
 
 /** Genera el PDF del presupuesto y lo envía de inmediato al correo registrado del paciente. */
-export async function sendBudgetPdf(ownerId: string, budgetId: number, mode: BudgetPdfMode) {
+export async function sendBudgetPdf(ownerId: string, budgetId: number, mode: BudgetPdfMode, confirmation: BudgetSendConfirmation) {
   const { email, sender } = await mailTarget(ownerId, budgetId);
-  const pdf = await renderBudgetPdf(ownerId, budgetId, mode);
+  const pdf = await renderBudgetPdf(ownerId, budgetId, mode, undefined, new Date(confirmation.issuedAt));
+  if (email !== confirmation.to || sender.google_email !== confirmation.from || pdf.patient.email.trim() !== email || pdf.sender?.google_email !== sender.google_email || !(await verifyBudgetDocument(confirmation, pdf.bytes))) throw new BudgetDocumentChanged();
   const clinicName = pdf.clinicName;
   const mail = budgetEmail({ patientName: pdf.patient.name, clinicName, professionalName: pdf.profile ? displayName(pdf.profile) : "", title: pdf.title, isAlternative: pdf.isAlternative });
   await sendMailWithSender(sender, buildRawMessage({
     from: sender.google_email, fromName: clinicName || undefined, to: email, replyTo: sender.google_email, ...mail,
     attachments: [{ filename: pdf.fileName, contentType: "application/pdf", base64: toBase64(pdf.bytes) }],
   }));
-  return { to: email, from: sender.google_email };
+  return { to: email, from: sender.google_email, issuedAt: confirmation.issuedAt, digest: confirmation.digest };
 }

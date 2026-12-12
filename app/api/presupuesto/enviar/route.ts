@@ -1,5 +1,6 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { previewBudgetMail, sendBudgetPdf } from "@/app/budget-mail";
+import { BudgetDocumentChanged, readSendConfirmation } from "@/lib/budget-document-proof";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -22,10 +23,12 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
   if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
-  const body = await request.json().catch(() => null) as { budgetId?: unknown; mode?: unknown } | null;
+  const body = await request.json().catch(() => null) as { budgetId?: unknown; mode?: unknown; confirmation?: unknown } | null;
   const budgetId = Number(body?.budgetId);
-  const mode = typeof body?.mode === "string" && MODES.has(body.mode) ? body.mode as "detailed" | "total" | "no-prices" : "detailed";
+  const mode = typeof body?.mode === "string" && MODES.has(body.mode) ? body.mode as "detailed" | "total" | "no-prices" : null;
+  const confirmation = readSendConfirmation(body?.confirmation);
+  if (!mode || !confirmation) return json({ error: "Revisa el PDF y confirma el destinatario antes de enviar." }, 400);
   if (!Number.isSafeInteger(budgetId) || budgetId < 1) return json({ error: "Presupuesto inválido." }, 400);
-  try { return json({ ok: true, ...(await sendBudgetPdf(user.userId, budgetId, mode)) }); }
-  catch (error) { return json({ error: error instanceof Error ? error.message : "No se pudo enviar el correo." }, 502); }
+  try { return json({ ok: true, ...(await sendBudgetPdf(user.userId, budgetId, mode, confirmation)) }); }
+  catch (error) { return json({ error: error instanceof Error ? error.message : "No se pudo enviar el correo." }, error instanceof BudgetDocumentChanged ? 409 : 502); }
 }
