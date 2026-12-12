@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
-import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
+import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { reserveLive, abandonStart, attachLive, closeGuard, type GuardDb } from "@/app/live-guard";
 import { closeLiveSideband } from "@/lib/live-sideband";
@@ -77,13 +77,14 @@ async function safetyIdentifier(userId: string): Promise<string> {
  */
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
-  if (user && !managesSpace(user)) return json({ error: "Se requiere acceso de administración clínica." }, 403);
+  if (user && !["titular","admin","dentista"].includes(spaceRoleOf(user))) return json({ error: "Tu rol no permite esta función de voz clínica." }, 403);
   if (!user) return json({ error: "Inicia sesión para usar GPT-Live." }, 401);
+  const voiceOwner = personalIdOf(user);
   if (request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Origen no permitido." }, 403);
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return json({ error: "Envía la oferta WebRTC en JSON." }, 415);
   if (!env.OPENAI_API_KEY?.trim()) return json({ error: "Falta configurar OPENAI_API_KEY como secreto del Worker." }, 503);
 
-  const limited = await aiLimitResponse(user.userId, "audio", user.email);
+  const limited = await aiLimitResponse(voiceOwner, "audio", user.email);
   if (limited) return limited;
 
   const rawBody = await readLimitedText(request);
@@ -100,7 +101,7 @@ export async function POST(request: Request) {
   if (!db) return json({ error: "La base de datos no está disponible para registrar el consumo." }, 503);
   // Crédito de minutos: sin minutos disponibles no se abre una sesión nueva (se cobra por minuto en OpenAI).
   let credit: LiveCredit;
-  try { credit = await readLiveCredit(user.userId); }
+  try { credit = await readLiveCredit(voiceOwner); }
   catch { return json({ error: "No se pudo revisar el crédito de minutos de Niza. Vuelve a intentar." }, 503); }
   if (credit.remainingSeconds <= 0) return json({ error: liveCreditExhaustedMessage(credit.limitMinutes, credit.period), credit }, 429);
 
@@ -111,14 +112,14 @@ export async function POST(request: Request) {
   let delivered=false;
   let upstreamUncertain=false;
   try {
-    if(!await reserveLive(guardDb,user.userId,guardToken))return json({error:"Niza ya está activa en otro dispositivo o está cerrando. Intenta después del cierre."},409);
+    if(!await reserveLive(guardDb,voiceOwner,guardToken))return json({error:"No se pudo reservar esta conexión de voz. Vuelve a intentarlo."},409);
   }catch{return json({error:"No se pudo reservar la sesión de voz."},503);}
   try {
-    credit=await readLiveCredit(user.userId);
+    credit=await readLiveCredit(voiceOwner);
     if(credit.remainingSeconds<=0)return json({error:liveCreditExhaustedMessage(credit.limitMinutes,credit.period),credit},429);
     const vademecumOn = (env as unknown as { NIZA_VADEMECUM?: string }).NIZA_VADEMECUM?.trim() === "1";
     const tools = await clinicalFunctions(user.userId, { vademecum: vademecumOn });
-    const safetyId = await safetyIdentifier(user.userId);
+    const safetyId = await safetyIdentifier(voiceOwner);
     const apiKey = env.OPENAI_API_KEY.trim();
     const openSession = (intelligence: LiveIntelligence) => fetch("https://api.openai.com/v1/live/sessions", {
       method: "POST",
@@ -204,7 +205,7 @@ export async function POST(request: Request) {
     const sessionId = typeof result.session?.id === "string" ? result.session.id : "";
     upstreamId=sessionId;
     if(sessionId){
-      attached=await attachLive(guardDb,user.userId,guardToken,sessionId,credit.remainingSeconds,Date.now(),result.session?.expires_at);
+      attached=await attachLive(guardDb,voiceOwner,guardToken,sessionId,credit.remainingSeconds,Date.now(),result.session?.expires_at);
       if(!attached)return json({error:"La reserva de voz venció. Vuelve a activar Niza."},503);
     }
     const answer = result.transport?.sdp;
@@ -213,14 +214,14 @@ export async function POST(request: Request) {
     const now = new Date();
     try {
       await db.prepare("INSERT INTO live_session_usage (session_id, owner_id, model, day, created_at, updated_at, status) VALUES (?, ?, ?, ?, ?, ?, 'starting')")
-        .bind(sessionId, user.userId, "gpt-live-1.1", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
+        .bind(sessionId, voiceOwner, "gpt-live-1.1", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
         .run();
     } catch {
       // The guarded finally block requests a sideband close; never use the SIP hangup endpoint here.
       return json({ error: "No se pudo registrar la sesión para medir el consumo. Vuelve a intentar." }, 503);
     }
 
-    await trackAi(user.userId, { calls: 1 });
+    await trackAi(voiceOwner, { calls: 1 });
     delivered=true;
     return json({
       sessionId,
@@ -235,10 +236,10 @@ export async function POST(request: Request) {
     return json({ error: timedOut ? "La conexión tardó demasiado. Vuelve a iniciar la sesión." : "No se pudo conectar con GPT-Live." }, 502);
   } finally {
     if(!delivered){
-      if(attached)await closeGuard(guardDb,user.userId,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
+      if(attached)await closeGuard(guardDb,voiceOwner,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
       else if(upstreamId)await closeLiveSideband(upstreamId,env.OPENAI_API_KEY.trim());
       // A lost create response can conceal a remote session. Keep the startup lease until it expires.
-      if(!upstreamUncertain||upstreamId)await abandonStart(guardDb,user.userId,guardToken).catch(()=>undefined);
+      if(!upstreamUncertain||upstreamId)await abandonStart(guardDb,voiceOwner,guardToken).catch(()=>undefined);
     }
   }
 }
