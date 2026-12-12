@@ -652,3 +652,11 @@ export const tariffPreferences = sqliteTable("tariff_preferences", {
   unit: text("unit"),
   updatedAt: text("updated_at").notNull(),
 }, table => [primaryKey({ columns: [table.ownerId, table.tariffKey] })]);
+
+export const budgetProtocols = sqliteTable("budget_protocols", {
+  ownerId: text("owner_id").notNull(),
+  id: text("id").notNull(),
+  name: text("name").notNull(),
+  rowsJson: text("rows_json").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, table => [primaryKey({ columns: [table.ownerId, table.id] })]);

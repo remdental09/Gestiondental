@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { budgetItemsProblem, budgetItemTotal, budgetPhases, budgetProgress, budgetTotals, itemStatus, itemWhereText, ITEM_STATUS_LABEL, type BudgetItem, type ItemStatus } from "@/lib/budget-plans";
 import type { Prestacion } from "@/lib/prestaciones-catalog";
 import { WherePicker } from "@/components/zone-picker";
+import { BudgetProtocols } from "@/components/budget-protocols";
+import type { ProtocolRow } from "@/lib/budget-protocols";
 import { BILLING_UNITS, MAX_BUDGET_ITEMS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "@/lib/budget-pricing";
 import { parseZone, priceUnitFromName } from "@/lib/treatment-zones";
 import { catalogTariffKey, customTariffKey, effectiveTariffUnit, rankTariffs, tariffMatches, type TariffPreferences } from "@/lib/arancel-smart";
@@ -124,10 +126,12 @@ export function arancelFor(item: Pick<BudgetItem, "code" | "label" | "customTari
 export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { items: BudgetItem[]; onChange: (items: BudgetItem[]) => void; /** Prestación que impidió guardar: se marca en rojo y se lleva a la vista. */ invalidIndex?: number | null }) {
   const sectionRefs = useRef<Array<HTMLElement | null>>([]);
   const [filter, setFilter] = useState<BudgetFilter>("Todas");
+  const [phaseFilter, setPhaseFilter] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<number | string | null>(0);
   useEffect(() => {
     if (invalidIndex === null) return;
     setFilter("Todas");
+    setPhaseFilter(null);
     const section = sectionRefs.current[invalidIndex];
     section?.scrollIntoView({ block: "center", behavior: "smooth" });
     section?.querySelector<HTMLInputElement>("input[aria-invalid='true']")?.focus({ preventScroll: true });
@@ -144,6 +148,12 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     fetch("/api/aranceles/custom").then(response => response.ok ? response.json() as Promise<{ items?: OwnPrestacion[] }> : null).then(result => { if (!cancelled && result?.items) setCustoms(result.items); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
+  const lookupProtocolPrice = (row: ProtocolRow) => {
+    if (row.code && hidden.includes(row.code)) return null;
+    const amount = arancelFor(row, prices, customs);
+    const name = row.code ? names[row.code] : row.customTariffId ? customs.find(own => own.id === row.customTariffId)?.name : undefined;
+    return { label: name ?? row.label, price: amount };
+  };
   const update = (index: number, patch: Partial<BudgetItem>) => onChange(items.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
   const updatePricing = (index: number, quantity: number, unitPrice: number) => update(index, { quantity, unitPrice, amount: budgetLineAmount(quantity, unitPrice) ?? 0 });
   // Clave estable por prestación: al quitar una, la siguiente no hereda el estado (zona, numeración) de la quitada.
@@ -177,10 +187,12 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     <div className="min-w-0 space-y-3">
     <div className="flex items-center justify-between gap-3">
       <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6e6b7b]">Selecciona una zona y abre solo la prestación que quieras editar.</p></div>
-      <Button type="button" variant="outline" size="sm" disabled={items.length >= MAX_BUDGET_ITEMS} onClick={() => { setFilter("Todas"); setExpanded(rowKeys.next); onChange([...items, { itemId: crypto.randomUUID(), label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }]); }}><Plus className="mr-1 size-4"/>Agregar</Button>
+      <Button type="button" variant="outline" size="sm" disabled={items.length >= MAX_BUDGET_ITEMS} onClick={() => { setFilter("Todas"); setPhaseFilter(null); setExpanded(rowKeys.next); onChange([...items, { itemId: crypto.randomUUID(), label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }]); }}><Plus className="mr-1 size-4"/>Agregar</Button>
     </div>
+    <BudgetProtocols items={items} lookup={lookupProtocolPrice} renderPrestacion={(row,patch)=><PrestacionField value={row.label} onChange={label=>patch({label,code:undefined,customTariffId:undefined})} onPick={(label,code)=>patch({label,code,customTariffId:undefined,billingUnit:effectiveTariffUnit(label,preferences[catalogTariffKey(code)])})} hidden={hidden} names={names} customs={customs} preferences={preferences} prices={prices} onPickCustom={own=>patch({label:own.name,code:undefined,customTariffId:own.id,billingUnit:effectiveTariffUnit(own.name,preferences[customTariffKey(own.id)])})}/>} onApply={next => { setFilter("Todas"); setPhaseFilter(null); setExpanded(null); onChange(next); }}/>
     <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar prestaciones por zona">{FILTERS.map(f => <button type="button" key={f} aria-pressed={filter === f} onClick={() => { setFilter(f); setExpanded(null); }} className={"rounded-md border px-2.5 py-2 text-xs font-semibold " + (filter === f ? "bg-[#594775] text-white border-[#594775]" : "bg-white text-[#534f61] border-[#e9e0d8]")}>{f} <span className="opacity-80">{f === "Todas" ? items.length : items.filter(item => budgetFilter(item) === f).length}</span></button>)}</div>
-    {items.map((item, index) => { const flagged = invalidIndex === index; const open = expanded === keyOf(index) || flagged; const visible = filter === "Todas" || filter === budgetFilter(item) || open; const problem = flagged ? budgetItemsProblem([item], true)?.field ?? (item.amount < 1 ? "amount" : null) : null; return <section key={keyOf(index)} ref={element => { sectionRefs.current[index] = element; }} data-invalid={flagged || undefined} hidden={!visible} className={`rounded-xl border p-3 ${flagged ? "border-[#d88d96] bg-[#fff5f5] ring-2 ring-[#e4a0a7]" : "border-[#efe9e3] bg-[#fcfaf8]"}`} aria-label={`Prestación ${index + 1}`}>
+    {budgetPhases(items).length > 1 && <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por etapa clínica"><span className="mr-1 text-xs font-semibold">Etapa</span><button type="button" aria-pressed={phaseFilter===null} onClick={()=>{setPhaseFilter(null);setExpanded(null);}} className="rounded border px-2 py-1 text-xs aria-pressed:bg-[#594775] aria-pressed:text-white">Todas</button>{budgetPhases(items).map(phase=><button type="button" key={phase.name} aria-pressed={phaseFilter===phase.name} onClick={()=>{setPhaseFilter(phase.name);setExpanded(null);}} className="rounded border px-2 py-1 text-xs aria-pressed:bg-[#594775] aria-pressed:text-white">{phase.name}</button>)}</div>}
+    {items.map((item, index) => { const flagged = invalidIndex === index; const open = expanded === keyOf(index) || flagged; const visible = ((filter === "Todas" || filter === budgetFilter(item)) && (phaseFilter === null || budgetPhases([item])[0]?.name === phaseFilter)) || open; const problem = flagged ? budgetItemsProblem([item], true)?.field ?? (item.amount < 1 ? "amount" : null) : null; return <section key={keyOf(index)} ref={element => { sectionRefs.current[index] = element; }} data-invalid={flagged || undefined} hidden={!visible} className={`rounded-xl border p-3 ${flagged ? "border-[#d88d96] bg-[#fff5f5] ring-2 ring-[#e4a0a7]" : "border-[#efe9e3] bg-[#fcfaf8]"}`} aria-label={`Prestación ${index + 1}`}>
       <div className={`flex items-center justify-between gap-3 ${open ? "mb-3" : ""}`}><button type="button" aria-expanded={open} aria-label={`Editar prestación ${index + 1}`} onClick={() => setExpanded(open ? null : keyOf(index))} className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"><span className="min-w-0"><span className="block break-words font-semibold text-[#37353e]">{item.label || `Prestación ${index + 1}`}</span><span className="block break-words text-xs text-[#6e6b7b]">{itemWhereText(item) || "Sin zona"} · {item.phase || "Fase 1"}{item.quantity !== undefined ? ` · ${item.quantity.toLocaleString("es-CL")} ${item.billingUnit ?? priceUnitFromName(item.label) ?? "prestación"}` : ""}</span></span><span className="shrink-0 text-sm font-semibold">{money(budgetItemTotal(item))} {open ? "−" : "+"}</span></button>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
       {open && <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined, customTariffId: undefined })} onPick={(label, code) => update(index, { label, code, customTariffId: undefined, billingUnit: effectiveTariffUnit(label, preferences[catalogTariffKey(code)]), ...(prices[code] && !item.amount && item.unitPrice === undefined ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} preferences={preferences} prices={prices} onPickCustom={own => update(index, { label: own.name, code: undefined, customTariffId: own.id, billingUnit: effectiveTariffUnit(own.name, preferences[customTariffKey(own.id)]), ...(own.price && !item.amount && item.unitPrice === undefined ? { amount: own.price } : {}) })}/></label>
@@ -201,6 +213,7 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
         <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
         <div className="mt-1 flex justify-between text-[#646072]"><span>Descuentos</span><span>−{money(totals.discount)}</span></div>
         <div className="mt-3 flex justify-between border-t border-[#d2e7e2] pt-3 text-base font-semibold"><span>Total del plan</span><span className="text-[#594775]">{money(totals.total)}</span></div>
+        <div className="mt-3 space-y-1 border-t border-[#e9e0d8] pt-2"><h5 className="font-semibold">Por etapa clínica</h5>{budgetPhases(items).map(phase => <div key={phase.name} className="flex justify-between gap-2 text-xs"><span className="min-w-0 break-words">{phase.name} · {phase.items.length}</span><span className="shrink-0">{money(budgetTotals(phase.items).total)}</span></div>)}</div>
         <p className="mt-3 text-xs text-[#6e6b7b]">El total incluye todas las zonas, aunque estés filtrando una.</p>
       </>; })()}
     </aside>
