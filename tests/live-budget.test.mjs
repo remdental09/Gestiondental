@@ -34,3 +34,20 @@ test("las herramientas están registradas, se exigen ficha y revisión y no escr
  assert.match(route,/personalIdOf\(user\)/);
  assert.match(route,/!hidden\.includes\(item\.code\)/);
 });
+
+import {prepareVoiceBudgetSave} from "../lib/live-budget.ts";
+import {budgetVersionData,sameBudgetContents} from "../lib/budget-plans.ts";
+test("guardar exige nombre, valores válidos y confirmación explícita para precios pendientes",()=>{
+ const items=[{label:"Control",amount:0},{label:"",amount:0}];
+ assert.equal(prepareVoiceBudgetSave("Plan",items,false).ok,false);
+ const saved=prepareVoiceBudgetSave("Plan",items,true);
+ assert.equal(saved.ok,true);assert.equal(saved.items.length,1);assert.equal(saved.undefinedPrices,1);
+ assert.equal(prepareVoiceBudgetSave("",items,true).ok,false);
+});
+test("comparar plan almacenado detecta cambios concurrentes y permite asignar ID nuevo",()=>{
+ const plan={title:"Plan",status:"Borrador",items:[{label:"Control",amount:1000}]};
+ assert.notEqual(budgetVersionData(plan),budgetVersionData({...plan,status:"Alta"}));
+ assert.notEqual(budgetVersionData(plan),budgetVersionData({...plan,items:[{label:"Control",amount:2000}]}));
+ assert.equal(sameBudgetContents(plan.items,[{...plan.items[0],itemId:"abc"}]),true);
+ assert.equal(sameBudgetContents(plan.items,[{label:"Control",amount:2000}]),false);
+});

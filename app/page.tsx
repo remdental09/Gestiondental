@@ -74,8 +74,8 @@ import type { ManualPaymentInput } from "@/components/budget-payment-dialog";
 import { PatientPaymentsTab } from "@/components/patient-payments-tab";
 import type { PaymentSchedule, PaymentScheduleAllocation } from "@/lib/payment-schedule";
 import { PatientFinanceSummary } from "@/components/patient-finance-summary";
-import { budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
-import { draftBudgetView, editVoiceBudget, type VoiceTariff } from "@/lib/live-budget";
+import { budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
+import { draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { buildAppUrl, parseAppUrl, resolveAppUrl, type ParsedAppUrl } from "@/lib/app-url";
 const Periodontogram = lazy(() => import("@/components/periodontogram").then(module => ({ default: module.Periodontogram })));
 const Odontogram = lazy(() => import("@/components/odontogram").then(module => ({ default: module.Odontogram })));
@@ -590,6 +590,8 @@ export default function Home(){
   const readOnlyChart=useCallback(async()=>{throw new Error("Estás viendo una fecha pasada. Vuelve a «Hoy» para editar el odontograma.")},[]);
   const [voiceToolsReady,setVoiceToolsReady]=useState(false);
   const budgetVoiceRevision=useRef({snapshot:"",revision:""});
+  const budgetVoiceOriginal=useRef<{budgetId:number;version:string}|null>(null);
+  const budgetVoiceRequest=useRef<{revision:string;id:string;uncertain:boolean}|null>(null);
   const [budgetTitle,setBudgetTitle]=useState(""),[budgetItems,setBudgetItems]=useState<BudgetPlan["items"]>([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);
   const [budgetValidityDays,setBudgetValidityDays]=useState(DEFAULT_BUDGET_VALIDITY_DAYS);
   useEffect(()=>{let live=true;fetch("/api/preferencias",{cache:"no-store"}).then(r=>r.ok?r.json() as Promise<{budgetValidityDays?:number}>:null).then(d=>{if(live&&d?.budgetValidityDays)setBudgetValidityDays(d.budgetValidityDays)}).catch(()=>undefined);return ()=>{live=false}},[]);
@@ -1266,7 +1268,7 @@ export default function Home(){
   };
   const startNewBudget=()=>{setBudgetTitle("");setBudgetItems([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);setEditingBudgetId(null);setAlternativeParentBudgetId(null);setModal("budget")};
   // Dedicated Niza budget tools work on the same visible editor, never on a parallel plan.
-  const liveBudgetAction=(name:string,args:Record<string,unknown>,tariff?:VoiceTariff):Record<string,unknown>=>{
+  const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false):Promise<Record<string,unknown>>=>{
     if(!patient||section!=="Ficha clínica"||args.patientId!==selectedId||!tabAllowed(spaceRole,"presupuestos"))return {ok:false,message:"Abre la ficha exacta y comprueba el paciente."};
     if(name==="list_patient_budgets"){
       const list=patientBudgets.filter(b=>args.budgetId===undefined||b.id===args.budgetId);
@@ -1280,6 +1282,8 @@ export default function Home(){
       navigateTo("Ficha clínica",selectedId,"presupuestos");
       modalRef.current=existing?"editBudget":"budget";
       budgetVoiceRevision.current={snapshot:"",revision:""};
+      budgetVoiceOriginal.current=existing?{budgetId:existing.id,version:budgetVersionData(existing)}:null;
+      budgetVoiceRequest.current=null;
       if(existing)editBudget(existing);else {startNewBudget();if(typeof args.title==="string")setBudgetTitle(args.title.trim().slice(0,180));}
       return {ok:true,opened:true,prepared:true,saved:false,patientId:selectedId,budgetId:existing?.id??null,message:"Editor abierto. Consulta get_budget_draft para obtener la revisión."};
     }
@@ -1288,7 +1292,41 @@ export default function Home(){
     if(budgetVoiceRevision.current.snapshot!==snapshot)budgetVoiceRevision.current={snapshot,revision:crypto.randomUUID()};
     const revision=budgetVoiceRevision.current.revision;
     if(name==="get_budget_draft")return draftBudgetView(selectedId,budgetTitle,budgetItems,revision,editingBudgetId);
-    if(name!=="edit_budget_draft"||args.revision!==revision)return {ok:false,message:"El borrador cambió. Lee get_budget_draft antes de editar."};
+    if(args.revision!==revision)return {ok:false,message:"El borrador cambió. Lee get_budget_draft antes de editar o guardar."};
+    if(savingRef.current)return {ok:false,message:"Hay un guardado en curso. No repitas la acción."};
+    if(budgetVoiceRequest.current?.uncertain)return {ok:false,uncertain:true,message:"El guardado anterior no se pudo verificar. Revisa la ficha antes de editar o guardar de nuevo."};
+    if(name==="save_budget_draft"){
+      const prepared=prepareVoiceBudgetSave(budgetTitle,budgetItems,args.allowUndefinedValues===true);
+      if(!prepared.ok)return prepared;
+      if(modal==="editBudget"&&(!editingBudgetId||budgetVoiceOriginal.current?.budgetId!==editingBudgetId))return {ok:false,message:"Abre el plan mediante open_budget_draft para vincular su versión original."};
+      if(!approved)return {ok:true,saved:false,question:`¿Guardo ${editingBudgetId?`el presupuesto número ${editingBudgetId}`:"el nuevo presupuesto"} «${prepared.title.slice(0,70)}» de ${patient.name.slice(0,80)}, con ${prepared.items.length} prestaciones, total ${prepared.totals.total.toLocaleString("es-CL")} pesos${prepared.undefinedPrices?` y ${prepared.undefinedPrices} sin precio`:""}?`};
+      const patientId=selectedId, originalId=editingBudgetId;
+      const request=budgetVoiceRequest.current?.revision===revision?budgetVoiceRequest.current:{revision,id:crypto.randomUUID(),uncertain:false};
+      budgetVoiceRequest.current=request;
+      savingRef.current=true;setSaving(true);setFormError("");
+      let attempted=false;
+      try{
+        const input={action:originalId?"updateBudget":"addBudget",patientId,title:prepared.title,items:prepared.items,allowUndefinedValues:args.allowUndefinedValues===true,...(originalId?{budgetId:originalId,expectedBudgetVersion:budgetVoiceOriginal.current!.version}:{creationRequestId:request.id,...(alternativeParentBudgetId?{parentBudgetId:alternativeParentBudgetId}:{})})};
+        attempted=true;
+        const response=await fetch("/api/clinical",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+        const data=await response.json() as ClinicalMutationResponse;
+        if(!response.ok){if(response.status<500){attempted=false;return {ok:false,saved:false,message:data.error||"No se pudo guardar el presupuesto."};}throw new Error(data.error||"No se pudo verificar el guardado.");}
+        const id=data.budget?.id;
+        if(!id||originalId&&id!==originalId||data.budget.patientId!==patientId)throw new Error("No se recibió el folio esperado.");
+        requestDriveBackup(patientId);
+        const fresh=await fetch("/api/clinical",{cache:"no-store"});
+        if(!fresh.ok)throw new Error("No se pudo releer el presupuesto.");
+        const loaded=await fresh.json() as ClinicalLoadResponse;
+        const verified=loaded.budgets.find(b=>b.id===id&&b.patientId===patientId);
+        if(!verified||verified.title!==prepared.title||!sameBudgetContents(verified.items,prepared.items)||prepared.items.some((row,i)=>row.itemId&&row.itemId!==verified.items[i]?.itemId))throw new Error("No se pudo comprobar la versión guardada.");
+        setBudgets(previous=>[verified,...previous.filter(b=>b.id!==id)]);
+        budgetVoiceRequest.current=null;budgetVoiceOriginal.current=null;budgetVoiceRevision.current={snapshot:"",revision:""};
+        resetModal();
+        return {ok:true,saved:true,verified:true,budgetId:id,patientId,totals:budgetTotals(verified.items),message:`Presupuesto número ${id} guardado y verificado en la ficha.`};
+      }catch(e){if(attempted)request.uncertain=true;const message=e instanceof Error?e.message:"No se pudo comprobar el resultado.";setFormError(message);return {ok:false,saved:false,verified:false,uncertain:attempted,message:message+" No repitas la creación; revisa la ficha."};}
+      finally{savingRef.current=false;setSaving(false);}
+    }
+    if(name!=="edit_budget_draft")return {ok:false,message:"Operación de presupuesto no disponible."};
     if(args.operation==="remove"&&editingBudgetId&&patientPayments.some(p=>p.budgetId===editingBudgetId))return {ok:false,message:"Este presupuesto tiene abonos. Conserva las filas originales para proteger sus asignaciones."};
     const result=editVoiceBudget(budgetTitle,budgetItems,args,tariff);
     if(!result.ok)return result;

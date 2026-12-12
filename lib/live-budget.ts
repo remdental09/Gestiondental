@@ -1,11 +1,11 @@
-import { budgetItemsProblem, budgetTotals, normalizeBudgetItems, type BudgetItem } from "./budget-plans.ts";
+import { budgetItemsProblem, budgetTotals, normalizeBudgetItems, withoutBlankBudgetRows, type BudgetItem } from "./budget-plans.ts";
 import { BILLING_UNITS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "./budget-pricing.ts";
 import { parseZone } from "./treatment-zones.ts";
 import { validTariffKey } from "./arancel-smart.ts";
 
 export type VoiceTariff = {key:string;label:string;price:number|null;unit:BillingUnit;favorite:boolean};
-export const liveBudgetNames = new Set(["search_budget_tariffs","list_patient_budgets","open_budget_draft","get_budget_draft","edit_budget_draft"]);
-export const LIVE_BUDGET_INSTRUCTION = "Presupuestos: usa herramientas específicas de Smart Budget. Primero identifica y abre la ficha correcta. list_patient_budgets lee planes y totales calculados por SpeakDent; search_budget_tariffs consulta el arancel personal, no inventes precios. open_budget_draft abre un plan existente por ID o crea un borrador nuevo; get_budget_draft devuelve la revisión actual. edit_budget_draft cambia solo una prestación indicada o el título, con la revisión exacta. No confundas zona anatómica con cantidad de cobro. No dupliques filas al corregir. Los cambios quedan en el editor visible, aún sin guardar. En esta entrega el guardado definitivo, la emisión, el envío, los pagos y las anulaciones siguen a cargo del profesional. No uses clics genéricos para eludir esa limitación. Informa qué quedó preparado y qué falta; nunca digas que un borrador está guardado.";
+export const liveBudgetNames = new Set(["search_budget_tariffs","list_patient_budgets","open_budget_draft","get_budget_draft","edit_budget_draft","save_budget_draft"]);
+export const LIVE_BUDGET_INSTRUCTION = "Presupuestos: usa herramientas específicas de Smart Budget. Primero identifica y abre la ficha correcta. list_patient_budgets lee planes y totales calculados por SpeakDent; search_budget_tariffs consulta el arancel personal, no inventes precios. open_budget_draft abre un plan existente por ID o crea un borrador nuevo; get_budget_draft devuelve la revisión actual. edit_budget_draft cambia solo una prestación indicada o el título, con la revisión exacta. No confundas zona anatómica con cantidad de cobro. No dupliques filas al corregir. Los cambios quedan en el editor visible. Para guardar usa save_budget_draft con la revisión exacta y lee su pregunta; solo con el sí repite con confirmationId. Si el precio está por definir, informa cuántas prestaciones y usa allowUndefinedValues=true únicamente si el profesional acepta guardarlo así. Solo saved=true y verified=true confirman el guardado. Si es incierto, no crees otro plan ni repitas automáticamente: revisa el folio existente. Emisión, envío, pagos y anulaciones quedan fuera de esta entrega.";
 const patientId={type:"integer",minimum:1,description:"ID exacto de la ficha abierta"} as const;
 const revision={type:"string",description:"Revisión exacta de get_budget_draft"} as const;
 const rowProperties={label:{type:"string"},tariffKey:{type:"string",description:"Clave exacta devuelta por search_budget_tariffs; no adivinar"},phase:{type:"string"},quantity:{type:"number",minimum:0.001,maximum:10000},unitPrice:{type:"number",minimum:0,description:"Solo precio unitario indicado explícitamente por el profesional"},billingUnit:{type:"string",enum:[...BILLING_UNITS]},teeth:{type:"array",items:{type:"integer"},description:"Piezas FDI enteras, no numeración chilena"},zone:{type:"string",description:"Clave anatómica exacta, ej. perm:arc-sup o perm:sext-1"},discountPercent:{type:"number",minimum:0,maximum:100},discountAmount:{type:"integer",minimum:0}} as const;
@@ -14,7 +14,8 @@ export const liveBudgetFunctions=[
  {type:"function" as const,name:"list_patient_budgets",strict:false,description:"Lee planes de la ficha abierta, IDs, estado y totales del motor. budgetId opcional para leer prestaciones de un plan concreto.",parameters:{type:"object",properties:{patientId,budgetId:{type:"integer",minimum:1}},required:["patientId"],additionalProperties:false}},
  {type:"function" as const,name:"open_budget_draft",strict:false,description:"Abre un presupuesto existente para editarlo por ID exacto o un borrador nuevo con título. No guarda; no reemplaza un formulario abierto.",parameters:{type:"object",properties:{patientId,budgetId:{type:"integer",minimum:1},title:{type:"string"}},required:["patientId"],additionalProperties:false}},
  {type:"function" as const,name:"get_budget_draft",strict:false,description:"Lee el borrador visible y su revisión. Devuelve filas y total calculado. Úsalo antes de cada edición.",parameters:{type:"object",properties:{patientId},required:["patientId"],additionalProperties:false}},
- {type:"function" as const,name:"edit_budget_draft",strict:false,description:"Edita el borrador actual: title, add, update o remove. Para update/remove usa index exacto de get_budget_draft (desde 0). Solo envía campos que cambian. Una fila sin precio queda por definir. No guarda.",parameters:{type:"object",properties:{patientId,revision,operation:{type:"string",enum:["title","add","update","remove"]},title:{type:"string"},index:{type:"integer",minimum:0},row:{type:"object",properties:rowProperties,additionalProperties:false}},required:["patientId","revision","operation"],additionalProperties:false}}
+ {type:"function" as const,name:"edit_budget_draft",strict:false,description:"Edita el borrador actual: title, add, update o remove. Para update/remove usa index exacto de get_budget_draft (desde 0). Solo envía campos que cambian. Una fila sin precio queda por definir. No guarda.",parameters:{type:"object",properties:{patientId,revision,operation:{type:"string",enum:["title","add","update","remove"]},title:{type:"string"},index:{type:"integer",minimum:0},row:{type:"object",properties:rowProperties,additionalProperties:false}},required:["patientId","revision","operation"],additionalProperties:false}},
+ {type:"function" as const,name:"save_budget_draft",strict:false,description:"Guarda el editor abierto con la revisión exacta, una confirmación hablada y comprobación de persistencia. No crea otro plan al editar. allowUndefinedValues=true solo si el profesional acepta prestaciones sin precio. Si resultado incierto no reintentar automáticamente.",parameters:{type:"object",properties:{patientId,revision,allowUndefinedValues:{type:"boolean"}},required:["patientId","revision"],additionalProperties:false}}
 ];
 const error=(message:string)=>({ok:false as const,changed:false,message});
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:null;
@@ -64,4 +65,14 @@ export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<stri
  const problem=budgetItemsProblem(updated,true);
  const normalized=problem?null:normalizeBudgetItems(updated,true);
  return normalized?{ok:true as const,title,items:normalized}:error(problem?.message??"Revisa el plan.");
+}
+
+export function prepareVoiceBudgetSave(title:string,items:BudgetItem[],allowUndefinedValues:boolean){
+ const name=title.trim().slice(0,180);
+ if(!name)return {ok:false as const,message:"Falta el nombre del presupuesto."};
+ const rows=withoutBlankBudgetRows(items),problem=budgetItemsProblem(rows,true),normalized=problem?null:normalizeBudgetItems(rows,true);
+ if(!normalized)return {ok:false as const,message:problem?.message??"Revisa las prestaciones."};
+ const undefinedPrices=normalized.filter(row=>row.amount===0).length;
+ if(undefinedPrices&&!allowUndefinedValues)return {ok:false as const,undefinedPrices,message:"Hay "+undefinedPrices+" prestaciones sin precio. Completa los valores o confirma que quieres guardar el borrador con valores por definir."};
+ return {ok:true as const,title:name,items:normalized,undefinedPrices,totals:budgetTotals(normalized)};
 }

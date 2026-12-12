@@ -143,7 +143,7 @@ Tema `sin-ventanas`
 
 Tema `presupuestos-y-pagos` · pantallas: Presupuestos, Pagos, Caja
 
-- Presupuestos: identifica y abre la ficha; list_patient_budgets consulta planes y totales. search_budget_tariffs consulta arancel personal. open_budget_draft abre el editor y get_budget_draft devuelve su revisión. edit_budget_draft cambia una fila o el título sin guardar. La emisión, el envío y guardado definitivo quedan para revisión del profesional en esta entrega.
+- Presupuestos: identifica y abre la ficha; list_patient_budgets consulta planes y totales. search_budget_tariffs consulta arancel personal. open_budget_draft abre el editor y get_budget_draft devuelve su revisión. edit_budget_draft cambia una fila o el título sin guardar. save_budget_draft guarda con la revisión exacta y una confirmación hablada; solo saved=true y verified=true prueban el guardado. Emisión y envío quedan para revisión del profesional en esta entrega.
 - Pagos: con find_patient y list_patient_payments informa abonos registrados (fechas, medios, total recibido). Solo lectura: no cobres, registres ni anules.
 
 ### Receta, orden, certificado y consentimiento por voz (con guantes)

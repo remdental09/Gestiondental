@@ -7,7 +7,7 @@
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
 ## Niza y Smart Budget (fase 6, primera entrega)
-- Consulta de aranceles personales y planes de la ficha abierta, apertura de editor nuevo/existente y edición de filas con revisión exacta, sin duplicar por repetición de llamada. Precios y totales delegados al motor de presupuestos. No hay guardado definitivo ni emisión por voz en esta primera entrega; siguen pendientes confirmación y comprobante de persistencia, envío PDF verificado y prueba de voz real. Se mantiene protección genérica de pantalla, pagos y acciones definitivas.
+- Consulta de aranceles personales y planes de la ficha abierta, apertura de editor nuevo/existente y edición de filas con revisión exacta, sin duplicar por repetición de llamada. Precios y totales delegados al motor de presupuestos. Guardado por voz con revisión exacta, confirmación única y relectura del folio; creación idempotente con migración 0065 y control de versión para edición. Pendientes envío PDF por voz, aplicación de protocolos por voz y prueba de voz real. Se mantiene protección genérica de pantalla, pagos y acciones definitivas.
 
 ## Protocolos reutilizables (fase 4, 12 de diciembre de 2026)
 - Plantillas personales con nombre genérico, prestaciones, fases, cantidad y unidad; migración aditiva 0064. Ejemplos editables de implantología, rehabilitación por arcada, periodoncia y endodoncia/restauración. No trasladan datos de pacientes, zonas, descuentos, historial ni precios previos. Aplicación explícita al borrador, consulta arancel vigente y conserva filas existentes. Resumen de subtotales por etapa. Rama dependiente de #851; falta gate, revisión y prueba real.
