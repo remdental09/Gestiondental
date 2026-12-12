@@ -115,3 +115,12 @@ test("arancel por voz limitado a los tres roles profesionales y al propietario p
  for(const role of ["recepcion","asistente",undefined,"otro"])assert.equal(canUseVoiceBudgetTariffs(role),false);
  const route=readFileSync(new URL("../app/api/live/budget-tariffs/route.ts",import.meta.url),"utf8");assert.match(route,/canUseVoiceBudgetTariffs\(spaceRoleOf\(user\)\)/);assert.match(route,/personalIdOf\(user\)/);
 });
+
+test("edición manual conserva la versión al abrir y todas las mutaciones directas comparan el estado leído",()=>{
+ const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
+ const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
+ assert.match(page,/const editBudget=.*budgetVoiceOriginal.current=\{budgetId:budget.id,version:budgetVersionData\(budget\)\}/);
+ assert.match(page,/action:"updateBudget"[^\n]*expectedBudgetVersion:budgetVoiceOriginal.current.version/);
+ for(const action of ["setBudgetItemStatus","setBudgetItemDone","removeBudgetItem","setBudgetStatus","addBudgetItems"]){const i=route.indexOf('if (action === "'+action+'")');const j=route.indexOf('\n    if (action === "',i+1);const block=route.slice(i,j);assert.match(block,/eq\(budgets.items,existing.items\)/);assert.match(block,/if\(!b\)return error/);}
+ for(const action of ["setBudgetItemStatus","setBudgetItemDone","removeBudgetItem","setBudgetStatus","addPayment"]){const line=page.split("\n").find(x=>x.includes('action:"'+action+'"')&&x.includes("expectedBudgetVersion"));assert.ok(line,action);}
+});

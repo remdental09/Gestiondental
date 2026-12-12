@@ -1173,7 +1173,7 @@ export default function Home(){
     }catch{setChartMessage("No se pudo limpiar la ficha.");}
     finally{setResettingPatient(false);}
   };
-  const editBudget=(budget:Budget)=>{if(!patient||budget.patientId!==selectedId)return;setEditingBudgetId(budget.id);setAlternativeParentBudgetId(null);setBudgetTitle(budget.title);setBudgetItems(budget.items.map(item=>({...item,phase:item.phase||"Fase 1",discountPercent:item.discountPercent??0})));setModal("editBudget")};
+  const editBudget=(budget:Budget)=>{if(!patient||budget.patientId!==selectedId)return;budgetVoiceOriginal.current={budgetId:budget.id,version:budgetVersionData(budget)};setEditingBudgetId(budget.id);setAlternativeParentBudgetId(null);setBudgetTitle(budget.title);setBudgetItems(budget.items.map(item=>({...item,phase:item.phase||"Fase 1",discountPercent:item.discountPercent??0})));setModal("editBudget")};
   // Desde la pestaña Aranceles de la ficha: las prestaciones elegidas pasan a un presupuesto nuevo o a uno existente del paciente.
   const sendArancelToBudget=(items:CartItem[],targetId:number|null)=>{
     if(!patient)return;
@@ -1182,7 +1182,7 @@ export default function Home(){
     else{
       const budget=patientBudgets.find(entry=>entry.id===targetId);
       if(!budget)return;
-      setEditingBudgetId(budget.id);setAlternativeParentBudgetId(null);setBudgetTitle(budget.title);
+      budgetVoiceOriginal.current={budgetId:budget.id,version:budgetVersionData(budget)};setEditingBudgetId(budget.id);setAlternativeParentBudgetId(null);setBudgetTitle(budget.title);
       setBudgetItems([...budget.items.map(item=>({...item,phase:item.phase||"Fase 1",discountPercent:item.discountPercent??0})),...mapped]);
       setModal("editBudget");
     }
@@ -1353,20 +1353,23 @@ export default function Home(){
   const startBudgetAlternative=(budget:Budget)=>{setBudgetTitle(budget.title+" · Alternativa");setBudgetItems(budget.items.map(({doneOn:_done,...item})=>({...item,phase:item.phase||"Fase 1",discountPercent:item.discountPercent??0})));setEditingBudgetId(null);setAlternativeParentBudgetId(budget.id);setModal("budget")};
   // Estado del ítem desde el árbol de la evolución (Iniciar / Terminar / volver a pendiente).
   const setBudgetItemStatus=async(budgetId:number,index:number,status:string)=>{
-    const data=await persist({action:"setBudgetItemStatus",patientId:selectedId,budgetId,index,status,date:chileTodayIso()});
+    const source=patientBudgets.find(b=>b.id===budgetId);if(!source)throw new Error("El presupuesto ya no está disponible.");
+    const data=await persist({action:"setBudgetItemStatus",patientId:selectedId,budgetId,index,expectedBudgetVersion:budgetVersionData(source),status,date:chileTodayIso()});
     setBudgets(previous=>previous.map(b=>b.id===budgetId?data.budget:b));
   };
   const setBudgetItemDone=async(budgetId:number,index:number,doneOn:string|null)=>{
-    const data=await persist({action:"setBudgetItemDone",patientId:selectedId,budgetId,index,done:doneOn!==null,...(doneOn?{doneOn}:{})});
+    const source=patientBudgets.find(b=>b.id===budgetId);if(!source)throw new Error("El presupuesto ya no está disponible.");
+    const data=await persist({action:"setBudgetItemDone",patientId:selectedId,budgetId,index,expectedBudgetVersion:budgetVersionData(source),done:doneOn!==null,...(doneOn?{doneOn}:{})});
     setBudgets(previous=>previous.map(b=>b.id===budgetId?data.budget:b));
   };
   const removeBudgetItem=async(budgetId:number,index:number)=>{
-    const data=await persist({action:"removeBudgetItem",patientId:selectedId,budgetId,index}) as {budget?:Budget;removedBudgetId?:number};
+    const source=patientBudgets.find(b=>b.id===budgetId);if(!source)throw new Error("El presupuesto ya no está disponible.");
+    const data=await persist({action:"removeBudgetItem",patientId:selectedId,budgetId,index,expectedBudgetVersion:budgetVersionData(source)}) as {budget?:Budget;removedBudgetId?:number};
     // Si era la única prestación, el servidor elimina el plan completo.
     setBudgets(previous=>data.removedBudgetId?previous.filter(b=>b.id!==data.removedBudgetId):previous.map(b=>b.id===budgetId&&data.budget?data.budget:b));
   };
   const setBudgetAlta=async(budget:Budget,alta:boolean)=>{
-    const data=await persist({action:"setBudgetStatus",patientId:budget.patientId,budgetId:budget.id,alta});
+    const data=await persist({action:"setBudgetStatus",patientId:budget.patientId,budgetId:budget.id,alta,expectedBudgetVersion:budgetVersionData(budget)});
     setBudgets(previous=>previous.map(b=>b.id===budget.id?data.budget:b));
   };
   const saveBudgetValidity=async(days:number)=>{
@@ -1396,7 +1399,7 @@ export default function Home(){
     const paid=patientPayments.filter(payment=>payment.budgetId===budget.id).reduce((sum,payment)=>sum+payment.amount,0);
     const balance=Math.max(0,budgetTotals(budget.items).total-paid);
     if(input.amount>balance)throw new Error("El saldo cambió. Revisa el plan y vuelve a ingresar el monto.");
-    const data=await persist({action:"addPayment",patientId:selectedId,budgetId:budget.id,amount:input.amount,method:input.method,concept:input.concept,paidOn:input.paidOn,requestId:input.requestId,...(input.allocations?.length?{allocations:input.allocations}:{})});
+    const data=await persist({action:"addPayment",patientId:selectedId,budgetId:budget.id,expectedBudgetVersion:budgetVersionData(budget),amount:input.amount,method:input.method,concept:input.concept,paidOn:input.paidOn,requestId:input.requestId,...(input.allocations?.length?{allocations:input.allocations}:{})});
     const savedPayment=data.payment;
     if(!savedPayment)throw new Error("El servidor no confirmó el registro del pago.");
     setPayments(previous=>[savedPayment,...previous.filter(payment=>payment.id!==savedPayment.id)]);
@@ -1606,9 +1609,9 @@ export default function Home(){
       }
       if(modal==="editBudget"){
         const keepsUndefined=patientBudgets.find(b=>b.id===editingBudgetId)?.items.some(item=>item.amount===0)??false;
-        if(!editingBudgetId)throw new Error("No se encontró el plan que estás editando. Ciérralo y ábrelo de nuevo.");
+        if(!editingBudgetId||budgetVoiceOriginal.current?.budgetId!==editingBudgetId)throw new Error("No se encontró la versión del plan que estás editando. Ciérralo y ábrelo de nuevo.");
         const items=checkBudgetForm(keepsUndefined);
-        const data=await persist({action:"updateBudget",patientId:selectedId,budgetId:editingBudgetId,title:budgetTitle.trim(),items,...(keepsUndefined?{allowUndefinedValues:true}:{})});
+        const data=await persist({action:"updateBudget",patientId:selectedId,budgetId:editingBudgetId,expectedBudgetVersion:budgetVoiceOriginal.current.version,title:budgetTitle.trim(),items,...(keepsUndefined?{allowUndefinedValues:true}:{})});
         setBudgets(previous=>previous.map(b=>b.id===editingBudgetId?data.budget:b));
       }
       if(modal==="appointment"){

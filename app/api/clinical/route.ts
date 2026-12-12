@@ -1067,7 +1067,7 @@ async function handlePost(request: Request) {
       if (!existing) return error("Presupuesto no encontrado.", 404);
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
       const relationship = decodeBudgetData(existing.items);
-      if (input.expectedBudgetVersion !== undefined && (typeof input.expectedBudgetVersion !== "string" || input.expectedBudgetVersion !== budgetVersionData({title:existing.title,status:existing.status,...relationship}))) return error("El presupuesto cambió desde que lo abriste. Revisa la versión actual antes de guardar.",409);
+      if (typeof input.expectedBudgetVersion !== "string" || input.expectedBudgetVersion !== budgetVersionData({title:existing.title,status:existing.status,...relationship})) return error("El presupuesto cambió desde que lo abriste. Revisa la versión actual antes de guardar.",409);
       if(!preservesBudgetClinicalHistory(relationship.items,items))return error("No se puede cambiar ni borrar la identidad o historial de una prestación iniciada o realizada desde el editor de presupuesto. Conserva su historial; puedes modificar precio y etapa.",409);
       const updatedTotal = budgetTotals(items).total;
       const linkedPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
@@ -1084,8 +1084,10 @@ async function handlePost(request: Request) {
       if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
       const [existing] = await db.select().from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
       if (!existing) return error("Presupuesto no encontrado.", 404);
+      if(input.expectedBudgetVersion!==undefined&&(typeof input.expectedBudgetVersion!=="string"||input.expectedBudgetVersion!==budgetVersionData({title:existing.title,status:existing.status,...decodeBudgetData(existing.items)})))return error("El presupuesto cambió desde que lo abriste. Actualiza la ficha antes de continuar.",409);
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
-      const [b] = await db.update(budgets).set({ status: alta ? "Alta" : "Borrador" }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ status: alta ? "Alta" : "Borrador" }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status))).returning();
+      if(!b)return error("El presupuesto cambió durante la operación. Actualiza la ficha antes de continuar.",409);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "deleteBudget") {
@@ -1131,6 +1133,7 @@ async function handlePost(request: Request) {
       if (!Number.isSafeInteger(budgetId) || budgetId < 1 || !Number.isInteger(index) || index < 0) return error("Prestación inválida.");
       const [existing] = await db.select().from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
       if (!existing) return error("Presupuesto no encontrado.", 404);
+      if(input.expectedBudgetVersion!==undefined&&(typeof input.expectedBudgetVersion!=="string"||input.expectedBudgetVersion!==budgetVersionData({title:existing.title,status:existing.status,...decodeBudgetData(existing.items)})))return error("El presupuesto cambió desde que lo abriste. Actualiza la ficha antes de continuar.",409);
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
       const data = decodeBudgetData(existing.items);
       if (index >= data.items.length) return error("La prestación ya no existe en este plan.", 404);
@@ -1150,7 +1153,8 @@ async function handlePost(request: Request) {
       }
       if (linkedPayments.length && !preservesPaidBudgetRows(data.items, items)) return error("Este plan tiene abonos. Quitar una prestación podría cambiar su asignación; revisa los abonos antes.", 409);
       if (budgetTotals(items).total < paid) return error("Al quitar esta prestación el total quedaría bajo los pagos ya registrados. Revisa los abonos antes.", 409);
-      const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status),sql`(SELECT COUNT(*) FROM payments WHERE owner_id=${ownerId} AND patient_id=${patientId} AND budget_id=${budgetId})=${linkedPayments.length}`,sql`(SELECT COALESCE(SUM(amount),0) FROM payments WHERE owner_id=${ownerId} AND patient_id=${patientId} AND budget_id=${budgetId})=${paid}`)).returning();
+      if(!b)return error("El presupuesto cambió durante la operación. Actualiza la ficha antes de continuar.",409);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "setBudgetItemDone") {
@@ -1161,6 +1165,7 @@ async function handlePost(request: Request) {
       if (done && !validIsoDate(doneOn)) return error("Indica la fecha en que se realizó la prestación.");
       const [existing] = await db.select().from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
       if (!existing) return error("Presupuesto no encontrado.", 404);
+      if(input.expectedBudgetVersion!==undefined&&(typeof input.expectedBudgetVersion!=="string"||input.expectedBudgetVersion!==budgetVersionData({title:existing.title,status:existing.status,...decodeBudgetData(existing.items)})))return error("El presupuesto cambió desde que lo abriste. Actualiza la ficha antes de continuar.",409);
       const data = decodeBudgetData(existing.items);
       if (data.isAlternative) return error("Las alternativas son solo cotizaciones; establece esta opción como plan principal para registrar avances.", 409);
       if (index >= data.items.length) return error("La prestación ya no existe en este plan.", 404);
@@ -1169,7 +1174,8 @@ async function handlePost(request: Request) {
         const { doneOn: _previous, ...rest } = item;
         return done ? { ...rest, doneOn } : rest;
       });
-      const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status))).returning();
+      if(!b)return error("El presupuesto cambió durante la operación. Actualiza la ficha antes de continuar.",409);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "saveEvolutionPieces") {
@@ -1194,12 +1200,14 @@ async function handlePost(request: Request) {
       if ((status === "iniciada" || status === "terminada") && !validIsoDate(date)) return error("Indica la fecha del avance.");
       const [existing] = await db.select().from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
       if (!existing) return error("Presupuesto no encontrado.", 404);
+      if(input.expectedBudgetVersion!==undefined&&(typeof input.expectedBudgetVersion!=="string"||input.expectedBudgetVersion!==budgetVersionData({title:existing.title,status:existing.status,...decodeBudgetData(existing.items)})))return error("El presupuesto cambió desde que lo abriste. Actualiza la ficha antes de continuar.",409);
       const data = decodeBudgetData(existing.items);
       if (data.isAlternative) return error("Las alternativas son solo cotizaciones; establece esta opción como plan principal para registrar avances.", 409);
       if (index >= data.items.length) return error("La prestación ya no existe en este plan.", 404);
       const professional = string(input.professional, 80);
       const items = data.items.map((item, itemIndex) => itemIndex !== index ? item : { ...withItemStatus(item, status as ItemStatus, date || now().slice(0, 10)), ...(professional ? { professional } : {}) });
-      const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status))).returning();
+      if(!b)return error("El presupuesto cambió durante la operación. Actualiza la ficha antes de continuar.",409);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "addBudgetItems") {
@@ -1223,7 +1231,8 @@ async function handlePost(request: Request) {
       if (data.isAlternative) return error("Las alternativas son solo cotizaciones; agrega la prestación al plan principal.", 409);
       const merged = normalizeBudgetItems([...data.items, ...items], true);
       if (!merged) return error("El presupuesto quedaría con más prestaciones de las permitidas; crea uno nuevo.", 409);
-      const [b] = await db.update(budgets).set({ items: encodeBudgetData(withBudgetItemIds(merged), data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ items: encodeBudgetData(withBudgetItemIds(merged), data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status))).returning();
+      if(!b)return error("El presupuesto cambió durante la operación. Actualiza la ficha antes de continuar.",409);
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "selectBudgetAlternative") {
@@ -1342,9 +1351,10 @@ async function handlePost(request: Request) {
       let plannedPaymentAllocations: Array<{ installmentId: string; amount: number }> = [];
       if (budgetId !== null) {
         if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
-        const [budget] = await db.select({ id: budgets.id, items: budgets.items }).from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
+        const [budget] = await db.select({ id: budgets.id, items: budgets.items, title:budgets.title,status:budgets.status }).from(budgets).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
         if (!budget) return error("Presupuesto no encontrado en esta ficha.", 404);
         const budgetData = decodeBudgetData(budget.items);
+        if(input.expectedBudgetVersion!==undefined&&(typeof input.expectedBudgetVersion!=="string"||input.expectedBudgetVersion!==budgetVersionData({title:budget.title,status:budget.status,...budgetData})))return error("El presupuesto cambió desde que se abrió el abono. Actualiza la ficha.",409);
         if (budgetData.isAlternative) return error("No se pueden asociar pagos a una alternativa. Establécela primero como plan principal.", 409);
         budgetTotal = budgetTotals(budgetData.items).total;
         budgetItemsSnapshot=budget.items;
