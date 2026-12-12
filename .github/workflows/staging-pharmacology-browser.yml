@@ -47,10 +47,10 @@ jobs:
           node scripts/run-staging-browser.mjs
 
       - name: Instalar adaptador para prueba Live aislada
-        if: github.event_name == 'workflow_dispatch' && inputs.real_live
+        if: (github.event_name == 'workflow_dispatch' && inputs.real_live) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'niza/live-clinical-flow-v1' && github.run_attempt == 1)
         run: npm install --prefix "$RUNNER_TEMP/speakdent-live" --no-save --package-lock=false ws@8.18.3
       - name: Validar flujo clínico con GPT-Live real
-        if: github.event_name == 'workflow_dispatch' && inputs.real_live
+        if: (github.event_name == 'workflow_dispatch' && inputs.real_live) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'niza/live-clinical-flow-v1' && github.run_attempt == 1)
         env:
           OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
           STAGING_REAL_LIVE: '1'
