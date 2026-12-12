@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'close (cierre) o standby (pausa/reanudación sintética, una sesión facturable)'
+        description: 'close, standby o reasoning (una sesión sintética facturable)'
         type: choice
-        options: [close, standby]
+        options: [close, standby, reasoning]
         default: close
 permissions:
   contents: read
@@ -48,4 +48,8 @@ jobs:
           if [ "${{ inputs.mode }}" = standby ]; then
             export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/niza-standby.wav"
           fi
-          node --experimental-strip-types scripts/test-live-webrtc-close.mjs
+          if [ "${{ inputs.mode }}" = reasoning ]; then
+            node --experimental-strip-types scripts/test-live-reasoning.mjs
+          else
+            node --experimental-strip-types scripts/test-live-webrtc-close.mjs
+          fi
