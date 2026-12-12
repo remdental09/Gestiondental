@@ -10,6 +10,8 @@ import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/l
 import { askVoiceConfirmation, takeVoiceConfirmation } from "@/lib/live-voice-confirm";
 import { MedicationNameInput } from "@/components/medication-search";
 import { PharmacologyReviewCard } from "@/components/pharmacology-review-card";
+import { PrescriptionIssuanceCard } from "@/components/prescription-issuance-card";
+import type { IssuanceConfirmation } from "@/lib/pharmacology-issuance";
 import { PharmacologyTransferCard } from "@/components/pharmacology-transfer-card";
 import { blankPrescription } from "@/lib/pharmacology-transfer";
 import { controlNotice, type MedicationSuggestion } from "@/lib/medication-catalog";
@@ -238,11 +240,11 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (response.ok && data.documents) setDocumentsState({ patientId, documents: data.documents, error: "" });
     }).catch(() => undefined);
   }, [patientId]);
-  const act = async (path: string, doc: SavedDocument, done: string) => {
+  const act = async (path: string, doc: SavedDocument, done: string, pharmacologyConfirmation?: IssuanceConfirmation) => {
     if (busy) return false;
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
+      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id, ...(pharmacologyConfirmation ? { pharmacologyConfirmation } : {}) }) });
       const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
       if (!response.ok || !data.document) throw new Error(data.error || "No se pudo completar la acción.");
       patchDocument(data.document, data.replacedId); setNotice(done); return true;
@@ -293,13 +295,14 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo enviar el correo."; setError(message); return { sent: false, message }; }
     finally { setBusy(false); }
   };
-  const issue = (doc: SavedDocument) => { if (window.confirm("¿Desea emitir este documento? Quedará bloqueado y con un QR de verificación. Para cambiarlo deberá crear una versión nueva.")) void act("/api/documentos/emitir", doc, "Documento emitido con QR de verificación. Ya puedes imprimirlo."); };
+  const issue = (doc: SavedDocument) => { if (isPrescriptionKind(doc.kind)) { setError("Completa la revisión farmacológica del folio antes de emitir."); return; } if (window.confirm("¿Desea emitir este documento? Quedará bloqueado y con un QR de verificación. Para cambiarlo deberá crear una versión nueva.")) void act("/api/documentos/emitir", doc, "Documento emitido con QR de verificación. Ya puedes imprimirlo."); };
   const canIssueReceta = registration?.status === "aprobado";
   // Receta: borrador solo si el profesional está habilitado; emitida solo si trae el QR de habilitación (obligatorio).
-  const printBlocked = (doc: SavedDocument) => requiresHabilitacionQr(doc.kind) && (doc.status === "borrador" ? !canIssueReceta : !doc.registration?.qrUrl);
+  const printBlocked = (doc: SavedDocument) => (isPrescriptionKind(doc.kind) && doc.status === "borrador") || (requiresHabilitacionQr(doc.kind) && (doc.status === "borrador" ? !canIssueReceta : !doc.registration?.qrUrl));
   // Imprimir y «Generar certificado en PDF» usan el mismo diálogo de impresión del dispositivo (allí se elige «Guardar como PDF»).
   // Un borrador se emite primero (con confirmación) para que el documento impreso lleve su QR de verificación.
   const printDocument = async (doc: SavedDocument) => {
+    if (isPrescriptionKind(doc.kind) && doc.status === "borrador") { setError("Revisa y emite personalmente la receta antes de imprimir."); return; }
     if (printBlocked(doc)) { setError(`${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.`); return; }
     if (doc.status === "emitido") { printNode(document.getElementById("documentation-print")); return; }
     if (doc.status !== "borrador" || busy) return;
@@ -392,6 +395,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
       setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])].sort((a, b) => b.id - a.id) }));
       let doc = saved;
+      if (doc.status === "borrador" && isPrescriptionKind(doc.kind)) { setActiveDocumentId(doc.id); return { done: false, emitted: false, documentId: doc.id, message: "La receta requiere revisión farmacológica y emisión personal del profesional en pantalla. El borrador sigue guardado; no se emitió ni envió." }; }
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
         if (args.emit !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
@@ -502,7 +506,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#736289]">Vista previa · {(STATUS_LABEL[activeDocument.status] ?? activeDocument.status).toLowerCase()}</p><h2 className="mt-1 text-lg font-semibold">{activeDocument.title} · Folio {documentFolio(activeDocument.id)}</h2></div><div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => { setKind(activeDocument.kind); setComposing(true); setContent({ ...blankContent(), ...activeContent }); setReplacingId(activeDocument.status === "emitido" ? activeDocument.id : null); setEditingDraftId(activeDocument.status === "borrador" ? activeDocument.id : null); setNotice(activeDocument.status === "emitido" ? "Se cargó el texto para crear una versión nueva. Al emitirla, la versión anterior quedará como reemplazada." : "Editando este borrador: al guardar se actualiza el mismo borrador, no se crea otro."); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]"><Pencil className="size-4"/>{isIssued(activeDocument) ? "Crear versión nueva" : "Editar borrador"}</button>
         {(activeDocument.status === "borrador" || activeDocument.status === "emitido") && <>
-          {activeDocument.status === "borrador" && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
+          {activeDocument.status === "borrador" && !isPrescriptionKind(activeDocument.kind) && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
           <button type="button" data-testid="documentation-save-pdf" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><FileDown className="size-4"/>Generar certificado en PDF</button>
           <button type="button" data-testid="documentation-print-button" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><Printer className="size-4"/>Imprimir</button>
           {activeDocument.status === "emitido" && !printBlocked(activeDocument) && (() => {
@@ -520,7 +524,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         </>}
       </div></div>
       {(error || notice) && <p role={error ? "alert" : "status"} className={`mb-4 rounded-lg p-3 text-sm print:hidden ${error ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{error || notice}</p>}
-      {activeDocument.status === "borrador" && <p className="mb-4 rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775] print:hidden">Este documento es un borrador. Al imprimir o guardar en PDF se emite primero con su código de verificación QR (o pulsa «Emitir con QR»).{requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta && ` Para emitir ${habilitacionNoun(activeDocument.kind).emitir} primero debes subir tu certificado de inscripción (tarjeta «Habilitación para emitir recetas») y esperar su aprobación.`}</p>}
+      {activeDocument.status === "borrador" && isPrescriptionKind(activeDocument.kind) && <PrescriptionIssuanceCard key={JSON.stringify([activeDocument.id,activeDocument.content])} id={activeDocument.id} patientId={patient.id} content={activeDocument.content} busy={busy} onIssue={confirmation=>act("/api/documentos/emitir",activeDocument,"Receta revisada y emitida con QR.",confirmation)}/>}
+      {activeDocument.status === "borrador" && <p className="mb-4 rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775] print:hidden">{isPrescriptionKind(activeDocument.kind) ? "Esta receta es un borrador. Completa la revisión farmacológica y emítela antes de imprimir, guardar en PDF o enviar." : "Este documento es un borrador. Al imprimir o guardar en PDF se emite primero con su código de verificación QR (o pulsa «Emitir con QR»)."}{requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta && ` Para emitir ${habilitacionNoun(activeDocument.kind).emitir} primero debes subir tu certificado de inscripción (tarjeta «Habilitación para emitir recetas») y esperar su aprobación.`}</p>}
       {activeDocument.kind === "consentimiento" && patient && (activeDocument.status === "borrador" || activeDocument.status === "emitido" || activeDocument.signature) && <div className="mb-4 print:hidden">
         <ConsentSigningCard key={activeDocument.id} documentId={activeDocument.id} issued={activeDocument.status === "emitido" || Boolean(activeDocument.signature?.status === "firmado")} signature={activeDocument.signature} patient={{ name: patient.name, phone: patient.phone, email: patient.email }}
           onChange={next => patchSignature(activeDocument.id, next)} onRefresh={refreshDocuments}/>
@@ -556,6 +561,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           <div className="min-w-0 text-[9.5px] leading-snug text-[#595568]"><p className="font-semibold uppercase tracking-wider text-[#594775]">Verificación de documento</p><p>Escanee para confirmar que fue emitido desde Gestión Dental y está vigente. Código <span className="font-mono font-semibold">{shortCode(doc.contentHash)}</span> · {formatDate(doc.issuedAt || doc.createdAt)}.{!prescription && " No es firma electrónica avanzada."}</p></div>
         </div>;
         return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#efe9e3] bg-white px-4 py-5 text-[#2b2735] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-print-sheet="">
+          {prescription && doc.status !== "emitido" && <p className="mb-3 border-2 border-rose-400 p-2 text-center font-bold text-rose-800" data-testid="prescription-not-issued">RECETA NO VIGENTE · NO DISPENSAR</p>}
           <header className="flex flex-col gap-3 border-b-2 border-[#594775] pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5 print:flex-row print:items-start print:justify-between print:gap-5" data-testid="document-header">
             <div className="min-w-0">
               <div className="flex items-center gap-3">

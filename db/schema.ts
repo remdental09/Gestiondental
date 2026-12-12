@@ -184,6 +184,7 @@ export const patientDocuments = sqliteTable("patient_documents", {
   verifyToken: text("verify_token"),
   contentHash: text("content_hash").notNull().default(""),
   issuedAt: text("issued_at").notNull().default(""),
+  pharmacologyReview: text("pharmacology_review").notNull().default(""),
   revokedAt: text("revoked_at").notNull().default(""),
   revokedReason: text("revoked_reason").notNull().default(""),
   replacesId: integer("replaces_id"),
