@@ -376,6 +376,10 @@ export function ClinicalDictation({
   }, []);
 
   const resetReview = () => {
+    if (voiceOriginRef.current) {
+      voiceRevisionRef.current.clear();
+      updateVoiceReceipt("awaiting_review", "Dictado modificado; falta volver a corregir el texto.");
+    }
     setOutcome(null);
     setPatientConfirmed(false);
     setTeeth([]);
@@ -1097,19 +1101,33 @@ export function ClinicalDictation({
     if (!data || data.aiError) return {reviewId,prepared:false,shown:true,saved:false,motorFailed:true,message:"El motor clínico informó un fallo. Revisa el aviso en la hoja de dictado; nada se guardó. No abras otro borrador automáticamente."};
     return {reviewId,prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
   };
+  // Una edición del relato en la revisión de Niza vuelve al mismo motor, no crea otro borrador.
+  useEffect(() => {
+    if (!open || !voiceOriginRef.current || voiceReceiptRef.current?.stage !== "awaiting_review" ||
+        outcome || structuring || listening || transcribing || answering || saving || transcript.trim().length < 3) return;
+    const timer = setTimeout(() => { if (!structureBusyRef.current && !saveInFlightRef.current) void structure(transcript); }, 900);
+    return () => clearTimeout(timer);
+    // El motor usa el contexto vigente al cambiar el relato.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, transcript, outcome, structuring, listening, transcribing, answering, saving]);
   const voicePlanRef = useRef<()=>VoiceReviewPlan>(()=>({found:false,ready:false,reviewId:"",message:"Sin revisión."}));
   const voiceSaveRef = useRef<(request:VoiceSaveRequest)=>Promise<Record<string,unknown>>>(async()=>({saved:false,message:"Sin revisión."}));
   const getVoicePlan = (): VoiceReviewPlan => {
     const receipt=voiceReceiptRef.current;
-    if (!voiceOriginRef.current || !receipt || !open || !outcome) return {found:false,ready:false,reviewId:receipt?.reviewId ?? "",message:"No hay una revisión de voz abierta."};
+    if (!voiceOriginRef.current || !receipt || !open) return {found:false,ready:false,reviewId:receipt?.reviewId ?? "",message:"No hay una revisión de voz abierta."};
+    if (!outcome) return {found:true,ready:false,reviewId:receipt.reviewId,message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
     const blockedReasons:string[]=[];
     if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering) blockedReasons.push("La revisión está ocupada, pendiente o ya fue guardada.");
     if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
     if (contradictions.length && !contradictionAck) blockedReasons.push("Hay contradicciones clínicas por resolver.");
     if (outcome.aiError || !evolutionBody.trim() || amend) blockedReasons.push("No hay una evolución nueva válida para guardar.");
-    if (outcome.proposal.clarifications.length) blockedReasons.push("Hay aclaraciones del motor pendientes; resuélvelas en la revisión antes del guardado directo.");
-    if (fidelity.length) blockedReasons.push("Hay avisos de fidelidad del relato que deben revisarse.");
-    if (outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id))) blockedReasons.push("Hay diagnósticos que requieren aclaración.");
+    // Avisos de la nota: se leen y se confirman, no son fallos técnicos ni autorización de receta.
+    const warnings = [
+      ...outcome.proposal.clarifications.map(question => "Aclaración pendiente: " + question),
+      ...fidelity.map(flag => "Fidelidad (" + flag.kind + "): " + flag.found),
+    ];
+    // Las decisiones estructuradas de diagnóstico conservan su revisión específica.
+    if (outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id))) blockedReasons.push("Hay diagnósticos que requieren aclaración; revisa los campos estructurados.");
     const accepted = teeth.filter(item=>item.decision==="accepted");
     const corrected = accepted.flatMap(item=>{
       const tooth=parseDisplayedFdi(item.toothText);
@@ -1128,9 +1146,9 @@ export function ClinicalDictation({
     const changes={odontogram:cards,diagnoses:"error" in diagnoses?[]:diagnoses.tags,periodontal:perioItems.filter(item=>item.decision==="accepted"),mobility:mobilityItems.filter(item=>item.decision==="accepted"),recessions:recessionItems.filter(item=>item.decision==="accepted"),classification:classItem?.decision==="accepted"?classItem:null,ficha:fichaItems.filter(item=>item.decision==="accepted"),priorEndo:priorEndoItems.filter(item=>item.decision==="accepted"),prestaciones:prestItems.filter(item=>item.decision==="accepted"),excludedChart:teeth.filter(item=>item.decision!=="accepted").length};
     const clinicalDate=attentionDate||chileTodayIso();
     const title=evolutionTitle.trim()||"Evolución dictada";
-    const snapshot={reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,contradictionAck,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons};
+    const snapshot={reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,contradictionAck,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
     const revision=voiceRevisionRef.current.issue(snapshot);
-    return {found:true,reviewId:receipt.reviewId,revision,ready:!blockedReasons.length,patientName,clinicalDate,title,body:evolutionBody,changes,blockedReasons:[...new Set(blockedReasons)],message:blockedReasons.length?"Hay datos por revisar. No se puede guardar directamente todavía.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
+    return {found:true,reviewId:receipt.reviewId,revision,ready:!blockedReasons.length,patientName,clinicalDate,title,body:evolutionBody,changes,warnings,blockedReasons:[...new Set(blockedReasons)],message:blockedReasons.length?"Hay datos estructurados por revisar. No se puede guardar directamente todavía.":warnings.length?"Lee la evolución, los avisos y los cambios aceptados. El profesional puede confirmar guardar igualmente esta revisión exacta.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
   };
   voicePlanRef.current=getVoicePlan;
   voiceSaveRef.current=async request=>{
@@ -1324,17 +1342,17 @@ export function ClinicalDictation({
               <label htmlFor="dictation-transcript-box" className="text-base font-semibold text-[#38304a]">Transcripción del dictado <span className="text-xs font-normal text-[#646072]">(editable; se usa como referencia y no se incorpora tal cual a la evolución)</span></label>
               {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#f8f2ed] px-3 py-1 text-xs font-semibold text-[#594775]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {hasLivePreview() ? "vista en vivo mientras hablas" : "el texto aparece al detener"}</span>}
             </div>
-            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
+            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" disabled={structuring || saving} lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
           </div>
           {command && onAnnul && !structuring && <VoiceCommandCard key={command.evidence} command={command} notes={notes} patientName={patientName} onConfirm={onAnnul} onDismiss={() => { setCommandIgnored(true); void structure(transcript); }} />}
           {formError && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-950" data-testid="dictation-error">
             <p>{formError}</p>
-            {!outcome && !structuring && lastStructured.trim().length >= 3 && <Button type="button" size="sm" variant="outline" className="mt-2 bg-white" onClick={() => void structure(lastStructured)} data-testid="dictation-retry">Reintentar corrección</Button>}
+            {!outcome && !structuring && lastStructured.trim().length >= 3 && <Button type="button" size="sm" variant="outline" className="mt-2 bg-white" onClick={() => void structure(transcript)} data-testid="dictation-retry">Reintentar corrección</Button>}
           </div>}
           {outcome?.aiError && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950" data-testid="dictation-ai-failed">
             <p className="font-medium">La IA no corrigió este dictado: {outcome.aiError}.</p>
             <p className="mt-1 text-xs leading-5">La nota de abajo salió solo de las reglas locales (diccionario y secciones por palabras clave). Revísala con más cuidado o reintenta.</p>
-            <Button type="button" size="sm" variant="outline" className="mt-2 bg-white" disabled={transcribing || structuring} onClick={() => void structure(lastStructured || transcript)} data-testid="dictation-retry-ai">{structuring ? "Corrigiendo con IA…" : "Reintentar con IA"}</Button>
+            <Button type="button" size="sm" variant="outline" className="mt-2 bg-white" disabled={transcribing || structuring} onClick={() => void structure(transcript)} data-testid="dictation-retry-ai">{structuring ? "Corrigiendo con IA…" : "Reintentar con IA"}</Button>
           </div>}
           {outcome && !outcome.aiError && outcome.aiNote && <p className="text-xs text-[#6e6b7b]" data-testid="dictation-ai-provider">{outcome.aiNote}</p>}
           {outcome && !outcome.aiError && <p className="rounded-lg bg-[#f8f2ed] p-3 leading-6 text-[#4b3f5e]" role="status">{outcome.notice ?? "Revisa la evolución clínica redactada. Los campos estructurados son opcionales y no detienen su guardado."}</p>}
