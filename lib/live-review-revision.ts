@@ -20,7 +20,7 @@ export class ReviewRevision {
 }
 export type VoiceReviewPlan = {
   found: boolean; ready: boolean; reviewId: string; revision?: string; patientName?: string; clinicalDate?: string;
-  title?: string; body?: string; changes?: unknown; warnings?: string[]; blockedReasons?: string[]; message: string;
+  title?: string; body?: string; changes?: unknown; warnings?: string[]; noteOnly?: boolean; blockedReasons?: string[]; message: string;
 };
 export type VoiceSaveRequest = {patientId:number;reviewId:string;revision:string;isCurrent:()=>boolean};
 export function chartReviewState(chart: {teeth?:unknown;surfaces?:unknown;crowns?:unknown;extras?:unknown;missingReason?:unknown} | undefined): string {
