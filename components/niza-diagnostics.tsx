@@ -1,6 +1,7 @@
 "use client";
 import {useState,useSyncExternalStore} from "react";
 import {NizaDiagnosticHistory} from "@/components/niza-diagnostic-history";
+import {NizaDiagnosticRecovery} from "@/components/niza-diagnostic-recovery";
 import {intelligentDiagnostics} from "@/lib/live-diagnostic-intelligence";
 import {readNizaTraces,subscribeNizaTraces,clearNizaTraces,stageLabels,traceCodeLabels,traceFinding,type DiagnosticTrace} from "@/lib/live-diagnostic-trace";
 import {summarizeDiagnosticSamples,type DiagnosticRow,type DiagnosticSample} from "@/lib/live-diagnostics";
@@ -96,6 +97,7 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
     </div>)}
   </div>
   <NizaDiagnosticHistory />
+  <NizaDiagnosticRecovery />
   </details>}
  </section>;
 }
