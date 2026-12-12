@@ -4,7 +4,7 @@ import { ReminderPostIt } from "@/components/reminders";
 import type { Reminder } from "@/lib/reminders";
 import "@/app/globals.css";
 
-const texts = ["Revisar instrumental", "Llamar al laboratorio y confirmar entrega del material de prueba", "Preparar documentación", "Comprobar los insumos"];
+const texts = ["Revisar instrumental", "Llamar al laboratorio y confirmar entrega del material de prueba", "Preparar documentación y revisar todos los insumos antes de confirmar la entrega. Comprobar el inventario, las fechas y los materiales del laboratorio.", "Comprobar los insumos"];
 const all: Reminder[] = texts.map((text, index) => ({ id: index + 1, text, patientId: null, patientName: "", eventDay: "", time: "09:00", remindDays: 0, repeatEvery: 0, nextAt: null, doneAt: null, lastShownAt: null, createdAt: "2026-12-12T12:00:00Z" }));
 const now = new Date("2026-12-12T12:00:00Z");
 function Fixture() {
