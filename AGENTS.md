@@ -25,7 +25,7 @@ Este repositorio contiene el código del sitio clínico privado. Usar `.openai/h
 El usuario es un dentista que quiere dedicarse a la clínica, no a la administración. Toda función nueva se juzga con estas reglas:
 1. **Escribir lo mínimo.** Si se puede dictar, elegir de una lista o autocompletar desde datos ya guardados (arancel, ficha, agenda), no se pide teclear.
 2. **Todo a 2 toques de Inicio.** El acceso a una ficha, al dictado o a una cita debe ser rápido e intuitivo; evitar menús profundos y pantallas de configuración.
-3. **La app propone, el profesional confirma.** Preparar la acción completa y pedir solo una confirmación; nada clínico se guarda sin ella.
+3. **La app propone, el profesional confirma.** Preparar la acción completa y pedir solo una confirmación; nada clínico se guarda sin ella. Las advertencias no son vetos arbitrarios: ofrecer guardado de la evolución sin cambios estructurados o del borrador documental editable, con constancia y confirmación cuando corresponda. Mantener identidad, permisos, revisión de emisión, trazabilidad y controles de integridad. Un fallo del motor de IA no debe impedir registrar el relato literal confirmado.
 4. **Lo administrativo corre solo.** Respaldos, sincronización de agenda, recordatorios y cobros pendientes no dependen de que el usuario se acuerde; si algo falla, la app avisa sola.
 5. **Rápido y sin sorpresas.** Respuestas en segundos, estados de carga claros, nunca una pantalla pegada. Los efectos visuales son sutiles y respetan «reducir movimiento».
 6. **Arreglar la causa, no el síntoma.** Ante un error clínico, corregir el modelo (reglas de coherencia, historial por fecha) y agregar un caso de prueba; no parchar caso por caso.
