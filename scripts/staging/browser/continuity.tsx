@@ -1,7 +1,6 @@
-import React from "react";
+import React, {type ComponentProps} from "react";
 import {createRoot} from "react-dom/client";
-import {ClinicalDictation} from "../../../components/clinical-dictation";
-import {DocumentationPanel} from "../../../components/documentation-panel";
+import type {ClinicalDictation} from "../../../components/clinical-dictation";
 import {emptyOdontogram} from "../../../app/clinical-data";
 import {liveDictationBridge} from "../../../lib/live-dictation-bridge";
 import {getLiveDocumentHandler} from "../../../lib/live-document-bridge";
@@ -19,10 +18,22 @@ Object.assign(window,{
   stagingDocumentReady:()=>getLiveDocumentHandler()?.patientId===1,
   stagingDocument:(args:Record<string,unknown>)=>getLiveDocumentHandler()?.run(args),
 });
-const persist=async(input:Record<string,unknown>)=>{
+const persist:ComponentProps<typeof ClinicalDictation>["persist"]=async input=>{
   const response=await fetch("/api/clinical",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
   if(!response.ok)throw Error("Escritura sintética rechazada");
-  return response.json();
+  const data=await response.json() as {note?:{id:number;title:string;body:string;clinicalDate?:string}};
+  if(!data.note||!Number.isSafeInteger(data.note.id)||typeof data.note.title!=="string"||typeof data.note.body!=="string")throw Error("Respuesta sintética inválida");
+  return data;
 };
 const documentMode=new URLSearchParams(location.search).has("documents");
-createRoot(document.getElementById("root")!).render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p>{documentMode?<DocumentationPanel patients={[patient]} embeddedPatientId={1} budgetCounts={{}} onOpenBudgets={()=>{}}/>:<ClinicalDictation prominent patientId={1} patientName={patient.name} odontogram={odontogram} latestNote={null} persist={persist} onApplied={()=>{}}/>}</main>);
+async function mount(){
+ const root=createRoot(document.getElementById("root")!);
+ if(documentMode){
+  const {DocumentationPanel}=await import("../../../components/documentation-panel");
+  root.render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p><DocumentationPanel patients={[patient]} embeddedPatientId={1} budgetCounts={{}} onOpenBudgets={()=>{}}/></main>);
+ }else{
+  const {ClinicalDictation}=await import("../../../components/clinical-dictation");
+  root.render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p><ClinicalDictation prominent patientId={1} patientName={patient.name} odontogram={odontogram} latestNote={null} persist={persist} onApplied={()=>{}}/></main>);
+ }
+}
+void mount().catch(error=>{console.error("Error de montaje sintético",error);throw error;});

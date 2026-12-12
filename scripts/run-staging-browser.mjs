@@ -29,7 +29,9 @@ try{
  if(visible)console.log("Chromium visible · pruebas sintéticas. Observa sin intervenir para no alterar los resultados.");
  const page=await browser.newPage({viewport:{width:390,height:844}});
  page.setDefaultTimeout(10000);
- const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("PAGEERROR",e.message);});
+ page.on("console",msg=>{if(msg.type()==="error")console.error("BROWSER",msg.text());});
+ page.on("response",response=>{if(response.status()>=500&&!new URL(response.url()).pathname.startsWith("/api/"))console.error("ASSET",response.status(),response.url());});
  let continuityMode=false,localFailure=null,syntheticNotes=[],syntheticDocs=[];
  const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200,voiceRecipient="fiction@example.invalid",voiceFingerprint=fingerprint,voiceMajor=false;
  // Sin red externa ni APIs reales, únicamente servidor de assets local y respuestas ficticias.
@@ -179,4 +181,4 @@ try{
  assert.equal(errors.length,0,errors.join("; "));
  console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
  if(visible){console.log("Pruebas aprobadas. Puedes observar el resultado final; Chromium se cerrará en 8 segundos.");await delay(8000);}
-}finally{if(browser)await browser.close();child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}
+}catch(error){console.error("Servidor Vite (diagnóstico de prueba):",logs);throw error;}finally{if(browser)await browser.close();child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}
