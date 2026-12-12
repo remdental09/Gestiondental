@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
-import { reserveLive, abandonStart, attachLive, hangupLive, closeGuard, type GuardDb } from "@/app/live-guard";
+import { reserveLive, abandonStart, attachLive, closeGuard, type GuardDb } from "@/app/live-guard";
+import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
 import { greetingInstructions, OPENER_COUNT } from "@/lib/live-greeting";
@@ -202,7 +203,7 @@ export async function POST(request: Request) {
     const sessionId = typeof result.session?.id === "string" ? result.session.id : "";
     upstreamId=sessionId;
     if(sessionId){
-      attached=await attachLive(guardDb,user.userId,guardToken,sessionId,credit.remainingSeconds);
+      attached=await attachLive(guardDb,user.userId,guardToken,sessionId,credit.remainingSeconds,Date.now(),result.session?.expires_at);
       if(!attached)return json({error:"La reserva de voz venció. Vuelve a activar Niza."},503);
     }
     const answer = result.transport?.sdp;
@@ -214,14 +215,7 @@ export async function POST(request: Request) {
         .bind(sessionId, user.userId, "gpt-live-1.1", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
         .run();
     } catch {
-      // Do not leave a running session without an application usage record.
-      try {
-        await fetch("https://api.openai.com/v1/live/sessions/" + encodeURIComponent(sessionId) + "/hangup", {
-          method: "POST",
-          headers: { Authorization: "Bearer " + env.OPENAI_API_KEY.trim() },
-          signal: AbortSignal.timeout(5_000),
-        });
-      } catch { /* best-effort close */ }
+      // The guarded finally block requests a sideband close; never use the SIP hangup endpoint here.
       return json({ error: "No se pudo registrar la sesión para medir el consumo. Vuelve a intentar." }, 503);
     }
 
@@ -241,7 +235,7 @@ export async function POST(request: Request) {
   } finally {
     if(!delivered){
       if(attached)await closeGuard(guardDb,user.userId,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
-      else if(upstreamId)await hangupLive(upstreamId,env.OPENAI_API_KEY.trim());
+      else if(upstreamId)await closeLiveSideband(upstreamId,env.OPENAI_API_KEY.trim());
       // A lost create response can conceal a remote session. Keep the startup lease until it expires.
       if(!upstreamUncertain||upstreamId)await abandonStart(guardDb,user.userId,guardToken).catch(()=>undefined);
     }

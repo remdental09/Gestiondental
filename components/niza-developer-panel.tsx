@@ -59,7 +59,7 @@ export function NizaDeveloperPanel() {
           <div>Voz detectada: {Math.round(summary.efficiency.speech/60*10)/10} min</div>
           <div>Trabajo sin voz: {Math.round(summary.efficiency.work/60*10)/10} min</div>
           <div>Silencio: {Math.round(summary.efficiency.quiet/60*10)/10} min</div>
-          <div>Cierre servidor sin evento final: {summary.efficiency.unconfirmed}</div>
+          <div>Sesiones sin evento final: {summary.efficiency.unconfirmed}</div>
         </div>
       </div>}
       <form className="space-y-2 rounded-lg border border-[#dbd2ca] bg-white p-4" onSubmit={e=>{e.preventDefault();void save();}}>

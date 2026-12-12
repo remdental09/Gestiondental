@@ -94,7 +94,7 @@ export async function GET(request: Request) {
       session_id: string; created_at: string; finalized_at: string; billable_seconds: number; active_seconds: number; standby_seconds: number; estimated_cost_micros: number; status: string; close_reason: string;
     }>();
 
-    const efficiency=developerView?await db.prepare("SELECT COUNT(*) AS measured,SUM(observed_seconds) AS observed,SUM(speech_seconds) AS speech,SUM(work_seconds) AS work,SUM(quiet_seconds) AS quiet,SUM(CASE WHEN server_closed=1 AND u.status!='final' THEN 1 ELSE 0 END) AS unconfirmed FROM live_session_efficiency e JOIN live_session_usage u ON e.session_id=u.session_id AND e.owner_id=u.owner_id WHERE u.day>=? AND u.day<?").bind(from,to).first<{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}>():null;
+    const efficiency=developerView?await db.prepare("SELECT COUNT(*) AS measured,SUM(observed_seconds) AS observed,SUM(speech_seconds) AS speech,SUM(work_seconds) AS work,SUM(quiet_seconds) AS quiet,SUM(CASE WHEN (e.fallback_seconds>0 OR u.status='unconfirmed') AND u.status!='final' THEN 1 ELSE 0 END) AS unconfirmed FROM live_session_efficiency e JOIN live_session_usage u ON e.session_id=u.session_id AND e.owner_id=u.owner_id WHERE u.day>=? AND u.day<?").bind(from,to).first<{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}>():null;
     const adminKey = (env as unknown as { OPENAI_ADMIN_KEY?: string }).OPENAI_ADMIN_KEY?.trim();
     let official: { amountUsd: number; currency: string } | null = null;
     if (adminKey && developerView) official = await officialOrganizationCost(adminKey, month, now).catch(() => null);
@@ -176,7 +176,11 @@ export async function POST(request: Request) {
     const result = await db.prepare(
       "UPDATE live_session_usage SET billable_seconds = MAX(billable_seconds, ?), active_seconds = MAX(active_seconds, ?), standby_seconds = MAX(standby_seconds, ?), estimated_cost_micros = MAX(estimated_cost_micros, ?), status = ?, close_reason = CASE WHEN ? != '' THEN ? ELSE close_reason END, finalized_at = CASE WHEN ? = 'final' THEN ? ELSE finalized_at END, updated_at = ? WHERE session_id = ? AND owner_id = ? AND status != 'final'",
     ).bind(usage.seconds, usage.active_seconds, usage.paused_seconds, estimatedCostMicros, status, reason, reason, status, now, now, sessionId, user.userId).run();
-    if (!result.meta?.changes) return json({ error: "No encontramos una sesión pendiente de tu cuenta." }, 404);
+    if (!result.meta?.changes) {
+      const existing=await db.prepare("SELECT status FROM live_session_usage WHERE session_id=? AND owner_id=? AND status='final'").bind(sessionId,user.userId).first<{status:string}>();
+      if(existing)return json({saved:true,status:"final",alreadyFinal:true});
+      return json({ error: "No encontramos una sesión pendiente de tu cuenta." }, 404);
+    }
     if (final) await trackAi(user.userId, { calls: 0, audioSeconds: usage.seconds });
     return json({ saved: true, status, amountUsd: estimatedCostMicros / 1_000_000 });
   } catch {
