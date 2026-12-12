@@ -1,14 +1,19 @@
 /** Capacidades que Niza delega a los motores y catálogos de SpeakDent. Todas son de lectura o propuesta. */
-export const liveSpecialistNames = new Set(["consult_dental_knowledge", "consult_clinical_catalog", "structure_patient_anamnesis", "structure_document_dictation"]);
+export const liveSpecialistNames = new Set(["review_patient_image", "consult_dental_knowledge", "consult_clinical_catalog", "structure_patient_anamnesis", "structure_document_dictation"]);
 
 /** Nunca abrir una propuesta de anamnesis en otra ficha ni reemplazar un formulario en edición. */
 export function canReceiveAnamnesisProposal(requestId: unknown, patientId: number, alreadyOpen: boolean, proposal: unknown): boolean {
   return Number.isSafeInteger(requestId) && requestId === patientId && !alreadyOpen && !!proposal && typeof proposal === "object" && !Array.isArray(proposal);
 }
 
-export const LIVE_SPECIALIST_INSTRUCTION = "Actúas como coordinadora de los motores de SpeakDent. Para una evolución nueva abre la ficha y delega una vez en structure_clinical_evolution; para anamnesis dictada o entrevista usa structure_patient_anamnesis; para recetas y certificados dictados usa structure_document_dictation, que prepara el formulario sin guardar; para términos, diagnósticos CIE-11, prestaciones y marcas consulta consult_clinical_catalog. Usa las funciones propias de la app para fichas, agenda, odontograma y documentos. No repitas con otro modelo el análisis que ya hizo el motor. Si devuelve error o dudas sin resolver, explica el límite, pregunta solo lo necesario y usa las herramientas habituales como respaldo con lo que se dijo literalmente; no inventes datos clínicos. Ninguna propuesta se considera guardada hasta que SpeakDent lo confirme.";
+export const LIVE_SPECIALIST_INSTRUCTION = "Actúas como coordinadora de los motores de SpeakDent. Para recuperar el original de una imagen de ficha, abre primero la imagen exacta y usa review_patient_image con recover. No confundas retrieved=true con analyzed=true. Si el profesional pide expresamente revisar calidad de una fotografía, usa photo_quality; no interpreta radiografías, tomografías ni diagnostica. No repitas automáticamente. Para una evolución nueva abre la ficha y delega una vez en structure_clinical_evolution; para anamnesis dictada o entrevista usa structure_patient_anamnesis; para recetas y certificados dictados usa structure_document_dictation, que prepara el formulario sin guardar; para términos, diagnósticos CIE-11, prestaciones y marcas consulta consult_clinical_catalog. Usa las funciones propias de la app para fichas, agenda, odontograma y documentos. No repitas con otro modelo el análisis que ya hizo el motor. Si devuelve error o dudas sin resolver, explica el límite, pregunta solo lo necesario y usa las herramientas habituales como respaldo con lo que se dijo literalmente; no inventes datos clínicos. Ninguna propuesta se considera guardada hasta que SpeakDent lo confirme.";
 
 export const liveSpecialistFunctions = [
+  {
+    type: "function" as const, name: "review_patient_image", strict: false,
+    description: "Recupera el original autorizado de una imagen ya asociada a la ficha abierta. Lista y abre antes el ID exacto con list_patient_images y open_patient_record. Usa recover para verificar el archivo; photo_quality solo ante solicitud expresa de calidad técnica de una fotografía, no diagnóstico. No admite PDF, tomografía ni radiografía para interpretación IA. No guarda.",
+    parameters: {type:"object",properties:{patientId:{type:"integer",minimum:1},imageId:{type:"integer",minimum:1},mode:{type:"string",enum:["recover","photo_quality"]}},required:["patientId","imageId","mode"],additionalProperties:false},
+  },
   {
     type: "function" as const, name: "consult_clinical_catalog", strict: false,
     description: "Consulta los catálogos odontológicos existentes de SpeakDent: arancel sin precios, diagnósticos CIE-11 verificados, marcas de implantes o vocabulario. Confirma coincidencias, no registra prestaciones ni diagnostica al paciente.",
