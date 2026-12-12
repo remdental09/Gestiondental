@@ -1,7 +1,8 @@
 /** Núcleo determinista de Niza. No almacena argumentos, resultados clínicos ni datos de pacientes. */
 export type OperationPhase = "awaiting_input" | "awaiting_confirmation" | "proposal" | "partial" | "failed" | "verified_success" | "reported_success" | "observed" | "unknown";
 export function operationPhase(value: Record<string, unknown>): OperationPhase {
-  if (value.cancelled === true) return "observed";
+  // cancelled=true es «el profesional desistió»; una cita anulada y guardada (saved=true) sigue el camino normal.
+  if (value.cancelled === true && value.saved !== true) return "observed";
   // Devuelta sin ejecutar para decidirla con más razonamiento (lib/live-adaptive-reasoning.ts): no es fallo ni pide datos.
   if (value.retryWithHigherReasoning === true) return "observed";
   if (value.needsVoiceConfirmation === true || value.needsConfirmation === true) return "awaiting_confirmation";

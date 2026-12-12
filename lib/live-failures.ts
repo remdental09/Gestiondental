@@ -21,7 +21,7 @@ export function liveFailureMessage(output: string): string | null {
   try { parsed = JSON.parse(output); } catch { return output.startsWith("El profesional canceló") ? null : output.slice(0, 200) || "sin respuesta"; }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const value = parsed as Record<string, unknown>;
-  if (value.cancelled === true) return null;
+  if (value.cancelled === true && value.saved !== true) return null;
   // Pasos normales de un flujo de varios pasos (la pregunta guiada de un formulario, la vista previa de un correo, el
   // borrador recién creado) y avisos de estado (la pantalla ya llegó al final) no son fallos: llenaban el registro.
   if (typeof value.atEdge === "string" || value.resumeUnavailable === true) return null;

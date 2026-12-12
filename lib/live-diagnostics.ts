@@ -20,7 +20,7 @@ export function diagnosticSample(tool:string,output:string,elapsed:number):Diagn
   let v:Record<string,unknown>={};
   try{const p=JSON.parse(output);if(p&&typeof p==="object"&&!Array.isArray(p))v=p;}catch{/* no texto almacenado */}
   let outcome:DiagnosticOutcome="unverified";
-  if(v.cancelled===true||v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string")outcome="waiting";
+  if((v.cancelled===true&&v.saved!==true)||v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string")outcome="waiting";
   else if((v.saved===true&&v.verificationFailed===true)||(v.verified===true&&v.saved===false&&writes.has(tool))||(v.analyzed===true&&v.retrieved!==true))outcome="conflict";
   else if(v.partial===true)outcome="partial";
   else if(typeof v.error==="string"||v.updated===false||v.prepared===false||v.shown===false||v.retrieved===false||v.verificationFailed===true||v.done===false||(writes.has(tool)&&v.saved===false))outcome="failed";

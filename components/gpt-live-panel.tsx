@@ -10,6 +10,7 @@ import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
+import { verifiedWriteNames, verifyWrite } from "@/lib/live-write-verify";
 import { DictationHandoff, HANDOFF_TEXT, handoffPhase, speakHandoffNotice, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
@@ -917,10 +918,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (label && !approved) output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
                 else {
-                  const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(args),approved})}),r=>traceHttp(r.status));
+                  const writeArgs = withoutVoiceConfirmation(args);
+                  const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:writeArgs,approved})}),r=>traceHttp(r.status));
                   if (response.ok) {
                     const data = await response.json() as unknown;
                     output = JSON.stringify(scoped.fromScreen && data && typeof data === "object" && !Array.isArray(data) ? { ...data, patientIdFrom: "ficha abierta" } : data);
+                    // Verificador común: relee la cita con una lectura independiente antes de decir «verificado».
+                    if (approved && verifiedWriteNames.has(item.name)) output = await trace.run("post_read",()=>verifyWrite(item.name, writeArgs, output, async (name, readArgs) => {
+                      const read = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
+                      return read.ok ? await read.json() as unknown : null;
+                    }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verified===true?"ok":"failed";}catch{return "failed";}});
                   }
                 }
                 }
