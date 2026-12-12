@@ -435,14 +435,16 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const next = liveDocumentNext(docKind, change.content, change.skipped);
     const ready = liveDocumentReady(docKind, change.content, change.skipped);
     const summary = liveDocumentSummary(docKind, change.content, patient.name);
-    const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready };
+    const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready, summary, canSaveDraft: contentHas(docKind, change.content) };
     if (change.problems.length) return { ...info, saved: false, problems: change.problems, nextQuestion: change.problems[0], message: "Pregunta: " + change.problems[0] };
     if (args.save === true) {
-      if (!ready) return { ...info, saved: false, nextQuestion: next?.question, message: "Aún falta: " + (next?.question ?? "completar el documento") + " No se guardó." };
+      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, lee el resumen, confirma y usa allowIncompleteDraft=true." };
       if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
+      if (!ready && !info.canSaveDraft) return { ...info, saved: false, message: "El documento está vacío; dicta al menos un dato." };
       const result = await saveDraft({ kind: docKind, content: change.content });
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.revision = 0; voice.skipped = [];
+      if (!ready) return { ...info, saved: true, incompleteDraft: true, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
       return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Pregunta «¿la emito con QR y la imprimo?»; con su sí llama emit=true, print=true y documentId ${result.document.id}.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
