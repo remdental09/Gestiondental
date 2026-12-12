@@ -7,6 +7,8 @@ import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { DictationHandoff, HANDOFF_TEXT, handoffPhase, speakHandoffNotice, type HandoffNotice } from "@/lib/live-dictation-handoff";
+import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { NizaTrace, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
@@ -114,6 +116,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const draftRef = useRef<EvolutionDraft | null>(null);
   const motorTriedRef = useRef<Set<number>>(new Set());
   const orchestratorRef = useRef(new LiveOrchestrator());
+  const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
+  const handoffSequence=useRef(0);
+  const handoffInProgress=useRef(false);
+  const handoffScope=useRef(0);
+  const handoffPatient=useRef(screen?.patientId);
+  if(handoffPatient.current!==screen?.patientId){handoffPatient.current=screen?.patientId;handoffScope.current++;}
+  const panelMounted=useRef(true);
+  useEffect(()=>{panelMounted.current=true;return ()=>{panelMounted.current=false;handoffScope.current++;};},[]);
   const draftRevision = useRef(0);
   const saving = useRef(false);
   const [busy,setBusy] = useState(false);
@@ -412,6 +422,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   const startSession = async () => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
+    unlockSpeech(); // permiso local de audio dentro del toque del profesional.
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
     efficiencyRef.current=emptyEfficiency();
@@ -481,6 +492,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const diagnosticStarted=performance.now();
               const trace=new NizaTrace(item.name,diagnosticStarted-enqueuedAt);
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
+              let closeAfterHandoff=false;
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
@@ -691,9 +703,31 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     } else {
                       const date = validClinicalDictationDate(args.clinicalDate, santiagoToday()) ? args.clinicalDate : undefined;
                       motorTriedRef.current.delete(patientId);
-                      const result = await trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.motorFailed===true?"failed":"ok");
-                      if (result.motorFailed === true) motorTriedRef.current.add(patientId);
-                      output = JSON.stringify(result);
+                      const scope=handoffScope.current;
+                      const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
+                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
+                      if(handoff.detached){
+                        const id=++handoffSequence.current;
+                        handoffInProgress.current=true;
+                        closeAfterHandoff=true;
+                        returnToMicRef.current=false;
+                        setLauncher(false);
+                        setHandoffNotice({id,phase:"processing"});
+                        output=JSON.stringify({inProgress:true,handedToFicha:true,saved:false,message:HANDOFF_TEXT.processing});
+                        // El motor no depende del epoch de voz. No enviar resultados a un canal viejo, ni volver a ejecutarlo.
+                        void completion.then(result=>{
+                          const resultText=JSON.stringify(result);
+                          recordNizaDiagnostic(item.name,resultText,performance.now()-diagnosticStarted);
+                          recordNizaTrace(trace.finish(resultText));
+                          if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:handoff.isCurrent()?handoffPhase(result):"uncertain"});
+                        }).catch(()=>{
+                          if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:"uncertain"});
+                        }).finally(()=>{if(handoffSequence.current===id)handoffInProgress.current=false;});
+                      }else{
+                        const result=await completion;
+                        if (result.motorFailed === true) motorTriedRef.current.add(patientId);
+                        output = JSON.stringify(result);
+                      }
                     }
                   }
                 } else if (item.name === "save_periodontal_exam") {
@@ -823,6 +857,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output = JSON.stringify(base && typeof base === "object" && !Array.isArray(base) ? { ...base, appNotice: notice } : { result: base, appNotice: notice });
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
+              // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
+              if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
@@ -991,6 +1027,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
   useKeepAwake(sessionOpen);
+  const announcedHandoff=useRef(0);
+  useEffect(()=>{
+    if(sessionOpen||!handoffNotice||handoffNotice.phase==="processing"||announcedHandoff.current===handoffNotice.id)return;
+    announcedHandoff.current=handoffNotice.id;
+    speakHandoffNotice(handoffNotice.phase);
+  },[sessionOpen,handoffNotice]);
+  const handoffStatus=handoffNotice&&<div role="status" aria-live="polite" data-testid="niza-dictation-handoff" className="rounded-lg border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d]"><p>{HANDOFF_TEXT[handoffNotice.phase]}</p>{handoffNotice.phase!=="processing"&&<button type="button" className="mt-1 underline" onClick={()=>setHandoffNotice(null)}>Cerrar aviso</button>}</div>;
   // Si el <audio> se reemplaza (otra pantalla del panel), se le vuelve a conectar la voz de Niza.
   useEffect(() => {
     const audio = audioRef.current, stream = remoteStreamRef.current;
@@ -1017,7 +1060,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const ended = wasOpenRef.current && !sessionOpen;
     wasOpenRef.current = sessionOpen;
     if (!sessionOpen && returnToMicRef.current && launcherUsedRef.current) { returnToMicRef.current = false; setLauncher(true); }
-    if (ended && launcherUsedRef.current) closeFinishedDialogs();
+    if (ended && launcherUsedRef.current && !handoffInProgress.current && !handoffNotice) closeFinishedDialogs();
   }, [sessionOpen]);
   useEffect(() => {
     if (!floating) return;
@@ -1033,7 +1076,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
     const onVisibility = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-      if (hiddenAt && shouldRelaunchNiza({ installed, hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) setLauncher(true);
+      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed, hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) setLauncher(true);
       hiddenAt = 0;
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -1073,6 +1116,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </button>
         {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
+        {handoffStatus}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
         <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
@@ -1095,6 +1139,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   if (floating && !sessionOpen && !draft && !error) {
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">
+        {handoffStatus}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Niza · asistente de voz" className="flex size-12 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold" data-testid="gpt-live-floating-start">
           <Mic className="size-6 sm:size-5" aria-hidden="true" />
@@ -1155,6 +1200,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
+      {handoffStatus}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />

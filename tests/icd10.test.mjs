@@ -28,7 +28,7 @@ test("Niza pasa los cambios estructurados al revisor de la ficha", async () => {
   assert.match(panel, /await liveDictationBridge.prepare/);
   assert.match(dictation, /liveDictationBridge.register/);
   assert.doesNotMatch(panel, /gd-dictation-load|fetch\("\/api\/dictation\/structure"/);
-  assert.match(dictation, /await structure\(request.transcript, true\)/);
+  assert.match(dictation, /await structure\(request.transcript, true, current, request.onAccepted\)/);
   const bridge = new LiveDictationBridge();
   const proposal = {prepared:true,shown:true,saved:false,pendingStructuredChanges:{odontogram:2,perio:1,diagnoses:1},message:"Simulado"};
   let count = 0;

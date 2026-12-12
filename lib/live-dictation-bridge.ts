@@ -8,7 +8,7 @@ export function validClinicalDictationDate(value: unknown, today: string): value
   const date = new Date(value + "T00:00:00Z");
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
 }
-export type LiveDictationRequest = { patientId: number; transcript: string; clinicalDate?: string; isCurrent: () => boolean };
+export type LiveDictationRequest = { patientId: number; transcript: string; clinicalDate?: string; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
 export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>> };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
@@ -54,7 +54,8 @@ export class LiveDictationBridge {
     if (this.busy || handler.isOpen()) return blocked("Hay una revisión clínica abierta. Termínala o ciérrala antes de preparar otra; no se volvió a procesar.");
     this.busy = true;
     try {
-      const result = await handler.prepare(request);
+      const scoped = {...request,isCurrent:()=>this.handler===handler&&request.isCurrent(),onAccepted:()=>{if(this.handler===handler&&request.isCurrent())request.onAccepted?.();}};
+      const result = await handler.prepare(scoped);
       if (this.handler !== handler || !request.isCurrent()) return blocked("La ficha o la sesión cambió durante el dictado. No confirmes que se mostró ni repitas automáticamente; comprueba la ficha.");
       return result;
     } finally { this.busy = false; }

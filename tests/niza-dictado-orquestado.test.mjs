@@ -30,7 +30,8 @@ test('usa exclusivamente el motor de la ficha con contexto y bloquea acciones ad
  assert.doesNotMatch(panel,/fetch\("\/api\/dictation\/structure"/);
  assert.doesNotMatch(panel,/gd-dictation-load/);
  assert.match(panel,/await liveDictationBridge.prepare/);
- assert.match(review,/await structure\(request.transcript, true\)/);
+ assert.match(review,/structure\(request.transcript, true, current, request.onAccepted\)/);
+ assert.match(review,/onAccepted\?\.\(\);[\s\S]*const response=await pendingResponse/);
  assert.match(review,/chart: Object.entries\(odontogram.teeth\)/);
  assert.match(review,/liveDictationBridge.register/);
  assert.match(review,/voiceOriginRef.current \|\| item.decision !== "accepted"/);
