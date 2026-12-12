@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'close, standby o reasoning (una sesión sintética facturable)'
+        description: 'close, standby, reasoning o evaluation (18 sesiones sintéticas secuenciales)'
         type: choice
-        options: [close, standby, reasoning]
+        options: [close, standby, reasoning, evaluation]
         default: close
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
   smoke:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,7 +48,10 @@ jobs:
           if [ "${{ inputs.mode }}" = standby ]; then
             export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/niza-standby.wav"
           fi
-          if [ "${{ inputs.mode }}" = reasoning ]; then
+          if [ "${{ inputs.mode }}" = evaluation ]; then
+            export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-evaluation.json"
+            node --experimental-strip-types scripts/test-live-evaluation.mjs
+          elif [ "${{ inputs.mode }}" = reasoning ]; then
             node --experimental-strip-types scripts/test-live-reasoning.mjs
           else
             node --experimental-strip-types scripts/test-live-webrtc-close.mjs

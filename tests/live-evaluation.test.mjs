@@ -1,0 +1,7 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {CASES,LEVELS,evaluationPlan,summarizeEvaluation} from "../lib/live-evaluation.ts";
+const all=evaluationPlan().map(x=>({...x,correct:true,latencyMs:100,inputTokens:100,outputTokens:20,reasoningTokens:5,voiceSeconds:0}));
+test("same six synthetic prompts at three levels; counterbalanced order",()=>{assert.equal(all.length,18);for(const c of CASES)assert.deepEqual(all.filter(s=>s.caseId===c.id).map(s=>s.level).sort(),[...LEVELS].sort());assert.deepEqual(all.filter((_,i)=>i%3===0).map(s=>s.level),["low","medium","high","low","medium","high"]);});
+test("reports adaptive policy versus fixed effort without authorizing production",()=>{const x=summarizeEvaluation(all);assert.equal(x.complete,true);assert.equal(x.adaptive.count,6);assert.equal(x.profiles.medium.correct,6);assert.equal(x.eligibleForFurtherReview,true);assert.equal(x.productionApproved,false);});
+test("incomplete, duplicate or critical failure never permits promotion",()=>{assert.equal(summarizeEvaluation(all.slice(1)).eligibleForFurtherReview,false);assert.throws(()=>summarizeEvaluation([...all,all[0]]));const failure=all.map(s=>s.caseId==="ambiguous_identity"&&s.level==="high"?{...s,correct:false}:s);assert.equal(summarizeEvaluation(failure).adaptive.criticalFailures,1);assert.equal(summarizeEvaluation(failure).eligibleForFurtherReview,false);});
