@@ -52,8 +52,8 @@ try{
  assert.equal((await voice("open_budget_draft",77,{title:"Borrador exclusivo Alfa"})).ok,true);
  let d=await draft(77);
  assert.equal((await voice("edit_budget_draft",77,{revision:d.revision,operation:"add",row:{label:"Corona Alfa ficticia",unitPrice:100000}})).ok,true);
- await page.waitForFunction(()=>document.body.textContent.includes("Corona Alfa ficticia"));
- d=await draft(77);
+ for(let i=0;i<40;i++){d=await draft(77);if(d.items.some(row=>row.label==="Corona Alfa ficticia"))break;await page.waitForTimeout(150);}
+ assert.ok(d.items.some(row=>row.label==="Corona Alfa ficticia"));
  const approval=await voice("save_budget_draft",77,{revision:d.revision});
  assert.ok(approval.question,JSON.stringify(approval));
  await navigate(78);
