@@ -1,0 +1,13 @@
+# SpeakDent — staging sintético aislado
+
+## Infraestructura creada el 12-12-2026
+- D1 independiente: speakdent-staging-synthetic. No replica ni importa la base clínica.
+- Configuración wrangler.staging.jsonc: Worker de prueba local, sin rutas públicas ni previews, únicamente D1. No incluye cron, correo, Google, KV, R2 ni credenciales de IA.
+- Este arnés no es una copia desplegada de la interfaz completa de SpeakDent. No se debe desplegar con wrangler deploy ni conectar a producción.
+- Ejecutar desde una copia de desarrollo con dependencias instaladas: node scripts/run-staging-pharmacology.mjs. Arranca Wrangler en 127.0.0.1, --local, persistencia temporal nueva y entorno sin credenciales Cloudflare; llama al arnés una vez y elimina el estado temporal. La prueba invoca loadRxSnapshot, screenRx, rxFingerprint e issueReviewedRx reales y el batch del binding D1. Rechaza una base que ya contiene tablas.
+- Próximo paso: probar las rutas HTTP y la interfaz de la aplicación completa con autenticación de prueba aislada; verificar permisos, revisión de pautas, voz y navegación. No usar datos clínicos reales.
+
+## Evidencia de prueba remota D1 (12-12-2026)
+Ejecutadas contra la D1 sintética recién creada las consultas SQL exactas de app/pharmacology-issuance-db.ts de la rama feature/niza-control-emision-farmacologica (PR #831). La API D1 aceptó diez casos: emisión + recibo (1,1), intento duplicado (0,0), cambio de receta, alergia, anamnesis, eliminación de anamnesis, habilitación, espacio y autor (todos 0,0), fallo de recibo mediante trigger (reversión: borrador, cero recibos). Se eliminaron las filas ficticias y el trigger al concluir. No se probó la ruta HTTP real de emisión ni el runtime Worker mediante esa prueba REST; eso requiere el arnés local y luego la interfaz aislada. No se alteró la base de producción ni se autorizó ninguna posología.
+
+El entorno local no necesita acceder a la D1 remota; su ID está reservado exclusivamente a staging. La disponibilidad técnica no demuestra seguridad clínica.
