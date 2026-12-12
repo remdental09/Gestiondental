@@ -6,9 +6,6 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
-## Consentimientos informados (12 de diciembre de 2026)
-- Se reconecta el envío por voz al flujo original del PR #398: consentimiento sin firma → enlace personal de firma (72 h); firmado → PDF. La confirmación de voz distingue la acción y el servidor verifica el destinatario. Al firmar remotamente, la copia PDF al paciente lleva copia oculta al correo remitente conectado del profesional. Se conserva la firma presencial, la verificación y el envío manual de PDF sin firma explícitamente identificado. Pendiente de gate y prueba funcional con paciente ficticio.
-
 ## Desarrollo autónomo (12 de diciembre de 2026)
 - El protocolo `speakdent-autonomous-development` vive en `.agents/skills/` y se activa mediante «modo autónomo completo» con alcance autorizado. Conserva el gate, la revisión independiente aplicable, la trazabilidad por SHA y la verificación de publicación. Los modos diagnóstico y desarrollo no autorizan fusionar.
 - PR #841 fusionado: Configuración conserva ajustes y consumo personales; `/desarrollador` concentra créditos globales, gasto oficial, diagnóstico técnico, fallos y estado de tareas. Autorización en servidor para las dos cuentas configuradas; 3.016 pruebas aprobadas. Verificación de despliegue y navegador por separado.
@@ -875,3 +872,6 @@ La cancelación de una cita nativa desde el MCP o la agenda por box conserva el 
 - Orquestador Niza fase 4: habilita motor existente save_periodontal_exam para examen independiente, con validación compartida entre navegador y servidor, identidad de ficha abierta, confirmación por voz del conjunto exacto y relectura del motor. Bloquea duplicación si hay revisión de evolución abierta; conserva ID de examen en respuesta compacta y prohíbe paginar escrituras. No infiere datos ausentes ni diagnósticos; si respuesta incierta no reintenta. Sin cambios de esquema. Pendiente Gate y prueba real.
 
 - Orquestador fase 5A: separa paginación nativa de registros y fragmentos de transporte con responseOffset/responseVersion; conserva cursores reales y detecta cambios de respuesta. get_evolution devuelve texto íntegro para edición exacta. La búsqueda en bandeja no trunca el texto de cada archivo a 180 caracteres y ordena empates por ID. Navegación de imágenes comprueba selección exacta y carga de imagen (PDF solo visor). No envía píxeles al modelo ni afirma diagnóstico. Pendiente Gate y prueba real de voz/visor; la recuperación visual multimodal sigue separada.
+
+## Consentimientos informados (12 de diciembre de 2026)
+- Se reconecta el envío por voz al flujo original del PR #398: consentimiento sin firma → enlace personal de firma (72 h); firmado → PDF. La confirmación de voz distingue la acción y el servidor verifica el destinatario. Al firmar remotamente, la copia PDF al paciente lleva copia oculta al correo remitente conectado del profesional. Se conserva la firma presencial, la verificación y el envío manual de PDF sin firma explícitamente identificado. Gate y Chromium aprobados en el SHA 52e3057 (20 escenarios sintéticos); pendiente nueva validación tras conciliar documentación, publicación y comprobación de correo real.
