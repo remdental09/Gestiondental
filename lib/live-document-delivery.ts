@@ -1,8 +1,9 @@
 import {documentFolio,describeDocumentFolio} from "./document-folio.ts";
 import {isPrescriptionKind} from "./clinical-documents.ts";
 import {askVoiceConfirmation,takeVoiceConfirmation} from "./live-voice-confirm.ts";
+import {consentDeliveryMode} from "./live-consent-delivery.ts";
 import type {RxDecision} from "./pharmacology-issuance.ts";
-type Document={id:number;patientId:number;kind:string;status:string;title:string;content:string;createdAt:string;issuedAt?:string};
+type Document={id:number;patientId:number;kind:string;status:string;title:string;content:string;createdAt:string;issuedAt?:string;signature?:{status:string}|null};
 type Patient={id:number;name:string};
 type Prepared={ok:true;confirmedTo?:string;rxReview?:RxDecision}|{ok:false;result:Record<string,unknown>};
 /** Una autorización de voz ligada al borrador persistido, destinatario, acción y huella actual.
@@ -29,8 +30,9 @@ export async function prepareLiveDocumentDelivery(args:Record<string,unknown>,sa
    clinicalAlerts=data.review.issues.filter(i=>i.kind==="major").map(i=>i.message);
    requiresClinicalReason=clinicalAlerts.length>0;
   }
-  const confirmArgs={...args,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint};
-  const question=`¿Confirmas ${saved.status==="borrador"?"emitir":args.email===true?"enviar":"imprimir"}${saved.status==="borrador"&&args.email===true?" y enviar":saved.status==="borrador"&&args.print===true?" e imprimir":""} ${saved.title}, folio ${documentFolio(saved.id)}, de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?${requiresClinicalReason?" Hay una alerta clínica importante; indica tu fundamento.":""}`;
+  const deliveryMode=consentDeliveryMode(saved);
+  const confirmArgs={...args,deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint};
+  const question=`¿Confirmas ${saved.status==="borrador"?"emitir":args.email===true?"enviar":"imprimir"}${saved.status==="borrador"&&args.email===true?" y enviar":saved.status==="borrador"&&args.print===true?" e imprimir":""} ${saved.title}, folio ${documentFolio(saved.id)},${args.email===true&&deliveryMode==="signature"?" para firma remota":""} de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?${requiresClinicalReason?" Hay una alerta clínica importante; indica tu fundamento.":""}`;
   const reason=requiresClinicalReason&&typeof args.answer==="string"?args.answer.trim():"";
   // Consume incluso una confirmación incompleta; no conserva autorizaciones anteriores reutilizables.
   const authorized=takeVoiceConfirmation("fill_clinical_document",confirmArgs);
