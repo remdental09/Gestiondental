@@ -32,7 +32,7 @@ try{
  const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("PAGEERROR",e.message);});
  page.on("console",msg=>{if(msg.type()==="error")console.error("BROWSER",msg.text());});
  page.on("response",response=>{if(response.status()>=500&&!new URL(response.url()).pathname.startsWith("/api/"))console.error("ASSET",response.status(),response.url());});
- let continuityMode=false,localFailure=null,syntheticNotes=[],syntheticDocs=[];
+ let continuityMode=false,localFailure=null,syntheticNotes=[],syntheticDocs=[],consentMode=false,consentFail=false;
  const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200,voiceRecipient="fiction@example.invalid",voiceFingerprint=fingerprint,voiceMajor=false;
  // Sin red externa ni APIs reales, únicamente servidor de assets local y respuestas ficticias.
  await page.route("**/*",async route=>{
@@ -42,6 +42,18 @@ try{
   const body=route.request().postDataJSON();requests.push({path:url.pathname,body});
   const respond=(status,value)=>route.fulfill({status,json:value});
   if(continuityMode){
+   if(consentMode && url.pathname==="/api/documentos/enviar"){
+    if(route.request().method()==="GET")return respond(200,{preview:{patientName:"Paciente ficticio de prueba",to:"fiction@example.invalid",from:"doctor@example.invalid"}});
+    if(body.id!==52||body.expectedTo!=="fiction@example.invalid"||syntheticDocs.find(d=>d.id===52)?.signature?.status!=="firmado")return respond(409,{error:"No corresponde enviar PDF"});
+    return respond(200,{ok:true,to:"fiction@example.invalid"});
+   }
+   if(consentMode && url.pathname==="/api/documentos/firma"){
+    if(consentFail)return respond(502,{error:"Correo ficticio rechazado"});
+    if(body.id!==52||body.action!=="correo"||body.expectedTo!=="fiction@example.invalid")return respond(403,{error:"Destino o acción incorrectos"});
+    const doc=syntheticDocs.find(d=>d.id===52);if(!doc||doc.signature?.status==="firmado")return respond(409,{error:"Consentimiento no disponible"});
+    doc.signature={status:"pendiente",linkActive:true,tokenExpiresAt:"2099-01-01T00:00:00Z",signerName:"",signerRole:"",signerRelation:"",image:"",signedAt:"",method:"",signatureHash:""};
+    return respond(201,{signature:doc.signature,mailed:{to:body.expectedTo},link:{url:"https://example.invalid/firmar?t=ficticio"}});
+   }
    if(url.pathname==="/api/dictation/structure")return localFailure?respond(200,localFailure):respond(503,{error:"Motor sintético no disponible"});
    if(url.pathname==="/api/clinical"){
     if(route.request().method()==="GET")return respond(200,{patients:[{id:1,name:"Paciente ficticio de prueba",history:"",allergies:""}],notes:syntheticNotes,budgets:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{1:{teeth:{},surfaces:{},missingReason:{},crowns:{},history:[]}},clinicalImages:[]});
@@ -179,6 +191,39 @@ try{
  const draft=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(draft.saved,true,JSON.stringify(draft));assert.equal(draft.incompleteDraft,true,JSON.stringify(draft));assert.equal(syntheticDocs.length,1);assert.equal(syntheticDocs[0].status,"borrador");assert.equal(JSON.parse(syntheticDocs[0].content).observaciones,"Pendiente de completar");
  const repeated=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(repeated.saved,false,JSON.stringify(repeated));assert.equal(syntheticDocs.length,1);
  assert.equal(count("/emitir"),2);pass("Borrador incompleto: revisión exacta y autorización separada de emisión");
+ // Consentimientos: ejecuta el manejador real de Documentación, no solo una función auxiliar.
+ consentMode=true;
+ syntheticDocs.push({id:52,patientId:1,kind:"consentimiento",title:"Consentimiento ficticio",status:"emitido",content:JSON.stringify({procedimiento:"Procedimiento ficticio",descripcion:"Prueba",riesgos:"Prueba",alternativas:"Prueba"}),createdBy:"fixture",createdByName:"Profesional ficticio",createdAt:"2026-12-12",issuedAt:"2026-12-12",documentMark:"",verifyToken:"fiction-only",contentHash:"c".repeat(64),registration:{status:"aprobado",qrUrl:"https://example.invalid/registro",fullName:"Profesional ficticio",profession:"Cirujano dentista",regSis:"1",specialties:[]},signature:null});
+ await page.setViewportSize({width:390,height:844});
+ await page.reload();await page.waitForFunction(()=>window.stagingDocumentReady?.());
+ const consentArgs={kind:"consentimiento",documentId:52,emit:true,email:true};
+ const consentCall=args=>page.evaluate(args=>window.stagingDocument(args),args);
+ let question=await consentCall(consentArgs);
+ assert.equal(question.needsVoiceConfirmation,true,JSON.stringify(question));assert.match(question.question,/00052.*firma remota.*fiction@example.invalid/);
+ const signatureCount=()=>requests.filter(r=>r.path==="/api/documentos/firma").length;
+ const pdfCount=()=>requests.filter(r=>r.path==="/api/documentos/enviar"&&r.body).length;
+ assert.equal(signatureCount(),0);assert.equal(pdfCount(),0);
+ consentFail=true;
+ const failedConsent=await consentCall({...consentArgs,confirmationId:question.confirmationId});
+ assert.equal(failedConsent.emailed,false,JSON.stringify(failedConsent));assert.equal(pdfCount(),0);
+ consentFail=false;
+ question=await consentCall(consentArgs);
+ const requested=await consentCall({...consentArgs,confirmationId:question.confirmationId});
+ assert.equal(requested.emailed,true,JSON.stringify(requested));assert.equal(requested.signatureRequested,true);assert.equal(requested.signed,false);
+ await page.getByTestId("consent-link-pending").waitFor();
+ assert.equal(signatureCount(),2);assert.equal(pdfCount(),0);
+ assert.equal((await consentCall({...consentArgs,confirmationId:question.confirmationId})).emailed,false);
+ assert.equal(signatureCount(),2);
+ pass("Consentimiento móvil: confirmación, error de correo, enlace pendiente y no reenvío de confirmación consumida");
+ // Simula que el paciente firmó en el endpoint público; la tarjeta debe releer el estado.
+ const consent=syntheticDocs.find(d=>d.id===52);
+ consent.signature={...consent.signature,status:"firmado",linkActive:false,signerName:"Paciente ficticio",signerRole:"paciente",signedAt:"2026-12-12T12:00:00Z",method:"remota",signatureHash:"d".repeat(64),image:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="};
+ await page.getByTestId("consent-signed").waitFor({timeout:18000});
+ await page.setViewportSize({width:1280,height:844});
+ question=await consentCall(consentArgs);assert.equal(question.needsVoiceConfirmation,true);assert.doesNotMatch(question.question,/firma remota/);
+ const signedPdf=await consentCall({...consentArgs,confirmationId:question.confirmationId});
+ assert.equal(signedPdf.emailed,true,JSON.stringify(signedPdf));assert.equal(signatureCount(),2);assert.equal(pdfCount(),1);
+ pass("Consentimiento firmado: relectura automática y envío PDF sin crear otro enlace");
  assert.equal(errors.length,0,errors.join("; "));
  console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
  if(visible){console.log("Pruebas aprobadas. Puedes observar el resultado final; Chromium se cerrará en 8 segundos.");await delay(8000);}
