@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, ExternalLink, Mail, Printer, Save } from "lucide-react";
+import { Download, ExternalLink, Mail, Printer, Save, Share2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BudgetFormatEditor } from "@/components/budget-format-editor";
@@ -9,6 +9,7 @@ import { PdfPages } from "@/components/pdf-pages";
 import { embeddedPdfWorks } from "@/lib/pdf-embed";
 import { checkBudgetFormat, previewActions, type BudgetClinicData, type BudgetFormat } from "@/lib/budget-format";
 import type { BudgetPlan } from "@/components/budget-plan";
+import { readDocumentProof, type BudgetDocumentProof } from "@/lib/budget-document-proof";
 
 type PrintMode = "detailed" | "total" | "no-prices";
 
@@ -42,7 +43,7 @@ export function BudgetPrintDialog({ open, onOpenChange, budget, patientName }: {
 function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan; patientName: string; onClose: () => void }) {
   const allUndefined = budget.items.length > 0 && budget.items.every(item => item.amount === 0);
   const [mode, setMode] = useState<PrintMode>(allUndefined ? "no-prices" : "detailed");
-  const [busy, setBusy] = useState<"" | "preview" | "send" | "save">("");
+  const [busy, setBusy] = useState<"" | "preview" | "send" | "save" | "share">("");
   const [target, setTarget] = useState<{ to: string; from: string } | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   // Diseño: el guardado (lo que usa el correo) y el borrador que se está viendo.
@@ -54,6 +55,10 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   // null hasta que el servidor dice si este profesional es el autor: hasta entonces no se ofrece el editor.
   const [editable, setEditable] = useState<boolean | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [documentProof, setDocumentProof] = useState<BudgetDocumentProof | null>(null);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const sending = useRef(false);
   const [renderedKey, setRenderedKey] = useState("");
   const requestToken = useRef(0);
   const [problem, setProblem] = useState<string | null>(null);
@@ -84,7 +89,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const savedKey = saved ? JSON.stringify(saved) : "";
   // Un diseño inválido cuenta como cambio sin guardar: la vista quedaría desactualizada respecto de lo que se edita.
   const dirty = Boolean(draft && saved) && (Boolean(formatError) || draftKey !== savedKey);
-  const wantedKey = mode + "|" + draftKey;
+  const wantedKey = mode + "|" + draftKey + "|" + refresh;
   const inSync = renderedKey === wantedKey;
   const rendering = !inSync && !formatError && !problem && formatReady;
   const canEdit = editable === true && Boolean(draft) && !loadFailed;
@@ -93,13 +98,13 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const undrawn = !embedded && Boolean(pdfUrl) && undrawnUrl === pdfUrl;
   const allowed = previewActions({ inSync: inSync && !drawing, hasPdf: Boolean(pdfUrl), problem: Boolean(problem), canEdit, dirty, invalid: Boolean(formatError) });
   // Sin vista previa no se envía al paciente; descargar sirve para revisarlo.
-  const actions = { canDownload: allowed.canDownload, canSend: allowed.canSend && !undrawn };
+  const actions = { canDownload: allowed.canDownload, canSend: allowed.canSend && !undrawn && Boolean(documentProof) };
 
   // El PDF se vuelve a armar con cada cambio de modo o de diseño (con una pausa corta para no pedir uno por tecla).
   useEffect(() => {
     if (!formatReady || (draft && !draftKey)) return;
     const controller = new AbortController();
-    const key = mode + "|" + draftKey;
+    const key = mode + "|" + draftKey + "|" + refresh;
     const timer = setTimeout(async () => {
       setProblem(null);
       try {
@@ -112,17 +117,34 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
         if (controller.signal.aborted) return;
         const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-        urlRef.current = url; setPdfUrl(url); setEditable(response.headers.get("X-Format-Editable") !== "0"); setRenderedKey(key);
+        urlRef.current = url; setPdfUrl(url);
+        setDocumentProof(readDocumentProof({issuedAt:response.headers.get("X-Budget-Issued-At"),digest:response.headers.get("X-Budget-Digest")}));
+        setPdfFile(new File([blob], `${budget.isAlternative ? "Alternativa-de-tratamiento" : "Presupuesto-de-tratamiento"}-${budgetId}.pdf`, {type:"application/pdf"}));
+        setEditable(response.headers.get("X-Format-Editable") !== "0"); setRenderedKey(key);
       } catch (error) {
         if (controller.signal.aborted) return;
         setProblem(error instanceof Error ? error.message : "No se pudo generar el PDF.");
       }
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [budgetId, mode, formatReady, draftKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [budgetId, mode, formatReady, draftKey, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
 
   /** Descarga exactamente el PDF que se está viendo. */
+  const refreshPreview = () => { requestToken.current++; setTarget(null); setDocumentProof(null); setProblem(null); setRefresh(n=>n+1); };
+  const canShare = actions.canDownload && loadedUrl === pdfUrl && !undrawn && Boolean(pdfFile);
+  const sharePdf = async () => {
+    if (!canShare || !pdfFile || busy !== "") return;
+    const shareData = {files:[pdfFile]};
+    if (typeof navigator.share !== "function" || typeof navigator.canShare !== "function" || !navigator.canShare(shareData)) {
+      setNotice({kind:"ok",text:"Este navegador no permite compartir el archivo directamente. Descarga el PDF y adjúntalo en WhatsApp."});
+      return;
+    }
+    setBusy("share"); setNotice(null);
+    try { await navigator.share(shareData); setNotice({kind:"ok",text:"PDF entregado al menú de compartir. Comprueba el destinatario y el envío en la aplicación elegida."}); }
+    catch(error) { if (!(error instanceof Error && error.name === "AbortError")) setNotice({kind:"error",text:"No se pudo compartir el archivo. Puedes descargarlo y adjuntarlo manualmente."}); }
+    finally {setBusy("");}
+  };
   const downloadPdf = () => {
     if (!pdfUrl || !actions.canDownload) return;
     const link = document.createElement("a");
@@ -173,22 +195,23 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     finally { setBusy(""); }
   };
   const sendNow = async () => {
-    if (!actions.canSend) return;
+    if (!actions.canSend || !target || !documentProof || sending.current) return;
+    sending.current = true;
     setBusy("send"); setNotice(null);
     try {
-      const response = await fetch("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id, mode }) });
+      const response = await fetch("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id, mode, confirmation:{...documentProof,...target} }) });
       const result = await response.json().catch(() => ({})) as { to?: string; error?: string };
-      if (!response.ok) setNotice({ kind: "error", text: result.error ?? "No se pudo enviar el correo." });
+      if (!response.ok) { if (response.status === 409) refreshPreview(); setNotice({ kind: "error", text: result.error ?? "No se pudo enviar el correo." }); }
       else { setNotice({ kind: "ok", text: `PDF enviado a ${result.to}.` }); setTarget(null); }
-    } catch { setNotice({ kind: "error", text: "Sin conexión. No se envió; intenta de nuevo." }); }
-    finally { setBusy(""); }
+    } catch { setNotice({ kind: "error", text: "Se perdió la conexión. No puedo confirmar si se envió. Revisa el correo enviado antes de reintentar." }); setTarget(null); }
+    finally { sending.current = false; setBusy(""); }
   };
   const blockSend = canEdit && dirty;
 
   return <>
       <DialogHeader>
         <DialogTitle>Previsualizar presupuesto</DialogTitle>
-        <DialogDescription>Esto es el PDF tal como lo recibirá {patientName || "el paciente"}. Cambia aquí el diseño y la vista se actualiza; puedes imprimirlo, descargarlo o enviarlo al correo registrado.</DialogDescription>
+        <DialogDescription>Este es el PDF que puedes entregar a {patientName || "el paciente"}; el envío por correo comprueba que coincide con la versión revisada. Cambia aquí el diseño y la vista se actualiza; puedes imprimirlo, descargarlo o enviarlo al correo registrado.</DialogDescription>
       </DialogHeader>
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section aria-label="Vista previa del PDF" className="min-w-0">
@@ -239,7 +262,9 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
         {notice && <p role={notice.kind === "error" ? "alert" : "status"} className={"rounded-lg p-3 text-sm " + (notice.kind === "error" ? "bg-amber-50 text-amber-950" : "bg-emerald-50 text-emerald-900")}>{notice.text}</p>}
         <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
           <Button type="button" variant="outline" onClick={onClose}>Cerrar</Button>
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col flex-wrap gap-2 sm:flex-row">
+            <Button type="button" variant="outline" disabled={busy !== "" || rendering} onClick={refreshPreview}><RefreshCw className="mr-2 size-4"/>Actualizar PDF</Button>
+            <Button type="button" variant="outline" disabled={busy !== "" || !canShare} onClick={() => void sharePdf()}><Share2 className="mr-2 size-4"/>Compartir PDF / WhatsApp</Button>
             <Button type="button" variant="outline" disabled={busy !== "" || !actions.canSend} onClick={() => void prepareSend()}><Mail className="mr-2 size-4"/>{busy === "preview" ? "Preparando…" : "Enviar al correo del paciente"}</Button>
             <Button type="button" variant="outline" disabled={busy !== "" || !canPrint} onClick={printPdf} data-testid="budget-print"><Printer className="mr-2 size-4"/>Imprimir</Button>
             <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={busy !== "" || !actions.canDownload} onClick={downloadPdf}><Download className="mr-2 size-4"/>Descargar PDF</Button>
