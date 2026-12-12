@@ -317,7 +317,7 @@ const postItDismissed = new Set<number>();
 function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Reminder; palette: PostItPalette; slot: number; onClose: () => void; onOpen: () => void }) {
   const meta = item.eventDay ? `${item.patientName ? item.patientName + " · " : ""}${dayLabel(item.eventDay)}` : "Nota";
   const preview = postItPreview(item.text);
-  const signature = JSON.stringify([preview, meta, palette.light]);
+  const signature = JSON.stringify([item.text, meta, palette.light]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [settled, setSettled] = useState(() => postItPlayed.has(item.id));
   const [glFrame, setGlFrame] = useState<{ signature: string; height: number } | null>(null);
@@ -387,7 +387,7 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
       <button type="button" onClick={onOpen} aria-label={`Ver recordatorio completo: ${item.text}. ${meta}`} title={item.text} className="postit-note cursor-pointer">
         <span className="postit-fold" aria-hidden="true" />
         <b className="postit-card-label">Recordatorio</b>
-        <span className="postit-card-preview">{preview}</span>
+        <span className="postit-card-preview">{item.text}</span>
         <span className="postit-card-meta">{meta}</span>
       </button>
     </div>
