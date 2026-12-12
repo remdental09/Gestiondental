@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PRICE_UNIT_LABEL, parseZone, priceUnitFromName, suggestedZoneKind, zoneFixesTeeth, zoneOptions, zoneTeeth, zoneValue, type Dentition, type ZoneGroup } from "@/lib/treatment-zones";
+import { parseZone, priceUnitFromName, suggestedZoneKind, zoneFixesTeeth, zoneOptions, zoneTeeth, zoneValue, type Dentition, type ZoneGroup } from "@/lib/treatment-zones";
 import { formatFdiTooth, fdiToChile, parseTeethInput, teethHintsFromLabel, type ToothNumbering } from "@/lib/tooth-numbering";
 import { itemTeeth, itemWhereText, type BudgetItem } from "@/lib/budget-plans";
 

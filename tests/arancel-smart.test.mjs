@@ -24,3 +24,9 @@ test("favoritos antes de precios definidos, sin alterar catálogo", () => {
   assert.deepEqual(rankTariffs(rows,x=>x.key,{c:{favorite:true,unit:null}},x=>x.price).map(x=>x.key),["c","b","a"]);
   assert.deepEqual(rows.map(x=>x.key),["a","b","c"]);
 });
+
+import { normalizeBudgetItems } from "../lib/budget-plans.ts";
+test("identificador de prestación propia se conserva en el plan", () => {
+  assert.equal(normalizeBudgetItems([{label:"Control", amount:1000, customTariffId:42}])[0].customTariffId,42);
+  assert.equal(normalizeBudgetItems([{label:"Control", amount:1000, code:"5001005", customTariffId:42}])[0].customTariffId,undefined);
+});

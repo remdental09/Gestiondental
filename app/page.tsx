@@ -1173,7 +1173,7 @@ export default function Home(){
   // Desde la pestaña Aranceles de la ficha: las prestaciones elegidas pasan a un presupuesto nuevo o a uno existente del paciente.
   const sendArancelToBudget=(items:CartItem[],targetId:number|null)=>{
     if(!patient)return;
-    const mapped=items.map(item=>({label:item.label,amount:item.amount,phase:"Fase 1",discountPercent:0,...(item.code?{code:item.code}:{}),...(item.billingUnit?{billingUnit:item.billingUnit}:{})}));
+    const mapped=items.map(item=>({label:item.label,amount:item.amount,phase:"Fase 1",discountPercent:0,...(item.code?{code:item.code}:{}),...(item.billingUnit?{billingUnit:item.billingUnit}:{}),...(item.customTariffId?{customTariffId:item.customTariffId}:{})}));
     if(targetId===null){setBudgetTitle("");setBudgetItems(mapped);setEditingBudgetId(null);setAlternativeParentBudgetId(null);setModal("budget")}
     else{
       const budget=patientBudgets.find(entry=>entry.id===targetId);

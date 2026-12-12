@@ -24,7 +24,7 @@ const GROUPS = PRESTACION_GROUPS.map(group => ({
 GROUPS.push({ name: OWN_ONLY_GROUP, label: "Estética y blanqueamiento (tus prestaciones)", items: [] });
 const groupOfSpecialty = (specialty: string) => SPECIALTY_CATALOG_GROUP[specialty] ?? OWN_ONLY_GROUP;
 
-export type CartItem = { key: number; label: string; code?: string; amount: number; billingUnit?: BillingUnit };
+export type CartItem = { key: number; label: string; code?: string; amount: number; billingUnit?: BillingUnit; customTariffId?: number };
 /** Cuando el panel se abre dentro de la ficha de un paciente: permite llevar prestaciones a su presupuesto. */
 export type ArancelPatient = { name: string; budgets: Array<{ id: number; title: string }>; cart: CartItem[]; onCartChange: (items: CartItem[]) => void; onSend: (items: CartItem[], targetBudgetId: number | null) => void };
 
@@ -198,7 +198,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   </span>;
   const addToCart = (label: string, code: string | undefined, amount: number | null | undefined, key?: string) => {
     if (!patient) return;
-    patient.onCartChange([...patient.cart, { key: Date.now() + Math.random(), label, ...(code ? { code } : {}), amount: amount ?? 0, billingUnit: effectiveTariffUnit(label, key ? preferences[key] : code ? preferences[catalogTariffKey(code)] : undefined) }]);
+    patient.onCartChange([...patient.cart, { key: Date.now() + Math.random(), label, ...(code ? { code } : {}), amount: amount ?? 0, ...(key?.startsWith("custom:") ? { customTariffId: Number(key.slice(7)) } : {}), billingUnit: effectiveTariffUnit(label, key ? preferences[key] : code ? preferences[catalogTariffKey(code)] : undefined) }]);
   };
   const addButton = (label: string, code: string | undefined, amount: number | null | undefined, testId: string, key?: string) => patient
     ? <button type="button" aria-label={`Agregar ${label} al presupuesto de ${patient.name}`} title="Agregar al presupuesto del paciente" onClick={() => addToCart(label, code, amount, key)} className="inline-flex items-center gap-1 rounded-lg bg-[#efe9e3] px-2 py-1.5 text-xs font-semibold text-[#594775] hover:bg-[#ece4dd]" data-testid={testId}><Plus className="size-3.5"/>Agregar</button>
