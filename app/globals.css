@@ -329,7 +329,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
   64% { --postit-f: 46px; --pt: 9%; --pb: 94%; --pl: -3%; --pr: 103%; transform: translate(-26px, -58px) rotateZ(-14deg) rotateY(24deg) rotateX(-10deg) scale(.98); filter: blur(.5px) drop-shadow(6px 14px 8px rgba(70, 55, 0, .24)) drop-shadow(13px 24px 14px rgba(70, 55, 0, .12)); animation-timing-function: cubic-bezier(.45, 0, .5, 1); }
   82% { --postit-f: 32px; --pt: 3%; --pb: 99%; --pl: 1%; --pr: 99%; transform: translate(10px, -12px) rotateZ(7deg) rotateY(-9deg) rotateX(4deg); filter: blur(0) drop-shadow(5px 8px 5px rgba(70, 55, 0, .3)) drop-shadow(12px 18px 15px rgba(70, 55, 0, .14)); animation-timing-function: cubic-bezier(.4, 0, .6, 1); }
   91% { --postit-f: 25px; --pt: -1%; --pb: 100%; --pl: 0%; --pr: 100%; transform: translate(0, 3px) rotateZ(2.4deg) rotateY(0) rotateX(-2deg); filter: blur(0) drop-shadow(3px 4px 3px rgba(70, 55, 0, .38)) drop-shadow(10px 16px 14px rgba(70, 55, 0, .16)); animation-timing-function: ease-out; }
-  100% { opacity: 1; --postit-f: 22px; --pt: 0%; --pb: 100%; --pl: 0%; --pr: 100%; transform: translate(0, 0) rotateZ(3deg) rotateY(0) rotateX(0); filter: blur(0) drop-shadow(4px 6px 4px rgba(70, 55, 0, .34)) drop-shadow(12px 18px 16px rgba(70, 55, 0, .16)); }
+  100% { opacity: 1; --postit-f: 22px; --pt: 0%; --pb: 100%; --pl: 0%; --pr: 100%; transform: translate(0, 0) rotateZ(var(--paper-angle, 3deg)) rotateY(0) rotateX(0); filter: blur(0) drop-shadow(4px 6px 4px rgba(70, 55, 0, .34)) drop-shadow(12px 18px 16px rgba(70, 55, 0, .16)); }
 }
 @keyframes postit-sheen { 0% { opacity: 1; background-position: 140% 0; } 100% { opacity: 0; background-position: -40% 0; } }
 @keyframes postit-appear { 0%, 88% { opacity: 0; } 100% { opacity: 1; } }
@@ -349,3 +349,65 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .postit-x { animation: postit-x-in .35s ease-out 3.5s both; }
 @keyframes postit-x-in { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .postit-x { animation: none; } }
+
+/* Recordatorios individuales: reutiliza el vuelo, el papel y el doblez existentes. */
+.postit-board { width: fit-content; margin-inline-start: auto; }
+.postit-board-grid {
+  display: grid; grid-template-columns: repeat(var(--paper-count), minmax(0, 144px));
+  gap: 12px; align-items: start; padding: 7px 6px 8px;
+}
+.postit-card { width: 100%; min-height: 114px; }
+.postit-card-canvas { right: -20px; top: -110px; width: min(420px, calc(100vw - 24px)); }
+.postit-card .postit-fly { width: 100%; transform: rotate(var(--paper-angle)); }
+.postit-card:not(.postit-static):not(.postit-gl) .postit-fly,
+.postit-card:not(.postit-static):not(.postit-gl) .postit-tape,
+.postit-card:not(.postit-static):not(.postit-gl) .postit-note::after,
+.postit-card:not(.postit-static):not(.postit-gl) .postit-dust {
+  animation-duration: var(--paper-duration); animation-delay: var(--paper-delay);
+}
+.postit-card.postit-gl .postit-fly { position: relative; inset: auto; height: auto; }
+.postit-card .postit-note {
+  min-height: 114px; height: auto; padding: 14px 9px 15px;
+  color: var(--paper-ink); overflow-wrap: anywhere;
+  background:
+    linear-gradient(180deg, #ffffff55, transparent 28%, transparent 78%, #00000013),
+    repeating-linear-gradient(0deg, #00000007 0 1px, transparent 1px 3px),
+    radial-gradient(#0000000c 1px, transparent 1.2px) 0 0 / 5px 5px,
+    linear-gradient(170deg, var(--paper-light), var(--paper-dark));
+}
+.postit-card .postit-fold {
+  background: radial-gradient(circle at 0 0, #fffef4 0%, var(--paper-light) 38%, var(--paper-fold) 58%, var(--paper-accent) 66%, transparent 67%);
+}
+.postit-card .postit-card-label { display: block; margin-bottom: 3px; font-size: 9px; letter-spacing: .035em; text-transform: uppercase; color: var(--paper-accent); }
+.postit-card .postit-card-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 12px; line-height: 1.2; font-weight: 650; }
+.postit-card .postit-card-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; margin-top: 5px; padding-right: 12px; font-size: 10px; line-height: 1.2; color: var(--paper-accent); }
+.postit-card .postit-card-close {
+  right: -6px; top: -7px; width: 30px; height: 30px; border: 1px solid var(--paper-fold);
+  border-radius: 50%; background: var(--paper-light); color: var(--paper-ink);
+  box-shadow: 0 2px 5px #00000022; animation: none;
+}
+.postit-card .postit-card-close:hover { background: white; }
+.postit-card .postit-card-close:focus-visible, .postit-card .postit-note:focus-visible { outline: 2px solid #594775; outline-offset: 2px; }
+.postit-card.postit-gl:focus-within .postit-fly { opacity: 1; }
+.postit-card.postit-gl:focus-within .postit-card-canvas { visibility: hidden !important; }
+.postit-more { display: block; margin: 5px 0 0 auto; padding: 4px 7px; color: #594775; font-size: 11px; font-weight: 600; text-decoration: underline; }
+@media (max-width: 767px) {
+  .postit-board { width: 100%; margin-inline-start: 0; }
+  .postit-board-grid { grid-template-columns: repeat(var(--paper-count), minmax(0, 1fr)); max-width: 468px; gap: 10px; }
+  .postit-board-grid:has(> :only-child) { max-width: 158px; }
+  .postit-board-grid:has(> :nth-child(2):last-child) { max-width: 316px; }
+  .postit-card { min-height: 101px; }
+  .postit-card .postit-note { min-height: 101px; padding: 13px 7px 12px; }
+  .postit-card .postit-card-label { font-size: 8px; }
+  .postit-card .postit-card-preview { font-size: 11px; -webkit-line-clamp: 3; }
+  .postit-card .postit-card-meta { font-size: 10px; }
+  .postit-card .postit-card-close { width: 34px; height: 34px; }
+  .postit-card-canvas { display: none; }
+}
+@media (max-width: 359px) {
+  .postit-board-grid:has(> :nth-child(3)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .postit-card .postit-fly, .postit-card .postit-tape, .postit-card .postit-note::after, .postit-card .postit-dust { animation: none !important; }
+}
+
