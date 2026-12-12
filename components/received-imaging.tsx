@@ -220,7 +220,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
     {notice && <p role="status" className="text-sm font-medium text-[#1d6b3a]">{notice}</p>}
     {medical && reading && <p role="status" className="text-sm text-[#594775]">Hay archivos recién llegados que la IA todavía está leyendo.</p>}
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
-    {previewId !== null && items.find(item => item.id === previewId) && <div ref={previewRef} className="space-y-2 rounded-xl border-2 border-[#594775] bg-white p-3" data-testid="received-file-preview">
+    {previewId !== null && items.find(item => item.id === previewId) && <div ref={previewRef} className="space-y-2 rounded-xl border-2 border-[#594775] bg-white p-3" data-testid="received-file-preview" data-voice-image-id={previewId}>
       {(() => { const item = items.find(candidate => candidate.id === previewId)!; return <><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Archivo abierto · {KIND_LABEL[guessKind(item)]}</h3><p className="break-all text-sm text-[#646072]">{item.name}{item.exam ? ` · ${item.exam}` : ""}</p></div><button type="button" className={button + " border border-[#d8cec6] bg-white text-[#594775]"} onClick={() => setPreviewId(null)}>Cerrar vista</button></div>
       {isPdf(item) ? <iframe src={"/api/inbox/" + item.id} title={item.name} className="h-[70vh] min-h-[420px] w-full rounded-lg border bg-white"/> : <img src={"/api/inbox/" + item.id} alt={item.exam || item.name} className="max-h-[75vh] w-full rounded-lg bg-black object-contain"/>}</>; })()}
     </div>}

@@ -447,11 +447,11 @@ function chileReceivedAt(value: string) {
 }
 
 function normalizeInboxSearch(value: unknown) {
-  return string(value, 180).normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").replace(/[^a-z0-9]+/g, " ").trim();
+  return (typeof value==="string"?value:"").normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = false) {
-  const query = normalizeInboxSearch(args.query);
+  const query = normalizeInboxSearch(string(args.query,180));
   const limit = args.limit === undefined ? 20 : Number(args.limit);
   const offset = args.offset === undefined ? 0 : Number(args.offset);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) return { found: false, error: "El límite debe estar entre 1 y 30." };
@@ -460,7 +460,7 @@ async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = 
   if (!env.DB) return { found: false, error: "La bandeja no está disponible." };
   const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const category = medical ? "doc_kind IN ('examen', 'pase')" : "doc_kind NOT IN ('examen', 'pase')";
-  const rows = await env.DB.prepare(`SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam, patient_rut, summary FROM report_inbox WHERE owner_id = ? AND received_at >= ? AND ${category} ORDER BY received_at DESC LIMIT ? OFFSET ?`)
+  const rows = await env.DB.prepare(`SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam, patient_rut, summary FROM report_inbox WHERE owner_id = ? AND received_at >= ? AND ${category} ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?`)
     .bind(ownerId, cutoff, limit, offset).all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string; patient_rut: string; summary: string }>();
   const terms = query.split(/\s+/).filter(Boolean);
   const matched = rows.results.filter(row => {
@@ -472,6 +472,7 @@ async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = 
     found: true,
     query: string(args.query, 180) || null,
     count: page.length,
+    scannedCount: rows.results.length,
     // Offseta los archivos revisados, no solo los que coincidieron: así una búsqueda
     // puede recorrer páginas donde algunos documentos no cumplen todos los términos.
     nextOffset: rows.results.length === limit ? offset + rows.results.length : null,

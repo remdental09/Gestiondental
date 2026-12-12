@@ -42,7 +42,7 @@ export function ImageLienzo({ images, initialSelectedId, onRemove, onClose }: { 
       </li>)}</ul> : <p className="rounded-lg border border-dashed border-white/30 p-4 text-center text-sm text-white">No hay imágenes para mostrar.</p>}
     </aside>
     <div className="lz-view" aria-live="polite">
-      {selected ? <div key={selected.id} className="lz-in flex h-full min-h-0 flex-col">
+      {selected ? <div key={selected.id} data-voice-image-id={selected.id} className="lz-in flex h-full min-h-0 flex-col">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-white"><div className="min-w-0"><strong>{selected.kind}</strong><p className="truncate text-xs text-[#e9e0d8]">{selected.name} · {where(selected)} · {selected.addedAt}</p></div>
           <div className="flex gap-1"><button type="button" aria-label="Imagen anterior" onClick={() => step(-1)} className="rounded-lg p-2 hover:bg-white/10"><ChevronLeft/></button><button type="button" aria-label="Imagen siguiente" onClick={() => step(1)} className="rounded-lg p-2 hover:bg-white/10"><ChevronRight/></button><button type="button" aria-label="Volver al árbol" onClick={() => setSelectedId(null)} className="rounded-lg p-2 hover:bg-white/10"><X/></button></div></div>
         {isPdfImage(selected) ? (typeof navigator === "undefined" || embeddedPdfWorks(navigator) ? <iframe src={selected.url} title={selected.name} className="min-h-[60vh] flex-1 rounded-lg bg-white"/> : <PdfPages key={selected.url} url={selected.url} title={selected.name} openLink className="h-[60vh] shrink-0 rounded-lg bg-white"/>) : <img src={selected.url} alt={selected.note || selected.name} onError={() => setLoadError(true)} className="min-h-[50vh] w-full flex-1 rounded-lg bg-black/30 object-contain"/>}
