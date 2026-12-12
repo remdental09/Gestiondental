@@ -174,7 +174,7 @@ ${note ? `<p style="margin:0 0 20px;font-size:14px;line-height:1.5">${esc(note).
   return { subject, text, html };
 }
 
-export type DocumentEmailInput = { patientName: string; clinicName?: string; doctorName?: string; kind?: string };
+export type DocumentEmailInput = { patientName: string; clinicName?: string; doctorName?: string; kind?: string; folio?: string };
 const DOCUMENT_EMAIL_NAME: Record<string, string> = { consentimiento: "consentimiento informado", orden: "orden médica", certificado: "certificado médico", receta_magistral: "receta magistral" };
 
 /** Correo con el PDF de una receta o consentimiento emitido. */
@@ -183,7 +183,8 @@ export function documentEmail(input: DocumentEmailInput): { subject: string; tex
   const clinic = header(input.clinicName ?? "");
   const who = header(input.doctorName ?? "");
   const what = DOCUMENT_EMAIL_NAME[input.kind ?? ""] ?? "receta médica";
-  const subject = `Su ${what}${clinic ? ` · ${clinic}` : ""}`;
+  const folio = /^\d+$/.test(input.folio ?? "") ? ` · Folio ${input.folio}` : "";
+  const subject = `Su ${what}${folio}${clinic ? ` · ${clinic}` : ""}`;
   const text = [`Estimado(a) ${first}:`, "", `Adjuntamos en PDF su ${what}${clinic ? ` de ${clinic}` : ""}.`, "Puede verificar su autenticidad escaneando el código QR del documento.", "", who ? `Saludos cordiales,\n${who}` : "Saludos cordiales."].join("\n");
   const html = `<!doctype html><html lang="es"><body style="margin:0;background:#f3f1f7;font-family:Arial,Helvetica,sans-serif;color:#35343f">
 <div style="max-width:520px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e6e4ee">

@@ -150,8 +150,8 @@ test('fill_form está conectada a Niza, al manual y a sus instrucciones', () => 
 test('receta por voz: el envío por correo no abre ventana emergente (el sí es hablado)', () => {
   const panel = readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /args\.email === true/);
-  assert.match(panel, /emailDocumentPdf\(doc, true\)/);
-  assert.match(panel, /!confirmed && !window\.confirm\(`¿Enviar el PDF/);
+  assert.match(panel, /emailDocumentPdf\(doc, true, confirmedTo\)/);
+  assert.match(panel, /!confirmed && !window\.confirm\(`¿Enviar .*folio/);
   const tool = liveDocumentFunctions.find(f => f.name === 'fill_clinical_document');
   assert.ok(tool.parameters.properties.email);
   assert.match(tool.description, /email=true/);

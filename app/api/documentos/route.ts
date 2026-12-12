@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { loadSignatureViews } from "@/app/consent-signature-db";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
@@ -18,7 +18,12 @@ export async function GET(request: Request) {
   await ensureDocumentIssuanceColumns();
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión para ver los documentos.", 401);
-  const patientId = Number(new URL(request.url).searchParams.get("patientId"));
+  const params = new URL(request.url).searchParams;
+  const patientId = Number(params.get("patientId"));
+  const kindFilter = params.get("kind");
+  const idFilter = params.has("id") ? Number(params.get("id")) : null;
+  if (kindFilter !== null && !isClinicalDocumentKind(kindFilter)) return fail("Tipo de documento inválido.");
+  if (idFilter !== null && (!Number.isSafeInteger(idFilter) || idFilter < 1)) return fail("Folio inválido.");
   if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("Selecciona un paciente válido.");
   try {
     const db = getDb();
@@ -33,7 +38,7 @@ export async function GET(request: Request) {
     }
     const rows = await db.select({ document: patientDocuments, documentMark: professionalDocumentSettings.documentMark })
       .from(patientDocuments).leftJoin(professionalDocumentSettings, eq(patientDocuments.createdBy, professionalDocumentSettings.professionalId))
-      .where(and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId)))
+      .where(and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId), kindFilter !== null ? eq(patientDocuments.kind, kindFilter) : undefined, idFilter !== null ? eq(patientDocuments.id, idFilter) : undefined, kindFilter !== null && idFilter === null ? inArray(patientDocuments.status, ["borrador", "emitido"]) : undefined))
       .orderBy(desc(patientDocuments.id)).limit(100);
     const authors = rows.map(row => row.document.createdBy);
     const [registrations, titles, signatures, stamps, layouts] = await Promise.all([loadApprovedRegistrations(authors).catch(() => new Map()), loadProfileTitles(authors).catch(() => new Map()), loadSignatureViews(user.userId, patientId).catch(() => new Map()), loadStampMarks(authors).catch(() => new Map<string, string>()), loadStampLayouts(authors).catch(() => new Map())]);

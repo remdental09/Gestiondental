@@ -461,7 +461,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) callArgs = parsed; } catch { callArgs = {}; }
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
-              const voiceApproved = liveChartNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs);
+              const voiceApproved = liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs);
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               try {
                 const { dialogs } = await withVoiceDialogs(voiceApproved, async () => {

@@ -20,9 +20,10 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
   if (request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Origen no permitido." }, 403);
-  const body = await request.json().catch(() => null) as { id?: unknown } | null;
+  const body = await request.json().catch(() => null) as { id?: unknown; expectedTo?: unknown } | null;
   const id = Number(body?.id);
   if (!Number.isSafeInteger(id) || id < 1) return json({ error: "Documento inválido." }, 400);
-  try { return json({ ok: true, ...(await sendDocumentPdf(user.userId, id, new URL(request.url).origin)) }); }
+  if (body?.expectedTo !== undefined && typeof body.expectedTo !== "string") return json({ error: "Destinatario inválido." }, 400);
+  try { return json({ ok: true, ...(await sendDocumentPdf(user.userId, id, new URL(request.url).origin, body?.expectedTo as string | undefined)) }); }
   catch (error) { return json({ error: error instanceof Error ? error.message : "No se pudo enviar el correo." }, 502); }
 }

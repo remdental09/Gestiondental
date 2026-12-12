@@ -53,7 +53,7 @@ test("el panel envía el PDF por WhatsApp (compartir con archivo) y por correo (
   assert.match(panel, /files: \[file\]/);
   assert.match(panel, /\/api\/documentos\/pdf\?id=/);
   assert.match(panel, /\/api\/documentos\/enviar/);
-  assert.match(panel, /window\.confirm\(`¿Enviar el PDF a/);
+  assert.match(panel, /window\.confirm\(`¿Enviar .*folio/);
   assert.doesNotMatch(panel, /disabled=\{busy \|\| !patient\.phone\}/);
   assert.match(panel, /https:\/\/wa\.me\/\?text=/);
   assert.match(panel, /documentation-send-whatsapp/); assert.match(panel, /documentation-send-email/);
