@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {diagnosticSample,appendDiagnosticSample,summarizeDiagnosticSamples,catalogDiagnostics,diagnosticGroups} from "../lib/live-diagnostics.ts";
+import {diagnosticSample,appendDiagnosticSample,summarizeDiagnosticSamples,catalogDiagnostics,diagnosticGroups,basicDiagnostics,diagnosticView} from "../lib/live-diagnostics.ts";
 import {operationPhase} from "../lib/live-orchestrator.ts";
 const sample=(tool,value)=>diagnosticSample(tool,JSON.stringify(value),100);
 test("distingue confirmación, guardado verificado y resultado sin verificar",()=>{
@@ -36,5 +36,30 @@ test("diagnóstico de servidor autenticado, sin llamadas de IA ni escrituras cl�
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  assert.match(route,/managesSpace\(user\)/);assert.match(route,/SELECT 1 AS ok/);
  assert.doesNotMatch(route,/\.run\(|fetch\(|INSERT|UPDATE|DELETE/);
- assert.match(panel,/recordNizaDiagnostic\(item.name,output/);assert.match(panel,/<NizaDiagnostics \/>/);
+ assert.match(panel,/recordNizaDiagnostic\(item.name,output/);assert.match(panel,/<NizaDiagnostics canDevelop=/);
+});
+
+test("usuarios reciben solo estados simples, sin detalles técnicos ni latencias",()=>{
+ const rows=[
+ {id:"db",label:"D1",status:"error",detail:"detalle interno no público",ms:70},
+ {id:"live",label:"GPT Live",status:"warning",detail:"clave configurada",ms:30},
+ {id:"images",label:"images",status:"ok",detail:"herramientas registradas",ms:12},
+ ];
+ const user=diagnosticView(rows,false);
+ assert.equal(user.mode,"user");
+ assert.equal(user.rows.find(row=>row.id==="service").status,"error");
+ assert.equal(user.rows.find(row=>row.id==="calendar").status,"untested");
+ assert.ok(user.rows.every(row=>!Object.hasOwn(row,"ms")));
+ assert.doesNotMatch(JSON.stringify(user),/detalle interno|clave configurada|D1|GPT Live/);
+ const dev=diagnosticView(rows,true);
+ assert.equal(dev.mode,"developer");assert.deepEqual(dev.rows,rows);
+ assert.deepEqual(dev.basic,basicDiagnostics(rows));
+});
+test("el servidor decide el permiso y la interfaz también lo exige",()=>{
+ const route=readFileSync(new URL("../app/api/live/diagnostics/route.ts",import.meta.url),"utf8");
+ const ui=readFileSync(new URL("../components/niza-diagnostics.tsx",import.meta.url),"utf8");
+ assert.match(route,/isDeveloperEmail\(user.email/);
+ assert.match(route,/diagnosticView\(rows,developer\)/);
+ assert.match(ui,/canDevelop&&serverDeveloper/);
+ assert.match(ui,/technical&&<details/);
 });
