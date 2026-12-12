@@ -9,7 +9,7 @@
     "CLINIC_OPEN_REGISTRATION": "true",
     "MCP_OAUTH_ALLOWED_EMAIL": "remdental09@gmail.com",
     "DICTATION_AGENT_EMAILS": "remdental09@gmail.com",
-    "DEVELOPER_EMAILS": "remdental09@gmail.com",
+    "DEVELOPER_EMAILS": "remdental09@gmail.com,aleretamal@gmail.com",
     // Vademécum de Niza (dosis habituales con fuente). «1» = encendido; quitar o «0» lo apaga. Tablas aún sin revisión clínica (11-dic-2026).
     "NIZA_VADEMECUM": "1",
     "GCAL_CALENDAR_ID": "lpaulr@gmail.com",
