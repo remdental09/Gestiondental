@@ -4,18 +4,18 @@
 // No lee ni cambia datos: solo qué se ve. Los datos que se muestran siguen sujetos a los permisos de siempre.
 
 /** Mientras Niza muestra algo, espera este tiempo en silencio antes de apagarse (sin mostrar: LIVE_IDLE_SECONDS). */
-export const LIVE_SHOW_IDLE_SECONDS = 60;
+export const LIVE_SHOW_IDLE_SECONDS = 15;
 /** Aviso en pantalla mientras se muestra un resultado: así el profesional sabe qué decir para volver. */
-export const VIEW_RETURN_HINT = "Di «vuelve al micrófono» para regresar a la pantalla grande. Si no dices nada, vuelve sola en 1 minuto.";
+export const VIEW_RETURN_HINT = "Di «vuelve al micrófono» para regresar a la pantalla grande. Si no dices nada, vuelve sola en 15 segundos.";
 export const VIEW_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_SHOW_IDLE_SECONDS + " segundos de silencio. Vuelve a tocar el micrófono para otra consulta.";
 
 export const liveViewNames = new Set(["show_app", "show_microphone"]);
 
-export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el profesional va en movimiento la pantalla del micrófono tapa la app. Cuando pida «muéstrame» el resultado (la receta, el certificado, la evolución, la ficha, la agenda), primero abre esa pantalla (open_patient_record, open_section, etc.), confirma que quedó bien con get_screen_state y recién entonces llama show_app; dile en una frase qué está viendo y recuérdale que puede decir «vuelve al micrófono» (si no dice nada, vuelve sola en un minuto). Cuando diga «vuelve al micrófono», «listo» o «gracias, eso es todo» después de mostrarle algo, llama show_microphone. No llames show_app por tu cuenta si no lo pidió.";
+export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el profesional va en movimiento la pantalla del micrófono tapa la app. Cuando pida «muéstrame» el resultado (la receta, el certificado, la evolución, la ficha, la agenda), primero abre esa pantalla (open_patient_record, open_section, etc.), confirma que quedó bien con get_screen_state y recién entonces llama show_app; dile en una frase qué está viendo y recuérdale que puede decir «vuelve al micrófono» (si no dice nada, vuelve sola en 15 segundos). Cuando diga «vuelve al micrófono», «listo» o «gracias, eso es todo» después de mostrarle algo, llama show_microphone. No llames show_app por tu cuenta si no lo pidió.";
 
 export const liveViewFunctions = [{
   type: "function" as const, name: "show_app", strict: false,
-  description: "Retira la pantalla grande del micrófono para que el profesional vea la app tal como quedó (la ficha, la evolución, el documento o la agenda que abriste). La conversación sigue y espera hasta un minuto de silencio antes de apagarse. Úsala solo cuando pida «muéstrame» o equivalente, después de abrir la pantalla correcta.",
+  description: "Retira la pantalla grande del micrófono para que el profesional vea la app tal como quedó (la ficha, la evolución, el documento o la agenda que abriste). La conversación sigue y espera hasta 15 segundos de silencio antes de apagarse. Úsala solo cuando pida «muéstrame» o equivalente, después de abrir la pantalla correcta.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }, {
   type: "function" as const, name: "show_microphone", strict: false,
