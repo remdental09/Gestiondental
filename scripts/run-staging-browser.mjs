@@ -5,6 +5,7 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 import {resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 const root=fileURLToPath(new URL("../",import.meta.url));
+const visible=process.argv.includes("--visible");
 const modulePath=process.env.STAGING_PLAYWRIGHT_MODULE;
 if(!modulePath)throw Error("Define STAGING_PLAYWRIGHT_MODULE con la ruta absoluta a playwright/index.mjs.");
 const {chromium}=await import(pathToFileURL(resolve(modulePath)).href);
@@ -24,7 +25,8 @@ const pass=label=>{outcomes.push(label);console.log("OK "+label);};
 try{
  let ready=false;for(let i=0;i<100&&!exited;i++){try{if((await fetch(origin,{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await delay(300);}
  if(!ready)throw Error("Vite aislado no disponible: "+logs);
- browser=await chromium.launch({headless:true});
+ browser=await chromium.launch({headless:!visible,...(visible?{slowMo:450,args:["--window-size=650,1000"]}:{})});
+ if(visible)console.log("Chromium visible · pruebas sintéticas. Observa sin intervenir para no alterar los resultados.");
  const page=await browser.newPage({viewport:{width:390,height:844}});
  page.setDefaultTimeout(10000);
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
@@ -93,4 +95,5 @@ try{
  transferStatus=200;await see.click();await apply.waitFor();await confirm.check();await apply.click();await page.waitForFunction(()=>document.querySelector('[data-testid="draft-state"]')?.textContent==="Pauta ficticia incorporada");assert.equal(await transfer.count(),0);assert.equal(count("/emitir"),2);pass("Traslado confirmado solo rellena borrador");
  assert.equal(errors.length,0,errors.join("; "));
  console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
+ if(visible){console.log("Pruebas aprobadas. Puedes observar el resultado final; Chromium se cerrará en 8 segundos.");await delay(8000);}
 }finally{if(browser)await browser.close();child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}
