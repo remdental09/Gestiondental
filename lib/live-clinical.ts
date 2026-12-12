@@ -37,7 +37,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       parameters: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...(liveReads.includes(tool.name) && tool.name !== "list_agenda" ? { offset: { type: "integer", minimum: 0, description: "Continuación de una respuesta extensa" } } : {}) } },
     })).concat([{
       type: "function", name: "structure_clinical_evolution", strict: false,
-      description: "Usa el motor especializado de dictado clínico para preparar una evolución nueva a partir de las palabras del profesional. Identifica antes la ficha con find_patient y conserva el relato original en transcript. Devuelve un borrador revisable, dudas y si el motor falló; ante fallo puedes preparar el borrador con append_clinical_evolution sin inventar datos. Nunca guarda ni modifica el odontograma automáticamente.",
+      description: "Abre primero la ficha identificada con find_patient y open_patient_record. Delega una sola vez el relato literal al revisor clínico contextual de la ficha. Devuelve propuesta y dudas tras la respuesta del motor. Revisa con look_at_screen y guarda solo tras el sí; nunca crea otra propuesta en paralelo. Si el motor falla, revisa el aviso de la hoja; solo usa append_clinical_evolution como respaldo cuando no quede revisión abierta. No guarda ni modifica el odontograma automáticamente.",
       parameters: { type: "object", properties: {
         patientId: { type: "integer", minimum: 1 },
         fullName: { type: "string", description: "Nombre tal como aparece en la ficha identificada" },
@@ -52,7 +52,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       type: "function",
       name: "save_reviewed_evolution",
       strict: false,
-      description: "Guarda el borrador de evolución que ya está visible en SpeakDent cuando el profesional ordena explícitamente guardarlo por voz. Usa el texto y la fecha que estén actualmente en el editor. No pide pulsar un botón. Lee antes el borrador actual y envía su revisión.",
+      description: "Guarda exclusivamente el borrador de respaldo de Niza (no el revisor clínico de la ficha) cuando el profesional ordena explícitamente guardarlo por voz. Usa el texto y la fecha que estén actualmente en el editor. No pide pulsar un botón. Lee antes el borrador actual y envía su revisión.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 } }, required: ["expectedRevision"], additionalProperties: false },
     }, {
       type: "function", name: "revise_existing_evolution", strict: false,

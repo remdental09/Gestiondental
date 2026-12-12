@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
+import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
@@ -30,7 +31,6 @@ import { LIVE_SHOW_IDLE_SECONDS, liveViewNames, liveViewResult, VIEW_IDLE_NOTICE
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
-import { icd10For } from "@/lib/icd10";
 import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, LIVE_PERIOD_LABEL, liveCreditExhaustedMessage, liveCreditStatus, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, GPT_LIVE_MODEL, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
@@ -621,34 +621,21 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   } else if (!Number.isSafeInteger(patientId) || patientId <= 0 || typeof args.fullName !== "string" || !args.fullName.trim() || !transcript || transcript.length > 30000) {
                     output = JSON.stringify({prepared:false,message:"Identifica la ficha y dicta el relato antes de estructurarlo."});
                   } else {
-                    motorTriedRef.current.add(patientId);
-                    const response = await fetch("/api/dictation/structure", {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({transcript})});
-                    const result = await response.json().catch(() => ({error:"El motor no respondió."})) as {error?:string;aiError?:string;proposal?:{evolution?:{title?:string;body?:string};clarifications?:string[];odontogram?:unknown[];diagnoses?:unknown[];perio?:unknown[]}};
-                    motorTriedRef.current.add(patientId);
-                    if (!response.ok || !result.proposal?.evolution?.body?.trim() || result.aiError) {
-                      output = JSON.stringify({prepared:false,motor:"dictado clínico",message:result.error || result.aiError || "El motor no devolvió una evolución; puedes preparar el borrador directamente con append_clinical_evolution, conservando solo lo dictado."});
+                    if (args.clinicalDate !== undefined && !validClinicalDictationDate(args.clinicalDate, santiagoToday())) {
+                      output = JSON.stringify({prepared:false,saved:false,message:"La fecha clínica es inválida o futura. Confirma la fecha antes de preparar el dictado."});
+                    } else if (screenRef.current?.patientId !== patientId) {
+                      output = JSON.stringify({prepared:false,saved:false,message:"Abre primero la ficha identificada con open_patient_record. Así el motor usa su contexto real; no se procesó el relato."});
                     } else {
-                      const report = (content:string) => {
-                        if (channel.readyState === "open") channel.send(JSON.stringify({type:"session.commentary.append",delegation_id:null,event_id:crypto.randomUUID(),content}));
-                      };
-                      const date = typeof args.clinicalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.clinicalDate) ? args.clinicalDate : santiagoToday();
-                      const note = result.proposal.evolution;
-                      motorTriedRef.current.add(patientId);
-                      const structuredCount = (result.proposal.odontogram?.length ?? 0) + (result.proposal.perio?.length ?? 0) + ((result.proposal as {prestaciones?:unknown[]}).prestaciones?.length ?? 0) + ((result.proposal as {budget?:unknown[]}).budget?.length ?? 0);
-                      if (structuredCount > 0 && screenRef.current?.patientId === patientId) {
-                        window.dispatchEvent(new CustomEvent("gd-dictation-load",{detail:{patientId,transcript,clinicalDate:typeof args.clinicalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.clinicalDate) ? args.clinicalDate : undefined}}));
-                        output = JSON.stringify({prepared:true,handedToFicha:true,message:"El relato trae cambios de odontograma, prestaciones o periodonto, así que lo pasé al revisor de la ficha (el mismo motor y revisión de siempre). Usa look_at_screen para leer la propuesta de la hoja, resúmesela en voz alta (diagnósticos, piezas, prestaciones, dudas) y, solo cuando diga «sí», pulsa con click el botón de guardar de esa hoja; si pide revisión del odontograma o hay dudas, resuélvelas con él antes. Verifica el resultado en pantalla."});
-                      } else {
-                      const draftDiagnoses = (result.proposal.diagnoses ?? []) as DraftDiagnosis[];
-                      replaceDraft({args:{patientId,fullName:args.fullName,requestId:crypto.randomUUID()},body:note.body!,title:note.title || "Evolución clínica",date,report,diagnoses:draftDiagnoses,diagnosesBody:note.body!});
-                      setReviewMessage("Evolución preparada por el motor de dictado. Revisa el texto y sus dudas antes de guardarla.");
-                      output = JSON.stringify({prepared:true,motor:"dictado clínico",revision:draftRevision.current,clinicalDate:date,clarifications:result.proposal.clarifications ?? [],diagnoses:draftDiagnoses.filter(item => item.code).map(item => ({cie11:item.code,cie10:icd10For(item.code!) || null,title:item.title,tooth:item.tooth ?? null})),pendingStructuredChanges:{odontogram:result.proposal.odontogram?.length ?? 0,diagnoses:draftDiagnoses.length,perio:result.proposal.perio?.length ?? 0},message:"Borrador visible para revisar. Lee en voz alta los diagnósticos con su código CIE-11 y, si existe, su CIE-10; al guardar se registran con la evolución. El odontograma y el periodonto no se aplicaron automáticamente; lee get_current_evolution_draft para comprobar el texto y la ficha."});
-                      }
+                      const date = validClinicalDictationDate(args.clinicalDate, santiagoToday()) ? args.clinicalDate : undefined;
+                      motorTriedRef.current.delete(patientId);
+                      const result = await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId});
+                      if (result.motorFailed === true) motorTriedRef.current.add(patientId);
+                      output = JSON.stringify(result);
                     }
                   }
                 } else if (item.name === "get_current_evolution_draft") {
                   const current = draftRef.current;
-                  output = JSON.stringify(current ? { found: true, revision: draftRevision.current, patientId: current.args.patientId, fullName: current.args.fullName, clinicalDate: current.date, title: current.title, body: current.body } : { found: false });
+                  output = JSON.stringify(current ? { found: true, revision: draftRevision.current, patientId: current.args.patientId, fullName: current.args.fullName, clinicalDate: current.date, title: current.title, body: current.body } : liveDictationBridge.isReviewOpen() ? {found:false,reviewInFicha:true,message:"La propuesta está en el revisor de la ficha. Lee look_at_screen; no crees otro borrador."} : { found: false });
                 } else if (item.name === "revise_current_draft") {
                   const args = JSON.parse(item.arguments || "{}") as {expectedRevision?:unknown;body?:unknown;title?:unknown};
                   const current = draftRef.current;
@@ -689,10 +676,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                 } else if (item.name === "save_reviewed_evolution") {
                   const args = JSON.parse(item.arguments || "{}") as {expectedRevision?:unknown};
-                  const problem = liveDraftRevisionError(!!draftRef.current, saving.current, draftRevision.current, args.expectedRevision);
+                  const problem = liveDictationBridge.isReviewOpen() ? "La propuesta está en el revisor de la ficha; usa look_at_screen y su guardado tras la confirmación, no este borrador de respaldo." : liveDraftRevisionError(!!draftRef.current, saving.current, draftRevision.current, args.expectedRevision);
                   output = JSON.stringify(problem ? {saved:false,message:problem} : await acceptDraft(false));
-                } else if (item.name === "append_clinical_evolution" && !draftRef.current && !motorTriedRef.current.has(Number((JSON.parse(item.arguments || "{}") as {patientId?:unknown}).patientId))) {
-                  output = JSON.stringify({prepared:false,saved:false,message:"Para dictar una evolución usa primero structure_clinical_evolution con el relato textual del profesional: así se obtienen los diagnósticos con código CIE-11 y CIE-10. Solo si el motor falla usa append_clinical_evolution."});
+                } else if (item.name === "append_clinical_evolution" && !draftRef.current && (liveDictationBridge.isReviewOpen() || !motorTriedRef.current.has(Number((JSON.parse(item.arguments || "{}") as {patientId?:unknown}).patientId)))) {
+                  output = JSON.stringify({prepared:false,saved:false,message:"Usa structure_clinical_evolution con la ficha abierta y el relato textual. Si hay una revisión pendiente, termínala; no prepares otro borrador. El respaldo solo está disponible tras fallo real del motor y sin revisión abierta."});
                 } else {
                   const parsedArgs = JSON.parse(item.arguments) as Record<string, unknown>;
                   // Consultas de una ficha sin patientId: se usa la ficha abierta (antes respondía «Ficha inválida»).

@@ -2,6 +2,7 @@
 
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { dxStartsChecked, reviewableDiagnoses, withoutAutoProposal } from "@/lib/dictation/diagnosis-review";
+import { icd10For } from "@/lib/icd10";
 import { chileDay } from "@/lib/chile-day";
 import { formatRut, validRut } from "@/lib/clinician-profile";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } from "@/app/clinical-data";
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
+import { liveDictationBridge, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
 import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
 import { VoiceCommandCard, type AnnulHandler } from "@/components/evolution-annul";
@@ -273,6 +275,8 @@ export function ClinicalDictation({
   const [elapsed, setElapsed] = useState(0);
   const [interim, setInterim] = useState("");
   const [structuring, setStructuring] = useState(false);
+  const structureBusyRef = useRef(false);
+  const voiceOriginRef = useRef(false);
   // Revisión de la IA: «básica» (por defecto) solo detecta diagnóstico, procedimientos y plan; «completa» agrega la segunda opinión y todos los avisos.
   const [reviewLevel, setReviewLevel] = useState<"basic" | "full">("basic");
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -405,6 +409,7 @@ export function ClinicalDictation({
     setTranscribing(false);
     setAudioRetry(null);
     if (savedSinceOpen.current) {
+      voiceOriginRef.current = false;
       savedSinceOpen.current = false;
       setTranscript("");
       setEvolutionTitle("");
@@ -483,8 +488,9 @@ export function ClinicalDictation({
     }, { stopOnSilenceMs: 8_000 });
   };
 
-  const structure = async (text = transcript) => {
-    if (transcribing || answering) return;
+  const structure = async (text = transcript, newVoice = false): Promise<StructureOutcome | null> => {
+    if (transcribing || answering || structureBusyRef.current) return null;
+    structureBusyRef.current = true;
     setFormError("");
     setResult(null);
     if (answering) { answerEngine.current.stop(); setAnswering(null); }
@@ -501,7 +507,7 @@ export function ClinicalDictation({
           sensitivity: reviewLevel,
           // Solo sexo (deducido del nombre, si es claro) y edad: la identidad no sale de la ficha.
           patient: { sex: inferSexFromName(patientName), age: ageFrom(patient?.birthDate, chileTodayIso()) },
-          ...(amend ? { sessionContext: amend.body.slice(0, 6000) } : {}),
+          ...(!newVoice && amend ? { sessionContext: amend.body.slice(0, 6000) } : {}),
           chart: Object.entries(odontogram.teeth).map(([tooth, status]) => ({ tooth: Number(tooth), status, ...(odontogram.crowns?.[Number(tooth)]?.foundation ? { foundation: odontogram.crowns[Number(tooth)]!.foundation } : {}), ...(odontogram.extras?.[Number(tooth)]?.length ? { extras: odontogram.extras[Number(tooth)] } : {}) })),
         }),
       });
@@ -543,7 +549,7 @@ export function ClinicalDictation({
       setMobilityItems((data.proposal.mobility ?? []).map((item) => ({ ...item, decision: "accepted", toothText: formatFdi(item.tooth) })));
       setPaymentItems((data.proposal.payments ?? []).map((item) => ({
         ...item,
-        decision: detailRef.current ? "accepted" : "rejected",
+        decision: !voiceOriginRef.current && detailRef.current ? "accepted" : "rejected",
         amountText: String(item.amount),
         methodValue: item.method ?? "",
         budgetId: suggestedPaymentBudget(item, [], budgetOptions),
@@ -554,13 +560,16 @@ export function ClinicalDictation({
       setDxSearch("");
     setAnsweredDxPrompts([]);
       setDismissedNotices(new Set());
-      setAppointmentItems((data.proposal.appointments ?? []).map((item) => ({ ...item, decision: detailRef.current && item.day && item.time && !item.timeDoubt ? "accepted" : "rejected", dayValue: item.day ?? "", timeValue: item.time ?? "" })));
+      setAppointmentItems((data.proposal.appointments ?? []).map((item) => ({ ...item, decision: !voiceOriginRef.current && detailRef.current && item.day && item.time && !item.timeDoubt ? "accepted" : "rejected", dayValue: item.day ?? "", timeValue: item.time ?? "" })));
       const control = parseControlFromText(text, chileTodayIso());
       setControlItem(control ? { ...control, note: "", decision: "rejected" } : null);
+      return data;
     } catch (cause) {
       setOutcome(null);
       setFormError(`No se pudo corregir con IA: ${cause instanceof Error && !/failed to fetch|load failed|network/i.test(cause.message) ? cause.message : "sin conexión con el servidor"}. Nada se guardó.`);
+      return null;
     } finally {
+      structureBusyRef.current = false;
       setStructuring(false);
     }
   };
@@ -705,7 +714,7 @@ export function ClinicalDictation({
     }
     const acceptedBudgets: BudgetChange[] = [];
     for (const item of budgets) {
-      if (item.decision !== "accepted") continue;
+      if (voiceOriginRef.current || item.decision !== "accepted") continue;
       const amount = Number(item.amountText);
       if (!item.label.trim() || !Number.isSafeInteger(amount) || amount < 1) {
         reviewWarnings.push(`Presupuesto «${item.label || "sin prestación"}»: revisa prestación y monto en pesos; no se registró.`);
@@ -715,7 +724,7 @@ export function ClinicalDictation({
     }
     const acceptedPayments: { key: string; amount: number; method: PaymentMethod; concept: string; budgetSelection: string }[] = [];
     for (const item of paymentItems) {
-      if (item.decision !== "accepted") continue;
+      if (voiceOriginRef.current || item.decision !== "accepted") continue;
       const amount = Number(item.amountText.replace(/\./g, ""));
       const method = item.methodValue;
       if (!Number.isSafeInteger(amount) || amount < 1) {
@@ -741,7 +750,7 @@ export function ClinicalDictation({
     }
     const acceptedAppointments: { key: string; day: string; time: string; reason: string }[] = [];
     for (const item of appointmentItems) {
-      if (item.decision !== "accepted") continue;
+      if (voiceOriginRef.current || item.decision !== "accepted") continue;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(item.dayValue) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(item.timeValue) || !item.reason.trim()) {
         reviewWarnings.push(`Próxima cita «${item.said || item.evidence}»: revisa fecha, hora y motivo; no se agendó.`);
         continue;
@@ -749,7 +758,7 @@ export function ClinicalDictation({
       acceptedAppointments.push({ key: `cita:${item.id}:${item.dayValue}:${item.timeValue}`, day: item.dayValue, time: item.timeValue, reason: item.reason.trim() });
     }
     let acceptedControl: { dueOn: string; reason: string; note: string } | null = null;
-    if (controlItem?.decision === "accepted") {
+    if (!voiceOriginRef.current && controlItem?.decision === "accepted") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(controlItem.dueOn)) reviewWarnings.push(`Próximo control «${controlItem.said}»: revisa la fecha; no se programó.`);
       else acceptedControl = { dueOn: controlItem.dueOn, reason: controlItem.reason.trim() || "Control", note: controlItem.note.trim() };
     }
@@ -899,7 +908,7 @@ export function ClinicalDictation({
           lineMessages.push(`«${match.label}» quedó ${STATUS_WORD[match.to]}.`);
         } catch (lineError) { lineMessages.push(`No se pudo avanzar «${match.label}»: ${lineError instanceof Error ? lineError.message : "error"}`); }
       }
-      const toBudget = budgetize ? lines.filter((line) => line.canBudget && lineSelected.has(line.id)) : [];
+      const toBudget = budgetize && !voiceOriginRef.current ? lines.filter((line) => line.canBudget && lineSelected.has(line.id)) : [];
       if (toBudget.length) {
         const prices = arancel ?? await fetch("/api/aranceles", { credentials: "same-origin" }).then((r) => r.ok ? r.json() as Promise<{ prices?: Record<string, number> }> : { prices: {} }).then((d) => d.prices ?? {}).catch(() => ({}));
         const items = toBudget.flatMap((line) => budgetItemsFor(line, prices, lineDate));
@@ -1038,23 +1047,26 @@ export function ClinicalDictation({
     window.addEventListener("gd-open-dictation", openFromRail);
     return () => window.removeEventListener("gd-open-dictation", openFromRail);
   }, [prominent]);
-  // Niza pasa aquí el relato dictado: se abre la hoja y se analiza con el mismo motor y la misma revisión de siempre.
-  const structureRef = useRef(structure);
-  structureRef.current = structure;
+  // El orquestador llama al mismo revisor de la ficha. Una sola ejecución con edad, odontograma y sensibilidad.
+  // Nunca sustituir una revisión abierta, ni confirmar que el motor terminó antes de su respuesta.
+  const voiceReviewOpenRef = useRef(false);
+  voiceReviewOpenRef.current = open || saving || structuring || listening || transcribing || !!answering || !!changesAsk || (Boolean(transcript.trim()) && !savedSinceOpen.current);
+  const prepareVoiceReviewRef = useRef<(request: LiveDictationRequest) => Promise<LiveDictationResult>>(async () => ({prepared:false,shown:false,saved:false,message:"Revisor no disponible."}));
+  prepareVoiceReviewRef.current = async request => {
+    if (request.patientId !== patientId || !request.isCurrent() || voiceReviewOpenRef.current || structureBusyRef.current) return {prepared:false,shown:false,saved:false,message:"Hay una revisión pendiente o cambió la ficha; no se procesó otro relato."};
+    voiceReviewOpenRef.current = true;
+    voiceOriginRef.current = true;
+    setAmend(null);
+    setTranscript(request.transcript);
+    setAttentionDate(request.clinicalDate ?? "");
+    setOpen(true);
+    const data = await structure(request.transcript, true);
+    if (!data || data.aiError) return {prepared:false,shown:true,saved:false,motorFailed:true,message:"El motor clínico informó un fallo. Revisa el aviso en la hoja de dictado; nada se guardó. No abras otro borrador automáticamente."};
+    return {prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
+  };
   useEffect(() => {
     if (!prominent) return;
-    const loadFromNiza = (event: Event) => {
-      const detail = (event as CustomEvent<{ patientId?: number; transcript?: string; clinicalDate?: string }>).detail;
-      const text = typeof detail?.transcript === "string" ? detail.transcript.trim() : "";
-      if (!text || Number(detail?.patientId) !== patientId) return;
-      setAmend(null);
-      setTranscript(text);
-      setAttentionDate(typeof detail?.clinicalDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(detail.clinicalDate) ? detail.clinicalDate : "");
-      setOpen(true);
-      setTimeout(() => void structureRef.current(text), 0);
-    };
-    window.addEventListener("gd-dictation-load", loadFromNiza);
-    return () => window.removeEventListener("gd-dictation-load", loadFromNiza);
+    return liveDictationBridge.register({patientId, isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request)});
   }, [prominent, patientId]);
   // Guardado limpio (releído y sin avisos): la hoja se cierra sola tras unos segundos; así el profesional no tiene que pulsar «Cerrar»
   // (principio de diseño 2). Si quedó algo que revisar, la hoja sigue abierta. Cerrar a mano sigue funcionando igual.
