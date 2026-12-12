@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
+import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
@@ -110,6 +111,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
   const motorTriedRef = useRef<Set<number>>(new Set());
+  const orchestratorRef = useRef(new LiveOrchestrator());
   const draftRevision = useRef(0);
   const saving = useRef(false);
   const [busy,setBusy] = useState(false);
@@ -242,6 +244,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, []);
 
   const releaseMedia = useCallback(() => {
+    orchestratorRef.current.endSession();
     if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
     creditTimerRef.current = null;
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
@@ -349,6 +352,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [releaseMedia]);
 
   const finishSession = () => {
+    orchestratorRef.current.endSession();
     stopCreditTimer();
     const channel = channelRef.current;
     const sessionId = sessionIdRef.current;
@@ -398,6 +402,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
 
   const startSession = async () => {
+    const operationEpoch = orchestratorRef.current.beginSession();
+    motorTriedRef.current.clear();
     setError("");
     setUsage(null);
     usageRef.current = null;
@@ -455,7 +461,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
-            void (async () => {
+            void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
@@ -726,6 +732,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output = JSON.stringify(base && typeof base === "object" && !Array.isArray(base) ? { ...base, appNotice: notice } : { result: base, appNotice: notice });
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
+              // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
+              if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
               try {
                 const taskArgs = (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
@@ -733,6 +741,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (update?.action === "start" && update.kind) setTask({ kind: update.kind, at: Date.now() });
                 else if (update?.action === "clear") setTask(null);
               } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
+              // Estado común, sin sustituir el resultado específico de cada motor ni afirmar verificación inexistente.
+              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
               const failure = liveFailureMessage(output);
               if (failure) {
                 const current = screenRef.current;
@@ -745,7 +755,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 responseBusyRef.current = true; // esperando la respuesta final tras la función
                 channel.send(JSON.stringify({type:"response.create"}));
               }
-            })().catch(() => setError("Se interrumpió la respuesta clínica.")).finally(() => {
+            }).catch(() => { if (orchestratorRef.current.isCurrent(operationEpoch)) setError("Se interrumpió la respuesta clínica."); }).finally(() => {
+              if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
             });

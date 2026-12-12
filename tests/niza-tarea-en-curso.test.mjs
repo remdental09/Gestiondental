@@ -32,6 +32,9 @@ test('el ingreso y los formularios en curso inician la tarea y guardar o cancela
   const started = liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: true, created: false, inProgress: true, nextQuestion: '¿RUT?' }));
   assert.deepEqual(started, { kind: 'ingreso', action: 'start' });
   assert.deepEqual(liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: true, created: true })), { action: 'clear' });
+  assert.deepEqual(liveTaskUpdate('fill_new_patient_form', JSON.stringify({filled:true,created:true,saved:true,inProgress:true,nextQuestion:'¿Género?'})), {kind:'ingreso',action:'start'});
+  assert.deepEqual(liveTaskUpdate('fill_new_patient_form', JSON.stringify({filled:false,created:true,saved:false,inProgress:true,error:'red'})), {kind:'ingreso',action:'start'});
+  assert.deepEqual(liveTaskUpdate('fill_new_patient_form', JSON.stringify({resumeUnavailable:true})), {action:'clear'});
   assert.deepEqual(liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: false, alreadyRegistered: true })), { action: 'clear' });
   assert.equal(liveTaskUpdate('fill_new_patient_form', JSON.stringify({ filled: false, created: false, message: 'Tu rol no permite' })), null);
   assert.deepEqual(liveTaskUpdate('fill_form', JSON.stringify({ done: false, inProgress: true, nextQuestion: 'Motivo' })), { kind: 'formulario', action: 'start' });

@@ -11,7 +11,7 @@ import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut,
 
 export type LivePatientFields = LiveProfileFields & { name?: string; rut?: string; docType?: DocumentType; documentCountry?: string; birthDate?: string; phone?: string; email?: string; reason?: string; occupation?: string };
 export type LivePatientProblem = { field: string; heard: string; message: string; candidate?: string };
-export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; skip?: NewPatientStepKey[] };
+export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; resume?: boolean; skip?: NewPatientStepKey[] };
 
 export type SpokenRut =
   | { status: "ok"; rut: string }
@@ -242,7 +242,7 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
   const reason = text(args.reason, 240);
   if (reason) fields.reason = reason;
   const skip = parseNewPatientSkip(args.skip);
-  return { fields, problems, ...(args.differentPerson === true ? { differentPerson: true } : {}), ...(skip.length ? { skip } : {}) };
+  return { fields, problems, ...(args.resume === true ? { resume: true } : {}), ...(args.differentPerson === true ? { differentPerson: true } : {}), ...(skip.length ? { skip } : {}) };
 }
 
 // ——— Ingreso guiado caja por caja (pedido de Luis, 10-dic-2026) ———
@@ -346,6 +346,7 @@ export const livePatientFunctions = [{
       reason: { type: "string", description: "Motivo de consulta, si lo dictó" },
       skip: { type: "array", items: { type: "string", enum: NEW_PATIENT_STEPS.filter(step => step.key !== "name").map(step => step.key) }, description: "Cajas que el profesional dijo saltar («siguiente», «no lleva», «no tiene»): no se vuelven a preguntar" },
       save: { type: "boolean", description: "true para crear la ficha ahora con lo que haya en el formulario. Úsalo cuando el profesional diga «está bien», «ok», «con eso basta», «guárdalo» o «listo»" },
+      resume: { type: "boolean", description: "Solo retomar un ingreso activo en pantalla tras un corte; sin crear otra ficha ni introducir datos en esta llamada." },
       differentPerson: { type: "boolean", description: "true solo si la app avisó que ya hay una ficha con ese nombre y el profesional confirmó que es otra persona" },
     },
     additionalProperties: false,

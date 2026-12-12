@@ -1,0 +1,34 @@
+/** Núcleo determinista de Niza. No almacena argumentos, resultados clínicos ni datos de pacientes. */
+export type OperationPhase = "awaiting_input" | "awaiting_confirmation" | "proposal" | "partial" | "failed" | "reported_success" | "observed" | "unknown";
+export function operationPhase(value: Record<string, unknown>): OperationPhase {
+  if (value.cancelled === true) return "observed";
+  if (value.needsVoiceConfirmation === true || value.needsConfirmation === true) return "awaiting_confirmation";
+  if (typeof value.error === "string" || value.verificationFailed === true || value.prepared === false || value.shown === false || value.pressed === false || value.updated === false || Array.isArray(value.problems) && value.problems.length > 0) return "failed";
+  if (value.inProgress === true || typeof value.nextQuestion === "string" || value.askTarget) return "awaiting_input";
+  if (value.prepared === true || value.draftPending === true || value.ready === true) return "proposal";
+  if (value.partial === true || (typeof value.applied === "number" && value.applied > 0 && value.saved === false) || (value.emitted === true && value.emailed === false)) return "partial";
+  if (value.saved === false || value.done === false || value.filled === false || value.emailed === false) return "failed";
+  // El éxito declarado por una herramienta no equivale a una relectura independiente.
+  if (value.saved === true || value.updated === true || value.emailed === true || value.emitted === true) return "reported_success";
+  if (value.shown === true || value.pressed === true || value.found === true || value.done === true) return "observed";
+  return "unknown";
+}
+
+/** Una cola por panel, incluso entre sesiones. Nunca ejecuta trabajo que quedó en cola para una sesión cerrada.
+ * El trabajo ya enviado al servidor NO se considera cancelado; no se vuelve a ejecutar automáticamente.
+ */
+export class LiveOrchestrator {
+  private tail: Promise<void> = Promise.resolve();
+  private epoch = 0;
+  beginSession(): number { return ++this.epoch; }
+  endSession(): void { ++this.epoch; }
+  isCurrent(epoch: number): boolean { return epoch === this.epoch; }
+  enqueue(epoch: number, active: () => boolean, run: () => Promise<void>): Promise<void> {
+    const next = this.tail.then(async () => {
+      if (!this.isCurrent(epoch) || !active()) return;
+      await run();
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+}

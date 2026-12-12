@@ -1,3 +1,4 @@
+import { operationPhase } from "./live-orchestrator.ts";
 import { SPEAKDENT_PATIENT_TABS, SPEAKDENT_SECTIONS } from "./speakdent-map.ts";
 
 /**
@@ -23,8 +24,10 @@ export function liveFailureMessage(output: string): string | null {
   if (value.cancelled === true) return null;
   // Pasos normales de un flujo de varios pasos (la pregunta guiada de un formulario, la vista previa de un correo, el
   // borrador recién creado) y avisos de estado (la pantalla ya llegó al final) no son fallos: llenaban el registro.
-  if (value.inProgress === true || typeof value.atEdge === "string") return null;
-  const failed = value.shown === false || value.pressed === false || value.done === false || value.updated === false || value.saved === false || value.filled === false || typeof value.error === "string";
+  if (typeof value.atEdge === "string" || value.resumeUnavailable === true) return null;
+  // Un borrador previamente abierto es un bloqueo explícito; un borrador recién preparado no lo es.
+  const phase = operationPhase(value);
+  const failed = phase === "failed" || phase === "partial" || (value.draftPending === true && value.created === false);
   if (!failed) return null;
   const message = typeof value.message === "string" ? value.message : typeof value.error === "string" ? value.error : "sin detalle";
   return message;
