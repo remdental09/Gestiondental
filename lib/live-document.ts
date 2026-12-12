@@ -302,6 +302,11 @@ export function liveDocumentSummary(kind: LiveDocumentKind, content: ClinicalDoc
   parts.push(`Receta${who}, ${rows.length === 1 ? "1 medicamento" : `${rows.length} medicamentos`}.`);
   rows.forEach((row, index) => {
     const line = medicationLine(row).replace(/\(\d+ [^)]+\)/, "").replace(/\s+\./g, ".").trim();
+    const pending = medicationPending(row);
+    if (pending.length) {
+      const known = [row.posologia ? `Cantidad por toma: ${row.posologia}${row.unidad ? " "+row.unidad : " (unidad pendiente)"}` : "", row.cada ? `Intervalo: ${row.cada} ${row.cadaUnidad ?? ""}` : "", row.duracion ? `Duración: ${row.duracion} ${row.duracionUnidad ?? ""}` : ""].filter(Boolean);
+      if (known.length) parts.push(`Datos parciales del medicamento ${index+1}: ${known.join("; ")}. Pendiente: ${pending.join(", ")}.`);
+    }
     parts.push(`${index + 1}: ${row.nombre}${line ? `, ${line}` : ""}${row.indicaciones?.trim() ? `. ${row.indicaciones.trim()}` : ""}${row.cantidad ? `. Cantidad a dispensar: ${row.cantidad}` : ""}.`);
   });
   if (content.prescripcion?.trim()) parts.push(`Otras prescripciones: ${content.prescripcion.trim()}.`);
