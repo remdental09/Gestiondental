@@ -74,7 +74,7 @@ import type { ManualPaymentInput } from "@/components/budget-payment-dialog";
 import { PatientPaymentsTab } from "@/components/patient-payments-tab";
 import type { PaymentSchedule, PaymentScheduleAllocation } from "@/lib/payment-schedule";
 import { PatientFinanceSummary } from "@/components/patient-finance-summary";
-import { beginBudgetCreation, readPendingBudgetCreation, clearBudgetCreation } from "@/lib/budget-creation-client";
+import { beginBudgetCreation, readPendingBudgetCreation, clearBudgetCreation, beginToothDictation, clearToothDictation } from "@/lib/budget-creation-client";
 import { budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { buildAppUrl, parseAppUrl, resolveAppUrl, type ParsedAppUrl } from "@/lib/app-url";
@@ -1117,11 +1117,22 @@ export default function Home(){
     try{await saveImplantInChart(selectedId,tooth,date)}catch(reason){window.alert(reason instanceof Error?reason.message:"No se pudo actualizar el odontograma.")}
   };
   const applyToothDictation=async(tooth:number,operations:ToothDictationOperation[],budgetTitle:string,budgetItems:BudgetPlan["items"],evolution:{title:string;body:string},performed=false)=>{
-    const result=await persist({action:"applyToothDictation",patientId:selectedId,tooth,changes:operations,...(performed?{budgetTitle,budgetItems}:{}),performed,evolution:{...evolution,requestId:crypto.randomUUID()}});
-    setToothStatuses(previous=>({...previous,[selectedId]:result.odontogram}));
+    const patientId=selectedId;
+    const payload={action:"applyToothDictation",patientId,tooth,changes:operations,...(performed?{budgetTitle,budgetItems}:{}),performed,evolution};
+    const pending=await beginToothDictation(budgetCreationScope,patientId,tooth,payload);
+    const result=await persist({...payload,evolution:{...evolution,requestId:pending.id}});
+    if((result as {replayed?:boolean}).replayed){
+      const response=await fetch("/api/clinical",{cache:"no-store"});
+      if(!response.ok)throw new Error("La atención ya fue guardada. Actualiza la ficha para verificarla; no se creó otra.");
+      applyClinicalLoad(await response.json() as ClinicalLoadResponse);
+      clearToothDictation(pending);return;
+    }
+    if(!result.note?.id||result.note.patientId!==patientId||!result.odontogram)throw new Error("No se pudo verificar la atención; reintenta la misma propuesta.");
+    clearToothDictation(pending);
+    setToothStatuses(previous=>({...previous,[patientId]:result.odontogram}));
     const closed=(result as {updatedBudgets?:Budget[]}).updatedBudgets??[];
     if(closed.length)setBudgets(previous=>previous.map(budget=>closed.find(item=>item.id===budget.id)??budget));
-    if(result.budget)setBudgets(previous=>[result.budget!,...previous]);
+    if(result.budget)setBudgets(previous=>[result.budget!,...previous.filter(budget=>budget.id!==result.budget.id)]);
     if(result.note)setNotes(previous=>[result.note,...previous.filter(note=>note.id!==result.note.id)]);
     requestDriveBackup(selectedId);
     // Endodoncia dictada como realizada: queda marcada en el endograma (en curso u obturada) y cambia la imagen de la pieza.
