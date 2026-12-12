@@ -2,8 +2,8 @@ import {reviewPrescription,PHARMACOLOGY_REVIEW_VERSION} from "./pharmacology-rev
 import {parseMedications,parseAmount,type ClinicalDocumentContent} from "./clinical-documents.ts";
 import {normalizeAnamnesis} from "./anamnesis.ts";
 import {ageYearsFromBirthDate} from "./drug-safety.ts";
-export const ISSUANCE_REVIEW_VERSION="rx-issuance-v1";
-export type RxSnapshot={id:number;owner_id:string;patient_id:number;kind:string;content:string;created_by:string;status:string;birth_date:string;allergies:string;history:string;patient_updated_at:string;anamnesis_data:string|null;anamnesis_updated_at:string|null};
+export const ISSUANCE_REVIEW_VERSION="rx-issuance-v2";
+export type RxSnapshot={id:number;owner_id:string;patient_id:number;kind:string;title:string;content:string;created_by:string;created_by_name:string;replaces_id:number|null;status:string;birth_date:string;allergies:string;history:string;patient_updated_at:string;anamnesis_data:string|null;anamnesis_updated_at:string|null};
 export type RxDecision={fingerprint:string;confirmed:true;reason:string;source:string};
 export function parseRxDecision(value:unknown):RxDecision|null{
  if(!value||typeof value!=="object"||Array.isArray(value))return null;
