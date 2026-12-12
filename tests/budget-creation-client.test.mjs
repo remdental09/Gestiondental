@@ -43,8 +43,8 @@ test("dictado general envía la versión del plan elegido y no sustituye un plan
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
  const ui=readFileSync(new URL("../components/clinical-dictation.tsx",import.meta.url),"utf8");
  assert.match(page,/editable:b.editable!==false,version:budgetVersionData\(b\)/);
- assert.match(ui,/lineTarget !== "new" && \(!selectedBudget \|\| selectedBudget.editable === false \|\| !selectedBudget.version\)/);
- assert.match(ui,/expectedBudgetVersion: selectedBudget.version/);
+ assert.match(ui,/lineTarget !== "new" && \(!selectedBudget \|\| selectedBudget.editable === false \|\| !appendVersion\)/);
+ assert.match(ui,/expectedBudgetVersion: appendVersion/);
  assert.match(ui,/ok: check.ok && !lineBudgetFailed/);
 });
 test("dictado por pieza conserva la ficha original al actualizar el endograma y avisa si falla",()=>{
@@ -54,4 +54,14 @@ test("dictado por pieza conserva la ficha original al actualizar el endograma y 
  assert.match(part,/endodontics\?patientId=\$\{patientId\}/);
  assert.match(part,/saveEndo\(applyEndoDictation\([^\n]+,patientId\)/);
  assert.match(part,/su actualización no se pudo confirmar/);
+});
+
+
+test("los avances del mismo dictado encadenan solo versiones confirmadas por el servidor",()=>{
+ const ui=readFileSync(new URL("../components/clinical-dictation.tsx",import.meta.url),"utf8");
+ assert.match(ui,/budgetVersions = new Map\(openBudgets.map/);
+ assert.match(ui,/expectedBudgetVersion: expected/);
+ assert.match(ui,/updated.patientId !== patientId/);
+ assert.match(ui,/budgetVersions.set\(budgetId, budgetVersionData\(updated\)\)/);
+ assert.match(ui,/appendVersion = target === null \? undefined : budgetVersions.get\(target\)/);
 });
