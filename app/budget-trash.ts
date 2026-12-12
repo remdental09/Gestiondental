@@ -81,7 +81,11 @@ export async function restoreBudgets(db: TrashDb, ownerId: string, patientId: nu
   const restored = new Set(rows.map(row => row.budget_id));
   const live = await livePlans(db, ownerId, patientId);
   const statements: Stmt[] = [];
+  const guards: Stmt[] = [db.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM budget_trash WHERE owner_id=? AND patient_id=? AND group_id=?)=? THEN 1 ELSE abs(-9223372036854775808) END").bind(ownerId,patientId,chosen.group_id,rows.length)];
+  const pendingByPrimary = new Map<number,number>();
+  const liveGuard=(plan:LiveRow)=>db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM budgets WHERE owner_id=? AND patient_id=? AND id=? AND title=? AND items=? AND status=?) THEN 1 ELSE abs(-9223372036854775808) END").bind(ownerId,patientId,plan.id,plan.title,plan.items,plan.status);
   for (const row of rows) {
+    guards.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM budget_trash WHERE owner_id=? AND patient_id=? AND budget_id=? AND group_id=? AND title=? AND items=? AND status=? AND deleted_at=?) THEN 1 ELSE abs(-9223372036854775808) END").bind(ownerId,patientId,row.budget_id,row.group_id,row.title,row.items,row.status,row.deleted_at));
     const data = decodeBudgetData(row.items);
     let items = row.items;
     if (data.isAlternative && data.parentBudgetId !== null && !restored.has(data.parentBudgetId)) {
@@ -92,12 +96,21 @@ export async function restoreBudgets(db: TrashDb, ownerId: string, patientId: nu
       // Las mismas reglas que al crear una alternativa.
       if (await hasPayments(db, ownerId, [primaryId])) return { reason: "El plan principal ya tiene abonos: no se pueden sumar alternativas." };
       const alternatives = live.filter(plan => { const other = decodeBudgetData(plan.items); return other.isAlternative && other.parentBudgetId === primaryId; }).length;
-      if (alternatives >= 12) return { reason: "El plan principal ya tiene el máximo de 12 alternativas." };
+      const primary = live.find(plan => plan.id === primaryId);
+      if (!primary || decodeBudgetData(primary.items).isAlternative) return {reason:"El plan principal cambió; revisa el grupo antes de restaurar."};
+      const pending = (pendingByPrimary.get(primaryId)??0)+1;
+      pendingByPrimary.set(primaryId,pending);
+      if (alternatives + pending > 12) return { reason: "El plan principal ya tiene el máximo de 12 alternativas." };
+      guards.push(liveGuard(parent),liveGuard(primary));
       if (parentData.isAlternative) items = encodeBudgetData(data.items, { isAlternative: true, parentBudgetId: primaryId });
     }
     statements.push(db.prepare(RESTORE).bind(items, ownerId, patientId, row.budget_id));
     statements.push(db.prepare("DELETE FROM budget_trash WHERE owner_id = ? AND patient_id = ? AND budget_id = ?").bind(ownerId, patientId, row.budget_id));
   }
-  await db.batch(statements);
+  for (const [primaryId,pending] of pendingByPrimary) {
+    guards.push(db.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM payments WHERE owner_id=? AND patient_id=? AND budget_id=?) AND (SELECT COUNT(*) FROM budgets WHERE owner_id=? AND patient_id=? AND json_extract(items,'$.version')=1 AND json_type(items,'$.isAlternative')='true' AND CAST(json_extract(items,'$.parentBudgetId') AS INTEGER)=?)+?<=12 THEN 1 ELSE abs(-9223372036854775808) END").bind(ownerId,patientId,primaryId,ownerId,patientId,primaryId,pending));
+  }
+  try { await db.batch([...guards,...statements]); }
+  catch(e){if(String(e).includes("integer overflow"))return {reason:"El grupo, sus abonos o la papelera cambiaron; actualiza la ficha antes de restaurar."};throw e;}
   return { ids: [...restored] };
 }
