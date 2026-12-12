@@ -217,6 +217,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
       "Orden, magistral, certificado, consentimiento: campo por campo (certificado: motivo, observaciones, vigencia); lo que no lleva va en skip.",
       "Menciona patientAlerts (alergias…) antes de confirmar, sin consejo clínico. Nunca elijas medicamento, dosis ni duración.",
       "Con ready=true lee summary completo y pregunta «¿lo guardo?»; con su sí, save=true y expectedRevision; «guardada» solo si saved=true.",
+      "Para documentos guardados consulta fill_clinical_document list=true; lee folios, fechas y medicamentos, pide elegir si hay varios y confirma el folio, paciente y correo antes de enviar. No elijas por antigüedad ni por una vista previa anterior.",
       "«¿La emito con QR y la imprimo o la envío por correo?» (emitir bloquea). Con su sí: emit=true y print=true o email=true (sin ventanas; no pulses «Enviar PDF por correo») y documentId; confirma solo con emitted, printed o emailed=true.",
     ],
   },

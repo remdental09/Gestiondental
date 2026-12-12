@@ -14,6 +14,7 @@ import { buildRawMessage, isValidEmail, documentEmail, signRequestEmail, signedC
 import { ageFromBirthDate, cleanClinicalDocumentContent, parseMedications, medicationLine, splitPrescriptionLines, requiresHabilitacionQr, habilitacionNoun, isPrescriptionKind, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { buildDocumentPdf, type DocumentPdfInput } from "@/lib/document-pdf";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
+import { documentFolio } from "@/lib/document-folio";
 import { formatChileanRut, isValidChileanRut } from "@/lib/patient-document";
 import { asProfessionalTitle } from "@/lib/clinician-profile";
 import { registrationLine } from "@/lib/prestador-certificate";
@@ -29,7 +30,7 @@ const OTHER_FIELDS: Record<"orden" | "certificado", [string, string][]> = {
   certificado: [["motivo", "MOTIVO DEL CERTIFICADO"], ["observaciones", "OBSERVACIONES"], ["vigencia", "FECHA O VIGENCIA"]],
 };
 
-export const documentPdfFileName = (kind: string, id: number) => `${FILE_PREFIX[kind] ?? "documento"}-${String(id).padStart(5, "0")}.pdf`;
+export const documentPdfFileName = (kind: string, id: number) => `${FILE_PREFIX[kind] ?? "documento"}-${documentFolio(id)}.pdf`;
 
 /** PDF de un documento emitido del profesional (nunca de otro). Exige el QR de habilitación en recetas y consentimientos. */
 export async function renderDocumentPdf(ownerId: string, documentId: number, origin: string) {
@@ -72,7 +73,7 @@ export async function renderDocumentPdf(ownerId: string, documentId: number, ori
     }
   }
   const input: DocumentPdfInput = {
-    title: doc.title, number: String(doc.id).padStart(5, "0"), clinicName: clinic?.clinicName || "Consulta odontológica",
+    title: doc.title, number: documentFolio(doc.id), clinicName: clinic?.clinicName || "Consulta odontológica",
     clinicLines: [[clinic?.address, clinic?.city].filter(Boolean).join(", "), [clinic?.phone, clinic?.email].filter(Boolean).join(" · ")].filter(Boolean), logo: clinic?.logo || undefined,
     doctorName, doctorLines, habilitacion: reg?.qrUrl ? { url: reg.qrUrl, regSis: reg.regSis, code: reg.validationCode || undefined } : undefined,
     patientLines: [`Paciente: ${patient.name}`, `Nro. de documento: ${patient.rut ? (isValidChileanRut(patient.rut) ? formatChileanRut(patient.rut) : patient.rut) : "Sin registrar"}`, `Edad: ${age === null ? "Sin registrar" : `${age} años`}`],
@@ -81,7 +82,7 @@ export async function renderDocumentPdf(ownerId: string, documentId: number, ori
     verification: { url: verificationUrl(origin, doc.verifyToken), code: shortCode(doc.contentHash), text: "Escanee para confirmar que fue emitido desde Gestión Dental y está vigente." },
     doctorMark: mark || undefined, doctorStamp: stamp || undefined, stampLayout, patientLabel: kind === "consentimiento" ? "Firma del paciente" : undefined, patientSignature: signature,
   };
-  return { bytes: await buildDocumentPdf(input), fileName: documentPdfFileName(kind, doc.id), patient, doctorName, clinicName: clinic?.clinicName || "", kind };
+  return { bytes: await buildDocumentPdf(input), fileName: documentPdfFileName(kind, doc.id), patient, doctorName, clinicName: clinic?.clinicName || "", kind, folio: documentFolio(doc.id) };
 }
 
 async function mailTarget(ownerId: string, patientEmail: string, patientName: string) {
@@ -106,7 +107,7 @@ export async function previewDocumentMail(ownerId: string, documentId: number) {
 export async function sendDocumentPdf(ownerId: string, documentId: number, origin: string) {
   const pdf = await renderDocumentPdf(ownerId, documentId, origin);
   const { to, sender } = await mailTarget(ownerId, pdf.patient.email, pdf.patient.name);
-  const mail = documentEmail({ patientName: pdf.patient.name, clinicName: pdf.clinicName, doctorName: pdf.doctorName, kind: pdf.kind });
+  const mail = documentEmail({ patientName: pdf.patient.name, clinicName: pdf.clinicName, doctorName: pdf.doctorName, kind: pdf.kind, folio: pdf.folio });
   await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: pdf.clinicName || undefined, to, replyTo: sender.google_email, ...mail,
     attachments: [{ filename: pdf.fileName, contentType: "application/pdf", base64: toBase64(pdf.bytes) }] }));
   return { to, from: sender.google_email };

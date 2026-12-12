@@ -6,6 +6,7 @@ import Image from "next/image";
 import qrcode from "qrcode-generator";
 import { ageFromBirthDate, parseMedications, MEDICATION_MAX, VIAS, VIAS_FRECUENTES, DOSE_UNITS, DOSE_UNIT_KEYS, TIME_UNITS, TIME_UNIT_KEYS, autoQuantityText, medicationDosis, medicationLine, type Medication, splitPrescriptionLines, isPrescriptionKind, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_KINDS, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
+import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
 import { MedicationNameInput } from "@/components/medication-search";
 import { controlNotice, type MedicationSuggestion } from "@/lib/medication-catalog";
 import { ConsentSigningCard, PatientSignatureImage } from "@/components/consent-signing";
@@ -237,13 +238,13 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const previewData = await preview.json().catch(() => null) as { preview?: { patientName: string; to: string; from: string }; error?: string } | null;
       if (!preview.ok || !previewData?.preview) throw new Error(previewData?.error || "No se pudo preparar el correo.");
       // Por voz (Niza) el «sí» ya fue hablado: no aparece ninguna ventana que obligue a tocar la pantalla.
-      if (!confirmed && !window.confirm(`¿Enviar el PDF a ${previewData.preview.patientName} (${previewData.preview.to}) desde ${previewData.preview.from}?`)) return { sent: false, message: "Envío cancelado." };
+      if (!confirmed && !window.confirm(`¿Enviar ${doc.title}, folio ${documentFolio(doc.id)}, a ${previewData.preview.patientName} (${previewData.preview.to}) desde ${previewData.preview.from}?`)) return { sent: false, message: "Envío cancelado." };
       const response = await fetch("/api/documentos/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
       const data = await response.json().catch(() => null) as { to?: string; error?: string } | null;
       if (!response.ok) throw new Error(data?.error || "No se pudo enviar el correo.");
       const to = data?.to ?? previewData.preview.to;
-      setNotice(`PDF enviado a ${to}.`);
-      return { sent: true, to, message: `PDF enviado a ${to}.` };
+      setNotice(`Folio ${documentFolio(doc.id)}: PDF enviado a ${to}.`);
+      return { sent: true, to, message: `Folio ${documentFolio(doc.id)}: PDF enviado a ${to}.` };
     } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo enviar el correo."; setError(message); return { sent: false, message }; }
     finally { setBusy(false); }
   };
@@ -278,8 +279,6 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const contentHas = (k: ClinicalDocumentKind, c: ClinicalDocumentContent) => fields[k].some(field => c[field.key]?.trim()) || (k === "receta" && parseMedications(c.medicamentos).length > 0);
   const hasContent = contentHas(kind, content);
   const savingRef = useRef(false);
-  /** Último borrador guardado desde este formulario: Niza lo emite e imprime por voz sin que el profesional toque la pantalla. */
-  const savedByVoiceRef = useRef<SavedDocument | null>(null);
   /** Guarda el borrador y abre su vista de impresión. Niza pasa el contenido y el tipo que acaba de escribir (el estado aún no se dibuja). */
   const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }): Promise<{ document?: SavedDocument; error?: string }> => {
     const docKind = voice?.kind ?? kind, docContent = voice?.content ?? content;
@@ -297,7 +296,6 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         return { patientId: patient.id, documents: wasEditing ? others.map(item => item.id === saved.id ? saved : item) : [saved, ...others], error: "" };
       });
       setActiveDocumentId(saved.id);
-      savedByVoiceRef.current = saved;
       setContent(blankContent()); setReplacingId(null); setEditingDraftId(null); setComposing(false);
       window.setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
       setNotice(wasEditing ? "Borrador actualizado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo." : "Borrador guardado. Revísalo; puedes emitirlo con QR, guardarlo en PDF o imprimirlo.");
@@ -317,18 +315,23 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
     const docKind = args.kind;
     const voice = voiceRef.current;
-    // Emitir con QR e imprimir por voz: solo el borrador recién guardado, con el «sí» hablado del profesional (reemplaza los cuadros de confirmación).
-    if (args.emit === true || args.print === true || args.email === true) {
-      // El documento a emitir/enviar: el que Niza guardó en esta llamada; si no (se guardó antes, desde la pantalla o la llamada se retomó),
-      // el que indica documentId entre los de esta ficha; y si no dio número, el que está abierto en pantalla del mismo tipo.
-      const known = documentsState.patientId === patient.id ? documentsState.documents : [];
-      const wanted = args.documentId !== undefined ? Number(args.documentId) : null;
-      const byVoice = savedByVoiceRef.current && savedByVoiceRef.current.patientId === patient.id ? savedByVoiceRef.current : null;
-      const onScreen = known.find(item => item.id === activeDocumentId && item.kind === docKind) ?? null;
-      const saved = wanted !== null ? (known.find(item => item.id === wanted) ?? (byVoice?.id === wanted ? byVoice : null)) : (byVoice ?? onScreen);
-      if (wanted !== null && !saved) return { done: false, emitted: false, message: `No encuentro el documento ${wanted} en esta ficha. Pregunta al profesional cuál es o guarda el borrador de nuevo (save=true).` };
-      if (!saved) return { done: false, emitted: false, message: "No hay una receta guardada para emitir: guarda el borrador (save=true) o abre en pantalla el documento que quiere enviar." };
-      if (saved.status === "anulado") return { done: false, emitted: false, message: "Ese documento está anulado; no se emite ni se envía." };
+    // Consultar documentos guardados de esta ficha; no confiar en una selección antigua de pantalla.
+    if (args.list === true || args.emit === true || args.print === true || args.email === true) {
+      const params = new URLSearchParams({ patientId: String(patient.id), kind: docKind });
+      if (args.list !== true && args.documentId !== undefined) params.set("id", String(args.documentId));
+      let known: SavedDocument[];
+      try {
+        const response = await fetch(`/api/documentos?${params}`, { cache: "no-store" });
+        const data = await response.json() as { documents?: SavedDocument[]; error?: string };
+        if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron consultar los documentos.");
+        known = data.documents;
+      } catch (failure) { return { done: false, message: failure instanceof Error ? failure.message : "No se pudieron consultar los documentos." }; }
+      const selection = selectDocumentByFolio(known, patient.id, docKind, args.list === true ? undefined : args.documentId);
+      const candidates = selection.candidates.map(describeDocumentFolio);
+      if (args.list === true) return { done: true, patient: patient.name, email: patient.email, candidates, message: candidates.length ? "Lee los folios, fechas y resúmenes; pregunta cuál quiere. No se ha emitido ni enviado nada." : "No hay documentos vigentes de este tipo en esta ficha." };
+      const saved = selection.selected;
+      if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
+      if (args.email === true && !selection.specified) return { done: false, emailed: false, candidates, message: `Confirma con el profesional el envío de ${saved.title}, folio ${documentFolio(saved.id)}, a ${patient.name} (${patient.email || "sin correo registrado"}). Repite con documentId ${saved.id} solo con su sí. No se envió nada.` };
       let doc = saved;
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
@@ -337,7 +340,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
           if (!response.ok || !data.document) throw new Error(data.error || "No se pudo emitir el documento.");
-          doc = data.document; savedByVoiceRef.current = doc;
+          doc = data.document;
           patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
         } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
       }
@@ -345,7 +348,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         if (!patient.email) return { done: false, emitted: doc.status === "emitido", emailed: false, documentId: doc.id, message: "El paciente no tiene correo registrado. Pregunta si se lo agregas (update_patient_contact) o si prefieres imprimirlo." };
         if (printBlocked(doc)) return { done: false, emitted: true, emailed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede enviar sin el QR de habilitación de la Superintendencia de Salud.` };
         const sent = await emailDocumentPdf(doc, true);
-        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, message: sent.message };
+        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.message };
       }
       if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true o envíalo por correo con email=true." };
       if (printBlocked(doc)) return { done: false, emitted: true, printed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.` };
@@ -378,7 +381,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const result = await saveDraft({ kind: docKind, content: change.content });
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.revision = 0; voice.skipped = [];
-      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado y abierto en la vista de impresión. Pregunta «¿la emito con QR y la imprimo?»; con su sí llama emit=true, print=true y documentId ${result.document.id}.`, documentId: result.document.id };
+      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Pregunta «¿la emito con QR y la imprimo?»; con su sí llama emit=true, print=true y documentId ${result.document.id}.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }
@@ -422,7 +425,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     </section>}
 
     {patient && activeDocument && activeContent && <section className="surface" aria-label="Vista previa del documento" ref={previewRef}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#736289]">Vista previa · {(STATUS_LABEL[activeDocument.status] ?? activeDocument.status).toLowerCase()}</p><h2 className="mt-1 text-lg font-semibold">{activeDocument.title}</h2></div><div className="flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#736289]">Vista previa · {(STATUS_LABEL[activeDocument.status] ?? activeDocument.status).toLowerCase()}</p><h2 className="mt-1 text-lg font-semibold">{activeDocument.title} · Folio {documentFolio(activeDocument.id)}</h2></div><div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => { setKind(activeDocument.kind); setComposing(true); setContent({ ...blankContent(), ...activeContent }); setReplacingId(activeDocument.status === "emitido" ? activeDocument.id : null); setEditingDraftId(activeDocument.status === "borrador" ? activeDocument.id : null); setNotice(activeDocument.status === "emitido" ? "Se cargó el texto para crear una versión nueva. Al emitirla, la versión anterior quedará como reemplazada." : "Editando este borrador: al guardar se actualiza el mismo borrador, no se crea otro."); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]"><Pencil className="size-4"/>{isIssued(activeDocument) ? "Crear versión nueva" : "Editar borrador"}</button>
         {(activeDocument.status === "borrador" || activeDocument.status === "emitido") && <>
           {activeDocument.status === "borrador" && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
@@ -503,7 +506,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           <div className="mt-3 grid grid-cols-[3.5rem_minmax(0,1fr)_3.5rem] items-baseline sm:grid-cols-[6rem_minmax(0,1fr)_6rem] print:grid-cols-[6rem_minmax(0,1fr)_6rem]">
             <span/>
             <h2 className="text-center text-[15px] font-semibold uppercase tracking-[0.12em] text-[#594775] sm:tracking-[0.25em] print:tracking-[0.25em]" data-testid="document-title">{doc.title}</h2>
-            <span className="text-right text-[11px] text-[#6e6b7b]">N° {String(doc.id).padStart(5, "0")}</span>
+            <span className="text-right text-[11px] text-[#6e6b7b]">N° {documentFolio(doc.id)}</span>
           </div>
           {doc.status === "anulado" && <p className="mt-2 bg-rose-100 py-1.5 text-center text-sm font-bold uppercase tracking-widest text-rose-900">Documento anulado</p>}
           {doc.status === "reemplazado" && <p className="mt-2 bg-orange-100 py-1.5 text-center text-sm font-bold uppercase tracking-widest text-orange-900">Documento reemplazado por una versión nueva</p>}
@@ -594,7 +597,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       <div className="min-w-0 space-y-6">
         <section className={cardClass}>
           <div className="flex items-center gap-2"><ScrollText className="size-5 text-[#594775]"/><h2 className="font-semibold">Documentos guardados</h2></div>
-          {documentLoading ? <p className="mt-3 text-sm text-[#646072]" role="status">Cargando documentos…</p> : documentLoadError ? <p role="alert" className="mt-3 text-sm text-rose-800">{documentLoadError}</p> : documents.length ? <ul className="mt-3 space-y-2">{documents.map(document => <li key={document.id}><button type="button" onClick={() => { setActiveDocumentId(document.id); setNotice(""); }} aria-pressed={activeDocument?.id === document.id} className={`w-full rounded-lg border p-3 text-left ${activeDocument?.id === document.id ? "border-[#9e94b2] bg-[#f9f4f0]" : "border-[#efe9e3] bg-white hover:bg-[#fbf8f6]"}`}><span className="flex items-center justify-between gap-2"><strong className="text-sm">{document.title}</strong><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${document.status === "emitido" ? "bg-emerald-100 text-emerald-900" : document.status === "anulado" ? "bg-rose-100 text-rose-900" : document.status === "reemplazado" ? "bg-orange-100 text-orange-900" : "bg-[#f6efe8] text-[#594775]"}`}>{STATUS_LABEL[document.status] ?? document.status}</span></span><span className="mt-1 block text-xs text-[#646072]">{formatDate(document.createdAt)}{document.createdByName ? ` · ${authorName(document)}` : ""}</span>{(() => { const mark = signatureListMark(document.kind, document.status, document.signature); return mark ? <span data-testid={`document-signature-${mark.tone}`} className={`mt-2 flex items-center gap-1.5 text-xs font-semibold ${mark.tone === "firmado" ? "text-emerald-800" : "text-amber-800"}`}>{mark.tone === "firmado" ? <CheckCircle2 className="size-4"/> : <PenLine className="size-4"/>}{mark.text}{mark.tone === "firmado" && document.signature?.signedAt ? ` · ${formatDate(document.signature.signedAt)}` : ""}</span> : null; })()}</button></li>)}</ul> : <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos en esta ficha.</p>}
+          {documentLoading ? <p className="mt-3 text-sm text-[#646072]" role="status">Cargando documentos…</p> : documentLoadError ? <p role="alert" className="mt-3 text-sm text-rose-800">{documentLoadError}</p> : documents.length ? <ul className="mt-3 space-y-2">{documents.map(document => <li key={document.id}><button type="button" onClick={() => { setActiveDocumentId(document.id); setNotice(""); }} aria-pressed={activeDocument?.id === document.id} className={`w-full rounded-lg border p-3 text-left ${activeDocument?.id === document.id ? "border-[#9e94b2] bg-[#f9f4f0]" : "border-[#efe9e3] bg-white hover:bg-[#fbf8f6]"}`}><span className="flex items-center justify-between gap-2"><strong className="text-sm">{document.title} · Folio {documentFolio(document.id)}</strong><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${document.status === "emitido" ? "bg-emerald-100 text-emerald-900" : document.status === "anulado" ? "bg-rose-100 text-rose-900" : document.status === "reemplazado" ? "bg-orange-100 text-orange-900" : "bg-[#f6efe8] text-[#594775]"}`}>{STATUS_LABEL[document.status] ?? document.status}</span></span><span className="mt-1 block text-xs text-[#646072]">{formatDate(document.issuedAt || document.createdAt)}{document.createdByName ? ` · ${authorName(document)}` : ""}</span>{isPrescriptionKind(document.kind) && describeDocumentFolio(document).summary && <span className="mt-1 block break-words text-xs text-[#646072]">{describeDocumentFolio(document).summary}</span>}{(() => { const mark = signatureListMark(document.kind, document.status, document.signature); return mark ? <span data-testid={`document-signature-${mark.tone}`} className={`mt-2 flex items-center gap-1.5 text-xs font-semibold ${mark.tone === "firmado" ? "text-emerald-800" : "text-amber-800"}`}>{mark.tone === "firmado" ? <CheckCircle2 className="size-4"/> : <PenLine className="size-4"/>}{mark.text}{mark.tone === "firmado" && document.signature?.signedAt ? ` · ${formatDate(document.signature.signedAt)}` : ""}</span> : null; })()}</button></li>)}</ul> : <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos en esta ficha.</p>}
         </section>
 
         <PrestadorCard state={prestador}/>

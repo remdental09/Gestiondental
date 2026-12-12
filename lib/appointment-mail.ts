@@ -154,7 +154,8 @@ export function budgetEmail(input: BudgetEmailInput): { subject: string; text: s
   const what = input.isAlternative ? "alternativa de tratamiento" : "plan de tratamiento";
   const who = header(input.professionalName ?? "");
   const note = cleanMessage(input.message);
-  const subject = `Su ${what}${clinic ? ` · ${clinic}` : ""}`;
+  const folio = /^\d+$/.test(input.folio ?? "") ? ` · Folio ${input.folio}` : "";
+  const subject = `Su ${what}${folio}${clinic ? ` · ${clinic}` : ""}`;
   const text = [
     `Estimado(a) ${first}:`,
     "",
@@ -174,7 +175,7 @@ ${note ? `<p style="margin:0 0 20px;font-size:14px;line-height:1.5">${esc(note).
   return { subject, text, html };
 }
 
-export type DocumentEmailInput = { patientName: string; clinicName?: string; doctorName?: string; kind?: string };
+export type DocumentEmailInput = { patientName: string; clinicName?: string; doctorName?: string; kind?: string; folio?: string };
 const DOCUMENT_EMAIL_NAME: Record<string, string> = { consentimiento: "consentimiento informado", orden: "orden médica", certificado: "certificado médico", receta_magistral: "receta magistral" };
 
 /** Correo con el PDF de una receta o consentimiento emitido. */
