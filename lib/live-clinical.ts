@@ -45,6 +45,10 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
         clinicalDate: { type: "string", description: "Fecha de atención YYYY-MM-DD; omitir si es hoy" },
       }, required: ["patientId", "fullName", "transcript"], additionalProperties: false },
     }, {
+      type: "function", name: "get_clinical_review_status", strict: false,
+      description: "Consulta el comprobante del revisor clínico de la ficha abierta tras preparar o guardar. Usa patientId y reviewId exactos devueltos por structure_clinical_evolution. Solo verified=true y saved=true prueban guardado completo. Si partial=true se verificó la evolución pero hay pendientes. Si saving o awaiting_review, todavía no hay resultado final. No escribe ni vuelve a ejecutar IA.",
+      parameters: {type:"object",properties:{patientId:{type:"integer",minimum:1},reviewId:{type:"string"}},required:["patientId","reviewId"],additionalProperties:false},
+    }, {
       type: "function", name: "get_current_evolution_draft", strict: false,
       description: "Lee el borrador visible con paciente, fecha, texto y revisión. Úsalo antes de corregirlo o guardarlo por voz. No consulta ni altera fichas guardadas.",
       parameters: { type: "object", properties: {}, additionalProperties: false },

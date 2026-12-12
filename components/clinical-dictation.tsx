@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } from "@/app/clinical-data";
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
+import { completeReviewReceipt, exactReviewNote, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { liveDictationBridge, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
 import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
@@ -87,7 +88,7 @@ import { EvolutionLinesBlock } from "@/components/evolution-lines";
 
 type Reload = {
   patients: { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; reason: string; status: string; allergies: string; history: string }[];
-  notes: { id: number; patientId: number; date: string; title: string; body: string; backupStatus?: string; sourceDocumentId?: string | null; recordedAt?: string; diagnoses?: (EvolutionDiagnosisTag & { id?: number })[] }[];
+  notes: { id: number; patientId: number; date: string; clinicalDate?: string; status?: string; title: string; body: string; backupStatus?: string; sourceDocumentId?: string | null; recordedAt?: string; diagnoses?: (EvolutionDiagnosisTag & { id?: number })[] }[];
   budgets: { id: number; patientId: number; title: string; items: { label: string; amount: number }[]; status: string; date: string; isAlternative: boolean; parentBudgetId: number | null }[];
   appointments: { id: number; patientId: number; day: string; time: string; reason: string }[];
   calendarEvents: { id: number; title: string; startAt: string; endAt: string; sourceTimeZone: string; htmlLink: string | null; status: string; allDay: boolean; patientId: number | null }[];
@@ -277,6 +278,11 @@ export function ClinicalDictation({
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
   const voiceOriginRef = useRef(false);
+  const voiceReceiptRef = useRef<ReviewReceipt | null>(null);
+  const updateVoiceReceipt = (stage: ReviewReceipt["stage"], message: string) => {
+    if (!voiceOriginRef.current || !voiceReceiptRef.current) return;
+    voiceReceiptRef.current = {...voiceReceiptRef.current,stage,saved:false,verified:false,message};
+  };
   // Revisión de la IA: «básica» (por defecto) solo detecta diagnóstico, procedimientos y plan; «completa» agrega la segunda opinión y todos los avisos.
   const [reviewLevel, setReviewLevel] = useState<"basic" | "full">("basic");
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -491,6 +497,7 @@ export function ClinicalDictation({
   const structure = async (text = transcript, newVoice = false): Promise<StructureOutcome | null> => {
     if (transcribing || answering || structureBusyRef.current) return null;
     structureBusyRef.current = true;
+    updateVoiceReceipt("processing","El motor clínico está preparando la revisión.");
     setFormError("");
     setResult(null);
     if (answering) { answerEngine.current.stop(); setAnswering(null); }
@@ -563,8 +570,10 @@ export function ClinicalDictation({
       setAppointmentItems((data.proposal.appointments ?? []).map((item) => ({ ...item, decision: !voiceOriginRef.current && detailRef.current && item.day && item.time && !item.timeDoubt ? "accepted" : "rejected", dayValue: item.day ?? "", timeValue: item.time ?? "" })));
       const control = parseControlFromText(text, chileTodayIso());
       setControlItem(control ? { ...control, note: "", decision: "rejected" } : null);
+      updateVoiceReceipt(data.aiError ? "failed" : "proposal", data.aiError ? "El motor informó un fallo; no se guardó nada." : "Propuesta preparada; falta revisar y confirmar.");
       return data;
     } catch (cause) {
+      updateVoiceReceipt("failed","El motor no pudo preparar la revisión; nada se guardó.");
       setOutcome(null);
       setFormError(`No se pudo corregir con IA: ${cause instanceof Error && !/failed to fetch|load failed|network/i.test(cause.message) ? cause.message : "sin conexión con el servidor"}. Nada se guardó.`);
       return null;
@@ -652,10 +661,12 @@ export function ClinicalDictation({
   const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>) => {
     if (!outcome || saving || result?.ok) return;
     if (patientBlocked) {
+      updateVoiceReceipt("awaiting_review","Confirma la identidad del paciente antes de guardar.");
       setFormError(`El dictado nombra a otra persona o a otro RUT. Confirma que corresponde a ${patientName} antes de guardar.`);
       return;
     }
     if (contradictions.length > 0 && !contradictionAck) {
+      updateVoiceReceipt("awaiting_review","Hay contradicciones clínicas pendientes; no se guardó.");
       setFormError("Hay una contradicción clínica con el odontograma (revisa el aviso rojo arriba). Corrige la pieza o marca la confirmación para guardar igual.");
       return;
     }
@@ -671,8 +682,9 @@ export function ClinicalDictation({
         ? { ...card, review: true, note: "Se dictaron dos cosas distintas en la misma cara (por ejemplo, caries y obturación). Esa cara no se marcará: aclara si la restauración ya se hizo." }
         : card);
       if (cards.length) {
+        updateVoiceReceipt("awaiting_review","Falta revisar y confirmar los cambios del odontograma; no se guardó.");
         const decision = await askChanges(cards);
-        if (decision.action === "cancel") return;
+        if (decision.action === "cancel") { updateVoiceReceipt("proposal","Se canceló la revisión de cambios; no se guardó."); return; }
         void confirm(budgetize, new Set(decision.action === "apply" ? decision.ids : []), decision.action === "apply" ? decision.materials : undefined);
         return;
       }
@@ -838,6 +850,8 @@ export function ClinicalDictation({
         });
       } catch { /* el registro es opcional */ }
     };
+    const expectedReviewDate = attentionDate || chileTodayIso();
+    updateVoiceReceipt("saving","SpeakDent está guardando y releyendo la ficha; todavía no hay resultado final.");
     setSaving(true);
     setFormError("");
     setResult(null);
@@ -892,7 +906,7 @@ export function ClinicalDictation({
         catch (chartError) { chartFailures.push(`Odontograma FDI ${formatFdi(action.tooth)}: ${chartError instanceof Error ? chartError.message : "no se pudo guardar"}`); }
       }
       // Lo que la evolución da por terminado y sigue pendiente en el presupuesto se marca realizado (salvo lo que el profesional destildó).
-      for (const advance of detail ? advances : []) {
+      for (const advance of detail && !voiceOriginRef.current ? advances : []) {
         const link = advance.closable;
         if (!link || keepPending.has(linkKey(link))) continue;
         await once("plan-done:" + linkKey(link), async () => { await persist({ action: "setBudgetItemDone", patientId, budgetId: link.budgetId, index: link.index, done: true, doneOn: attentionDate || chileTodayIso() }); return 1; });
@@ -900,7 +914,7 @@ export function ClinicalDictation({
       // Líneas por pieza: lo realizado avanza su ítem (Iniciada/Terminada); nunca lo diagnosticado o planificado.
       const closedByAdvances = new Set(advances.flatMap((advance) => advance.closable && !keepPending.has(linkKey(advance.closable)) ? [linkKey(advance.closable)] : []));
       const lineDate = attentionDate || chileTodayIso();
-      for (const line of detail ? lines : []) {
+      for (const line of detail && !voiceOriginRef.current ? lines : []) {
         const match = line.match;
         if (line.kind !== "realizado" || !match || match.to === match.from || closedByAdvances.has(`${match.budgetId}:${match.index}`)) continue;
         try {
@@ -1006,20 +1020,31 @@ export function ClinicalDictation({
       void logFeedback();
       // Solo lo que de verdad quedó sin guardar. Lo que el profesional rechazó a propósito y las preguntas que ya
       // se mostraron antes de guardar no se repiten aquí: demasiadas alertas le suman carga (principio de diseño 1).
-      setNotRecorded([
+      const pendingReviewItems = [
         ...reviewWarnings,
         ...teeth.filter((item) => item.decision !== "accepted" && item.incompleteCaries).map((item) => `${item.numberingLabel}${item.surface ? ` · ${surfaceLabel[item.surface]}` : ""}: ${item.kind === "surface" ? findingText(item.finding) : item.kind === "crown" ? "Corona" : item.status} — incompleto.`),
         ...fichaItems.filter((item) => item.decision === "accepted" && !patient).map((item) => `${fichaLabel[item.field]}: ${item.text} — no se pasó a la ficha.`),
         ...perioItems.filter((item) => item.decision !== "accepted" && item.pending).map((item) => `Sondaje FDI ${item.toothText}${item.site ? ` ${item.site}` : ""}${item.depthText ? ` ${item.depthText} mm` : ""} — incompleto, no se guardó.`),
         ...(!saveEvolution && dxPlan?.tags.length ? ["Los diagnósticos aceptados no se guardaron porque no se generó evolución."] : []),
         ...(!saveEvolution ? ["El dictado no generó texto de evolución; los campos estructurados aceptados se guardaron por separado."] : []),
-      ]);
+      ];
+      setNotRecorded(pendingReviewItems);
+      if (voiceOriginRef.current && voiceReceiptRef.current) {
+        const exactId = exactReviewNote(savedNote,expectedReviewDate,patientId,finalRead.notes);
+        const confirmedClass = !perioClassification || !!examId && (finalRead.periodontalExams[patientId] ?? []).some(exam=>exam.id===examId && exam.classification?.system===perioClassification.system && exam.classification?.stage===perioClassification.stage && exam.classification?.grade===perioClassification.grade && exam.classification?.extent===perioClassification.extent);
+        const pendingCount = pendingReviewItems.length + (confirmedClass ? 0 : 1) + acceptedPriorEndo.length;
+        voiceReceiptRef.current = completeReviewReceipt(voiceReceiptRef.current.reviewId,exactId,check.ok && confirmedClass && acceptedPriorEndo.length===0,pendingCount);
+      }
       if (!check.ok) setFormError(noteConfirmed ? "La evolución se guardó y se releyó. Revisa las diferencias en los campos opcionales." : "La relectura no confirmó todo lo aceptado. Revisa el estado detallado antes de volver a guardar.");
     } catch (cause) {
       const errorMessage = cause instanceof Error ? cause.message : "No se pudo completar el guardado.";
       let recovered: Awaited<ReturnType<typeof reload>> | null = null;
       try { recovered = await reload(); onApplied(recovered); } catch { /* la ficha visible puede seguir en el estado anterior */ }
       const noteRecovered = !!savedNote && !!recovered?.notes.some((note) => note.patientId === patientId && (savedNote?.id ? note.id === savedNote.id : note.title === savedNote?.title) && note.body === savedNote?.body);
+      if (voiceOriginRef.current && voiceReceiptRef.current) {
+        const exactId = exactReviewNote(savedNote,expectedReviewDate,patientId,recovered?.notes ?? []);
+        voiceReceiptRef.current = completeReviewReceipt(voiceReceiptRef.current.reviewId,exactId,false,Math.max(1,reviewWarnings.length));
+      }
       if (noteRecovered) {
         savedSinceOpen.current = true;
         setResult({ ok: false, messages: ["La evolución clínica se guardó y se releyó; algunos datos opcionales no se completaron.", ...chartFailures, errorMessage] });
@@ -1056,17 +1081,19 @@ export function ClinicalDictation({
     if (request.patientId !== patientId || !request.isCurrent() || voiceReviewOpenRef.current || structureBusyRef.current) return {prepared:false,shown:false,saved:false,message:"Hay una revisión pendiente o cambió la ficha; no se procesó otro relato."};
     voiceReviewOpenRef.current = true;
     voiceOriginRef.current = true;
+    const reviewId = crypto.randomUUID();
+    voiceReceiptRef.current = {reviewId,stage:"processing",saved:false,verified:false,message:"El motor está preparando la revisión."};
     setAmend(null);
     setTranscript(request.transcript);
     setAttentionDate(request.clinicalDate ?? "");
     setOpen(true);
     const data = await structure(request.transcript, true);
-    if (!data || data.aiError) return {prepared:false,shown:true,saved:false,motorFailed:true,message:"El motor clínico informó un fallo. Revisa el aviso en la hoja de dictado; nada se guardó. No abras otro borrador automáticamente."};
-    return {prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
+    if (!data || data.aiError) return {reviewId,prepared:false,shown:true,saved:false,motorFailed:true,message:"El motor clínico informó un fallo. Revisa el aviso en la hoja de dictado; nada se guardó. No abras otro borrador automáticamente."};
+    return {reviewId,prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
   };
   useEffect(() => {
     if (!prominent) return;
-    return liveDictationBridge.register({patientId, isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request)});
+    return liveDictationBridge.register({patientId, isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request),receipt:()=>voiceReceiptRef.current});
   }, [prominent, patientId]);
   // Guardado limpio (releído y sin avisos): la hoja se cierra sola tras unos segundos; así el profesional no tiene que pulsar «Cerrar»
   // (principio de diseño 2). Si quedó algo que revisar, la hoja sigue abierta. Cerrar a mano sigue funcionando igual.
