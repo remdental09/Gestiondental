@@ -36,7 +36,10 @@ test("diagnóstico de servidor autenticado, sin llamadas de IA ni escrituras cl�
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  assert.match(route,/managesSpace\(user\)/);assert.match(route,/SELECT 1 AS ok/);
  assert.doesNotMatch(route,/\.run\(|fetch\(|INSERT|UPDATE|DELETE/);
- assert.match(panel,/recordNizaDiagnostic\(item.name,output/);assert.match(panel,/<NizaDiagnostics canDevelop=/);
+ assert.match(panel,/recordNizaDiagnostic\(item.name,output/);assert.match(panel,/<NizaDiagnostics \/>/);
+ const developer=readFileSync(new URL("../components/niza-developer-panel.tsx",import.meta.url),"utf8");
+ assert.match(developer,/<NizaDiagnostics canDevelop=\{true\}\/>/);
+ assert.match(route,/if\(wantsDeveloper\?!allowedDeveloper:!managesSpace\(user\)\)/);
 });
 
 test("usuarios reciben solo estados simples, sin detalles técnicos ni latencias",()=>{
