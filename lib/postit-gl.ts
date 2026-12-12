@@ -11,7 +11,8 @@ export const MAX_HEIGHT = 300;
 export type PostItRow = { lines: string[]; meta: string[] };
 export type PostItContent = { title: string; rows: PostItRow[]; more: number; height: number };
 export type PostItItem = { text: string; meta: string };
-export type PostItOptions = { content: PostItContent; animate: boolean; reduceMotion: boolean; rightPad: number; topPad: number };
+import type { PostItPalette } from "./postit-display";
+export type PostItOptions = { content: PostItContent; animate: boolean; reduceMotion: boolean; rightPad: number; topPad: number; palette?: PostItPalette; scale?: number; durationMs?: number; delayMs?: number };
 
 // ---------- Trayectoria (Catmull-Rom entre fotogramas clave) ----------
 // [t, x, y, z, rx, ry, rz, flexión k, dirección de flexión, tamaño del enrollado]
@@ -78,28 +79,28 @@ export function measurePostIt(title: string, items: PostItItem[]): PostItContent
   });
 }
 
-function paperTexture(content: PostItContent): HTMLCanvasElement {
+function paperTexture(content: PostItContent, palette?: PostItPalette): HTMLCanvasElement {
   const PH = content.height;
   const s = 2, c = document.createElement("canvas"); c.width = PW * s; c.height = PH * s;
   const g = c.getContext("2d")!; g.scale(s, s);
-  const grad = g.createLinearGradient(0, 0, PW * .3, PH); grad.addColorStop(0, "#fff3a0"); grad.addColorStop(1, "#ffe45a");
+  const grad = g.createLinearGradient(0, 0, PW * .3, PH); grad.addColorStop(0, palette?.light ?? "#fff3a0"); grad.addColorStop(1, palette?.dark ?? "#ffe45a");
   g.fillStyle = grad; g.fillRect(0, 0, PW, PH);
   for (let i = 0; i < 2600 * PH / 176; i++) { g.fillStyle = `rgba(${150 + Math.random() * 40},${110 + Math.random() * 40},0,${Math.random() * .06})`; g.fillRect(Math.random() * PW, Math.random() * PH, 1 + Math.random(), 1); }
   const adh = g.createLinearGradient(0, 0, 0, 14); adh.addColorStop(0, "rgba(190,150,0,.28)"); adh.addColorStop(1, "rgba(190,150,0,0)");
   g.fillStyle = adh; g.fillRect(0, 0, PW, 14);
-  g.fillStyle = "#7a5f00"; g.font = "bold 10px system-ui,sans-serif"; g.fillText(content.title.toUpperCase(), 12, 24);
+  g.fillStyle = palette?.accent ?? "#7a5f00"; g.font = "bold 10px system-ui,sans-serif"; g.fillText(content.title.toUpperCase(), 12, 24);
   const hand = '"Bradley Hand","Segoe Print","Comic Sans MS",cursive';
   let y = FIRST_BASELINE;
   for (const row of content.rows) {
-    g.fillStyle = "#4a3b00"; g.font = `600 13px ${hand}`;
+    g.fillStyle = palette?.ink ?? "#4a3b00"; g.font = `600 13px ${hand}`;
     row.lines.forEach((line, n) => g.fillText(line, 12, y + n * 15));
     const metaY = y + (row.lines.length - 1) * 15 + 14;
-    g.fillStyle = "#7a5f00"; g.font = "11px system-ui,sans-serif";
+    g.fillStyle = palette?.accent ?? "#7a5f00"; g.font = "11px system-ui,sans-serif";
     row.meta.forEach((line, n) => g.fillText(line, 12, metaY + n * 13));
     const lineY = metaY + (row.meta.length - 1) * 13 + 7;
     g.strokeStyle = "rgba(120,90,0,.3)"; g.setLineDash([3, 2]); g.beginPath(); g.moveTo(10, lineY); g.lineTo(PW - 10, lineY); g.stroke(); y += rowHeight(row);
   }
-  if (content.more > 0) { g.fillStyle = "#7a5f00"; g.font = "11px system-ui,sans-serif"; g.fillText(`y ${content.more} más…`, 12, y + 2); }
+  if (content.more > 0) { g.fillStyle = palette?.accent ?? "#7a5f00"; g.font = "11px system-ui,sans-serif"; g.fillText(`y ${content.more} más…`, 12, y + 2); }
   return c;
 }
 
@@ -143,7 +144,7 @@ const FS_PAPER = `#version 300 es
 precision highp float; in vec2 vUv; in vec3 vN; uniform sampler2D uTex; out vec4 o;
 void main() {
   vec3 n = normalize(vN); bool back = n.z < 0.0; if (back) n = -n;
-  vec3 base = back ? mix(vec3(.96,.82,.26), vec3(.90,.74,.18), vUv.y) : texture(uTex, vUv).rgb;
+  vec3 base = back ? texture(uTex, vec2(.98, .94)).rgb * .94 : texture(uTex, vUv).rgb;
   vec3 L = normalize(vec3(-.45, .62, .65)); vec3 V = vec3(0.,0.,1.); vec3 H = normalize(L + V);
   float lam = dot(n, L);
   float shade = .60 + .52 * max(lam, 0.0) - .08 * max(-lam, 0.0);
@@ -202,12 +203,14 @@ export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): 
     const dust: number[] = []; for (let i = 0; i < 26; i++) dust.push(Math.random(), Math.random(), i + Math.random());
     const dbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dbo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dust), gl.STATIC_DRAW);
     const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paperTexture(options.content));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paperTexture(options.content, options.palette));
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const loc = (p: WebGLProgram, name: string) => gl.getUniformLocation(p, name);
 
     let W = 0, H = 0, raf = 0, dead = false;
-    const resize = () => { W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = Math.round(W * dprNow); canvas.height = Math.round(H * dprNow); };
+    const scale = options.scale ?? 1;
+    const duration = (options.durationMs ?? DUR * 1000) / 1000;
+    const resize = () => { W = canvas.clientWidth / scale; H = canvas.clientHeight / scale; canvas.width = Math.round(canvas.clientWidth * dprNow); canvas.height = Math.round(canvas.clientHeight * dprNow); };
     // Centro final del papel (origen al centro del canvas, Y hacia arriba).
     const finalCenter = () => [W - options.rightPad - PW / 2 - W / 2, -((options.topPad + PH / 2) - H / 2)];
     const render = (t: number) => {
@@ -241,8 +244,8 @@ export function startPostIt(canvas: HTMLCanvasElement, options: PostItOptions): 
     window.addEventListener("resize", onResize);
     if (!options.animate || options.reduceMotion) render(DUR);
     else {
-      const t0 = performance.now() + 300;
-      const tick = (now: number) => { if (dead) return; const t = Math.max(0, (now - t0) / 1000); render(Math.min(t, DUR)); if (t < DUR) raf = requestAnimationFrame(tick); };
+      const t0 = performance.now() + (options.delayMs ?? 300);
+      const tick = (now: number) => { if (dead) return; const t = Math.max(0, (now - t0) / 1000); render(Math.min(t / duration * DUR, DUR)); if (t < duration) raf = requestAnimationFrame(tick); };
       raf = requestAnimationFrame(tick);
     }
     return { stop: () => { dead = true; cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
