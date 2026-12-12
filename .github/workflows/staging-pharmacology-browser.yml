@@ -1,9 +1,16 @@
 name: SpeakDent - interfaz farmacologica aislada
 on:
+  workflow_dispatch:
+    inputs:
+      real_live:
+        description: 'Una sesión GPT-Live sintética facturable'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'scripts/staging/browser/**'
       - 'scripts/run-staging-browser.mjs'
+      - 'scripts/staging/live-clinical-flow.mjs'
       - 'components/prescription-issuance-review.tsx'
       - 'components/pharmacology-transfer-card.tsx'
       - 'lib/live-document-delivery.ts'
@@ -38,3 +45,16 @@ jobs:
         run: |
           export STAGING_PLAYWRIGHT_MODULE="$RUNNER_TEMP/speakdent-browser/node_modules/playwright/index.mjs"
           node scripts/run-staging-browser.mjs
+
+      - name: Instalar adaptador para prueba Live aislada
+        if: github.event_name == 'workflow_dispatch' && inputs.real_live
+        run: npm install --prefix "$RUNNER_TEMP/speakdent-live" --no-save --package-lock=false ws@8.18.3
+      - name: Validar flujo clínico con GPT-Live real
+        if: github.event_name == 'workflow_dispatch' && inputs.real_live
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
+          STAGING_REAL_LIVE: '1'
+        run: |
+          export STAGING_PLAYWRIGHT_MODULE="$RUNNER_TEMP/speakdent-browser/node_modules/playwright/index.mjs"
+          export LIVE_TEST_WS_MODULE="$RUNNER_TEMP/speakdent-live/node_modules/ws/wrapper.mjs"
+          node --experimental-strip-types scripts/run-staging-browser.mjs
