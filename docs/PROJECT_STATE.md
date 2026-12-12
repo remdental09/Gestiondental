@@ -6,6 +6,9 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## Aranceles inteligentes (fase 3, 12 de diciembre de 2026)
+- Preferencias individuales por código del catálogo o ID de prestación propia: favorito y unidad de cobro editable. Migración aditiva 0063. Búsqueda del presupuesto prioriza favoritos y prestaciones con precio; respeta las ocultas y nombres propios. Se muestra el arancel al seleccionar, sin recalcular presupuestos anteriores ni multiplicar por piezas automáticamente. Pendientes: gate y prueba funcional, fusión autorizada.
+
 ## Smart Budget (12 de diciembre de 2026)
 - PR #849 en desarrollo: precios unitarios y cantidades decimales, CLP enteros, descuentos fijos o porcentuales, selector de zonas/piezas y resumen lateral. Mantiene formato anterior y pagos históricos; no permite reordenar ni quitar filas con pagos hasta migrar asignaciones de forma segura. Ver `docs/SMART-BUDGET-FASES-1-2.md`. Pendientes: gate del SHA final, revisión independiente, prueba funcional, fusión autorizada y publicación.
 

@@ -1,6 +1,8 @@
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
-import { loadHidden, loadNames, loadPrices, savePrice, setHidden, setName } from "@/app/aranceles-db";
+import { loadHidden, loadNames, loadPrices, savePrice, setHidden, setName, loadTariffPreferences, saveTariffPreference } from "@/app/aranceles-db";
 import { normalizePrice } from "@/lib/aranceles";
+import { validTariffKey, validTariffUnit, type TariffPreference } from "@/lib/arancel-smart";
+import { listCustom } from "@/app/custom-prestaciones-db";
 import { normalizeName } from "@/lib/custom-prestaciones";
 import { prestacionByCode } from "@/lib/prestaciones-catalog";
 
@@ -13,7 +15,7 @@ export async function GET() {
   const viewer = await getChatGPTUser();
   const ownerId = viewer ? personalIdOf(viewer) : null;
   if (!ownerId) return fail("Inicia sesión.", 401);
-  try { const [prices, hidden, names] = await Promise.all([loadPrices(ownerId), loadHidden(ownerId), loadNames(ownerId)]); return Response.json({ prices, hidden, names }, { headers }); } catch { return fail("No se pudo leer el arancel.", 500); }
+  try { const [prices, hidden, names, preferences] = await Promise.all([loadPrices(ownerId), loadHidden(ownerId), loadNames(ownerId), loadTariffPreferences(ownerId)]); return Response.json({ prices, hidden, names, preferences }, { headers }); } catch { return fail("No se pudo leer el arancel.", 500); }
 }
 
 /** Fija (price = número) o quita (price = null) el precio de una prestación del catálogo. */
@@ -43,7 +45,19 @@ export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
   try {
-    const body = await request.json() as { code?: unknown; hidden?: unknown; name?: unknown };
+    const body = await request.json() as { code?: unknown; hidden?: unknown; name?: unknown; tariffKey?: unknown; favorite?: unknown; unit?: unknown };
+    if ("tariffKey" in body) {
+      if (!validTariffKey(body.tariffKey)) return fail("Prestación inválida.");
+      const key = body.tariffKey;
+      const exists = key.startsWith("catalog:") ? !!prestacionByCode(key.slice(8)) : (await listCustom(ownerId)).some(item => item.id === Number(key.slice(7)));
+      if (!exists) return fail("Prestación no encontrada en tu arancel.", 404);
+      const patch: Partial<TariffPreference> = {};
+      if ("favorite" in body) { if (typeof body.favorite !== "boolean") return fail("Favorito inválido."); patch.favorite = body.favorite; }
+      if ("unit" in body) { if (body.unit !== null && !validTariffUnit(body.unit)) return fail("Unidad de cobro inválida."); patch.unit = body.unit; }
+      if (!Object.keys(patch).length) return fail("No hay cambios.");
+      await saveTariffPreference(ownerId, key, patch);
+      return Response.json({ tariffKey: key, preference: (await loadTariffPreferences(ownerId))[key] }, { headers });
+    }
     const code = typeof body.code === "string" ? body.code.trim() : "";
     if (!prestacionByCode(code)) return fail("Prestación no encontrada en el catálogo.");
     if ("name" in body) {
