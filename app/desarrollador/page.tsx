@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SystemStatus } from "@/components/system-status";
 import { NizaDeveloperPanel } from "@/components/niza-developer-panel";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, RefreshCw, Search, ShieldCheck } from "lucide-react";
@@ -111,7 +112,7 @@ export default function PanelDesarrollador() {
           </section>
         )}
 
-        {data && <><NizaDeveloperPanel/><ContactInbox refresh={refresh}/><PrestadoresReview/><PharmacologyValidationPanel/></>}
+        {data && <><SystemStatus developer/><NizaDeveloperPanel/><ContactInbox refresh={refresh}/><PrestadoresReview/><PharmacologyValidationPanel/></>}
 
         {data && (
           <section className="rounded-xl border border-[#e9e0d8] bg-white">
