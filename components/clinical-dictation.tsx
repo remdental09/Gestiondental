@@ -653,6 +653,7 @@ export function ClinicalDictation({
       return;
     }
     const next = withAnswers(workingText || outcome.proposal.corrected?.text || transcript, lines);
+    setTranscript(next);
     void structure(next);
   };
 
