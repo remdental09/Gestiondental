@@ -33,7 +33,7 @@ try{
  const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("PAGEERROR",e.message);});
  page.on("console",msg=>{if(msg.type()==="error")console.error("BROWSER",msg.text());});
  page.on("response",response=>{if(response.status()>=500&&!new URL(response.url()).pathname.startsWith("/api/"))console.error("ASSET",response.status(),response.url());});
- let continuityMode=false,localFailure=null,syntheticNotes=[],syntheticDocs=[],consentMode=false,consentFail=false;
+ let continuityMode=false,localFailure=null,syntheticNotes=[],syntheticDocs=[],consentMode=false,consentFail=false,holdDictation=null,releaseDictation=null;
  const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200,voiceRecipient="fiction@example.invalid",voiceFingerprint=fingerprint,voiceMajor=false;
  // Sin red externa ni APIs reales, únicamente servidor de assets local y respuestas ficticias.
  await page.route("**/*",async route=>{
@@ -55,7 +55,7 @@ try{
     doc.signature={status:"pendiente",linkActive:true,tokenExpiresAt:"2099-01-01T00:00:00Z",signerName:"",signerRole:"",signerRelation:"",image:"",signedAt:"",method:"",signatureHash:""};
     return respond(201,{signature:doc.signature,mailed:{to:body.expectedTo},link:{url:"https://example.invalid/firmar?t=ficticio"}});
    }
-   if(url.pathname==="/api/dictation/structure")return localFailure?respond(200,localFailure):respond(503,{error:"Motor sintético no disponible"});
+   if(url.pathname==="/api/dictation/structure"){if(holdDictation)await holdDictation;return localFailure?respond(200,localFailure):respond(503,{error:"Motor sintético no disponible"});}
    if(url.pathname==="/api/clinical"){
     if(route.request().method()==="GET")return respond(200,{patients:[{id:1,name:"Paciente ficticio de prueba",history:"",allergies:""}],notes:syntheticNotes,budgets:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{1:{teeth:{},surfaces:{},missingReason:{},crowns:{},history:[]}},clinicalImages:[]});
     if(body.action!=="addNote"||body.patientId!==1)return respond(403,{error:"Acción ajena a la prueba"});
@@ -182,6 +182,29 @@ try{
  const clinicalWrites=requests.filter(r=>r.path==="/api/clinical"&&r.body);
  assert.equal(clinicalWrites.length,2);assert.ok(clinicalWrites.every(r=>r.body.action==="addNote"));
  pass("Fallo IA con propuesta local: una sola caja editable y dos guardados de nota sin cambios estructurados");
+ // Motor real del componente, respuesta sintética lenta, epoch de voz simulado. No abre OpenAI.
+ await page.reload();await page.getByTestId("dictation-open").waitFor();
+ localFailure=await page.evaluate(t=>window.stagingHandoffProposal(t),original);
+ holdDictation=new Promise(ok=>{releaseDictation=ok;});
+ const priorCalls=count("/dictation/structure"),priorWrites=syntheticNotes.length;
+ const handed=await page.evaluate(t=>window.stagingStartHandoff(t),original);
+ assert.equal(handed.accepted,true);assert.equal(handed.voiceClosed,true);assert.equal(handed.phase,"processing");
+ await page.waitForFunction(()=>window.stagingHandoffState?.phase==="processing");
+ await page.getByTestId("dictation-transcript").waitFor();
+ for(let i=0;i<40&&count("/dictation/structure")===priorCalls;i++)await delay(25);
+ assert.equal(count("/dictation/structure"),priorCalls+1);
+ const repeat=await prepareClinical(original);assert.equal(repeat.prepared,false);
+ assert.equal(syntheticNotes.length,priorWrites);
+ releaseDictation();holdDictation=null;
+ const handedResult=await page.evaluate(()=>window.stagingHandoffPending);
+ assert.equal(handedResult.prepared,true);assert.equal(handedResult.shown,true);assert.equal(handedResult.saved,false);
+ assert.equal(handedResult.motorFailed,undefined);
+ await page.getByTestId("dictation-evolution-body").waitFor();
+ const notice=await page.evaluate(()=>window.stagingHandoffState);
+ assert.equal(notice.phase,"proposal");assert.match(notice.text,/aún no está guardada/);
+ assert.equal(count("/dictation/structure"),priorCalls+1);assert.equal(syntheticNotes.length,priorWrites);
+ assert.equal(requests.filter(r=>r.path==="/api/clinical"&&r.body).length,2);
+ pass("Dictado desacoplado: epoch de voz cerrado antes de respuesta lenta, misma hoja clínica, sin duplicados ni guardado automático");
  await page.goto(origin+"/continuity.html?documents=1");await page.waitForFunction(()=>window.stagingDocumentReady?.());
  const docCall=(args)=>page.evaluate(args=>window.stagingDocument(args),{kind:"certificado",...args});
  const partial=await docCall({motivo:"Control ficticio"});assert.equal(partial.ready,false);assert.equal(partial.canSaveDraft,true);assert.match(partial.summary,/Control ficticio/);

@@ -3,6 +3,8 @@ import {createRoot} from "react-dom/client";
 import type {ClinicalDictation} from "../../../components/clinical-dictation";
 import {emptyOdontogram} from "../../../app/clinical-data";
 import {liveDictationBridge} from "../../../lib/live-dictation-bridge";
+import {DictationHandoff,handoffPhase,HANDOFF_TEXT} from "../../../lib/live-dictation-handoff";
+import {LiveOrchestrator} from "../../../lib/live-orchestrator";
 import {getLiveDocumentHandler} from "../../../lib/live-document-bridge";
 import {structureTranscript} from "../../../lib/dictation/proposal";
 import "./continuity.css";
@@ -13,6 +15,21 @@ const odontogram=emptyOdontogram();
 Object.assign(window,{
   stagingPrepareClinical:(transcript:string)=>liveDictationBridge.prepare({patientId:1,transcript,clinicalDate:"2026-12-01",isCurrent:()=>true}),
   stagingClinicalPlan:(reviewId:string)=>liveDictationBridge.inspect(1,reviewId),
+  stagingStartHandoff:(transcript:string)=>{
+    const voice=new LiveOrchestrator(),epoch=voice.beginSession();
+    const state={accepted:false,voiceClosed:false,phase:"processing",text:HANDOFF_TEXT.processing};
+    const handoff=new DictationHandoff(()=>voice.isCurrent(epoch),()=>true,true);
+    const pending=liveDictationBridge.prepare({patientId:1,transcript,clinicalDate:"2026-12-01",isCurrent:handoff.isCurrent,onAccepted:()=>{
+      handoff.accept();
+      state.accepted=handoff.detached;
+    }});
+    if(handoff.detached){voice.endSession();state.voiceClosed=!voice.isCurrent(epoch);}
+    Object.assign(window,{stagingHandoffState:state,stagingHandoffPending:pending.then(result=>{
+      const phase=handoffPhase(result);state.phase=phase;state.text=HANDOFF_TEXT[phase];return result;
+    })});
+    return {...state};
+  },
+  stagingHandoffProposal:(transcript:string)=>({engine:"local",model:null,notice:null,aiError:null,proposal:structureTranscript(transcript)}),
   stagingSaveClinical:(reviewId:string,revision:string)=>liveDictationBridge.saveReview({patientId:1,reviewId,revision,isCurrent:()=>true}),
   stagingLocalFailure:(transcript:string)=>({engine:"local",model:null,notice:null,aiError:"Fallo simulado",proposal:structureTranscript(transcript)}),
   stagingDocumentReady:()=>getLiveDocumentHandler()?.patientId===1,
