@@ -1,3 +1,4 @@
+import {runPdfMail} from "./budget-857-pdf-mail";
 import {GET,POST} from "../../app/api/clinical/route";
 import {budgetVersionData,budgetTotals} from "../../lib/budget-plans";
 import {budgetPdfDigest} from "../../lib/budget-document-proof";
@@ -93,6 +94,7 @@ async function run(db:D1Database){
  const receipts=await db.prepare("SELECT count(*) n FROM budget_creation_requests WHERE owner_id=? AND request_id=?").bind(space,add.creationRequestId).first<{n:number}>();
  const fk=await db.prepare("PRAGMA foreign_key_check").all();
  out.push({name:"cero folios en pacientes equivocados",pass:wrong?.n===0},{name:"un recibo duradero",pass:receipts?.n===1},{name:"historial y abonos previos idénticos",pass:prior===await history()},{name:"integridad referencial",pass:fk.results.length===0});
+ out.push(...await runPdfMail(db,budget.id));
  return {allPassed:out.every(x=>x.pass),outcomes:out};
 }
 export default {async fetch(request:Request,env:{DB:D1Database;STAGING_SYNTHETIC_ONLY?:string}){
