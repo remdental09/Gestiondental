@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
+import {AI_USAGE_DDL} from '../lib/ai-usage.ts';
 import {reserveLive,attachLive,heartbeatLive,closeGuard} from '../app/live-guard.ts';
 import {closeLiveSideband,terminalLiveEvent} from '../lib/live-sideband.ts';
 import {emptyEfficiency,countEfficiency,normalizeEfficiency,LIVE_LEASE_MS,LIVE_HEARTBEAT_MS} from '../lib/live-efficiency.ts';
@@ -41,7 +42,7 @@ test('server-side close only after owner and session match; cron and client fall
 
 function fixture(){
  const sql=new DatabaseSync(':memory:');
- sql.exec(read('../drizzle/0058_gpt_live_usage.sql'));sql.exec(read('../drizzle/0065_niza_live_guard.sql'));
+ sql.exec(read('../drizzle/0058_gpt_live_usage.sql'));sql.exec(read('../drizzle/0065_niza_live_guard.sql'));sql.exec(AI_USAGE_DDL);
  const db={prepare(query){const stmt=sql.prepare(query);return {bind(...args){return {async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}}}}}};
  return {sql,db};
 }
