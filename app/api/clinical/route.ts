@@ -39,7 +39,7 @@ import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
 import { icd10For } from "@/lib/icd10";
 import { EVOLUTION_PIECES_DDL, sanitizeChips, type PieceChip } from "@/lib/evolution-lines";
-import { BUDGET_PAYMENT_INSERT_SQL, BUDGET_PAYMENT_ALLOCATION_SQL, BUDGET_SCHEDULE_ALLOCATION_SQL } from "@/lib/budget-payment-atomic";
+import { BUDGET_PAYMENT_INSERT_SQL, BUDGET_PAYMENT_ALLOCATION_SQL, BUDGET_SCHEDULE_ALLOCATION_SQL, BUDGET_SCHEDULE_GUARD_SQL } from "@/lib/budget-payment-atomic";
 import { PAYMENT_ALLOCATIONS_DDL, PAYMENT_ALLOCATIONS_INDEX, sanitizeAllocations, type Allocation } from "@/lib/payment-allocation";
 import { buildPaymentInstallments, distributePaymentAcrossPlan, PAYMENT_SCHEDULE_FREQUENCIES, type PaymentSchedule, type PaymentScheduleAllocation, type PaymentScheduleFrequency, type PaymentScheduleInstallment } from "@/lib/payment-schedule";
 import type { OdontogramData, OdontogramSurface, SurfaceFinding } from "@/app/clinical-data";
@@ -1339,14 +1339,16 @@ async function handlePost(request: Request) {
       if (!Number.isInteger(installmentCount) || installmentCount < 2 || installmentCount > 36) return error("Elige entre 2 y 36 cuotas.");
       if (!PAYMENT_SCHEDULE_FREQUENCIES.includes(frequency)) return error("Selecciona una frecuencia válida.");
       if (!validDate(firstDueOn) || firstDueOn < dateInChile()) return error("La primera fecha debe ser hoy o una fecha futura.");
-      const [budget] = await db.select({ id: budgets.id, items: budgets.items }).from(budgets)
+      const [budget] = await db.select({ id: budgets.id, items: budgets.items, title: budgets.title, status: budgets.status }).from(budgets)
         .where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId)));
       if (!budget) return error("Presupuesto no encontrado en esta ficha.", 404);
       const budgetData = decodeBudgetData(budget.items);
       if (budgetData.isAlternative) return error("No se puede planificar cuotas para una alternativa. Establécela primero como plan principal.", 409);
-      const [existingPayments] = await Promise.all([
+      const [existingPayments, activeSchedules] = await Promise.all([
         db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId))),
+        db.select({ id: paymentSchedules.id }).from(paymentSchedules).where(and(eq(paymentSchedules.ownerId, ownerId), eq(paymentSchedules.patientId, patientId), eq(paymentSchedules.budgetId, budgetId), eq(paymentSchedules.status, "active"))),
       ]);
+      if (activeSchedules.length > 1) return error("Hay más de un plan de cuotas activo. Revisa la cartola antes de reemplazarlo.",409);
       const paid = existingPayments.reduce((sum, payment) => sum + payment.amount, 0);
       const balance = Math.max(0, budgetTotals(budgetData.items).total - paid);
       if (balance <= 0) return error("Este presupuesto ya no tiene saldo pendiente.", 409);
@@ -1361,12 +1363,16 @@ async function handlePost(request: Request) {
         amount: installment.amount, dueOn: installment.dueOn,
       }));
       const statements = [
+        raw.prepare(BUDGET_SCHEDULE_GUARD_SQL).bind(ownerId,patientId,budgetId,budget.items,budget.title,budget.status,ownerId,patientId,budgetId,existingPayments.length,ownerId,patientId,budgetId,paid,ownerId,patientId,budgetId,activeSchedules.length,ownerId,patientId,budgetId,activeSchedules[0]?.id??""),
         raw.prepare("UPDATE payment_schedules SET status = 'replaced' WHERE owner_id = ? AND patient_id = ? AND budget_id = ? AND status = 'active'").bind(ownerId, patientId, budgetId),
         raw.prepare("INSERT INTO payment_schedules (id, owner_id, patient_id, budget_id, total_amount, installment_count, frequency, first_due_on, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)").bind(scheduleId, ownerId, patientId, budgetId, balance, installmentCount, frequency, firstDueOn, createdAt),
         ...installmentRows.map(row => raw.prepare("INSERT INTO payment_schedule_installments (id, owner_id, schedule_id, patient_id, budget_id, number, amount, due_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(row.id, ownerId, scheduleId, patientId, budgetId, row.number, row.amount, row.dueOn, createdAt)),
       ];
       try { await raw.batch(statements); }
-      catch { return error("No se pudo guardar el plan de cuotas. Intenta de nuevo.", 503); }
+      catch (e) {
+        if (String(e).includes("integer overflow")) return error("El presupuesto, los abonos o el plan de cuotas cambiaron durante el guardado. Actualiza la ficha y revisa el saldo.",409);
+        return error("No se pudo verificar el guardado del plan de cuotas. Actualiza la ficha antes de reintentar.",503);
+      }
       const paymentSchedule: PaymentSchedule = {
         id: scheduleId, patientId, budgetId, totalAmount: balance, installmentCount, frequency,
         firstDueOn, status: "active", createdAt,
