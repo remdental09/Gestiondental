@@ -40,7 +40,11 @@ test("profesión u ocupación: caja libre en la ficha y Niza la pregunta", async
   assert.equal(normalizeProfile({ occupation: "  Profesora   de básica " }).occupation, "Profesora de básica");
   assert.equal(emptyProfile().occupation, "");
   assert.match(read("components/patient-profile-fields.tsx"), /patient-occupation/);
-  assert.match(read("app/page.tsx"), /changeProfile\(\{occupation:f\.occupation\}\)/);
+  const { liveProfilePatch } = await import("../lib/live-patient-profile.ts");
+  assert.deepEqual(liveProfilePatch({occupation:"Profesora"}), {occupation:"Profesora"});
+  const page = read("app/page.tsx");
+  assert.match(page, /const extras=liveProfilePatch\(f\)/);
+  assert.match(page, /changeProfile\(extras\)/);
 });
 
 test("Niza usa la voz original de GPT Live, sin instrucciones de acento ni estilo agregadas", () => {
