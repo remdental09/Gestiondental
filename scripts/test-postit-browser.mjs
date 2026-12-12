@@ -48,6 +48,13 @@ try {
     assert.ok(Math.max(...geometry.map(x => x.top)) - Math.min(...geometry.map(x => x.top)) < 12, "horizontal");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "no horizontal scroll");
     assert.ok(await page.evaluate(() => window.__glContexts >= 3), "WebGL per card, including mobile");
+    const message = cards.last().locator(".postit-card-preview");
+    const fullText = await page.locator("#recordatorio-3").textContent();
+    assert.ok(fullText.length > 110);
+    assert.equal(await message.textContent(), fullText, "the entire reminder is shown, not an abbreviated preview");
+    const metrics = await message.evaluate(el => ({ font: parseFloat(getComputedStyle(el).fontSize), height: el.clientHeight, scroll: el.scrollHeight }));
+    assert.ok(metrics.font <= (mobile ? 10 : 11), JSON.stringify(metrics));
+    assert.ok(metrics.scroll <= metrics.height + 1, "the full message is not vertically clipped");
     await page.screenshot({ path: resolve(out, label + ".png") });
     await cards.nth(1).getByTestId("reminder-postit-close").click();
     await page.waitForFunction(() => document.querySelectorAll(".postit-card").length === 2);
