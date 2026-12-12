@@ -16,7 +16,7 @@ export const liveBudgetFunctions=[
  {type:"function" as const,name:"get_budget_draft",strict:false,description:"Lee el borrador visible y su revisión. Devuelve filas y total calculado. Úsalo antes de cada edición.",parameters:{type:"object",properties:{patientId},required:["patientId"],additionalProperties:false}},
  {type:"function" as const,name:"edit_budget_draft",strict:false,description:"Edita el borrador actual: title, add, update o remove. Para update/remove usa index exacto de get_budget_draft (desde 0). Solo envía campos que cambian. Una fila sin precio queda por definir. No guarda.",parameters:{type:"object",properties:{patientId,revision,operation:{type:"string",enum:["title","add","update","remove"]},title:{type:"string"},index:{type:"integer",minimum:0},row:{type:"object",properties:rowProperties,additionalProperties:false}},required:["patientId","revision","operation"],additionalProperties:false}}
 ];
-const error=(message:string)=>({ok:false,changed:false,message});
+const error=(message:string)=>({ok:false as const,changed:false,message});
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:null;
 const validTooth=(t:unknown)=>typeof t==="number"&&Number.isInteger(t)&&((Math.floor(t/10)>=1&&Math.floor(t/10)<=4&&t%10>=1&&t%10<=8)||(Math.floor(t/10)>=5&&Math.floor(t/10)<=8&&t%10>=1&&t%10<=5));
 export function draftBudgetView(patientId:number,title:string,items:BudgetItem[],revision:string,budgetId:number|null){
