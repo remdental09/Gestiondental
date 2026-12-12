@@ -660,7 +660,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     } else {
                       const date = validClinicalDictationDate(args.clinicalDate, santiagoToday()) ? args.clinicalDate : undefined;
                       motorTriedRef.current.delete(patientId);
-                      const result = await trace.run("motor",()=>liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.motorFailed===true?"failed":"ok");
+                      const result = await trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.motorFailed===true?"failed":"ok");
                       if (result.motorFailed === true) motorTriedRef.current.add(patientId);
                       output = JSON.stringify(result);
                     }
