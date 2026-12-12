@@ -98,6 +98,11 @@ export function WherePicker({ item, onChange }: { item: BudgetItem; onChange: (p
         </div>
       </div>
       <input aria-label="Piezas" inputMode="text" maxLength={120} value={draft ?? typed} onChange={e => setDraft(e.target.value)} onBlur={e => commitTeeth(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commitTeeth((e.target as HTMLInputElement).value); } }} placeholder={numbering === "fdi" ? "Ej.: 1.4, 1.5, 3.6" : "Ej.: 5, 4, 30 · temporales con letra mayúscula: C, H"} className="block min-h-10 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm" data-testid="teeth-input"/>
+      <div aria-label="Selector visual de piezas" className="grid gap-1 rounded-lg border border-[#efe9e3] p-2">
+        {(dentition === "perm" ? [[1, 2], [4, 3]] : [[5, 6], [8, 7]]).map((quadrants, row) => <div key={row} className="grid grid-cols-2 gap-2">
+          {quadrants.map((q, side) => <div key={q} className={dentition === "perm" ? "grid grid-cols-8 gap-0.5" : "grid grid-cols-5 gap-0.5"}>{Array.from({ length: dentition === "perm" ? 8 : 5 }, (_, i) => q * 10 + (side === 0 ? (dentition === "perm" ? 8 : 5) - i : i + 1)).map(t => <button type="button" key={t} aria-label={`Pieza FDI ${formatFdiTooth(t)} · Chile ${fdiToChile(t)}`} aria-pressed={teeth.includes(t)} onClick={() => { setDraft(null); setNotice(""); const next = teeth.includes(t) ? teeth.filter(n => n !== t) : [...teeth, t].sort((a,b) => a-b); onChange({ teeth: next.length ? next : undefined }); }} className={`min-w-0 min-h-9 rounded border text-[9px] sm:text-xs ${teeth.includes(t) ? "bg-[#594775] text-white border-[#594775]" : "bg-white border-[#e9e0d8] text-[#534f61]"}`}>{numbering === "fdi" ? formatFdiTooth(t) : fdiToChile(t)}</button>)}</div>)}
+        </div>)}
+      </div>
       {teeth.length > 0 && <div className="flex flex-wrap gap-1">{teeth.map(t => <span key={t} className="rounded bg-[#f7f1eb] px-1.5 py-0.5 text-[11px] font-semibold text-[#4b3b62]">{formatFdiTooth(t)} <span className="font-normal text-[#6e6b7b]">· Ch. {fdiToChile(t)}</span></span>)}</div>}
       {(hints.fdi.length > 0 || hints.chile.length > 0) && <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#fff7ed] p-2 text-xs text-[#7c3a16]" data-testid="teeth-hints">
         <span>El nombre menciona piezas. ¿Cuáles son?</span>
