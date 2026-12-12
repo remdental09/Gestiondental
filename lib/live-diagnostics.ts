@@ -49,3 +49,24 @@ export function catalogDiagnostics(names:string[]):DiagnosticRow[]{
     return {id:group,label:group,status:missing.length?"error":"ok",detail:missing.length?"Faltan herramientas: "+missing.join(", "):"Herramientas registradas. No prueba su ejecución clínica."};
   });
 }
+
+/** Vista pública: proyección cerrada, sin nombres internos, mensajes originales ni latencias. */
+export type BasicDiagnosticRow={id:string;label:string;status:DiagnosticRow["status"];detail:string};
+export function basicDiagnostics(rows:DiagnosticRow[]):BasicDiagnosticRow[]{
+  const map=new Map(rows.map(row=>[row.id,row.status]));
+  const result:BasicDiagnosticRow[]=[];
+  const group=(id:string,label:string,ids:string[],ok:string)=>{
+    const statuses=ids.map(key=>map.get(key));
+    const status=statuses.includes("error")?"error":statuses.every(value=>value==="ok")?"ok":"warning";
+    result.push({id,label,status,detail:status==="error"?"Hay un problema. Si persiste, informa a soporte.":status==="ok"?ok:"Falta comprobar el servicio en uso real."});
+  };
+  group("service","Servicio de Niza",["live","orchestrator","db","catalog"],"Comprobación básica superada.");
+  group("clinical","Ficha clínica",["dictation","chart","periodontal","records","specialists"],"Herramientas disponibles; comprueba las acciones al utilizarlas.");
+  group("agenda","Agenda",["agenda"],"Herramientas disponibles; comprueba las citas al utilizarlas.");
+  group("images","Imágenes",["r2","images"],"Herramientas disponibles; comprueba la carga al abrirlas.");
+  result.push({id:"calendar",label:"Sincronización de agenda",status:"untested",detail:"La sincronización requiere verificar una cita; este diagnóstico no modifica citas."});
+  return result;
+}
+export function diagnosticView(rows:DiagnosticRow[],developer:boolean){
+  return developer ? {mode:"developer" as const,rows,basic:basicDiagnostics(rows)} : {mode:"user" as const,rows:basicDiagnostics(rows)};
+}
