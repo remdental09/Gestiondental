@@ -1,6 +1,7 @@
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { renderBudgetPdf } from "@/app/budget-mail";
 import { checkBudgetFormat, type BudgetFormat } from "@/lib/budget-format";
+import { budgetPdfDigest } from "@/lib/budget-document-proof";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     draft = { viewerId: personalIdOf(user), format: checked.format };
   }
   try {
-    const { bytes, fileName, editable } = await renderBudgetPdf(user.userId, budgetId, mode as "detailed" | "total" | "no-prices", draft);
-    return new Response(bytes as BodyInit, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${fileName}"`, "X-Format-Editable": editable ? "1" : "0", "Cache-Control": "private, no-store" } });
+    const { bytes, fileName, editable, issuedAt } = await renderBudgetPdf(user.userId, budgetId, mode as "detailed" | "total" | "no-prices", draft);
+    return new Response(bytes as BodyInit, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${fileName}"`, "X-Format-Editable": editable ? "1" : "0", "X-Budget-Issued-At": issuedAt, "X-Budget-Digest": await budgetPdfDigest(bytes), "Cache-Control": "private, no-store" } });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "No se pudo generar el PDF." }, { status: 409 }); }
 }
