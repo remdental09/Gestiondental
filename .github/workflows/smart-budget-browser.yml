@@ -2,6 +2,10 @@ name: Smart Budget · Chromium
 on:
   pull_request:
     paths:
+      - 'app/page.tsx'
+      - 'app/api/clinical/route.ts'
+      - 'components/quick-budget-dialog.tsx'
+      - 'scripts/test-smart-budget-identity-browser.mjs'
       - 'components/budget-plan.tsx'
       - 'components/budget-print-dialog.tsx'
       - 'lib/live-budget*.ts'
@@ -38,6 +42,7 @@ jobs:
           export BUDGET_PLAYWRIGHT_MODULE="$RUNNER_TEMP/smart-budget-browser/node_modules/playwright/index.mjs"
           node scripts/test-smart-budget-browser.mjs
           node scripts/test-smart-budget-voice-browser.mjs
+          node scripts/test-smart-budget-identity-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
