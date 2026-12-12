@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {createServer} from "node:net";
+import {fileURLToPath,pathToFileURL} from "node:url";
+import {resolve} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+const root=fileURLToPath(new URL("../",import.meta.url));
+const modulePath=process.env.STAGING_PLAYWRIGHT_MODULE;
+if(!modulePath)throw Error("Define STAGING_PLAYWRIGHT_MODULE con la ruta absoluta a playwright/index.mjs.");
+const {chromium}=await import(pathToFileURL(resolve(modulePath)).href);
+const probe=createServer();
+await new Promise((ok,fail)=>{probe.once("error",fail);probe.listen(0,"127.0.0.1",ok);});
+const port=probe.address().port;await new Promise(ok=>probe.close(ok));
+const origin="http://127.0.0.1:"+port;
+const child=spawn(process.execPath,[resolve(root,"node_modules/vite/bin/vite.js"),"--config",resolve(root,"scripts/staging/browser/vite.config.mjs"),"--port",String(port)],{cwd:root,env:{PATH:process.env.PATH,HOME:process.env.HOME,SystemRoot:process.env.SystemRoot,TMP:process.env.TMP,TEMP:process.env.TEMP,CI:"true"},stdio:["ignore","pipe","pipe"]});
+let logs="",exited=false,browser;
+child.on("exit",()=>{exited=true;});child.on("error",e=>{exited=true;logs+=String(e);});
+for(const pipe of [child.stdout,child.stderr])pipe.on("data",b=>{logs=(logs+b.toString()).slice(-12000);});
+const fingerprint="a".repeat(64);
+const med={nombre:"Producto ficticio",dosis:"Texto de prueba",via:"Prueba",cantidad:"Prueba",posologia:"",unidad:"",cada:"",cadaUnidad:"",duracion:"",duracionUnidad:"",indicaciones:""};
+const initial=JSON.stringify({prescripcion:"Texto ficticio sin pauta clínica"});
+let outcomes=[];
+const pass=label=>{outcomes.push(label);console.log("OK "+label);};
+try{
+ let ready=false;for(let i=0;i<100&&!exited;i++){try{if((await fetch(origin,{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await delay(300);}
+ if(!ready)throw Error("Vite aislado no disponible: "+logs);
+ browser=await chromium.launch({headless:true});
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ page.setDefaultTimeout(10000);
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200;
+ // Sin red externa ni APIs reales, únicamente servidor de assets local y respuestas ficticias.
+ await page.route("**/*",async route=>{
+  const url=new URL(route.request().url());
+  if(url.origin!==origin)return route.abort();
+  if(!url.pathname.startsWith("/api/"))return route.continue();
+  const body=route.request().postDataJSON();requests.push({path:url.pathname,body});
+  const respond=(status,value)=>route.fulfill({status,json:value});
+  if(url.pathname==="/api/documentos/revision-emision"){
+   if(holdPreview)await holdPreview;
+   return respond(previewStatus,previewStatus===200?{documentId:7,patientId:body.patientId,content:initial,fingerprint,requiresReason:true,review:{issues:[{kind:"coverage",message:"Límite ficticio"}]}}:{error:"Revisión ficticia no disponible"});
+  }
+  if(url.pathname==="/api/documentos/emitir")return respond(emitStatus,emitStatus===200?{document:{id:7,status:"emitido",verifyToken:"fiction-only"}}:{error:"La receta cambió. Repite el cribado."});
+  if(url.pathname==="/api/documentos/traslado-farmacologico"){
+   if(transferStatus!==200)return respond(transferStatus,{message:"Pauta ficticia desactualizada"});
+   return respond(200,body.mode==="preview"?{preview:{medication:med,reference:{principle:"Producto ficticio",indication:"Prueba",presentation:"Prueba",source:"https://example.invalid",reviewId:1,version:"fixture"},exclusions:"Solo prueba",maximum:"Solo prueba",assessment:{issues:[]},fingerprint}}:{transferred:true,medication:med});
+  }
+  return route.abort();
+ });
+ await page.goto(origin);const card=page.getByTestId("prescription-issuance-review");
+ await card.waitFor();assert.equal(errors.length,0,errors.join("; "));
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));pass("Ancho móvil sin desbordamiento inicial");
+ const review=card.getByRole("button",{name:"Revisar receta y antecedentes actuales"});
+ const emit=card.getByRole("button",{name:"Confirmar revisión y emitir con QR"});
+ const reason=card.getByRole("textbox",{name:/Fundamento clínico/});
+ const check=card.getByRole("checkbox");
+ const count=path=>requests.filter(x=>x.path.endsWith(path)).length;
+ const listed=await page.evaluate(()=>window.stagingLiveUi("list_buttons",{}));
+ assert.ok(!JSON.stringify(listed).includes("Revisar receta y antecedentes actuales"));assert.ok(!JSON.stringify(listed).includes("Principio activo exacto"));
+ const denied=await page.evaluate(()=>window.stagingLiveUi("press_button",{label:"Revisar receta y antecedentes actuales"},true));
+ assert.equal(denied.pressed,false);
+ await review.evaluate(el=>el.click());assert.equal(count("/revision-emision"),0);pass("Niza y clic sintético no abren revisión humana");
+ await review.click();await reason.waitFor();assert.equal(await emit.isDisabled(),true);
+ await check.check();assert.equal(await emit.isDisabled(),true);
+ await reason.fill("Fundamento ficticio");assert.equal(await check.isChecked(),false);
+ await check.evaluate(el=>el.click());assert.equal(await check.isChecked(),false);assert.equal(await emit.isDisabled(),true);
+ await check.focus();await check.press("Space");assert.equal(await check.isChecked(),true);assert.equal(await emit.isEnabled(),true);pass("Fundamento y confirmación humana por teclado obligatorios");
+ const fill=await page.evaluate(()=>window.stagingLiveUi("fill_field",{label:"Fundamento clínico",text:"No autorizado"},true));
+ assert.equal(await reason.inputValue(),"Fundamento ficticio");
+ const deniedEmit=await page.evaluate(()=>window.stagingLiveUi("press_button",{label:"Confirmar revisión y emitir con QR"},true));assert.equal(deniedEmit.pressed,false);
+ await emit.evaluate(el=>el.click());assert.equal(count("/emitir"),0);pass("Niza no escribe fundamento ni confirma emisión");
+ emitStatus=409;await emit.click();await card.getByRole("alert").waitFor();assert.equal(await page.getByTestId("issue-state").textContent(),"Borrador");assert.equal(await emit.count(),0);pass("Huella obsoleta obliga a nueva revisión");
+ emitStatus=200;await review.click();await reason.waitFor();assert.equal(await check.isChecked(),false);await reason.fill("Nuevo fundamento ficticio");await check.check();await emit.click();await page.waitForFunction(()=>document.querySelector('[data-testid="issue-state"]')?.textContent==="Emitido (simulado)");assert.equal(await card.count(),0);assert.equal(count("/emitir"),2);assert.equal(requests.filter(x=>x.path.endsWith("/emitir")).at(-1).body.rxReview.fingerprint,fingerprint);pass("Emisión confirmada actualiza vista solo tras respuesta");
+ // Revisión en vuelo: cambiar paciente desmonta el formulario anterior.
+ await page.getByTestId("switch-patient").click();await card.waitFor();
+ holdPreview=new Promise(ok=>{releasePreview=ok;});const before=count("/revision-emision");
+ await review.click();await page.waitForFunction(()=>document.querySelector('[data-testid="prescription-issuance-review"] button')?.textContent==="Procesando…");
+ for(let i=0;i<40&&count("/revision-emision")===before;i++)await delay(25);
+ assert.ok(count("/revision-emision")>before);
+ await page.getByTestId("switch-patient").click();releasePreview();holdPreview=null;await delay(200);
+ assert.equal(await card.getByText(/Paciente ficticio 3/).count(),1);assert.equal(await emit.count(),0);pass("Cambio de paciente descarta respuesta antigua");
+ const transfer=page.getByTestId("pharmacology-transfer");
+ const drug=transfer.getByRole("textbox",{name:"Principio activo exacto"});
+ const indication=transfer.getByRole("textbox",{name:"Indicación exacta"});
+ const presentation=transfer.getByRole("textbox",{name:"Presentación exacta"});
+ const see=transfer.getByRole("button",{name:"Ver pauta revisada"});
+ const apply=transfer.getByRole("button",{name:"Incorporar al borrador"});
+ const confirm=transfer.getByRole("checkbox");
+ assert.equal(await see.isDisabled(),true);await drug.fill("Producto ficticio");await indication.fill("Prueba");await presentation.fill("Prueba");
+ await see.click();await apply.waitFor();assert.equal(await apply.isDisabled(),true);
+ await confirm.check();await presentation.fill("Otro criterio");assert.equal(await apply.count(),0);pass("Cambiar criterios invalida pauta revisada");
+ await see.click();await apply.waitFor();await confirm.check();transferStatus=409;await apply.click();await transfer.getByRole("alert").waitFor();assert.equal(await page.getByTestId("draft-state").textContent(),"Receta vacía");pass("Traslado rechazado no modifica borrador");
+ transferStatus=200;await see.click();await apply.waitFor();await confirm.check();await apply.click();await page.waitForFunction(()=>document.querySelector('[data-testid="draft-state"]')?.textContent==="Pauta ficticia incorporada");assert.equal(await transfer.count(),0);assert.equal(count("/emitir"),2);pass("Traslado confirmado solo rellena borrador");
+ assert.equal(errors.length,0,errors.join("; "));
+ console.log(JSON.stringify({allPassed:true,scenarios:outcomes.length,outcomes}));
+}finally{if(browser)await browser.close();child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}
