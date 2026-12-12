@@ -224,11 +224,13 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     if(name==="preview_budget_pdf"){
       if(args.mode!=="detailed"&&args.mode!=="total"&&args.mode!=="no-prices")return {ok:false,message:"Elige un formato válido."};
       if(allUndefined&&args.mode!=="no-prices")return {ok:false,message:"Todas las prestaciones están sin precio. Usa el formato sin valores."};
-      if(args.mode!==mode){if(busy!==""||sending.current)return {pending:true,message:"Hay una operación en curso."};voiceReview.current=null;chooseMode(args.mode);return {pending:true,message:"Preparando el formato solicitado."};}
+      if(args.mode!==mode){if(preparing.current||sending.current||busy==="save"||busy==="share")return {pending:true,message:"Hay una operación en curso."};voiceReview.current=null;chooseMode(args.mode);return {pending:true,message:"Preparando el formato solicitado."};}
       return {shown:!!pdfUrl&&loadedUrl===pdfUrl&&inSync&&!undrawn&&!problem,pending:!problem&&(!pdfUrl||loadedUrl!==pdfUrl||!inSync),budgetId,mode,message:problem??(undrawn?"No se pudo dibujar el PDF.": "Consulta el estado de la vista previa antes de enviar.")};
     }
     if(uncertainDelivery.current)return {sent:false,uncertain:true,message:"Hay un envío sin confirmar. Revisa el correo enviado antes de volver a enviarlo."};
-    if(!actions.canSend||!documentProof||loadedUrl!==pdfUrl||preparing.current||sending.current||(busy!==""&&busy!=="preview"))return {ok:false,pending:rendering||drawing||preparing.current||sending.current,message:"La vista previa todavía no está lista para enviar."};
+    // The review is consumed synchronously before the POST. A replay must not wait for React to render.
+    if(name==="send_budget_email"&&(!voiceReview.current||!targetRef.current||voiceReview.current.id!==args.reviewId))return {ok:false,sent:false,message:"La autorización ya fue utilizada o no está vigente. No se envió otro correo."};
+    if(!actions.canSend||!documentProof||loadedUrl!==pdfUrl||preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,sent:false,pending:rendering||drawing||preparing.current||sending.current||busy==="save"||busy==="share",message:"La vista previa todavía no está lista para enviar."};
     if(name==="prepare_budget_email"){
       const token=requestToken.current;
       const prepared=await prepareSend();
