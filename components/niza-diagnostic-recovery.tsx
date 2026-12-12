@@ -19,21 +19,21 @@ export function NizaDiagnosticRecovery(){
   }catch{setError("No se pudo confirmar el resultado de la comprobación. No se repetirá automáticamente.");}
   finally{setBusy(false);}
  };
- return <section className="min-w-0 space-y-2 border-t border-[#e2dfea] pt-3" data-testid="niza-recovery">
+ return <section className="min-w-0 space-y-2 rounded-xl border border-[#dac9bc] bg-[#f9f0e9] p-3 text-[#2f2940]" data-testid="niza-recovery">
   <h4 className="text-sm font-semibold">Recuperación supervisada</h4>
-  <p className="text-xs text-[#6b6a7c]">Solo pruebas técnicas de lectura y cola aislada. Un máximo de dos intentos por autorización. No reinicia sesiones reales ni modifica citas, fichas o configuración.</p>
-  {(Object.keys(recoveryActions) as RecoveryAction[]).map(action=><div key={action} className="space-y-1 rounded-lg border border-[#e2dfea] p-2 text-xs">
-   <button type="button" disabled={busy||selected!==null} onClick={()=>choose(action)} className="text-left font-medium text-[#473a6d] underline disabled:opacity-50">{recoveryActions[action].label}</button>
+  <p className="text-xs text-[#625568]">Solo pruebas técnicas de lectura y cola aislada. Un máximo de dos intentos por autorización. No reinicia sesiones reales ni modifica citas, fichas o configuración.</p>
+  {(Object.keys(recoveryActions) as RecoveryAction[]).map(action=><div key={action} className="space-y-1 rounded-lg border border-[#dac9bc] bg-[#fffbf7] p-2 text-xs">
+   <button type="button" disabled={busy||selected!==null} onClick={()=>choose(action)} className="min-h-11 w-full rounded-lg border border-[#ccb7a6] bg-[#f5ebe2] px-3 py-2 text-left font-medium text-[#51366f] hover:bg-[#ebdcd2] disabled:opacity-50">{recoveryActions[action].label}</button>
    <p>{recoveryActions[action].description}</p>
   </div>)}
-  {selected&&<div className="space-y-2 rounded-lg border border-[#d9d5e4] p-3 text-xs" role="group" aria-label="Confirmar recuperación técnica">
+  {selected&&<div className="space-y-2 rounded-lg border border-[#ccb7a6] bg-[#f5ebe2] p-3 text-xs" role="group" aria-label="Confirmar recuperación técnica">
    <p><strong>¿Autorizar {recoveryActions[selected].label.toLowerCase()}?</strong></p>
    <p>{recoveryActions[selected].description}</p>
-   <div className="flex flex-wrap gap-2"><button type="button" onClick={()=>void run()} disabled={busy} className="rounded-lg bg-[#473a6d] px-3 py-2 text-white">Confirmar ejecución</button><button type="button" onClick={()=>setSelected(null)} disabled={busy} className="rounded-lg border border-[#e2dfea] px-3 py-2">Cancelar</button></div>
+   <div className="flex flex-wrap gap-2"><button type="button" onClick={()=>void run()} disabled={busy} className="min-h-11 rounded-lg bg-[#51366f] px-3 py-2 text-white hover:bg-[#432b60]">Confirmar ejecución</button><button type="button" onClick={()=>setSelected(null)} disabled={busy} className="rounded-lg border border-[#dac9bc] bg-[#fffbf7] px-3 py-2">Cancelar</button></div>
   </div>}
   {busy&&<p role="status" className="text-xs">Comprobación en ejecución…</p>}
   {error&&<p role="alert" className="text-xs text-red-800">{error}</p>}
-  {receipt&&<div className="space-y-1 rounded-lg border border-[#e2dfea] p-3 text-xs" role="status">
+  {receipt&&<div className="space-y-1 rounded-lg border border-[#dac9bc] bg-[#fffbf7] p-3 text-xs" role="status">
    <strong>{recoveryActions[receipt.action].label}</strong>
    <p>{recoveryOutcomeText[receipt.outcome]}</p>
    <p>Antes: {receipt.before==="ok"?"Correcto":"Fallo"} · Después: {receipt.after==="ok"?"Correcto":"Fallo"} · {receipt.attempts} intento(s).</p>
