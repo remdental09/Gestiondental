@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { clinicalFunctions } from "@/lib/live-clinical";
-import { catalogDiagnostics, type DiagnosticRow } from "@/lib/live-diagnostics";
+import { catalogDiagnostics, diagnosticView, type DiagnosticRow } from "@/lib/live-diagnostics";
 import { LiveOrchestrator } from "@/lib/live-orchestrator";
+import { isDeveloperEmail } from "@/lib/developer-dashboard";
 
 export const runtime="edge";
 export const dynamic="force-dynamic";
@@ -11,6 +12,7 @@ const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"Cac
 export async function POST(request:Request) {
   const user=await getChatGPTUser();
   if(!user||!managesSpace(user)||request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Acceso no permitido."},403);
+  const developer=isDeveloperEmail(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS);
   const rows:DiagnosticRow[]=[];
   const probe=async(id:string,label:string,run:()=>Promise<boolean>,ok:string,failed:string)=>{
     const start=Date.now();
@@ -39,5 +41,5 @@ export async function POST(request:Request) {
   }catch{
     rows.push({id:"catalog",label:"Catálogo de herramientas",status:"error",detail:"No se pudo consultar el catálogo interno.",ms:Date.now()-start});
   }finally{if(timer!==undefined)clearTimeout(timer);}
-  return json({checkedAt:new Date().toISOString(),rows});
+  return json({checkedAt:new Date().toISOString(),...diagnosticView(rows,developer)});
 }
