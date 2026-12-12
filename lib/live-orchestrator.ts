@@ -1,5 +1,5 @@
 /** Núcleo determinista de Niza. No almacena argumentos, resultados clínicos ni datos de pacientes. */
-export type OperationPhase = "awaiting_input" | "awaiting_confirmation" | "proposal" | "partial" | "failed" | "reported_success" | "observed" | "unknown";
+export type OperationPhase = "awaiting_input" | "awaiting_confirmation" | "proposal" | "partial" | "failed" | "verified_success" | "reported_success" | "observed" | "unknown";
 export function operationPhase(value: Record<string, unknown>): OperationPhase {
   if (value.cancelled === true) return "observed";
   if (value.needsVoiceConfirmation === true || value.needsConfirmation === true) return "awaiting_confirmation";
@@ -8,6 +8,7 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
   if (value.prepared === true || value.draftPending === true || value.ready === true) return "proposal";
   if (value.partial === true || (typeof value.applied === "number" && value.applied > 0 && value.saved === false) || (value.emitted === true && value.emailed === false)) return "partial";
   if (value.saved === false || value.done === false || value.filled === false || value.emailed === false) return "failed";
+  if (value.verified === true && value.saved === true) return "verified_success";
   // El éxito declarado por una herramienta no equivale a una relectura independiente.
   if (value.saved === true || value.updated === true || value.emailed === true || value.emitted === true) return "reported_success";
   if (value.shown === true || value.pressed === true || value.found === true || value.done === true) return "observed";

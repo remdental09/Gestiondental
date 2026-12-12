@@ -1,3 +1,5 @@
+import { reviewStatusOutput, type ReviewReceipt } from "./live-review-receipt.ts";
+
 /** Puente local entre el orquestador y el único revisor clínico de la ficha. No guarda ni llama a IA por su cuenta. */
 /** Fecha explícita inválida nunca se sustituye silenciosamente por hoy. */
 export function validClinicalDictationDate(value: unknown, today: string): value is string {
@@ -7,7 +9,7 @@ export function validClinicalDictationDate(value: unknown, today: string): value
 }
 export type LiveDictationRequest = { patientId: number; transcript: string; clinicalDate?: string; isCurrent: () => boolean };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
-export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean };
+export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
 export class LiveDictationBridge {
   private handler: LiveDictationHandler | null = null;
@@ -18,6 +20,15 @@ export class LiveDictationBridge {
   }
   isReviewOpen(patientId?: number): boolean {
     return Boolean(this.handler && (patientId === undefined || this.handler.patientId === patientId) && (this.busy || this.handler.isOpen()));
+  }
+  readReview(patientId: number, reviewId: string): Record<string,unknown> {
+    const handler = this.handler;
+    const receipt = handler?.patientId === patientId ? handler.receipt?.() : null;
+    if (!receipt || receipt.reviewId !== reviewId) return {found:false,message:"No hay un comprobante de esa revisión en la ficha abierta. Relee la evolución por su ID antes de reintentar."};
+    return reviewStatusOutput(receipt);
+  }
+  isSaving(patientId?: number): boolean {
+    return patientId !== undefined && this.handler?.patientId === patientId && this.handler.receipt?.()?.stage === "saving";
   }
   async prepare(request: LiveDictationRequest): Promise<LiveDictationResult> {
     const handler = this.handler;

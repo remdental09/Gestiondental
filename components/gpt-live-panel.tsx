@@ -382,7 +382,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   finishRef.current = finishSession;
 
   // Trabajo en curso: una función de SpeakDent, una respuesta del modelo o una delegación que aún no responde.
-  const workingNow = () => isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, delegating: delegatingRef.current });
+  const workingNow = () => liveDictationBridge.isSaving(screenRef.current?.patientId) || isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, delegating: delegatingRef.current });
   const markWork = () => { lastWorkAtRef.current = Date.now(); };
 
   // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s (1 min mostrando, 90 s en una tarea guiada).
@@ -633,6 +633,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output = JSON.stringify(result);
                     }
                   }
+                } else if (item.name === "get_clinical_review_status") {
+                  const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;reviewId?:unknown};
+                  const patientId = Number(args.patientId);
+                  output = JSON.stringify(Number.isSafeInteger(patientId) && patientId > 0 && screenRef.current?.patientId === patientId && typeof args.reviewId === "string" && args.reviewId.length <= 80 ? liveDictationBridge.readReview(patientId,args.reviewId) : {found:false,message:"Indica el ID de revisión exacto y abre su ficha; no se verificó ninguna escritura."});
                 } else if (item.name === "get_current_evolution_draft") {
                   const current = draftRef.current;
                   output = JSON.stringify(current ? { found: true, revision: draftRevision.current, patientId: current.args.patientId, fullName: current.args.fullName, clinicalDate: current.date, title: current.title, body: current.body } : liveDictationBridge.isReviewOpen() ? {found:false,reviewInFicha:true,message:"La propuesta está en el revisor de la ficha. Lee look_at_screen; no crees otro borrador."} : { found: false });
