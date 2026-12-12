@@ -10,7 +10,7 @@ export function PrescriptionIssuanceReview({id,patientId,patientName,content,onI
   locked.current=true;setBusy(true);setError("");
   try{
    const res=await fetch(mode==="preview"?"/api/documentos/revision-emision":"/api/documentos/emitir",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(mode==="preview"?{id,patientId}:{id,rxReview:{fingerprint:preview?.fingerprint,confirmed:true,reason,source}}),signal:AbortSignal.timeout(15000)});
-   const data=await res.json();
+   const data=await res.json() as Partial<Preview> & {error?:string;document?:{id:number;status:string;verifyToken?:string|null}};
    if(!button.isConnected)return;
    if(!res.ok)throw Error(data.error||"No se pudo completar la revisión.");
    if(mode==="preview"){
