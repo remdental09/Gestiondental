@@ -647,7 +647,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   } else {
                     try {
                       const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs),approved:true})});
-                      const data=response.ok?await response.json():null;
+                      const data=response.ok?await response.json() as {saved?:boolean;verified?:boolean}|null:null;
                       output=JSON.stringify(data && typeof data==="object" ? data : {saved:false,verificationFailed:true,message:"No se pudo confirmar el examen. Relee la ficha; no reintentes automáticamente."});
                       window.dispatchEvent(new Event("gd-clinical-updated"));
                       if (data?.saved===true&&data?.verified===true) setNavigationMessage("Examen periodontal guardado y releído.");
