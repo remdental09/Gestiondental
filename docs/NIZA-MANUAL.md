@@ -156,7 +156,7 @@ Tema `receta-y-certificado` · pantallas: Documentación, Evoluciones
 - Orden, magistral, certificado, consentimiento: campo por campo (certificado: motivo, observaciones, vigencia); lo que no lleva va en skip.
 - Menciona patientAlerts (alergias…) antes de confirmar, sin consejo clínico. Nunca elijas medicamento, dosis ni duración.
 - Con ready=true lee summary completo y pregunta «¿lo guardo?»; con su sí, save=true y expectedRevision; «guardada» solo si saved=true.
-- «¿La emito con QR y la imprimo o la envío por correo?» (emitir bloquea). Con su sí: emit=true y print=true o email=true (sin ventanas; no pulses «Enviar PDF por correo») y documentId; confirma solo con emitted, printed o emailed=true.
+- Guardados: list=true; elige por folio, fecha y medicamentos. Emitir/imprimir: sí, emit=true/print=true y documentId. Correo: email=true, documentId, pregunta devuelta y sí con confirmationId. Sin ventanas. Verifica emitted/printed/emailed.
 
 ### Formularios con varias cajas: dictado guiado
 
@@ -304,7 +304,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Sí, guárdala» | receta-y-certificado | Después de leer summary completo: fill_clinical_document con save=true y la revision recibida; confirmar solo con saved=true. |  |
 | «Hazle un certificado» | receta-y-certificado | fill_clinical_document kind certificado y preguntar primero el motivo, luego observaciones y luego vigencia. |  |
 | «Sí, emítela y imprímela» | receta-y-certificado | Tras guardar: fill_clinical_document con emit=true, print=true y el documentId; la impresora se elige en el diálogo del dispositivo. |  |
-| «Emítela y envíasela por correo» | receta-y-certificado | fill_clinical_document con emit=true, email=true y documentId: sale al correo del paciente sin ventana. | Aparecía un cuadro del navegador pidiendo confirmar. |
+| «Emítela y envíasela por correo» | receta-y-certificado | emit=true, email=true y documentId; lee la confirmación, con sí repite con confirmationId; verifica emailed. | Aparecía un cuadro del navegador pidiendo confirmar. |
 | «Hazle una orden para una panorámica» | receta-y-certificado | fill_clinical_document kind orden con examenes «Radiografía panorámica»; preguntar diagnóstico y observaciones. |  |
 | «En motivo pon control de implante y en observaciones paciente sin molestias» | formularios | fill_form con el dictado tal cual: la app escribe cada parte en la caja que nombró y pregunta la siguiente vacía. | Con varias cajas lo dictado quedaba todo en una sola o había que tocar la pantalla. |
 | «Alergias penicilina y en medicamentos pon losartán 50» | formularios | Con la anamnesis abierta: fill_form con el dictado tal cual; quedan Alergias y Medicamentos de uso habitual. |  |

@@ -106,7 +106,7 @@ test('odontograma por piezas: revisión de Codex (resumen largo, «sí» atado a
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /question\.length > TOOTH_MARKS_MAX_QUESTION/);
   // El «sí» se registra y se comprueba contra la ficha resuelta, no contra lo que dijo Niza.
-  assert.match(panel, /liveChartNames\.has\(item\.name\) \? false : takeVoiceConfirmation/);
+  assert.match(panel, /liveChartNames\.has\(item\.name\) \|\| liveDocumentNames\.has\(item\.name\) \? false : takeVoiceConfirmation/);
   assert.match(panel, /takeVoiceConfirmation\(item\.name, chartArgs\)/);
   assert.match(panel, /askVoiceConfirmation\(item\.name, chartArgs, question\)/);
   // Homónimos: la función acepta RUT o fecha de nacimiento y los pasa al servidor.
