@@ -282,6 +282,7 @@ export function ClinicalDictation({
   const voiceReceiptRef = useRef<ReviewReceipt | null>(null);
   const voiceRevisionRef = useRef(new ReviewRevision());
   const saveInFlightRef = useRef(false);
+  const noteOnlyAttempt = useRef(false);
   const updateVoiceReceipt = (stage: ReviewReceipt["stage"], message: string) => {
     if (!voiceOriginRef.current || !voiceReceiptRef.current) return;
     voiceReceiptRef.current = {...voiceReceiptRef.current,stage,saved:false,verified:false,message};
@@ -410,6 +411,7 @@ export function ClinicalDictation({
   };
 
   const close = () => {
+    if (saveInFlightRef.current) return;
     setAmend(null);
     spokenBefore.current.clear();
     autoPending.current = false;
@@ -436,7 +438,7 @@ export function ClinicalDictation({
 
   const start = async () => {
     unlockSpeech();
-    if (transcribing || answering) return;
+    if (transcribing || answering || saveInFlightRef.current || noteOnlyAttempt.current || savedSinceOpen.current) return;
     setSpeechError("");
     setResult(null);
     if (!engine.current.isSupported()) {
@@ -503,7 +505,7 @@ export function ClinicalDictation({
   };
 
   const structure = async (text = transcript, newVoice = false): Promise<StructureOutcome | null> => {
-    if (transcribing || answering || structureBusyRef.current) return null;
+    if (transcribing || answering || structureBusyRef.current || saveInFlightRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return null;
     structureBusyRef.current = true;
     updateVoiceReceipt("processing","El motor clínico está preparando la revisión.");
     setFormError("");
@@ -1113,7 +1115,6 @@ export function ClinicalDictation({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, transcript, outcome, structuring, listening, transcribing, answering, saving]);
   // La decisión de guardar solo la nota queda en el mismo registro clínico, sin escrituras estructuradas.
-  const noteOnlyAttempt = useRef(false);
   const saveNoteWithWarnings = async (warnings: string[], isCurrent: () => boolean = () => true) => {
     if (!open || !outcome || outcome.aiError || patientBlocked || amend || !evolutionBody.trim() ||
         saving || structuring || listening || transcribing || answering || changesAsk ||
@@ -1125,7 +1126,7 @@ export function ClinicalDictation({
     const title = evolutionTitle.trim() || "Evolución dictada";
     const body = evolutionBody.trim() + "\n\nConstancia de revisión profesional: se autorizó guardar solo la evolución, sin aplicar cambios estructurados.\n" +
       warnings.map(warning => "• " + warning).join("\n");
-    const reviewId = voiceReceiptRef.current?.reviewId;
+    const reviewId = voiceOriginRef.current ? voiceReceiptRef.current?.reviewId : undefined;
     let attempted = false;
     try {
       const fresh = await reload();
@@ -1167,6 +1168,7 @@ export function ClinicalDictation({
     const warnings = [
       ...outcome.proposal.clarifications.map(question => "Aclaración pendiente: " + question),
       ...fidelity.map(flag => "Fidelidad (" + flag.kind + "): " + flag.found),
+      ...(outcome.proposal.itemWarnings ?? []),
     ];
     // Las decisiones estructuradas de diagnóstico conservan su revisión específica.
     if (outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id))) blockedReasons.push("Hay diagnósticos que requieren aclaración; revisa los campos estructurados.");
@@ -1387,7 +1389,7 @@ export function ClinicalDictation({
               <label htmlFor="dictation-transcript-box" className="text-base font-semibold text-[#38304a]">Transcripción del dictado <span className="text-xs font-normal text-[#646072]">(editable; se usa como referencia y no se incorpora tal cual a la evolución)</span></label>
               {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#f8f2ed] px-3 py-1 text-xs font-semibold text-[#594775]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {hasLivePreview() ? "vista en vivo mientras hablas" : "el texto aparece al detener"}</span>}
             </div>
-            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" disabled={structuring || saving} lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
+            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" disabled={structuring || saving || noteOnlyAttempt.current || savedSinceOpen.current} lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); resetReview(); setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
           </div>
           {command && onAnnul && !structuring && <VoiceCommandCard key={command.evidence} command={command} notes={notes} patientName={patientName} onConfirm={onAnnul} onDismiss={() => { setCommandIgnored(true); void structure(transcript); }} />}
           {formError && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-950" data-testid="dictation-error">
