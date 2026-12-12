@@ -127,6 +127,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   custom_prestaciones: SETTINGS, hidden_prestaciones: SETTINGS, prestacion_names: SETTINGS, prestacion_prices: SETTINGS, import_header_mappings: SETTINGS,
   signature_history: "firma del profesional, no del paciente", signature_unlock: CREDENTIALS,
   cash_sessions: "caja de la clínica", cash_movements: "caja de la clínica", agenda_digest: SYSTEM, space_quotas: SYSTEM, appointment_priority_mails: SYSTEM,
+  pharmacology_regimens: "pautas de referencia globales y su revisión clínica; no pertenecen a una ficha de paciente",
   pharmacology_validation_events: "revisión global de referencias farmacológicas, sin datos de pacientes; no pertenece a la ficha",
   niza_incident_daily: "contadores técnicos globales sin datos clínicos; no pertenecen a una ficha",
   _gd_migrations: SYSTEM, live_session_usage: SYSTEM, account_events: SYSTEM, ai_usage: SYSTEM, audio_transcription_leases: SYSTEM, app_users: CREDENTIALS, auth_rate_limits: CREDENTIALS, auth_sessions: CREDENTIALS, auth_passkeys: CREDENTIALS, auth_passkey_challenges: CREDENTIALS,
