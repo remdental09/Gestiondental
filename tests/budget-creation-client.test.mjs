@@ -1,0 +1,6 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {beginBudgetCreation,readPendingBudgetCreation,clearBudgetCreation} from "../lib/budget-creation-client.ts";
+const store=()=>{const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k),map};};
+const scope="a".repeat(64),payload={title:"Plan ficticio",items:[{label:"Corona",amount:10000}]};
+test("manual y voz reusan clave al reabrir, sin almacenar datos clínicos en claro",async()=>{const s=store();const a=await beginBudgetCreation(scope,7,payload,s);const b=await beginBudgetCreation(scope,7,{...payload,items:[{...payload.items[0],itemId:"new"}]},s);assert.equal(a.id,b.id);assert.equal(readPendingBudgetCreation(scope,7,s).id,a.id);assert.doesNotMatch([...s.map.values()].join(" "),/Corona|Plan ficticio/);await assert.rejects(beginBudgetCreation(scope,7,{...payload,title:"Otro"},s));assert.notEqual((await beginBudgetCreation(scope,8,payload,s)).id,a.id);assert.notEqual((await beginBudgetCreation("b".repeat(64),7,payload,s)).id,a.id);clearBudgetCreation(scope,7,"wrong",s);assert.equal(readPendingBudgetCreation(scope,7,s).id,a.id);clearBudgetCreation(scope,7,a.id,s);assert.equal(readPendingBudgetCreation(scope,7,s),null);assert.notEqual((await beginBudgetCreation(scope,7,payload,s)).id,a.id);});
