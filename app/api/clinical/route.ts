@@ -82,7 +82,6 @@ const attentionDateOk = (value: string) => !value || (validDate(value) && value 
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const validPhone = (value: string) => !value || (/^[+\d()\s.-]{7,24}$/.test(value) && value.replace(/\D/g, "").length >= 8);
 const validEmail = (value: string) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-const protect = async () => (await getChatGPTUser())?.userId ?? null;
 const teamDb = () => (env as unknown as { DB?: TeamDb }).DB;
 const trashDb = () => (env as unknown as { DB?: TrashDb }).DB;
 
@@ -424,14 +423,14 @@ export async function POST(request: Request) {
   const action = peek && typeof peek === "object" ? peek.action : undefined;
   const denied = clinicalActionDenied(spaceRoleOf(actor), action);
   if (denied) return error(denied, 403);
-  const response = await handlePost(request);
+  const response = await handlePost(request, actor);
   const kind = typeof action === "string" ? CLINICAL_AUDIT[action] : undefined;
   if (kind && response.ok) await recordEvent(actor, kind, peek?.appointmentId ?? peek?.budgetId ?? peek?.patientId ?? "", { patientId: peek?.patientId ?? null, ...(typeof peek?.status === "string" ? { status: peek.status } : {}), ...(typeof peek?.amount === "number" ? { amount: peek.amount } : {}) });
   return response;
 }
 
-async function handlePost(request: Request) {
-  const ownerId = await protect();
+async function handlePost(request: Request, actor: ChatGPTUser) {
+  const ownerId = actor.userId;
   if (!ownerId) return error("Inicia sesión para guardar.", 401);
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) return error("Origen no permitido.", 403);
@@ -441,6 +440,11 @@ async function handlePost(request: Request) {
   const db = getDb();
   const action = input.action, patientId = Number(input.patientId);
   try {
+    // The browser's immutable origin must agree with the authenticated space, even if another tab switched it during save.
+    if(action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"){
+      const actualScope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalIdOf(actor)])));
+      if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen del presupuesto no coincide. Actualiza la ficha antes de guardar.",409);
+    }
     if (action === "importCalendarEvents") {
       const raw = input.events;
       const calendarId = string(input.calendarId, 512);
