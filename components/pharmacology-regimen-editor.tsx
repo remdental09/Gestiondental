@@ -1,0 +1,18 @@
+"use client";
+import {useState} from "react";
+import {REGIMEN_FIELDS,REGIMEN_LABELS,type RegimenInput} from "@/lib/pharmacology-regimens";
+import type {Candidate,ReviewEvent} from "@/lib/pharmacology-validation";
+const blank=()=>Object.fromEntries(REGIMEN_FIELDS.map(k=>[k,""])) as RegimenInput;
+type Row={candidateId:string;reviewId:number;regimen:RegimenInput;createdAt:string;reviewer:string};
+export function PharmacologyRegimenEditor({candidate,review,canReview}:{candidate:Candidate;review:ReviewEvent;canReview:boolean}){
+ const [form,setForm]=useState<RegimenInput>(blank),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[row,setRow]=useState<Row|null>(null),[loaded,setLoaded]=useState(false);
+ const load=async()=>{setBusy(true);setError("");try{const r=await fetch("/api/desarrollador/farmacologia/pautas",{cache:"no-store"});const d=await r.json() as {rows?:Row[];error?:string};if(!r.ok||!Array.isArray(d.rows))throw Error(d.error||"No disponible");setRow(d.rows.find(x=>x.candidateId===candidate.id&&x.reviewId===review.id)??null);setLoaded(true);}catch(e){setError(e instanceof Error?e.message:"No disponible");}finally{setBusy(false);}};
+ const save=async()=>{setBusy(true);setError("");try{const r=await fetch("/api/desarrollador/farmacologia/pautas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({candidateId:candidate.id,candidateHash:candidate.hash,reviewId:review.id,regimen:form,confirmed})});const d=await r.json() as {recorded?:boolean;error?:string};if(!r.ok||!d.recorded)throw Error(d.error||"No se pudo registrar");await load();}catch(e){setError(e instanceof Error?e.message:"No se pudo registrar");}finally{setBusy(false);}};
+ return <section className="min-w-0 space-y-3 rounded-lg border border-[#ccb7a6] bg-[#f3eae4] p-3" data-testid="pharmacology-regimen-editor">
+ <h4 className="font-semibold">Pauta específica revisada · Adultos</h4><p className="text-xs">Una sola pauta por revisión. El revisor debe transcribir los valores exactos cotejados; no se rellenan automáticamente desde el borrador. No habilita prescripción por voz. Para cambiarla, registra una nueva revisión.</p>
+ {!loaded&&<button type="button" disabled={busy} onClick={()=>void load()} className="min-h-11 rounded-lg bg-[#51366f] px-3 text-white">Consultar pauta</button>}
+ {error&&<p role="alert" className="text-red-900">{error}</p>}
+ {loaded&&row&&<div className="space-y-1 rounded-lg bg-[#fffbf7] p-2"><p className="font-medium">Pauta registrada, pendiente de habilitación</p>{REGIMEN_FIELDS.map(k=><p className="break-words text-xs" key={k}><strong>{REGIMEN_LABELS[k]}:</strong> {row.regimen[k]}</p>)}<p className="break-words text-xs">{row.reviewer} · {row.createdAt}</p></div>}
+ {loaded&&!row&&canReview&&<><p className="text-xs">Solo puede registrarla quien realizó la revisión clínica vigente.</p>{REGIMEN_FIELDS.map(k=><label className="block text-xs" key={k}>{REGIMEN_LABELS[k]}<textarea rows={2} maxLength={1000} value={form[k]} onChange={e=>setForm(old=>({...old,[k]:e.target.value}))} className="w-full rounded-lg border border-[#ccb7a6] bg-white p-2 text-sm"/></label>)}<label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo esta pauta fija y su alcance adulto, contrastada con su evidencia original. No aplica a otros escenarios ni formulaciones.</label><button type="button" disabled={busy||!confirmed||REGIMEN_FIELDS.some(k=>!form[k].trim())||!form.evidence.startsWith("https://")} onClick={()=>void save()} className="min-h-11 rounded-lg bg-[#51366f] px-3 text-white disabled:opacity-50">Registrar pauta exacta</button></>}
+ </section>;
+}
