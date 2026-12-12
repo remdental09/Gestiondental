@@ -884,3 +884,5 @@ La cancelación de una cita nativa desde el MCP o la agenda por box conserva el 
 
 ## Consentimientos informados (12 de diciembre de 2026)
 - Se reconecta el envío por voz al flujo original del PR #398: consentimiento sin firma → enlace personal de firma (72 h); firmado → PDF. La confirmación de voz distingue la acción y el servidor verifica el destinatario. Al firmar remotamente, la copia PDF al paciente lleva copia oculta al correo remitente conectado del profesional. Se conserva la firma presencial, la verificación y el envío manual de PDF sin firma explícitamente identificado. Gate y Chromium aprobados en el SHA 52e3057 (20 escenarios sintéticos); pendiente nueva validación tras conciliar documentación, publicación y comprobación de correo real.
+
+- Identificación de firma remota: se solicita el RUT completo, con puntos y guion automáticos y comparación íntegra en servidor; para documentos extranjeros se pide el documento completo sin máscara RUT. Sin revelar el identificador almacenado. Validaciones del SHA 1dc7257 aprobadas (gate y 22 escenarios Chromium, incluidos móvil táctil y escritorio); pendiente revalidación de la conciliación y publicación.
