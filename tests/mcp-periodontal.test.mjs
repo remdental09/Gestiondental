@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { validPeriodontalSnapshot } from '../lib/periodontal-snapshot.ts';
 
 const source = readFileSync(new URL('../app/mcp-periodontal.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -22,7 +23,7 @@ function harness({ corruptRead = false } = {}) {
     insert: table => ({ values: row => ({ returning: async () => { assert.equal(table, periodontalExams); const exam = { ...row, id: exams.length + 1 }; exams.push(exam); return [{ id: exam.id }]; } }) }),
   };
   const exported = {};
-  const imports = { 'drizzle-orm': { and, eq }, '@/db': { getDb: () => db }, '@/db/schema': { patients, periodontalExams } };
+  const imports = { '@/lib/periodontal-snapshot': { validPeriodontalSnapshot }, 'drizzle-orm': { and, eq }, '@/db': { getDb: () => db }, '@/db/schema': { patients, periodontalExams } };
   runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name in imports, name); return imports[name]; }, Date, JSON, Number, Object, Array, String });
   return { ...exported, exams };
 }

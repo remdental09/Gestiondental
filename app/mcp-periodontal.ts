@@ -1,12 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { patients, periodontalExams } from "@/db/schema";
+import { validPeriodontalSnapshot } from "@/lib/periodontal-snapshot";
+export { validPeriodontalSnapshot } from "@/lib/periodontal-snapshot";
 
 type Args = Record<string, unknown>;
 type Database = ReturnType<typeof getDb>;
 type VerifyIdentity = (ownerId: string, patientId: number, name: string, args: Args, db: Database) => Promise<Args | null>;
-const object = (value: unknown): value is Args => !!value && typeof value === "object" && !Array.isArray(value);
-const only = (value: Args, keys: string[]) => Object.keys(value).every(key => keys.includes(key));
 
 export const periodontalExamTool = {
   name: "save_periodontal_exam",
@@ -37,43 +37,6 @@ export const periodontalExamTool = {
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 } as const;
-
-/** Valida únicamente valores expresados: no calcula diagnóstico, estadio ni mediciones. */
-export function validPeriodontalSnapshot(teeth: unknown, epb: unknown, classification: unknown): boolean {
-  if (!object(teeth)) return false;
-  let hasContent = false;
-  for (const [key, raw] of Object.entries(teeth)) {
-    if (!/^[1-4][1-8]$/.test(key) || !object(raw) || !only(raw, ["sites", "gingivalIndex", "mobility", "furcation"])) return false;
-    let toothHasContent = false;
-    if (raw.sites !== undefined) {
-      if (!object(raw.sites)) return false;
-      for (const [site, value] of Object.entries(raw.sites)) {
-        if (!["MV", "V", "DV", "ML", "L", "DL"].includes(site) || !object(value) || !only(value, ["depth", "margin", "bleeding", "suppuration"])) return false;
-        if (!(value.depth === null || (Number.isInteger(value.depth) && Number(value.depth) >= 0 && Number(value.depth) <= 20))) return false;
-        if (!(value.margin === null || (Number.isInteger(value.margin) && Number(value.margin) >= -10 && Number(value.margin) <= 20))) return false;
-        if (typeof value.bleeding !== "boolean" || typeof value.suppuration !== "boolean") return false;
-        toothHasContent = true;
-      }
-    }
-    if (raw.gingivalIndex !== undefined) {
-      if (!object(raw.gingivalIndex)) return false;
-      for (const [site, value] of Object.entries(raw.gingivalIndex)) {
-        if (!["V", "L", "D", "M"].includes(site) || !Number.isInteger(value) || Number(value) < 0 || Number(value) > 3) return false;
-        toothHasContent = true;
-      }
-    }
-    if (raw.mobility !== undefined && (typeof raw.mobility !== "string" || !["", "0", "I", "II", "III"].includes(raw.mobility))) return false;
-    if (raw.furcation !== undefined && (typeof raw.furcation !== "string" || !["", "I", "II", "III"].includes(raw.furcation))) return false;
-    toothHasContent ||= Boolean(raw.mobility || raw.furcation);
-    if (!toothHasContent) return false;
-    hasContent = true;
-  }
-  if (epb !== undefined && (!object(epb) || Object.entries(epb).some(([key, value]) => !["1", "2", "3", "4", "5", "6"].includes(key) || typeof value !== "string" || !["0", "1", "2", "3", "4", "*"].includes(value)))) return false;
-  if (classification !== undefined && (!object(classification) || !only(classification, ["system", "stage", "grade", "extent"]) || classification.system !== "AAP-EFP 2017" || (classification.stage !== undefined && !["I", "II", "III", "IV"].includes(String(classification.stage))) || (classification.grade !== undefined && !["A", "B", "C"].includes(String(classification.grade))) || (classification.extent !== undefined && !["localized", "generalized", "molar-incisor"].includes(String(classification.extent))))) return false;
-  if (object(epb) && Object.keys(epb).length > 0) hasContent = true;
-  if (object(classification) && (classification.stage !== undefined || classification.grade !== undefined || classification.extent !== undefined)) hasContent = true;
-  return hasContent;
-}
 
 /** Agrega una instantánea y verifica su lectura; un resultado incierto exige inspección antes de reintentar. */
 export async function savePeriodontalExam(ownerId: string, args: Args, verifyIdentity: VerifyIdentity) {

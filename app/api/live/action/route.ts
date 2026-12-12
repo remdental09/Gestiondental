@@ -10,11 +10,19 @@ export async function POST(request: Request) {
   const { offset = 0, ...args } = data.args;
   if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) return new Response(null,{status:400});
   if (liveWrites.includes(data.name)) {
+    if (offset !== 0) return new Response(null,{status:400}); // nunca repetir una escritura por paginación
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
   }
   const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:data.name === "list_agenda" ? {...args,offset} : args});
   const value = result.structuredContent ?? result.content;
+  // El motor periodontal ya releyó la instantánea exacta. Conserva el ID aunque el examen sea extenso.
+  if (data.name === "save_periodontal_exam" && value && typeof value === "object" && !Array.isArray(value)) {
+    const examResult = value as Record<string,unknown>;
+    const exam = examResult.exam && typeof examResult.exam === "object" ? examResult.exam as Record<string,unknown> : null;
+    const {exam: _fullExam, ...rest} = examResult;
+    return Response.json({...rest,...(exam?{examId:exam.id,recordedAt:exam.recordedAt}:{}),compact:true},{headers:{"Cache-Control":"no-store"}});
+  }
   const serialized = JSON.stringify(value);
   // Un cambio guardado puede traer el odontograma completo: se responde solo lo esencial (saved, error…) para no partir
   // la respuesta en fragmentos y perder saved=true; repetir con offset volvería a escribir.

@@ -10,6 +10,7 @@ import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
+import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
 import { askVoiceConfirmation, describeLiveWrite, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { clearLiveFailures, liveFailureMessage, liveFailuresReport, readLiveFailures, recordLiveFailure, type NizaFailure } from "@/lib/live-failures";
@@ -470,7 +471,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const voiceApproved = liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs);
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               try {
-                const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review", async () => {
+                const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
@@ -631,6 +632,28 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const result = await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId});
                       if (result.motorFailed === true) motorTriedRef.current.add(patientId);
                       output = JSON.stringify(result);
+                    }
+                  }
+                } else if (item.name === "save_periodontal_exam") {
+                  const plan=periodontalVoicePlan(callArgs,screenRef.current?.patientId);
+                  if (draftRef.current || liveDictationBridge.isReviewOpen()) {
+                    output=JSON.stringify({saved:false,message:"Hay una revisión clínica abierta. Si incluye periodonto, guarda allí; no crees un segundo examen independiente."});
+                  } else if (!plan.ready) {
+                    output=JSON.stringify({saved:false,message:plan.message});
+                  } else if (!voiceApproved) {
+                    output=JSON.stringify({...askVoiceConfirmation(item.name,callArgs,plan.question),review:plan.summary});
+                  } else if (!orchestratorRef.current.isCurrent(operationEpoch)||screenRef.current?.patientId!==plan.summary.patientId) {
+                    output=JSON.stringify({saved:false,message:"Cambió la ficha o la sesión; no se inició ninguna escritura."});
+                  } else {
+                    try {
+                      const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs),approved:true})});
+                      const data=response.ok?await response.json() as {saved?:boolean;verified?:boolean}|null:null;
+                      output=JSON.stringify(data && typeof data==="object" ? data : {saved:false,verificationFailed:true,message:"No se pudo confirmar el examen. Relee la ficha; no reintentes automáticamente."});
+                      window.dispatchEvent(new Event("gd-clinical-updated"));
+                      if (data?.saved===true&&data?.verified===true) setNavigationMessage("Examen periodontal guardado y releído.");
+                    } catch {
+                      window.dispatchEvent(new Event("gd-clinical-updated"));
+                      output=JSON.stringify({saved:false,verificationFailed:true,message:"La conexión se interrumpió. Relee el periodontograma antes de reintentar; puede haberse guardado."});
                     }
                   }
                 } else if (item.name === "get_clinical_review_plan" || item.name === "save_clinical_review") {
