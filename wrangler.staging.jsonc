@@ -17,5 +17,9 @@
       "database_id": "72b1374c-927a-4977-8e75-e230485bf51a",
       "remote": false
     }
-  ]
+  ],
+  "alias": {
+    "next/headers": "./scripts/staging/request-headers.ts",
+    "next/navigation": "./scripts/staging/request-navigation.ts"
+  }
 }
