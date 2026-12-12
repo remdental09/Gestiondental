@@ -70,7 +70,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 300));
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onBudgetAction, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onBudgetAction, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const budgetActionRef = useRef(onBudgetAction);
   useEffect(()=>{budgetActionRef.current=onBudgetAction;},[onBudgetAction]);
   const openDocumentsRef = useRef(onOpenDocuments);
@@ -518,6 +518,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const args=withoutVoiceConfirmation(callArgs);
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;
                   let tariff:VoiceTariff|undefined;
+                  let protocolRows:unknown;
                   const row=args.row&&typeof args.row==="object"?args.row as Record<string,unknown>:null;
                   const tariffLookup=item.name==="search_budget_tariffs"||item.name==="edit_budget_draft"&&typeof row?.tariffKey==="string";
                   let lookupError="";
@@ -528,11 +529,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     else if(item.name==="search_budget_tariffs")output=JSON.stringify(result);
                     else tariff=result.results?.[0];
                   }
+                  if(item.name==="list_budget_protocols"||item.name==="apply_budget_protocol"){
+                    const response=await trace.run("http",()=>fetch("/api/live/budget-tariffs",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(item.name==="list_budget_protocols"?{protocols:true}:{protocolId:args.protocolId})}),r=>traceHttp(r.status));
+                    const result=await response.json() as {protocols?:unknown;rows?:unknown;error?:string};
+                    if(!response.ok)lookupError=result.error||"No se pudo consultar el protocolo.";
+                    else if(item.name==="list_budget_protocols")output=JSON.stringify(result);
+                    else protocolRows=result.rows;
+                  }
                   if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
-                  else if(item.name!=="search_budget_tariffs"){
+                  else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(!current()||screenRef.current?.patientId!==args.patientId)output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta. No se cambió nada."});
                     else {
-                      const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved)??{ok:false,message:"Editor de presupuestos no disponible."});
+                      const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       await settle();
                       output=JSON.stringify(item.name==="save_budget_draft"&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,state:screenState()});
                     }

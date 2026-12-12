@@ -67,3 +67,14 @@ test("guardado por voz usa confirmación, versión de origen e idempotencia y re
  assert.match(route,/eq\(budgets.items,existing.items\)/);
  assert.match(migration,/CREATE UNIQUE INDEX.*budgets_owner_creation_request_idx/);
 });
+
+import {applyVoiceProtocol} from "../lib/live-budget.ts";
+test("protocolo conserva filas originales y no copia datos clínicos",()=>{
+ const previous={label:"Control anterior",amount:500,itemId:"old"};
+ const row={label:"Prestación ficticia",amount:2000,quantity:2,unitPrice:1000,billingUnit:"pieza",phase:"Cirugía"};
+ const result=applyVoiceProtocol([previous],[row]);
+ assert.equal(result.ok,true);assert.equal(result.items[0],previous);assert.equal(result.added,1);assert.equal(result.totals.total,2500);
+ assert.equal(applyVoiceProtocol([previous],[{...row,doneOn:"2026-12-01"}]).ok,false);
+ assert.equal(applyVoiceProtocol([previous],[{...row,teeth:[36]}]).ok,false);
+ assert.ok(liveBudgetNames.has("list_budget_protocols"));assert.ok(liveBudgetNames.has("apply_budget_protocol"));
+});

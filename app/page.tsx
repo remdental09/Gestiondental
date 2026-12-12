@@ -75,7 +75,7 @@ import { PatientPaymentsTab } from "@/components/patient-payments-tab";
 import type { PaymentSchedule, PaymentScheduleAllocation } from "@/lib/payment-schedule";
 import { PatientFinanceSummary } from "@/components/patient-finance-summary";
 import { budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
-import { draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
+import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { buildAppUrl, parseAppUrl, resolveAppUrl, type ParsedAppUrl } from "@/lib/app-url";
 const Periodontogram = lazy(() => import("@/components/periodontogram").then(module => ({ default: module.Periodontogram })));
 const Odontogram = lazy(() => import("@/components/odontogram").then(module => ({ default: module.Odontogram })));
@@ -1268,7 +1268,7 @@ export default function Home(){
   };
   const startNewBudget=()=>{setBudgetTitle("");setBudgetItems([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);setEditingBudgetId(null);setAlternativeParentBudgetId(null);setModal("budget")};
   // Dedicated Niza budget tools work on the same visible editor, never on a parallel plan.
-  const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false):Promise<Record<string,unknown>>=>{
+  const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     if(!patient||section!=="Ficha clínica"||args.patientId!==selectedId||!tabAllowed(spaceRole,"presupuestos"))return {ok:false,message:"Abre la ficha exacta y comprueba el paciente."};
     if(name==="list_patient_budgets"){
       const list=patientBudgets.filter(b=>args.budgetId===undefined||b.id===args.budgetId);
@@ -1325,6 +1325,13 @@ export default function Home(){
         return {ok:true,saved:true,verified:true,budgetId:id,patientId,totals:budgetTotals(verified.items),message:`Presupuesto número ${id} guardado y verificado en la ficha.`};
       }catch(e){if(attempted)request.uncertain=true;const message=e instanceof Error?e.message:"No se pudo comprobar el resultado.";setFormError(message);return {ok:false,saved:false,verified:false,uncertain:attempted,message:message+" No repitas la creación; revisa la ficha."};}
       finally{savingRef.current=false;setSaving(false);}
+    }
+    if(name==="apply_budget_protocol"){
+      const result=applyVoiceProtocol(budgetItems,protocolRows);
+      if(!result.ok)return result;
+      budgetVoiceRevision.current={snapshot,revision:crypto.randomUUID()};
+      setBudgetItems(result.items);
+      return {ok:true,changed:true,prepared:true,saved:false,added:result.added,totals:result.totals,undefinedPrices:result.undefinedPrices,message:"Protocolo agregado al borrador. Revisa las zonas y los precios por definir."};
     }
     if(name!=="edit_budget_draft")return {ok:false,message:"Operación de presupuesto no disponible."};
     if(args.operation==="remove"&&editingBudgetId&&patientPayments.some(p=>p.budgetId===editingBudgetId))return {ok:false,message:"Este presupuesto tiene abonos. Conserva las filas originales para proteger sus asignaciones."};
