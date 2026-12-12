@@ -7,6 +7,8 @@ import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
+import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { DictationHandoff, HANDOFF_TEXT, handoffPhase, speakHandoffNotice, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
@@ -120,6 +122,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const draftRef = useRef<EvolutionDraft | null>(null);
   const motorTriedRef = useRef<Set<number>>(new Set());
   const orchestratorRef = useRef(new LiveOrchestrator());
+  // Razonamiento según la tarea: nivel de la delegación por sesión y el nivel con que se decidió la respuesta en curso.
+  const reasoningRef = useRef<AdaptiveReasoning | null>(null);
+  const responseFloorRef = useRef<ReasoningProfile>("medium");
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
   const handoffSequence=useRef(0);
   const handoffInProgress=useRef(false);
@@ -274,6 +279,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     responseBusyRef.current = false;
     activeResponseIdsRef.current.clear();
     awaitingToolReplyRef.current = false;
+    reasoningRef.current = null;
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
     channelRef.current?.close();
@@ -477,11 +483,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
           message = parsed as Record<string, unknown>;
         } catch { return; }
+        reasoningRef.current?.handle(message);
 
         if (message.type === "response.event") {
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
           if (inner?.type === "response.created") {
             activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
+            responseFloorRef.current = reasoningRef.current?.floor() ?? "medium";
             awaitingToolReplyRef.current = false;
             responseBusyRef.current = true;
             delegatingRef.current = false; // la delegación ya tiene respuesta en curso: la cubre responseBusy
@@ -491,6 +499,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
+            const decidedWith = responseFloorRef.current;
             const enqueuedAt=performance.now();
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               const diagnosticStarted=performance.now();
@@ -501,9 +510,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
-              const voiceApproved = liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs);
+              // Una escritura decidida con el nivel rebajado no se ejecuta: se sube el nivel y el modelo la vuelve a decidir.
+              const reasoning = reasoningRef.current;
+              const retryReasoning = !!reasoning?.mustRetry(item.name, decidedWith);
+              if (retryReasoning) output = reasoningRetryOutput();
+              const voiceApproved = !retryReasoning && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
-              try {
+              if (!retryReasoning) try {
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
@@ -913,10 +926,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
-              recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
+              // Una llamada devuelta para pensarla de nuevo no es un resultado: no entra al diagnóstico.
+              if(!retryReasoning)recordNizaDiagnostic(item.name,output,performance.now()-diagnosticStarted);
               const finishedTrace=trace.finish(output);
-              recordNizaTrace(finishedTrace);
-              const incident=incidentFromTrace(finishedTrace,diagnosticSample(item.name,output,performance.now()-diagnosticStarted));
+              if(!retryReasoning)recordNizaTrace(finishedTrace);
+              const incident=retryReasoning?null:incidentFromTrace(finishedTrace,diagnosticSample(item.name,output,performance.now()-diagnosticStarted));
               // Telemetría técnica de mejor esfuerzo: nunca bloquea una respuesta clínica ni reintenta.
               if(incident)void fetch("/api/live/diagnostic-history",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(incident),keepalive:true}).catch(()=>undefined);
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
@@ -932,6 +946,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if (failure) {
                 const current = screenRef.current;
                 recordLiveFailure({ tool: item.name, screen: describeScreen(current), message: failure, names: current?.patient ? [current.patient] : [] });
+              }
+              // La respuesta que sigue piensa según lo que se hizo (leer = rápido; clínico o ambiguo = con calma).
+              if (reasoning && (reasoning.enabled || retryReasoning) && reasoning === reasoningRef.current) {
+                const wanted = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline);
+                for (let waited = 0; activeResponseIdsRef.current.size > 0 && waited < 1000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                const applied = activeResponseIdsRef.current.size === 0 && await reasoning.set(wanted);
+                if (!applied && retryReasoning) { reasoning.disable(); output = reasoningUnavailableOutput(); }
+                if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               if (channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
@@ -950,6 +972,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             else activeResponseIdsRef.current.clear();
             if (inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") awaitingToolReplyRef.current = false;
             responseBusyRef.current = activeResponseIdsRef.current.size > 0 || awaitingToolReplyRef.current;
+            // Terminó la tarea delegada: la siguiente orden parte del nivel base.
+            const reasoning = reasoningRef.current;
+            if (reasoning?.active && !responseBusyRef.current && pendingCallsRef.current === 0) void reasoning.set(reasoning.baseline);
             markWork();
           }
         }
@@ -1043,7 +1068,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sdp: peer.localDescription?.sdp }),
       });
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit };
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
         return;
@@ -1052,6 +1077,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       if (data.credit) startCreditTimer(data.credit);
       sessionIdRef.current = data.sessionId;
+      const adaptive = data.reasoning;
+      // Atado al canal de esta sesión: un aviso tardío de una sesión anterior nunca llega a la siguiente.
+      const boundChannel = channelRef.current;
+      reasoningRef.current = adaptive ? new AdaptiveReasoning(event => { if (!boundChannel || channelRef.current !== boundChannel || boundChannel.readyState !== "open") return false; boundChannel.send(JSON.stringify(event)); return true; }, adaptive.baseline, adaptive.adaptive) : null;
+      responseFloorRef.current = adaptive?.baseline ?? "medium";
       // Si la llamada anterior se cortó con una tarea abierta, Niza retoma donde quedó.
       greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
