@@ -7,7 +7,7 @@ import qrcode from "qrcode-generator";
 import { ageFromBirthDate, parseMedications, MEDICATION_MAX, VIAS, VIAS_FRECUENTES, DOSE_UNITS, DOSE_UNIT_KEYS, TIME_UNITS, TIME_UNIT_KEYS, autoQuantityText, medicationDosis, medicationLine, type Medication, splitPrescriptionLines, isPrescriptionKind, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_KINDS, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
-import { askVoiceConfirmation, takeVoiceConfirmation } from "@/lib/live-voice-confirm";
+import { prepareLiveDocumentDelivery } from "@/lib/live-document-delivery";
 import { MedicationNameInput } from "@/components/medication-search";
 import { PharmacologyReviewCard } from "@/components/pharmacology-review-card";
 import { PrescriptionIssuanceReview } from "@/components/prescription-issuance-review";
@@ -378,30 +378,20 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.list === true) return { done: true, patient: patient.name, email: patient.email, candidates, message: candidates.length ? "Lee los folios, fechas y resúmenes; pregunta cuál quiere. No se ha emitido ni enviado nada." : "No hay documentos vigentes de este tipo en esta ficha." };
       const saved = selection.selected;
       if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
-      if (args.email === true && !selection.specified) return { done: false, emailed: false, candidates, message: `Confirma con el profesional el envío de ${saved.title}, folio ${documentFolio(saved.id)}, a ${patient.name} (${patient.email || "sin correo registrado"}). Usa documentId ${saved.id} y sigue la confirmación por voz. No se envió nada.` };
-      let confirmedTo: string | undefined;
-      if (args.email === true) {
-        if (saved.status === "borrador" && args.emit !== true) return { done: false, emailed: false, candidates: [describeDocumentFolio(saved)], message: "Es un borrador. Si el profesional solicita emitir y enviar, repite con emit=true para preparar la confirmación." };
-        try {
-          const response = await fetch(`/api/documentos/enviar?id=${saved.id}`, { cache: "no-store" });
-          const data = await response.json() as { preview?: { patientName: string; to: string; from: string }; error?: string };
-          if (!response.ok || !data.preview) throw new Error(data.error || "No se pudo preparar el correo.");
-          confirmedTo = data.preview.to;
-          const confirmArgs = { ...args, patientId: patient.id, recipient: confirmedTo, documentId: saved.id, status: saved.status, content: saved.content };
-          if (!takeVoiceConfirmation("fill_clinical_document", confirmArgs)) return { ...askVoiceConfirmation("fill_clinical_document", confirmArgs, `¿Confirmas ${saved.status === "borrador" ? "emitir y " : ""}enviar ${saved.title}, folio ${documentFolio(saved.id)}, de ${data.preview.patientName} a ${confirmedTo}?`), candidates: [describeDocumentFolio(saved)], emailed: false };
-        } catch (failure) { return { done: false, emailed: false, message: failure instanceof Error ? failure.message : "No se pudo preparar el correo." }; }
-      }
+      const preparation=await prepareLiveDocumentDelivery(args,saved,patient);
+      if(!preparation.ok)return preparation.result;
+      const {confirmedTo,rxReview}=preparation;
       // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
       setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])].sort((a, b) => b.id - a.id) }));
       let doc = saved;
       if (doc.status === "borrador") {
-        if (isPrescriptionKind(doc.kind)) { setActiveDocumentId(doc.id); return {done:false,emitted:false,message:"La receta está guardada. El profesional debe completar personalmente la revisión farmacológica en su vista previa; después puedo imprimirla o enviarla."}; }
+        if (isPrescriptionKind(doc.kind) && !rxReview) return {done:false,emitted:false,message:"Confirma la emisión del folio por voz."};
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
-        if (args.emit !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
+        if (args.emit !== true && !rxReview) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
         try {
-          const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
+          const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id, ...(rxReview ? { rxReview } : {}) }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
-          if (!response.ok || !data.document) throw new Error(data.error || "No se pudo emitir el documento.");
+          if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
           doc = data.document;
           patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
         } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
@@ -443,7 +433,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const result = await saveDraft({ kind: docKind, content: change.content });
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.revision = 0; voice.skipped = [];
-      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Pregunta «¿la emito con QR y la imprimo?»; con su sí llama emit=true, print=true y documentId ${result.document.id}.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
+      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }

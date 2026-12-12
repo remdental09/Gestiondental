@@ -6,6 +6,8 @@ on:
       - 'scripts/run-staging-browser.mjs'
       - 'components/prescription-issuance-review.tsx'
       - 'components/pharmacology-transfer-card.tsx'
+      - 'lib/live-document-delivery.ts'
+      - 'components/documentation-panel.tsx'
       - 'lib/live-ui.ts'
       - 'lib/live-computer.ts'
       - '.github/workflows/staging-pharmacology-browser.yml'
