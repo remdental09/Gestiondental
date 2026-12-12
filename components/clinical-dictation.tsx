@@ -424,6 +424,7 @@ export function ClinicalDictation({
     if (savedSinceOpen.current) {
       voiceOriginRef.current = false;
       savedSinceOpen.current = false;
+      noteOnlyAttempt.current = false;
       setTranscript("");
       setEvolutionTitle("");
       setEvolutionBody("");
@@ -667,7 +668,7 @@ export function ClinicalDictation({
   const [changesAsk, setChangesAsk] = useState<{ cards: ChangeCard[]; resolve: (decision: ChangesDecision) => void } | null>(null);
   const askChanges = (cards: ChangeCard[]) => new Promise<ChangesDecision>((resolve) => setChangesAsk({ cards, resolve: (decision) => { setChangesAsk(null); resolve(decision); } }));
   const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>) => {
-    if (!outcome || saving || saveInFlightRef.current || result?.ok) return;
+    if (!outcome || saving || saveInFlightRef.current || result?.ok || noteOnlyAttempt.current || savedSinceOpen.current || structuring) return;
     if (patientBlocked) {
       updateVoiceReceipt("awaiting_review","Confirma la identidad del paciente antes de guardar.");
       setFormError(`El dictado nombra a otra persona o a otro RUT. Confirma que corresponde a ${patientName} antes de guardar.`);
@@ -1111,6 +1112,45 @@ export function ClinicalDictation({
     // El motor usa el contexto vigente al cambiar el relato.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, transcript, outcome, structuring, listening, transcribing, answering, saving]);
+  // La decisión de guardar solo la nota queda en el mismo registro clínico, sin escrituras estructuradas.
+  const noteOnlyAttempt = useRef(false);
+  const saveNoteWithWarnings = async (warnings: string[], isCurrent: () => boolean = () => true) => {
+    if (!open || !outcome || outcome.aiError || patientBlocked || amend || !evolutionBody.trim() ||
+        saving || structuring || listening || transcribing || answering || changesAsk ||
+        saveInFlightRef.current || savedSinceOpen.current || noteOnlyAttempt.current || !isCurrent()) return;
+    saveInFlightRef.current = true;
+    setSaving(true);
+    setFormError("");
+    const date = attentionDate || chileTodayIso();
+    const title = evolutionTitle.trim() || "Evolución dictada";
+    const body = evolutionBody.trim() + "\n\nConstancia de revisión profesional: se autorizó guardar solo la evolución, sin aplicar cambios estructurados.\n" +
+      warnings.map(warning => "• " + warning).join("\n");
+    const reviewId = voiceReceiptRef.current?.reviewId;
+    let attempted = false;
+    try {
+      const fresh = await reload();
+      if (!isCurrent() || !fresh.patients.some(row => row.id === patientId)) throw new Error("La ficha cambió antes del guardado.");
+      requestId.current ||= crypto.randomUUID();
+      noteOnlyAttempt.current = true;
+      attempted = true;
+      updateVoiceReceipt("saving", "Guardando únicamente la evolución y su constancia de revisión.");
+      const saved = await persist({action:"addNote",patientId,title,body,clinicalDate:date,requestId:requestId.current});
+      const reread = await reload();
+      onApplied(reread);
+      const exactId = exactReviewNote(saved.note ? {...saved.note,title,body} : null,date,patientId,reread.notes);
+      if (!exactId) throw new Error("No se pudo confirmar la nota por ID, fecha y texto.");
+      savedSinceOpen.current = true;
+      if (reviewId) voiceReceiptRef.current = completeReviewReceipt(reviewId,exactId,false,Math.max(1,warnings.length));
+      setResult({ok:true,messages:["Evolución guardada y releída. No se aplicaron cambios estructurados."]});
+      setNotRecorded(["Los cambios estructurados quedaron pendientes por decisión del profesional."]);
+    } catch (cause) {
+      if (attempted) updateVoiceReceipt("uncertain","No se verificó la escritura; revisa la ficha antes de repetir.");
+      setFormError((cause instanceof Error ? cause.message : "Error de guardado.") + (attempted ? " Revisa la ficha antes de repetir; puede haberse guardado." : ""));
+    } finally {
+      saveInFlightRef.current = false;
+      setSaving(false);
+    }
+  };
   const voicePlanRef = useRef<()=>VoiceReviewPlan>(()=>({found:false,ready:false,reviewId:"",message:"Sin revisión."}));
   const voiceSaveRef = useRef<(request:VoiceSaveRequest)=>Promise<Record<string,unknown>>>(async()=>({saved:false,message:"Sin revisión."}));
   const getVoicePlan = (): VoiceReviewPlan => {
@@ -1120,8 +1160,9 @@ export function ClinicalDictation({
     const blockedReasons:string[]=[];
     if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering) blockedReasons.push("La revisión está ocupada, pendiente o ya fue guardada.");
     if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
+    if (outcome.aiError || !evolutionBody.trim() || amend || noteOnlyAttempt.current || savedSinceOpen.current) blockedReasons.push("No hay una evolución nueva válida para guardar.");
+    const hardBlockCount = blockedReasons.length;
     if (contradictions.length && !contradictionAck) blockedReasons.push("Hay contradicciones clínicas por resolver.");
-    if (outcome.aiError || !evolutionBody.trim() || amend) blockedReasons.push("No hay una evolución nueva válida para guardar.");
     // Avisos de la nota: se leen y se confirman, no son fallos técnicos ni autorización de receta.
     const warnings = [
       ...outcome.proposal.clarifications.map(question => "Aclaración pendiente: " + question),
@@ -1148,8 +1189,10 @@ export function ClinicalDictation({
     const clinicalDate=attentionDate||chileTodayIso();
     const title=evolutionTitle.trim()||"Evolución dictada";
     const snapshot={reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,contradictionAck,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
-    const revision=voiceRevisionRef.current.issue(snapshot);
-    return {found:true,reviewId:receipt.reviewId,revision,ready:!blockedReasons.length,patientName,clinicalDate,title,body:evolutionBody,changes,warnings,blockedReasons:[...new Set(blockedReasons)],message:blockedReasons.length?"Hay datos estructurados por revisar. No se puede guardar directamente todavía.":warnings.length?"Lee la evolución, los avisos y los cambios aceptados. El profesional puede confirmar guardar igualmente esta revisión exacta.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
+    const noteOnly = hardBlockCount === 0 && (warnings.length > 0 || blockedReasons.length > 0);
+    const allWarnings = noteOnly ? [...new Set([...warnings,...blockedReasons])] : warnings;
+    const revision=voiceRevisionRef.current.issue({...snapshot,noteOnly,allWarnings});
+    return {found:true,reviewId:receipt.reviewId,revision,ready:hardBlockCount===0,patientName,clinicalDate,title,body:evolutionBody,changes:noteOnly?{noteOnly:true}:changes,noteOnly,warnings:allWarnings,blockedReasons:hardBlockCount?blockedReasons.slice(0,hardBlockCount):[],message:hardBlockCount?"Hay un bloqueo de identidad, estado o validez.":noteOnly?"Lee la nota y los avisos. Ofrece corregir o guardar igualmente SOLO la evolución, sin aplicar campos estructurados.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
   };
   voicePlanRef.current=getVoicePlan;
   voiceSaveRef.current=async request=>{
@@ -1164,7 +1207,8 @@ export function ClinicalDictation({
     if (!request.isCurrent()||!latest.ready||latest.reviewId!==request.reviewId||latest.revision!==request.revision||!freshPatient||chartReviewState(fresh.toothStatuses[patientId])!==before||freshPatient.history!==(patient?.history??"")||freshPatient.allergies!==(patient?.allergies??"")) return {saved:false,message:"La ficha o la revisión cambió. Actualiza y vuelve a confirmar antes de guardar."};
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
-    await confirm(false,approvedIds);
+    if (latest.noteOnly) await saveNoteWithWarnings(latest.warnings ?? [], request.isCurrent);
+    else await confirm(false,approvedIds);
     const receipt=voiceReceiptRef.current;
     return receipt && receipt.reviewId===request.reviewId && ["verified","partial","uncertain","failed"].includes(receipt.stage)?reviewStatusOutput(receipt):{saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
   };
@@ -1776,7 +1820,8 @@ export function ClinicalDictation({
         <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 border-t border-[#efe9e3] bg-white px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button type="button" variant="outline" onClick={close}>Cerrar</Button>
           {budgetableSelected > 0 && <Button type="button" variant="outline" disabled={!outcome || saving || patientBlocked || !!result?.ok} onClick={() => void confirm(false)} data-testid="dictation-confirm-only">Solo guardar</Button>}
-          <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={!outcome || saving || patientBlocked || !!result?.ok} title={patientBlocked ? "Confirma el paciente antes de guardar" : undefined} onClick={() => void confirm(true)} data-testid="dictation-confirm">{saving ? "Guardando y verificando…" : budgetableSelected > 0 ? `Guardar y presupuestar (${budgetableSelected})` : "Guardar"}</Button>
+          {outcome && !amend && !outcome.aiError && (fidelity.length > 0 || outcome.proposal.clarifications.length > 0 || contradictions.length > 0 || (outcome.proposal.itemWarnings ?? []).length > 0 || !!outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id))) && <Button type="button" variant="outline" className="border-amber-400 bg-amber-50 text-amber-950" disabled={saving || structuring || patientBlocked || noteOnlyAttempt.current || savedSinceOpen.current || !evolutionBody.trim()} onClick={() => void saveNoteWithWarnings([...outcome.proposal.clarifications,...fidelity.map(flag=>flag.kind+": "+flag.found),...contradictions,...(outcome.proposal.itemWarnings ?? []),...(outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id))?["Diagnósticos pendientes de aclaración."]:[])])} data-testid="dictation-save-with-warnings">Guardar igualmente con advertencias (solo evolución)</Button>}
+          <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={!outcome || saving || structuring || patientBlocked || !!result?.ok || noteOnlyAttempt.current || savedSinceOpen.current} title={patientBlocked ? "Confirma el paciente antes de guardar" : undefined} onClick={() => void confirm(true)} data-testid="dictation-confirm">{saving ? "Guardando y verificando…" : budgetableSelected > 0 ? `Guardar y presupuestar (${budgetableSelected})` : "Guardar"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
