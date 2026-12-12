@@ -110,6 +110,7 @@ export function priceUnitFromName(name: string): PriceUnit | null {
   if (/cuadrante/.test(text)) return "cuadrante";
   if (/arcada|maxilar completo|\bpor arco\b/.test(text)) return "arcada";
   if (/\bpor (cara|superficie)|\b(una|dos|tres|cuatro|cinco)\s+(cara|superficie)s?\b|\b[1-5]\s*(cara|superficie)s?\b/.test(text)) return "cara";
+  if (/\bpor\s+(?:pieza|diente|pza)\b/.test(text)) return "pieza";
   return null;
 }
 
