@@ -32,6 +32,6 @@ test("ingreso por voz: correcciones de la revisión (nombre completo, otra perso
   const page = read("app/page.tsx");
   assert.match(page, /!intake\.differentPerson&&\(/);
   assert.match(page, /payload\.name=f\.name\.trim\(\)/);
-  assert.match(page, /const occupationNow=profileRef\.current\.occupation;/);
-  assert.match(page, /occupation:occupationNow,name:created\.name/);
+  assert.match(page, /const extrasNow=liveProfilePatch\(profileRef\.current\);/);
+  assert.match(page, /\.\.\.extrasNow,name:created\.name/);
 });

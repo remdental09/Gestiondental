@@ -17,7 +17,7 @@ export type FormBox = { label: string; value: string; kind: FormBoxKind; require
 export type FormGuide = { form: string; asked?: string; skipped: string[]; pending?: string };
 export type FormWrite = { label: string; text: string; append?: boolean };
 export type FormArgs = {
-  fields?: unknown; dictado?: unknown; respuesta?: unknown; target?: unknown; skip?: unknown; append?: unknown; finish?: unknown;
+  section?: unknown; fields?: unknown; dictado?: unknown; respuesta?: unknown; target?: unknown; skip?: unknown; append?: unknown; finish?: unknown;
 };
 export type FormPlan = { writes: FormWrite[]; skipped: string[]; problems: string[]; askTarget?: { text: string; options: string[] }; guide: FormGuide };
 
@@ -241,6 +241,7 @@ export const liveFormFunctions = [{
   parameters: {
     type: "object",
     properties: {
+      section: { type: "string", enum: ["datos_adicionales", "todo"], description: "datos_adicionales: solo las cinco cajas de identificación ampliada en Editar datos. Mantén esta sección durante la guía; todo vuelve al formulario completo." },
       dictado: { type: "string", description: "Lo que dijo el profesional, tal cual, con los títulos de las cajas si los nombró" },
       respuesta: { type: "string", description: "Respuesta a la caja que preguntaste (nextQuestion), o texto sin caja" },
       target: { type: "string", description: "Título de la caja donde va respuesta (o el texto que quedó esperando caja)" },

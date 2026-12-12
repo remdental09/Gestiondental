@@ -168,6 +168,7 @@ import { AppointmentWeekMini } from "@/components/appointment-week-mini";
 import { NO_PRIORITY, PriorityDialog, PriorityEditField, PriorityField, PriorityList, sendPriority, usePriorities, type PriorityChoice, type PriorityTarget } from "@/components/priority";
 import { priorityChange, priorityDraft, priorityText, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 import type { LiveNavigation } from "@/lib/live-navigation";
+import { liveProfilePatch } from "@/lib/live-patient-profile";
 import { livePatientPending, namesMatch, newPatientGuide, registeredMatches, type LivePatientIntake, type NewPatientStepKey } from "@/lib/live-patient-intake";
 import { imageForVoice } from "@/lib/image-tree";
 import { INSTALLED_APP_COOKIE_VALUE, isInstalledDisplay, NIZA_LAUNCHER_KEY } from "@/lib/install-app";
@@ -1356,7 +1357,7 @@ export default function Home(){
       if(f.phone!==undefined){payload.phone=f.phone;written.push("teléfono")}
       if(f.email!==undefined){payload.email=f.email;written.push("correo")}
       if(f.reason!==undefined){payload.reason=f.reason;current.reasonSet=true;written.push("motivo")}
-      if(f.occupation!==undefined||f.documentCountry!==undefined){payload.profile={...emptyProfile(),...(currentPatient.profile??{}),...(f.occupation!==undefined?{occupation:f.occupation}:{}),...(f.documentCountry!==undefined?{documentCountry:f.documentCountry}:{})};if(f.occupation!==undefined)written.push("profesión u ocupación");if(f.documentCountry!==undefined)written.push("país del documento")}
+      const extras=liveProfilePatch(f);if(Object.keys(extras).length||f.documentCountry!==undefined){payload.profile={...emptyProfile(),...(currentPatient.profile??{}),...extras,...(f.documentCountry!==undefined?{documentCountry:f.documentCountry}:{})};written.push(...Object.keys(extras));if(f.documentCountry!==undefined)written.push("país del documento")}
       let latest=currentPatient;
       if(written.length){
         try{
@@ -1366,7 +1367,7 @@ export default function Home(){
         }catch(e){return {filled:false,created:true,saved:true,patientId:currentPatient.id,message:e instanceof Error?e.message:"No se pudo guardar ese dato."}}
       }
       current.at=Date.now();
-      const guide=newPatientGuide({name:latest.name,rut:latest.rut||"",phone:latest.phone||"",birthDate:latest.birthDate||"",occupation:latest.profile?.occupation||"",email:latest.email||"",reason:current.reasonSet?latest.reason:""},newPatientSkippedRef.current);
+      const guide=newPatientGuide({name:latest.name,rut:latest.rut||"",phone:latest.phone||"",birthDate:latest.birthDate||"",...liveProfilePatch(latest.profile??{}),email:latest.email||"",reason:current.reasonSet?latest.reason:""},newPatientSkippedRef.current);
       if(saveNow||!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[];return {filled:true,created:true,saved:true,inProgress:false,patientId:latest.id,name:latest.name,written,message:"Todo quedó guardado en la ficha. No preguntes nada más."}}
       return {filled:true,created:true,saved:true,inProgress:true,patientId:latest.id,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:"Guardé "+(written.join(", ")||"nada nuevo")+" en la ficha. "+guide.message};
     }
@@ -1385,7 +1386,7 @@ export default function Home(){
     if(f.birthDate!==undefined){setBirthDate(f.birthDate);draft.birthDate=f.birthDate;written.push("fecha de nacimiento")}
     if(f.phone!==undefined){setPhone(f.phone);draft.phone=f.phone;written.push("teléfono")}
     if(f.email!==undefined){setEmail(f.email);draft.email=f.email;written.push("correo")}
-    if(f.occupation!==undefined){changeProfile({occupation:f.occupation});written.push("profesión u ocupación")}
+    const extras=liveProfilePatch(f);if(Object.keys(extras).length){changeProfile(extras);written.push(...Object.keys(extras))}
     if(f.reason!==undefined){setReason(f.reason);draft.reason=f.reason;written.push("motivo")}
     patientDraftRef.current=draft;setPatientError("");
     const shown={name:draft.name,rut:draft.rut,birthDate:draft.birthDate,phone:draft.phone,email:draft.email};
@@ -1398,10 +1399,10 @@ export default function Home(){
         const intakeId=selectedPatientIntakeId??undefined;
         const created=await savePatientDraft(draft,intakeId);
         if(intakeId)setPendingPatientIntakes(previous=>previous.filter(item=>item.id!==intakeId));
-        const occupationNow=profileRef.current.occupation;
+        const extrasNow=liveProfilePatch(profileRef.current);
         liveIntakeRef.current={id:created.id,at:Date.now(),reasonSet:Boolean(draft.reason.trim())};
         resetModal();
-        const guide=newPatientGuide({...draft,occupation:occupationNow,name:created.name},newPatientSkippedRef.current);
+        const guide=newPatientGuide({...draft,...extrasNow,name:created.name},newPatientSkippedRef.current);
         if(!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[]}
         return {filled:true,created:true,saved:true,inProgress:Boolean(guide.nextQuestion),patientId:created.id,name:created.name,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:"Ficha creada y guardada; lo que sigas dictando se guarda de inmediato. "+(guide.nextQuestion?guide.message:"Ya están todos los datos.")};
       }catch(e){return {filled:true,created:false,form:shown,message:e instanceof Error?e.message:"No se pudo crear la ficha."}}
@@ -1409,10 +1410,10 @@ export default function Home(){
     }
     if(!saveNow){
       // Ingreso guiado: se pregunta una caja a la vez hasta que el profesional diga «está bien» (save=true).
-      const guide=newPatientGuide({...draft,occupation:profileRef.current.occupation},newPatientSkippedRef.current);
+      const guide=newPatientGuide({...draft,...liveProfilePatch(profileRef.current)},newPatientSkippedRef.current);
       return {filled:true,written,created:false,inProgress:true,form:shown,pending,nextQuestion:guide.nextQuestion,remaining:guide.remaining,canSave:guide.canSave,message:"Escribí "+(written.join(", ")||"nada nuevo")+" en «Nuevo paciente». Aún no se guarda. "+guide.message};
     }
-    if(!draft.name||draft.name.trim().split(/\s+/).filter(Boolean).length<2)return {filled:written.length>0,written,created:false,inProgress:true,form:shown,nextQuestion:newPatientGuide({...draft,occupation:profileRef.current.occupation},newPatientSkippedRef.current).nextQuestion,message:"Para guardar falta el nombre y al menos un apellido. Pregúntalo: ¿Nombre y apellido del paciente?"};
+    if(!draft.name||draft.name.trim().split(/\s+/).filter(Boolean).length<2)return {filled:written.length>0,written,created:false,inProgress:true,form:shown,nextQuestion:newPatientGuide({...draft,...liveProfilePatch(profileRef.current)},newPatientSkippedRef.current).nextQuestion,message:"Para guardar falta el nombre y al menos un apellido. Pregúntalo: ¿Nombre y apellido del paciente?"};
     if(savingRef.current)return {filled:true,created:false,message:"Ya se está guardando la ficha. Espera el resultado."};
     savingRef.current=true;setSaving(true);
     try{

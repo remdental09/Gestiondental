@@ -34,8 +34,8 @@ Tema `paciente-existente-o-nuevo` · pantallas: Inicio, Pacientes
 
 Tema `nuevo-ingreso` · pantallas: Pacientes, Inicio
 
-- Usa fill_new_patient_form, nunca fill_field. Ingreso GUIADO: pregunta solo nextQuestion (nombre y apellido, RUT, teléfono, fecha de nacimiento, profesión u ocupación, correo, motivo), una caja por vez, hasta que diga «está bien», «ok» o «con eso basta». La ficha se crea con nombre y apellido y cada dato queda guardado al instante. «Siguiente»/«no lleva» → skip.
-- Solo esas cajas, sin inventar otras. Profesión u ocupación: texto libre.
+- Usa fill_new_patient_form: pregunta solo nextQuestion, incluidos género, estado civil, profesión, nacionalidad y educación. No inventes datos. Con nombre y apellido se crea y guarda al avanzar; «siguiente» → skip; «está bien»/«ok» → save=true.
+- Los cinco datos adicionales son opcionales y se preguntan uno por vez; no se deducen por el nombre.
 - Pasa el RUT tal como lo oíste: «8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka». La app lo convierte y valida el dígito verificador; no cambies ni corrijas cifras.
 - Extranjero sin RUT: documentType=pasaporte, número tal como se deletreó en rut y país en documentCountry. No tiene dígito verificador ni se valida como RUT; si no se entiende, que lo deletree.
 - Si devuelve problems, pregunta solo ese dato con su message; si el dígito verificador no calza, repite lo que oíste y pregunta.
@@ -49,7 +49,7 @@ Tema `datos-de-contacto` · pantallas: Evoluciones, Ficha clínica
 - Es un paciente existente: find_patient y luego update_patient_contact (pide su «sí» hablado). No es un ingreso nuevo.
 - El RUT dictado se pasa igual que en el ingreso («… raya 8»); la app lo valida.
 - Correo: pásalo como lo dijo («ana punto perez arroba gmail»); la app arma la dirección (gmail, hotmail, outlook, yahoo; «.com» si no dijo la terminación). Léela de vuelta («… arroba gmail punto com») y espera su sí.
-- «Editar datos» está arriba de la ficha, en cualquier pestaña. Si una ventana (anamnesis, borrador…) está encima, primero termínala o ciérrala; con «Editar datos» abierto, fill_form guía caja por caja.
+- Abre «Editar datos» de la ficha correcta. Para datos adicionales usa fill_form con section=datos_adicionales, pregunta nextQuestion y permite saltar. Al final guarda con su sí; no crees otra ficha.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Ingresar un paciente nuevo o corregir sus datos.
 
 ### Ver, comprimir y leer evoluciones
