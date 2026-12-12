@@ -5,7 +5,7 @@ import {readFileSync,readdirSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {planMigrations} from "../scripts/apply-migrations.mjs";
-import {BUDGET_PAYMENT_INSERT_SQL} from "../lib/budget-payment-atomic.ts";
+import {BUDGET_PAYMENT_INSERT_SQL,BUDGET_SCHEDULE_GUARD_SQL} from "../lib/budget-payment-atomic.ts";
 const dir=new URL("../drizzle/",import.meta.url),names=readdirSync(dir).filter(x=>/^\d{4}_.+\.sql$/.test(x)).sort();
 const apply=(db,name)=>db.exec(readFileSync(new URL(name,dir),"utf8"));
 function baseline(db){for(const name of names.filter(x=>x<"0065"))try{apply(db,name);}catch(e){if(!/already exists|duplicate column/.test(e.message))throw e;}}
@@ -54,3 +54,35 @@ test("dos conexiones con lecturas previas obsoletas no registran abonos incompat
  }finally{b?.close();a?.close();rmSync(temp,{recursive:true,force:true});}
 });
 test("workflow applies migrations before deployment",()=>{const workflow=readFileSync(new URL("../.github/workflows/deploy-cloudflare-worker.yml",import.meta.url),"utf8");assert.ok(workflow.indexOf("node scripts/apply-migrations.mjs")>=0);assert.ok(workflow.indexOf("node scripts/apply-migrations.mjs")<workflow.indexOf("pnpm exec wrangler deploy"));});
+
+test("cuotas: dos conexiones, saldo y plan activo se revalidan antes de reemplazar",()=>{
+ const temp=mkdtempSync(join(tmpdir(),"budget-schedule-")),file=join(temp,"test.sqlite");let a,b;
+ try{a=new DatabaseSync(file,{enableForeignKeyConstraints:false});baseline(a);patient(a,7,"clinic");plan(a,1,7,"clinic",[{label:"Corona",amount:100000}]);b=new DatabaseSync(file,{enableForeignKeyConstraints:false});
+ const snapshot=a.prepare("SELECT items,title,status FROM budgets WHERE id=1").get();
+ const guard=(db,count=0,paid=0,active="")=>db.prepare(BUDGET_SCHEDULE_GUARD_SQL).get("clinic",7,1,snapshot.items,snapshot.title,snapshot.status,"clinic",7,1,count,"clinic",7,1,paid,"clinic",7,1,active?1:0,"clinic",7,1,active);
+ const schedule=(db,id,total)=>db.prepare("INSERT INTO payment_schedules(id,owner_id,patient_id,budget_id,total_amount,installment_count,frequency,first_due_on,status,created_at) VALUES(?,'clinic',7,1,?,2,'monthly','2026-12-15','active','2026-12-12')").run(id,total);
+ schedule(a,"old",100000);assert.doesNotThrow(()=>guard(a,0,0,"old"));
+ b.prepare(BUDGET_PAYMENT_INSERT_SQL).run("clinic",7,1,"clinic",7,1,snapshot.items,"clinic",7,1,0,"clinic",7,1,0,80000,100000,0,"clinic",7,1,"old",80000,"efectivo","","2026-12-12","a","2026-12-12");
+ assert.throws(()=>guard(a,0,0,"old"),/overflow/);assert.doesNotThrow(()=>guard(a,1,80000,"old"));
+ b.exec("UPDATE payment_schedules SET status='replaced' WHERE id='old'");schedule(b,"new",20000);assert.throws(()=>guard(a,1,80000,"old"),/overflow/);assert.doesNotThrow(()=>guard(a,1,80000,"new"));assert.equal(a.prepare("SELECT total_amount FROM payment_schedules WHERE status='active'").get().total_amount,20000);
+ }finally{b?.close();a?.close();rmSync(temp,{recursive:true,force:true});}
+});
+
+test("alternativas: SQL de creación y restauración rechaza el cupo agotado, abono y padre cambiado",()=>{
+ const temp=mkdtempSync(join(tmpdir(),"budget-alternative-")),file=join(temp,"test.sqlite");let a,b;
+ try{a=new DatabaseSync(file,{enableForeignKeyConstraints:false});baseline(a);patient(a,7,"clinic");plan(a,1,7,"clinic",legacy);b=new DatabaseSync(file,{enableForeignKeyConstraints:false});
+ const source=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
+ const creation=source.split("\n").find(line=>line.includes("json_type(items,'$.isAlternative')")&&line.includes("<12 THEN")).split("\x60")[1].replace(/\$\{[^}]+\}/g,"?");
+ const trashSource=readFileSync(new URL("../app/budget-trash.ts",import.meta.url),"utf8");
+ const restoration=trashSource.split("\n").find(line=>line.includes("json_type(items,'$.isAlternative')")&&line.includes("<=12 THEN")).split('db.prepare("')[1].split('").bind')[0];
+ const parent=a.prepare("SELECT title,items,status FROM budgets WHERE id=1").get();
+ const create=()=>a.prepare("SELECT "+creation).get("clinic",7,1,parent.title,parent.items,parent.status,"clinic",7,1,"clinic",7,1);
+ const restore=(n=1)=>a.prepare(restoration).get("clinic",7,1,"clinic",7,1,n);
+ const alternative={version:1,items:legacy,isAlternative:true,parentBudgetId:1};
+ for(let i=2;i<=12;i++)plan(b,i,7,"clinic",alternative);
+ assert.doesNotThrow(create);assert.doesNotThrow(()=>restore());assert.throws(()=>restore(2),/overflow/);
+ plan(b,13,7,"clinic",alternative);assert.throws(create,/overflow/);assert.throws(()=>restore(),/overflow/);
+ b.exec("DELETE FROM budgets WHERE id=13");b.exec("INSERT INTO payments(owner_id,patient_id,budget_id,amount,method,concept,paid_on,created_at) VALUES('clinic',7,1,1,'efectivo','','2026-12-12','2026-12-12')");assert.throws(create,/overflow/);assert.throws(()=>restore(),/overflow/);
+ b.exec("DELETE FROM payments; UPDATE budgets SET title='Editado' WHERE id=1");assert.throws(create,/overflow/);
+ }finally{b?.close();a?.close();rmSync(temp,{recursive:true,force:true});}
+});
