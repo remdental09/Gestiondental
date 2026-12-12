@@ -1,5 +1,6 @@
 "use client";
 import {useState,useSyncExternalStore} from "react";
+import {NizaDiagnosticHistory} from "@/components/niza-diagnostic-history";
 import {intelligentDiagnostics} from "@/lib/live-diagnostic-intelligence";
 import {readNizaTraces,subscribeNizaTraces,clearNizaTraces,stageLabels,traceCodeLabels,traceFinding,type DiagnosticTrace} from "@/lib/live-diagnostic-trace";
 import {summarizeDiagnosticSamples,type DiagnosticRow,type DiagnosticSample} from "@/lib/live-diagnostics";
@@ -94,6 +95,7 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
        {s.count>0&&<p className="mt-1 text-[#6b6a7c]">{s.verified} guardados verificados · {s.failures} fallos · {s.conflicts} contradicciones · {s.partial} parciales · {s.unverified} sin verificar</p>}
     </div>)}
   </div>
+  <NizaDiagnosticHistory />
   </details>}
  </section>;
 }
