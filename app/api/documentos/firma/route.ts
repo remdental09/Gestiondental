@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const headersNoStore = { "Cache-Control": "no-store" };
 const fail = (message: string, status = 400) => Response.json({ error: message }, { status, headers: headersNoStore });
 
-type Body = { id?: unknown; action?: unknown; image?: unknown; signerRole?: unknown; signerName?: unknown; signerRelation?: unknown; accept?: unknown };
+type Body = { id?: unknown; action?: unknown; image?: unknown; signerRole?: unknown; signerName?: unknown; signerRelation?: unknown; accept?: unknown; expectedTo?: unknown };
 
 export async function POST(request: Request) {
   await ensureDocumentIssuanceColumns();
@@ -28,6 +28,7 @@ export async function POST(request: Request) {
   const id = Number(body?.id);
   const action = body?.action;
   if (!Number.isSafeInteger(id) || id < 1 || (action !== "firmar" && action !== "enlace" && action !== "correo" && action !== "cancelar")) return fail("Solicitud no válida.");
+  if (body?.expectedTo !== undefined && (action !== "correo" || typeof body.expectedTo !== "string")) return fail("Destinatario inválido.");
   try {
     const db = getDb();
     const [doc] = await db.select().from(patientDocuments).where(and(eq(patientDocuments.id, id), eq(patientDocuments.ownerId, user.userId))).limit(1);
@@ -48,7 +49,10 @@ export async function POST(request: Request) {
     if (action === "enlace" || action === "correo") {
       // Por correo, primero se comprueba que haya correo del paciente y correo de envío: así no queda un enlace creado sin enviar.
       if (action === "correo") {
-        try { await signMailTarget(user.userId, patient.email, patient.name); }
+        try {
+          const target = await signMailTarget(user.userId, patient.email, patient.name);
+          if (body?.expectedTo !== undefined && target.to !== body.expectedTo) return fail("El correo del paciente cambió. Confirma el destinatario nuevamente.", 409);
+        }
         catch (reason) { return fail(reason instanceof Error && reason.message ? reason.message : "No se pudo preparar el correo.", 409); }
       }
       // Un solo enlace vigente por documento: el anterior deja de servir.

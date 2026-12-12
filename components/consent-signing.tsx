@@ -110,7 +110,7 @@ export function ConsentSigningCard({ documentId, issued, signature, patient, onC
   const [mailedTo, setMailedTo] = useState("");
   const sendByMail = async () => {
     if (!window.confirm(`¿Enviar el consentimiento para firmar al correo de ${patient.name} (${patient.email || "sin correo"})?`)) return;
-    const data = await post({ action: "correo" });
+    const data = await post({ action: "correo", expectedTo: patient.email.trim() });
     if (data?.signature) { onChange(data.signature); setMailedTo(data.mailed?.to ?? patient.email); setLink(null); }
   };
   const cancelLink = async () => {

@@ -80,7 +80,7 @@ const encodedWord = (text: string) => `=?UTF-8?B?${b64(header(text))}?=`;
 export type MailAttachment = { filename: string; contentType: string; /** Contenido en base64 estándar. */ base64: string };
 
 /** Mensaje RFC 822 (texto + HTML, con adjuntos opcionales) listo para la API de Gmail (`raw`, base64url). */
-export function buildRawMessage(input: { from: string; fromName?: string; to: string; replyTo?: string; subject: string; text: string; html: string; attachments?: MailAttachment[] }): string {
+export function buildRawMessage(input: { from: string; fromName?: string; to: string; bcc?: string; replyTo?: string; subject: string; text: string; html: string; attachments?: MailAttachment[] }): string {
   if (!isValidEmail(input.from) || !isValidEmail(input.to)) throw new Error("Dirección de correo inválida.");
   const stamp = Math.random().toString(36).slice(2) + Date.now().toString(36);
   const boundary = "gd_" + stamp;
@@ -103,6 +103,7 @@ export function buildRawMessage(input: { from: string; fromName?: string; to: st
   const lines = [
     `From: ${fromName ? `${encodedWord(fromName)} ` : ""}<${input.from.trim()}>`,
     `To: <${input.to.trim()}>`,
+    ...(input.bcc && isValidEmail(input.bcc) && input.bcc.trim().toLowerCase() !== input.to.trim().toLowerCase() ? [`Bcc: <${input.bcc.trim()}>`] : []),
     ...(input.replyTo && isValidEmail(input.replyTo) ? [`Reply-To: <${input.replyTo.trim()}>`] : []),
     `Subject: ${encodedWord(input.subject)}`,
     "MIME-Version: 1.0",

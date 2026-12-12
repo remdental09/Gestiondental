@@ -15,6 +15,7 @@ import { PrescriptionIssuanceReview } from "@/components/prescription-issuance-r
 import { PharmacologyTransferCard } from "@/components/pharmacology-transfer-card";
 import { blankPrescription } from "@/lib/pharmacology-transfer";
 import { controlNotice, type MedicationSuggestion } from "@/lib/medication-catalog";
+import { consentDeliveryMode, requestConsentSignature } from "@/lib/live-consent-delivery";
 import { ConsentSigningCard, PatientSignatureImage } from "@/components/consent-signing";
 import { ConsentTemplatePicker } from "@/components/consent-template-picker";
 import { SIGNER_ROLE_LABEL, SIGN_METHOD_LABEL, isSignMethod, isSignerRole, signatureListMark, type SignatureView } from "@/lib/consent-signature";
@@ -401,6 +402,13 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.email === true) {
         if (!patient.email) return { done: false, emitted: doc.status === "emitido", emailed: false, documentId: doc.id, message: "El paciente no tiene correo registrado. Pregunta si se lo agregas (update_patient_contact) o si prefieres imprimirlo." };
         if (printBlocked(doc)) return { done: false, emitted: true, emailed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede enviar sin el QR de habilitación de la Superintendencia de Salud.` };
+        if (consentDeliveryMode(doc) === "signature") {
+          const result = await requestConsentSignature(doc.id, confirmedTo);
+          if (result.sent && result.signature) {
+            patchSignature(doc.id, result.signature); setActiveDocumentId(doc.id); setNotice(result.message);
+          } else { setError(result.message); refreshDocuments(); }
+          return { done: result.sent, emitted: true, emailed: result.sent, signatureRequested: result.sent, signed: false, documentId: doc.id, folio: documentFolio(doc.id), message: result.message };
+        }
         const sent = await emailDocumentPdf(doc, true, confirmedTo);
         return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.message };
       }
@@ -518,7 +526,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
             const noun = SHARE_NOUN[doc.kind];
             return <>
               <button type="button" data-testid="documentation-send-whatsapp" disabled={busy} onClick={() => void shareDocumentPdf(doc)} className={buttonClass}><WhatsAppIcon/>Enviar PDF por WhatsApp</button>
-              <button type="button" data-testid="documentation-send-email" disabled={busy || !patient.email} title={patient.email ? undefined : "Agrega un correo al paciente"} onClick={() => void emailDocumentPdf(doc)} className={buttonClass}><Mail className="size-5" aria-hidden="true"/>Enviar PDF por correo</button>
+              <button type="button" data-testid="documentation-send-email" disabled={busy || !patient.email} title={patient.email ? undefined : "Agrega un correo al paciente"} onClick={() => void emailDocumentPdf(doc)} className={buttonClass}><Mail className="size-5" aria-hidden="true"/>{doc.kind === "consentimiento" && doc.signature?.status !== "firmado" ? "Enviar PDF sin firma" : "Enviar PDF por correo"}</button>
               {!patient.email && <p className="basis-full text-xs text-[#646072]" data-testid="documentation-send-missing">{`Agrega el correo del paciente para enviar el ${noun} por correo.`}</p>}
             </>;
           })()}

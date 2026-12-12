@@ -6,6 +6,6 @@ export default defineConfig({
  root:fileURLToPath(new URL(".",import.meta.url)),
  plugins:[react()],
  css:{postcss:{plugins:[tailwindcss()]}},
- resolve:{alias:{"@":fileURLToPath(new URL("../../../",import.meta.url))}},
+ resolve:{alias:{"next/image":fileURLToPath(new URL("./next-image.tsx",import.meta.url)),"@":fileURLToPath(new URL("../../../",import.meta.url))}},
  server:{host:"127.0.0.1",strictPort:true,fs:{allow:[fileURLToPath(new URL("../../../",import.meta.url))]}}
 });
