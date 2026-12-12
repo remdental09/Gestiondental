@@ -58,7 +58,7 @@ try{
  });
  await page.route("**/*",async route=>{
   const req=route.request(),url=new URL(req.url());if(url.origin!==origin)return route.abort();
-  if(url.pathname==="/api/equipo")return route.fulfill({json:{entry:"clinica",email:"dentista@example.invalid",profileComplete:true,hasClinics:false,space:{name:"Clínica ficticia",role:"titular",roleLabel:"Titular",inClinic:false,manage:true},spaces:[],invitations:[]}});
+  if(url.pathname==="/api/equipo")return route.fulfill({json:{entry:"personal",email:"dentista@example.invalid",profileComplete:true,hasClinics:false,space:{name:"Clínica ficticia",role:"titular",roleLabel:"Titular",inClinic:false,manage:true},spaces:[],invitations:[]}});
   if(url.pathname==="/api/aranceles")return route.fulfill({json:{prices:{},hidden:[],names:{},preferences:{}}});
   if(url.pathname==="/api/aranceles/custom"||url.pathname==="/api/presupuesto/protocolos")return route.fulfill({json:{items:[]}});
   const allowed=["/api/clinical","/api/live/session","/api/live/usage","/api/live/action","/api/live/budget-tariffs","/api/presupuesto/pdf"];
@@ -71,7 +71,9 @@ try{
  });
  await page.goto(origin+"/tests/browser/smart-budget-identity.html");
  const start=page.getByTestId("gpt-live-floating-start").or(page.getByTestId("niza-launcher-start"));
- await start.waitFor();await start.click();
+ await start.waitFor();
+ await page.getByTestId("clinic-entry-gate").waitFor({state:"hidden"});
+ await start.click();
  // Hard deadline starts as soon as the actual session is requested.
  deadline=setTimeout(()=>{void browser.close();},120000);
  await page.waitForFunction(()=>window.nizaEvents.includes("session.started"),{},{timeout:25000});
