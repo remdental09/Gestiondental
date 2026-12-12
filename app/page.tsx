@@ -389,7 +389,9 @@ export default function Home(){
     return ()=>{active=false;window.removeEventListener("focus",onFocus);document.removeEventListener("visibilitychange",onVisibility)};
   },[]);
   const persist=useCallback(async(input:Record<string,unknown>)=>{
-    const creation=input.action==="addBudget"?await beginBudgetCreation(budgetCreationScope,Number(input.patientId),input):null;
+    const fromItems=input.action==="addBudgetItems"&&(input.budgetId===undefined||input.budgetId===null||input.budgetId==="");
+    const creationInput=fromItems?{...input,title:typeof input.title==="string"&&input.title.trim()?input.title:"Presupuesto"}:input;
+    const creation=input.action==="addBudget"||fromItems?await beginBudgetCreation(budgetCreationScope,Number(input.patientId),creationInput):null;
     if(creation)input={...input,creationRequestId:creation.id};
     const response=await fetch("/api/clinical",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
     const data=await response.json() as ClinicalMutationResponse;
