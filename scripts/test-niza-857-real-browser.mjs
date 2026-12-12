@@ -47,12 +47,23 @@ try{
    const node=c.createBufferSource();node.buffer=buffer;node.connect(audio.destination);
    return new Promise(resolve=>{node.onended=resolve;node.start();});
   };
-  window.nizaCalls=[];window.nizaEvents=[];
+  window.nizaCalls=[];window.nizaEvents=[];window.nizaLastVoice=0;window.nizaLastTool=0;
+  const nativeSetRemote=RTCPeerConnection.prototype.setRemoteDescription;
+  RTCPeerConnection.prototype.setRemoteDescription=function(...args){
+   this.addEventListener("track",e=>{
+    if(e.track.kind!=="audio"||!audio.context)return;
+    const source=audio.context.createMediaStreamSource(new MediaStream([e.track]));
+    const analyser=audio.context.createAnalyser();analyser.fftSize=1024;source.connect(analyser);
+    const samples=new Float32Array(analyser.fftSize);
+    const timer=setInterval(()=>{if(this.connectionState==="closed"){clearInterval(timer);source.disconnect();return;}analyser.getFloatTimeDomainData(samples);let sum=0;for(const sample of samples)sum+=sample*sample;if(Math.sqrt(sum/samples.length)>0.006)window.nizaLastVoice=Date.now();},80);
+   },{once:true});
+   return nativeSetRemote.apply(this,args);
+  };
   const nativeCreate=RTCPeerConnection.prototype.createDataChannel;
   RTCPeerConnection.prototype.createDataChannel=function(...args){
    const ch=nativeCreate.apply(this,args),nativeSend=ch.send.bind(ch);
-   ch.addEventListener("message",e=>{try{const m=JSON.parse(e.data);if(typeof m.type==="string")window.nizaEvents.push(m.type);const i=m.event?.item;if(i?.type==="function_call")window.nizaCalls.push({id:i.call_id,name:i.name});}catch{}});
-   ch.send=function(value){try{const m=JSON.parse(value);if(m.type==="response.item.create"&&m.item?.type==="function_call_output"){const c=window.nizaCalls.find(c=>c.id===m.item.call_id);if(c){const output=JSON.parse(m.item.output);c.result={ok:output.ok,needsVoiceConfirmation:output.needsVoiceConfirmation,saved:output.saved,verified:output.verified,shown:output.shown};}}}catch{}return nativeSend(value);};
+   ch.addEventListener("message",e=>{try{const m=JSON.parse(e.data);if(typeof m.type==="string")window.nizaEvents.push(m.type);if(m.event?.type)window.nizaEvents.push(m.event.type);if(m.type==="session.output_audio.delta"||/session\.output_transcript/.test(m.type))window.nizaLastVoice=Date.now();const i=m.event?.item;if(i?.type==="function_call")window.nizaCalls.push({id:i.call_id,name:i.name});}catch{}});
+   ch.send=function(value){try{const m=JSON.parse(value);if(m.type==="response.item.create"&&m.item?.type==="function_call_output"){const c=window.nizaCalls.find(c=>c.id===m.item.call_id);if(c){const output=JSON.parse(m.item.output);window.nizaLastTool=Date.now();c.result={ok:output.ok,needsVoiceConfirmation:output.needsVoiceConfirmation,saved:output.saved,verified:output.verified,shown:output.shown,reason:typeof output.message==="string"?output.message.slice(0,180):undefined};}}}catch{}return nativeSend(value);};
    return ch;
   };
  });
@@ -77,14 +88,23 @@ try{
  // Hard deadline starts as soon as the actual session is requested.
  deadline=setTimeout(()=>{void browser.close();},120000);
  await page.waitForFunction(()=>window.nizaEvents.includes("session.started"),{},{timeout:25000});
- const play=i=>page.evaluate(data=>window.playNizaFixture(data),clips[i]);
+ const play=async i=>{
+  // Do not speak over the model while it is still answering the previous turn.
+  // Keep the production idle timeout unchanged.
+  await page.waitForFunction(()=>!window.nizaEvents.includes("session.closed")&&Date.now()-Math.max(window.nizaLastVoice,window.nizaLastTool)>1100,{},{timeout:10000});
+  console.log("Synthetic spoken turn",i+1);
+  await page.evaluate(data=>window.playNizaFixture(data),clips[i]);
+ };
  await play(0);
  await page.getByRole("button",{name:"Añadir plan",exact:true}).waitFor({timeout:25000});
  await play(1);
  await page.waitForFunction(()=>Array.from(document.querySelectorAll("input")).some(x=>/Validación Niza/i.test(x.value))&&Array.from(document.querySelectorAll("input")).some(x=>/Control ficticio/i.test(x.value)),{},{timeout:25000});
  const before=await get("/report");assert.equal(before.budgets.length,1,"No save without explicit order");
+ console.log("Draft visible; database still has exactly one historical budget.");
  await play(2);
  await page.waitForFunction(()=>window.nizaCalls.some(x=>x.name==="save_budget_draft"&&x.result?.needsVoiceConfirmation===true),{},{timeout:20000});
+ console.log("Real voice confirmation requested; no prior write authorized.");
+ assert.equal((await get("/report")).budgets.length,1);
  await play(3);
  await page.waitForFunction(()=>window.nizaCalls.some(x=>x.name==="save_budget_draft"&&x.result?.saved===true&&x.result?.verified===true),{},{timeout:25000});
  const report=await get("/report");const newBudget=report.budgets.filter(x=>x.id!==9);
@@ -97,10 +117,18 @@ try{
  await page.waitForFunction(()=>window.nizaEvents.includes("session.closed"),{},{timeout:12000});
  const end=await get("/report");assert.equal(end.sessions.length,1);assert.equal(end.sessions[0].status,"final");
  console.log(JSON.stringify({NIZA_REAL_PASS:true,oneSession:true,correctPatient:true,oneBudget:true,exactPrice:true,confirmedByVoice:true,closed:true,seconds:end.sessions[0].billable_seconds}));
+}catch(error){
+ if(page&&!page.isClosed()){
+  const evidence=await page.evaluate(()=>({events:window.nizaEvents?.slice(-40),calls:window.nizaCalls?.map(({name,result})=>({name,result})),alerts:Array.from(document.querySelectorAll('[role="alert"]')).map(x=>x.textContent?.slice(0,140))})).catch(()=>null);
+  console.log("NIZA_SYNTHETIC_DIAGNOSTICS",JSON.stringify(evidence));
+ }
+ const state=await get("/report").catch(()=>null);
+ console.log("NIZA_DB_COUNTS",JSON.stringify(state?{budgets:state.budgets.length,wrongPatient:state.budgets.filter(x=>x.patient_id===78).length,sessions:state.sessions.map(x=>({status:x.status,seconds:x.billable_seconds}))}:null));
+ throw error;
 }finally{
  clearTimeout(deadline);
  await browser?.close().catch(()=>{});
- await api("/hangup",{}).catch(()=>{});
+ const close=await api("/hangup",{}).catch(()=>null);console.log("NIZA_CLEANUP",close?JSON.stringify(await close.json().catch(()=>null)):"unverified");
  await server.close();
  rmSync(tmp,{recursive:true,force:true});
 }
