@@ -1,5 +1,6 @@
 "use client";
 import {useState,useSyncExternalStore} from "react";
+import {intelligentDiagnostics} from "@/lib/live-diagnostic-intelligence";
 import {summarizeDiagnosticSamples,type DiagnosticRow,type DiagnosticSample} from "@/lib/live-diagnostics";
 import {clearNizaDiagnostics,readNizaDiagnostics,subscribeNizaDiagnostics} from "@/lib/live-diagnostic-memory";
 
@@ -32,6 +33,9 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
    finally{setBusy(false);}
  };
  const summary=summarizeDiagnosticSamples(samples);
+ const findings=technical?intelligentDiagnostics(rows,samples):[];
+ const priorityLabel={critical:"Crítica",high:"Alta",medium:"Media",info:"Informativa"};
+ const certaintyLabel={observed:"Evidencia observada",hypothesis:"Hipótesis por comprobar",pending:"Validación pendiente"};
  const copyReport=async()=>{
    const report=["Reporte de disponibilidad de Niza",at?"Comprobación: "+at:"Sin comprobación ejecutada.",...basic.map(row=>row.label+": "+statusText[row.status]),"Describe el problema sin incluir nombres, RUT ni información clínica."].join("\n");
    try{await navigator.clipboard.writeText(report);setReportStatus("Reporte copiado. Puedes compartirlo con soporte.");}catch{setReportStatus("No se pudo copiar el reporte. Informa a soporte sin incluir datos clínicos.");}
@@ -57,6 +61,18 @@ export function NizaDiagnostics({canDevelop=false}:{canDevelop?:boolean}){
       <p className="break-words text-xs text-[#6b6a7c]">{row.detail}</p>
     </li>)}
   </ul>}
+  <div className="space-y-2 border-t border-[#e2dfea] pt-3" data-testid="niza-intelligent-diagnostics">
+    <h4 className="text-sm font-semibold text-[#2b2540]">Diagnóstico inteligente y recomendaciones</h4>
+    <p className="text-xs text-[#6b6a7c]">Reglas sobre las comprobaciones y métricas de esta pestaña. Distingue hechos de hipótesis; no ejecuta reparaciones ni llama a IA.</p>
+    {findings.length===0&&<p className="text-xs text-[#6b6a7c]">No se detectaron incidencias con la evidencia disponible. Esto no certifica el funcionamiento completo.</p>}
+    {findings.map(finding=><article key={finding.id} className="min-w-0 space-y-1 rounded-lg border border-[#e2dfea] p-3 text-xs">
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><strong className="text-sm">{finding.title}</strong><span className={finding.priority==="critical"?"font-semibold text-red-800":finding.priority==="high"?"font-semibold text-amber-800":"text-[#6b6a7c]"}>Prioridad {priorityLabel[finding.priority].toLowerCase()}</span></div>
+      <p className="font-medium text-[#473a6d]">{certaintyLabel[finding.certainty]}</p>
+      <p><strong>Evidencia:</strong> {finding.evidence}</p>
+      <p><strong>Origen posible:</strong> {finding.cause}</p>
+      <p><strong>Acción sugerida:</strong> {finding.recommendation}</p>
+    </article>)}
+  </div>
   <div className="space-y-2 border-t border-[#e2dfea] pt-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold text-[#2b2540]">Actividad observada en esta pestaña</h4><button type="button" onClick={clearNizaDiagnostics} disabled={!samples.length} className="text-xs text-[#473a6d] underline disabled:opacity-50">Limpiar métricas</button></div>
     <p className="text-xs text-[#6b6a7c]">Últimas 100 acciones conocidas. Sin argumentos, nombres, identificadores ni textos clínicos. Se pierde al recargar. Una lectura observada no equivale a una escritura verificada.</p>

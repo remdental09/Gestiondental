@@ -1,0 +1,5 @@
+# Niza: diagnóstico inteligente (fase 7)
+
+Extiende #819 sin alterar la vista básica del usuario. Después de ejecutar el diagnóstico, el desarrollador autorizado ve incidencias ordenadas por prioridad, evidencia, origen posible y comprobación recomendada. Las reglas no usan una API de IA ni datos clínicos. Una correlación con fallo de infraestructura compartida no demuestra causalidad. Los indicadores de catálogo no garantizan ejecución real. La latencia repetida usa un umbral exploratorio de 10 s (al menos tres ejecuciones no pendientes), no un SLA; mide tiempo de ejecución de herramientas, no toda la conversación.
+
+No se reintenta, revierte, escribe ni envía nada automáticamente. Se usa solo evidencia de las últimas 100 acciones de la pestaña y comprobaciones actuales; sin persistencia ni telemetría global. La ausencia de incidencias no certifica funcionamiento. Probar con ambos perfiles, pacientes ficticios y fallos simulados antes de producción. Etapas posteriores: instrumentación por paso con códigos cerrados, historial agregado sin contenido clínico, comparación de versiones y acciones de recuperación no clínicas previa autorización.
