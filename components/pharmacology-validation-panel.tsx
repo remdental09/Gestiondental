@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import {PharmacologyRegimenEditor} from "@/components/pharmacology-regimen-editor";
 import {VALIDATION_FIELDS,VALIDATION_LABELS,type Candidate,type ReviewEvent,type ReviewDecision} from "@/lib/pharmacology-validation";
 type Row={candidate:Candidate;review:ReviewEvent|null};
 export function PharmacologyValidationPanel(){
@@ -41,6 +42,7 @@ export function PharmacologyValidationPanel(){
       <p><strong>Precauciones:</strong> {active.candidate.drug.precauciones.join("; ")||"No consignadas; verificar fuente."}</p>
       <details><summary>Contenido pediátrico y casos graves (fuera del alcance de esta aprobación)</summary>{active.candidate.drug.pediatrico.map((b,i)=><p key={i}>{b.edad}: {b.dosis} · {b.frecuencia}</p>)}<p>{active.candidate.drug.grave}</p></details>
       {active.review&&<div className="break-words rounded-lg border p-2"><strong>Última decisión de esta versión:</strong><p>{active.review.reviewer_email} · {new Date(active.review.reviewed_at).toLocaleString("es-CL")}</p><p>{active.review.note}</p><p>{active.review.scope}</p><p>{active.review.evidence}</p></div>}
+      {active.review?.decision==="reviewed"&&<PharmacologyRegimenEditor key={active.review.id} candidate={active.candidate} review={active.review} canReview={canReview}/>}
       <fieldset className="space-y-2"><legend className="font-semibold">Cotejo clínico individual (adultos)</legend>{VALIDATION_FIELDS.map(k=><label key={k} className="flex items-start gap-2"><input type="checkbox" checked={checks.includes(k)} onChange={e=>setChecks(old=>e.target.checked?[...old,k]:old.filter(x=>x!==k))}/>{VALIDATION_LABELS[k]}</label>)}</fieldset>
       <label className="block">Alcance exacto revisado (indicación, presentación, población y exclusiones)<textarea className={input} maxLength={1000} value={scope} onChange={e=>setScope(e.target.value)}/></label>
       <label className="block">Enlace HTTPS exacto de evidencia complementaria<input className={input} maxLength={1000} value={evidence} onChange={e=>setEvidence(e.target.value)}/></label>
