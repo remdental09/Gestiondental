@@ -8,7 +8,8 @@ import { trashCutoff } from "@/lib/budget-trash";
 type Stmt = { bind(...values: unknown[]): Stmt; run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }> };
 export type TrashDb = { prepare(sql: string): Stmt; batch(statements: Stmt[]): Promise<unknown> };
 export type TrashRow = { budget_id: number; group_id: number; title: string; items: string; status: string; created_at: string; deleted_at: string; deleted_by: string };
-type LiveRow = { id: number; title: string; items: string };
+type LiveRow = { id: number; title: string; items: string;status:string };
+export class BudgetTrashConflict extends Error { constructor(){super("El presupuesto o sus abonos cambiaron; no se movió a la papelera. Actualiza la ficha.");} }
 
 const TO_TRASH = "INSERT INTO budget_trash (owner_id, budget_id, patient_id, group_id, title, items, status, created_at, deleted_at, deleted_by) " +
   "SELECT owner_id, id, patient_id, ?, title, items, status, created_at, ?, ? FROM budgets WHERE owner_id = ? AND patient_id = ? AND id = ?";
@@ -24,7 +25,7 @@ export async function purgeBudgetTrash(db: TrashDb, ownerId: string, now = new D
 }
 
 const livePlans = async (db: TrashDb, ownerId: string, patientId: number) =>
-  (await db.prepare("SELECT id, title, items FROM budgets WHERE owner_id = ? AND patient_id = ?").bind(ownerId, patientId).all<LiveRow>()).results;
+  (await db.prepare("SELECT id, title, items, status FROM budgets WHERE owner_id = ? AND patient_id = ?").bind(ownerId, patientId).all<LiveRow>()).results;
 
 /** Qué se va junto con un presupuesto: él y, si es principal, sus alternativas. */
 export async function budgetGroup(db: TrashDb, ownerId: string, patientId: number, budgetId: number): Promise<number[]> {
@@ -41,10 +42,18 @@ export async function hasPayments(db: TrashDb, ownerId: string, budgetIds: numbe
 
 /** Mueve a la papelera en un solo lote: o se mueve todo el grupo o nada. */
 export async function trashBudgets(db: TrashDb, ownerId: string, patientId: number, ids: number[], deletedBy: string, now = new Date()): Promise<void> {
-  await db.batch(ids.flatMap(id => [
+  if(!ids.length)throw new BudgetTrashConflict();
+  const live=await livePlans(db,ownerId,patientId),chosen=live.find(row=>row.id===ids[0]);
+  if(!chosen)throw new BudgetTrashConflict();
+  const expected=[chosen.id,...live.filter(row=>{const d=decodeBudgetData(row.items);return d.isAlternative&&d.parentBudgetId===chosen.id;}).map(row=>row.id)];
+  if(expected.length!==ids.length||expected.some(id=>!ids.includes(id)))throw new BudgetTrashConflict();
+  const marks=ids.map(()=>"?").join(",");
+  const guards=[db.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM budgets WHERE owner_id=? AND patient_id=?)=? AND NOT EXISTS(SELECT 1 FROM payments WHERE owner_id=? AND patient_id=? AND budget_id IN ("+marks+")) THEN 1 ELSE abs(-9223372036854775808) END").bind(ownerId,patientId,live.length,ownerId,patientId,...ids),
+    ...live.filter(row=>ids.includes(row.id)).map(row=>db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM budgets WHERE owner_id=? AND patient_id=? AND id=? AND title=? AND items=? AND status=?) THEN 1 ELSE abs(-9223372036854775808) END").bind(ownerId,patientId,row.id,row.title,row.items,row.status))];
+  try{await db.batch([...guards,...ids.flatMap(id => [
     db.prepare(TO_TRASH).bind(ids[0], now.toISOString(), deletedBy, ownerId, patientId, id),
     db.prepare("DELETE FROM budgets WHERE owner_id = ? AND patient_id = ? AND id = ?").bind(ownerId, patientId, id),
-  ]));
+  ])]);}catch(e){if(String(e).includes("integer overflow"))throw new BudgetTrashConflict();throw e;}
 }
 
 export async function listBudgetTrash(db: TrashDb, ownerId: string, patientId: number): Promise<TrashRow[]> {

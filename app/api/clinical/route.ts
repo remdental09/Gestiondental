@@ -34,7 +34,7 @@ import { budgetPdfDigest } from "@/lib/budget-document-proof";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { isToothBlank, removableEvents, toothNotes } from "@/lib/tooth-clear";
 import { hasBudgetClinicalHistory, preservesBudgetClinicalHistory, budgetVersionData, sameBudgetContents, budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, preservesPaidBudgetRows, validIsoDate, withBudgetItemIds, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
-import { budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, trashGroup, type TrashDb } from "@/app/budget-trash";
+import { BudgetTrashConflict, budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, trashGroup, type TrashDb } from "@/app/budget-trash";
 import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
 import { icd10For } from "@/lib/icd10";
@@ -1133,7 +1133,7 @@ async function handlePost(request: Request) {
       for (const id of ids) if (!(await budgetAccess(ownerId, id)).editable) return error(NOT_BUDGET_OWNER, 403);
       if (await hasPayments(trash, ownerId, ids)) return error("Este presupuesto tiene abonos registrados: no se puede eliminar, para no dejar pagos sin plan.", 409);
       await purgeBudgetTrash(trash, ownerId);
-      await trashBudgets(trash, ownerId, patientId, ids, (await getChatGPTUser())?.email ?? "");
+      try{await trashBudgets(trash, ownerId, patientId, ids, (await getChatGPTUser())?.email ?? "");}catch(e){if(e instanceof BudgetTrashConflict)return error(e.message,409);throw e;}
       return Response.json({ removedBudgetIds: ids });
     }
     if (action === "listBudgetTrash") {
@@ -1180,7 +1180,7 @@ async function handlePost(request: Request) {
         if (!trash) return error("No se pudo usar la papelera; el plan no se eliminó.", 503);
         // Con alternativas se elimina desde su tarjeta, que avisa que se van juntas.
         if ((await budgetGroup(trash, ownerId, patientId, budgetId)).length > 1) return error("Es la única prestación de un plan con alternativas: elimínalo con el botón «Eliminar» de su tarjeta.", 409);
-        await trashBudgets(trash, ownerId, patientId, [budgetId], (await getChatGPTUser())?.email ?? "");
+        try{await trashBudgets(trash, ownerId, patientId, [budgetId], (await getChatGPTUser())?.email ?? "");}catch(e){if(e instanceof BudgetTrashConflict)return error(e.message,409);throw e;}
         return Response.json({ removedBudgetId: budgetId });
       }
       if (linkedPayments.length && !preservesPaidBudgetRows(data.items, items)) return error("Este plan tiene abonos. Quitar una prestación podría cambiar su asignación; revisa los abonos antes.", 409);
