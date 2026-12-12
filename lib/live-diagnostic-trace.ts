@@ -10,7 +10,9 @@ export function traceHttp(status:number):TraceCode{
 export class NizaTrace{
  private points:TracePoint[]=[];
  private group:DiagnosticGroup|undefined;
- constructor(tool:string,queueMs:number,private now=()=>performance.now()){
+ private now:()=>number;
+ constructor(tool:string,queueMs:number,now=()=>performance.now()){
+  this.now=now;
   this.group=(Object.keys(diagnosticGroups) as DiagnosticGroup[]).find(k=>(diagnosticGroups[k] as readonly string[]).includes(tool));
   this.add("queue","ok",queueMs);
  }
