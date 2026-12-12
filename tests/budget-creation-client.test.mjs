@@ -37,3 +37,21 @@ test("dictado confirma el recibo antes de modificar y guarda el presupuesto con 
  assert.match(dictation,/db.insert\(budgetCreationRequests\).values/);
  assert.match(dictation,/const winner=await recoverDictation\(\)/);
 });
+
+
+test("dictado general envía la versión del plan elegido y no sustituye un plan desaparecido por uno nuevo",()=>{
+ const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
+ const ui=readFileSync(new URL("../components/clinical-dictation.tsx",import.meta.url),"utf8");
+ assert.match(page,/editable:b.editable!==false,version:budgetVersionData\(b\)/);
+ assert.match(ui,/lineTarget !== "new" && \(!selectedBudget \|\| selectedBudget.editable === false \|\| !selectedBudget.version\)/);
+ assert.match(ui,/expectedBudgetVersion: selectedBudget.version/);
+ assert.match(ui,/ok: check.ok && !lineBudgetFailed/);
+});
+test("dictado por pieza conserva la ficha original al actualizar el endograma y avisa si falla",()=>{
+ const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
+ const part=page.slice(page.indexOf("const applyToothDictation="),page.indexOf("const savePerio="));
+ assert.match(part,/requestDriveBackup\(patientId\)/);
+ assert.match(part,/endodontics\?patientId=\$\{patientId\}/);
+ assert.match(part,/saveEndo\(applyEndoDictation\([^\n]+,patientId\)/);
+ assert.match(part,/su actualización no se pudo confirmar/);
+});
