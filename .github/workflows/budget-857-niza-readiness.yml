@@ -1,0 +1,30 @@
+name: Niza real 857 - disponibilidad de credencial de pruebas
+on:
+  push:
+    branches: ['validation/budget-857-http']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  credential-readiness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Comprobar únicamente presencia de secreto, nunca su valor
+        env:
+          LIVE_TEST_KEY: ${{ secrets.SPEAKDENT_STAGING_OPENAI_API_KEY }}
+          EXISTING_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -eu
+          if [ -n "$LIVE_TEST_KEY" ]; then
+            echo "STAGING_LIVE_SECRET_PRESENT=true"
+          else
+            echo "STAGING_LIVE_SECRET_PRESENT=false"
+          fi
+          if [ -n "$EXISTING_KEY" ]; then
+            echo "REPOSITORY_OPENAI_SECRET_PRESENT=true"
+          else
+            echo "REPOSITORY_OPENAI_SECRET_PRESENT=false"
+          fi
+          echo "No se abrió sesión de OpenAI ni se mostró ninguna credencial."
