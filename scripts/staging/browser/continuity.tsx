@@ -25,6 +25,9 @@ const persist:ComponentProps<typeof ClinicalDictation>["persist"]=async input=>{
   if(!data.note||!Number.isSafeInteger(data.note.id)||typeof data.note.title!=="string"||typeof data.note.body!=="string")throw Error("Respuesta sintética inválida");
   return data;
 };
+// Next.js aporta process.env al navegador en producción; Vite no lo hace.
+// Valores sintéticos únicamente en este fixture, nunca variables del entorno del runner.
+if (typeof globalThis.process === "undefined") Object.defineProperty(globalThis,"process",{value:{env:{NODE_ENV:"development"},browser:true},configurable:true});
 const documentMode=new URLSearchParams(location.search).has("documents");
 async function mount(){
  const root=createRoot(document.getElementById("root")!);
@@ -36,4 +39,4 @@ async function mount(){
   root.render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p><ClinicalDictation prominent patientId={1} patientName={patient.name} odontogram={odontogram} latestNote={null} persist={persist} onApplied={()=>{}}/></main>);
  }
 }
-void mount().catch(error=>{console.error("Error de montaje sintético",error);throw error;});
+void mount().catch(error=>{console.error("Error de montaje sintético",error instanceof Error ? error.stack : String(error));throw error;});

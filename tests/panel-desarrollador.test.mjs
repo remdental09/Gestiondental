@@ -73,3 +73,10 @@ test("la API y el botón quedan cerrados a quien no es desarrollador", () => {
   assert.equal(isDeveloperEmail("aleretamal@gmail.com", configured), true);
   assert.equal(isDeveloperEmail("otro.dentista@gmail.com", configured), false);
 });
+
+test("Volver desde Desarrollador navega directamente a Inicio con la sesión existente", () => {
+  const page = readFileSync(new URL("../app/desarrollador/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /<a href="\/" data-testid="return-from-developer-panel" aria-label="Volver a la aplicación"/);
+  assert.match(page, /<ArrowLeft[^>]*\/><span>Volver<\/span><\/a>/);
+  assert.doesNotMatch(page, /<Link href="\/"/);
+});

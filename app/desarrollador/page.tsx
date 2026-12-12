@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { SystemStatus } from "@/components/system-status";
 import { NizaDeveloperPanel } from "@/components/niza-developer-panel";
 import { useEffect, useMemo, useState } from "react";
@@ -82,7 +81,7 @@ export default function PanelDesarrollador() {
       <header className="sticky top-0 z-10 border-b border-[#e9e0d8] bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-8">
           <div className="flex min-w-0 items-center gap-2">
-            <Link href="/" aria-label="Volver a la aplicación" title="Volver a la aplicación" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium text-[#594775] hover:bg-[#efe9e3]"><ArrowLeft className="size-4" /><span>Volver</span></Link>
+            <a href="/" data-testid="return-from-developer-panel" aria-label="Volver a la aplicación" title="Volver a la aplicación" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium text-[#594775] hover:bg-[#efe9e3]"><ArrowLeft className="size-4" /><span>Volver</span></a>
             <span className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold"><ShieldCheck className="size-4 shrink-0 text-[#594775]" />Panel del desarrollador</span>
           </div>
           <div className="flex items-center gap-2">
