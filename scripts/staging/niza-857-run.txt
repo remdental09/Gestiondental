@@ -1,3 +1,5 @@
 Explicit owner authorization for isolated real voice validation after protected project credential was configured. 2026-12-12.
 
 Retry after correcting the synthetic personal-space entry fixture; first attempt never reached microphone startup.
+
+Retry after a real session opened and draft appeared but confirmation observation timed out; add turn synchronization and diagnostics.
