@@ -7,9 +7,10 @@ test('documentos recientes: solo emitidos del espacio autorizado, unión segura 
   const recent=route.slice(route.indexOf('if (params.get("recientes")'),route.indexOf('const patientId = Number(params'));
   assert.match(recent,/isStaffRole\(spaceRoleOf\(user\)\)/);
   assert.match(recent,/eq\(patients.ownerId, patientDocuments.ownerId\)/);
-  assert.match(recent,/eq\(patientDocuments.ownerId, user.userId\)/);
-  assert.match(recent,/eq\(patientDocuments.status, "emitido"\)/);
-  assert.match(recent,/orderBy\(desc\(patientDocuments.issuedAt\), desc\(patientDocuments.id\)\).limit\(10\)/);
+    assert.match(recent,/orderBy\(desc\(patientDocuments.issuedAt\), desc\(patientDocuments.id\)\).limit\(RECENT_PAGE_SIZE \+ 1\).offset\(offset\)/);
+  // El conteo por tipo usa el mismo filtro de espacio y estado que la lista.
+  assert.match(recent,/where\(and\(issued, gte\(patientDocuments.issuedAt, since\)\)\)/);
+  assert.match(recent,/const issued = and\(eq\(patientDocuments.ownerId, user.userId\), eq\(patientDocuments.status, "emitido"\)\)/);
   assert.doesNotMatch(recent,/patientDocuments\.(content|verifyToken|contentHash)/);
   assert.match(recent,/private, no-store/);
 });
@@ -22,4 +23,38 @@ test('documentos recientes: abre el paciente y el ID exacto, nunca otro document
   assert.match(panel,/setActiveDocumentId\(selected.id\)/);
   assert.match(panel,/patientId=\$\{patientId\}&id=\$\{target.id\}/);
   assert.match(panel,/documentFolio\(doc.id\)/);
+});
+
+test('documentos recientes: filtros, páginas, conteo y días en hora de Chile', async () => {
+  const lib = await import('../lib/recent-documents.ts');
+  assert.deepEqual(lib.kindsForFilter('receta'), ['receta', 'receta_magistral']);
+  assert.deepEqual(lib.kindsForFilter('todos'), []);
+  assert.equal(lib.isRecentDocumentFilter('borrador'), false);
+  assert.equal(lib.parseRecentOffset(null), 0);
+  assert.equal(lib.parseRecentOffset('20'), 20);
+  assert.equal(lib.parseRecentOffset('-1'), null);
+  assert.equal(lib.parseRecentOffset('1.5'), null);
+  assert.equal(lib.parseRecentOffset('999999'), null);
+  const counts = lib.summarizeKindCounts([{ kind: 'receta', total: 3 }, { kind: 'receta_magistral', total: 1 }, { kind: 'certificado', total: 1 }, { kind: 'orden', total: 2 }]);
+  assert.deepEqual(counts, { todos: 7, receta: 4, certificado: 1, orden: 2, consentimiento: 0 });
+  assert.equal(lib.recentSummaryText(counts, 30), 'Últimos 30 días: 4 recetas · 1 certificado · 2 órdenes');
+  assert.equal(lib.recentSummaryText(lib.summarizeKindCounts([]), 30), 'Últimos 30 días: ningún documento emitido');
+  // 12-dic-2026 21:00 UTC = 18:00 en Santiago (verano, UTC−3).
+  const now = new Date('2026-12-12T21:00:00Z');
+  assert.equal(lib.recentDayLabel('2026-12-12T12:00:00Z', now), 'Hoy');
+  // 02:30 UTC del 12 = 23:30 del 11 en Santiago → «Ayer».
+  assert.equal(lib.recentDayLabel('2026-12-12T02:30:00Z', now), 'Ayer');
+  assert.match(lib.recentDayLabel('2026-12-08T15:00:00Z', now), /^Martes, 8 de diciembre$/);
+  assert.match(lib.recentDayLabel('2025-12-08T15:00:00Z', now), /2025/);
+  assert.equal(lib.recentTime('2026-12-12T12:05:00Z'), '09:05');
+  const groups = lib.groupRecentByDay([{ issuedAt: '2026-12-12T20:00:00Z' }, { issuedAt: '2026-12-12T13:00:00Z' }, { issuedAt: '2026-12-11T13:00:00Z' }], now);
+  assert.deepEqual(groups.map(g => [g.label, g.items.length]), [['Hoy', 2], ['Ayer', 1]]);
+});
+test('documentos recientes: el panel filtra por tipo y pide más páginas sin repetir', () => {
+  const panel = read('components/documentation-panel.tsx');
+  assert.match(panel, /recientes=1&tipo=\$\{recentFilter\}/);
+  assert.match(panel, /&desde=\$\{recentDocuments.length\}/);
+  assert.match(panel, /!previous.some\(item => item.id === doc.id\)/);
+  assert.match(panel, /aria-pressed=\{recentFilter === item.value\}/);
+  assert.doesNotMatch(panel.slice(panel.indexOf('aria-label="Últimos documentos emitidos"'), panel.indexOf('aria-label="Vista previa del documento"')), /overflow-x-(auto|scroll)/);
 });
