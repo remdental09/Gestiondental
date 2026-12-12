@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { normalizePrice, type PriceMap } from "@/lib/aranceles";
 import { PRESTACIONES, PRESTACION_GROUPS, prestacionLabel } from "@/lib/prestaciones-catalog";
 import { suggestedRange } from "@/lib/prestaciones-referencia";
 import { CreatePrestacionDialog } from "@/components/create-prestacion-dialog";
 import { PRESTACION_SPECIALTIES, SPECIALTY_CATALOG_GROUP, specialtyLabel, type CustomPrestacion } from "@/lib/custom-prestaciones";
-import { PRICE_UNIT_LABEL, priceUnitFromName } from "@/lib/treatment-zones";
+import { BILLING_UNITS, type BillingUnit } from "@/lib/budget-pricing";
+import { catalogTariffKey, customTariffKey, effectiveTariffUnit, type TariffPreference, type TariffPreferences } from "@/lib/arancel-smart";
 
 const money = (amount: number) => "$" + amount.toLocaleString("es-CL");
 const fold = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -23,7 +24,7 @@ const GROUPS = PRESTACION_GROUPS.map(group => ({
 GROUPS.push({ name: OWN_ONLY_GROUP, label: "Estética y blanqueamiento (tus prestaciones)", items: [] });
 const groupOfSpecialty = (specialty: string) => SPECIALTY_CATALOG_GROUP[specialty] ?? OWN_ONLY_GROUP;
 
-export type CartItem = { key: number; label: string; code?: string; amount: number };
+export type CartItem = { key: number; label: string; code?: string; amount: number; billingUnit?: BillingUnit };
 /** Cuando el panel se abre dentro de la ficha de un paciente: permite llevar prestaciones a su presupuesto. */
 export type ArancelPatient = { name: string; budgets: Array<{ id: number; title: string }>; cart: CartItem[]; onCartChange: (items: CartItem[]) => void; onSend: (items: CartItem[], targetBudgetId: number | null) => void };
 
@@ -40,6 +41,8 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
   const [onlyPriced, setOnlyPriced] = useState(false);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [preferences, setPreferences] = useState<TariffPreferences>({});
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<Record<string, boolean>>({});
@@ -55,9 +58,9 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   useEffect(() => {
     let cancelled = false;
     fetch("/api/aranceles").then(async response => {
-      const result = await response.json() as { prices?: PriceMap; hidden?: string[]; names?: Record<string, string>; error?: string };
+      const result = await response.json() as { prices?: PriceMap; hidden?: string[]; names?: Record<string, string>; preferences?: TariffPreferences; error?: string };
       if (!response.ok) throw new Error(result.error || "No se pudo leer el arancel.");
-      if (!cancelled) { setPrices(result.prices ?? {}); setHiddenCodes(result.hidden ?? []); setNames(result.names ?? {}); setLoaded(true); }
+      if (!cancelled) { setPrices(result.prices ?? {}); setHiddenCodes(result.hidden ?? []); setNames(result.names ?? {}); setPreferences(result.preferences ?? {}); setLoaded(true); }
     }).catch(error => { if (!cancelled) { setLoadError(error instanceof Error ? error.message : "No se pudo leer el arancel."); setLoaded(true); } });
     return () => { cancelled = true; };
   }, []);
@@ -73,7 +76,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
 
   const words = useMemo(() => fold(query).trim().split(/\s+/).filter(Boolean), [query]);
   const searching = words.length > 0;
-  const customVisible = useMemo(() => customs.filter(item => (!onlyPriced || item.price !== null) && (!searching || words.every(word => fold(item.name + " " + specialtyLabel(item.specialty)).includes(word)))), [customs, onlyPriced, searching, words]);
+  const customVisible = useMemo(() => customs.filter(item => (!onlyFavorites || preferences[customTariffKey(item.id)]?.favorite) && (!onlyPriced || item.price !== null) && (!searching || words.every(word => fold(item.name + " " + specialtyLabel(item.specialty)).includes(word)))), [customs, onlyPriced, onlyFavorites, preferences, searching, words]);
   const hiddenSet = useMemo(() => new Set(hidden), [hidden]);
   const visible = useMemo(() => GROUPS.map(group => {
     const own = customVisible.filter(item => groupOfSpecialty(item.specialty) === group.name);
@@ -81,11 +84,11 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
     return {
       ...group,
       own,
-      shown: group.items.filter(item => !hiddenSet.has(item.code) && (!onlyPriced || prices[item.code] !== undefined) && (!searching || words.every(word => item.text.includes(word) || item.code.startsWith(word) || (names[item.code] !== undefined && fold(names[item.code]).includes(word))))),
+      shown: group.items.filter(item => !hiddenSet.has(item.code) && (!onlyFavorites || preferences[catalogTariffKey(item.code)]?.favorite) && (!onlyPriced || prices[item.code] !== undefined) && (!searching || words.every(word => item.text.includes(word) || item.code.startsWith(word) || (names[item.code] !== undefined && fold(names[item.code]).includes(word))))),
       priced: group.items.filter(item => !hiddenSet.has(item.code) && prices[item.code] !== undefined).length + ownAll.filter(item => item.price !== null).length,
       total: group.items.filter(item => !hiddenSet.has(item.code)).length + ownAll.length,
     };
-  }).filter(group => group.shown.length > 0 || group.own.length > 0), [customs, customVisible, hiddenSet, names, onlyPriced, prices, searching, words]);
+  }).filter(group => group.shown.length > 0 || group.own.length > 0), [customs, customVisible, hiddenSet, names, onlyPriced, onlyFavorites, preferences, prices, searching, words]);
   const totalPriced = Object.keys(prices).filter(code => !hiddenSet.has(code)).length;
 
   const commit = async (code: string, label: string) => {
@@ -177,23 +180,39 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
     } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo actualizar la prestación."); }
   };
 
-  const addToCart = (label: string, code: string | undefined, amount: number | null | undefined) => {
-    if (!patient) return;
-    patient.onCartChange([...patient.cart, { key: Date.now() + Math.random(), label, ...(code ? { code } : {}), amount: amount ?? 0 }]);
+  const updatePreference = async (key: string, patch: Partial<TariffPreference>) => {
+    setMessage("");
+    setSaving(previous => ({ ...previous, [key]: true }));
+    try {
+      const response = await fetch("/api/aranceles", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ tariffKey:key, ...patch }) });
+      const result = await response.json() as { preference?: TariffPreference; error?: string };
+      if (!response.ok || !result.preference) throw new Error(result.error || "No se pudo guardar la preferencia.");
+      const preference = result.preference;
+      setPreferences(previous => ({ ...previous, [key]: preference }));
+    } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar la preferencia."); }
+    finally { setSaving(previous => ({ ...previous, [key]: false })); }
   };
-  const addButton = (label: string, code: string | undefined, amount: number | null | undefined, testId: string) => patient
-    ? <button type="button" aria-label={`Agregar ${label} al presupuesto de ${patient.name}`} title="Agregar al presupuesto del paciente" onClick={() => addToCart(label, code, amount)} className="inline-flex items-center gap-1 rounded-lg bg-[#efe9e3] px-2 py-1.5 text-xs font-semibold text-[#594775] hover:bg-[#ece4dd]" data-testid={testId}><Plus className="size-3.5"/>Agregar</button>
+  const preferenceControls = (key: string, label: string) => <span className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
+    <button type="button" disabled={!!saving[key]} aria-label={`Favorito: ${label}`} aria-pressed={!!preferences[key]?.favorite} onClick={() => void updatePreference(key, {favorite:!preferences[key]?.favorite})} className="rounded p-1 text-[#594775] hover:bg-[#f7f1eb]"><Star className={`size-4 ${preferences[key]?.favorite ? "fill-amber-400 text-amber-600" : ""}`}/></button>
+    <select aria-label={`Unidad de cobro: ${label}`} disabled={!!saving[key]} value={preferences[key]?.unit ?? ""} onChange={e => void updatePreference(key, {unit: (e.target.value || null) as BillingUnit | null})} className="min-w-0 max-w-full rounded border border-[#e9e0d8] bg-white px-1.5 py-1 text-xs"><option value="">Sugerida: {effectiveTariffUnit(label)}</option>{BILLING_UNITS.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select>
+  </span>;
+  const addToCart = (label: string, code: string | undefined, amount: number | null | undefined, key?: string) => {
+    if (!patient) return;
+    patient.onCartChange([...patient.cart, { key: Date.now() + Math.random(), label, ...(code ? { code } : {}), amount: amount ?? 0, billingUnit: effectiveTariffUnit(label, key ? preferences[key] : code ? preferences[catalogTariffKey(code)] : undefined) }]);
+  };
+  const addButton = (label: string, code: string | undefined, amount: number | null | undefined, testId: string, key?: string) => patient
+    ? <button type="button" aria-label={`Agregar ${label} al presupuesto de ${patient.name}`} title="Agregar al presupuesto del paciente" onClick={() => addToCart(label, code, amount, key)} className="inline-flex items-center gap-1 rounded-lg bg-[#efe9e3] px-2 py-1.5 text-xs font-semibold text-[#594775] hover:bg-[#ece4dd]" data-testid={testId}><Plus className="size-3.5"/>Agregar</button>
     : null;
   const customRow = (item: CustomPrestacion, scope: "mine" | "group") => {
     const value = customDrafts[item.id] ?? (item.price !== null ? String(item.price) : "");
     return <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_150px] items-center gap-x-3 gap-y-1 px-4 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_170px_150px]" data-testid={`${scope}-row-${item.id}`}>
       {renaming === item.id
         ? <Input autoFocus maxLength={120} value={renameDraft} onChange={event => setRenameDraft(event.target.value)} onBlur={() => commitRename(item)} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") setRenaming(null); }} aria-label="Nombre de la prestación" className="h-9"/>
-        : <span className={item.price !== null ? "font-medium text-[#37353e]" : "text-[#534f61]"}>{item.name}{scope === "group" && <span className="ml-2 rounded-full bg-[#efe9e3] px-2 py-0.5 text-[11px] font-semibold text-[#594775]" data-testid={`own-badge-${item.id}`}>Mis prestaciones</span>}</span>}
+        : <span className={item.price !== null ? "font-medium text-[#37353e]" : "text-[#534f61]"}>{item.name}{scope === "group" && <span className="ml-2 rounded-full bg-[#efe9e3] px-2 py-0.5 text-[11px] font-semibold text-[#594775]" data-testid={`own-badge-${item.id}`}>Mis prestaciones</span>}{preferenceControls(customTariffKey(item.id), item.name)}</span>}
       <span className="flex items-center gap-1"><span className="text-[#6e6b7b]">$</span><Input type="text" inputMode="numeric" aria-label={`Precio de ${item.name}`} placeholder="Sin precio" value={value} data-testid={`${scope}-price-${item.id}`}
         onChange={event => setCustomDrafts(previous => ({ ...previous, [item.id]: event.target.value }))} onBlur={() => commitCustom(item)} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} className="h-9 text-right"/></span>
       <span className="col-span-2 flex items-center justify-end gap-1 sm:col-span-1">
-        {addButton(item.name, undefined, item.price, `${scope}-add-${item.id}`)}
+        {addButton(item.name, undefined, item.price, `${scope}-add-${item.id}`, customTariffKey(item.id))}
         <button type="button" aria-label={`Cambiar nombre de ${item.name}`} onClick={() => { setRenameDraft(item.name); setRenaming(item.id); }} className="rounded p-2 text-[#534f61] hover:bg-[#f7f1eb]"><Pencil className="size-4"/></button>
         <button type="button" aria-label={`Eliminar ${item.name}`} onClick={() => removeCustom(item)} className="rounded p-2 text-[#8c4a51] hover:bg-rose-50" data-testid={`${scope}-delete-${item.id}`}><Trash2 className="size-4"/></button>
       </span>
@@ -210,6 +229,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
     <div className="flex flex-wrap items-center gap-3">
       <label className="relative min-w-[240px] flex-1"><span className="sr-only">Buscar prestación</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#6e6b7b]"/><Input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar prestación o código…" className="pl-9" data-testid="aranceles-search"/></label>
       <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyPriced} onChange={event => setOnlyPriced(event.target.checked)} data-testid="aranceles-only-priced"/>Solo con precio</label>
+      <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyFavorites} onChange={event => setOnlyFavorites(event.target.checked)}/>Solo favoritos</label>
       <span className="text-sm text-[#646072]" data-testid="aranceles-count">{totalPriced} de {PRESTACIONES.length - hidden.length} con precio</span>
     </div>
     {loadError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{loadError}</p>}
@@ -240,7 +260,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
         </div>}
       </section>}
       {visible.map(group => {
-        const open = searching || onlyPriced || openGroups[group.name];
+        const open = searching || onlyPriced || onlyFavorites || openGroups[group.name];
         return <section key={group.name} className="overflow-hidden rounded-xl border border-[#e9e0d8] bg-white">
           <button type="button" aria-expanded={!!open} onClick={() => setOpenGroups(previous => ({ ...previous, [group.name]: !previous[group.name] }))} className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-[#fbf8f5] px-4 py-3 text-left hover:bg-[#f8f3ee]" data-testid={`arancel-group-${group.name}`}>
             <span className="flex min-w-0 items-center gap-2 font-semibold text-[#37353e]">{open ? <ChevronDown className="size-4 shrink-0 text-[#594775]"/> : <ChevronRight className="size-4 shrink-0 text-[#594775]"/>}{group.label}</span>
@@ -255,7 +275,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
                 <span className="hidden font-mono text-xs text-[#6e6b7b] sm:block">{item.code}</span>
                 {renamingCode === item.code
                   ? <Input autoFocus maxLength={120} value={codeDraft} onChange={event => setCodeDraft(event.target.value)} onBlur={() => commitCatalogName(item.code, item.label)} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") setRenamingCode(null); }} aria-label="Nombre de la prestación" className="order-1 h-9 sm:order-none" data-testid={`arancel-name-input-${item.code}`}/>
-                  : <span className={`order-1 sm:order-none ${prices[item.code] !== undefined ? "font-medium text-[#37353e]" : "text-[#534f61]"}`}>{names[item.code] ?? item.label}{(() => { const unit = priceUnitFromName(item.label); return unit ? <span className="ml-2 rounded bg-[#f7f1eb] px-1.5 py-0.5 text-[11px] font-semibold text-[#594775]" data-testid={`unit-${item.code}`}>{PRICE_UNIT_LABEL[unit]}</span> : null; })()}{names[item.code] && <span className="ml-2 text-[11px] font-normal text-[#9e9bb0]" title={`Nombre original: ${item.label}`}>(editada)</span>}</span>}
+                  : <span className={`order-1 sm:order-none ${prices[item.code] !== undefined ? "font-medium text-[#37353e]" : "text-[#534f61]"}`}>{names[item.code] ?? item.label}<span className="ml-2 rounded bg-[#f7f1eb] px-1.5 py-0.5 text-[11px] font-semibold text-[#594775]" data-testid={`unit-${item.code}`}>{effectiveTariffUnit(item.label, preferences[catalogTariffKey(item.code)])}</span>{names[item.code] && <span className="ml-2 text-[11px] font-normal text-[#9e9bb0]" title={`Nombre original: ${item.label}`}>(editada)</span>}{preferenceControls(catalogTariffKey(item.code), names[item.code] ?? item.label)}</span>}
                 {range ? <span className="order-3 col-span-2 text-xs text-[#9e9bb0] sm:order-none sm:col-span-1 sm:text-right" title={`Sugerencia orientativa: 60%–110% del valor referencial 2026 del arancel (${money(range.reference)}). No es un precio oficial.`} data-testid={`arancel-range-${item.code}`}>{money(range.low)} – {money(range.high)}</span> : <span className="order-3 hidden sm:block"/>}
                 <span className="order-2 flex items-center gap-1 sm:order-none">
                   <span className="text-[#6e6b7b]">$</span>

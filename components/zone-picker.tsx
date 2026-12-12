@@ -38,6 +38,7 @@ export function WherePicker({ item, onChange }: { item: BudgetItem; onChange: (p
   const kind: Kind = pending ?? kindOf(item.zone);
   const dentition: Dentition = current?.dentition ?? localDentition;
   const unit = priceUnitFromName(item.label);
+  const billingUnit = item.billingUnit ?? unit;
   const suggested = suggestedZoneKind(unit);
   const isSuggested = (k: Kind) => unit === "boca" ? k === "boca" : unit === "arcada" ? k === "arc-sup" || k === "arc-inf" : Boolean(suggested && GROUP_OF[k] === suggested);
   const teeth = item.teeth ?? [];
@@ -85,7 +86,7 @@ export function WherePicker({ item, onChange }: { item: BudgetItem; onChange: (p
     <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tipo de zona">
       {KINDS.map(({ kind: k, text }) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => pickKind(k)} className={chip(kind === k) + (isSuggested(k) && kind !== k ? " ring-2 ring-[#ef895f]/50" : "")}>{text}</button>)}
     </div>
-    {unit && <p className="text-xs text-[#6e6b7b]">Tu arancel se cobra {PRICE_UNIT_LABEL[unit].toLowerCase()}.</p>}
+    {billingUnit && <p className="text-xs text-[#6e6b7b]">Unidad de cobro: {billingUnit}. La zona no cambia la cantidad facturada.</p>}
     {pending && <p className="text-xs text-[#7c3a16]" data-testid="where-pending">Elige {pending === "grupo" ? "un grupo" : `un ${pending}`}; mientras no elijas, se mantiene lo anterior{summary ? ` (${summary})` : ""}.</p>}
     {options.length > 0 && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Zona">
       {options.map(o => { const active = current?.option.key === o.key && current.dentition === dentition; return <button key={o.key} type="button" aria-pressed={active} onClick={() => active ? pickKind("piezas") : setZone(o.key)} className={chip(active)} title={o.range}>{o.label}<span className={"ml-1 text-xs " + (active ? "text-white/80" : "text-[#6e6b7b]")}>{o.range}</span></button>; })}
