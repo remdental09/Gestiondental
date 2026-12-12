@@ -378,30 +378,45 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.list === true) return { done: true, patient: patient.name, email: patient.email, candidates, message: candidates.length ? "Lee los folios, fechas y resúmenes; pregunta cuál quiere. No se ha emitido ni enviado nada." : "No hay documentos vigentes de este tipo en esta ficha." };
       const saved = selection.selected;
       if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
-      if (args.email === true && !selection.specified) return { done: false, emailed: false, candidates, message: `Confirma con el profesional el envío de ${saved.title}, folio ${documentFolio(saved.id)}, a ${patient.name} (${patient.email || "sin correo registrado"}). Usa documentId ${saved.id} y sigue la confirmación por voz. No se envió nada.` };
+      const rxDraft=saved.status==="borrador"&&isPrescriptionKind(saved.kind);
       let confirmedTo: string | undefined;
-      if (args.email === true) {
-        if (saved.status === "borrador" && args.emit !== true) return { done: false, emailed: false, candidates: [describeDocumentFolio(saved)], message: "Es un borrador. Si el profesional solicita emitir y enviar, repite con emit=true para preparar la confirmación." };
+      let rxReview: {fingerprint:string;confirmed:true;reason:string;source:string;channel:"voice"} | undefined;
+      if (args.email === true || rxDraft && (args.emit === true || args.print === true)) {
         try {
-          const response = await fetch(`/api/documentos/enviar?id=${saved.id}`, { cache: "no-store" });
-          const data = await response.json() as { preview?: { patientName: string; to: string; from: string }; error?: string };
-          if (!response.ok || !data.preview) throw new Error(data.error || "No se pudo preparar el correo.");
-          confirmedTo = data.preview.to;
-          const confirmArgs = { ...args, patientId: patient.id, recipient: confirmedTo, documentId: saved.id, status: saved.status, content: saved.content };
-          if (!takeVoiceConfirmation("fill_clinical_document", confirmArgs)) return { ...askVoiceConfirmation("fill_clinical_document", confirmArgs, `¿Confirmas ${saved.status === "borrador" ? "emitir y " : ""}enviar ${saved.title}, folio ${documentFolio(saved.id)}, de ${data.preview.patientName} a ${confirmedTo}?`), candidates: [describeDocumentFolio(saved)], emailed: false };
-        } catch (failure) { return { done: false, emailed: false, message: failure instanceof Error ? failure.message : "No se pudo preparar el correo." }; }
+          let recipientName=patient.name;
+          if (args.email === true) {
+            const response = await fetch(`/api/documentos/enviar?id=${saved.id}`, { cache: "no-store" });
+            const data = await response.json() as { preview?: { patientName: string; to: string; from: string }; error?: string };
+            if (!response.ok || !data.preview) throw new Error(data.error || "No se pudo preparar el correo.");
+            confirmedTo=data.preview.to;recipientName=data.preview.patientName;
+          }
+          let fingerprint="",clinicalAlerts:string[]=[],requiresClinicalReason=false;
+          if(rxDraft){
+            const response=await fetch("/api/documentos/revision-emision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:saved.id,patientId:patient.id}),cache:"no-store"});
+            const data=await response.json() as {documentId?:number;patientId?:number;content?:string;fingerprint?:string;review?:{issues:{kind:string;message:string}[]};error?:string};
+            if(!response.ok||data.documentId!==saved.id||data.patientId!==patient.id||data.content!==saved.content||!data.fingerprint||!Array.isArray(data.review?.issues))throw Error(data.error||"No se pudo comprobar la receta; verifica el borrador.");
+            fingerprint=data.fingerprint;
+            clinicalAlerts=data.review.issues.filter(i=>i.kind==="major").map(i=>i.message);
+            requiresClinicalReason=clinicalAlerts.length>0;
+          }
+          const confirmArgs={...args,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint};
+          const question=`¿Confirmas ${saved.status==="borrador"?"emitir":args.email===true?"enviar":"imprimir"}${saved.status==="borrador"&&args.email===true?" y enviar":saved.status==="borrador"&&args.print===true?" e imprimir":""} ${saved.title}, folio ${documentFolio(saved.id)}, de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?${requiresClinicalReason?" Hay una alerta clínica importante; indica tu fundamento.":""}`;
+          const reason=requiresClinicalReason&&typeof args.answer==="string"?args.answer.trim():"";
+          if ((requiresClinicalReason&&!reason) || !takeVoiceConfirmation("fill_clinical_document",confirmArgs)) return {...askVoiceConfirmation("fill_clinical_document",confirmArgs,question),clinicalAlerts,requiresClinicalReason,documentId:saved.id,candidates:[describeDocumentFolio(saved)],emitted:false,emailed:false};
+          if(rxDraft)rxReview={fingerprint,confirmed:true,reason,source:"",channel:"voice"};
+        } catch (failure) { return { done:false,emitted:false,emailed:false,message:failure instanceof Error?failure.message:"No se pudo preparar la operación." }; }
       }
       // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
       setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])].sort((a, b) => b.id - a.id) }));
       let doc = saved;
       if (doc.status === "borrador") {
-        if (isPrescriptionKind(doc.kind)) { setActiveDocumentId(doc.id); return {done:false,emitted:false,message:"La receta está guardada. El profesional debe completar personalmente la revisión farmacológica en su vista previa; después puedo imprimirla o enviarla."}; }
+        if (isPrescriptionKind(doc.kind) && !rxReview) return {done:false,emitted:false,message:"Confirma la emisión del folio por voz."};
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
-        if (args.emit !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
+        if (args.emit !== true && !rxReview) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
         try {
-          const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
+          const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id, ...(rxReview ? { rxReview } : {}) }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
-          if (!response.ok || !data.document) throw new Error(data.error || "No se pudo emitir el documento.");
+          if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
           doc = data.document;
           patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
         } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
@@ -443,7 +458,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const result = await saveDraft({ kind: docKind, content: change.content });
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.revision = 0; voice.skipped = [];
-      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Pregunta «¿la emito con QR y la imprimo?»; con su sí llama emit=true, print=true y documentId ${result.document.id}.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
+      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }
