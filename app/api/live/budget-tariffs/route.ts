@@ -1,4 +1,5 @@
-import { getChatGPTUser, managesSpace, personalIdOf } from "@/app/chatgpt-auth";
+import { getChatGPTUser, spaceRoleOf, personalIdOf } from "@/app/chatgpt-auth";
+import { canUseVoiceBudgetTariffs } from "@/lib/role-policy";
 import { loadHidden, loadNames, loadPrices, loadTariffPreferences } from "@/app/aranceles-db";
 import { listCustom } from "@/app/custom-prestaciones-db";
 import { PRESTACIONES, prestacionLabel } from "@/lib/prestaciones-catalog";
@@ -11,7 +12,7 @@ export const dynamic="force-dynamic";
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 export async function POST(request:Request){
  const user=await getChatGPTUser();
- if(!user||!managesSpace(user)||request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Acceso no autorizado."},403);
+ if(!user||!canUseVoiceBudgetTariffs(spaceRoleOf(user))||request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Acceso no autorizado."},403);
  const raw:unknown=await request.json().catch(()=>null);
  if(!raw||typeof raw!=="object"||Array.isArray(raw))return json({error:"Solicitud inválida."},400);
  const body=raw as Record<string,unknown>;

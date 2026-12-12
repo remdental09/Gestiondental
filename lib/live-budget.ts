@@ -1,4 +1,4 @@
-import { budgetItemsProblem, budgetTotals, normalizeBudgetItems, withoutBlankBudgetRows, type BudgetItem } from "./budget-plans.ts";
+import { hasBudgetClinicalHistory, preservesBudgetClinicalHistory, budgetItemsProblem, budgetTotals, normalizeBudgetItems, withoutBlankBudgetRows, type BudgetItem } from "./budget-plans.ts";
 import { BILLING_UNITS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "./budget-pricing.ts";
 import { parseZone } from "./treatment-zones.ts";
 import { validTariffKey } from "./arancel-smart.ts";
@@ -42,7 +42,7 @@ export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<stri
  if(op!=="add"&&(!(typeof index==="number"&&Number.isInteger(index)&&index>=0&&index<items.length)))return error("Usa el índice exacto de la prestación.");
  if(op==="remove"){
   if(items.length===1)return error("El plan necesita al menos una prestación.");
-  if(items[index as number].doneOn||items[index as number].status)return error("No quites una prestación con historial clínico por voz.");
+  if(hasBudgetClinicalHistory(items[index as number]))return error("No quites una prestación con historial clínico por voz.");
   return {ok:true as const,title,items:items.filter((_,i)=>i!==index)};
  }
  if(op!=="add"&&op!=="update")return error("Operación no válida.");
@@ -72,6 +72,7 @@ export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<stri
  const updated=op==="add"?[...(blank?[]:items),next]:items.map((item,i)=>i===index?next:item);
  const problem=budgetItemsProblem(updated,true);
  const normalized=problem?null:normalizeBudgetItems(updated,true);
+ if(normalized&&!preservesBudgetClinicalHistory(items,normalized))return error("No cambies la identidad, zona o historial de una prestación realizada o iniciada. Conserva la prestación original; puedes corregir su precio o etapa.");
  return normalized?{ok:true as const,title,items:normalized}:error(problem?.message??"Revisa el plan.");
 }
 

@@ -97,3 +97,21 @@ test("voz reutiliza PDF y envío reales, no llama a un motor alternativo",()=>{
  assert.match(dialog,/uncertainDelivery.current=true/);
  assert.match(panel,/waitBudgetDelivery\(patientId,budgetId,current\)/);
 });
+
+import {preservesBudgetClinicalHistory} from "../lib/budget-plans.ts";
+import {canUseVoiceBudgetTariffs} from "../lib/role-policy.ts";
+test("historial clínico no puede transformarse en otra prestación ni perderse",()=>{
+ const old={label:"Corona",amount:100000,itemId:"old",doneOn:"2026-12-01",startedOn:"2026-11-28",professional:"Dentista ficticio",teeth:[36]};
+ for(const patch of [{label:"Extracción"},{teeth:[46]},{zone:"perm:arc-sup"},{tariffKey:"custom:42"}])assert.equal(editVoiceBudget("Plan",[old],{operation:"update",index:0,row:patch},patch.tariffKey?tariff:undefined).ok,false);
+ assert.equal(preservesBudgetClinicalHistory([old],[{...old,doneOn:undefined}]),false);
+ assert.equal(preservesBudgetClinicalHistory([old],[{...old,professional:"Otro"}]),false);
+ assert.equal(preservesBudgetClinicalHistory([old],[]),false);
+ assert.equal(preservesBudgetClinicalHistory([old],[{...old,amount:110000,phase:"Fase 2"}]),true);
+ const legacy={...old,itemId:undefined};assert.equal(preservesBudgetClinicalHistory([legacy],[{...legacy,itemId:"assigned"}]),true);
+ assert.equal(editVoiceBudget("Plan",[{...old,doneOn:undefined,status:undefined},{label:"Otro",amount:1}],{operation:"remove",index:0}).ok,false);
+});
+test("arancel por voz limitado a los tres roles profesionales y al propietario personal",()=>{
+ for(const role of ["titular","admin","dentista"])assert.equal(canUseVoiceBudgetTariffs(role),true);
+ for(const role of ["recepcion","asistente",undefined,"otro"])assert.equal(canUseVoiceBudgetTariffs(role),false);
+ const route=readFileSync(new URL("../app/api/live/budget-tariffs/route.ts",import.meta.url),"utf8");assert.match(route,/canUseVoiceBudgetTariffs\(spaceRoleOf\(user\)\)/);assert.match(route,/personalIdOf\(user\)/);
+});

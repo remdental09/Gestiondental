@@ -201,6 +201,17 @@ export function preservesPaidBudgetRows(previous: BudgetItem[], next: BudgetItem
   });
 }
 
+/** A budget edit must never silently turn clinical history into a different treatment. */
+export const hasBudgetClinicalHistory = (item:BudgetItem):boolean => !!(item.doneOn || item.startedOn || item.status || item.professional);
+export function preservesBudgetClinicalHistory(previous:BudgetItem[],next:BudgetItem[]):boolean {
+  const signature=(item:BudgetItem)=>JSON.stringify([item.label,item.code??null,item.customTariffId??null,item.zone??"",item.area??"",[...(item.teeth??[])].sort((a,b)=>a-b),[...(item.surfaces??[])].sort(),item.doneOn??"",item.startedOn??"",item.status??"",item.professional??""]);
+  return previous.every((item,index)=>{
+    if(!hasBudgetClinicalHistory(item))return true;
+    const candidate=item.itemId?next.find(row=>row.itemId===item.itemId):next[index];
+    return !!candidate&&signature(item)===signature(candidate);
+  });
+}
+
 /** Preserve the exact rounding of historical rows; new structured prices use integer basis points. */
 export function budgetItemDiscount(item: BudgetItem): number {
   if (item.discountAmount !== undefined) return item.discountAmount;

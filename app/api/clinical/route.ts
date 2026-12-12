@@ -32,7 +32,7 @@ import { getDb } from "@/db";
 import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { isToothBlank, removableEvents, toothNotes } from "@/lib/tooth-clear";
-import { budgetVersionData, sameBudgetContents, budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, preservesPaidBudgetRows, validIsoDate, withBudgetItemIds, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
+import { hasBudgetClinicalHistory, preservesBudgetClinicalHistory, budgetVersionData, sameBudgetContents, budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, preservesPaidBudgetRows, validIsoDate, withBudgetItemIds, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
 import { budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, trashGroup, type TrashDb } from "@/app/budget-trash";
 import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
@@ -1067,6 +1067,7 @@ async function handlePost(request: Request) {
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
       const relationship = decodeBudgetData(existing.items);
       if (input.expectedBudgetVersion !== undefined && (typeof input.expectedBudgetVersion !== "string" || input.expectedBudgetVersion !== budgetVersionData({title:existing.title,status:existing.status,...relationship}))) return error("El presupuesto cambió desde que lo abriste. Revisa la versión actual antes de guardar.",409);
+      if(!preservesBudgetClinicalHistory(relationship.items,items))return error("No se puede cambiar ni borrar la identidad o historial de una prestación iniciada o realizada desde el editor de presupuesto. Conserva su historial; puedes modificar precio y etapa.",409);
       const updatedTotal = budgetTotals(items).total;
       const linkedPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
       if (linkedPayments.length && !preservesPaidBudgetRows(relationship.items, items)) return error("Este plan tiene abonos. Para conservar sus asignaciones, mantén las prestaciones originales en su posición; puedes editar precios y etapas o agregar prestaciones al final.", 409);
@@ -1132,6 +1133,7 @@ async function handlePost(request: Request) {
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
       const data = decodeBudgetData(existing.items);
       if (index >= data.items.length) return error("La prestación ya no existe en este plan.", 404);
+      if(hasBudgetClinicalHistory(data.items[index]))return error("Esta prestación tiene historial clínico. No se puede quitar silenciosamente desde el presupuesto.",409);
       const items = data.items.filter((_, itemIndex) => itemIndex !== index);
       const linkedPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
       const paid = linkedPayments.reduce((sum, payment) => sum + payment.amount, 0);
