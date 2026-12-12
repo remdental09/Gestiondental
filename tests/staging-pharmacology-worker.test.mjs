@@ -8,6 +8,6 @@ test("Worker local aislado: D1 batch de emisión y comprobante", {timeout:150000
  const {stdout}=await run(process.execPath,[fileURLToPath(new URL("../scripts/run-staging-pharmacology.mjs",import.meta.url))],{timeout:145000,maxBuffer:1024*1024});
  const result=JSON.parse(stdout);
  assert.equal(result.allPassed,true);
- assert.equal(result.outcomes.length,29);
+ assert.equal(result.outcomes.length,30);
  assert.ok(result.outcomes.every(c=>c.pass===true));
 });
