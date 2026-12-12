@@ -97,14 +97,33 @@ test("una escritura decidida en bajo no se ejecuta; en el nivel base sí", () =>
   assert.equal(r.mustRetry("list_agenda", "low"), false);
 });
 
-test("sin confirmación se deja de adaptar, se pide volver al base y ya no se bloquea nada", async () => {
+test("sin confirmación se deja de adaptar, se pide volver al base y el freno sigue hasta confirmarlo", async () => {
   const c = channel();
   const r = new AdaptiveReasoning(c.send, "medium", true, 20);
   assert.equal(await r.set("high"), false);
   assert.equal(r.enabled, false);
-  assert.equal(c.sent.at(-1).session.delegation.responses.reasoning.effort, "medium");
-  assert.equal(r.mustRetry("create_appointment", "low"), false);
-  assert.equal(await r.set("low"), false);
+  assert.equal(r.mustRetry("create_appointment", "low"), true); // el freno no se apaga con la adaptación
+  assert.equal(await r.set("low"), false); // ya no se piden niveles distintos del base
+});
+
+test("bajó a low y la subida no se confirma: las escrituras siguen frenadas hasta confirmar el base", async () => {
+  const c = channel();
+  const r = new AdaptiveReasoning(c.send, "medium", true, 30);
+  const lowering = r.set("low");
+  await Promise.resolve();
+  r.handle({ type: "session.updated", client_event_id: c.sent[0].event_id, session: { delegation: { responses: { reasoning: { effort: "low" } } } } });
+  assert.equal(await lowering, true);
+  assert.equal(await r.set("medium"), false); // la subida vence sin respuesta
+  assert.equal(r.floor(), "low");
+  assert.equal(r.mustRetry("save_clinical_review", "low"), true);
+  assert.equal(r.active, true);
+  // Se pidió volver al base; al confirmarse, el nivel vuelve a contar como base.
+  const reset = c.sent.at(-1);
+  assert.equal(reset.session.delegation.responses.reasoning.effort, "medium");
+  r.handle({ type: "session.updated", client_event_id: reset.event_id, session: { delegation: { responses: { reasoning: { effort: "medium" } } } } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(r.floor(), "medium");
+  assert.equal(r.active, false);
 });
 
 test("un error de OpenAI para esa actualización cuenta como no confirmada", async () => {
@@ -115,6 +134,7 @@ test("un error de OpenAI para esa actualización cuenta como no confirmada", asy
   r.handle({ type: "error", error: { event_id: c.sent[0].event_id, message: "x" } });
   assert.equal(await pending, false);
   assert.equal(r.enabled, false);
+  assert.equal(r.floor(), "medium"); // nunca se confirmó el bajo, y la vuelta al base no hace falta
 });
 
 test("apagado desde la configuración no envía nada", async () => {

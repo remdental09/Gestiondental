@@ -7,7 +7,7 @@ import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
-import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
+import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
 import { DictationHandoff, HANDOFF_TEXT, handoffPhase, speakHandoffNotice, type HandoffNotice } from "@/lib/live-dictation-handoff";
@@ -961,11 +961,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 recordLiveFailure({ tool: item.name, screen: describeScreen(current), message: failure, names: current?.patient ? [current.patient] : [] });
               }
               // La respuesta que sigue piensa según lo que se hizo (leer = rápido; clínico o ambiguo = con calma).
-              if (reasoning?.enabled && reasoning === reasoningRef.current) {
-                const wanted = retryReasoning ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline);
+              if (reasoning && (reasoning.enabled || retryReasoning) && reasoning === reasoningRef.current) {
+                const wanted = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline);
                 for (let waited = 0; activeResponseIdsRef.current.size > 0 && waited < 1000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
-                if (activeResponseIdsRef.current.size === 0) await reasoning.set(wanted);
-                else if (retryReasoning) reasoning.disable();
+                const applied = activeResponseIdsRef.current.size === 0 && await reasoning.set(wanted);
+                if (!applied && retryReasoning) { reasoning.disable(); output = reasoningUnavailableOutput(); }
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               if (channel.readyState === "open") {
@@ -987,7 +987,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             responseBusyRef.current = activeResponseIdsRef.current.size > 0 || awaitingToolReplyRef.current;
             // Terminó la tarea delegada: la siguiente orden parte del nivel base.
             const reasoning = reasoningRef.current;
-            if (reasoning?.enabled && !responseBusyRef.current && pendingCallsRef.current === 0) void reasoning.set(reasoning.baseline);
+            if (reasoning?.active && !responseBusyRef.current && pendingCallsRef.current === 0) void reasoning.set(reasoning.baseline);
             markWork();
           }
         }
@@ -1091,7 +1091,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (data.credit) startCreditTimer(data.credit);
       sessionIdRef.current = data.sessionId;
       const adaptive = data.reasoning;
-      reasoningRef.current = adaptive ? new AdaptiveReasoning(event => { const open = channelRef.current; if (!open || open.readyState !== "open") return false; open.send(JSON.stringify(event)); return true; }, adaptive.baseline, adaptive.adaptive) : null;
+      // Atado al canal de esta sesión: un aviso tardío de una sesión anterior nunca llega a la siguiente.
+      const boundChannel = channelRef.current;
+      reasoningRef.current = adaptive ? new AdaptiveReasoning(event => { if (!boundChannel || channelRef.current !== boundChannel || boundChannel.readyState !== "open") return false; boundChannel.send(JSON.stringify(event)); return true; }, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
       const sendEvent = (event: unknown) => { const open = channelRef.current; if (!open || open.readyState !== "open") return false; open.send(JSON.stringify(event)); return true; };
       enginesRef.current = Array.isArray(data.engines) && data.engines.length ? new EngineSwitch(sendEvent, data.engines) : null;

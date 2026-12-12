@@ -64,6 +64,8 @@ export const ADAPTIVE_REASONING_INSTRUCTION = "Si una función devuelve retryWit
 
 /** Respuesta para una escritura decidida con el nivel rebajado: no se ejecutó. */
 export const reasoningRetryOutput = () => JSON.stringify({ executed: false, retryWithHigherReasoning: true, message: "No se ejecutó: vuelve a evaluar la orden y, si corresponde, repite la llamada." });
+/** No se pudo volver al nivel base: la escritura no se hizo y no conviene insistir. */
+export const reasoningUnavailableOutput = () => JSON.stringify({ executed: false, error: "No pude preparar esta acción con seguridad. Dile al profesional que no se hizo y que cierre y vuelva a abrir Niza para intentarlo." });
 
 /** Configuración que la ruta de sesión entrega al panel. */
 export type AdaptiveConfig = { baseline: ReasoningProfile; adaptive: boolean };
@@ -74,12 +76,16 @@ export function adaptiveConfig(effort: string | null | undefined, flag?: string)
 
 type Send = (event: unknown) => boolean;
 
-/** Lleva el nivel vigente de la delegación. `floor()` es prudente: al bajar se asume bajado desde el envío; al subir, solo tras la confirmación de OpenAI. */
+/** Lleva el nivel vigente de la delegación. `floor()` es prudente: al bajar se asume bajado desde el envío; al subir, solo tras la confirmación de OpenAI.
+ * Dos interruptores separados: la adaptación (pedir niveles distintos del base) se apaga ante un cambio sin confirmar,
+ * pero el freno de escrituras sigue mientras no se confirme la vuelta al nivel base.
+ */
 export class AdaptiveReasoning {
   private confirmed: ReasoningProfile;
   private pending: { id: string; effort: ReasoningProfile; done: (ok: boolean) => void } | null = null;
   private chain: Promise<unknown> = Promise.resolve();
-  private on: boolean;
+  private adapting: boolean;
+  private readonly guard: boolean;
   private seq = 0;
   private readonly send: Send;
   readonly baseline: ReasoningProfile;
@@ -89,27 +95,33 @@ export class AdaptiveReasoning {
     this.baseline = baseline;
     this.timeoutMs = timeoutMs;
     this.confirmed = baseline;
-    this.on = enabled;
+    this.adapting = enabled;
+    this.guard = enabled;
   }
-  get enabled() { return this.on; }
+  /** ¿Se siguen pidiendo niveles distintos del base? */
+  get enabled() { return this.adapting; }
+  /** ¿Hay que seguir vigilando el nivel (adaptación activa o vuelta al base sin confirmar)? */
+  get active() { return this.adapting || (this.guard && (this.confirmed !== this.baseline || !!this.pending)); }
   floor(): ReasoningProfile { return this.pending ? lowest(this.confirmed, this.pending.effort) : this.confirmed; }
-  /** ¿Esta llamada se decidió con menos nivel del que exige para ejecutarse? */
-  mustRetry(name: string, decidedWith: ReasoningProfile): boolean { return this.on && below(decidedWith, requiredReasoning(name, this.baseline)); }
-  /** Pide un nivel y espera la confirmación. Si falla, se apaga la adaptación y se intenta volver al base. */
+  /** ¿Esta llamada se decidió con menos nivel del que exige para ejecutarse? El freno no se apaga con la adaptación. */
+  mustRetry(name: string, decidedWith: ReasoningProfile): boolean { return this.guard && below(decidedWith, requiredReasoning(name, this.baseline)); }
+  private request(effort: ReasoningProfile): Promise<boolean> {
+    const id = "speakdent_reasoning_" + (++this.seq);
+    return new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => finish(false), this.timeoutMs);
+      const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
+      this.pending = { id, effort, done: finish };
+      let sent = false;
+      try { sent = this.send(reasoningUpdate(effort, id)); } catch { sent = false; }
+      if (!sent) finish(false);
+    });
+  }
+  /** Pide un nivel y espera la confirmación. Sin adaptación solo se admite volver al base. Si falla, se apaga la adaptación. */
   set(effort: ReasoningProfile): Promise<boolean> {
     const run = async () => {
-      if (!this.on) return false;
+      if (!this.guard || (!this.adapting && effort !== this.baseline)) return false;
       if (effort === this.confirmed && !this.pending) return true;
-      const id = "speakdent_reasoning_" + (++this.seq);
-      const ok = await new Promise<boolean>(resolve => {
-        const timer = setTimeout(() => finish(false), this.timeoutMs);
-        const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
-        this.pending = { id, effort, done: finish };
-        let sent = false;
-        try { sent = this.send(reasoningUpdate(effort, id)); } catch { sent = false; }
-        if (!sent) finish(false);
-      });
-      if (ok) { this.confirmed = effort; return true; }
+      if (await this.request(effort)) { this.confirmed = effort; return true; }
       this.disable();
       return false;
     };
@@ -127,10 +139,11 @@ export class AdaptiveReasoning {
       if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
     }
   }
-  /** Sin confirmación no se sabe el nivel: se deja de adaptar y se pide volver al base (mejor esfuerzo). */
+  /** Sin confirmación no se sabe el nivel: se deja de adaptar y se pide volver al base. El freno sigue hasta que OpenAI lo confirme. */
   disable(): void {
-    if (!this.on) return;
-    this.on = false;
-    try { this.send(reasoningUpdate(this.baseline, "speakdent_reasoning_reset")); } catch { /* el canal ya cerró */ }
+    if (!this.adapting) return;
+    this.adapting = false;
+    if (this.pending || this.confirmed === this.baseline) return;
+    void this.request(this.baseline).then(ok => { if (ok) this.confirmed = this.baseline; });
   }
 }
