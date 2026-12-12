@@ -92,17 +92,19 @@ test("el enlace de firma sirve solo si está pendiente y no venció", () => {
   assert.equal(signUrl("https://speakdent.cl/", "TOKEN"), "https://speakdent.cl/api/firmar?t=TOKEN");
 });
 
-test("la identidad en el enlace compara los últimos 4 caracteres del documento, con RUT o documento extranjero", () => {
+test("la identidad en el enlace compara el documento completo, con RUT o documento extranjero", () => {
   assert.equal(identityRequired("123456785"), true);
   assert.equal(identityRequired(null), false);
   assert.equal(identityRequired("12"), false);
-  assert.equal(identityMatches("6785", "123456785"), true);
+  assert.equal(identityMatches("6785", "123456785"), false);
   assert.equal(identityMatches("12.345.678-5", "123456785"), true, "con puntos y guion");
-  assert.equal(identityMatches("6.785", "123456785"), true);
+  assert.equal(identityMatches("6.785", "123456785"), false);
+  assert.equal(identityMatches("993456785", "123456785"), false, "mismo sufijo no basta");
+  assert.equal(identityMatches("c789", "AB-C789"), false);
   assert.equal(identityMatches("0000", "123456785"), false);
   assert.equal(identityMatches("785", "123456785"), false, "faltan caracteres");
   assert.equal(identityMatches("", "123456785"), false);
-  assert.equal(identityMatches("c789", "AB-C789"), true, "documento extranjero, sin distinguir mayúsculas");
+  assert.equal(identityMatches("ab-c789", "AB-C789"), true, "documento extranjero, sin distinguir mayúsculas");
   assert.equal(identityMatches("", null), true, "sin documento en la ficha no se puede exigir");
 });
 
