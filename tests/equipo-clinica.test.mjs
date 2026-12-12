@@ -204,7 +204,7 @@ test("interfaz: la evolución de otro profesional muestra su autor y no ofrece e
   assert.ok(history.includes('note.mine === false && <p') && history.includes('data-testid="note-author"'));
   assert.ok(history.includes("{note.mine !== false && <div"));
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
-  assert.ok(page.includes("<ClinicSpaceBar/>") && page.includes("<EquipoPanel/>"));
+  assert.ok(page.includes("<ClinicSpaceBar prepareSpaceChange={prepareBudgetSpaceChange}/>") && page.includes("<EquipoPanel/>"));
 });
 
 test("revisión: panel de desarrollador por id personal; importar desde Drive y enviar la agenda solo administradores; transcripción por persona", () => {
