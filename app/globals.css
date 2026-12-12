@@ -341,6 +341,10 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .postit-gl .postit-note { height: 100%; }
 .postit-gl .postit-fly * { animation: none; }
 
+/* Después del primer vuelo (o si se pierde WebGL), la nota HTML queda visible e interactiva sin volver a volar. */
+.postit-static .postit-fly, .postit-static .postit-tape, .postit-static .postit-x { animation: none; }
+.postit-static .postit-note::after, .postit-static .postit-dust { animation: none; display: none; }
+
 /* La X de cerrar aparece cuando el post-it ya se pegó (con «reducir movimiento», de inmediato). */
 .postit-x { animation: postit-x-in .35s ease-out 3.5s both; }
 @keyframes postit-x-in { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
