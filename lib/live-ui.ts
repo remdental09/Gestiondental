@@ -24,7 +24,7 @@ export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(
 const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carrito de prestaciones)\b/;
 export const isHumanBudgetControl = (label: string) => HUMAN_BUDGET.test(normalizeLabel(label));
 export const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
-export const HUMAN_MESSAGE = "Los presupuestos los revisa una persona. Puedo abrir la sección para que la revises.";
+export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto.";
 
 
 export const liveUiFunctions = [
@@ -32,7 +32,7 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "press_button",
     strict: false,
-    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Los presupuestos son de revisión humana: para mostrarlos solo usa open_section u open_patient_record. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
+    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Para presupuestos usa las herramientas específicas de Smart Budget; no uses controles genéricos para modificar el editor ni emitir documentos. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
     parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" }, answer: { type: "string", description: "Respuesta dictada cuando la app pide escribir algo (por ejemplo el motivo de un rechazo)" }, ...VOICE_CONFIRM_PROPERTY }, required: ["label"], additionalProperties: false },
   },
   {

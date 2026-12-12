@@ -10,6 +10,8 @@ import { embeddedPdfWorks } from "@/lib/pdf-embed";
 import { checkBudgetFormat, previewActions, type BudgetClinicData, type BudgetFormat } from "@/lib/budget-format";
 import type { BudgetPlan } from "@/components/budget-plan";
 import { readDocumentProof, type BudgetDocumentProof } from "@/lib/budget-document-proof";
+import { matchesBudgetMailReview, registerBudgetDelivery, type BudgetVoiceMailReview } from "@/lib/live-budget-delivery";
+import { readEmailAloud } from "@/lib/spoken-email";
 
 type PrintMode = "detailed" | "total" | "no-prices";
 
@@ -44,7 +46,11 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const allUndefined = budget.items.length > 0 && budget.items.every(item => item.amount === 0);
   const [mode, setMode] = useState<PrintMode>(allUndefined ? "no-prices" : "detailed");
   const [busy, setBusy] = useState<"" | "preview" | "send" | "save" | "share">("");
-  const [target, setTarget] = useState<{ to: string; from: string } | null>(null);
+  const [target, setTargetState] = useState<{ to: string; from: string } | null>(null);
+  const targetRef=useRef<{to:string;from:string}|null>(null);
+  const preparing=useRef(false);
+  const [resend,setResend]=useState<{receiptId:string;token:number;digest:string;to:string;from:string}|null>(null);
+  const setTarget=(next:{to:string;from:string}|null)=>{targetRef.current=next;setTargetState(next);};
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   // Diseño: el guardado (lo que usa el correo) y el borrador que se está viendo.
   const [saved, setSaved] = useState<BudgetFormat | null>(null);
@@ -59,6 +65,12 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [refresh, setRefresh] = useState(0);
   const sending = useRef(false);
+  const voiceReview=useRef<BudgetVoiceMailReview|null>(null);
+  const uncertainDelivery=useRef(false);
+  const [pendingDelivery,setPendingDelivery]=useState<{receiptId:string;state:string;createdAt:string;canReconcile:boolean}|null>(null);
+  const [deliveryUncertain,setDeliveryUncertain]=useState(false);
+  const markUncertain=(pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean})=>{uncertainDelivery.current=true;setDeliveryUncertain(true);if(pending)setPendingDelivery(pending);};
+  const closingPreview=useRef(false);
   const [renderedKey, setRenderedKey] = useState("");
   const requestToken = useRef(0);
   const [problem, setProblem] = useState<string | null>(null);
@@ -69,6 +81,16 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const [embedded] = useState(() => typeof navigator === "undefined" || embeddedPdfWorks(navigator));
   const [undrawnUrl, setUndrawnUrl] = useState<string | null>(null);
   const budgetId = budget.id;
+
+  // La incertidumbre vive en el servidor, no en la ventana: recuperarla al volver a abrir.
+  useEffect(() => {
+    const controller=new AbortController(),token=requestToken.current;
+    fetch(`/api/presupuesto/enviar?budgetId=${budgetId}`,{cache:"no-store",signal:controller.signal})
+      .then(r=>r.json() as Promise<{uncertain?:boolean;pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean};error?:string}>)
+      .then(result=>{if(!controller.signal.aborted&&token===requestToken.current&&result.uncertain){markUncertain(result.pending);setNotice({kind:"error",text:result.error||"Hay un envío pendiente de comprobar."});}})
+      .catch(()=>{/* Preparar/enviar vuelve a consultar el servidor; no asumir un envío. */});
+    return ()=>controller.abort();
+  },[budgetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let live = true;
@@ -183,29 +205,88 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     finally { setBusy(""); }
   };
   const prepareSend = async () => {
-    if (!actions.canSend) return;
+    if (!actions.canSend || sending.current || preparing.current || uncertainDelivery.current) return null;
+    preparing.current=true;
+    voiceReview.current=null;
     const token = requestToken.current;
     setBusy("preview"); setNotice(null);
     try {
       const response = await fetch(`/api/presupuesto/enviar?budgetId=${budget.id}`);
-      const result = await response.json().catch(() => ({})) as { preview?: { to: string; from: string }; error?: string };
-      if (!response.ok || !result.preview) setNotice({ kind: "error", text: result.error ?? "No se pudo preparar el correo." });
-      else if (token === requestToken.current) setTarget({ to: result.preview.to, from: result.preview.from }); // si cambió el modo o el diseño mientras tanto, se descarta
+      const result = await response.json().catch(() => ({})) as { preview?: { to: string; from: string }; error?: string;uncertain?:boolean;pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean} };
+      if (!response.ok || !result.preview){if(result.uncertain)markUncertain(result.pending);setNotice({ kind: "error", text: result.error ?? "No se pudo preparar el correo." });}
+      else if (token === requestToken.current) { const next={to:result.preview.to,from:result.preview.from}; setTarget(next); return next; } // si cambió el modo o el diseño mientras tanto, se descarta
     } catch { setNotice({ kind: "error", text: "Sin conexión. Intenta de nuevo." }); }
-    finally { setBusy(""); }
+    finally { preparing.current=false;setBusy(""); }
+    return null;
   };
-  const sendNow = async () => {
-    if (!actions.canSend || !target || !documentProof || sending.current) return;
+  const sendNow = async (deliberate?:{receiptId:string;to:string;from:string;token:number;digest:string}):Promise<Record<string,unknown>> => {
+    const target=deliberate??targetRef.current;
+    if(deliberate&&(deliberate.token!==requestToken.current||deliberate.digest!==documentProof?.digest))return {sent:false,message:"La vista cambió. Prepara otra vez el envío."};
+    if (!actions.canSend || !target || !documentProof || sending.current || preparing.current || uncertainDelivery.current) return {sent:false,message:"El envío no está disponible o hay un envío pendiente de verificar."};
+    voiceReview.current=null;
+    setResend(null);
     sending.current = true;
     setBusy("send"); setNotice(null);
     try {
-      const response = await fetch("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id, mode, confirmation:{...documentProof,...target} }) });
-      const result = await response.json().catch(() => ({})) as { to?: string; error?: string };
-      if (!response.ok) { if (response.status === 409) refreshPreview(); setNotice({ kind: "error", text: result.error ?? "No se pudo enviar el correo." }); }
-      else { setNotice({ kind: "ok", text: `PDF enviado a ${result.to}.` }); setTarget(null); }
-    } catch { setNotice({ kind: "error", text: "Se perdió la conexión. No puedo confirmar si se envió. Revisa el correo enviado antes de reintentar." }); setTarget(null); }
+      const response = await fetch("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id, mode, confirmation:{...documentProof,to:target.to,from:target.from},...(deliberate?{resendOf:deliberate.receiptId}:{}) }) });
+      const result = await response.json().catch(() => ({})) as { ok?:boolean; to?: string; error?: string;uncertain?:boolean;receiptId?:string;replayed?:boolean;manualVerified?:boolean;resendRequired?:string;pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean} };
+      if (!response.ok) { const uncertain=result.uncertain===true||response.status>=500; if (response.status === 409&&!uncertain&&!result.resendRequired) refreshPreview(); if(uncertain)markUncertain(result.pending); if(result.resendRequired)setResend({receiptId:result.resendRequired,token:requestToken.current,digest:documentProof.digest,to:target.to,from:target.from}); setNotice({ kind: "error", text: result.error ?? "No se pudo enviar el correo." }); setTarget(null); return {sent:false,uncertain,message:result.error??"No se pudo enviar el correo."}; }
+      if(result.ok!==true||result.to!==target.to){markUncertain();setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el destinatario del envío. Revisa el correo enviado."};}
+      if(result.receiptId)setResend({receiptId:result.receiptId,token:requestToken.current,digest:documentProof.digest,to:target.to,from:target.from});
+      const message=result.manualVerified?`Envío anterior a ${result.to} verificado por el profesional. No se envió otra copia.`:result.replayed?`Este documento ya estaba enviado a ${result.to}. No se envió otro correo.`:`Correo aceptado por el proveedor para ${result.to}.`;
+      setNotice({ kind: "ok", text: message }); setTarget(null); return {sent:!result.manualVerified,previouslyVerified:result.manualVerified===true,replayed:result.replayed===true,to:result.to,budgetId:budget.id,message};
+    } catch { markUncertain();setNotice({ kind: "error", text: "Se perdió la conexión. No puedo confirmar si se envió. Revisa el correo enviado antes de reintentar." }); setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el envío. No lo repitas; revisa el correo enviado."}; }
     finally { sending.current = false; setBusy(""); }
   };
+  const checkDelivery=async()=>{
+    if(sending.current||preparing.current)return;preparing.current=true;setBusy("preview");
+    try{const response=await fetch(`/api/presupuesto/enviar?budgetId=${budget.id}`,{cache:"no-store"});const result=await response.json() as {uncertain?:boolean;pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean};error?:string};
+      if(result.uncertain){markUncertain(result.pending);setNotice({kind:"error",text:result.error||"Hay un envío pendiente de comprobar."});}
+      else if(response.ok){uncertainDelivery.current=false;setDeliveryUncertain(false);setPendingDelivery(null);setNotice({kind:"ok",text:"No hay una reserva incierta. Si el PDF ya se envió, el servidor no repetirá el envío automáticamente."});}
+      else setNotice({kind:"error",text:result.error||"No se pudo comprobar el estado."});
+    }catch{setNotice({kind:"error",text:"No se pudo verificar el estado; conserva la solicitud anterior."});}finally{preparing.current=false;setBusy("");}
+  };
+  const reconcileDelivery=async(resolution:"sent"|"not_sent")=>{
+    if(!pendingDelivery?.canReconcile||sending.current||preparing.current)return;
+    if(!window.confirm(resolution==="sent"?"¿Verificaste en Gmail que este presupuesto fue enviado? Se registrará tu comprobación, sin reenviar.":"¿Verificaste en Gmail que este presupuesto NO fue enviado? Se registrará tu comprobación. Para enviarlo tendrás que confirmar una nueva copia."))return;
+    preparing.current=true;setBusy("preview");
+    try{const response=await fetch("/api/presupuesto/enviar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({budgetId:budget.id,resolveReceipt:pendingDelivery.receiptId,resolution,verifiedManually:true})});const result=await response.json() as {resolved?:boolean;error?:string};if(!response.ok||!result.resolved)throw new Error(result.error||"No se pudo registrar la comprobación.");
+      uncertainDelivery.current=false;setDeliveryUncertain(false);setPendingDelivery(null);voiceReview.current=null;requestToken.current++;setTarget(null);setResend(null);setNotice({kind:"ok",text:resolution==="sent"?"Comprobación del envío registrada. No se envió otra copia.":"Comprobación registrada. Si deseas enviar una copia, vuelve a revisar el PDF y confirma el reenvío deliberado."});
+    }catch(e){setNotice({kind:"error",text:e instanceof Error?e.message:"No se pudo comprobar el envío."});}finally{preparing.current=false;setBusy("");}
+  };
+  useEffect(()=>registerBudgetDelivery({patientId:budget.patientId,budgetId,run:async(name,args,approved)=>{
+    if(args.patientId!==budget.patientId||args.budgetId!==budgetId)return {ok:false,message:"La vista abierta no corresponde al presupuesto."};
+    if(closingPreview.current)return {ok:false,sent:false,message:"La vista previa se está cerrando."};
+    if(name==="close_budget_preview"){
+      if(preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,pending:true,closed:false,message:"Hay una operación en curso; espera a que termine antes de cerrar."};
+       if(dirty)return {ok:false,closed:false,message:"Hay cambios de diseño sin guardar; revísalos antes de cerrar."};
+      const uncertain=uncertainDelivery.current;
+      closingPreview.current=true;voiceReview.current=null;requestToken.current++;setTarget(null);setResend(null);onClose();
+      return {ok:true,closed:true,budgetId,uncertain,message:uncertain?"Vista previa cerrada sin reenviar. El envío sigue pendiente de verificar; puedes continuar trabajando.":"Vista previa cerrada. La autorización anterior quedó invalidada."};
+    }
+    if(name==="preview_budget_pdf"){
+      if(args.mode!=="detailed"&&args.mode!=="total"&&args.mode!=="no-prices")return {ok:false,message:"Elige un formato válido."};
+      if(allUndefined&&args.mode!=="no-prices")return {ok:false,message:"Todas las prestaciones están sin precio. Usa el formato sin valores."};
+      if(args.mode!==mode){if(preparing.current||sending.current||busy==="save"||busy==="share")return {pending:true,message:"Hay una operación en curso."};voiceReview.current=null;chooseMode(args.mode);return {pending:true,message:"Preparando el formato solicitado."};}
+      return {shown:!!pdfUrl&&loadedUrl===pdfUrl&&inSync&&!undrawn&&!problem,pending:!problem&&(!pdfUrl||loadedUrl!==pdfUrl||!inSync),budgetId,mode,message:problem??(undrawn?"No se pudo dibujar el PDF.": "Consulta el estado de la vista previa antes de enviar.")};
+    }
+    if(uncertainDelivery.current)return {sent:false,uncertain:true,message:"Hay un envío sin confirmar. Revisa el correo enviado antes de volver a enviarlo."};
+    // The review is consumed synchronously before the POST. A replay must not wait for React to render.
+    if(name==="send_budget_email"&&(!voiceReview.current||!targetRef.current||voiceReview.current.id!==args.reviewId))return {ok:false,sent:false,message:"La autorización ya fue utilizada o no está vigente. No se envió otro correo."};
+    if(!actions.canSend||!documentProof||loadedUrl!==pdfUrl||preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,sent:false,pending:rendering||drawing||preparing.current||sending.current||busy==="save"||busy==="share",message:"La vista previa todavía no está lista para enviar."};
+    if(name==="prepare_budget_email"){
+      const token=requestToken.current;
+      const prepared=await prepareSend();
+      if(!prepared||token!==requestToken.current)return {ok:false,sent:false,uncertain:uncertainDelivery.current,message:uncertainDelivery.current?"Hay un envío anterior sin confirmar. Verifica Gmail; no reenvíes.":"No se pudo verificar el destinatario. Revisa el correo de la ficha."};
+      const review={id:crypto.randomUUID(),mode,digest:documentProof.digest,issuedAt:documentProof.issuedAt,...prepared,requestToken:token,expires:Date.now()+120000};
+      voiceReview.current=review;
+      return {ok:true,prepared:true,sent:false,reviewId:review.id,budgetId,mode,to:review.to,from:review.from,message:"Destinatario y PDF preparados; usa send_budget_email con este reviewId."};
+    }
+    const target=targetRef.current;
+    if(name!=="send_budget_email"||!target||!matchesBudgetMailReview(voiceReview.current,{id:args.reviewId,mode,...documentProof,...target,requestToken:requestToken.current}))return {sent:false,message:"Cambió el PDF o venció la revisión. Prepara nuevamente el correo."};
+    if(!approved)return {sent:false,question:`¿Envío el presupuesto número ${budgetId}, formato ${modes.find(m=>m.value===mode)?.title}, al correo ${readEmailAloud(target.to)}?`};
+    return sendNow();
+  }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,documentProof,busy,rendering,drawing,target,allUndefined,dirty,onClose]);
   const blockSend = canEdit && dirty;
 
   return <>
@@ -254,11 +335,13 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
           <p>Se enviará el PDF a <strong>{target.to}</strong> desde <strong>{target.from}</strong>.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button type="button" size="sm" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={busy !== "" || !actions.canSend} onClick={() => void sendNow()}>{busy === "send" ? "Enviando…" : "Enviar ahora"}</Button>
-            <Button type="button" size="sm" variant="outline" disabled={busy === "send"} onClick={() => setTarget(null)}>Cancelar</Button>
+            <Button type="button" size="sm" variant="outline" disabled={busy === "send"} onClick={() => {voiceReview.current=null;requestToken.current++;setTarget(null);}}>Cancelar</Button>
           </div>
         </div>}
         {undrawn && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Como no se pudo mostrar la vista previa, el envío queda desactivado. Descarga el PDF para revisarlo.</p>}
         {(blockSend || formatError) && <p role="status" className="rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#534f61]">Para enviar el PDF con estos cambios, primero guarda el diseño: así el paciente recibe exactamente lo que ves.</p>}
+        {deliveryUncertain&&<div role="region" aria-label="Verificar envío incierto" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>Comprueba el folio en la carpeta Enviados de Gmail. Nisa no repetirá el correo por su cuenta.</p><div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy!==""} onClick={()=>void checkDelivery()}>Consultar estado del envío</Button>{pendingDelivery?.canReconcile&&<><Button type="button" variant="outline" disabled={busy!==""} onClick={()=>void reconcileDelivery("sent")}>Verifiqué que se envió</Button><Button type="button" variant="outline" disabled={busy!==""} onClick={()=>void reconcileDelivery("not_sent")}>Verifiqué que no se envió</Button></>}</div></div>}
+        {resend&&resend.token===requestToken.current&&resend.digest===documentProof?.digest&&!uncertainDelivery.current&&<Button type="button" variant="outline" disabled={busy!==""||!actions.canSend} onClick={()=>{if(window.confirm("¿Reenviar deliberadamente este PDF a "+resend.to+"? Se enviará una nueva copia."))void sendNow(resend);}}>Reenviar copia deliberadamente</Button>}
         {notice && <p role={notice.kind === "error" ? "alert" : "status"} className={"rounded-lg p-3 text-sm " + (notice.kind === "error" ? "bg-amber-50 text-amber-950" : "bg-emerald-50 text-emerald-900")}>{notice.text}</p>}
         <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
           <Button type="button" variant="outline" onClick={onClose}>Cerrar</Button>

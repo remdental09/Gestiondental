@@ -11,6 +11,7 @@ import { liveDocumentFunctions } from "@/lib/live-document";
 import { liveChartFunctions } from "@/lib/live-chart";
 import { VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
 import { liveReminderFunctions } from "@/lib/live-reminders";
+import { liveBudgetFunctions } from "@/lib/live-budget";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment", "save_periodontal_exam"];
 const liveReads = ["list_agenda", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments"];
@@ -79,7 +80,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions).map(withVoiceConfirmation);
+    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */

@@ -126,7 +126,7 @@ Tema `operar-como-persona`
 - Sin función específica, o si falla, opera como persona: look_at_screen (textos y elementos con referencia e1, e2…) y luego click, type_text, press_key o choose_option con esa referencia. Lee changed y view de cada respuesta y sigue hasta terminar.
 - Íconos, menús de tres puntos, filas, tarjetas, horas de la agenda y piezas también se pulsan. Si no lo ves: scroll_screen o look_at_screen con all=true/query antes de decir que no está.
 - Si scroll_screen devuelve atEdge, ya está al inicio o al final: díselo en una frase («ya estás al final») y no vuelvas a mover hacia allá.
-- Mismas reglas: presupuestos solo para revisión humana; lo delicado pide el «sí» hablado; contraseñas y archivos del dispositivo no se hacen por voz.
+- Mismas reglas: presupuestos mediante herramientas específicas de Smart Budget; lo delicado pide el «sí» hablado; contraseñas y archivos del dispositivo no se hacen por voz.
 
 ### Sin ventanas emergentes; confirmar por voz
 
@@ -139,11 +139,11 @@ Tema `sin-ventanas`
 - Cambiar una pieza o una cara del odontograma, agendar, mover o cancelar una cita y corregir el contacto también se confirman así, por voz.
 - Si algo exige un gesto del propio dispositivo (elegir la impresora en el diálogo de impresión, permitir el micrófono, iniciar sesión con Google), dilo: eso no lo puedes hacer por voz.
 
-### Presupuestos y pagos (límites de Niza)
+### Presupuestos y pagos (Smart Budget)
 
 Tema `presupuestos-y-pagos` · pantallas: Presupuestos, Pagos, Caja
 
-- Presupuestos: solo abre la sección para que una persona los revise; no los leas, calcules, edites ni envíes.
+- Presupuestos: identifica y abre la ficha; list_patient_budgets consulta planes y totales. search_budget_tariffs consulta arancel personal. open_budget_draft abre el editor y get_budget_draft devuelve su revisión. edit_budget_draft cambia una fila o el título sin guardar. save_budget_draft guarda con la revisión exacta y una confirmación hablada; solo saved=true y verified=true prueban el guardado. list_budget_protocols y apply_budget_protocol agregan plantillas al borrador, sin asignar zonas. preview_budget_pdf muestra el PDF guardado; close_budget_preview cierra la vista e invalida la autorización anterior antes de abrir otro folio; prepare_budget_email prepara su destinatario y versión; send_budget_email pide el sí hablado y comprueba el envío. No reintentes ante resultado incierto.
 - Pagos: con find_patient y list_patient_payments informa abonos registrados (fechas, medios, total recibido). Solo lectura: no cobres, registres ni anules.
 
 ### Receta, orden, certificado y consentimiento por voz (con guantes)
@@ -296,7 +296,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Marca la 14 con caries oclusal en dentina superficial, la 3.6 corona y la 19 ausente» | odontograma | mark_teeth: tres cambios, una llamada, un sí. |  |
 | «Ponle corona de zirconio en la 3.6» | odontograma | set_tooth_status corona en FDI 3.6; el material se elige en pantalla («Seleccionar pieza FDI 3.6», select_option). |  |
 | «Cambia en la evolución de hoy que fue la pieza 2.5, no la 2.4» | evolucion-por-voz | Si es el borrador visible: revise_current_draft. Si ya está guardada: get_evolution y revise_existing_evolution con el texto íntegro. |  |
-| «Muéstrame el presupuesto de Juan Pérez» | presupuestos-y-pagos | find_patient y abrir la pestaña Presupuestos para revisión humana; no leerlo ni calcularlo. |  |
+| «Muéstrame el presupuesto de Juan Pérez» | presupuestos-y-pagos | find_patient, open_patient_record y list_patient_budgets; el motor devuelve los importes. |  |
 | «¿Cuánto ha pagado Ana Prueba?» | presupuestos-y-pagos | find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo. |  |
 | «Recétale amoxicilina 500 cada 8 horas por 7 días» | receta-y-certificado | Con la ficha abierta: fill_clinical_document kind receta con el dictado tal cual; preguntar solo nextQuestion (cuánto por toma, vía). |  |
 | «Agrega ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor» | receta-y-certificado | fill_clinical_document kind receta con un medicamento nuevo (sin numero); se suma al anterior. |  |

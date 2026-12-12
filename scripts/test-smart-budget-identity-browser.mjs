@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import {mkdir} from "node:fs/promises";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+import {createServer} from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/postcss";
+const modulePath=process.env.BUDGET_PLAYWRIGHT_MODULE;
+const {chromium}=modulePath?await import(pathToFileURL(modulePath).href):await import("playwright");
+// Mount the REAL Home. Replace only the microphone/transport component with a bridge to its actual callbacks.
+const bridge={name:"test-voice-transport-only",enforce:"pre",resolveId(id){if(id==="@/components/gpt-live-panel"||id.endsWith("/components/gpt-live-panel"))return "\0budget-fixture-voice";},load(id){if(id==="\0budget-fixture-voice")return `import {useEffect} from "react"; export function GptLivePanel(props){useEffect(()=>{window.fixtureVoice=props},[props]);return null;}`;}};
+const origin="http://127.0.0.1:5181";
+const server=await createServer({configFile:false,plugins:[bridge,react()],css:{postcss:{plugins:[tailwindcss()]}},resolve:{alias:{"@":process.cwd()}},server:{host:"127.0.0.1",port:5181,strictPort:true}});
+const out=resolve("artifacts/smart-budget-browser");
+let browser;
+try{
+ await server.listen();await mkdir(out,{recursive:true});browser=await chromium.launch();
+ const context=await browser.newContext({viewport:{width:1280,height:850}});
+ const page=await context.newPage();page.setDefaultTimeout(35000);
+ const A="a".repeat(64),B="b".repeat(64);
+ let scope=A,next=100,posts=[],spaceWrites=0;
+ const patient=(id,name)=>({id,name,birthDate:"1980-01-01",rut:"",phone:"",email:"",reason:"Control ficticio",status:"En tratamiento",allergies:"Sin registrar",history:"Sin registrar"});
+ const patients=[patient(77,"Paciente Alfa Ficticio"),patient(78,"Paciente Beta Ficticio")];
+ const old={id:9,patientId:77,title:"Folio antiguo de Alfa",items:[{label:"Control ficticio",amount:10000}],status:"Borrador",date:"12 dic 2026",isAlternative:false,parentBudgetId:null,editable:true};
+ const plans={[A]:[old],[B]:[]};
+ const read=()=>({viewer:{budgetCreationScope:scope,name:"Dentista ficticio",email:"dentista@example.test",registered:true,clinicName:"Clínica ficticia",spaceRole:"titular"},patients,notes:[],budgets:plans[scope],payments:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{},clinicalImages:[],pendingPatientIntakes:[]});
+ await page.route("**/*",async route=>{
+  const url=new URL(route.request().url());
+  if(url.origin!==origin)return route.abort();
+  if(url.pathname==="/api/clinical"){
+   if(route.request().method()==="GET")return route.fulfill({json:read()});
+   const input=route.request().postDataJSON();
+   if(!["addBudget","updateBudget","addBudgetItems","resolveBudgetCreation"].includes(input.action)){console.log("POST ajeno al presupuesto, simulado:",input.action);return route.fulfill({status:403,json:{error:"Fixture aislado"}});}
+   posts.push(input);
+   if(input.expectedBudgetScope!==scope)return route.fulfill({status:409,json:{error:"Espacio distinto"}});
+   if(input.action==="addBudget"){
+    const saved={id:++next,patientId:input.patientId,title:input.title,items:input.items,status:"Borrador",date:"12 dic 2026",isAlternative:false,parentBudgetId:null,editable:true};plans[scope].push(saved);return route.fulfill({json:{budget:saved}});
+   }
+   return route.fulfill({status:403,json:{error:"Escritura no prevista"}});
+  }
+  if(url.pathname==="/api/equipo"){
+   if(route.request().method()==="POST"){spaceWrites++;return route.fulfill({status:409,json:{error:"No se cambia de espacio en este fixture"}});}
+   return route.fulfill({json:{entry:"clinica",email:"dentista@example.test",profileComplete:true,hasClinics:true,supportOnly:false,link:null,space:{name:"Clínica ficticia",role:"admin",roleLabel:"Administrador",inClinic:true,manage:true},spaces:[{id:"clinic-a",name:"Clínica A",current:true},{id:"clinic-b",name:"Clínica B",current:false}],invitations:[],team:{titular:"Dentista ficticio",members:[]}}});
+  }
+  if(url.pathname==="/api/aranceles")return route.fulfill({json:{prices:{},hidden:[],names:{},preferences:{}}});
+  if(url.pathname==="/api/aranceles/custom"||url.pathname==="/api/presupuesto/protocolos")return route.fulfill({json:{items:[]}});
+  if(url.pathname.startsWith("/api/"))return route.fulfill({status:403,json:{error:"Fixture aislado"}});
+  return route.continue();
+ });
+ await page.goto(origin+"/tests/browser/smart-budget-identity.html");
+ await page.waitForFunction(()=>window.fixtureVoice?.onNavigate&&window.fixtureVoice?.onBudgetAction);
+ const navigate=async patientId=>{const result=await page.evaluate(patientId=>window.fixtureVoice.onNavigate({kind:"patient",patientId,tab:"presupuestos"}),patientId);assert.equal(result.shown,true,JSON.stringify(result));await page.waitForFunction(id=>window.fixtureVoice.screen.patientId===id,patientId);};
+ const voice=(name,patientId,args={},approved=false)=>page.evaluate(({name,patientId,args,approved})=>window.fixtureVoice.onBudgetAction(name,{patientId,...args},undefined,approved),{name,patientId,args,approved});
+ const draft=async id=>{for(let i=0;i<40;i++){const d=await voice("get_budget_draft",id);if(d.ok)return d;await page.waitForTimeout(150);}throw Error("No se abrió el borrador");};
+ const parked=page.getByTestId("parked-budget-draft");
+ const resume=async()=>{await parked.getByRole("button",{name:"Volver al borrador original"}).click();await page.waitForFunction(()=>window.fixtureVoice.screen.patientId===77);return draft(77);};
+ await navigate(77);
+ assert.equal((await voice("open_budget_draft",77,{title:"Borrador exclusivo Alfa"})).ok,true);
+ let d=await draft(77);
+ assert.equal((await voice("edit_budget_draft",77,{revision:d.revision,operation:"add",row:{label:"Corona Alfa ficticia",unitPrice:100000}})).ok,true);
+ for(let i=0;i<40;i++){d=await draft(77);if(d.items.some(row=>row.label==="Corona Alfa ficticia"))break;await page.waitForTimeout(150);}
+ assert.ok(d.items.some(row=>row.label==="Corona Alfa ficticia"));
+ const approval=await voice("save_budget_draft",77,{revision:d.revision});
+ assert.ok(approval.question,JSON.stringify(approval));
+ await navigate(78);
+ await parked.waitFor();
+ assert.equal(await page.getByPlaceholder("Plan de tratamiento").count(),0,"el borrador no aparece en B");
+ assert.equal((await voice("get_budget_draft",78)).ok,false);
+ assert.equal((await voice("edit_budget_draft",78,{revision:d.revision,operation:"title",title:"Contaminado"})).ok,false);
+ assert.equal((await voice("save_budget_draft",78,{revision:d.revision},true)).ok,false);
+ assert.equal((await voice("open_budget_draft",78,{title:"Otro"})).ok,false);
+ assert.equal(posts.length,0);
+ // Explicitly declining a clinic switch must not change the server space or discard the parked draft.
+ let confirmText="";
+ page.once("dialog",async dialog=>{confirmText=dialog.message();await dialog.dismiss();});
+ await page.getByTestId("space-switcher").selectOption("clinic-b");
+ assert.match(confirmText,/Descartar el borrador no guardado/);
+ assert.equal(spaceWrites,0);
+ await parked.waitFor();
+ const restored=await resume();
+ assert.equal(restored.title,"Borrador exclusivo Alfa");assert.ok(restored.items.some(r=>r.label==="Corona Alfa ficticia"));
+ assert.notEqual(restored.revision,d.revision);
+ assert.equal((await voice("save_budget_draft",77,{revision:d.revision},true)).ok,false,"confirmación anterior invalidada");
+ // A different clinical space with the SAME patient ID is not allowed to reinterpret a draft.
+ scope=B;await page.evaluate(()=>window.dispatchEvent(new Event("focus")));await parked.waitFor();
+ assert.equal(await parked.getByRole("button",{name:"Volver al borrador original"}).isDisabled(),true);
+ assert.equal((await voice("get_budget_draft",77)).ok,false);
+ assert.equal((await voice("save_budget_draft",77,{revision:restored.revision},true)).ok,false);
+ assert.equal(posts.length,0);
+ scope=A;await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await parked.getByRole("button",{name:"Volver al borrador original"}).waitFor();
+ await page.waitForFunction(()=>!document.querySelector('[data-testid="parked-budget-draft"] button')?.disabled);
+ const final=await resume();assert.equal(final.title,"Borrador exclusivo Alfa");
+ // Manual save after explicit return: real button, actual page save handler.
+ await page.getByRole("dialog").getByRole("button",{name:"Guardar",exact:true}).click();
+ await page.waitForFunction(()=>!document.querySelector('[role="dialog"]'));
+ assert.equal(posts.length,1);assert.equal(posts[0].patientId,77);assert.equal(posts[0].expectedBudgetScope,A);
+ assert.equal(plans[A].length,2);assert.deepEqual(plans[A][0],old);assert.equal(plans[A].filter(p=>p.patientId===78).length,0);assert.equal(plans[B].length,0);
+ // Manual creation opens the same bound editor. Navigation is allowed and preserves its fields.
+ await navigate(77);await page.getByRole("button",{name:"Añadir plan",exact:true}).click();
+ await page.getByPlaceholder("Plan de tratamiento").fill("Manual Alfa");
+ await navigate(78);await parked.waitFor();
+ assert.equal((await voice("get_budget_draft",78)).ok,false);assert.equal(posts.length,1);
+ const manual=await resume();assert.equal(manual.title,"Manual Alfa");
+ await page.screenshot({path:resolve(out,"identidad-borrador-restaurado.png"),fullPage:true});
+ console.log("Home real: dos pacientes, cambio de espacio, revisiones caducadas, guardado manual y folio histórico verificados; cero escrituras en B");
+ await context.close();
+}finally{await browser?.close();await server.close();}

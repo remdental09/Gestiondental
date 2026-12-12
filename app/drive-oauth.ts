@@ -1499,7 +1499,7 @@ export async function syncGoogleCalendars(ownerId?: string) {
 
 
 /** Envía un correo con la cuenta de Google elegida por el clínico (permiso «solo enviar»). Nunca lee la bandeja. */
-export async function sendMailWithSender(sender: MailSender, raw: string): Promise<void> {
+export async function sendMailWithSender(sender: MailSender, raw: string): Promise<string|null> {
   const config = configuration();
   if (!config.configured) throw new Error("Falta configurar Google en la aplicación.");
   const user: ChatGPTUser = { userId: sender.owner_id, displayName: "", email: sender.google_email, fullName: null };
@@ -1513,6 +1513,8 @@ export async function sendMailWithSender(sender: MailSender, raw: string): Promi
     const reason = await googleErrorReason(response);
     throw new Error(/accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(reason) ? "Falta activar la «Gmail API» en el proyecto de Google Cloud (" + reason + ")." : "Gmail no aceptó el envío (" + reason + ").");
   }
+  const result=await response.json().catch(()=>null) as {id?:unknown}|null;
+  return typeof result?.id==="string"?result.id:null;
 }
 
 

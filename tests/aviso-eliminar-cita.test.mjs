@@ -19,6 +19,7 @@ test("eliminar desde la agenda o desde la ficha solo borra tras «Sí, eliminar�
   assert.match(page, /const deleteFichaAppointment=\(appointment:Appointment\)=>setPendingDelete\(/);
   assert.match(page, /<DeleteAppointmentDialog target=\{pendingDelete\}/);
   // Fuera del cuadro de «paciente»: dentro de él, la advertencia no se abre desde la agenda.
-  assert.ok(page.indexOf("<DeleteAppointmentDialog") < page.indexOf('<Dialog open={modal!==null&&modal!=="note"}'));
+  const form=page.indexOf('<Dialog open={modal!==null&&modal!=="note"');
+  assert.ok(form>0 && page.indexOf("<DeleteAppointmentDialog") < form);
   assert.match(source("components/delete-appointment-dialog.tsx"), /No, conservar[\s\S]*Sí, eliminar/);
 });
