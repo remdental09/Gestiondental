@@ -4,7 +4,7 @@
 export type ReviewStage = "processing" | "proposal" | "awaiting_review" | "saving" | "verified" | "partial" | "uncertain" | "failed";
 export type ReviewReceipt = {
   reviewId: string; stage: ReviewStage; saved: boolean; verified: boolean; partial?: boolean;
-  evolutionId?: number; pendingCount?: number; message: string;
+  evolutionId?: number; pendingCount?: number; noteOnly?: boolean; message: string;
 };
 type NoteIdentity = { id?: number; title: string; body: string; clinicalDate?: string };
 export function exactReviewNote(note: NoteIdentity | null, expectedDate: string, patientId: number, notes: readonly (NoteIdentity & {patientId: number; status?: string})[]): number | undefined {
@@ -16,6 +16,11 @@ export function completeReviewReceipt(reviewId: string, evolutionId: number | un
   if (!evolutionId) return {reviewId,stage:"uncertain",saved:false,verified:false,pendingCount,message:"No se pudo verificar la evolución por ID, ficha, fecha y texto. Revisa la ficha antes de reintentar; puede haber escrituras parciales."};
   if (!allVerified || pendingCount > 0) return {reviewId,stage:"partial",saved:true,verified:false,partial:true,evolutionId,pendingCount,message:"La evolución se guardó y se releyó. Hay datos estructurados pendientes o no verificados; no repitas el guardado sin revisar."};
   return {reviewId,stage:"verified",saved:true,verified:true,evolutionId,pendingCount:0,message:"Evolución y cambios aceptados guardados y verificados mediante relectura de la ficha."};
+}
+/** A deliberate note-only save is verified for its authorized scope; no structured write was attempted. */
+export function completeNoteOnlyReceipt(reviewId: string, evolutionId: number | undefined): ReviewReceipt {
+  if (!evolutionId) return completeReviewReceipt(reviewId,undefined,false,0);
+  return {reviewId,stage:"verified",saved:true,verified:true,noteOnly:true,evolutionId,pendingCount:0,message:"Evolución y constancia guardadas y releídas. Por decisión profesional no se aplicaron cambios estructurados."};
 }
 export function reviewStatusOutput(receipt: ReviewReceipt): Record<string,unknown> {
   const {stage,...rest}=receipt;
