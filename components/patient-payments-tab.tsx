@@ -36,7 +36,7 @@ type PatientPaymentsEntry = {
 
 type Patient = { id: number; name: string };
 
-type PlanDraft = { installmentCount: number; frequency: PaymentScheduleFrequency; firstDueOn: string };
+type PlanDraft = { installmentCount: number; frequency: PaymentScheduleFrequency; firstDueOn: string; expectedBalance: number; expectedActiveScheduleId: string | null };
 
 const money = (amount: number) => "$" + Math.round(amount).toLocaleString("es-CL");
 const paymentMethodLabel: Record<string, string> = {
@@ -107,7 +107,7 @@ export function PatientPaymentsTab({
     setPlanSaving(true);
     setPlanError("");
     try {
-      await onSaveSchedule(planningBudget.id, { installmentCount, frequency, firstDueOn });
+      await onSaveSchedule(planningBudget.id, { installmentCount, frequency, firstDueOn, expectedBalance: planningBalance, expectedActiveScheduleId: planningActiveSchedule?.id ?? null });
       setPlanningBudgetId(null);
     } catch (error) {
       setPlanError(error instanceof Error ? error.message : "No se pudo guardar el plan de cuotas.");
@@ -135,11 +135,13 @@ export function PatientPaymentsTab({
     const items = budget.items.map(item => "<tr><td>" + escapeHtml(item.label) + (item.phase ? "<br><span class='muted'>" + escapeHtml(item.phase) + "</span>" : "") + "</td><td class='right'>" + money(budgetItemTotal(item)) + "</td></tr>").join("");
     const receipts = linkedPayments.map(payment => "<tr><td>" + escapeHtml(payment.date) + "</td><td>" + escapeHtml(paymentMethodLabel[payment.method] ?? payment.method) + (payment.concept ? "<br><span class='muted'>" + escapeHtml(payment.concept) + "</span>" : "") + "</td><td class='right'>" + money(payment.amount) + "</td></tr>").join("");
     const activeSchedule = budget.paymentSchedules?.find(schedule => schedule.status === "active");
+    const remaining = activeSchedule?.installments.reduce((sum,installment)=>sum+Math.max(0,installment.amount-linkedPayments.flatMap(payment=>payment.scheduleAllocations??[]).filter(allocation=>allocation.installmentId===installment.id).reduce((paid,allocation)=>paid+allocation.amount,0)),0);
+    const mismatch=activeSchedule && remaining !== balance;
     const scheduleRows = activeSchedule?.installments.map(installment => {
       const installmentPaid = linkedPayments.flatMap(payment => payment.scheduleAllocations ?? []).filter(allocation => allocation.installmentId === installment.id).reduce((sum, allocation) => sum + allocation.amount, 0);
       return "<tr><td>Cuota " + installment.number + " · vence " + escapeHtml(installment.dueOn) + "</td><td class='right'>" + money(installment.amount) + "</td><td class='right'>" + money(installmentPaid) + "</td></tr>";
     }).join("") ?? "";
-    const content = "<main><header class='top'><h1>Cartola de pagos</h1><p><strong>" + escapeHtml(patient.name) + "</strong></p><p>Presupuesto N° " + budget.id + " · " + escapeHtml(budget.title) + "</p><p class='muted'>Fecha: " + escapeHtml(santiagoDateISO(new Date())) + "</p></header><section class='summary'><div class='cell'><span>Total presupuestado</span><strong>" + money(total) + "</strong></div><div class='cell'><span>Abonado</span><strong>" + money(paid) + "</strong></div><div class='cell'><span>Saldo pendiente</span><strong>" + money(balance) + "</strong></div></section><h2>Detalle del presupuesto</h2><table><thead><tr><th>Prestación · fase</th><th class='right'>Valor</th></tr></thead><tbody>" + items + "</tbody></table><p class='muted'>Descuento incluido: " + money(itemsTotal.discount) + "</p><h2>Pagos y abonos registrados</h2>" + (receipts ? "<table><thead><tr><th>Fecha</th><th>Medio · concepto</th><th class='right'>Monto</th></tr></thead><tbody>" + receipts + "</tbody></table>" : "<p class='muted'>Sin pagos registrados.</p>") + (scheduleRows ? "<h2>Plan de cuotas vigente</h2><table><thead><tr><th>Cuota</th><th class='right'>Planificado</th><th class='right'>Abonado</th></tr></thead><tbody>" + scheduleRows + "</tbody></table>" : "") + "<p class='notice'>Documento interno de control de pagos. No es una boleta ni un documento tributario. Un cobro por enlace solo aparece como pago recibido cuando el profesional lo registra en SpeakDent.</p></main>";
+    const content = "<main><header class='top'><h1>Cartola de pagos</h1><p><strong>" + escapeHtml(patient.name) + "</strong></p><p>Presupuesto N° " + budget.id + " · " + escapeHtml(budget.title) + "</p><p class='muted'>Fecha: " + escapeHtml(santiagoDateISO(new Date())) + "</p></header><section class='summary'><div class='cell'><span>Total presupuestado</span><strong>" + money(total) + "</strong></div><div class='cell'><span>Abonado</span><strong>" + money(paid) + "</strong></div><div class='cell'><span>Saldo pendiente</span><strong>" + money(balance) + "</strong></div></section><h2>Detalle del presupuesto</h2><table><thead><tr><th>Prestación · fase</th><th class='right'>Valor</th></tr></thead><tbody>" + items + "</tbody></table><p class='muted'>Descuento incluido: " + money(itemsTotal.discount) + "</p><h2>Pagos y abonos registrados</h2>" + (receipts ? "<table><thead><tr><th>Fecha</th><th>Medio · concepto</th><th class='right'>Monto</th></tr></thead><tbody>" + receipts + "</tbody></table>" : "<p class='muted'>Sin pagos registrados.</p>") + (scheduleRows ? (mismatch?"<h2>Plan de cuotas pendiente de reorganización</h2><p>El plan anterior no coincide con el saldo actual. Los abonos registrados se conservan.</p>":"<h2>Plan de cuotas vigente</h2>")+"<table><thead><tr><th>Cuota</th><th class='right'>Planificado</th><th class='right'>Abonado</th></tr></thead><tbody>" + scheduleRows + "</tbody></table>" : "") + "<p class='notice'>Documento interno de control de pagos. No es una boleta ni un documento tributario. Un cobro por enlace solo aparece como pago recibido cuando el profesional lo registra en SpeakDent.</p></main>";
     openPrintDocument("Cartola de pagos · Presupuesto " + budget.id, content);
   };
 
