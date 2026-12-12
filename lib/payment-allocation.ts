@@ -7,6 +7,7 @@
  * Puro para poder probarlo.
  */
 import { budgetItemTotal, budgetTotals, itemStatus, type BudgetItem } from "./budget-plans.ts";
+import { MAX_BUDGET_ITEMS } from "./budget-pricing.ts";
 
 export type Allocation = { index: number; label: string; amount: number };
 export type AllocPayment = { id: number; amount: number; paidOn?: string; allocations?: Allocation[] };
@@ -81,7 +82,7 @@ export function splitAcross(amount: number, selected: number[], items: BudgetIte
 /** Valida asignaciones recibidas: índices existentes, montos enteros positivos, suma ≤ abono. */
 export function sanitizeAllocations(value: unknown, items: BudgetItem[], amount: number): Allocation[] | null {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.length > 30) return null;
+  if (!Array.isArray(value) || value.length > MAX_BUDGET_ITEMS) return null;
   const out: Allocation[] = [];
   let sum = 0;
   for (const raw of value) {

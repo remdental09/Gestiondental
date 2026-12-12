@@ -32,7 +32,7 @@ import { getDb } from "@/db";
 import { appointments, budgets, calendarEvents, clinicalImages, evolutionDiagnoses, evolutions, patientIntakeLinks, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules, periodontalExams, toothStatuses } from "@/db/schema";
 import { settlePerformed, type Settled } from "@/lib/tooth-performed";
 import { isToothBlank, removableEvents, toothNotes } from "@/lib/tooth-clear";
-import { budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, validIsoDate, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
+import { budgetTotals, decodeBudgetData, encodeBudgetData, ITEM_STATUSES, normalizeBudgetItems, preservesPaidBudgetRows, validIsoDate, withBudgetItemIds, withItemStatus, type ItemStatus } from "@/lib/budget-plans";
 import { budgetGroup, hasPayments, listBudgetTrash, purgeBudgetTrash, restoreBudgets, trashBudgets, trashGroup, type TrashDb } from "@/app/budget-trash";
 import { trashDaysLeft } from "@/lib/budget-trash";
 import { sanitizeDiagnosisTags } from "@/lib/evolution-diagnoses";
@@ -1041,7 +1041,7 @@ async function handlePost(request: Request) {
         if (alternativeCount >= 12) return error("Este plan ya tiene el máximo de 12 alternativas.", 409);
       }
       const t = now();
-      const itemsData = encodeBudgetData(items, { isAlternative: parentBudgetId !== null, parentBudgetId });
+      const itemsData = encodeBudgetData(withBudgetItemIds(items), { isAlternative: parentBudgetId !== null, parentBudgetId });
       // La fecha de la atención dictada (hoy o pasada) es la del presupuesto.
       const budgetDate = string(input.clinicalDate, 10);
       const createdAt = /^\d{4}-\d{2}-\d{2}$/.test(budgetDate) && !Number.isNaN(Date.parse(budgetDate)) && budgetDate <= t.slice(0, 10) ? `${budgetDate}T12:00:00.000Z` : t;
@@ -1058,12 +1058,11 @@ async function handlePost(request: Request) {
       if (!(await budgetAccess(ownerId, budgetId)).editable) return error(NOT_BUDGET_OWNER, 403);
       const relationship = decodeBudgetData(existing.items);
       const updatedTotal = budgetTotals(items).total;
-      if (updatedTotal < budgetTotals(relationship.items).total) {
-        const linkedPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
-        const paid = linkedPayments.reduce((sum, payment) => sum + payment.amount, 0);
-        if (updatedTotal < paid) return error("El total del plan no puede quedar por debajo de los pagos ya registrados. Revisa los abonos antes de reducirlo.", 409);
-      }
-      const [b] = await db.update(budgets).set({ title, items: encodeBudgetData(items, relationship) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const linkedPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
+      if (linkedPayments.length && !preservesPaidBudgetRows(relationship.items, items)) return error("Este plan tiene abonos. Para conservar sus asignaciones, mantén las prestaciones originales en su posición; puedes editar precios y etapas o agregar prestaciones al final.", 409);
+      const paid = linkedPayments.reduce((sum, payment) => sum + payment.amount, 0);
+      if (updatedTotal < budgetTotals(relationship.items).total && updatedTotal < paid) return error("El total del plan no puede quedar por debajo de los pagos ya registrados. Revisa los abonos antes de reducirlo.", 409);
+      const [b] = await db.update(budgets).set({ title, items: encodeBudgetData(withBudgetItemIds(items), relationship) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "setBudgetStatus") {
@@ -1135,6 +1134,7 @@ async function handlePost(request: Request) {
         await trashBudgets(trash, ownerId, patientId, [budgetId], (await getChatGPTUser())?.email ?? "");
         return Response.json({ removedBudgetId: budgetId });
       }
+      if (linkedPayments.length && !preservesPaidBudgetRows(data.items, items)) return error("Este plan tiene abonos. Quitar una prestación podría cambiar su asignación; revisa los abonos antes.", 409);
       if (budgetTotals(items).total < paid) return error("Al quitar esta prestación el total quedaría bajo los pagos ya registrados. Revisa los abonos antes.", 409);
       const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
@@ -1198,7 +1198,7 @@ async function handlePost(request: Request) {
         const budgetDate = string(input.clinicalDate, 10);
         const t = now();
         const createdAt = /^\d{4}-\d{2}-\d{2}$/.test(budgetDate) && !Number.isNaN(Date.parse(budgetDate)) && budgetDate <= t.slice(0, 10) ? `${budgetDate}T12:00:00.000Z` : t;
-        const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: encodeBudgetData(items, { isAlternative: false, parentBudgetId: null }), status: "Borrador", createdAt }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
+        const [[b]] = await db.batch([db.insert(budgets).values({ ownerId, patientId, title, items: encodeBudgetData(withBudgetItemIds(items), { isAlternative: false, parentBudgetId: null }), status: "Borrador", createdAt }).returning(), (await budgetAuthorStatement(db, ownerId)).statement]);
         return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) }, { status: 201 });
       }
       if (!Number.isSafeInteger(budgetId) || budgetId < 1) return error("Presupuesto inválido.");
@@ -1209,7 +1209,7 @@ async function handlePost(request: Request) {
       if (data.isAlternative) return error("Las alternativas son solo cotizaciones; agrega la prestación al plan principal.", 409);
       const merged = normalizeBudgetItems([...data.items, ...items], true);
       if (!merged) return error("El presupuesto quedaría con más prestaciones de las permitidas; crea uno nuevo.", 409);
-      const [b] = await db.update(budgets).set({ items: encodeBudgetData(merged, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
+      const [b] = await db.update(budgets).set({ items: encodeBudgetData(withBudgetItemIds(merged), data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId))).returning();
       return Response.json({ budget: await budgetViewWithAuthor(b, ownerId) });
     }
     if (action === "selectBudgetAlternative") {

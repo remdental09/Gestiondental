@@ -1,11 +1,19 @@
 import { parseZone, zoneFixesTeeth, zoneLabel, zoneTeeth } from "./treatment-zones.ts";
 import { formatFdiTooth, fdiToChile } from "./tooth-numbering.ts";
+import { BILLING_UNITS, MAX_BUDGET_ITEMS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "./budget-pricing.ts";
 
 export type BudgetItem = {
   label: string;
   amount: number;
+  /** Stable within a plan; old records may not have an identifier yet. */
+  itemId?: string;
+  quantity?: number;
+  unitPrice?: number;
+  billingUnit?: BillingUnit;
   phase?: string;
   discountPercent?: number;
+  /** Descuento fijo en pesos enteros. Excluyente con el descuento porcentual. */
+  discountAmount?: number;
   /** Código del catálogo de prestaciones (7 dígitos), si la prestación se eligió o reconoció allí. */
   code?: string;
   /** Piezas FDI a las que corresponde la prestación (11–48 permanentes, 51–85 temporales). */
@@ -101,7 +109,7 @@ export type BudgetItemProblem = { index: number | null; field: "items" | "label"
 
 function readDiscount(raw: unknown): number | null {
   if (raw === undefined || raw === null || raw === "") return 0;
-  const value = Number(raw);
+  const value = typeof raw === "string" && raw.includes(",") ? Number(raw.replace(",", ".")) : Number(raw);
   if (!Number.isFinite(value) || value < 0 || value > 100) return null;
   // Se aceptan decimales (6,72 %): se guarda con dos decimales como máximo.
   return Math.round(value * 100) / 100;
@@ -110,8 +118,9 @@ function readDiscount(raw: unknown): number | null {
 /** Primer problema de la lista de prestaciones, o null si se puede guardar. Usa las mismas reglas que normalizeBudgetItems. */
 export function budgetItemsProblem(value: unknown, allowZero = false): BudgetItemProblem | null {
   if (!Array.isArray(value) || value.length < 1) return { index: null, field: "items", message: "Agrega al menos una prestación." };
-  if (value.length > 30) return { index: null, field: "items", message: `Un plan admite hasta 30 prestaciones; este tiene ${value.length}.` };
+  if (value.length > MAX_BUDGET_ITEMS) return { index: null, field: "items", message: `Un plan admite hasta ${MAX_BUDGET_ITEMS} prestaciones; este tiene ${value.length}.` };
   let subtotal = 0;
+  const ids = new Set<string>();
   for (const [index, raw] of value.entries()) {
     const n = index + 1;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { index, field: "items", message: `La prestación ${n} no es válida.` };
@@ -119,11 +128,21 @@ export function budgetItemsProblem(value: unknown, allowZero = false): BudgetIte
     const label = typeof item.label === "string" ? item.label.trim() : "";
     const name = label ? `«${label.slice(0, 60)}»` : "";
     if (!label) return { index, field: "label", message: `Prestación ${n}: falta el nombre de la prestación.` };
+    const structured = item.quantity !== undefined || item.unitPrice !== undefined;
+    const calculated = structured ? budgetLineAmount(item.quantity, item.unitPrice) : null;
+    if (structured && (calculated === null || calculated !== Number(item.amount))) return { index, field: "amount", message: `Prestación ${n} ${name}: revisa cantidad y precio unitario; el importe debe coincidir.` };
+    if (item.itemId !== undefined) {
+      if (typeof item.itemId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(item.itemId) || ids.has(item.itemId)) return { index, field: "items", message: "Identificador de prestación inválido o duplicado." };
+      ids.add(item.itemId);
+    }
+    if (item.billingUnit !== undefined && !BILLING_UNITS.includes(item.billingUnit as BillingUnit)) return { index, field: "amount", message: `Prestación ${n}: unidad de cobro inválida.` };
     const amount = Number(item.amount);
     if (!Number.isFinite(amount) || amount < (allowZero ? 0 : 1)) return { index, field: "amount", message: `Prestación ${n} ${name}: falta el valor en pesos.` };
     if (!Number.isSafeInteger(amount)) return { index, field: "amount", message: `Prestación ${n} ${name}: el valor debe ser en pesos enteros, sin decimales.` };
     if (amount > 1_000_000_000) return { index, field: "amount", message: `Prestación ${n} ${name}: el valor supera $1.000.000.000.` };
-    if (readDiscount(item.discountPercent) === null) return { index, field: "discount", message: `Prestación ${n} ${name}: el descuento debe ser un porcentaje entre 0 y 100.` };
+    const percent = readDiscount(item.discountPercent);
+    if (percent === null) return { index, field: "discount", message: `Prestación ${n} ${name}: el descuento debe ser un porcentaje entre 0 y 100.` };
+    if (item.discountAmount !== undefined && (typeof item.discountAmount !== "number" || !Number.isSafeInteger(item.discountAmount) || item.discountAmount < 0 || item.discountAmount > amount || percent > 0)) return { index, field: "discount", message: `Prestación ${n} ${name}: el descuento fijo no puede superar el importe ni combinarse con un porcentaje.` };
     subtotal += amount;
     if (subtotal > 1_000_000_000) return { index: null, field: "total", message: "El total del plan supera $1.000.000.000." };
   }
@@ -156,19 +175,45 @@ export function normalizeBudgetItems(value: unknown, allowZero = false): BudgetI
     const professional = typeof item.professional === "string" ? item.professional.replace(/\s+/g, " ").trim().slice(0, 80) : "";
     // Ítems antiguos sin pieza ni zona: la pieza escrita en el nombre («Corona 3.6») pasa a ser su zona (pieza).
     const derivedTeeth = !teeth.length && !zone ? labelTeeth(label) : [];
-    items.push({ label, amount, ...(phase ? { phase } : {}), ...(discountPercent ? { discountPercent } : {}), ...(code ? { code } : {}), ...(teeth.length ? { teeth } : derivedTeeth.length ? { teeth: derivedTeeth } : {}), ...(zone ? { zone } : {}), ...(area ? { area } : {}), ...(doneOn ? { doneOn } : {}), ...(surfaces.length ? { surfaces } : {}), ...(status ? { status } : {}), ...(startedOn ? { startedOn } : {}), ...(professional ? { professional } : {}) });
+    const pricing = item.quantity !== undefined && item.unitPrice !== undefined
+      ? { quantity: parseBudgetDecimal(item.quantity, 3)!, unitPrice: parseBudgetDecimal(item.unitPrice, 2, true)! } : {};
+    items.push({ label, amount, ...pricing, ...(typeof item.itemId === "string" ? { itemId: item.itemId } : {}), ...(item.billingUnit ? { billingUnit: item.billingUnit as BillingUnit } : {}), ...(phase ? { phase } : {}), ...(discountPercent ? { discountPercent } : {}), ...(typeof item.discountAmount === "number" ? { discountAmount: item.discountAmount } : {}), ...(code ? { code } : {}), ...(teeth.length ? { teeth } : derivedTeeth.length ? { teeth: derivedTeeth } : {}), ...(zone ? { zone } : {}), ...(area ? { area } : {}), ...(doneOn ? { doneOn } : {}), ...(surfaces.length ? { surfaces } : {}), ...(status ? { status } : {}), ...(startedOn ? { startedOn } : {}), ...(professional ? { professional } : {}) });
   }
   return items;
 }
 
+/** Assign IDs only on writes, never change the identity of an existing item. */
+export function withBudgetItemIds(items: BudgetItem[]): BudgetItem[] {
+  return items.map(item => item.itemId ? item : { ...item, itemId: crypto.randomUUID() });
+}
+
+/** Old explicit payment assignments use index + label. Until migrated, never move/rename
+ * an existing paid plan's rows. Pricing and phases remain editable and appending is safe. */
+export function preservesPaidBudgetRows(previous: BudgetItem[], next: BudgetItem[]): boolean {
+  return previous.every((item, index) => {
+    const candidate = next[index];
+    return !!candidate && (!item.itemId || candidate.itemId === item.itemId)
+      && item.label === candidate.label && (item.zone ?? "") === (candidate.zone ?? "")
+      && JSON.stringify(item.teeth ?? []) === JSON.stringify(candidate.teeth ?? [])
+      && JSON.stringify(item.surfaces ?? []) === JSON.stringify(candidate.surfaces ?? []);
+  });
+}
+
+/** Preserve the exact rounding of historical rows; new structured prices use integer basis points. */
+export function budgetItemDiscount(item: BudgetItem): number {
+  if (item.discountAmount !== undefined) return item.discountAmount;
+  const percent = item.discountPercent ?? 0;
+  return item.quantity === undefined ? Math.round(item.amount * percent / 100) : Math.round(item.amount * Math.round(percent * 100) / 10000);
+}
+
 export function budgetTotals(items: BudgetItem[]): BudgetTotals {
   const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
-  const discount = items.reduce((sum, item) => sum + Math.round(item.amount * (item.discountPercent ?? 0) / 100), 0);
+  const discount = items.reduce((sum, item) => sum + budgetItemDiscount(item), 0);
   return { subtotal, discount, total: Math.max(0, subtotal - discount) };
 }
 
 export function budgetItemTotal(item: BudgetItem): number {
-  return Math.max(0, item.amount - Math.round(item.amount * (item.discountPercent ?? 0) / 100));
+  return Math.max(0, item.amount - budgetItemDiscount(item));
 }
 
 export function budgetPhases(items: BudgetItem[]): Array<{ name: string; items: BudgetItem[] }> {

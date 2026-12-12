@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { budgetItemsProblem, budgetItemTotal, budgetPhases, budgetProgress, budgetTotals, itemStatus, itemWhereText, ITEM_STATUS_LABEL, type BudgetItem, type ItemStatus } from "@/lib/budget-plans";
 import type { Prestacion } from "@/lib/prestaciones-catalog";
 import { WherePicker } from "@/components/zone-picker";
+import { BILLING_UNITS, MAX_BUDGET_ITEMS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "@/lib/budget-pricing";
+import { parseZone, priceUnitFromName } from "@/lib/treatment-zones";
 import { cartola, type Allocation } from "@/lib/payment-allocation";
 import { financeSummary, isClosedPlan } from "@/lib/budget-finance";
 import { FinanceTriad } from "@/components/finance-triad";
@@ -39,7 +41,7 @@ export type BudgetPaymentEntry = {
   allocations?: Allocation[];
 };
 
-const money = (amount: number) => "$" + amount.toLocaleString("es-CL");
+const money = (amount: number) => Number.isFinite(amount) ? "$" + amount.toLocaleString("es-CL") : "—";
 const chileToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const displayIso = (iso: string) => iso.split("-").reverse().join("-");
 const paymentMethodLabel: Record<string, string> = { efectivo: "Efectivo", debito: "Débito", credito: "Crédito", transferencia: "Transferencia", otro: "Otro" };
@@ -90,6 +92,23 @@ function PrestacionField({ value, onChange, onPick, hidden, names, customs, onPi
   </div>;
 }
 
+const FILTERS = ["Todas", "Piezas", "Grupo", "Sextante", "Cuadrante", "Arcada", "Boca", "General"] as const;
+type BudgetFilter = typeof FILTERS[number];
+function budgetFilter(item: BudgetItem): BudgetFilter {
+  const zone = parseZone(item.zone)?.option;
+  if (zone?.group === "grupo") return "Grupo";
+  if (zone?.group === "sextante") return "Sextante";
+  if (zone?.group === "cuadrante") return "Cuadrante";
+  if (zone?.key.startsWith("arc-")) return "Arcada";
+  if (zone?.key === "boca" || zone?.key === "parcial") return "Boca";
+  return item.teeth?.length ? "Piezas" : "General";
+}
+function BudgetDecimalField({ label, value, scale, grouped = false, onChange, invalid = false }: { label: string; value: number; scale: number; grouped?: boolean; onChange: (value: number | null) => void; invalid?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const display = Number.isFinite(value) ? value.toLocaleString("es-CL", { useGrouping: grouped, maximumFractionDigits: scale }) : "";
+  return <label className="min-w-0 space-y-1 text-sm font-medium">{label}<Input type="text" inputMode="decimal" autoComplete="off" aria-invalid={invalid || (draft !== null && parseBudgetDecimal(draft, scale, grouped) === null) || undefined} value={draft ?? display} onChange={event => { setDraft(event.target.value); onChange(parseBudgetDecimal(event.target.value, scale, grouped)); }} onBlur={() => { if (draft !== null && parseBudgetDecimal(draft, scale, grouped) !== null) setDraft(null); }} /></label>;
+}
+
 /** Arancel propio de una prestación: por código del catálogo o, si no tiene código, por el nombre de una prestación propia. */
 export function arancelFor(item: Pick<BudgetItem, "code" | "label">, prices: Record<string, number>, customs: Array<{ name: string; price: number | null }>): number | null {
   if (item.code && prices[item.code]) return prices[item.code];
@@ -100,8 +119,11 @@ export function arancelFor(item: Pick<BudgetItem, "code" | "label">, prices: Rec
 
 export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { items: BudgetItem[]; onChange: (items: BudgetItem[]) => void; /** Prestación que impidió guardar: se marca en rojo y se lleva a la vista. */ invalidIndex?: number | null }) {
   const sectionRefs = useRef<Array<HTMLElement | null>>([]);
+  const [filter, setFilter] = useState<BudgetFilter>("Todas");
+  const [expanded, setExpanded] = useState<number | string | null>(0);
   useEffect(() => {
     if (invalidIndex === null) return;
+    setFilter("Todas");
     const section = sectionRefs.current[invalidIndex];
     section?.scrollIntoView({ block: "center", behavior: "smooth" });
     section?.querySelector<HTMLInputElement>("input[aria-invalid='true']")?.focus({ preventScroll: true });
@@ -118,6 +140,7 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     return () => { cancelled = true; };
   }, []);
   const update = (index: number, patch: Partial<BudgetItem>) => onChange(items.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
+  const updatePricing = (index: number, quantity: number, unitPrice: number) => update(index, { quantity, unitPrice, amount: budgetLineAmount(quantity, unitPrice) ?? 0 });
   // Clave estable por prestación: al quitar una, la siguiente no hereda el estado (zona, numeración) de la quitada.
   const [rowKeys, setRowKeys] = useState(() => ({ next: items.length, list: items.map((_, i) => i) }));
   if (rowKeys.list.length !== items.length) {
@@ -135,6 +158,7 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     let changed = false;
     const next = items.map((item, index) => {
       if (item.amount > 0) return item;
+      if (item.unitPrice !== undefined || item.quantity !== undefined) return item;
       const price = arancelFor(item, prices, customs);
       const key = `${index}|${item.code ?? ""}|${item.label.trim().toLowerCase()}`;
       if (!price || autofilled.current.has(key)) return item;
@@ -144,29 +168,37 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     });
     if (changed) onChange(next);
   }, [items, prices, customs, onChange]);
-  return <div className="space-y-4">
+  return <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(220px,0.42fr)]">
+    <div className="min-w-0 space-y-3">
     <div className="flex items-center justify-between gap-3">
-      <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6e6b7b]">Agrúpalas por etapa del tratamiento.</p></div>
-      <Button type="button" variant="outline" size="sm" onClick={() => onChange([...items, { label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }])}><Plus className="mr-1 size-4"/>Agregar</Button>
+      <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6e6b7b]">Selecciona una zona y abre solo la prestación que quieras editar.</p></div>
+      <Button type="button" variant="outline" size="sm" disabled={items.length >= MAX_BUDGET_ITEMS} onClick={() => { setFilter("Todas"); setExpanded(rowKeys.next); onChange([...items, { itemId: crypto.randomUUID(), label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }]); }}><Plus className="mr-1 size-4"/>Agregar</Button>
     </div>
-    {items.map((item, index) => { const flagged = invalidIndex === index; const problem = flagged ? budgetItemsProblem([item], true)?.field ?? (item.amount < 1 ? "amount" : null) : null; return <section key={keyOf(index)} ref={element => { sectionRefs.current[index] = element; }} data-invalid={flagged || undefined} className={`rounded-xl border p-3 ${flagged ? "border-[#d88d96] bg-[#fff5f5] ring-2 ring-[#e4a0a7]" : "border-[#efe9e3] bg-[#fcfaf8]"}`} aria-label={`Prestación ${index + 1}`}>
-      <div className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-semibold uppercase tracking-wide text-[#534f61]">Prestación {index + 1}</span>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined })} onPick={(label, code) => update(index, { label, code, ...(prices[code] && !item.amount ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} onPickCustom={own => update(index, { label: own.name, code: undefined, ...(own.price && !item.amount ? { amount: own.price } : {}) })}/></label>
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar prestaciones por zona">{FILTERS.map(f => <button type="button" key={f} aria-pressed={filter === f} onClick={() => { setFilter(f); setExpanded(null); }} className={"rounded-md border px-2.5 py-2 text-xs font-semibold " + (filter === f ? "bg-[#594775] text-white border-[#594775]" : "bg-white text-[#534f61] border-[#e9e0d8]")}>{f} <span className="opacity-80">{f === "Todas" ? items.length : items.filter(item => budgetFilter(item) === f).length}</span></button>)}</div>
+    {items.map((item, index) => { const flagged = invalidIndex === index; const open = expanded === keyOf(index) || flagged; const visible = filter === "Todas" || filter === budgetFilter(item) || open; const problem = flagged ? budgetItemsProblem([item], true)?.field ?? (item.amount < 1 ? "amount" : null) : null; return <section key={keyOf(index)} ref={element => { sectionRefs.current[index] = element; }} data-invalid={flagged || undefined} hidden={!visible} className={`rounded-xl border p-3 ${flagged ? "border-[#d88d96] bg-[#fff5f5] ring-2 ring-[#e4a0a7]" : "border-[#efe9e3] bg-[#fcfaf8]"}`} aria-label={`Prestación ${index + 1}`}>
+      <div className={`flex items-center justify-between gap-3 ${open ? "mb-3" : ""}`}><button type="button" aria-expanded={open} aria-label={`Editar prestación ${index + 1}`} onClick={() => setExpanded(open ? null : keyOf(index))} className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"><span className="min-w-0"><span className="block break-words font-semibold text-[#37353e]">{item.label || `Prestación ${index + 1}`}</span><span className="block break-words text-xs text-[#6e6b7b]">{itemWhereText(item) || "Sin zona"} · {item.phase || "Fase 1"}{item.quantity !== undefined ? ` · ${item.quantity.toLocaleString("es-CL")} ${item.billingUnit ?? priceUnitFromName(item.label) ?? "prestación"}` : ""}</span></span><span className="shrink-0 text-sm font-semibold">{money(budgetItemTotal(item))} {open ? "−" : "+"}</span></button>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
+      {open && <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined })} onPick={(label, code) => update(index, { label, code, ...(prices[code] && !item.amount && item.unitPrice === undefined ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} onPickCustom={own => update(index, { label: own.name, code: undefined, ...(own.price && !item.amount && item.unitPrice === undefined ? { amount: own.price } : {}) })}/></label>
         <WherePicker item={item} onChange={patch => update(index, patch)}/>
         <label className="space-y-1 text-sm font-medium">Fase<Input maxLength={80} value={item.phase ?? ""} onChange={event => update(index, { phase: event.target.value })} placeholder="Fase 1 · Resolución"/></label>
-        <label className="space-y-1 text-sm font-medium">Valor CLP<Input type="number" inputMode="numeric" min="1" step="1" aria-invalid={problem === "amount" || undefined} value={item.amount || ""} onChange={event => update(index, { amount: Number(event.target.value) })} placeholder="790000"/>{arancelFor(item, prices, customs) ? <span className="block text-xs font-normal text-[#6e6b7b]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}</label>
-        <label className="space-y-1 text-sm font-medium">Descuento (%)<Input type="number" inputMode="decimal" min="0" max="100" step="0.01" aria-invalid={problem === "discount" || undefined} value={item.discountPercent ?? 0} onChange={event => update(index, { discountPercent: Number(event.target.value) })}/></label>
+        <BudgetDecimalField label="Cantidad" value={item.quantity ?? 1} scale={3} onChange={value => updatePricing(index, value ?? NaN, item.unitPrice ?? item.amount)} invalid={problem === "amount"}/>
+        <label className="min-w-0 space-y-1 text-sm font-medium">Unidad de cobro<select value={item.billingUnit ?? priceUnitFromName(item.label) ?? "prestación"} onChange={event => update(index, { billingUnit: event.target.value as BillingUnit })} className="block min-h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2">{BILLING_UNITS.map(unit => <option key={unit}>{unit}</option>)}</select></label>
+        <BudgetDecimalField label="Precio unitario CLP" value={item.unitPrice ?? item.amount} scale={2} grouped onChange={value => updatePricing(index, item.quantity ?? 1, value ?? NaN)} invalid={problem === "amount"}/>
+        {arancelFor(item, prices, customs) ? <span className="self-end text-xs text-[#6e6b7b]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}
+        <div className="space-y-2"><div className="flex flex-wrap gap-1" role="group" aria-label="Tipo de descuento">{(["%", "$"] as const).map(mode => <button type="button" key={mode} aria-pressed={mode === "$" ? item.discountAmount !== undefined : item.discountAmount === undefined} className="rounded-md border border-[#e9e0d8] px-3 py-1.5 text-xs aria-pressed:bg-[#594775] aria-pressed:text-white" onClick={() => { if (mode === "$" && item.discountAmount === undefined) update(index, { discountAmount: 0, discountPercent: undefined }); if (mode === "%" && item.discountAmount !== undefined) update(index, { discountAmount: undefined, discountPercent: 0 }); }}>{mode === "$" ? "Monto fijo" : "Porcentaje"}</button>)}</div>{item.discountAmount !== undefined ? <BudgetDecimalField key="fixed" label="Descuento CLP" value={item.discountAmount} scale={0} grouped onChange={value => update(index, { discountAmount: value ?? NaN, discountPercent: undefined })} invalid={problem === "discount"}/> : <BudgetDecimalField key="percent" label="Descuento (%)" value={item.discountPercent ?? 0} scale={2} onChange={value => update(index, { discountPercent: value ?? NaN, discountAmount: undefined })} invalid={problem === "discount"}/>}</div>
         <div className="flex items-end justify-between gap-3 pb-2 text-sm"><span className="text-[#6e6b7b]">Total de la prestación</span><strong>{money(budgetItemTotal(item))}</strong></div>
-      </div>
+      </div>}
     </section>; })}
-    <div className="rounded-xl bg-[#f7f1eb] p-4 text-sm">
+    </div>
+    <aside className="min-w-0 rounded-xl bg-[#f7f1eb] p-4 text-sm lg:sticky lg:top-0" aria-label="Resumen del presupuesto">
+      <h4 className="mb-3 font-semibold text-[#534f61]">Resumen del plan</h4>
       {(() => { const totals = budgetTotals(items); return <>
         <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
         <div className="mt-1 flex justify-between text-[#646072]"><span>Descuentos</span><span>−{money(totals.discount)}</span></div>
         <div className="mt-3 flex justify-between border-t border-[#d2e7e2] pt-3 text-base font-semibold"><span>Total del plan</span><span className="text-[#594775]">{money(totals.total)}</span></div>
+        <p className="mt-3 text-xs text-[#6e6b7b]">El total incluye todas las zonas, aunque estés filtrando una.</p>
       </>; })()}
-    </div>
+    </aside>
   </div>;
 }
 
@@ -264,7 +296,7 @@ export function BudgetCard({
             <span className="min-w-0 flex-1 basis-56">
               <span className={done ? "font-medium" : ""}>{item.label}</span>
               {item.code ? <span className="ml-2 text-xs text-[#6e6b7b]">Cód. {item.code}</span> : null}
-              {item.discountPercent ? <span className="ml-2 text-xs text-[#4b3b62]">−{item.discountPercent}%</span> : null}
+              {item.discountAmount ? <span className="ml-2 text-xs text-[#4b3b62]">−{money(item.discountAmount)}</span> : item.discountPercent ? <span className="ml-2 text-xs text-[#4b3b62]">−{item.discountPercent}%</span> : null}
               {itemWhereText(item) && <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#4b3b62]" data-testid={`budget-where-${budget.id}-${index}`}><MapPin className="size-3.5 shrink-0 text-[#c95f35]" aria-hidden="true"/>{itemWhereText(item)}</span>}
               {payments.length > 0 && (money2.items[index]?.paid ?? 0) > 0 && <span className="mt-0.5 block text-xs text-[#646072]" data-testid={`budget-item-paid-${budget.id}-${index}`}>Pagado {money(money2.items[index].paid)}{money2.items[index].saldo > 0 ? ` · saldo ${money(money2.items[index].saldo)}` : " · pagado completo"}</span>}
               {state === "iniciada" && <span className="mt-0.5 block text-xs font-medium text-sky-800" data-testid={`budget-started-${budget.id}-${index}`}>Iniciada{item.startedOn ? ` el ${displayIso(item.startedOn)}` : ""}</span>}

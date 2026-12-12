@@ -50,6 +50,7 @@ export function pdfColors(format: BudgetFormat = DEFAULT_FORMAT) {
 }
 
 const money = (amount: number) => "$" + Math.round(amount).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const unitMoney = (amount: number) => "$" + amount.toLocaleString("es-CL", { maximumFractionDigits: 2 });
 const CP1252_EXTRA = new Set(["–", "—", "‘", "’", "“", "”", "•", "…", "€"]);
 
 /** Fecha y hora de emisión en hora de Chile: «16/11/2026» y «14:07». */
@@ -299,7 +300,7 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
       y -= 22; page.drawRectangle({ x: M, y: y - 7, width: R - M, height: 22, color: PURPLE });
       const h = (value: string, x: number) => text(value.toUpperCase(), x, 7.5, bold, WHITE);
       h("N°", cols.num); h("Tratamiento", cols.name); h("Dónde se trabaja", cols.zone);
-      if (priced) { right("CANT.", cols.qty, 7.5, bold, WHITE); right("VALOR", cols.price, 7.5, bold, WHITE); right("DTO.", cols.disc, 7.5, bold, WHITE); right("TOTAL", cols.total, 7.5, bold, WHITE); }
+      if (priced) { right("CANT.", cols.qty, 7.5, bold, WHITE); right("P. UNIT.", cols.price, 7.5, bold, WHITE); right("DTO.", cols.disc, 7.5, bold, WHITE); right("TOTAL", cols.total, 7.5, bold, WHITE); }
       y -= 7;
     };
     y -= 8; header();
@@ -314,6 +315,7 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
       for (const item of phase.items) {
         counter++;
         const nameLines = wrap(item.label, regular, 10, cols.nameW);
+        if (item.billingUnit && item.quantity !== undefined) nameLines.push(...wrap("Unidad: " + item.billingUnit, regular, 10, cols.nameW));
         const zoneLines = wrap(itemZoneText(item, format.showChile), regular, 9, cols.zoneW);
         const rows = Math.max(nameLines.length, zoneLines.length);
         ensure(rows * 13 + 16, header);
@@ -324,9 +326,9 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
         zoneLines.forEach((line, i) => { y = top - i * 13; text(line, cols.zone, 9, regular, MUTED); });
         y = top;
         if (priced) {
-          right("1", cols.qty, 9.5, regular, MUTED);
-          right(item.amount > 0 ? money(item.amount) : "Por definir", cols.price, item.amount > 0 ? 10 : 8.5);
-          right(item.discountPercent ? `${item.discountPercent}%` : "—", cols.disc, 9, regular, MUTED);
+          right((item.quantity ?? 1).toLocaleString("es-CL", { maximumFractionDigits: 3 }), cols.qty, 8, regular, MUTED);
+          right(item.amount > 0 ? unitMoney(item.unitPrice ?? item.amount) : "Por definir", cols.price, item.amount > 0 ? 8 : 8.5);
+          right(item.discountAmount ? money(item.discountAmount) : item.discountPercent ? `${item.discountPercent.toLocaleString("es-CL")}%` : "—", cols.disc, 7, regular, MUTED);
           right(item.amount > 0 ? money(budgetItemTotal(item)) : "Por definir", cols.total, item.amount > 0 ? 10 : 8.5, bold);
         }
         y = top - (rows - 1) * 13 - 8;
