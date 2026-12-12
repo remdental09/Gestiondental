@@ -104,6 +104,7 @@ const CREDENTIALS = "cuentas y accesos: ninguna llave sale a Drive";
 const AGENDA = "gestión de la agenda y avisos, con enlaces de un solo uso; la asistencia sí se copia";
 
 export const NOT_IN_PATIENT_COPY: Record<string, string> = {
+  budget_mail_deliveries: "registro interno de idempotencia de correo de presupuestos, no es contenido clínico ni credenciales",
   budget_protocols: SETTINGS, // plantillas personales genéricas, no son parte de una ficha
   tariff_preferences: SETTINGS, // favoritos y unidades personales; no forman parte de la ficha de un paciente
   drive_backups: BACKUP_OWN, drive_mirror_backups: BACKUP_OWN, drive_attachment_files: BACKUP_OWN, drive_md_files: BACKUP_OWN,
