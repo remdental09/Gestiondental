@@ -50,7 +50,12 @@ try{
   body:JSON.stringify({session:{model:'gpt-live-1.1',store:false,instructions:'Synthetic transport test; do not converse.',delegation:{type:'client'}},transport:{type:'webrtc',sdp:offer}}),
   signal:AbortSignal.timeout(20000)
  });
- if(!response.ok)throw Error('OpenAI create failed: HTTP '+response.status);
+ if(!response.ok){
+  const data=await response.json().catch(()=>null);
+  const safe=value=>typeof value==='string'&&/^[A-Za-z0-9_.:-]{1,100}$/.test(value)?value:'';
+  const details=[safe(data?.error?.code),safe(data?.error?.type),safe(data?.error?.param),safe(response.headers.get('x-request-id'))].filter(Boolean);
+  throw Error('OpenAI create failed: HTTP '+response.status+(details.length?' ['+details.join(' | ')+']':''));
+ }
  const body=await response.json();sessionId=body.session?.id;
  assert.ok(typeof sessionId==='string'&&sessionId.length>0,'missing session ID');
  await page.evaluate(async sdp=>window.syntheticLive.peer.setRemoteDescription({type:'answer',sdp}),body.transport?.sdp);
