@@ -63,3 +63,14 @@ test("el servidor decide el permiso y la interfaz también lo exige",()=>{
  assert.match(ui,/canDevelop&&serverDeveloper/);
  assert.match(ui,/technical&&<details/);
 });
+
+test("producción autoriza exactamente los dos desarrolladores definidos",async()=>{
+ const {isDeveloperEmail,developerEmails}=await import("../lib/developer-dashboard.ts");
+ const config=readFileSync(new URL("../wrangler.cloudflare.jsonc",import.meta.url),"utf8");
+ const raw=config.match(/"DEVELOPER_EMAILS"\s*:\s*"([^"]+)"/)?.[1];
+ assert.ok(raw);
+ assert.deepEqual([...developerEmails(raw)].sort(),["aleretamal@gmail.com","remdental09@gmail.com"]);
+ assert.equal(isDeveloperEmail("remdental09@gmail.com",raw),true);
+ assert.equal(isDeveloperEmail("aleretamal@gmail.com",raw),true);
+ assert.equal(isDeveloperEmail("usuario@example.com",raw),false);
+});
