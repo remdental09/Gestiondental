@@ -14,6 +14,10 @@ test('entiende respuestas habladas de los datos adicionales', () => {
   ]) assert.equal(n(key, said), option, `${key}: ${said}`);
   assert.equal(n('education', 'superior'), null);
   assert.equal(n('education', 'no sé'), null);
+  // Duda, negación o dos opciones a la vez no se vuelven un dato: se pregunta de nuevo.
+  for (const [key, said] of [['maritalStatus', 'no sé si es casado'], ['maritalStatus', 'no es soltera'], ['education', 'no tiene estudios universitarios, solo enseñanza media'], ['gender', 'creo que mujer'], ['maritalStatus', 'casado o conviviente'], ['education', 'tal vez media']]) assert.equal(n(key, said), null, `${key}: ${said}`);
+  assert.equal(n('education', 'no tiene estudios'), 'Sin estudios');
+  assert.equal(n('gender', 'no quiere decirlo'), 'Prefiere no decir');
 });
 
 test('una opción que no calza dos veces se deja en blanco y el ingreso sigue', () => {

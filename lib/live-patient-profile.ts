@@ -39,9 +39,19 @@ const spokenRules: Partial<Record<LiveProfileKey, Array<[RegExp, string]>>> = {
     [/\b(basic[oa]|primari[oa]|escuela)\b/, "Básica"],
   ],
 };
-function spokenProfileOption(key: LiveProfileKey, folded: string): string | null {
-  for (const [pattern, option] of spokenRules[key] ?? []) if (pattern.test(folded)) return option;
-  return null;
+// Duda o negación («no sé si es casado», «no es soltera»): no se convierte en un dato; Niza vuelve a preguntar.
+const UNSURE = /\b(no se|no sabe|no sabemos|no recuerdo|no recuerda|no estoy segur[oa]|quiza|quizas|tal vez|creo|parece|puede ser|como que|o)\b/;
+const NEGATION = /\b(no|ni|nunca|tampoco)\b/;
+// Frases cuya negación es la respuesta misma.
+const NEGATED_ANSWERS = /\b(prefier[eo]|prefiera)? ?no (quiere|quiso|quiero|desea|deseo) (decir|decirlo|responder|contestar)|no (lo )?(dice|informa|responde)|no binari[oae]|no (tiene )?estudi[oó]s?|no estudio\b/g;
+function spokenProfileOption(key: LiveProfileKey, spoken: string): string | null {
+  const folded = spoken.replace(/\btecnic[oa]s? profesional(es)?\b/g, "tecnica"); // «técnico profesional» es Técnica, no Universitaria
+  const rules = spokenRules[key] ?? [];
+  if (key === "gender" && rules[0][0].test(folded)) return rules[0][1];
+  if (UNSURE.test(folded) || NEGATION.test(folded.replace(NEGATED_ANSWERS, " "))) return null;
+  // Varias opciones distintas en la misma frase («no tiene universitaria, solo media») = ambigua: se pregunta.
+  const found = new Set(rules.filter(([pattern]) => pattern.test(folded)).map(([, option]) => option));
+  return found.size === 1 ? [...found][0] : null;
 }
 export function normalizeLiveProfileValue(key: LiveProfileKey, value: string): string | null {
   const raw = value.trim().slice(0, 80);
