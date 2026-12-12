@@ -644,3 +644,11 @@ export const reminders = sqliteTable("reminders", {
   updatedAt: text("updated_at").notNull(),
   removedAt: text("removed_at"),
 }, table => [index("reminders_person_idx").on(table.ownerId, table.personId, table.removedAt)]);
+
+export const tariffPreferences = sqliteTable("tariff_preferences", {
+  ownerId: text("owner_id").notNull(),
+  tariffKey: text("tariff_key").notNull(),
+  favorite: integer("favorite").notNull().default(0),
+  unit: text("unit"),
+  updatedAt: text("updated_at").notNull(),
+}, table => [primaryKey({ columns: [table.ownerId, table.tariffKey] })]);

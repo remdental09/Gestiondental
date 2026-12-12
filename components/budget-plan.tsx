@@ -9,6 +9,7 @@ import type { Prestacion } from "@/lib/prestaciones-catalog";
 import { WherePicker } from "@/components/zone-picker";
 import { BILLING_UNITS, MAX_BUDGET_ITEMS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "@/lib/budget-pricing";
 import { parseZone, priceUnitFromName } from "@/lib/treatment-zones";
+import { catalogTariffKey, customTariffKey, effectiveTariffUnit, rankTariffs, tariffMatches, type TariffPreferences } from "@/lib/arancel-smart";
 import { cartola, type Allocation } from "@/lib/payment-allocation";
 import { financeSummary, isClosedPlan } from "@/lib/budget-finance";
 import { FinanceTriad } from "@/components/finance-triad";
@@ -52,21 +53,22 @@ type CatalogModule = typeof import("@/lib/prestaciones-catalog");
 type OwnPrestacion = { id: number; name: string; price: number | null; specialty: string };
 const foldText = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-function PrestacionField({ value, onChange, onPick, hidden, names, customs, onPickCustom }: { value: string; onChange: (label: string) => void; onPick: (label: string, code: string) => void; hidden: string[]; names: Record<string, string>; customs: OwnPrestacion[]; onPickCustom: (item: OwnPrestacion) => void }) {
+function PrestacionField({ value, onChange, onPick, hidden, names, customs, onPickCustom, preferences, prices }: { value: string; onChange: (label: string) => void; onPick: (label: string, code: string) => void; hidden: string[]; names: Record<string, string>; customs: OwnPrestacion[]; onPickCustom: (item: OwnPrestacion) => void; preferences: TariffPreferences; prices: Record<string, number> }) {
   const [catalog, setCatalog] = useState<CatalogModule | null>(null);
   const [open, setOpen] = useState(false);
   const matches = useMemo<Prestacion[]>(() => {
     if (!catalog || !open) return [];
     const words = foldText(value).trim().split(/\s+/).filter(Boolean);
     const renamed = words.length > 0 && words.join("").length >= 2 ? Object.entries(names).filter(([, name]) => words.every(word => foldText(name).includes(word))).flatMap(([code]) => { const found = catalog.prestacionByCode(code); return found ? [found] : []; }) : [];
-    const merged = [...renamed, ...catalog.searchPrestaciones(value, 6 + hidden.length)];
+    const candidates = catalog.PRESTACIONES.filter(item => tariffMatches(value, item.name, names[item.code] ?? "", item.code, item.group));
+    const merged = words.length ? [...renamed, ...candidates, ...catalog.searchPrestaciones(value, 12 + hidden.length)] : catalog.PRESTACIONES.filter(item => preferences[catalogTariffKey(item.code)]?.favorite || prices[item.code]);
     const seen = new Set<string>();
-    return merged.filter(item => !hidden.includes(item.code) && !seen.has(item.code) && seen.add(item.code)).slice(0, 6);
-  }, [catalog, hidden, names, open, value]);
+    return rankTariffs(merged.filter(item => !hidden.includes(item.code) && !seen.has(item.code) && seen.add(item.code)), item => catalogTariffKey(item.code), preferences, item => prices[item.code]).slice(0, 8);
+  }, [catalog, hidden, names, open, value, preferences, prices]);
   const ownMatches = useMemo(() => {
     const words = foldText(value).trim().split(/\s+/).filter(Boolean);
-    return open && words.length > 0 && words.join("").length >= 2 ? customs.filter(item => words.every(word => foldText(item.name).includes(word))).slice(0, 5) : [];
-  }, [customs, open, value]);
+    return open ? rankTariffs(customs.filter(item => words.length ? tariffMatches(value, item.name, item.specialty) : preferences[customTariffKey(item.id)]?.favorite || item.price), item => customTariffKey(item.id), preferences, item => item.price).slice(0, 5) : [];
+  }, [customs, open, value, preferences]);
   return <div className="relative">
     <Input
       maxLength={180} value={value} autoComplete="off" role="combobox" aria-expanded={open && (matches.length > 0 || ownMatches.length > 0)} aria-autocomplete="list"
@@ -79,13 +81,13 @@ function PrestacionField({ value, onChange, onPick, hidden, names, customs, onPi
       {ownMatches.map((item) => <li key={`own-${item.id}`} role="option" aria-selected={false}>
         <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#f7f1eb]" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPickCustom(item); setOpen(false); }}>
           <span className="block">{item.name}</span>
-          <span className="block text-xs text-[#594775]">Mi prestación{item.price ? ` · ${money(item.price)}` : ""}</span>
+          <span className="block text-xs text-[#594775]">{preferences[customTariffKey(item.id)]?.favorite ? "★ · " : ""}Mi prestación{item.price ? ` · ${money(item.price)}` : " · Sin precio"} · {effectiveTariffUnit(item.name, preferences[customTariffKey(item.id)])}</span>
         </button>
       </li>)}
       {catalog && matches.map((item) => <li key={item.code} role="option" aria-selected={false}>
         <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#f7f1eb]" onMouseDown={(event) => event.preventDefault()} onClick={() => { onPick(names[item.code] ?? catalog.prestacionLabel(item.name), item.code); setOpen(false); }}>
           <span className="block">{names[item.code] ?? catalog.prestacionLabel(item.name)}</span>
-          <span className="block text-xs text-[#6e6b7b]">{catalog.prestacionLabel(item.group)} · {item.code}</span>
+          <span className="block text-xs text-[#6e6b7b]">{preferences[catalogTariffKey(item.code)]?.favorite ? "★ · " : ""}{catalog.prestacionLabel(item.group)} · {item.code} · {prices[item.code] ? money(prices[item.code]) : "Sin precio"} · {effectiveTariffUnit(names[item.code] ?? catalog.prestacionLabel(item.name), preferences[catalogTariffKey(item.code)])}</span>
         </button>
       </li>)}
     </ul>}
@@ -110,11 +112,13 @@ function BudgetDecimalField({ label, value, scale, grouped = false, onChange, in
 }
 
 /** Arancel propio de una prestación: por código del catálogo o, si no tiene código, por el nombre de una prestación propia. */
-export function arancelFor(item: Pick<BudgetItem, "code" | "label">, prices: Record<string, number>, customs: Array<{ name: string; price: number | null }>): number | null {
-  if (item.code && prices[item.code]) return prices[item.code];
+export function arancelFor(item: Pick<BudgetItem, "code" | "label" | "customTariffId">, prices: Record<string, number>, customs: Array<{ id?: number; name: string; price: number | null }>): number | null {
+  if (item.code) return prices[item.code] ?? null;
+  if (item.customTariffId !== undefined) return customs.find(own => own.id === item.customTariffId)?.price ?? null;
   const label = item.label.trim().toLowerCase();
   if (!label) return null;
-  return customs.find(own => own.price && own.name.trim().toLowerCase() === label)?.price ?? null;
+  const matched = customs.filter(own => own.name.trim().toLowerCase() === label);
+  return matched.length === 1 ? matched[0].price : null;
 }
 
 export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { items: BudgetItem[]; onChange: (items: BudgetItem[]) => void; /** Prestación que impidió guardar: se marca en rojo y se lleva a la vista. */ invalidIndex?: number | null }) {
@@ -132,10 +136,11 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
   const [customs, setCustoms] = useState<OwnPrestacion[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [preferences, setPreferences] = useState<TariffPreferences>({});
   // Aranceles propios del profesional: al elegir una prestación del catálogo se completa el valor si estaba vacío.
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/aranceles").then(response => response.ok ? response.json() as Promise<{ prices?: Record<string, number>; hidden?: string[]; names?: Record<string, string> }> : null).then(result => { if (cancelled || !result) return; if (result.prices) setPrices(result.prices); if (result.hidden) setHidden(result.hidden); if (result.names) setNames(result.names); }).catch(() => {});
+    fetch("/api/aranceles").then(response => response.ok ? response.json() as Promise<{ prices?: Record<string, number>; hidden?: string[]; names?: Record<string, string>; preferences?: TariffPreferences }> : null).then(result => { if (cancelled || !result) return; if (result.prices) setPrices(result.prices); if (result.hidden) setHidden(result.hidden); if (result.names) setNames(result.names); if (result.preferences) setPreferences(result.preferences); }).catch(() => {});
     fetch("/api/aranceles/custom").then(response => response.ok ? response.json() as Promise<{ items?: OwnPrestacion[] }> : null).then(result => { if (!cancelled && result?.items) setCustoms(result.items); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
@@ -178,13 +183,13 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     {items.map((item, index) => { const flagged = invalidIndex === index; const open = expanded === keyOf(index) || flagged; const visible = filter === "Todas" || filter === budgetFilter(item) || open; const problem = flagged ? budgetItemsProblem([item], true)?.field ?? (item.amount < 1 ? "amount" : null) : null; return <section key={keyOf(index)} ref={element => { sectionRefs.current[index] = element; }} data-invalid={flagged || undefined} hidden={!visible} className={`rounded-xl border p-3 ${flagged ? "border-[#d88d96] bg-[#fff5f5] ring-2 ring-[#e4a0a7]" : "border-[#efe9e3] bg-[#fcfaf8]"}`} aria-label={`Prestación ${index + 1}`}>
       <div className={`flex items-center justify-between gap-3 ${open ? "mb-3" : ""}`}><button type="button" aria-expanded={open} aria-label={`Editar prestación ${index + 1}`} onClick={() => setExpanded(open ? null : keyOf(index))} className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"><span className="min-w-0"><span className="block break-words font-semibold text-[#37353e]">{item.label || `Prestación ${index + 1}`}</span><span className="block break-words text-xs text-[#6e6b7b]">{itemWhereText(item) || "Sin zona"} · {item.phase || "Fase 1"}{item.quantity !== undefined ? ` · ${item.quantity.toLocaleString("es-CL")} ${item.billingUnit ?? priceUnitFromName(item.label) ?? "prestación"}` : ""}</span></span><span className="shrink-0 text-sm font-semibold">{money(budgetItemTotal(item))} {open ? "−" : "+"}</span></button>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
       {open && <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined })} onPick={(label, code) => update(index, { label, code, ...(prices[code] && !item.amount && item.unitPrice === undefined ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} onPickCustom={own => update(index, { label: own.name, code: undefined, ...(own.price && !item.amount && item.unitPrice === undefined ? { amount: own.price } : {}) })}/></label>
+        <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined, customTariffId: undefined })} onPick={(label, code) => update(index, { label, code, customTariffId: undefined, billingUnit: effectiveTariffUnit(label, preferences[catalogTariffKey(code)]), ...(prices[code] && !item.amount && item.unitPrice === undefined ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} preferences={preferences} prices={prices} onPickCustom={own => update(index, { label: own.name, code: undefined, customTariffId: own.id, billingUnit: effectiveTariffUnit(own.name, preferences[customTariffKey(own.id)]), ...(own.price && !item.amount && item.unitPrice === undefined ? { amount: own.price } : {}) })}/></label>
         <WherePicker item={item} onChange={patch => update(index, patch)}/>
         <label className="space-y-1 text-sm font-medium">Fase<Input maxLength={80} value={item.phase ?? ""} onChange={event => update(index, { phase: event.target.value })} placeholder="Fase 1 · Resolución"/></label>
         <BudgetDecimalField label="Cantidad" value={item.quantity ?? 1} scale={3} onChange={value => updatePricing(index, value ?? NaN, item.unitPrice ?? item.amount)} invalid={problem === "amount"}/>
         <label className="min-w-0 space-y-1 text-sm font-medium">Unidad de cobro<select value={item.billingUnit ?? priceUnitFromName(item.label) ?? "prestación"} onChange={event => update(index, { billingUnit: event.target.value as BillingUnit })} className="block min-h-10 w-full rounded-md border border-[#e9e0d8] bg-white px-2">{BILLING_UNITS.map(unit => <option key={unit}>{unit}</option>)}</select></label>
         <BudgetDecimalField label="Precio unitario CLP" value={item.unitPrice ?? item.amount} scale={2} grouped onChange={value => updatePricing(index, item.quantity ?? 1, value ?? NaN)} invalid={problem === "amount"}/>
-        {arancelFor(item, prices, customs) ? <span className="self-end text-xs text-[#6e6b7b]">Tu arancel: {money(arancelFor(item, prices, customs)!)}</span> : null}
+        {arancelFor(item, prices, customs) ? <button type="button" className="self-end rounded border border-[#e9e0d8] px-2 py-2 text-xs text-[#594775]" onClick={() => updatePricing(index, item.quantity ?? 1, arancelFor(item, prices, customs)!)}>Usar mi arancel: {money(arancelFor(item, prices, customs)!)}</button> : null}
         <div className="space-y-2"><div className="flex flex-wrap gap-1" role="group" aria-label="Tipo de descuento">{(["%", "$"] as const).map(mode => <button type="button" key={mode} aria-pressed={mode === "$" ? item.discountAmount !== undefined : item.discountAmount === undefined} className="rounded-md border border-[#e9e0d8] px-3 py-1.5 text-xs aria-pressed:bg-[#594775] aria-pressed:text-white" onClick={() => { if (mode === "$" && item.discountAmount === undefined) update(index, { discountAmount: 0, discountPercent: undefined }); if (mode === "%" && item.discountAmount !== undefined) update(index, { discountAmount: undefined, discountPercent: 0 }); }}>{mode === "$" ? "Monto fijo" : "Porcentaje"}</button>)}</div>{item.discountAmount !== undefined ? <BudgetDecimalField key="fixed" label="Descuento CLP" value={item.discountAmount} scale={0} grouped onChange={value => update(index, { discountAmount: value ?? NaN, discountPercent: undefined })} invalid={problem === "discount"}/> : <BudgetDecimalField key="percent" label="Descuento (%)" value={item.discountPercent ?? 0} scale={2} onChange={value => update(index, { discountPercent: value ?? NaN, discountAmount: undefined })} invalid={problem === "discount"}/>}</div>
         <div className="flex items-end justify-between gap-3 pb-2 text-sm"><span className="text-[#6e6b7b]">Total de la prestación</span><strong>{money(budgetItemTotal(item))}</strong></div>
       </div>}

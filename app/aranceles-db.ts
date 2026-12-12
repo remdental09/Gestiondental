@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { PriceMap } from "@/lib/aranceles";
+import { validTariffUnit, validTariffKey, type TariffPreference, type TariffPreferences } from "@/lib/arancel-smart";
 
 type Statement = { bind(...values: unknown[]): Statement; run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }> };
 type Db = { prepare(sql: string): Statement; batch?(statements: Statement[]): Promise<unknown> };
@@ -80,4 +81,18 @@ export async function savePrice(ownerId: string, code: string, price: number | n
   await database.prepare(
     "INSERT INTO prestacion_prices (owner_id, code, price, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(owner_id, code) DO UPDATE SET price = excluded.price, updated_at = excluded.updated_at"
   ).bind(ownerId, code, price, new Date().toISOString()).run();
+}
+
+export async function loadTariffPreferences(ownerId: string): Promise<TariffPreferences> {
+  const db = arancelDb();
+  if (!db) throw new Error("La base de datos no está disponible.");
+  const { results } = await db.prepare("SELECT tariff_key, favorite, unit FROM tariff_preferences WHERE owner_id = ?").bind(ownerId).all<{ tariff_key: string; favorite: number; unit: string | null }>();
+  return Object.fromEntries(results.filter(row => validTariffKey(row.tariff_key)).map(row => [row.tariff_key, { favorite: row.favorite === 1, unit: validTariffUnit(row.unit) ? row.unit : null }]));
+}
+export async function saveTariffPreference(ownerId: string, key: string, patch: Partial<TariffPreference>) {
+  const db = arancelDb();
+  if (!db) throw new Error("La base de datos no está disponible.");
+  const favorite = patch.favorite === undefined ? null : Number(patch.favorite);
+  const setUnit = Object.prototype.hasOwnProperty.call(patch, "unit");
+  await db.prepare("INSERT INTO tariff_preferences (owner_id, tariff_key, favorite, unit, updated_at) VALUES (?, ?, COALESCE(?,0), ?, ?) ON CONFLICT(owner_id, tariff_key) DO UPDATE SET favorite = COALESCE(?, tariff_preferences.favorite), unit = CASE WHEN ? = 1 THEN excluded.unit ELSE tariff_preferences.unit END, updated_at = excluded.updated_at").bind(ownerId, key, favorite, patch.unit ?? null, new Date().toISOString(), favorite, Number(setUnit)).run();
 }

@@ -16,6 +16,8 @@ export type BudgetItem = {
   discountAmount?: number;
   /** Código del catálogo de prestaciones (7 dígitos), si la prestación se eligió o reconoció allí. */
   code?: string;
+  /** ID de prestación propia, para distinguir nombres iguales en especialidades distintas. */
+  customTariffId?: number;
   /** Piezas FDI a las que corresponde la prestación (11–48 permanentes, 51–85 temporales). */
   teeth?: number[];
   /** Zona de aplicación cuando no es una pieza suelta: «perm:cuad-1», «temp:boca», «perm:sext-3» (ver treatment-zones). Las piezas que cubre van en `teeth`. */
@@ -177,7 +179,7 @@ export function normalizeBudgetItems(value: unknown, allowZero = false): BudgetI
     const derivedTeeth = !teeth.length && !zone ? labelTeeth(label) : [];
     const pricing = item.quantity !== undefined && item.unitPrice !== undefined
       ? { quantity: parseBudgetDecimal(item.quantity, 3)!, unitPrice: parseBudgetDecimal(item.unitPrice, 2, true)! } : {};
-    items.push({ label, amount, ...pricing, ...(typeof item.itemId === "string" ? { itemId: item.itemId } : {}), ...(item.billingUnit ? { billingUnit: item.billingUnit as BillingUnit } : {}), ...(phase ? { phase } : {}), ...(discountPercent ? { discountPercent } : {}), ...(typeof item.discountAmount === "number" ? { discountAmount: item.discountAmount } : {}), ...(code ? { code } : {}), ...(teeth.length ? { teeth } : derivedTeeth.length ? { teeth: derivedTeeth } : {}), ...(zone ? { zone } : {}), ...(area ? { area } : {}), ...(doneOn ? { doneOn } : {}), ...(surfaces.length ? { surfaces } : {}), ...(status ? { status } : {}), ...(startedOn ? { startedOn } : {}), ...(professional ? { professional } : {}) });
+    items.push({ label, amount, ...pricing, ...(typeof item.itemId === "string" ? { itemId: item.itemId } : {}), ...(item.billingUnit ? { billingUnit: item.billingUnit as BillingUnit } : {}), ...(phase ? { phase } : {}), ...(discountPercent ? { discountPercent } : {}), ...(typeof item.discountAmount === "number" ? { discountAmount: item.discountAmount } : {}), ...(code ? { code } : {}), ...(typeof item.customTariffId === "number" && Number.isSafeInteger(item.customTariffId) && item.customTariffId > 0 && !code ? { customTariffId: item.customTariffId } : {}), ...(teeth.length ? { teeth } : derivedTeeth.length ? { teeth: derivedTeeth } : {}), ...(zone ? { zone } : {}), ...(area ? { area } : {}), ...(doneOn ? { doneOn } : {}), ...(surfaces.length ? { surfaces } : {}), ...(status ? { status } : {}), ...(startedOn ? { startedOn } : {}), ...(professional ? { professional } : {}) });
   }
   return items;
 }
