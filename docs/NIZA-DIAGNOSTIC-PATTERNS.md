@@ -1,0 +1,7 @@
+# Niza — patrones de incidencias
+
+Sobre #822. Lectura exclusiva de los desarrolladores autenticados. Compara los últimos siete días completos de Santiago con los siete anteriores, excluye hoy para no comparar un día parcial. La consulta agrupa en D1 todas las combinaciones motor/etapa/código de esas ventanas, sin depender de los 300 grupos diarios que muestra el listado.
+
+Reglas iniciales ajustables: recurrencia = al menos tres reportes en dos o más días; concentración = al menos cinco en un único día. Contradicciones recurrentes tienen prioridad crítica; resultados parciales o diez o más reportes prioridad alta. Se presentan hasta 20 patrones ordenados por prioridad, cantidad y días, indicando total. Si un contador diario alcanzó el máximo se avisa que la comparación está limitada. Los conteos no representan tasas de fallos (no hay denominador de operaciones), no demuestran una causa, ni distinguen usuarios o versiones. La ausencia de reportes no implica ausencia de incidencias; una instalación reciente puede no tener datos previos. Los umbrales son heurísticos, no SLA. Solo se recomiendan comprobaciones manuales con datos ficticios; no hay llamadas IA, escritura clínica ni reparación automática.
+
+Validar consulta SQL, permisos, fechas y casos de patrón simulado antes de publicar. La siguiente etapa debe restringir cualquier recuperación supervisada a acciones no clínicas e idempotentes con autorización explícita.
