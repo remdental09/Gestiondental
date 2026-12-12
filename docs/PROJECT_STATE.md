@@ -6,6 +6,9 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## Consentimientos informados (12 de diciembre de 2026)
+- Se reconecta el envío por voz al flujo original del PR #398: consentimiento sin firma → enlace personal de firma (72 h); firmado → PDF. La confirmación de voz distingue la acción y el servidor verifica el destinatario. Al firmar remotamente, la copia PDF al paciente lleva copia oculta al correo remitente conectado del profesional. Se conserva la firma presencial, la verificación y el envío manual de PDF sin firma explícitamente identificado. Pendiente de gate y prueba funcional con paciente ficticio.
+
 ## Desarrollo autónomo (12 de diciembre de 2026)
 - El protocolo `speakdent-autonomous-development` vive en `.agents/skills/` y se activa mediante «modo autónomo completo» con alcance autorizado. Conserva el gate, la revisión independiente aplicable, la trazabilidad por SHA y la verificación de publicación. Los modos diagnóstico y desarrollo no autorizan fusionar.
 - PR #841 fusionado: Configuración conserva ajustes y consumo personales; `/desarrollador` concentra créditos globales, gasto oficial, diagnóstico técnico, fallos y estado de tareas. Autorización en servidor para las dos cuentas configuradas; 3.016 pruebas aprobadas. Verificación de despliegue y navegador por separado.
