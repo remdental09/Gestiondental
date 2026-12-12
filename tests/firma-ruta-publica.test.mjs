@@ -11,6 +11,7 @@ const sandboxGlobals = { crypto, TextEncoder, Response, Request, URL, URLSearchP
 const loadLib = (path) => { const exports = {}; runInNewContext(transpile(path), { exports, require: () => ({}), ...sandboxGlobals }); return exports; };
 const consentLib = loadLib("lib/consent-signature.ts");
 const verifyLib = loadLib("lib/document-verification.ts");
+const patientDocumentLib = loadLib("lib/patient-document.ts");
 
 const TOKEN = "T".repeat(32);
 const png = `data:image/png;base64,${"A".repeat(900)}`;
@@ -48,7 +49,7 @@ async function setup({ expired = false, docStatus = "emitido", content, copyFail
       "@/app/consent-signature-db": { ensureConsentSignatureTable: async () => undefined },
       "@/app/clinician-profile-db": { loadProfile: async () => ({ clinicName: "Clínica Sonrisa" }) },
       "@/app/document-pdf": { sendSignedCopy: async (...args) => { if (copyFails) throw new Error("sin correo"); copies.push(args); } },
-      "@/lib/consent-signature": consentLib, "@/lib/document-verification": verifyLib,
+      "@/lib/patient-document": patientDocumentLib, "@/lib/consent-signature": consentLib, "@/lib/document-verification": verifyLib,
     })[name],
     ...sandboxGlobals,
   });
@@ -56,7 +57,7 @@ async function setup({ expired = false, docStatus = "emitido", content, copyFail
 }
 
 const get = (route, token = TOKEN) => route.GET(new Request(`https://speakdent.cl/api/firmar?t=${token}`));
-const post = (route, body, headers = {}) => route.POST(new Request("https://speakdent.cl/api/firmar", { method: "POST", headers: { "Content-Type": "application/json", origin: "https://speakdent.cl", ...headers }, body: JSON.stringify({ t: TOKEN, accept: true, image: png, signerRole: "paciente", identity: "6785", ...body }) }));
+const post = (route, body, headers = {}) => route.POST(new Request("https://speakdent.cl/api/firmar", { method: "POST", headers: { "Content-Type": "application/json", origin: "https://speakdent.cl", ...headers }, body: JSON.stringify({ t: TOKEN, accept: true, image: png, signerRole: "paciente", identity: "12.345.678-5", ...body }) }));
 
 test("GET: muestra el consentimiento con nombre abreviado, sin RUT, con el texto escapado y una política CSP con nonce", async () => {
   const route = await setup();
@@ -67,6 +68,9 @@ test("GET: muestra el consentimiento con nombre abreviado, sin RUT, con el texto
   assert.match(html, /Clínica Sonrisa/);
   assert.match(html, /Paciente: <strong>María S\.<\/strong>/);
   assert.doesNotMatch(html, /Pérez|123456785|6785/);
+  assert.match(html, /RUT completo del paciente/);
+  assert.match(html, /data-rut="1"/);
+  assert.doesNotMatch(html, /últimos 4 caracteres/);
   assert.match(html, /Exodoncia &lt;b&gt;simple&lt;\/b&gt;/, "el contenido se escapa");
   assert.doesNotMatch(html, /<b>simple/);
   const csp = response.headers.get("Content-Security-Policy");
@@ -110,7 +114,7 @@ test("POST: firma válida registra la huella, invalida el enlace y no se puede u
 
 test("POST: identidad incorrecta, firma inválida o sin aceptar se rechazan y el enlace sigue vigente", async () => {
   const route = await setup();
-  for (const [label, body, expected] of [["identidad", { identity: "0000" }, /no coinciden/], ["sin identidad", { identity: "" }, /no coinciden/], ["imagen", { image: "data:image/png;base64,AAA" }, /firma no es válida/], ["sin aceptar", { accept: false }, /declaración/]]) {
+  for (const [label, body, expected] of [["identidad", { identity: "0000" }, /no coincide/], ["solo sufijo", { identity: "6785" }, /no coincide/], ["mismo sufijo", { identity: "99.345.678-5" }, /no coincide/], ["sin identidad", { identity: "" }, /no coincide/], ["imagen", { image: "data:image/png;base64,AAA" }, /firma no es válida/], ["sin aceptar", { accept: false }, /declaración/]]) {
     const response = await post(route, body);
     assert.equal(response.status, 400, label);
     assert.match((await response.json()).error, expected, label);
@@ -139,7 +143,7 @@ test("POST: rechaza otro origen y el documento anulado después de enviar el enl
 
 test("si la copia por correo falla, la firma igual queda registrada", async () => {
   const route = await setup({ copyFails: true });
-  const response = await post(route, { t: TOKEN, accept: true, image: png, signerRole: "paciente", identity: "6785" });
+  const response = await post(route, { t: TOKEN, accept: true, image: png, signerRole: "paciente", identity: "12.345.678-5" });
   assert.equal(response.status, 200);
   const data = await response.json();
   assert.equal(data.ok, true);
