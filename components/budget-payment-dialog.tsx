@@ -97,9 +97,10 @@ export function BudgetPaymentDialog({
       const form = new FormData();
       form.set("file",prepared.file); form.set("patientId",String(budget.patientId)); form.set("budgetId",String(budget.id));
       const response = await fetch("/api/payment-receipts",{method:"POST",body:form,signal:controller.signal});
-      const data = await response.json();
+      const data = await response.json() as {error?:string;amount:number;method:PaymentMethod;date:string;provider:string;operation:string;requestId:string};
       if (version !== scanVersion.current) return;
       if (!response.ok) throw new Error(data.error || "No se pudo leer el comprobante.");
+      if (!Number.isSafeInteger(data.amount) || data.amount < 1 || !PAYMENT_METHODS.includes(data.method) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !/^voucher-[a-f0-9]{64}$/.test(data.requestId)) throw new Error("Respuesta del comprobante inválida.");
       setAmountText(String(data.amount)); setMethod(data.method); setPaidOn(data.date);
       setConcept([data.provider,data.operation ? "Operación "+data.operation : ""].filter(Boolean).join(" · ").slice(0,240));
       setRequestId(data.requestId); setReceipt({provider:data.provider,operation:data.operation});
