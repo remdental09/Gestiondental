@@ -209,7 +209,8 @@ export const reminderAlertKey = (item: Pick<Reminder, "id" | "nextAt">) => `${it
 /**
  * Al abrir la app no salta la ventana amarilla (Luis, 13-dic-2026: «cancela los recordatorios en la apertura de Niza, son molestos»).
  * Lo que ya estaba por sonar al abrir queda callado en esta visita y se ve en el panel y los post-it de Inicio;
- * vuelve a avisar en su siguiente hora, y los que llegan a su hora con la app abierta avisan como siempre.
+ * los que se repiten pasan en silencio a su siguiente hora (components/reminders.tsx) y ahí vuelven a avisar.
+ * Los que llegan a su hora con la app abierta avisan como siempre.
  */
 export function quietOnOpen(items: Reminder[], now: Date): string[] {
   return items.filter(item => reminderState(item, now) === "ahora").map(reminderAlertKey);

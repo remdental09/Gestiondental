@@ -45,7 +45,16 @@ export function useReminders(enabled: boolean) {
       const data = await response.json().catch(() => ({})) as { items?: Reminder[]; error?: string };
       if (!response.ok) throw new Error(data.error || "No se pudieron leer los recordatorios.");
       setItems(data.items ?? []); setError(""); setNow(new Date()); setLoaded(true);
-      if (firstLoad.current) { firstLoad.current = false; setQuietKeys(quietOnOpen(data.items ?? [], new Date())); }
+      if (firstLoad.current) {
+        firstLoad.current = false;
+        const opened = new Date();
+        setQuietKeys(quietOnOpen(data.items ?? [], opened));
+        // Los que se repiten pasan en silencio a su siguiente hora («Entendido» sin ventana); si no, quedarían callados para siempre.
+        for (const item of data.items ?? []) {
+          if (!item.repeatEvery || reminderState(item, opened) !== "ahora") continue;
+          void send({ action: "seen", id: item.id }).then(next => { if (next) setItems(list => list.map(entry => entry.id === next.id ? next : entry)); }).catch(() => undefined);
+        }
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudieron leer los recordatorios."); }
   }, [enabled]);
   useEffect(() => {

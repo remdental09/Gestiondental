@@ -97,6 +97,8 @@ test("al abrir la app no salta la ventana: lo que ya sonaba queda callado hasta 
   assert.deepEqual(dueReminders([repeated], new Date(chile("2026-12-16", "10:30")), quiet).map(item => item.id), [2]);
   assert.match(source("components/reminders.tsx"), /quietOnOpen\(data\.items/);
   assert.doesNotMatch(source("components/reminders.tsx"), /dueOnOpen/);
+  // Los que se repiten no quedan callados para siempre: al abrir pasan a su siguiente hora.
+  assert.match(source("components/reminders.tsx"), /item\.repeatEvery[\s\S]{0,120}send\(\{ action: "seen", id: item\.id \}\)/);
 });
 
 test("frecuencia dicha por voz", () => {
