@@ -75,7 +75,20 @@ async function run(env:TestEnv){
  await check("Saldo real 150000",total===200000&&paid===50000&&total-paid===150000);
  const loaded=await invoke(()=>clinicalGet(),"/api/clinical");
  await check("Relectura de ficha HTTP 200",loaded.status===200);
- return {passed:true,results,total,paid,balance:total-paid};
+ // Real OCR of a synthetic transfer with no calendar date: must preserve the receipt, not invent the date.
+ const transfer=await PDFDocument.create();const tp=transfer.addPage([380,300]);const tf=await transfer.embedFont(StandardFonts.Helvetica);
+ let y=260;for(const line of ["BANCO FICTICIO - SIMULACION CLP","COMPROBANTE DE TRANSFERENCIA","Transferencia realizada exitosamente","Monto transferido: $25.000 CLP","Operacion: LABTRF999888","Documento ficticio, sin valor comercial"]){tp.drawText(line,{x:18,y,size:14,font:tf});y-=36;}
+ const transferBytes=await transfer.save();const tfm=new FormData();tfm.set("patientId",String(patientId));tfm.set("budgetId",String(budgetId));tfm.set("file",new File([new Uint8Array(transferBytes)],"transferencia-sin-fecha.pdf",{type:"application/pdf"}));
+ const tr=await json(await invoke(receiptPost,"/api/payment-receipts",tfm),"Lectura transferencia real",200);
+ await check("Transferencia parcial: monto y medio, sin inventar fecha",tr.amount===25000&&tr.method==="transferencia"&&tr.date===null&&tr.reviewRequired===true);
+ const tx={action:"addPayment",patientId,budgetId,amount:25000,method:"transferencia",paidOn:"2026-01-02",concept:"LAB transferencia ficticia",requestId:tr.requestId,receiptDraftId:tr.draftId};
+ await check("Sin confirmacion humana: no registra",(await invoke(clinicalPost,"/api/clinical",tx)).status===409&&await paymentCount()===1);
+ await check("No permite alterar monto leido",(await invoke(clinicalPost,"/api/clinical",{...tx,amount:25001,receiptReviewAcknowledged:true,receiptDuplicateAcknowledged:true})).status===409&&await paymentCount()===1);
+ const trSaved=await json(await invoke(clinicalPost,"/api/clinical",{...tx,receiptReviewAcknowledged:true,receiptDuplicateAcknowledged:true}),"Confirmar transferencia",201);
+ await check("Fecha faltante completada con confirmacion",trSaved.payment?.amount===25000&&await paymentCount()===2);
+ const trAttachment=await invoke(receiptGet,"/api/payment-receipts?paymentId="+trSaved.payment.id);
+ await check("Adjunto parcial conservado",trAttachment.status===200&&new Uint8Array(await trAttachment.arrayBuffer()).every((x,i)=>x===transferBytes[i]));
+ return {passed:true,results,total,paid:75000,balance:total-75000};
 }
 export default {async fetch(request:Request,env:TestEnv){
  const url=new URL(request.url);

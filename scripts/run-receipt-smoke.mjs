@@ -27,9 +27,9 @@ try{
  const url="http://127.0.0.1:"+port;let ready=false;
  for(let i=0;i<120&&!exited;i++){try{if((await fetch(url+"/ready",{signal:AbortSignal.timeout(1000)})).status===404){ready=true;break;}}catch{}await delay(500);}
  if(!ready)throw Error("Worker temporal no disponible: "+logs.replaceAll(key,"[REDACTED]"));
- const response=await fetch(url+"/run",{method:"POST",signal:AbortSignal.timeout(120000)});
+ const response=await fetch(url+"/run",{method:"POST",signal:AbortSignal.timeout(180000)});
  const data=await response.json();console.log(JSON.stringify(data,null,2).replaceAll(key,"[REDACTED]"));
- if(!response.ok||!data.passed||data.results?.length!==14)throw Error("Prueba real de voucher no aprobada");
+ if(!response.ok||!data.passed||data.results?.length!==19)throw Error("Prueba real de voucher no aprobada");
 }finally{
  if(child){child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}
  await rm(folder,{recursive:true,force:true,maxRetries:5});
