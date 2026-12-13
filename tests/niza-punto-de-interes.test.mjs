@@ -87,3 +87,9 @@ test('manos libres a mitad de sesión: los instructivos guardados de cada motor 
   assert.ok(!update.includes('Modo con pantalla'));
   assert.match(source('components/gpt-live-panel.tsx'), /enginesRef\.current\?\.mapInstructions\(text => instructionsForMode\(text, "manos"\)\)/);
 });
+
+test("el interruptor de modo dice en palabras simples qué hace Niza", () => {
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /"Niza con pantalla" : "Niza manos libres"/);
+  assert.doesNotMatch(panel, /"Con pantalla" : "Voz sola"/);
+});

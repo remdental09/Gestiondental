@@ -3,6 +3,7 @@
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
+import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, VOICE_VOLUME_STEPS } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
@@ -49,7 +50,8 @@ import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/l
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
-import { changeZoom, currentZoom, ZOOM_EVENT, ZOOM_MAX, ZOOM_MIN } from "@/lib/live-zoom";
+import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
+import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -221,6 +223,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const audioRouteRef = useRef<AudioRouteWatch | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
+  const voiceHaloRef = useRef<NizaVoiceHalo | null>(null);
+  const haloElementRef = useRef<HTMLSpanElement | null>(null);
+  const haloSpeakingRef = useRef(false);
+  const [haloSpeaking, setHaloSpeaking] = useState(false);
+  const paintVoiceHalo = (level: number, speaking: boolean) => {
+    const active = voiceStatusRef.current === "connected" && speaking;
+    if (haloSpeakingRef.current !== active) {
+      haloSpeakingRef.current = active;
+      setHaloSpeaking(active);
+    }
+    const halo = haloElementRef.current;
+    if (!halo) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const visible = voiceStatusRef.current === "connected";
+    halo.style.opacity = String(!visible ? 0 : reduced ? (active ? 0.55 : 0) : Math.min(0.83, level * 1.35 + (active ? 0.22 : 0)));
+    halo.style.transform = reduced ? "none" : "scale(" + (0.96 + level * 0.16) + ")";
+  };
   // «Muéstrame» / «vuelve al micrófono»: ver lib/live-view.ts. viewing = Niza está mostrando algo;
   // returnToMic = al terminar la conversación se vuelve a la pantalla del micrófono; launcherRef/launcherUsedRef = estado de esa pantalla.
   const viewingRef = useRef(false);
@@ -303,6 +322,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     streamRef.current = null;
     micSenderRef.current = null;
     viewingRef.current = false;
+    voiceHaloRef.current?.close();
+    voiceHaloRef.current = null;
+    haloSpeakingRef.current = false;
+    setHaloSpeaking(false);
     remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
     bindVoiceOutput(audioRef.current, null);
@@ -448,6 +471,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const startSession = async () => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
     unlockSpeech(); // permiso local de audio dentro del toque del profesional.
+    // Preparar solo el medidor visual durante el gesto; no cambia la reproducción.
+    voiceHaloRef.current?.close();
+    voiceHaloRef.current = floating ? new NizaVoiceHalo() : null;
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
     efficiencyRef.current=emptyEfficiency();
@@ -483,7 +509,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       micSenderRef.current = null;
       stream.getTracks().forEach(track => { const sender = peer.addTrack(track, stream); if (track.kind === "audio") micSenderRef.current = sender; });
       peer.ontrack = event => {
+        if (peerRef.current !== peer) return;
         remoteStreamRef.current = event.streams[0];
+        if (event.streams[0] && event.track.kind === "audio") voiceHaloRef.current?.attach(event.streams[0], paintVoiceHalo);
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0];
         bindVoiceOutput(audioRef.current, event.streams[0]);
@@ -1323,12 +1351,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
           <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? "Niza te escucha. Pregunta con calma." : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
         </div>
-        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"flex size-44 flex-col items-center justify-center gap-2 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white motion-safe:animate-pulse" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
+        <div className="relative isolate shrink-0">
+          {listening && <span ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" className="pointer-events-none absolute -inset-8 rounded-full opacity-0" style={{ background: "radial-gradient(circle, rgba(65,145,255,0.85) 53%, rgba(62,132,248,0.70) 65%, rgba(85,153,255,0.48) 75%, rgba(120,175,255,0.18) 86%, rgba(120,175,255,0) 100%)" }} />}
+        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex size-44 flex-col items-center justify-center gap-2 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" + (haloSpeaking ? "" : " motion-safe:animate-pulse") : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? "Escuchando" : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
+        </div>
         {listening && <div className="flex items-center gap-3 text-sm text-[#473a6d]" role="group" aria-label="Volumen de la voz de Niza" data-testid="niza-voice-volume">
           <span>Volumen de Niza</span>
           <button type="button" onClick={() => changeVoice("down")} disabled={voicePercent <= VOICE_VOLUME_STEPS[0]} aria-label="Bajar el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">−</button>
@@ -1342,8 +1373,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
         {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
-        {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla")} className="rounded-lg px-4 py-1 text-sm font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-mode-screen">Usar con pantalla</button>}
-        {!sessionOpen && <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
+        {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla")} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
       </div>
     );
   }
@@ -1363,12 +1393,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">
         {handoffStatus}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
-        <div className="flex items-center gap-1 rounded-full border border-[#e2dfea] bg-white/95 p-0.5 shadow-sm" role="group" aria-label="Tamaño de la pantalla" data-testid="niza-zoom">
-          <button type="button" onClick={() => changeZoom("out")} disabled={zoomPercent <= ZOOM_MIN} aria-label="Achicar la pantalla" title="Achicar la pantalla" className="flex size-8 items-center justify-center rounded-full text-base font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-out">−</button>
-          <button type="button" onClick={() => changeZoom("reset")} disabled={zoomPercent === ZOOM_MIN} aria-label={"Tamaño normal. Ahora " + zoomPercent + " por ciento"} title="Volver al tamaño normal" className="min-w-11 rounded-full px-1 text-xs font-medium text-[#473a6d] hover:bg-[#f3eef9] disabled:hover:bg-transparent" data-testid="niza-zoom-reset">{zoomPercent}%</button>
-          <button type="button" onClick={() => changeZoom("in")} disabled={zoomPercent >= ZOOM_MAX} aria-label="Agrandar la pantalla" title="Agrandar la pantalla" className="flex size-8 items-center justify-center rounded-full text-base font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>
+        <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
+          <button type="button" onClick={() => { changeZoom("in"); void zoomScreenWithImage("in"); }} aria-label="Agrandar la pantalla y la imagen abierta" title="Agrandar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>
+          <button type="button" onClick={() => { changeZoom("reset"); void zoomScreenWithImage("reset"); }} aria-label={"Tamaño normal. Ahora " + zoomPercent + " por ciento"} title="Volver al tamaño normal" className="min-w-7 rounded-full px-0.5 text-[10px] font-medium leading-4 text-[#473a6d] hover:bg-[#f3eef9]" data-testid="niza-zoom-reset">{zoomPercent}%</button>
+          <button type="button" onClick={() => { changeZoom("out"); void zoomScreenWithImage("out"); }} aria-label="Achicar la pantalla y la imagen abierta" title="Achicar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-out">−</button>
         </div>
-        <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Niza te lleva a lo que pides en la pantalla. Toca para usar solo voz." : "Niza responde por voz y muestra solo si se lo pides. Toca para usar con pantalla."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-3 text-xs font-medium text-[#473a6d] shadow-sm hover:bg-white">{nizaMode === "pantalla" ? "Con pantalla" : "Voz sola"}</button>
+        <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Ahora Niza abre en la pantalla lo que le pides. Toca para que solo te hable." : "Ahora Niza solo te habla y muestra algo únicamente si se lo pides. Toca para que abra pantallas."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-3 text-xs font-medium text-[#473a6d] shadow-sm hover:bg-white">{nizaMode === "pantalla" ? "Niza con pantalla" : "Niza manos libres"}</button>
         <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Niza · asistente de voz" className="flex size-12 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold" data-testid="gpt-live-floating-start">
           <Mic className="size-6 sm:size-5" aria-hidden="true" />
           <span className="hidden sm:inline">Niza · asistente de voz</span>
