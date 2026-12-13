@@ -25,6 +25,13 @@ export function imageViewMessage(change: { percent: number; atEdge?: "min" | "ma
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Zoom de pantalla con imagen abierta: el mismo gesto (agrandar, achicar, normal) también escala la radiografía del visor. */
+export async function zoomScreenWithImage(action: unknown, percent?: unknown): Promise<string> {
+  if (typeof document === "undefined" || !document.querySelector('[data-testid="image-frame"]')) return "";
+  const result = await adjustOpenImage({ action, percent });
+  return result.done ? " " + result.message : "";
+}
+
 /** Acerca, aleja, ajusta o centra la imagen abierta en el visor; devuelve lo que quedó. */
 export async function adjustOpenImage(args: Record<string, unknown>): Promise<{ done: boolean; percent?: number; atEdge?: "min" | "max"; message: string }> {
   if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };

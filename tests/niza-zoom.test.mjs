@@ -52,7 +52,7 @@ test('zoom: botones + y − junto al botón de Niza, que siguen lo hecho por voz
   const panel = source('components/gpt-live-panel.tsx');
   for (const id of ['niza-zoom', 'niza-zoom-in', 'niza-zoom-out', 'niza-zoom-reset']) assert.match(panel, new RegExp(`data-testid="${id}"`), id);
   assert.match(panel, /addEventListener\(ZOOM_EVENT, sync\)/);
-  assert.match(source('lib/live-ui.ts'), /if \(name === "zoom_screen"\) return changeZoom\(args\.action, args\.percent\)/);
+  assert.match(source('lib/live-ui.ts'), /if \(name === "zoom_screen"\) \{\s*const screen = changeZoom\(args\.action, args\.percent\)/);
   // Se reinicia al abrir la app: no se guarda en ningún almacenamiento.
   assert.doesNotMatch(source('lib/live-zoom.ts'), /localStorage|sessionStorage/);
   // Codex (PR 883): el zoom de lectura no cambia el tamaño ni la paginación de lo que se imprime.

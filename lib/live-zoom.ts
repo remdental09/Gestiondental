@@ -8,7 +8,7 @@ export const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 /** Evento con el porcentaje vigente, para que los botones y el rótulo sigan los cambios hechos por voz. */
 export const ZOOM_EVENT = "gd-zoom";
 
-export const LIVE_ZOOM_INSTRUCTION = "Zoom: si el profesional pide agrandar, acercar, «no veo bien» o «más grande», usa zoom_screen con action in (sube un paso: 100, 125, 150, 175, 200, 250 por ciento); out para alejar; reset para «tamaño normal»; set con percent para un tamaño dicho («ponlo al 150»). Es un zoom de toda la pantalla y mantiene a la vista lo que leía. Dile en una frase el tamaño que quedó y que puede decir «tamaño normal» para volver; si devuelve atEdge, ya está en el límite. No lo uses si no lo pide.";
+export const LIVE_ZOOM_INSTRUCTION = "Zoom: si el profesional pide agrandar, acercar, «no veo bien» o «más grande», usa zoom_screen con action in (sube un paso: 100, 125, 150, 175, 200, 250 por ciento); out para alejar; reset para «tamaño normal»; set con percent para un tamaño dicho («ponlo al 150»). Es un zoom de toda la pantalla y mantiene a la vista lo que leía. Dile en una frase el tamaño que quedó y que puede decir «tamaño normal» para volver; si devuelve atEdge, ya está en el límite. No lo uses si no lo pide. Si hay una radiografía o imagen abierta en el visor, zoom_screen también la agranda o achica junto con la pantalla; para solo la imagen o para centrarla usa adjust_image.";
 
 export type ZoomChange = { percent: number; atEdge?: "min" | "max" } | { error: string };
 
