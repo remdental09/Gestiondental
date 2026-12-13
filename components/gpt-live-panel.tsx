@@ -45,7 +45,7 @@ import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
-import { liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
+import { LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
 import { changeZoom, currentZoom, ZOOM_EVENT, ZOOM_MAX, ZOOM_MIN } from "@/lib/live-zoom";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
@@ -707,7 +707,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if (liveViewNames.has(item.name)) {
                   // Retirar o devolver la pantalla del micrófono (solo cambia qué se ve; no toca datos).
                   const showing = item.name === "show_app";
-                  const result = liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
+                  // «Vuelve al micrófono» o «a manos libres» estando en modo con pantalla: pasa a manos libres (13-dic-2026, Luis).
+                  const toHandsFree = item.name === "show_microphone" && floating && !launcherUsedRef.current && !draftRef.current;
+                  const result = toHandsFree
+                    ? { shown: true, changed: false, message: "Pasé a manos libres: se activó la pantalla del micrófono. Responde por voz y muestra algo solo si te lo piden con «muéstrame»." }
+                    : liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
+                  if (toHandsFree) {
+                    viewingRef.current = false; returnToMicRef.current = false;
+                    closeFinishedDialogs();
+                    chooseNizaMode("manos");
+                    const channel = channelRef.current;
+                    // La sesión nació con las reglas del modo con pantalla: se le entregan las de manos libres.
+                    if (channel && channel.readyState === "open") try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_mode", delegation_id: null, content: LIVE_VIEW_INSTRUCTION })); } catch { /* sigue con las reglas anteriores */ }
+                    await settle();
+                  }
                   if (result.changed) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
                     else { viewingRef.current = false; returnToMicRef.current = false; closeFinishedDialogs(); setLauncher(true); }

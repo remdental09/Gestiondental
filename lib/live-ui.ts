@@ -77,7 +77,11 @@ type UiResult = { percent?: number; inProgress?: boolean; atEdge?: string; writt
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
 // Una ventana que se está cerrando (animación de salida, data-state="closed") ya no cuenta como abierta.
-export const activeDialog = () => Array.from(document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"], [role="dialog"][aria-modal="true"], [role="alertdialog"]')).filter(el => visible(el) && el.getAttribute("data-state") !== "closed").at(-1);
+// Ventana abierta más arriba. Incluye las hojas fijas sin aria-modal (la ficha de la pieza en el celular): sin esto Niza
+// miraba y pulsaba la página de atrás en vez de lo que tenía delante (13-dic-2026). Las ayudas en línea (no fijas) no cuentan.
+const DIALOG_SELECTOR = '[data-slot="dialog-content"], [role="dialog"], [role="alertdialog"]';
+const isModalLike = (el: HTMLElement) => el.matches('[data-slot="dialog-content"], [role="alertdialog"], [aria-modal="true"]') || getComputedStyle(el).position === "fixed";
+export const activeDialog = () => Array.from(document.querySelectorAll<HTMLElement>(DIALOG_SELECTOR)).filter(el => visible(el) && el.getAttribute("data-state") !== "closed" && isModalLike(el)).at(-1);
 export const contextLabel = (element: HTMLElement) => {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const label = labelledBy(parent) || parent.getAttribute("aria-label");

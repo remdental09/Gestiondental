@@ -32,7 +32,8 @@ test('instrucciones: cada modo recibe su regla de mostrar', () => {
   const pantalla = nizaInstructions('todos', { mode: 'pantalla' }, '');
   const manos = nizaInstructions('todos', { mode: 'manos' }, '');
   assert.match(pantalla, /Modo con pantalla/);
-  assert.match(pantalla, /No uses show_app ni show_microphone/);
+  assert.match(pantalla, /No uses show_app\. Si pide volver al micrófono o a manos libres, llama show_microphone/);
+  assert.match(manos, /vuelve a manos libres/);
   assert.doesNotMatch(manos, /Modo con pantalla/);
   assert.match(manos, /point\.inView/, 'manos libres también lleva al punto antes de show_app');
   assert.match(manos, /scroll_screen hasta dejarlo a la vista antes de show_app/);
@@ -51,4 +52,20 @@ test('panel: abre el punto de interés tras navegar y manda el modo al abrir la 
   // Codex (PR 882): el cambio manual de modo se respeta al volver del segundo plano y «Voz sola» activa la pantalla del micrófono.
   assert.match(panel, /installed: installed && nizaModeRef\.current === "manos", hiddenMs/);
   assert.match(panel, /else if \(floating\) setLauncher\(true\)/);
+});
+
+test('ventanas: la ficha de la pieza en el celular cuenta como ventana activa y se cierra al volver al micrófono', () => {
+  const ui = source('lib/live-ui.ts');
+  assert.match(ui, /const isModalLike = /);
+  assert.match(ui, /getComputedStyle\(el\)\.position === "fixed"/);
+  assert.match(ui, /isModalLike\(el\)\)\.at\(-1\)/);
+  assert.match(source('lib/live-cleanup.ts'), /button\[aria-label="Cerrar ficha de la pieza"\]/);
+  assert.match(source('components/odontogram.tsx'), /aria-label="Cerrar ficha de la pieza"/);
+});
+
+test('manos libres: «vuelve al micrófono» en modo con pantalla pasa a manos libres y entrega sus reglas', () => {
+  const panel = source('components/gpt-live-panel.tsx');
+  assert.match(panel, /const toHandsFree = item\.name === "show_microphone" && floating && !launcherUsedRef\.current && !draftRef\.current/);
+  assert.match(panel, /chooseNizaMode\("manos"\)/);
+  assert.match(panel, /session\.instructions\.append", event_id: "speakdent_mode"[^]*content: LIVE_VIEW_INSTRUCTION/);
 });
