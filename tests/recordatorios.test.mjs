@@ -182,3 +182,41 @@ test("ventana amarilla y panel en la app; tabla con migración y fuera de la cop
   // Cada profesional ve solo los suyos.
   assert.match(source("app/reminders-db.ts"), /owner_id = \? AND person_id = \?/);
 });
+
+test("recordatorios: se relee la lista antes de decir «verificado» (datos ficticios)", async () => {
+  const now = new Date("2026-12-15T12:00:00.000Z");
+  let store = [];
+  let next = 1;
+  const make = (call) => async body => call(body);
+  const call = async body => {
+    if (!body) return { ok: true, data: { items: store } };
+    if (body.action === "create") { const item = { id: next++, ...body, nextAt: now.toISOString(), doneAt: null, lastShownAt: null }; store.push(item); return { ok: true, data: { item } }; }
+    if (body.action === "remove") { store = store.filter(item => item.id !== body.id); return { ok: true, data: {} }; }
+    if (body.action === "update") { const item = store.find(entry => entry.id === body.id); Object.assign(item, body); return { ok: true, data: { item } }; }
+    return { ok: false, data: { error: "?" } };
+  };
+  const created = await runLiveReminder("create_reminder", { text: "Revisar los insumos", eventDate: "2026-12-18", daysBefore: 3 }, make(call), "2026-12-15", now);
+  assert.equal(created.verified, true);
+  assert.equal(created.verifiedBy, "relectura");
+  const changed = await runLiveReminder("update_reminder", { id: 1, frequency: "cada 2 horas" }, make(call), "2026-12-15", now);
+  assert.equal(changed.verified, true);
+  const deleted = await runLiveReminder("delete_reminder", { id: 1 }, make(call), "2026-12-15", now);
+  assert.equal(deleted.deleted, true);
+  assert.equal(deleted.verified, true);
+});
+
+test("recordatorios: si la lista releída no coincide o no se puede leer, no se dice verificado", async () => {
+  const now = new Date("2026-12-15T12:00:00.000Z");
+  // La escritura responde bien pero la lista no la trae: desacuerdo real.
+  const lost = async body => body ? { ok: true, data: { item: { id: 5, ...body, nextAt: now.toISOString(), doneAt: null } } } : { ok: true, data: { items: [] } };
+  const missing = await runLiveReminder("create_reminder", { text: "Pedir anestesia", eventDate: "2026-12-18" }, lost, "2026-12-15", now);
+  assert.equal(missing.verificationFailed, true);
+  // La lista no se puede leer: guardado, sin verificar.
+  const blind = async body => body ? { ok: true, data: { item: { id: 5, ...body, nextAt: now.toISOString(), doneAt: null } } } : { ok: false, data: {} };
+  const unread = await runLiveReminder("create_reminder", { text: "Pedir anestesia", eventDate: "2026-12-18" }, blind, "2026-12-15", now);
+  assert.equal(unread.verificationUnavailable, true);
+  assert.equal(unread.saved, true);
+  // Un recordatorio que sigue en la lista tras eliminarlo no se da por eliminado.
+  const stuck = async body => body ? { ok: true, data: {} } : { ok: true, data: { items: [{ id: 5, text: "x" }] } };
+  assert.equal((await runLiveReminder("delete_reminder", { id: 5 }, stuck, "2026-12-15", now)).verificationFailed, true);
+});

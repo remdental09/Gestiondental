@@ -15,7 +15,7 @@ const record = (value: unknown): Raw | null => value && typeof value === "object
 const inactive = (status: unknown) => status === "cancelada" || status === "reagendada";
 
 /** Escrituras que este verificador relee. Las demás conservan lo que diga su función. */
-export const verifiedWriteNames = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment"]);
+export const verifiedWriteNames = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "fill_new_patient_form"]);
 
 /** ¿La cita releída coincide con lo guardado? */
 function appointmentMatches(list: unknown, id: number, day: string, time: string, minutes?: number): boolean {
@@ -62,6 +62,13 @@ async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promi
     if (!record(list) || typeof record(list)?.error === "string") return null;
     return { verified: appointmentMatches(list, id, day, time, minutes) };
   }
+  if (name === "fill_new_patient_form") {
+    const record_ = await readWhole(read, "get_patient_record", { patientId: value.patientId });
+    const found = record(record_);
+    if (!found || typeof found.error === "string" && found.found !== false) return null;
+    if (found.found === false) return { verified: false };
+    return { verified: record(found.patient)?.id === value.patientId && record(found.patient)?.name === value.name };
+  }
   if (name === "cancel_app_appointment") {
     // La anulación ya se relee en la base (estado «cancelada» tras escribir); la agenda del día no se conoce aquí.
     return { verified: value.cancelled === true && value.status === "cancelada" && value.appointmentId === args.appointmentId };
@@ -75,6 +82,8 @@ function reportedWrite(name: string, value: Raw): boolean {
   if (name === "create_appointment") return value.created === true;
   if (name === "move_app_appointment") return value.changed === true;
   if (name === "cancel_app_appointment") return value.cancelled === true && value.status === "cancelada";
+  // Ingreso de paciente: solo el cierre (sin más preguntas) y con ficha y nombre; los pasos intermedios no se releen.
+  if (name === "fill_new_patient_form") return value.created === true && value.saved === true && value.inProgress === false && Number.isSafeInteger(value.patientId) && typeof value.name === "string" && !!value.name;
   return false;
 }
 
@@ -85,7 +94,7 @@ export async function verifyWrite(name: string, args: Raw, output: string, read:
   if (!value || value.verified === true) return output;
   if (!reportedWrite(name, value)) return output; // no se escribió, falta el «sí» o ya falló
   // saved=true unifica cómo se lee el resultado (operationPhase): las citas informan created/changed/cancelled.
-  value.saved = true;
+  if (name !== "fill_new_patient_form") value.saved = true;
   let result: Check;
   try { result = await check(name, args, value, read); } catch { result = null; }
   if (!result) return JSON.stringify({ ...value, verified: false, verificationUnavailable: true, verificationNote: "No se pudo releer para verificar. Dilo así: guardado, sin verificar." });

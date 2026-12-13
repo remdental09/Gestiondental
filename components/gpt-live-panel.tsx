@@ -592,6 +592,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : { filled: false, created: false, message: "El ingreso de pacientes no está disponible en esta pantalla." };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify(result);
+                  // Verificador común: al cerrar el ingreso, relee la ficha antes de decir «verificado».
+                  output = await trace.run("post_read",()=>verifyWrite(item.name, patientArgs, output, async (name, readArgs) => {
+                    const read = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
+                    return read.ok ? await read.json() as unknown : null;
+                  }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verified===false?"failed":"ok";}catch{return "ok";}});
                 } else if (liveBudgetDeliveryNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
                   const patientId=Number(args.patientId),budgetId=Number(args.budgetId);
