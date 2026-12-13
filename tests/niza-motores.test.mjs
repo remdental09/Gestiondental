@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { EngineSwitch, engineHomes, engineTools, enginesEnabled, inEngine, isEngine, selectEngineFunction, SELECT_ENGINE } from "../lib/niza-engines.ts";
 import { nextReasoning, requiredReasoning } from "../lib/live-adaptive-reasoning.ts";
 
-const names = ["select_engine", "find_patient", "open_patient_record", "press_button", "mark_teeth", "structure_clinical_evolution", "consult_vademecum", "list_agenda", "create_appointment", "send_budget_email", "list_patient_payments", "create_reminder", "fill_new_patient_form", "fill_form", "funcion_nueva"];
+const names = ["select_engine", "find_patient", "open_patient_record", "press_button", "mark_teeth", "structure_clinical_evolution", "consult_vademecum", "list_agenda", "create_appointment", "send_budget_email", "prepare_budget_payment", "register_budget_payment", "list_patient_payments", "create_reminder", "fill_new_patient_form", "fill_form", "funcion_nueva"];
 const all = names.map(name => ({ name }));
 const loaded = engine => engineTools(all, engine).map(t => t.name);
 
@@ -17,7 +17,7 @@ test("el motor directo es el núcleo: navegar, buscar y operar la pantalla en to
 test("el motor clínico trae lo clínico y no la agenda ni los presupuestos", () => {
   const clinico = loaded("clinico");
   for (const name of ["mark_teeth", "structure_clinical_evolution", "consult_vademecum", "fill_form"]) assert.ok(clinico.includes(name), name);
-  for (const name of ["list_agenda", "create_appointment", "send_budget_email", "create_reminder"]) assert.ok(!clinico.includes(name), name);
+  for (const name of ["list_agenda", "create_appointment", "send_budget_email", "prepare_budget_payment", "register_budget_payment", "create_reminder"]) assert.ok(!clinico.includes(name), name);
 });
 
 test("el motor de gestión trae agenda, presupuestos, pagos, recordatorios e ingreso, y no lo clínico", () => {
