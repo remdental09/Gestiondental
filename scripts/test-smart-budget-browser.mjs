@@ -31,7 +31,10 @@ try{
         }
         return route.fulfill({json:{prices:{"5001005":25000},hidden:[],names:{},preferences}});
       }
-      if(url.pathname==="/api/payment-receipts")return route.fulfill({json:{requestId:"voucher-"+"a".repeat(64),draftId:99,amount:50000,method:"debito",date:"2026-01-01",provider:"Transbank",operation:"TEST123",possibleDuplicate:true}});
+      if(url.pathname==="/api/payment-receipts"){
+        if(route.request().postData()?.includes("failed.pdf"))return route.fulfill({status:422,json:{error:"No se pudo leer el nuevo comprobante."}});
+        return route.fulfill({json:{requestId:"voucher-"+"a".repeat(64),draftId:99,amount:50000,method:"debito",date:"2026-01-01",provider:"Transbank",operation:"TEST123",possibleDuplicate:true}});
+      }
       if(url.pathname==="/api/presupuesto/protocolos")return route.fulfill({json:{items:[]}});
       if(url.pathname.startsWith("/api/"))return route.fulfill({status:403,json:{error:"No corresponde al fixture"}});
       return route.continue();
@@ -79,6 +82,12 @@ try{
     await dialog.getByText("Comprobante leído.",{exact:false}).waitFor();
     assert.equal(await dialog.getByLabel("Monto del pago (CLP)").inputValue(),"50000");
     assert.equal(await page.getByTestId("saved-payment").textContent(),"null");
+    await dialog.locator('input[type="file"]').last().setInputFiles({name:"failed.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4")});
+    await dialog.getByText("No se pudo leer el nuevo comprobante.",{exact:true}).waitFor();
+    assert.equal(await dialog.getByLabel("Monto del pago (CLP)").inputValue(),"");
+    assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
+    await dialog.locator('input[type="file"]').last().setInputFiles({name:"voucher.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4")});
+    await dialog.getByText("Comprobante leído.",{exact:false}).waitFor();
     assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
     await dialog.getByRole("checkbox",{name:/Ya existe un abono/}).check();
     await dialog.getByRole("button",{name:"Confirmar y registrar"}).click();
