@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { pageLiveRead } from "../lib/live-read-pagination.ts";
 import { verifyWrite, verifiedWriteNames } from "../lib/live-write-verify.ts";
 import { operationPhase } from "../lib/live-orchestrator.ts";
 import { summarizeToothMarks } from "../lib/live-chart.ts";
@@ -82,6 +83,31 @@ test("odontograma por piezas: verificado solo si cada pieza se releyó", () => {
   const one = summarizeToothMarks(actions, [{ saved: true, verified: true }, { saved: true }]);
   assert.equal(one.verified, false);
   assert.equal(operationPhase(one), "reported_success");
+});
+
+// Lectura larga (muchas citas del día): llega en fragmentos de transporte, como en /api/live/action.
+const paged = value => async (name, args) => pageLiveRead(name, value, args.responseOffset ?? 0, args.responseVersion);
+const manyRows = (extra = []) => ({ day: "2027-01-05", appointments: [...Array.from({ length: 80 }, (_, i) => row({ appointmentId: 100 + i, status: "cancelada", reason: "Motivo ficticio largo ".repeat(2) })), ...extra] });
+
+test("una lista larga llega en fragmentos: se arma completa antes de comparar", async () => {
+  const value = manyRows([row()]);
+  assert.ok(JSON.stringify(value).length > 6000);
+  const out = await run("create_appointment", { patientId: 3, day: "2027-01-05", time: "10:30" }, created, paged(value));
+  assert.equal(out.verified, true);
+});
+
+test("una lista larga sin la cita sigue siendo un desacuerdo real", async () => {
+  const out = await run("create_appointment", { patientId: 3, day: "2027-01-05", time: "10:30" }, created, paged(manyRows()));
+  assert.equal(out.verificationFailed, true);
+});
+
+test("una lectura incompleta o que cambió no es un desacuerdo: queda sin verificar", async () => {
+  const value = manyRows([row()]);
+  const flaky = async (name, args) => (args.responseOffset ? { readChanged: true, message: "cambió" } : pageLiveRead(name, value, 0, undefined));
+  const out = await run("create_appointment", { patientId: 3, day: "2027-01-05", time: "10:30" }, created, flaky);
+  assert.equal(out.verified, false);
+  assert.equal(out.verificationUnavailable, true);
+  assert.equal(out.verificationFailed, undefined);
 });
 
 test("el panel relee las citas y Niza recibe la regla de «verificado»", () => {

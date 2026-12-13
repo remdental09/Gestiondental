@@ -29,6 +29,26 @@ function appointmentMatches(list: unknown, id: number, day: string, time: string
 
 type Check = { verified: boolean } | null; // null = no se pudo releer
 
+/** Una lectura larga llega en fragmentos de transporte (lib/live-read-pagination.ts): se arma completa antes de comparar.
+ * Una lectura incompleta o que cambió no es un desacuerdo confirmado: devuelve null (no se pudo releer). */
+export async function readWhole(read: LiveRead, name: string, args: Raw, maxFragments = 8): Promise<unknown> {
+  const first = await read(name, args);
+  const head = record(first);
+  if (!head || typeof head.fragment !== "string") return head?.readChanged === true ? null : first;
+  let text = "";
+  let current: Raw | null = head;
+  for (let i = 0; i < maxFragments && current; i++) {
+    if (typeof current.fragment !== "string") return null; // la lectura cambió a mitad de camino
+    text += current.fragment;
+    if (current.nextResponseOffset === null || current.nextResponseOffset === undefined) {
+      try { return JSON.parse(text); } catch { return null; }
+    }
+    if (typeof current.nextResponseOffset !== "number" || typeof current.responseVersion !== "string") return null;
+    current = record(await read(name, { ...args, responseOffset: current.nextResponseOffset, responseVersion: current.responseVersion }));
+  }
+  return null;
+}
+
 async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promise<Check> {
   if (name === "create_appointment" || name === "move_app_appointment") {
     const appointment = record(value.appointment);
@@ -38,7 +58,7 @@ async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promi
     // Lo guardado debe ser lo pedido (fecha y hora dichas), no solo lo que el servidor devolvió.
     if ((args.day !== undefined && args.day !== day) || (args.time !== undefined && args.time !== time)) return { verified: false };
     const minutes = typeof appointment?.minutes === "number" ? appointment.minutes : undefined;
-    const list = await read("list_app_appointments", { day, ...(Number.isSafeInteger(patientId) && patientId > 0 ? { patientId } : {}) });
+    const list = await readWhole(read, "list_app_appointments", { day, ...(Number.isSafeInteger(patientId) && patientId > 0 ? { patientId } : {}) });
     if (!record(list) || typeof record(list)?.error === "string") return null;
     return { verified: appointmentMatches(list, id, day, time, minutes) };
   }
