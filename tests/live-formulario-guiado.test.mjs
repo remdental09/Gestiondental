@@ -171,3 +171,10 @@ test("relectura: si la app revirtió, recortó o quitó la caja, no se confirma"
   const out = confirmFormWrites([{ label: "Motivo", value: "Dolor al masticar" }, { label: "Vía", value: "Oral" }, { label: "Otra", value: "x" }, { label: "Vacía", value: "" }], after);
   assert.deepEqual(out.unconfirmed.map(item => item.label), ["Motivo", "Vía", "Otra", "Vacía"]);
 });
+
+test("relectura: un valor anterior que solo contiene lo dictado no se confirma", () => {
+  const mk = (label, value, kind = "texto") => ({ label, value, kind });
+  const out = confirmFormWrites([{ label: "Motivo", value: "dolor" }, { label: "Dosis", value: "1" }, { label: "Cantidad", value: "1.5" }, { label: "Teléfono", value: "912345678" }],
+    [mk("Motivo", "Niega dolor"), mk("Dosis", "10", "numero"), mk("Cantidad", "15", "numero"), mk("Teléfono", "+56 9 8765 4321")]);
+  assert.deepEqual(out.unconfirmed.map(item => item.label), ["Motivo", "Dosis", "Cantidad", "Teléfono"]);
+});

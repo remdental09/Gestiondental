@@ -233,20 +233,30 @@ export function formProgress(boxes: FormBox[], guide: FormGuide, finish = false)
   };
 }
 
-const comparable = (value: string) => fold(value).replace(/[^a-z0-9]+/g, "");
+const squash = (value: string) => fold(value).replace(/\s+/g, " ").replace(/[.!?;,\s]+$/, "").trim();
+const digitsOf = (value: string) => value.replace(/\D+/g, "");
+
+/** ¿La caja quedó con el valor completo que se escribió? Sin aceptar un valor anterior que solo lo contenga. */
+function sameValue(kind: FormBoxKind, expected: string, actual: string): boolean {
+  if (kind === "numero") { const a = Number(expected.replace(",", ".")), b = Number(actual.replace(",", ".")); return expected.trim() === "" ? actual.trim() === "" : Number.isFinite(a) && a === b; }
+  if (kind === "fecha" || kind === "hora") return expected.trim() === actual.trim();
+  const a = squash(expected), b = squash(actual);
+  if (a === b) return true;
+  // Teléfonos, RUT y otros códigos: la máscara puede cambiar guiones, puntos o el prefijo del país, nunca los dígitos.
+  const da = digitsOf(a), db = digitsOf(b);
+  const code = /^[\d\s().+\-kK]+$/.test(a) && /^[\d\s().+\-kK]+$/.test(b);
+  return code && da.length >= 6 && (db === da || (db.endsWith(da) && db.length - da.length <= 3)) && a.replace(/[^kK]/g, "").toLowerCase() === b.replace(/[^kK]/g, "").toLowerCase();
+}
 
 /**
- * Relectura de la pantalla tras escribir: cada caja escrita debe quedar con lo dictado (la app puede reformatear
- * —máscaras, mayúsculas, formato de fecha—, pero no revertir ni recortar). Lo que no calza se pregunta de nuevo.
+ * Relectura de la pantalla tras escribir: cada caja escrita debe quedar con el valor completo dictado (la app puede
+ * reformatear —mayúsculas, máscara de teléfono o RUT, punto final—, pero no revertir, recortar ni dejar un valor anterior).
  */
 export function confirmFormWrites(intended: Array<{ label: string; value: string }>, after: FormBox[]): { confirmed: string[]; unconfirmed: Array<{ label: string; expected: string; actual: string }> } {
   const confirmed: string[] = [], unconfirmed: Array<{ label: string; expected: string; actual: string }> = [];
   for (const item of intended) {
     const box = after.find(candidate => candidate.label === item.label);
-    const expected = comparable(item.value), actual = comparable(box?.value ?? "");
-    // Vacío dictado = vacío releído. Si no, la caja debe contener todo lo escrito (puede agregar formato, no perder texto).
-    const ok = !!box && (expected === "" ? actual === "" : actual.includes(expected) || (/^\d+$/.test(expected) && actual.replace(/^0+/, "") === expected.replace(/^0+/, "")));
-    if (ok) confirmed.push(cleanLabel(item.label));
+    if (box && sameValue(box.kind, item.value, box.value)) confirmed.push(cleanLabel(item.label));
     else unconfirmed.push({ label: cleanLabel(item.label), expected: item.value, actual: box?.value ?? "" });
   }
   return { confirmed, unconfirmed };
