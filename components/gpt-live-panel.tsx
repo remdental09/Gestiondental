@@ -1332,7 +1332,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [sessionOpen]);
   useEffect(() => {
     if (!floating) return;
-    const installed = isInstalledDisplay(query => window.matchMedia(query).matches, (navigator as Navigator & { standalone?: boolean }).standalone);
+    const installed = isInstalledDisplay(query => window.matchMedia(query).matches, (navigator as Navigator & { standalone?: boolean }).standalone, navigator.userAgent);
     let stored: string | null = null;
     try { stored = window.localStorage.getItem(NIZA_MODE_KEY); } catch { /* sin almacenamiento */ }
     const mode = resolveNizaMode(stored, installed);

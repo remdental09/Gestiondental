@@ -11,8 +11,10 @@ export const NIZA_LAUNCHER_KEY = "gd-niza-launcher";
 export const NIZA_RELAUNCH_HIDDEN_MS = 5 * 60_000;
 
 /** Abierta desde la pantalla de inicio (Android: display-mode standalone; iPhone: navigator.standalone). */
-export function isInstalledDisplay(matches: (query: string) => boolean, iosStandalone?: boolean): boolean {
+export function isInstalledDisplay(matches: (query: string) => boolean, iosStandalone?: boolean, userAgent = ""): boolean {
   if (iosStandalone === true) return true;
+  // Cápsula Android de Niza (android/): una WebView que se identifica con este texto.
+  if (/SpeakDentApp\//.test(userAgent)) return true;
   try {
     return matches("(display-mode: standalone)") || matches("(display-mode: fullscreen)");
   } catch {
