@@ -6,7 +6,7 @@ import { reserveLive, abandonStart, attachLive, closeGuard, type GuardDb } from 
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
-import { greetingInstructions, OPENER_COUNT } from "@/lib/live-greeting";
+import { greetingInstructions, OPENER_COUNT, shouldGreetAfterIdle, RESUME_WITHOUT_GREETING } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 const MAX_BODY_BYTES = 96 * 1024;
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-type LiveDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
+type LiveDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown>; first<T>(): Promise<T | null> } } };
 
 const LIVE_INSTRUCTIONS = [
   LIVE_SPECIALIST_INSTRUCTION,
@@ -216,6 +216,16 @@ export async function POST(request: Request) {
     if (!sessionId || typeof answer !== "string" || !answer.startsWith("v=")) return json({ error: "OpenAI no devolvió una respuesta WebRTC válida." }, 502);
 
     const now = new Date();
+    // Consultar antes de insertar la nueva sesión; el propietario es la identidad personal autenticada.
+    // updated_at refleja la última actividad registrada o el cierre, no solo la hora de inicio.
+    let lastActivity: string | null = null;
+    let historyAvailable = false;
+    try {
+      const previous = await db.prepare("SELECT MAX(updated_at) AS last_activity FROM live_session_usage WHERE owner_id = ?")
+        .bind(voiceOwner).first<{ last_activity: string | null }>();
+      lastActivity = previous?.last_activity ?? null;
+      historyAvailable = true;
+    } catch { /* No repetir el saludo personal si no se puede verificar el historial. */ }
     try {
       await db.prepare("INSERT INTO live_session_usage (session_id, owner_id, model, day, created_at, updated_at, status) VALUES (?, ?, ?, ?, ?, ?, 'starting')")
         .bind(sessionId, voiceOwner, "gpt-live-1.1", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
@@ -236,8 +246,10 @@ export async function POST(request: Request) {
       // Funciones de todos los motores, para que el panel cargue el que pida Niza.
       engines: engines ? { tools: allTools, instructions: Object.fromEntries((["directo", "clinico", "gestion", "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null,
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
-      // El asistente saluda primero, con el nombre del usuario y una frase distinta cada vez.
-      greeting: greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT),
+      // Saludo personal solo al primer acceso o después de dos horas sin una sesión registrada.
+      greeting: historyAvailable && shouldGreetAfterIdle(lastActivity, now)
+        ? greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
+        : RESUME_WITHOUT_GREETING,
     }, 201);
   } catch (cause) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));
