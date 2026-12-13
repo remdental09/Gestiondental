@@ -29,7 +29,7 @@ try{
  if(!ready)throw Error("Worker temporal no disponible: "+logs.replaceAll(key,"[REDACTED]"));
  const response=await fetch(url+"/run",{method:"POST",signal:AbortSignal.timeout(120000)});
  const data=await response.json();console.log(JSON.stringify(data,null,2).replaceAll(key,"[REDACTED]"));
- if(!response.ok||!data.passed||data.results?.length!==13)throw Error("Prueba real de voucher no aprobada");
+ if(!response.ok||!data.passed||data.results?.length!==14)throw Error("Prueba real de voucher no aprobada");
 }finally{
  if(child){child.kill();for(let i=0;i<20&&!exited;i++)await delay(100);if(!exited)child.kill("SIGKILL");}
  await rm(folder,{recursive:true,force:true,maxRetries:5});
