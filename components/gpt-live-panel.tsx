@@ -47,6 +47,7 @@ import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/l
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
+import { changeZoom, currentZoom, ZOOM_EVENT, ZOOM_MAX, ZOOM_MIN } from "@/lib/live-zoom";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -1165,6 +1166,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Modo de Niza: voz sola (app instalada, conduciendo) o con pantalla (PC o navegador). Se detecta solo y se puede cambiar a mano.
   const [nizaMode, setNizaMode] = useState<NizaMode>("pantalla");
   const nizaModeRef = useRef<NizaMode>("pantalla");
+  // Zoom de pantalla: botones + / − y rótulo; sigue también lo que Niza cambie por voz (lib/live-zoom.ts).
+  const [zoomPercent, setZoomPercent] = useState(100);
+  useEffect(() => {
+    const sync = (event: Event) => setZoomPercent(typeof (event as CustomEvent).detail === "number" ? (event as CustomEvent<number>).detail : currentZoom());
+    window.addEventListener(ZOOM_EVENT, sync);
+    return () => window.removeEventListener(ZOOM_EVENT, sync);
+  }, []);
   useEffect(() => { nizaModeRef.current = nizaMode; }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
     setNizaMode(next);
@@ -1278,6 +1286,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">
         {handoffStatus}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
+        <div className="flex items-center gap-1 rounded-full border border-[#e2dfea] bg-white/95 p-0.5 shadow-sm" role="group" aria-label="Tamaño de la pantalla" data-testid="niza-zoom">
+          <button type="button" onClick={() => changeZoom("out")} disabled={zoomPercent <= ZOOM_MIN} aria-label="Achicar la pantalla" title="Achicar la pantalla" className="flex size-8 items-center justify-center rounded-full text-base font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-out">−</button>
+          <button type="button" onClick={() => changeZoom("reset")} disabled={zoomPercent === ZOOM_MIN} aria-label={"Tamaño normal. Ahora " + zoomPercent + " por ciento"} title="Volver al tamaño normal" className="min-w-11 rounded-full px-1 text-xs font-medium text-[#473a6d] hover:bg-[#f3eef9] disabled:hover:bg-transparent" data-testid="niza-zoom-reset">{zoomPercent}%</button>
+          <button type="button" onClick={() => changeZoom("in")} disabled={zoomPercent >= ZOOM_MAX} aria-label="Agrandar la pantalla" title="Agrandar la pantalla" className="flex size-8 items-center justify-center rounded-full text-base font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>
+        </div>
         <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Niza te lleva a lo que pides en la pantalla. Toca para usar solo voz." : "Niza responde por voz y muestra solo si se lo pides. Toca para usar con pantalla."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-3 text-xs font-medium text-[#473a6d] shadow-sm hover:bg-white">{nizaMode === "pantalla" ? "Con pantalla" : "Voz sola"}</button>
         <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Niza · asistente de voz" className="flex size-12 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold" data-testid="gpt-live-floating-start">
           <Mic className="size-6 sm:size-5" aria-hidden="true" />
