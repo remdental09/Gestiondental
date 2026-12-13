@@ -3,7 +3,8 @@
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
-import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
+import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
+import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
@@ -214,6 +215,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<RTCDataChannel | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // Pista del micrófono en la llamada: se reemplaza sin cortar al cambiar la ruta de audio (auto, audífonos).
+  const micSenderRef = useRef<RTCRtpSender | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
   // «Muéstrame» / «vuelve al micrófono»: ver lib/live-view.ts. viewing = Niza está mostrando algo;
@@ -296,6 +299,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     peerRef.current = null;
     releaseMicStream(streamRef.current);
     streamRef.current = null;
+    micSenderRef.current = null;
     viewingRef.current = false;
     remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
@@ -472,7 +476,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       streamRef.current = stream;
       const peer = new RTCPeerConnection();
       peerRef.current = peer;
-      stream.getTracks().forEach(track => peer.addTrack(track, stream));
+      micSenderRef.current = null;
+      stream.getTracks().forEach(track => { const sender = peer.addTrack(track, stream); if (track.kind === "audio") micSenderRef.current = sender; });
       peer.ontrack = event => {
         remoteStreamRef.current = event.streams[0];
         if (!audioRef.current) return;
@@ -1207,6 +1212,38 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     return () => window.clearTimeout(timer);
   }, [compactView, navigationMessage]);
   useEffect(() => { sessionOpenRef.current = sessionOpen; }, [sessionOpen]);
+  // Manos libres en el auto: si el teléfono se conecta o desconecta del auto (Bluetooth o cable), entra una llamada
+  // o se vuelve de otra app, Niza recupera el micrófono y su voz sin cortar la conversación (pedido de Luis, 13-dic-2026).
+  useEffect(() => {
+    if (!sessionOpen) return;
+    setCallAudioSession(true);
+    showNizaInMediaSession(true);
+    const devices = navigator.mediaDevices;
+    const stop = watchAudioRoute({
+      stream: () => streamRef.current,
+      audio: () => audioRef.current,
+      open: () => sessionOpenRef.current,
+      visible: () => document.visibilityState === "visible",
+      onVisibility: listener => { document.addEventListener("visibilitychange", listener); return () => document.removeEventListener("visibilitychange", listener); },
+      onDeviceChange: listener => { if (!devices?.addEventListener) return () => {}; devices.addEventListener("devicechange", listener); return () => devices.removeEventListener("devicechange", listener); },
+      replaceMic: async () => {
+        const sender = micSenderRef.current, old = streamRef.current;
+        if (!sender || !peerRef.current) return false;
+        releaseMicHold();
+        const fresh = await acquireMicStream();
+        if (micSenderRef.current !== sender || !sessionOpenRef.current) { releaseMicStream(fresh); return false; }
+        const track = fresh.getAudioTracks()[0];
+        if (!track) { releaseMicStream(fresh); return false; }
+        await sender.replaceTrack(track);
+        streamRef.current = fresh;
+        releaseMicStream(old);
+        return true;
+      },
+      onRecovered: () => setError(""),
+      onFailed: what => setError(what === "mic" ? "Se perdió el micrófono al cambiar el audio (auto o audífonos). Corta y vuelve a hablar con Niza." : "El teléfono pausó la voz de Niza. Toca la pantalla para seguir escuchándola."),
+    });
+    return () => { stop(); setCallAudioSession(false); showNizaInMediaSession(false); };
+  }, [sessionOpen]);
   // Tras mostrar un resultado, al terminar la conversación se vuelve sola a la pantalla del micrófono.
   // Al terminar la conversación con la pantalla del micrófono, no queda ninguna ventana de resultado encima (p. ej. «✓ Correo enviado»):
   // las ventanas de la app se abren sobre el micrófono y obligaban a tocar «Cerrar» (lib/live-cleanup.ts).
