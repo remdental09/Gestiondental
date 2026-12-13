@@ -82,3 +82,43 @@ test('barra de minutos: usados + quedan suman el tope', () => {
   assert.equal(formatLiveRemaining(liveCreditStatus(200, 90 * 60).remainingSeconds), '110 min');
   assert.equal(formatLiveRemaining(4 * 60 + 10), '4 min 10 s');
 });
+
+test('barra vertical: el 100 % queda en la mitad y la posición va y vuelve', async () => {
+  const { positionToVolume, volumeToPosition } = await import('../lib/live-voice-volume.ts');
+  assert.equal(volumeToPosition(50), 0);
+  assert.equal(volumeToPosition(100), 0.5);
+  assert.equal(volumeToPosition(300), 1);
+  assert.equal(positionToVolume(0), 50);
+  assert.equal(positionToVolume(1), 300);
+  assert.equal(positionToVolume(0.49), 100, 'cerca de la mitad se pega al volumen normal');
+  assert.equal(positionToVolume(0.52), 100);
+  for (const value of [50, 75, 100, 150, 200, 250, 300]) assert.equal(positionToVolume(volumeToPosition(value)), value);
+  assert.equal(positionToVolume(NaN), 100);
+  assert.equal(positionToVolume(5), 300);
+});
+
+test('al arrastrar la barra no se desarma la cadena de audio en cada cruce del 100 %', async () => {
+  const { made, factory } = fakeContext();
+  resetVoiceVolumeForTests(factory);
+  const audio = { muted: false, srcObject: null };
+  bindVoiceOutput(audio, {});
+  await changeVoiceVolume('set', 150, { dragging: true });
+  await changeVoiceVolume('set', 100, { dragging: true });
+  await changeVoiceVolume('set', 130, { dragging: true });
+  assert.equal(made.length, 1, 'una sola cadena durante el arrastre');
+  assert.equal(made[0].closed, false);
+  assert.equal(made[0].gain.gain.value, 1.3);
+  await changeVoiceVolume('set', 100);
+  assert.equal(made[0].closed, true, 'al soltar en 100 % vuelve al <audio> directo');
+  assert.equal(audio.muted, false);
+  resetVoiceVolumeForTests();
+});
+
+test('el panel usa la barra vertical en la pantalla del micrófono', async () => {
+  const { readFileSync } = await import('node:fs');
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /<VoiceVolumeBar /);
+  const bar = readFileSync(new URL('../components/voice-volume-bar.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /aria-orientation="vertical"/);
+  assert.match(bar, /role="slider"/);
+});
