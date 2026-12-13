@@ -86,10 +86,10 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
 function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const parameters = fn.parameters as { properties?: Record<string, unknown> };
-  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution") || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
+  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution" && fn.name !== "create_appointment") || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
   return {
     ...fn,
-    description: asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
+    description: fn.name === "create_appointment" ? fn.description + " Con paciente, día, hora, duración y motivo completos se crea directo; si falta alguno, la primera llamada devuelve needsVoiceConfirmation." : asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
     parameters: { ...fn.parameters, properties: { ...(parameters.properties ?? {}), ...VOICE_CONFIRM_PROPERTY } },
   };
 }
