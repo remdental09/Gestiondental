@@ -20,6 +20,8 @@ export type ManualPaymentInput = {
   concept: string;
   paidOn: string;
   requestId: string;
+  receiptDraftId?: number;
+  receiptDuplicateAcknowledged?: boolean;
   /** Ítems a los que se aplica; vacío = abono libre (se aplica a lo realizado más antiguo). */
   allocations?: Allocation[];
 };
@@ -45,7 +47,8 @@ export function BudgetPaymentDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(false);
-  const [receipt, setReceipt] = useState<{provider:string;operation:string}|null>(null);
+  const [receipt, setReceipt] = useState<{provider:string;operation:string;draftId:number;possibleDuplicate:boolean}|null>(null);
+  const [duplicateAcknowledged,setDuplicateAcknowledged] = useState(false);
   const [receiptFile, setReceiptFile] = useState<File|null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   useEffect(() => { if (!receiptFile) { setPreviewUrl(""); return; } const url = URL.createObjectURL(receiptFile); setPreviewUrl(url); return () => URL.revokeObjectURL(url); }, [receiptFile]);
@@ -69,6 +72,7 @@ export function BudgetPaymentDialog({
   useEffect(() => {
     if (!open || !budget) return;
     setReceipt(null);
+    setDuplicateAcknowledged(false);
     setReceiptFile(null);
     setReading(false);
     setAmountText("");
@@ -101,20 +105,20 @@ export function BudgetPaymentDialog({
       const form = new FormData();
       form.set("file",prepared.file); form.set("patientId",String(budget.patientId)); form.set("budgetId",String(budget.id));
       const response = await fetch("/api/payment-receipts",{method:"POST",body:form,signal:controller.signal});
-      const data = await response.json() as {error?:string;amount:number;method:PaymentMethod;date:string;provider:string;operation:string;requestId:string};
+      const data = await response.json() as {error?:string;amount:number;method:PaymentMethod;date:string;provider:string;operation:string;requestId:string;draftId:number;possibleDuplicate:boolean};
       if (version !== scanVersion.current) return;
       if (!response.ok) throw new Error(data.error || "No se pudo leer el comprobante.");
-      if (!Number.isSafeInteger(data.amount) || data.amount < 1 || !PAYMENT_METHODS.includes(data.method) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !/^voucher-[a-f0-9]{64}$/.test(data.requestId)) throw new Error("Respuesta del comprobante inválida.");
+      if (!Number.isSafeInteger(data.amount) || data.amount < 1 || !PAYMENT_METHODS.includes(data.method) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !/^voucher-[a-f0-9]{64}$/.test(data.requestId) || !Number.isSafeInteger(data.draftId) || data.draftId<1) throw new Error("Respuesta del comprobante inválida.");
       setAmountText(String(data.amount)); setMethod(data.method); setPaidOn(data.date);
       setConcept([data.provider,data.operation ? "Operación "+data.operation : ""].filter(Boolean).join(" · ").slice(0,240));
-      setRequestId(data.requestId); setReceipt({provider:data.provider,operation:data.operation}); setReceiptFile(prepared.file);
+      setRequestId(data.requestId); setDuplicateAcknowledged(false); setReceipt({provider:data.provider,operation:data.operation,draftId:data.draftId,possibleDuplicate:data.possibleDuplicate}); setReceiptFile(prepared.file);
     } catch (caught) { if (version === scanVersion.current) setError(caught instanceof Error ? caught.message : "No se pudo leer el comprobante."); }
     finally { if (version === scanVersion.current) setReading(false); }
   };
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (savingRef.current || reading || !budget) return;
+    if (savingRef.current || reading || !budget || (receipt?.possibleDuplicate && !duplicateAcknowledged)) return;
     if (!validAmount) { setError("Ingresa un monto entero mayor que cero."); return; }
     if (exceedsBalance) { setError("El monto supera el saldo pendiente de este tratamiento."); return; }
     if (!validMethod) { setError("Selecciona el medio de pago."); return; }
@@ -126,7 +130,7 @@ export function BudgetPaymentDialog({
     try {
       const allocations = mode === "items" && current ? splitAcross(amount, selected, budget.items, current) : [];
       if (mode === "items" && !allocations.length) { setError("Marca al menos un ítem con saldo, o usa abono libre."); return; }
-      await onSave({ budgetId: budget.id, amount, method: method as PaymentMethod, concept: concept.trim(), paidOn, requestId, ...(allocations.length ? { allocations } : {}) });
+      await onSave({ budgetId: budget.id, amount, method: method as PaymentMethod, concept: concept.trim(), paidOn, requestId, ...(receipt ? {receiptDraftId:receipt.draftId,receiptDuplicateAcknowledged:duplicateAcknowledged} : {}), ...(allocations.length ? { allocations } : {}) });
       onOpenChange(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo registrar el pago.");
@@ -158,7 +162,7 @@ export function BudgetPaymentDialog({
           <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
           <p className="text-xs text-[#6e6b7b]">Tarjetas y transferencias. No fotografíes tarjetas, claves ni datos completos de tarjeta. La lectura no verifica que el dinero haya llegado.</p>
           {reading && <p role="status" className="text-sm">Leyendo comprobante…</p>}
-          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p><Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
+          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p>{receipt.possibleDuplicate && <label className="flex items-start gap-2 rounded-md border border-amber-300 p-2 text-sm"><input type="checkbox" checked={duplicateAcknowledged} onChange={e=>setDuplicateAcknowledged(e.target.checked)}/>Ya existe un abono por el mismo monto y fecha. Confirmo que se trata de otro pago distinto.</label>}<Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
         </section>
         <label className="block space-y-1 text-sm font-medium">Monto del pago (CLP)
           <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} readOnly={Boolean(receipt)} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
@@ -202,7 +206,7 @@ export function BudgetPaymentDialog({
         {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || reading || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
+          <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || reading || (receipt?.possibleDuplicate && !duplicateAcknowledged) || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
         </DialogFooter>
       </form>}
     </DialogContent>
