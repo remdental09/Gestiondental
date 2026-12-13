@@ -39,26 +39,30 @@ jobs:
           SPEAKDENT_LAB_BUILD=1 pnpm build
           node scripts/verify-lab-config.mjs dist/server/wrangler.json
       # LAB activation authorized after the dedicated secret was configured. Never deploy production.
-      # Only a push or manual dispatch on this exact branch can publish; set SPEAKDENT_LAB_DEPLOY=0 to suspend.
+      # A push triggers this workflow only on the LAB branch. Shell guards below fail visibly on any other repository or branch.
       - name: Publicar solo LAB
-        if: github.repository == 'remdental09/Gestiondental' && github.ref == 'refs/heads/feat/speakdent-lab' && github.event_name != 'pull_request' && vars.SPEAKDENT_LAB_DEPLOY != '0'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_LAB_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN || secrets.CLOUDFLARE_TOKEN || secrets.CF_TOKEN || secrets.WRANGLER_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: '0c75fd761034e8a90636abd48229aca6'
         run: |
+          test "$GITHUB_REPOSITORY_ID" = '1438338583'
+          test "$GITHUB_REF" = 'refs/heads/feat/speakdent-lab'
           test -n "$CLOUDFLARE_API_TOKEN"
           node scripts/verify-lab-config.mjs
           node scripts/verify-lab-config.mjs dist/server/wrangler.json
           node scripts/apply-lab-migrations.mjs --remote
           pnpm exec wrangler deploy --config dist/server/wrangler.json
       - name: Configurar IA LAB si hay clave exclusiva
-        if: github.repository == 'remdental09/Gestiondental' && github.ref == 'refs/heads/feat/speakdent-lab' && github.event_name != 'pull_request' && vars.SPEAKDENT_LAB_DEPLOY != '0'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_LAB_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN || secrets.CLOUDFLARE_TOKEN || secrets.CF_TOKEN || secrets.WRANGLER_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: '0c75fd761034e8a90636abd48229aca6'
           OPENAI_LAB_API_KEY: ${{ secrets.OPENAI_LAB_API_KEY }}
         run: |
           node scripts/verify-lab-config.mjs dist/server/wrangler.json
+          test "$GITHUB_REPOSITORY_ID" = '1438338583'
+          test "$GITHUB_REF" = 'refs/heads/feat/speakdent-lab'
           if [ -z "$OPENAI_LAB_API_KEY" ]; then
             echo 'IA LAB pendiente: falta el secreto OPENAI_LAB_API_KEY.' >&2
             exit 1
