@@ -19,6 +19,7 @@ export class NizaVoiceHalo {
   private source: MediaStreamAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private frame: number | null = null;
+  private timer: number | null = null;
   private closed = false;
 
   // Called directly from the user's start gesture, before any await (iOS).
@@ -43,7 +44,7 @@ export class NizaVoiceHalo {
       this.source.connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
       let level = 0, heardAt = -Infinity, lastFrame = -Infinity;
-      const tick = (now: number) => {
+      const sample = (now: number) => {
         if (this.closed || this.analyser !== analyser) return;
         if (now - lastFrame >= 30) {
           lastFrame = now;
@@ -59,15 +60,24 @@ export class NizaVoiceHalo {
           heardAt = next.heardAt;
           publish(level, next.speaking);
         }
+      };
+      const tick = (now: number) => {
+        sample(now);
+        if (this.closed || this.analyser !== analyser) return;
         this.frame = window.requestAnimationFrame(tick);
       };
       this.frame = window.requestAnimationFrame(tick);
+      // Con la app en segundo plano el navegador detiene requestAnimationFrame pero el audio sigue: el medidor
+      // también se muestrea con un temporizador (lo necesita el media dúplex del micrófono en Android).
+      this.timer = window.setInterval(() => { if (document.hidden) sample(performance.now()); }, 100);
     } catch { this.detach(); }
   }
 
   private detach() {
     if (this.frame !== null) window.cancelAnimationFrame(this.frame);
     this.frame = null;
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = null;
     this.source?.disconnect();
     this.analyser?.disconnect();
     this.source = null;

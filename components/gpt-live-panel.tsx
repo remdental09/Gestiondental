@@ -6,6 +6,7 @@ import { Mic } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
+import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, VOICE_VOLUME_STEPS } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
@@ -221,6 +222,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const streamRef = useRef<MediaStream | null>(null);
   // Pista del micrófono en la llamada: se reemplaza sin cortar al cambiar la ruta de audio (auto, audífonos).
   const micSenderRef = useRef<RTCRtpSender | null>(null);
+  // Android con botones de volumen: micrófono sin eco + media dúplex (se silencia mientras Niza habla).
+  const buttonVolumeRef = useRef(false);
+  const halfDuplexRef = useRef<HalfDuplex | null>(null);
   const audioRouteRef = useRef<AudioRouteWatch | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
@@ -229,6 +233,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const haloSpeakingRef = useRef(false);
   const [haloSpeaking, setHaloSpeaking] = useState(false);
   const paintVoiceHalo = (level: number, speaking: boolean) => {
+    halfDuplexRef.current?.update(voiceStatusRef.current === "connected" && speaking);
     const active = voiceStatusRef.current === "connected" && speaking;
     if (haloSpeakingRef.current !== active) {
       haloSpeakingRef.current = active;
@@ -321,6 +326,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     releaseMicStream(streamRef.current);
     streamRef.current = null;
     micSenderRef.current = null;
+    halfDuplexRef.current?.stop();
+    halfDuplexRef.current = null;
     viewingRef.current = false;
     voiceHaloRef.current?.close();
     voiceHaloRef.current = null;
@@ -500,9 +507,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     setVoiceStatus("starting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
+      const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
+      setMicEchoCancellation(!noEcho);
       const stream = await acquireMicStream();
       if(!orchestratorRef.current.isCurrent(operationEpoch)){releaseMicStream(stream);return;}
       streamRef.current = stream;
+      halfDuplexRef.current?.stop();
+      halfDuplexRef.current = noEcho ? createHalfDuplex(enabled => { streamRef.current?.getAudioTracks().forEach(track => { track.enabled = enabled; }); }) : null;
       audioRouteRef.current?.sync();
       const peer = new RTCPeerConnection();
       peerRef.current = peer;
@@ -1238,15 +1249,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const [isAndroid, setIsAndroid] = useState(false);
   const [buttonVolume, setButtonVolume] = useState(false);
   useEffect(() => {
-    setIsAndroid(/Android/i.test(navigator.userAgent));
-    let on = false;
-    try { on = window.localStorage.getItem(NIZA_BUTTON_VOLUME_KEY) === "1"; } catch { /* sin almacenamiento */ }
+    const android = /Android/i.test(navigator.userAgent);
+    setIsAndroid(android);
+    // En Android viene activado: es lo que hace que los botones del teléfono muevan la voz de Niza.
+    let on = android;
+    try { const saved = window.localStorage.getItem(NIZA_BUTTON_VOLUME_KEY); if (saved !== null) on = android && saved === "1"; } catch { /* sin almacenamiento */ }
     setButtonVolume(on);
-    setMicEchoCancellation(!on);
+    buttonVolumeRef.current = on;
   }, []);
   const chooseButtonVolume = (on: boolean) => {
     setButtonVolume(on);
-    setMicEchoCancellation(!on);
+    buttonVolumeRef.current = on;
     try { window.localStorage.setItem(NIZA_BUTTON_VOLUME_KEY, on ? "1" : "0"); } catch { /* sin almacenamiento */ }
   };
   const changeVoice = (action: "up" | "down") => { void changeVoiceVolume(action).then(result => { if (!result.done) setError(result.message); }); };
@@ -1295,6 +1308,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // La conversación pudo cerrarse mientras se cambiaba la pista: entonces el micrófono nuevo se suelta.
         if (micSenderRef.current !== sender || !sessionOpenRef.current || streamRef.current !== old) { releaseMicStream(fresh); return false; }
         streamRef.current = fresh;
+        halfDuplexRef.current?.apply();
         releaseMicStream(old);
         return true;
       },
@@ -1377,7 +1391,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </div>
         {isAndroid && <label className="flex max-w-xs items-start gap-2 text-left text-xs text-[#5d5a6e]" data-testid="niza-button-volume">
           <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={buttonVolume} disabled={sessionOpen} onChange={event => chooseButtonVolume(event.target.checked)} />
-          <span>Volumen con los botones del teléfono. Úsalo con audífonos o conectado al auto: sin cancelación de eco, Niza puede oírse a sí misma por el parlante. Vale desde la próxima conversación.</span>
+          <span>Botones de volumen del teléfono para la voz de Niza. Mientras ella habla el micrófono se silencia, así que no se le puede hablar encima. Vale desde la próxima conversación.</span>
         </label>}
         {listening && <div className="flex items-center gap-3 text-sm text-[#473a6d]" role="group" aria-label="Volumen de la voz de Niza" data-testid="niza-voice-volume">
           <span>Volumen de Niza</span>

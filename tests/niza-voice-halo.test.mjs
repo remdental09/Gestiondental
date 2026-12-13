@@ -27,7 +27,7 @@ test('halo follows real amplitude and fades after the voice stops', () => {
 test('remote analyser is read-only, reattaches and releases without touching playback', async () => {
   const original=globalThis.window;
   let nextId=0, closed=0, disconnected=0, resumed=0, amplitude=0.1, attached;
-  const frames=new Map();
+  const frames=new Map(), intervals=new Map();
   const analyser={
     fftSize:0,
     getFloatTimeDomainData(samples){samples.fill(amplitude);},
@@ -40,7 +40,9 @@ test('remote analyser is read-only, reattaches and releases without touching pla
     createAnalyser(){return analyser;}
     createMediaStreamSource(stream){attached=stream;return {connect(node){assert.equal(node,analyser);},disconnect(){disconnected++;}};}
   }
-  globalThis.window={AudioContext:Context,requestAnimationFrame(cb){frames.set(++nextId,cb);return nextId;},cancelAnimationFrame(id){frames.delete(id);}};
+  globalThis.window={AudioContext:Context,requestAnimationFrame(cb){frames.set(++nextId,cb);return nextId;},cancelAnimationFrame(id){frames.delete(id);},setInterval(cb){intervals.set(++nextId,cb);return nextId;},clearInterval(id){intervals.delete(id);}};
+  const originalDocument=globalThis.document, originalPerformance=Object.getOwnPropertyDescriptor(globalThis,'performance');
+  globalThis.document={hidden:false};
   const step=now=>{const [id,cb]=frames.entries().next().value;frames.delete(id);cb(now);};
   try{
     const meter=new NizaVoiceHalo();
@@ -54,15 +56,32 @@ test('remote analyser is read-only, reattaches and releases without touching pla
     amplitude=0;
     step(250);
     assert.equal(samples.at(-1).speaking,false);
+    // En segundo plano requestAnimationFrame se detiene: el temporizador sigue midiendo la voz.
+    globalThis.document.hidden=true;
+    amplitude=0.1;
+    const before=samples.length;
+    globalThis.performance={now:()=>400};
+    [...intervals.values()][0]();
+    assert.equal(samples.length,before+1);
+    assert.equal(samples.at(-1).speaking,true);
+    globalThis.document.hidden=false;
+    [...intervals.values()][0]();
+    assert.equal(samples.length,before+1,'con la app visible solo mide el cuadro de animación');
     meter.attach(remote,()=>{});
     assert.equal(frames.size,1);
+    assert.equal(intervals.size,1);
     meter.close();
     assert.equal(frames.size,0);
+    assert.equal(intervals.size,0);
     assert.equal(closed,1);
     assert.equal(disconnected,4);
     meter.attach(remote,()=>assert.fail('closed meter published'));
     assert.equal(frames.size,0);
-  }finally{if(original===undefined)delete globalThis.window;else globalThis.window=original;}
+  }finally{
+    if(original===undefined)delete globalThis.window;else globalThis.window=original;
+    if(originalDocument===undefined)delete globalThis.document;else globalThis.document=originalDocument;
+    if(originalPerformance)Object.defineProperty(globalThis,'performance',originalPerformance);
+  }
 });
 
 test('unsupported Web Audio never blocks a session', () => {
