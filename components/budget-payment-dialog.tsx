@@ -98,6 +98,9 @@ export function BudgetPaymentDialog({
     const version = ++scanVersion.current;
     const controller = new AbortController();
     scanAbort.current = controller;
+    // A replacement scan must never leave the prior receipt selected if reading fails.
+    setReceipt(null); setReceiptFile(null); setDuplicateAcknowledged(false);
+    setAmountText(""); setMethod(""); setConcept(""); setPaidOn(today); setRequestId(crypto.randomUUID());
     setReading(true); setError("");
     try {
       const compatible = await convertReceiptImage(file).catch(()=>{throw new Error("Este dispositivo no puede leer HEIC. Usa la cámara de SpeakDent o una captura JPG/PNG.");});
