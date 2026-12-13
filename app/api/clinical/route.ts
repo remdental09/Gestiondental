@@ -209,7 +209,7 @@ const normalizePerio = (raw: unknown) => {
 const PAYMENT_METHODS = new Set(["efectivo", "debito", "credito", "transferencia", "mercadopago", "transbank", "otro"]);
 
 function paymentView(p: typeof payments.$inferSelect) {
-  return { id: p.id, patientId: p.patientId, budgetId: p.budgetId, amount: p.amount, method: p.method, concept: p.concept, paidOn: p.paidOn, date: displayDate(p.paidOn) };
+  return { id: p.id, patientId: p.patientId, budgetId: p.budgetId, amount: p.amount, method: p.method, concept: p.concept, paidOn: p.paidOn, date: displayDate(p.paidOn), hasReceipt: /^voucher-[a-f0-9]{64}$/.test(p.requestId ?? "") };
 }
 
 function paymentScheduleAllocationView(row: typeof paymentScheduleAllocations.$inferSelect): PaymentScheduleAllocation {
@@ -1434,6 +1434,11 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         allocations = parsed;
       } else if (input.allocations !== undefined && input.allocations !== null && !(Array.isArray(input.allocations) && !input.allocations.length)) return error("Un abono por ítem necesita su presupuesto.");
       const requestId = string(input.requestId, 80) || null;
+      if (requestId?.startsWith("voucher-")) {
+        if (!/^voucher-[a-f0-9]{64}$/.test(requestId) || budgetId === null || !env.BUCKET) return error("Comprobante inválido.",400);
+        const object = await env.BUCKET.head(ownerId + "/payment-receipts/" + patientId + "/" + budgetId + "/" + requestId);
+        if (!object) return error("El comprobante no pertenece a este paciente y folio.",409);
+      }
       if (requestId) {
         const [existing] = await db.select().from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.requestId, requestId)));
         if (existing && (existing.patientId !== patientId || existing.budgetId !== budgetId || existing.amount !== amount || existing.method !== method || existing.paidOn !== paidOn || existing.concept !== concept)) return error("Esta solicitud corresponde a un pago distinto.", 409);
