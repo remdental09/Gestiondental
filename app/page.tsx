@@ -185,7 +185,7 @@ type Note = { id:number; patientId:number; date:string; title:string; body:strin
 type Budget = BudgetPlan & { paymentSchedules?: PaymentSchedule[] };
 type BudgetDraftOrigin = Readonly<{scope:string;patientId:number;mode:"budget"|"editBudget";budgetId:number|null;parentId:number|null;version:string|null}>;
 const DRAFT_IDENTITY_ERROR="El borrador pertenece a otra ficha o espacio. Vuelve a su origen o descártalo explícitamente; no se guardó en esta ficha.";
-type Payment = { id:number; patientId:number; budgetId:number|null; amount:number; method:string; concept:string; paidOn:string; date:string; allocations?:{index:number;label:string;amount:number}[]; scheduleAllocations?:PaymentScheduleAllocation[] };
+type Payment = { hasReceipt?:boolean; id:number; patientId:number; budgetId:number|null; amount:number; method:string; concept:string; paidOn:string; date:string; allocations?:{index:number;label:string;amount:number}[]; scheduleAllocations?:PaymentScheduleAllocation[] };
 type Appointment = { id:number; patientId:number; day:string; time:string; reason:string; minutes?:number };
 type AgendaSync = { needsPatient:number[]; pendingAppointments:number[]; pendingEvents:number[] };
 type CalendarEvent = { id:number; title:string; startAt:string; endAt:string; sourceTimeZone:string; htmlLink:string|null; status:string; allDay:boolean; patientId:number|null; appointmentId?:number };
@@ -1337,6 +1337,15 @@ export default function Home(){
   // Dedicated Niza budget tools work on the same visible editor, never on a parallel plan.
   const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     if(!patient||section!=="Ficha clínica"||args.patientId!==selectedId||!tabAllowed(spaceRole,"presupuestos"))return {ok:false,message:"Abre la ficha exacta y comprueba el paciente."};
+    if(name==="open_payment_receipt_scanner"){
+      if(!tabAllowed(spaceRole,"pagos")||savingRef.current||voicePaymentReview.current?.stage==="saving"||voicePaymentReview.current?.stage==="uncertain")return {ok:false,opened:false,message:"No se puede abrir el escáner mientras hay otro guardado pendiente o sin permisos de pago."};
+      const target=patientBudgets.find(b=>b.id===args.budgetId&&b.patientId===selectedId&&!b.isAlternative&&!/anul|rechaz/i.test(b.status));
+      if(!target)return {ok:false,opened:false,message:"Indica un folio cobrable de la ficha abierta."};
+      if(paymentBudgetId!==null)return {ok:false,opened:false,message:"Ya hay un formulario de abono abierto. Termínalo antes de abrir otro."};
+      navigateTo("Ficha clínica",selectedId,"pagos");
+      openManualPayment(target);
+      return {ok:true,opened:true,saved:false,patientId:selectedId,budgetId:target.id,message:"Formulario de comprobante abierto. Usa Fotografiar o Subir archivo; aún no se registró ningún pago."};
+    }
     if(name==="prepare_budget_payment"||name==="register_budget_payment"){
       const fail=(message:string,uncertain=false)=>({ok:false,saved:false,verified:false,uncertain,message});
       const scope=budgetScopeRef.current,patientId=selectedId;
@@ -1555,7 +1564,7 @@ export default function Home(){
     const paid=patientPayments.filter(payment=>payment.budgetId===budget.id).reduce((sum,payment)=>sum+payment.amount,0);
     const balance=Math.max(0,budgetTotals(budget.items).total-paid);
     if(input.amount>balance)throw new Error("El saldo cambió. Revisa el plan y vuelve a ingresar el monto.");
-    const data=await persist({action:"addPayment",patientId:selectedId,budgetId:budget.id,expectedBudgetVersion:budgetVersionData(budget),amount:input.amount,method:input.method,concept:input.concept,paidOn:input.paidOn,requestId:input.requestId,...(input.allocations?.length?{allocations:input.allocations}:{})});
+    const data=await persist({action:"addPayment",patientId:selectedId,budgetId:budget.id,expectedBudgetVersion:budgetVersionData(budget),amount:input.amount,method:input.method,concept:input.concept,paidOn:input.paidOn,requestId:input.requestId,...(input.receiptDraftId?{receiptDraftId:input.receiptDraftId,receiptDuplicateAcknowledged:input.receiptDuplicateAcknowledged===true}:{}),...(input.allocations?.length?{allocations:input.allocations}:{})});
     const savedPayment=data.payment;
     if(!savedPayment)throw new Error("El servidor no confirmó el registro del pago.");
     setPayments(previous=>[savedPayment,...previous.filter(payment=>payment.id!==savedPayment.id)]);

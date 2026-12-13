@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { ensureConsentSignatureTable } from "@/app/consent-signature-db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, notLike } from "drizzle-orm";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
 import { fichaMarkdown } from "@/lib/backup-markdown";
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
       db.select().from(appointments).where(eq(appointments.ownerId, ownerId)).orderBy(appointments.day),
       db.select().from(periodontalExams).where(eq(periodontalExams.ownerId, ownerId)).orderBy(desc(periodontalExams.id)),
       db.select().from(toothStatuses).where(eq(toothStatuses.ownerId, ownerId)),
-      db.select().from(clinicalImages).where(eq(clinicalImages.ownerId, ownerId)).orderBy(desc(clinicalImages.id)),
+      db.select().from(clinicalImages).where(and(eq(clinicalImages.ownerId, ownerId),notLike(clinicalImages.kind,"Comprobante de pago %"))).orderBy(desc(clinicalImages.id)),
       db.select().from(driveBackups).where(eq(driveBackups.ownerId, ownerId)),
       db.select().from(payments).where(eq(payments.ownerId, ownerId)).orderBy(desc(payments.paidOn)),
       ensureDocumentIssuanceColumns().then(() => db.select().from(patientDocuments).where(eq(patientDocuments.ownerId, ownerId)).orderBy(desc(patientDocuments.id))).catch(() => [] as (typeof patientDocuments.$inferSelect)[]),

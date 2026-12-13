@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Camera, ImagePlus } from "lucide-react";
+import { prepareImageUpload, convertReceiptImage } from "@/lib/image-compress";
 import { budgetTotals } from "@/lib/budget-plans";
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from "@/lib/dictation/spoken";
 import { santiagoDateISO } from "@/app/agenda-week";
@@ -18,6 +20,8 @@ export type ManualPaymentInput = {
   concept: string;
   paidOn: string;
   requestId: string;
+  receiptDraftId?: number;
+  receiptDuplicateAcknowledged?: boolean;
   /** Ítems a los que se aplica; vacío = abono libre (se aplica a lo realizado más antiguo). */
   allocations?: Allocation[];
 };
@@ -42,6 +46,16 @@ export function BudgetPaymentDialog({
   const [requestId, setRequestId] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [receipt, setReceipt] = useState<{provider:string;operation:string;draftId:number;possibleDuplicate:boolean}|null>(null);
+  const [duplicateAcknowledged,setDuplicateAcknowledged] = useState(false);
+  const [receiptFile, setReceiptFile] = useState<File|null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  useEffect(() => { if (!receiptFile) { setPreviewUrl(""); return; } const url = URL.createObjectURL(receiptFile); setPreviewUrl(url); return () => URL.revokeObjectURL(url); }, [receiptFile]);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const scanVersion = useRef(0);
+  const scanAbort = useRef<AbortController|null>(null);
   const [mode, setMode] = useState<"libre" | "items">("libre");
   const [selected, setSelected] = useState<number[]>([]);
   const current = budget ? cartola(budget.items, payments) : null;
@@ -57,6 +71,10 @@ export function BudgetPaymentDialog({
 
   useEffect(() => {
     if (!open || !budget) return;
+    setReceipt(null);
+    setDuplicateAcknowledged(false);
+    setReceiptFile(null);
+    setReading(false);
     setAmountText("");
     setMethod("");
     setConcept("");
@@ -71,12 +89,40 @@ export function BudgetPaymentDialog({
       const due = pre.reduce((sum, index) => sum + Math.max(0, c.items[index]?.saldo ?? 0), 0);
       if (due > 0) setAmountText(String(due));
     }
+    return () => { scanVersion.current++; scanAbort.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, budget?.id]);
 
+  const scan = async (file?: File) => {
+    if (!file || !budget || savingRef.current || reading) return;
+    const version = ++scanVersion.current;
+    const controller = new AbortController();
+    scanAbort.current = controller;
+    // A replacement scan must never leave the prior receipt selected if reading fails.
+    setReceipt(null); setReceiptFile(null); setDuplicateAcknowledged(false);
+    setAmountText(""); setMethod(""); setConcept(""); setPaidOn(today); setRequestId(crypto.randomUUID());
+    setReading(true); setError("");
+    try {
+      const compatible = await convertReceiptImage(file).catch(()=>{throw new Error("Este dispositivo no puede leer HEIC. Usa la cámara de SpeakDent o una captura JPG/PNG.");});
+      const prepared = await prepareImageUpload(compatible, 2200);
+      if (version !== scanVersion.current) return;
+      const form = new FormData();
+      form.set("file",prepared.file); form.set("patientId",String(budget.patientId)); form.set("budgetId",String(budget.id));
+      const response = await fetch("/api/payment-receipts",{method:"POST",body:form,signal:controller.signal});
+      const data = await response.json() as {error?:string;amount:number;method:PaymentMethod;date:string;provider:string;operation:string;requestId:string;draftId:number;possibleDuplicate:boolean};
+      if (version !== scanVersion.current) return;
+      if (!response.ok) throw new Error(data.error || "No se pudo leer el comprobante.");
+      if (!Number.isSafeInteger(data.amount) || data.amount < 1 || !PAYMENT_METHODS.includes(data.method) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !/^voucher-[a-f0-9]{64}$/.test(data.requestId) || !Number.isSafeInteger(data.draftId) || data.draftId<1) throw new Error("Respuesta del comprobante inválida.");
+      setAmountText(String(data.amount)); setMethod(data.method); setPaidOn(data.date);
+      setConcept([data.provider,data.operation ? "Operación "+data.operation : ""].filter(Boolean).join(" · ").slice(0,240));
+      setRequestId(data.requestId); setDuplicateAcknowledged(false); setReceipt({provider:data.provider,operation:data.operation,draftId:data.draftId,possibleDuplicate:data.possibleDuplicate}); setReceiptFile(prepared.file);
+    } catch (caught) { if (version === scanVersion.current) setError(caught instanceof Error ? caught.message : "No se pudo leer el comprobante."); }
+    finally { if (version === scanVersion.current) setReading(false); }
+  };
+
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (savingRef.current || !budget) return;
+    if (savingRef.current || reading || !budget || (receipt?.possibleDuplicate && !duplicateAcknowledged)) return;
     if (!validAmount) { setError("Ingresa un monto entero mayor que cero."); return; }
     if (exceedsBalance) { setError("El monto supera el saldo pendiente de este tratamiento."); return; }
     if (!validMethod) { setError("Selecciona el medio de pago."); return; }
@@ -88,7 +134,7 @@ export function BudgetPaymentDialog({
     try {
       const allocations = mode === "items" && current ? splitAcross(amount, selected, budget.items, current) : [];
       if (mode === "items" && !allocations.length) { setError("Marca al menos un ítem con saldo, o usa abono libre."); return; }
-      await onSave({ budgetId: budget.id, amount, method: method as PaymentMethod, concept: concept.trim(), paidOn, requestId, ...(allocations.length ? { allocations } : {}) });
+      await onSave({ budgetId: budget.id, amount, method: method as PaymentMethod, concept: concept.trim(), paidOn, requestId, ...(receipt ? {receiptDraftId:receipt.draftId,receiptDuplicateAcknowledged:duplicateAcknowledged} : {}), ...(allocations.length ? { allocations } : {}) });
       onOpenChange(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo registrar el pago.");
@@ -106,15 +152,24 @@ export function BudgetPaymentDialog({
       </DialogHeader>
       {budget && <form onSubmit={submit} className="space-y-4">
         <div className="rounded-xl border border-[#efe8e2] bg-[#fbf8f5] p-4">
-          <p className="font-semibold text-[#594775]">{budget.title}</p>
+          <p className="text-xs text-[#6e6b7b]">Folio N° {budget.id}</p><p className="font-semibold text-[#594775]">{budget.title}</p>
           <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
             <p><span className="block text-xs text-[#6e6b7b]">Total</span><strong>${total.toLocaleString("es-CL")}</strong></p>
             <p><span className="block text-xs text-[#6e6b7b]">Abonado</span><strong>${paid.toLocaleString("es-CL")}</strong></p>
             <p><span className="block text-xs text-[#6e6b7b]">Saldo</span><strong>${balance.toLocaleString("es-CL")}</strong></p>
           </div>
         </div>
+        <section className="space-y-2 rounded-xl border border-[#efe8e2] p-3" aria-label="Escanear comprobante de pago">
+          <p className="text-sm font-semibold text-[#594775]">Escanear comprobante de pago</p>
+          <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>cameraRef.current?.click()}><Camera className="size-4" aria-hidden="true"/> Fotografiar</Button><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>galleryRef.current?.click()}><ImagePlus className="size-4" aria-hidden="true"/> Subir archivo</Button></div>
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
+          <input ref={galleryRef} type="file" accept="image/*,application/pdf,.heic,.heif" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
+          <p className="text-xs text-[#6e6b7b]">Tarjetas y transferencias (foto o PDF). El archivo se envía al servicio de lectura con IA. No fotografíes tarjetas, claves ni datos completos de tarjeta. La lectura no verifica que el dinero haya llegado.</p>
+          {reading && <p role="status" className="text-sm">Leyendo comprobante…</p>}
+          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && (receiptFile?.type==="application/pdf" ? <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="underline">Revisar comprobante PDF</a> : <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>)}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p>{receipt.possibleDuplicate && <label className="flex items-start gap-2 rounded-md border border-amber-300 p-2 text-sm"><input type="checkbox" checked={duplicateAcknowledged} onChange={e=>setDuplicateAcknowledged(e.target.checked)}/>Ya existe un abono por el mismo monto y fecha. Confirmo que se trata de otro pago distinto.</label>}<Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
+        </section>
         <label className="block space-y-1 text-sm font-medium">Monto del pago (CLP)
-          <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
+          <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} readOnly={Boolean(receipt)} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
         </label>
         {current && budget.items.length > 1 && <fieldset className="space-y-2 rounded-xl border border-[#efe8e2] p-3 text-sm" data-testid="payment-apply">
           <legend className="px-1 text-sm font-medium">Aplicar a</legend>
@@ -132,7 +187,7 @@ export function BudgetPaymentDialog({
                   const next = on ? selected.filter(i => i !== index) : [...selected, index];
                   setSelected(next);
                   const due = next.reduce((sum, i) => sum + Math.max(0, current.items[i]?.saldo ?? 0), 0);
-                  setAmountText(due > 0 ? String(Math.min(due, balance)) : "");
+                  if (!receipt) setAmountText(due > 0 ? String(Math.min(due, balance)) : "");
                 }} />
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 <span className="shrink-0 text-xs text-[#6e6b7b]">{ITEM_STATUS_LABEL[itemStatus(item)]} · saldo ${money.saldo.toLocaleString("es-CL")}</span>
@@ -140,13 +195,13 @@ export function BudgetPaymentDialog({
             })}</ul>}
         </fieldset>}
         <label className="block space-y-1 text-sm font-medium">Medio de pago
-          <select className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={method} onChange={event => setMethod(event.target.value as PaymentMethod | "")} required>
+          <select className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={method} disabled={Boolean(receipt)} onChange={event => setMethod(event.target.value as PaymentMethod | "")} required>
             <option value="">Seleccionar…</option>
             {PAYMENT_METHODS.map(value => <option key={value} value={value}>{PAYMENT_METHOD_LABEL[value]}</option>)}
           </select>
         </label>
         <label className="block space-y-1 text-sm font-medium">Fecha del pago
-          <Input type="date" value={paidOn} max={today} onChange={event => setPaidOn(event.target.value)} required/>
+          <Input type="date" value={paidOn} readOnly={Boolean(receipt)} max={today} onChange={event => setPaidOn(event.target.value)} required/>
         </label>
         <label className="block space-y-1 text-sm font-medium">Concepto (opcional)
           <Input maxLength={240} value={concept} onChange={event => setConcept(event.target.value)} placeholder="Abono de tratamiento"/>
@@ -155,7 +210,7 @@ export function BudgetPaymentDialog({
         {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
+          <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || reading || (receipt?.possibleDuplicate && !duplicateAcknowledged) || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
         </DialogFooter>
       </form>}
     </DialogContent>

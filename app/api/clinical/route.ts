@@ -209,7 +209,7 @@ const normalizePerio = (raw: unknown) => {
 const PAYMENT_METHODS = new Set(["efectivo", "debito", "credito", "transferencia", "mercadopago", "transbank", "otro"]);
 
 function paymentView(p: typeof payments.$inferSelect) {
-  return { id: p.id, patientId: p.patientId, budgetId: p.budgetId, amount: p.amount, method: p.method, concept: p.concept, paidOn: p.paidOn, date: displayDate(p.paidOn) };
+  return { id: p.id, patientId: p.patientId, budgetId: p.budgetId, amount: p.amount, method: p.method, concept: p.concept, paidOn: p.paidOn, date: displayDate(p.paidOn), hasReceipt: /^voucher-[a-f0-9]{64}$/.test(p.requestId ?? "") };
 }
 
 function paymentScheduleAllocationView(row: typeof paymentScheduleAllocations.$inferSelect): PaymentScheduleAllocation {
@@ -405,7 +405,7 @@ export async function GET() {
       viewer: { budgetCreationScope:await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalId]))), name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
       periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
       toothStatuses: charts,
-      clinicalImages: imgs.map(i => ({ id: i.id, patientId: i.patientId, url: "/api/images/" + i.id, name: i.name, kind: i.kind, tooth: i.tooth ?? null, note: i.note, addedAt: displayDate(i.addedAt.slice(0, 10)), addedOn: chileDay(i.addedAt), size: i.size, contentType: i.contentType })),
+      clinicalImages: imgs.filter(i => !i.kind.startsWith("Comprobante de pago")).map(i => ({ id: i.id, patientId: i.patientId, url: "/api/images/" + i.id, name: i.name, kind: i.kind, tooth: i.tooth ?? null, note: i.note, addedAt: displayDate(i.addedAt.slice(0, 10)), addedOn: chileDay(i.addedAt), size: i.size, contentType: i.contentType })),
     }), { headers: { "Cache-Control": "no-store" } });
   } catch {
     return error("No se pudo cargar la base de datos. Intenta de nuevo.", 503);
@@ -1434,6 +1434,24 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         allocations = parsed;
       } else if (input.allocations !== undefined && input.allocations !== null && !(Array.isArray(input.allocations) && !input.allocations.length)) return error("Un abono por ítem necesita su presupuesto.");
       const requestId = string(input.requestId, 80) || null;
+      let receiptDraft: typeof clinicalImages.$inferSelect | null = null;
+      let receiptImageHash = "";
+      if (requestId?.startsWith("voucher-")) {
+        if (!/^voucher-[a-f0-9]{64}$/.test(requestId) || budgetId === null || !env.BUCKET) return error("Comprobante inválido.",400);
+        const draftId = Number(input.receiptDraftId);
+        if (!Number.isSafeInteger(draftId) || draftId<1) return error("Escanea nuevamente el comprobante.",400);
+        const [draft] = await db.select().from(clinicalImages).where(and(eq(clinicalImages.ownerId,ownerId),eq(clinicalImages.patientId,patientId),eq(clinicalImages.id,draftId),eq(clinicalImages.kind,"Comprobante de pago pendiente"))).limit(1);
+        const [prior] = await db.select().from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,requestId))).limit(1);
+        if (!prior) {
+          if (!draft || !draft.note.startsWith(requestId+":") || !draft.objectKey.startsWith(ownerId+"/"+patientId+"/payment-receipt/"+budgetId+"/")) return error("El comprobante no pertenece a este paciente y folio.",409);
+          const object = await env.BUCKET.head(draft.objectKey);
+          if (!object || object.customMetadata?.requestId!==requestId || object.customMetadata?.budgetId!==String(budgetId)) return error("El comprobante no está disponible.",409);
+          if (object.customMetadata?.amount !== String(amount) || object.customMetadata?.method !== method || object.customMetadata?.date !== paidOn) return error("Los datos no coinciden con la lectura del comprobante.",409);
+          receiptImageHash = object.customMetadata?.imageId ?? "";
+          if (!/^voucher-[a-f0-9]{64}$/.test(receiptImageHash) || draft.note!==requestId+":"+receiptImageHash) return error("Identificador de comprobante inválido.",409);
+          receiptDraft = draft;
+        }
+      }
       if (requestId) {
         const [existing] = await db.select().from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.requestId, requestId)));
         if (existing && (existing.patientId !== patientId || existing.budgetId !== budgetId || existing.amount !== amount || existing.method !== method || existing.paidOn !== paidOn || existing.concept !== concept)) return error("Esta solicitud corresponde a un pago distinto.", 409);
@@ -1472,6 +1490,11 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         const statements=[raw.prepare(BUDGET_PAYMENT_INSERT_SQL).bind(ownerId,patientId,budgetId,ownerId,patientId,budgetId,budgetItemsSnapshot,ownerId,patientId,budgetId,paymentCountSnapshot,ownerId,patientId,budgetId,paidSnapshot,amount,budgetTotal,paidSnapshot,ownerId,patientId,budgetId,activePaymentSchedule?.id??"",amount,method,concept,paidOn,key,t),
           ...allocations.map(a=>raw.prepare(BUDGET_PAYMENT_ALLOCATION_SQL).bind(ownerId,budgetId,a.index,a.label,a.amount,t,ownerId,patientId,budgetId,key)),
           ...scheduleRows.map(a=>raw.prepare(BUDGET_SCHEDULE_ALLOCATION_SQL).bind(a.id,ownerId,patientId,budgetId,a.scheduleId,a.installmentId,a.amount,t,ownerId,patientId,budgetId,key))];
+        if(receiptDraft){
+          // Guard and promotion are part of the same transaction as the payment and allocations.
+          statements.unshift(raw.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM clinical_images WHERE owner_id=? AND patient_id=? AND id=? AND kind='Comprobante de pago pendiente' AND note=?) AND NOT EXISTS (SELECT 1 FROM clinical_images WHERE owner_id=? AND kind='Comprobante de pago' AND substr(note,-78)=?) AND (?=1 OR NOT EXISTS (SELECT 1 FROM payments WHERE owner_id=? AND patient_id=? AND amount=? AND paid_on=?)) THEN 1 ELSE abs(-9223372036854775808) END").bind(ownerId,patientId,receiptDraft.id,key+":"+receiptImageHash,ownerId,";hash:"+receiptImageHash,input.receiptDuplicateAcknowledged===true?1:0,ownerId,patientId,amount,paidOn));
+          statements.push(raw.prepare("UPDATE clinical_images SET kind='Comprobante de pago', note='payment:'||(SELECT id FROM payments WHERE owner_id=? AND request_id=?)||';hash:'||? WHERE owner_id=? AND patient_id=? AND id=?").bind(ownerId,key,receiptImageHash,ownerId,patientId,receiptDraft.id));
+        }
         try{await raw.batch(statements);}catch{
           // A repeated request may already have committed on another device. Never create another payment automatically.
           const [prior]=await db.select().from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,key))).limit(1);

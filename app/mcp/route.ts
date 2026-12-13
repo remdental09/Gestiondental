@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, ne, sum } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, ne, notLike, sum } from "drizzle-orm";
 import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
@@ -426,8 +426,8 @@ async function listPatientImages(ownerId: string, args: JsonRecord) {
   if (!patient) return { found: false, error: "No encontré esa ficha." };
   const kind = string(args.kind, 80);
   const where = kind
-    ? and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId), eq(clinicalImages.kind, kind))
-    : and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId));
+    ? and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId), notLike(clinicalImages.kind, "Comprobante de pago%"), eq(clinicalImages.kind, kind))
+    : and(eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId), notLike(clinicalImages.kind, "Comprobante de pago%"));
   const rows = await db.select({ id: clinicalImages.id, name: clinicalImages.name, kind: clinicalImages.kind, tooth: clinicalImages.tooth, note: clinicalImages.note, size: clinicalImages.size, contentType: clinicalImages.contentType, addedAt: clinicalImages.addedAt })
     .from(clinicalImages).where(where).orderBy(desc(clinicalImages.addedAt), desc(clinicalImages.id)).limit(limit + 1).offset(offset);
   const page = rows.slice(0, limit);
@@ -495,7 +495,7 @@ async function getPatientImage(ownerId: string, args: JsonRecord) {
   if (!env.BUCKET) return { found: false, error: "El almacenamiento de imágenes no está disponible." };
   const db = getDb();
   const [image] = await db.select().from(clinicalImages).where(and(eq(clinicalImages.id, imageId), eq(clinicalImages.patientId, patientId), eq(clinicalImages.ownerId, ownerId))).limit(1);
-  if (!image) return { found: false, error: "La imagen no está asociada a esa ficha o no tienes acceso." };
+  if (!image || image.kind.startsWith("Comprobante de pago")) return { found: false, error: "La imagen no está asociada a esa ficha o no tienes acceso." };
   const usePreview = args.preview !== false && image.contentType.startsWith("image/");
   const previewObject = usePreview ? await env.BUCKET.get(thumbKey(image.objectKey)) : null;
   const object = previewObject ?? await env.BUCKET.get(image.objectKey);

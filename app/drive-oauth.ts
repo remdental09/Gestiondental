@@ -693,7 +693,7 @@ type PatientFile = { id: number; label: string; name: string; contentType: strin
 
 /** Radiografías, fotos y PDF (desde R2) y las imágenes de las firmas de consentimientos (desde la base). */
 async function patientFiles(ownerId: string, patientId: number): Promise<PatientFile[]> {
-  const { results: images } = await database().prepare("SELECT id, object_key, name, content_type, size FROM clinical_images WHERE owner_id = ? AND patient_id = ? ORDER BY id").bind(ownerId, patientId)
+  const { results: images } = await database().prepare("SELECT id, object_key, name, content_type, size FROM clinical_images WHERE owner_id = ? AND patient_id = ? AND kind NOT LIKE 'Comprobante de pago %' ORDER BY id").bind(ownerId, patientId)
     .all<{ id: number; object_key: string; name: string; content_type: string; size: number }>();
   const signatures = await database().prepare("SELECT id, document_id, image FROM consent_signatures WHERE owner_id = ? AND patient_id = ? AND status = 'firmado' AND image != '' ORDER BY id").bind(ownerId, patientId)
     .all<{ id: number; document_id: number; image: string }>()
