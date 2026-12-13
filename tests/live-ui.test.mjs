@@ -34,7 +34,7 @@ test('las funciones de pantalla están declaradas y conectadas al asistente', ()
   assert.match(panel, /liveUiNames\.has\(item\.name\)/);
   const clinical = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
   assert.match(clinical, /liveUiFunctions/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /press_button/);
 });
 
@@ -48,7 +48,7 @@ test('voz: elige la opción de una lista por su texto y pregunta si hay varias p
 
 test('la voz cubre listas y campos, usa el código automático primero y pregunta cuando duda', () => {
   assert.ok(liveUiNames.has('select_option') && liveUiNames.has('fill_field'));
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /pregunta siempre, sin miedo/);
   assert.match(session, /set_tooth_status, set_tooth_surface/);
   assert.match(session, /select_option/);

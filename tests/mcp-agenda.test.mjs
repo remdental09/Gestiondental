@@ -160,7 +160,7 @@ test('la voz tiene lectura de agenda y de disponibilidad por rango, y sabe que d
   const route = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
   assert.match(route, /agendaAvailabilityTool/);
   assert.match(route, /name === "search_agenda_availability"/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /No digas que una cita no existe sin revisar el rango relevante completo/);
 });
 

@@ -37,7 +37,7 @@ test('la asistente se llama Niza y lo dice en algunas aperturas y en sus instruc
   assert.equal(ASSISTANT_NAME, 'Niza');
   const phrases = Array.from({ length: OPENER_COUNT }, (_, pick) => openingPhrase('Luis', pick, at(18)));
   assert.ok(phrases.filter(phrase => phrase.includes('Niza')).length >= 2);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /Te llamas Niza/);
 });
 
@@ -50,7 +50,7 @@ test('sin nombre conocido no deja comas ni huecos raros', () => {
 
 test('la instrucción pide hablar primero y la sesión la envía al iniciar', () => {
   assert.match(greetingInstructions('Luis', 0, at(18)), /Saluda ahora mismo/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /greeting: greetingInstructions\(user\.fullName/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /type: "session\.instructions\.append", event_id: "speakdent_greeting", delegation_id: null/);

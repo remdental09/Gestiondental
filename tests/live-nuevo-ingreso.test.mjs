@@ -83,7 +83,7 @@ test('nuevo ingreso por voz: la herramienta está declarada, conectada y explica
   assert.match(panel, /livePatientNames\.has\(item\.name\)/);
   const clinical = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
   assert.match(clinical, /livePatientFunctions/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /fill_new_patient_form/);
   assert.match(session, /Basta con nombre y un apellido/);
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
@@ -103,7 +103,7 @@ test('nuevo ingreso por voz: reconoce a un paciente que ya tiene ficha (mismo RU
   assert.equal(prepareLivePatientIntake({ name: 'Ana Prueba', differentPerson: true }, today).differentPerson, true);
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /alreadyRegistered:true/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   // La regla de paciente existente o nuevo va en cada sesión desde el manual de Niza (lib/niza-manual.ts).
   assert.match(session, /NIZA_MANUAL_INSTRUCTION/);
   const { NIZA_MANUAL_INSTRUCTION } = await import('../lib/niza-manual.ts');

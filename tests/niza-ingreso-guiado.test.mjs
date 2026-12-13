@@ -42,7 +42,7 @@ test('fill_new_patient_form recibe skip y Niza sabe cuándo guardar', () => {
   assert.ok(tool.parameters.properties.skip);
   assert.match(tool.description, /nextQuestion/);
   assert.match(tool.parameters.properties.save.description, /está bien/);
-  const session = read('../app/api/live/session/route.ts');
+  const session = (read('../app/api/live/session/route.ts') + read('../lib/niza-instructions.ts'));
   assert.match(session, /GUIADO caja por caja/);
   assert.match(session, /«está bien», «ok», «con eso basta»/);
 });

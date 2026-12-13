@@ -17,7 +17,7 @@ test("las dos órdenes existen, no piden datos y están en las herramientas de N
   assert.deepEqual(liveViewFunctions.map(fn => fn.name).sort(), ["show_app", "show_microphone"]);
   for (const fn of liveViewFunctions) assert.deepEqual(fn.parameters.required ?? [], []);
   assert.match(read("../lib/live-clinical.ts"), /liveScreenFunctions, liveViewFunctions, liveNavigationFunctions/);
-  assert.match(read("../app/api/live/session/route.ts"), /LIVE_VIEW_INSTRUCTION/);
+  assert.match((read("../app/api/live/session/route.ts") + read("../lib/niza-instructions.ts")), /LIVE_VIEW_INSTRUCTION/);
   assert.match(LIVE_VIEW_INSTRUCTION, /show_app/);
   assert.match(LIVE_VIEW_INSTRUCTION, /No llames show_app por tu cuenta/);
 });

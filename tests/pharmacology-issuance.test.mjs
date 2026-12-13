@@ -48,7 +48,7 @@ test("voz: límites de cobertura y precauciones no exigen fundamento; alerta may
 });
 test("voz: conserva cribado, confirmación ligada a huella, folio y destinatario y no exige panel",()=>{
  const panel=readFileSync(new URL("../components/documentation-panel.tsx",import.meta.url),"utf8");
- const session=readFileSync(new URL("../app/api/live/session/route.ts",import.meta.url),"utf8");
+ const session=readFileSync(new URL("../app/api/live/session/route.ts",import.meta.url),"utf8")+readFileSync(new URL("../lib/niza-instructions.ts",import.meta.url),"utf8");
  const delivery=readFileSync(new URL("../lib/live-document-delivery.ts",import.meta.url),"utf8");
  assert.match(panel,/prepareLiveDocumentDelivery\(args,saved,patient\)/);
  assert.match(delivery,/confirmArgs=\{\.\.\.args,deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint\}/);

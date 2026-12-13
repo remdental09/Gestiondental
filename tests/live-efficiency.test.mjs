@@ -143,7 +143,7 @@ test('already-final browser record unlocks without a second provider call; expir
 });
 
 test('personal identity is used consistently for guards, billing and quota; clinical data remains scoped to the authorized space',()=>{
- const session=read('../app/api/live/session/route.ts');
+ const session=(read('../app/api/live/session/route.ts') + read('../lib/niza-instructions.ts'));
  assert.match(session,/const voiceOwner = personalIdOf\(user\)/);
  assert.match(session,/clinicalFunctions\(user\.userId,/);
  assert.match(session,/reserveLive\(guardDb,voiceOwner,/);

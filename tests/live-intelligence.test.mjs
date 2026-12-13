@@ -23,7 +23,7 @@ test('si OpenAI rechaza el modelo, se reintenta con la configuración anterior',
 });
 
 test('la ruta de sesión usa el ajuste de inteligencia', () => {
-  const route = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const route = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(route, /liveIntelligence\(/);
   assert.doesNotMatch(route, /model: "gpt-4\.1-mini"/);
 });

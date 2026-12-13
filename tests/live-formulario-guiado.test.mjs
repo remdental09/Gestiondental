@@ -135,7 +135,7 @@ test('fill_form está conectada a Niza, al manual y a sus instrucciones', () => 
   assert.ok(liveUiFunctions.some(f => f.name === 'fill_form'));
   assert.equal(liveFormFunctions[0].name, 'fill_form');
   assert.match(liveFormFunctions[0].description, /guantes/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /fill_form/);
   assert.match(session, /dictado de evolución, sigue igual/);
   const examples = NIZA_EXAMPLES.filter(item => item.topic === 'formularios');

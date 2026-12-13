@@ -146,7 +146,7 @@ test("apagado desde la configuración no envía nada", async () => {
 });
 
 test("la ruta y el panel usan el razonamiento según la tarea", () => {
-  const route = readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
+  const route = (readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8"));
   assert.match(route, /ADAPTIVE_REASONING_INSTRUCTION/);
   assert.match(route, /reasoning: adaptiveConfig\(intelligence\.reasoning\?\.effort/);
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");

@@ -48,8 +48,9 @@ export const NIZA_ENGINE_INSTRUCTION = "Trabajas con tres motores de SpeakDent y
 /** Configuración de la sesión: activado salvo NIZA_ENGINES=0. */
 export const enginesEnabled = (flag?: string) => flag?.trim() !== "0";
 
-export function engineUpdate(tools: readonly unknown[], eventId: string) {
-  return { type: "session.update", event_id: eventId, session: { delegation: { type: "responses", responses: { tools } } } };
+/** Cambia las funciones y, si se entrega, el instructivo del motor (lib/niza-instructions.ts) en un solo evento. */
+export function engineUpdate(tools: readonly unknown[], eventId: string, instructions?: string) {
+  return { type: "session.update", event_id: eventId, session: { delegation: { type: "responses", responses: { tools, ...(instructions ? { instructions } : {}) } } } };
 }
 export function confirmedEngine(event: unknown, eventId: string): boolean {
   if (!event || typeof event !== "object") return false;
@@ -70,10 +71,12 @@ export class EngineSwitch {
   private readonly send: Send;
   private readonly all: readonly Named[];
   private readonly timeoutMs: number;
-  constructor(send: Send, all: readonly Named[], timeoutMs = 2000) {
+  private readonly instructions: Partial<Record<NizaEngine | "todos", string>>;
+  constructor(send: Send, all: readonly Named[], timeoutMs = 2000, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
     this.send = send;
     this.all = all;
     this.timeoutMs = timeoutMs;
+    this.instructions = instructions;
     this.current = "directo";
   }
   get engine() { return this.current; }
@@ -87,14 +90,14 @@ export class EngineSwitch {
       if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
     }
   }
-  private request(tools: readonly Named[]): Promise<boolean> {
+  private request(tools: readonly Named[], scope: NizaEngine | "todos"): Promise<boolean> {
     const id = "speakdent_engine_" + (++this.seq);
     return new Promise<boolean>(resolve => {
       const timer = setTimeout(() => finish(false), this.timeoutMs);
       const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
       this.pending = { id, done: finish };
       let sent = false;
-      try { sent = this.send(engineUpdate(tools, id)); } catch { sent = false; }
+      try { sent = this.send(engineUpdate(tools, id, this.instructions[scope])); } catch { sent = false; }
       if (!sent) finish(false);
     });
   }
@@ -102,9 +105,9 @@ export class EngineSwitch {
   async select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
     if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
-    if (await this.request(engineTools(this.all, engine))) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
+    if (await this.request(engineTools(this.all, engine), engine)) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
     // Sin confirmación no se sabe qué funciones quedaron: se piden todas.
-    if (await this.request(this.all)) { this.on = false; this.current = "todos"; return { loaded: true, engine: "todos", message: "Se cargaron todas las funciones de SpeakDent." }; }
+    if (await this.request(this.all, "todos")) { this.on = false; this.current = "todos"; return { loaded: true, engine: "todos", message: "Se cargaron todas las funciones de SpeakDent." }; }
     this.current = "desconocido";
     return { loaded: false, engine, message: "No se pudieron cargar esas funciones. Reintenta select_engine una vez; si vuelve a fallar, dile al profesional que no se hizo y que cierre y vuelva a abrir Niza." };
   }

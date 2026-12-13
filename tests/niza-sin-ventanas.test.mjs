@@ -136,7 +136,7 @@ test('auditoría: ninguna herramienta de Niza llama a window.confirm, alert o pr
   assert.match(panel, /runLiveUi\(item\.name, uiArgs, voiceApproved\)/);
   const clinical = read('lib/live-clinical.ts');
   assert.match(clinical, /map\(withVoiceConfirmation\)/, 'toda función acepta confirmationId');
-  const session = read('app/api/live/session/route.ts');
+  const session = (read('app/api/live/session/route.ts') + read('lib/niza-instructions.ts'));
   assert.match(session, /VOICE_CONFIRM_INSTRUCTION/);
   assert.match(session, /Sin ventanas emergentes/);
   assert.doesNotMatch(session, /confirmación en pantalla/);

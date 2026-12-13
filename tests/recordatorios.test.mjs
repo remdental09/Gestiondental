@@ -160,7 +160,7 @@ test("Niza tiene las funciones, eliminar pide el «sí» hablado y el manual tra
   assert.match(source("lib/live-clinical.ts"), /fn\.name === "delete_reminder"/);
   const panel = source("components/gpt-live-panel.tsx");
   assert.match(panel, /item\.name === "delete_reminder" && !voiceApproved/);
-  assert.match(source("app/api/live/session/route.ts"), /LIVE_REMINDER_INSTRUCTION/);
+  assert.match((source("app/api/live/session/route.ts") + source("lib/niza-instructions.ts")), /LIVE_REMINDER_INSTRUCTION/);
   const examples = NIZA_EXAMPLES.filter(item => item.topic === "recordatorios");
   assert.ok(examples.length >= 4);
   for (const example of examples) assert.equal(consultNizaManual({ query: example.phrase }).topics[0].id, "recordatorios", example.phrase);

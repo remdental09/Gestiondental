@@ -38,7 +38,7 @@ test('odontograma por piezas: varias piezas distintas en una frase, cada una con
 test('odontograma por piezas: sin piezas pregunta abierto, nunca pieza por pieza', () => {
   assert.deepEqual(planToothMarks({ ...base, changes: [] }).questions, [CHART_OPEN_QUESTION]);
   assert.match(LIVE_CHART_INSTRUCTION, /Nunca recorras las piezas una por una/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.ok(session.includes('LIVE_CHART_INSTRUCTION'), 'las instrucciones de Niza incluyen el flujo por piezas');
 });
 

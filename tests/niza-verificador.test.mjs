@@ -114,5 +114,5 @@ test("el panel relee las citas y Niza recibe la regla de «verificado»", () => 
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /verifiedWriteNames\.has\(item\.name\)\) output = await trace\.run\("post_read"/);
   const route = readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
-  assert.match(route, /VERIFY_INSTRUCTION/);
+  assert.match(readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8"), /VERIFY_INSTRUCTION/);
 });
