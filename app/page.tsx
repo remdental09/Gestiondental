@@ -1337,6 +1337,15 @@ export default function Home(){
   // Dedicated Niza budget tools work on the same visible editor, never on a parallel plan.
   const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     if(!patient||section!=="Ficha clínica"||args.patientId!==selectedId||!tabAllowed(spaceRole,"presupuestos"))return {ok:false,message:"Abre la ficha exacta y comprueba el paciente."};
+    if(name==="open_payment_receipt_scanner"){
+      if(!tabAllowed(spaceRole,"pagos")||savingRef.current||voicePaymentReview.current?.stage==="saving"||voicePaymentReview.current?.stage==="uncertain")return {ok:false,opened:false,message:"No se puede abrir el escáner mientras hay otro guardado pendiente o sin permisos de pago."};
+      const target=patientBudgets.find(b=>b.id===args.budgetId&&b.patientId===selectedId&&!b.isAlternative&&!/anul|rechaz/i.test(b.status));
+      if(!target)return {ok:false,opened:false,message:"Indica un folio cobrable de la ficha abierta."};
+      if(paymentBudgetId!==null)return {ok:false,opened:false,message:"Ya hay un formulario de abono abierto. Termínalo antes de abrir otro."};
+      navigateTo("Ficha clínica",selectedId,"pagos");
+      openManualPayment(target);
+      return {ok:true,opened:true,saved:false,patientId:selectedId,budgetId:target.id,message:"Formulario de comprobante abierto. Usa Fotografiar o Subir archivo; aún no se registró ningún pago."};
+    }
     if(name==="prepare_budget_payment"||name==="register_budget_payment"){
       const fail=(message:string,uncertain=false)=>({ok:false,saved:false,verified:false,uncertain,message});
       const scope=budgetScopeRef.current,patientId=selectedId;
