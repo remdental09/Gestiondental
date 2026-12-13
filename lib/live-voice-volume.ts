@@ -20,6 +20,21 @@ export const VOICE_VOLUME_TOOL = {
   parameters: { type: "object", properties: { action: { type: "string", enum: ["up", "down", "reset", "set"] }, percent: { type: "integer", minimum: 50, maximum: 300 } }, required: ["action"], additionalProperties: false },
 };
 
+/**
+ * Barra vertical: el 100 % queda en la mitad (volumen normal), el 50 % abajo y el 300 % arriba.
+ * Posición de 0 (abajo) a 1 (arriba).
+ */
+export function volumeToPosition(value: number): number {
+  const v = Math.min(300, Math.max(50, Number.isFinite(value) ? value : VOICE_VOLUME_NORMAL));
+  return v <= VOICE_VOLUME_NORMAL ? (v - 50) / 100 : 0.5 + (v - VOICE_VOLUME_NORMAL) / 400;
+}
+/** Inversa de volumeToPosition; se junta con el 100 % cerca de la mitad para encontrar fácil el volumen normal. */
+export function positionToVolume(position: number): number {
+  const p = Math.min(1, Math.max(0, Number.isFinite(position) ? position : 0.5));
+  if (Math.abs(p - 0.5) < 0.03) return VOICE_VOLUME_NORMAL;
+  return Math.round(p <= 0.5 ? 50 + p * 100 : VOICE_VOLUME_NORMAL + (p - 0.5) * 400);
+}
+
 type GainLike = { gain: { value: number }; connect: (node: unknown) => unknown; disconnect: () => void };
 type SourceLike = { connect: (node: unknown) => unknown; disconnect: () => void };
 export type VoiceAudioContext = {
@@ -43,7 +58,8 @@ let makeContext: () => VoiceAudioContext | null = () => {
 };
 
 export const voiceVolume = () => percent;
-const boosted = () => percent !== VOICE_VOLUME_NORMAL && graph !== null;
+// El <audio> directo se silencia siempre que la cadena de Web Audio esté sonando (también al 100 % mientras se arrastra la barra).
+const boosted = () => graph !== null;
 
 function teardown() {
   const old = graph;
@@ -81,7 +97,9 @@ function syncElement() {
   if (audio) audio.muted = boosted();
 }
 
-async function apply(): Promise<boolean> {
+async function apply(keepGraph = false): Promise<boolean> {
+  // Al arrastrar la barra se cruza el 100 % muchas veces: no se desarma la cadena de audio a cada cruce.
+  if (keepGraph && percent === VOICE_VOLUME_NORMAL && graph && stream) { graph.gain.gain.value = 1; syncElement(); return true; }
   if (percent === VOICE_VOLUME_NORMAL || !stream) { teardown(); syncElement(); return percent === VOICE_VOLUME_NORMAL || !stream; }
   const ok = await ensureGraph();
   if (graph) graph.gain.gain.value = percent / 100;
@@ -106,14 +124,14 @@ export function bindVoiceOutput(element: AudioLike | null, voice: MediaStream | 
 
 export type VoiceVolumeResult = { done: boolean; percent: number; atEdge?: "min" | "max"; message: string };
 
-export async function changeVoiceVolume(action: unknown, wanted?: unknown): Promise<VoiceVolumeResult> {
+export async function changeVoiceVolume(action: unknown, wanted?: unknown, options: { dragging?: boolean } = {}): Promise<VoiceVolumeResult> {
   const mapped = action === "up" ? "in" : action === "down" ? "out" : action;
   // «Volumen normal» es 100 %, no el mínimo de la escala.
   const next = mapped === "reset" ? { percent: VOICE_VOLUME_NORMAL } : stepZoom(VOICE_VOLUME_STEPS, percent, mapped, wanted);
   if ("error" in next) return { done: false, percent, message: next.error.replace("in, out", "up, down") };
   const before = percent;
   percent = next.percent;
-  const ok = await apply();
+  const ok = await apply(options.dragging === true);
   if (!ok) {
     percent = before;
     await apply();
