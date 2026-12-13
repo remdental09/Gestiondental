@@ -12,28 +12,32 @@ export const LIVE_ZOOM_INSTRUCTION = "Zoom: si el profesional pide agrandar, ace
 
 export type ZoomChange = { percent: number; atEdge?: "min" | "max" } | { error: string };
 
-/** Siguiente tamaño según la orden. `set` acepta cualquier entero entre 100 y 250 (se ajusta al límite). */
-export function nextZoom(current: number, action: unknown, percent?: unknown): ZoomChange {
-  const now = Number.isFinite(current) ? current : ZOOM_MIN;
-  if (action === "reset") return { percent: ZOOM_MIN };
+/** Siguiente tamaño entre `steps` según la orden. `set` acepta cualquier entero dentro del rango (se ajusta al límite). */
+export function stepZoom(steps: readonly number[], current: number, action: unknown, percent?: unknown): ZoomChange {
+  const min = steps[0], max = steps[steps.length - 1];
+  const now = Number.isFinite(current) ? current : min;
+  if (action === "reset") return { percent: min };
   if (action === "in") {
-    const next = ZOOM_STEPS.find(step => step > now + 0.5);
-    return next === undefined ? { percent: ZOOM_MAX, atEdge: "max" } : { percent: next };
+    const next = steps.find(step => step > now + 0.5);
+    return next === undefined ? { percent: max, atEdge: "max" } : { percent: next };
   }
   if (action === "out") {
-    const previous = [...ZOOM_STEPS].reverse().find(step => step < now - 0.5);
-    return previous === undefined ? { percent: ZOOM_MIN, atEdge: "min" } : { percent: previous };
+    const previous = [...steps].reverse().find(step => step < now - 0.5);
+    return previous === undefined ? { percent: min, atEdge: "min" } : { percent: previous };
   }
   if (action === "set") {
     const wanted = typeof percent === "string" ? Number(percent.replace("%", "")) : percent;
-    if (typeof wanted !== "number" || !Number.isFinite(wanted)) return { error: "Indica el tamaño en porcentaje, entre 100 y 250." };
+    if (typeof wanted !== "number" || !Number.isFinite(wanted)) return { error: `Indica el tamaño en porcentaje, entre ${min} y ${max}.` };
     const rounded = Math.round(wanted);
-    if (rounded > ZOOM_MAX) return { percent: ZOOM_MAX, atEdge: "max" };
-    if (rounded < ZOOM_MIN) return { percent: ZOOM_MIN, atEdge: "min" };
+    if (rounded > max) return { percent: max, atEdge: "max" };
+    if (rounded < min) return { percent: min, atEdge: "min" };
     return { percent: rounded };
   }
   return { error: "Indica action: in, out, reset o set." };
 }
+
+/** Siguiente tamaño de la pantalla según la orden. */
+export const nextZoom = (current: number, action: unknown, percent?: unknown): ZoomChange => stepZoom(ZOOM_STEPS, current, action, percent);
 
 export function zoomMessage(change: { percent: number; atEdge?: "min" | "max" }): string {
   if (change.percent === ZOOM_MIN) return change.atEdge === "min" ? "Ya está en tamaño normal." : "Tamaño normal.";

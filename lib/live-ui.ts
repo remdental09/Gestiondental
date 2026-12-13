@@ -10,13 +10,14 @@ import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
 import { changeZoom } from "./live-zoom.ts";
+import { adjustOpenImage } from "./live-image-view.ts";
 
 export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
-export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "fill_form", ...liveComputerNames]);
+export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "adjust_image", "fill_form", ...liveComputerNames]);
 
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
@@ -48,6 +49,11 @@ export const liveUiFunctions = [
     type: "function" as const, name: "zoom_screen", strict: false,
     description: "Acerca o aleja toda la pantalla de SpeakDent (como el zoom con los dedos) para leer mejor una receta, una evolución o cualquier texto. action: in = un paso más grande (100, 125, 150, 175, 200, 250 %), out = un paso más pequeño, reset = tamaño normal, set = porcentaje exacto en percent. Mantiene a la vista lo que se leía. No cambia datos; se reinicia al abrir la app.",
     parameters: { type: "object", properties: { action: { type: "string", enum: ["in", "out", "reset", "set"] }, percent: { type: "integer", minimum: 100, maximum: 250 } }, required: ["action"], additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "adjust_image", strict: false,
+    description: "Centra, acerca o aleja la radiografía o imagen abierta en el visor de imágenes de la ficha. action: center = dejarla en medio de la pantalla, in / out = un paso más cerca / lejos (100, 150, 200, 300, 400 %), reset = ajustarla completa, set = porcentaje exacto en percent. Abre antes la imagen con open_patient_record (tab imagenes, imageId). Es el zoom de la imagen; para toda la pantalla usa zoom_screen. No cambia la imagen guardada.",
+    parameters: { type: "object", properties: { action: { type: "string", enum: ["center", "in", "out", "reset", "set"] }, percent: { type: "integer", minimum: 100, maximum: 400 } }, required: ["action"], additionalProperties: false },
   },
   {
     type: "function" as const, name: "scroll_screen", strict: false,
@@ -291,24 +297,31 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
   if (name === "zoom_screen") return changeZoom(args.action, args.percent);
+  if (name === "adjust_image") return adjustOpenImage(args);
   const dialog = activeDialog();
   if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
   if (name === "scroll_screen") {
     const anchor = typeof args.ref === "string" && args.ref ? elementForRef(args.ref) : null;
     if (typeof args.ref === "string" && args.ref && !anchor) return { done: false, message: "«" + args.ref + "» ya no está en pantalla. Usa look_at_screen otra vez." };
-    if (anchor && !args.direction) { anchor.scrollIntoView({ block: "center" }); return { done: true, message: "Traje el elemento a la vista." }; }
+    if (anchor && !args.direction) { anchor.scrollIntoView({ block: "center", behavior: "smooth" }); return { done: true, message: "Traje el elemento a la vista." }; }
     const target = scrollTarget(anchor ?? dialog ?? null);
     if (!target || !["up", "down", "top", "bottom"].includes(String(args.direction))) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
     const direction = String(args.direction);
+    // Desplazamiento suave (antes saltaba de golpe y se sentía áspero, sobre todo en las radiografías); con «reducir movimiento» salta.
+    const smooth = !(typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     const move = (element: Element) => {
       const before = element.scrollTop;
+      const max = Math.max(0, element.scrollHeight - element.clientHeight);
       const step = Math.max(160, element.clientHeight * 0.8);
-      element.scrollTop = direction === "top" ? 0 : direction === "bottom" ? element.scrollHeight : before + (direction === "down" ? step : -step);
-      return element.scrollTop !== before;
+      const want = direction === "top" ? 0 : direction === "bottom" ? max : Math.min(max, Math.max(0, before + (direction === "down" ? step : -step)));
+      if (Math.abs(want - before) < 1) return false;
+      element.scrollTo({ top: want, behavior: smooth ? "smooth" : "auto" });
+      return true;
     };
-    if (move(target)) return { done: true, message: "Moví la pantalla." };
+    const settled = () => new Promise<void>(resolve => setTimeout(resolve, smooth ? 380 : 0));
+    if (move(target)) { await settled(); return { done: true, message: "Moví la pantalla." }; }
     // La página ya no se mueve, pero puede haber otro panel que sí (la grilla de la agenda, una lista larga): se prueba ese.
-    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) return { done: true, message: "Moví el panel con desplazamiento de la pantalla." };
+    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) { await settled(); return { done: true, message: "Moví el panel con desplazamiento de la pantalla." }; }
     const edge = direction === "up" || direction === "top" ? "inicio" : "final";
     return { done: false, atEdge: edge, message: `Ya está al ${edge}: no hay más ${edge === "inicio" ? "arriba" : "abajo"}. Díselo al profesional en una frase («ya estás al ${edge}») y no vuelvas a mover hacia allá.` };
   }
