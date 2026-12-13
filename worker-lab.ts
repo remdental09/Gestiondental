@@ -2,7 +2,7 @@
 import app from "vinext/server/fetch-handler";
 import {createRemoteJWKSet,jwtVerify} from "jose";
 import {LAB_HOST,LAB_MARKER,labRequestAllowed,labAsset} from "./lib/lab-policy";
-type LabEnv=Cloudflare.Env & {SPEAKDENT_LAB?:string;LAB_ACCESS_ISSUER?:string;LAB_ACCESS_AUD?:string;LAB_ALLOWED_EMAILS?:string};
+type LabEnv=Cloudflare.Env & {DB:D1Database;BUCKET:R2Bucket;ASSETS:Fetcher;SPEAKDENT_LAB?:string;LAB_ACCESS_ISSUER?:string;LAB_ACCESS_AUD?:string;LAB_ALLOWED_EMAILS?:string};
 const reject=(error:string,status:number)=>Response.json({error},{status,headers:{"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"}});
 const jwks=new Map<string,ReturnType<typeof createRemoteJWKSet>>();
 async function identity(request:Request,env:LabEnv){

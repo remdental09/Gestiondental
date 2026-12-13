@@ -1,0 +1,60 @@
+name: SpeakDent LAB - entorno aislado
+on:
+  push:
+    branches: [feat/speakdent-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: speakdent-lab-only
+  cancel-in-progress: false
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Verificar identidad y esquema LAB
+        run: |
+          node scripts/verify-lab-config.mjs
+          node scripts/apply-lab-migrations.mjs
+      - name: Tipos y pruebas
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm test
+      - name: Compilar exclusivamente Worker LAB
+        run: |
+          SPEAKDENT_LAB_BUILD=1 pnpm build
+          node scripts/verify-lab-config.mjs dist/server/wrangler.json
+      # Deploy only on explicitly enabled private LAB branch. Never on pull_request or main.
+      - name: Publicar solo LAB
+        if: github.ref == 'refs/heads/feat/speakdent-lab' && vars.SPEAKDENT_LAB_DEPLOY == '1'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_LAB_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN || secrets.CLOUDFLARE_TOKEN || secrets.CF_TOKEN || secrets.WRANGLER_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '0c75fd761034e8a90636abd48229aca6'
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          node scripts/verify-lab-config.mjs
+          node scripts/verify-lab-config.mjs dist/server/wrangler.json
+          node scripts/apply-lab-migrations.mjs --remote
+          pnpm exec wrangler deploy --config dist/server/wrangler.json --keep-vars
+      - name: Configurar IA LAB si hay clave exclusiva
+        if: github.ref == 'refs/heads/feat/speakdent-lab' && vars.SPEAKDENT_LAB_DEPLOY == '1'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_LAB_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN || secrets.CLOUDFLARE_TOKEN || secrets.CF_TOKEN || secrets.WRANGLER_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '0c75fd761034e8a90636abd48229aca6'
+          OPENAI_LAB_API_KEY: ${{ secrets.OPENAI_LAB_API_KEY }}
+        run: |
+          node scripts/verify-lab-config.mjs dist/server/wrangler.json
+          if [ -z "$OPENAI_LAB_API_KEY" ]; then
+            echo 'IA LAB pendiente: agrega una clave dedicada del proyecto SpeakDent, no una clave de producción.'
+          else
+            printf '%s' "$OPENAI_LAB_API_KEY" | pnpm exec wrangler secret put OPENAI_API_KEY --config dist/server/wrangler.json
+          fi
