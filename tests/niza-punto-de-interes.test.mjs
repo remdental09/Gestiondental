@@ -36,6 +36,8 @@ test('instrucciones: cada modo recibe su regla de mostrar', () => {
   assert.doesNotMatch(manos, /Modo con pantalla/);
   assert.match(manos, /point\.inView/, 'manos libres también lleva al punto antes de show_app');
   assert.match(manos, /scroll_screen hasta dejarlo a la vista antes de show_app/);
+  assert.match(manos, /NO abres ni muestras nada en pantalla mientras no lo pida/);
+  assert.match(manos, /muestra justo lo que se estaba conversando/);
   assert.equal(nizaInstructions('todos', {}, ''), manos, 'sin modo = manos libres como hasta ahora');
 });
 
@@ -46,4 +48,7 @@ test('panel: abre el punto de interés tras navegar y manda el modo al abrir la 
   assert.match(panel, /mode: launcherRef\.current \|\| launcherUsedRef\.current \? "manos" : nizaModeRef\.current/);
   assert.match(panel, /data-testid="niza-mode-toggle"/);
   assert.match(source('app/api/live/session/route.ts'), /mode: \(body as Record<string, unknown>\)\.mode === "pantalla"/);
+  // Codex (PR 882): el cambio manual de modo se respeta al volver del segundo plano y «Voz sola» activa la pantalla del micrófono.
+  assert.match(panel, /installed: installed && nizaModeRef\.current === "manos", hiddenMs/);
+  assert.match(panel, /else if \(floating\) setLauncher\(true\)/);
 });

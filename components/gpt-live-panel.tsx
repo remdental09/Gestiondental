@@ -1168,8 +1168,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => { nizaModeRef.current = nizaMode; }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
     setNizaMode(next);
+    nizaModeRef.current = next;
     try { window.localStorage.setItem(NIZA_MODE_KEY, next); } catch { /* sin almacenamiento */ }
+    // Voz sola = con la pantalla del micrófono (así show_app y «vuelve al micrófono» funcionan); con pantalla = sin ella.
     if (next === "pantalla") { launcherUsedRef.current = false; setLauncher(false); }
+    else if (floating) setLauncher(true);
   };
   const sessionOpenRef = useRef(false);
   useEffect(() => { launcherRef.current = launcher; if (launcher) launcherUsedRef.current = true; }, [launcher]);
@@ -1209,7 +1212,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
     const onVisibility = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: installed && mode === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) setLauncher(true);
+      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: installed && nizaModeRef.current === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) setLauncher(true);
       hiddenAt = 0;
     };
     document.addEventListener("visibilitychange", onVisibility);
