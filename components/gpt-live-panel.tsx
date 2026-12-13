@@ -11,6 +11,7 @@ import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavai
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
 import { verifiedWriteNames, verifyWrite } from "@/lib/live-write-verify";
+import { verifyDocumentWrite } from "@/lib/live-document-verify";
 import { DictationHandoff, HANDOFF_TEXT, handoffPhase, speakHandoffNotice, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
@@ -654,7 +655,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const result = handler ? await handler.run(docArgs) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
-                  output = JSON.stringify({ ...result, state: screenState() });
+                  const { contentSent, ...shown } = result as Record<string, unknown>;
+                  output = JSON.stringify({ ...shown, state: screenState() });
+                  // Relectura del folio guardado o emitido: «verificado» solo si la base lo confirma.
+                  output = await trace.run("post_read", () => verifyDocumentWrite(docArgs, output, opened.patientId ?? screenRef.current?.patientId, async (patientId, documentId) => {
+                    const response = await fetch(`/api/documentos?patientId=${patientId}&id=${documentId}`, { cache: "no-store", credentials: "same-origin" });
+                    if (!response.ok) throw new Error("lectura");
+                    return response.json();
+                  }, contentSent && typeof contentSent === "object" ? contentSent as Record<string, unknown> : null), v => { try { const r = JSON.parse(v); return r.verified === true ? "ok" : r.verificationFailed ? "failed" : "uncertain"; } catch { return "uncertain"; } });
                 } else if (liveReminderNames.has(item.name)) {
                   // Recordatorios por voz: se guardan sin preguntar; eliminar pide antes su «sí» hablado.
                   if (item.name === "delete_reminder" && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, "¿Elimino ese recordatorio?"));
