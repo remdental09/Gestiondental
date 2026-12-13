@@ -28,7 +28,7 @@ async function fixture(){
 }
 async function run(env:TestEnv){
  const results:string[]=[];
- const check=async(label:string,ok:unknown)=>{assert(ok,label);results.push(label);};
+ const check=async(label:string,ok:unknown)=>{assert(ok,label);results.push(label);console.log("PASS: "+label);};
  const empty=await env.DB.prepare("SELECT count(*) AS n FROM patients").first<number>("n");
  assert(empty===0,"La base temporal debe estar vacía");
  assert(env.OPENAI_API_KEY?.trim(),"Falta clave exclusiva de IA");
@@ -56,7 +56,14 @@ async function run(env:TestEnv){
  await check("Pago único confirmado",await paymentCount()===1);
  const repeat=await json(await invoke(clinicalPost,"/api/clinical",request),"Reintento mismo abono",200);
  await check("Reintento conserva ID y no duplica",Number(repeat.payment?.id)===paymentId&&await paymentCount()===1);
- await check("Mismo PDF rechazado antes de IA",(await scan()).status===409);
+ // Diagnostic data is exclusively synthetic; never log the API key or document contents.
+ const hash="voucher-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new Uint8Array(bytes))),n=>n.toString(16).padStart(2,"0")).join("");
+ const row=await env.DB.prepare("SELECT kind,note FROM clinical_images WHERE owner_id=? AND id=?").bind(owner,reading.draftId).first<{kind:string;note:string}>();
+ const sqlMatch=await env.DB.prepare("SELECT count(*) AS n FROM clinical_images WHERE owner_id=? AND kind='Comprobante de pago' AND note LIKE ?").bind(owner,"%;hash:"+hash).first<number>("n");
+ const duplicateResponse=await scan();
+ const duplicateBody=await duplicateResponse.json() as Record<string,unknown>;
+ console.log(JSON.stringify({stage:"duplicate-scan",status:duplicateResponse.status,error:duplicateBody.error??null,kind:row?.kind??null,exactFinalNote:row?.note==="payment:"+paymentId+";hash:"+hash,sqlMatches:sqlMatch,paymentCount:await paymentCount(),sameRequestId:duplicateBody.requestId===reading.requestId}));
+ await check("Mismo PDF rechazado antes de IA: HTTP "+duplicateResponse.status+" / SQL matches "+sqlMatch+" / final "+(row?.note==="payment:"+paymentId+";hash:"+hash),duplicateResponse.status===409&&await paymentCount()===1);
  const attachment=await invoke(receiptGet,"/api/payment-receipts?paymentId="+paymentId);
  const downloaded=new Uint8Array(await attachment.arrayBuffer());
  await check("Comprobante vinculado e íntegro",attachment.status===200&&downloaded.length===bytes.length&&downloaded.every((x,i)=>x===bytes[i]));
