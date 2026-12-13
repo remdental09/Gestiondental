@@ -5,6 +5,7 @@ import { aiWithinLimit, trackAi } from "@/app/ai-guard";
 import { getDb } from "@/db";
 import { budgets, payments, clinicalImages } from "@/db/schema";
 import { checkUploadQuota } from "@/lib/space-quota";
+import { chileDay } from "@/lib/chile-day";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
     const quotaError = await checkUploadQuota(env.DB,ownerId,file.size);
     if (quotaError) return json({error:quotaError},413);
     const apiKey = env.OPENAI_API_KEY?.trim();
-    if (!apiKey || !(await aiWithinLimit(ownerId))) return json({error:"Lectura automática no disponible. Puedes registrar manualmente."},503);
+    if (!apiKey || !(await aiWithinLimit(ownerId,"text",user.email))) return json({error:"Lectura automática no disponible. Puedes registrar manualmente."},503);
     void trackAi(ownerId,{calls:1});
     const model = (env as unknown as Record<string,string|undefined>).OPENAI_VISION_MODEL?.trim() || "gpt-5.6-luna";
     const dataUrl = "data:"+mime+";base64,"+base64(bytes);
@@ -68,9 +69,12 @@ export async function POST(request: Request) {
       ...(/^(?:gpt-[5-9]|o\d)/i.test(model)?{max_completion_tokens:3000,reasoning_effort:"low"}:{temperature:0,max_tokens:1200})
     })});
     if (!response.ok) return json({error:"No se pudo leer el comprobante. Intenta nuevamente."},503);
-    const data = await response.json() as {choices?:{message?:{content?:string}}[]};
+    const data = await response.json() as {choices?:{message?:{content?:string}}[];usage?:{prompt_tokens?:number;completion_tokens?:number}};
+    void trackAi(ownerId,{calls:0,inputTokens:data.usage?.prompt_tokens,outputTokens:data.usage?.completion_tokens});
     const fields = JSON.parse(data.choices?.[0]?.message?.content || "null");
     if (!fields || fields.status !== "approved" || !Number.isSafeInteger(fields.amount) || fields.amount<1 || fields.amount>1000000000 || !methods.includes(fields.method) || typeof fields.date!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(fields.date)) return json({error:"No se identificó un pago aprobado con monto, medio y fecha legibles. Verifica el comprobante o registra manualmente."},422);
+    const parsedDate = new Date(fields.date+"T00:00:00Z");
+    if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0,10)!==fields.date || fields.date>chileDay(new Date().toISOString())) return json({error:"La fecha del comprobante no es válida o es futura."},422);
     const provider = typeof fields.provider === "string" ? fields.provider.slice(0,60) : "";
     const operation = typeof fields.operation === "string" ? fields.operation.slice(0,80) : "";
     const normalize = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]/g,"");
