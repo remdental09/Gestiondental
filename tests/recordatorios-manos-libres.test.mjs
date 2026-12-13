@@ -10,7 +10,10 @@ test("en manos libres no sale ni suena ningún recordatorio, y lo vencido no sal
   assert.match(reminders, /currentNizaMode\(\) === "manos"/);
   assert.match(reminders, /addEventListener\(NIZA_MODE_EVENT, sync\)/);
   assert.match(reminders, /const current = handsFree \? undefined : due\[0\]/, "con manos libres no hay ventana, campanita ni voz");
-  assert.match(reminders, /setSwallowed\(/, "lo que venció en manos libres queda callado");
+  assert.match(reminders, /quietRef\.current = \[\.\.\.quietRef\.current, \.\.\.fresh\]/, "lo que venció en manos libres queda callado");
+  assert.match(reminders, /if \(!enabled \|\| !handsFree\) return;[\s\S]{0,400}void rescheduleQuiet\(items\)/, "los que se repiten pasan en silencio a su siguiente hora (Codex)");
+  assert.match(reminders, /if \(handsFree\) \{ try \{ window\.speechSynthesis\?\.cancel\(\)/, "la voz en curso se corta al pasar a manos libres (Codex)");
+  assert.match(reminders, /return \(\) => \{ if \(timer\) window\.clearTimeout\(timer\)/, "la voz que aún no empieza se cancela (Codex)");
   assert.match(source("components/gpt-live-panel.tsx"), /publishNizaMode\(nizaMode\)/, "el panel publica el modo vigente");
 });
 
