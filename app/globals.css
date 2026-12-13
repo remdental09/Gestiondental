@@ -415,3 +415,8 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
   .postit-card .postit-fly, .postit-card .postit-tape, .postit-card .postit-note::after, .postit-card .postit-dust { animation: none !important; }
 }
 
+
+/* Niza lleva la vista al punto pedido y lo resalta un momento (lib/live-focus.ts). */
+.niza-point { border-radius: 12px; animation: niza-point 2s ease-out 1; }
+@keyframes niza-point { 0% { box-shadow: 0 0 0 4px rgba(89, 71, 117, .55); } 100% { box-shadow: 0 0 0 4px rgba(89, 71, 117, 0); } }
+@media (prefers-reduced-motion: reduce) { .niza-point { animation: none; outline: 2px solid #594775; outline-offset: 2px; } }

@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     const catalog = await clinicalFunctions(user.userId, { vademecum: vademecumOn });
     // Tres motores (lib/niza-engines.ts): la sesión parte con el motor directo y el panel carga los demás con select_engine.
     const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
-    const instructionOptions = { vademecum: vademecumOn, engines };
+    const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
     const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(new Date());
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
     const tools = engines ? engineTools(allTools, "directo") : catalog;

@@ -4,7 +4,7 @@ import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
-import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
+import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
@@ -46,6 +46,7 @@ import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type Li
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
+import { bringPointIntoView } from "@/lib/live-focus";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -727,9 +728,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   trace.add("navigation",result.shown?"ok":"failed");
                   setNavigationMessage(result.message);
                   if (result.shown) await settle();
+                  // Abrir la pestaña no basta: la vista tiene que quedar en el punto pedido (lib/live-focus.ts).
+                  const point = result.shown && target ? await bringPointIntoView(target).catch(() => null) : null;
                   const exactImage = result.shown && target && (target.kind==="received_file" || target.kind==="patient"&&target.imageId!==undefined) ? await verifyVoiceImage(target.kind==="received_file"?"received":"patient",target.imageId!) : null;
                   if(exactImage){trace.add("viewer",exactImage.shown?"ok":"failed");setNavigationMessage(exactImage.message);}
-                  output = JSON.stringify({ ...result, ...exactImage, state: screenState() });
+                  output = JSON.stringify({ ...result, ...exactImage, ...(point ? { point } : {}), state: screenState() });
                 } else if (item.name === "review_patient_image") {
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;imageId?:unknown;mode?:unknown};
                   const patientId=args.patientId, imageId=args.imageId;
@@ -1099,7 +1102,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: peer.localDescription?.sdp }),
+        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current }),
       });
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
@@ -1159,6 +1162,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // App instalada en el teléfono: al abrir desde el ícono (o con el atajo «Hablar con Niza») se ofrece un botón grande.
   // Un toque enciende el micrófono; el teléfono no permite hacerlo sin ese toque.
   const [launcher, setLauncher] = useState(false);
+  // Modo de Niza: voz sola (app instalada, conduciendo) o con pantalla (PC o navegador). Se detecta solo y se puede cambiar a mano.
+  const [nizaMode, setNizaMode] = useState<NizaMode>("pantalla");
+  const nizaModeRef = useRef<NizaMode>("pantalla");
+  useEffect(() => { nizaModeRef.current = nizaMode; }, [nizaMode]);
+  const chooseNizaMode = (next: NizaMode) => {
+    setNizaMode(next);
+    try { window.localStorage.setItem(NIZA_MODE_KEY, next); } catch { /* sin almacenamiento */ }
+    if (next === "pantalla") { launcherUsedRef.current = false; setLauncher(false); }
+  };
   const sessionOpenRef = useRef(false);
   useEffect(() => { launcherRef.current = launcher; if (launcher) launcherUsedRef.current = true; }, [launcher]);
   // Franja delgada mientras Niza muestra un resultado. Un aviso de Niza (p. ej. «no tiene correo») se ve en la franja unos segundos, para no perder fallos.
@@ -1182,10 +1194,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => {
     if (!floating) return;
     const installed = isInstalledDisplay(query => window.matchMedia(query).matches, (navigator as Navigator & { standalone?: boolean }).standalone);
+    let stored: string | null = null;
+    try { stored = window.localStorage.getItem(NIZA_MODE_KEY); } catch { /* sin almacenamiento */ }
+    const mode = resolveNizaMode(stored, installed);
+    setNizaMode(mode);
     let shown = false;
     try { shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1" && !cameFromLogin(document.referrer, window.location.origin); } catch { /* sin sessionStorage: se ofrece igual */ }
     const search = window.location.search;
-    if (shouldShowNizaLauncher({ search, installed, shownThisVisit: shown })) {
+    if (shouldShowNizaLauncher({ search, installed: installed && mode === "manos", shownThisVisit: shown })) {
       setLauncher(true);
       try { sessionStorage.setItem(NIZA_LAUNCHER_KEY, "1"); } catch { /* nada */ }
     }
@@ -1193,7 +1209,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
     const onVisibility = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed, hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) setLauncher(true);
+      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: installed && mode === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) setLauncher(true);
       hiddenAt = 0;
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -1238,6 +1254,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
         {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
+        {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla")} className="rounded-lg px-4 py-1 text-sm font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-mode-screen">Usar con pantalla</button>}
         {!sessionOpen && <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
       </div>
     );
@@ -1258,6 +1275,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),320px)] flex-col items-end gap-2 print:hidden">
         {handoffStatus}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
+        <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Niza te lleva a lo que pides en la pantalla. Toca para usar solo voz." : "Niza responde por voz y muestra solo si se lo pides. Toca para usar con pantalla."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-3 text-xs font-medium text-[#473a6d] shadow-sm hover:bg-white">{nizaMode === "pantalla" ? "Con pantalla" : "Voz sola"}</button>
         <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Niza · asistente de voz" className="flex size-12 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-2 sm:px-5 sm:text-base sm:font-semibold" data-testid="gpt-live-floating-start">
           <Mic className="size-6 sm:size-5" aria-hidden="true" />
           <span className="hidden sm:inline">Niza · asistente de voz</span>
