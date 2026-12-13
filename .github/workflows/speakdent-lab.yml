@@ -9,7 +9,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: speakdent-lab-only
+  # A pending PR validation must never cancel a real LAB deployment.
+  group: speakdent-lab-${{ github.event_name == 'pull_request' && 'review' || 'deploy' }}
   cancel-in-progress: false
 jobs:
   lab:
