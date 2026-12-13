@@ -65,6 +65,16 @@ export function formatLiveMinutes(seconds: number): string {
   return rest && minutes < 5 ? minutes + " min " + rest + " s" : minutes + " min";
 }
 
+/**
+ * Minutos que quedan, redondeados hacia arriba: así «usados» (hacia abajo) + «quedan» suman el tope
+ * (90 min 30 s usados de 200 → «90 min» y «quedan 110 min», no 109). Bajo 5 minutos se muestran también los segundos.
+ */
+export function formatLiveRemaining(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  if (total < 5 * 60) return formatLiveMinutes(total);
+  return Math.ceil(total / 60) + " min";
+}
+
 export function liveCreditExhaustedMessage(limitMinutes: number, period: LiveCreditPeriod): string {
   const when = period === "mes" ? " Se renueva el próximo mes." : period === "dia" ? " Se renueva mañana." : " Puedes iniciar otra conversación.";
   return "Niza se desactivó: se usaron los " + limitMinutes + " minutos de conversación " + LIVE_PERIOD_LABEL[period] + "." + when;

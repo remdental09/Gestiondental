@@ -4,6 +4,7 @@ import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
+import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, VOICE_VOLUME_STEPS } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
@@ -52,7 +53,7 @@ import { changeZoom, currentZoom, ZOOM_EVENT, ZOOM_MAX, ZOOM_MIN } from "@/lib/l
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
-import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
+import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
@@ -304,6 +305,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     viewingRef.current = false;
     remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
+    bindVoiceOutput(audioRef.current, null);
   }, []);
 
   useEffect(() => { if (!floating) void refreshSummary(); }, [floating, refreshSummary]);
@@ -484,6 +486,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         remoteStreamRef.current = event.streams[0];
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0];
+        bindVoiceOutput(audioRef.current, event.streams[0]);
         void audioRef.current.play().catch(() => setError("Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
       };
 
@@ -1181,6 +1184,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => {
     const audio = audioRef.current, stream = remoteStreamRef.current;
     if (audio && stream && audio.srcObject !== stream) { audio.srcObject = stream; void audio.play().catch(() => undefined); }
+    bindVoiceOutput(audio, stream);
   });
   // App instalada en el teléfono: al abrir desde el ícono (o con el atajo «Hablar con Niza») se ofrece un botón grande.
   // Un toque enciende el micrófono; el teléfono no permite hacerlo sin ese toque.
@@ -1195,6 +1199,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     window.addEventListener(ZOOM_EVENT, sync);
     return () => window.removeEventListener(ZOOM_EVENT, sync);
   }, []);
+  // Volumen propio de la voz de Niza: en Android, con el micrófono abierto, los botones del teléfono mueven el de llamada.
+  const [voicePercent, setVoicePercent] = useState(100);
+  useEffect(() => {
+    const sync = (event: Event) => setVoicePercent(typeof (event as CustomEvent).detail === "number" ? (event as CustomEvent<number>).detail : voiceVolume());
+    window.addEventListener(VOICE_VOLUME_EVENT, sync);
+    return () => window.removeEventListener(VOICE_VOLUME_EVENT, sync);
+  }, []);
+  const changeVoice = (action: "up" | "down") => { void changeVoiceVolume(action).then(result => { if (!result.done) setError(result.message); }); };
   useEffect(() => { nizaModeRef.current = nizaMode; }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
     setNizaMode(next);
@@ -1296,7 +1308,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none " + (creditView.level === "agotado" ? "bg-[#b42332]" : creditView.level === "atencion" ? "bg-amber-500" : "bg-[#3f8f6b]")} style={{ width: creditView.percent + "%" }} />
     </div>
     <p className={"text-xs " + (creditView.level === "agotado" ? "font-semibold text-[#b42332]" : "text-[#6b6a7c]")}>
-      {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveMinutes(creditView.remainingSeconds) + " de conversación"}
+      {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveRemaining(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
@@ -1317,6 +1329,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
+        {listening && <div className="flex items-center gap-3 text-sm text-[#473a6d]" role="group" aria-label="Volumen de la voz de Niza" data-testid="niza-voice-volume">
+          <span>Volumen de Niza</span>
+          <button type="button" onClick={() => changeVoice("down")} disabled={voicePercent <= VOICE_VOLUME_STEPS[0]} aria-label="Bajar el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">−</button>
+          <span className="w-12 tabular-nums" aria-live="polite">{voicePercent} %</span>
+          <button type="button" onClick={() => changeVoice("up")} disabled={voicePercent >= VOICE_VOLUME_STEPS[VOICE_VOLUME_STEPS.length - 1]} aria-label="Subir el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">+</button>
+        </div>}
         {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
