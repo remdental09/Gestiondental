@@ -1251,9 +1251,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => {
     const android = /Android/i.test(navigator.userAgent);
     setIsAndroid(android);
-    // En Android viene activado: es lo que hace que los botones del teléfono muevan la voz de Niza.
-    let on = android;
-    try { const saved = window.localStorage.getItem(NIZA_BUTTON_VOLUME_KEY); if (saved !== null) on = android && saved === "1"; } catch { /* sin almacenamiento */ }
+    // Viene apagado: lo normal es conversar interrumpiéndose (micrófono siempre abierto, con cancelación de eco).
+    // Activarlo hace que los botones del teléfono muevan la voz de Niza, pero no se le puede hablar encima.
+    let on = false;
+    try { on = android && window.localStorage.getItem(NIZA_BUTTON_VOLUME_KEY) === "1"; } catch { /* sin almacenamiento */ }
     setButtonVolume(on);
     buttonVolumeRef.current = on;
   }, []);
@@ -1391,7 +1392,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </div>
         {isAndroid && <label className="flex max-w-xs items-start gap-2 text-left text-xs text-[#5d5a6e]" data-testid="niza-button-volume">
           <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={buttonVolume} disabled={sessionOpen} onChange={event => chooseButtonVolume(event.target.checked)} />
-          <span>Botones de volumen del teléfono para la voz de Niza. Mientras ella habla el micrófono se silencia, así que no se le puede hablar encima. Vale desde la próxima conversación.</span>
+          <span>Usar los botones de volumen del teléfono para la voz de Niza. Mientras ella habla, el micrófono se silencia: no se le puede hablar encima. Apagado, conversan interrumpiéndose y el volumen se ajusta con − y +. Vale desde la próxima conversación.</span>
         </label>}
         {listening && <div className="flex items-center gap-3 text-sm text-[#473a6d]" role="group" aria-label="Volumen de la voz de Niza" data-testid="niza-voice-volume">
           <span>Volumen de Niza</span>
