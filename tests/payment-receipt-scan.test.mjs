@@ -83,3 +83,15 @@ test("receipt identity lookup uses exact strings, not D1 LIKE patterns",()=>{
  const db=new DatabaseSync(":memory:");
  try { const suffix=";hash:voucher-"+"a".repeat(64);assert.equal(suffix.length,78);assert.equal(db.prepare("SELECT substr(?,-78)=? AS ok").get("payment:42"+suffix,suffix).ok,1);assert.equal(db.prepare("SELECT substr(?,-78)=? AS ok").get("payment:42"+suffix+"x",suffix).ok,0); } finally {db.close();}
 });
+
+test("partial receipts require explicit human verification; rejected and pending never create a draft",()=>{
+ const scan=read("app/api/payment-receipts/route.ts"),server=read("app/api/clinical/route.ts"),dialog=read("components/budget-payment-dialog.tsx");
+ assert.match(scan,/fields.is_receipt!==true/);
+ assert.match(scan,/\["approved","unclear"\].includes\(fields.status\)/);
+ assert.match(scan,/review:reviewRequired\?"required":"complete"/);
+ assert.match(server,/metadata.review==="required"/);
+ assert.match(server,/input.receiptReviewAcknowledged!==true/);
+ assert.match(server,/reviewRequired&&metadata.amount===""/);
+ assert.match(dialog,/receiptReviewAcknowledged:reviewAcknowledged/);
+ assert.match(dialog,/receipt\?\.reviewRequired && !reviewAcknowledged/);
+});

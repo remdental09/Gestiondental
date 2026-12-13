@@ -17,6 +17,7 @@ try{
     const context=await browser.newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile});
     const page=await context.newPage();page.setDefaultTimeout(20000);
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
+    let partialReceipt=false;
     const preferences={"catalog:5001005":{favorite:true,unit:"pieza"}};
     const customs=[{id:42,name:"Corona ficticia de prueba",price:120000,specialty:"protesis-fija"}];
     await page.route("**/*",async route=>{
@@ -33,6 +34,7 @@ try{
       }
       if(url.pathname==="/api/payment-receipts"){
         if(route.request().postData()?.includes("failed.pdf"))return route.fulfill({status:422,json:{error:"No se pudo leer el nuevo comprobante."}});
+        if(partialReceipt)return route.fulfill({json:{requestId:"voucher-"+"b".repeat(64),draftId:100,amount:50000,method:"transferencia",date:null,provider:"Banco ficticio",operation:"TEST456",possibleDuplicate:false,reviewRequired:true}});
         return route.fulfill({json:{requestId:"voucher-"+"a".repeat(64),draftId:99,amount:50000,method:"debito",date:"2026-01-01",provider:"Transbank",operation:"TEST123",possibleDuplicate:true}});
       }
       if(url.pathname==="/api/presupuesto/protocolos")return route.fulfill({json:{items:[]}});
@@ -120,6 +122,22 @@ try{
     await dialog.getByText("Comprobante leído.",{exact:false}).waitFor();
     assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
     assert.equal(await page.getByTestId("saved-payment").textContent(),"null");
+    // Partial transfer keeps the image, leaves only the missing date editable, requires both confirmations.
+    partialReceipt=true;
+    await dialog.getByRole("button",{name:"Pegar captura",exact:true}).click();
+    await dialog.getByText("Comprobante recibido.",{exact:false}).waitFor();
+    assert.equal(await dialog.getByLabel("Monto del pago (CLP)").inputValue(),"50000");
+    assert.equal(await dialog.getByLabel("Fecha del pago").inputValue(),"");
+    await dialog.getByLabel("Fecha del pago").fill("2026-01-01");
+    assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
+    await dialog.getByRole("checkbox",{name:/Verifiqué que el pago/}).check();
+    assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
+    await dialog.getByRole("checkbox",{name:/Revisé la cartola/}).check();
+    assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),false);
+    assert.equal(await page.getByTestId("saved-payment").textContent(),"null");
+    partialReceipt=false;
+    await dialog.locator('input[type="file"]').last().setInputFiles({name:"voucher.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4")});
+    await dialog.getByText("Comprobante leído.",{exact:false}).waitFor();
     await dialog.getByRole("checkbox",{name:/Ya existe un abono/}).check();
     await dialog.getByRole("button",{name:"Confirmar y registrar"}).click();
     await page.waitForFunction(()=>document.querySelector('[data-testid="saved-payment"]')?.textContent!=="null");
