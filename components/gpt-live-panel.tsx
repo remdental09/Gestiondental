@@ -9,7 +9,7 @@ import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellat
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, VOICE_VOLUME_STEPS } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
-import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
+import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, publishNizaMode, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
@@ -1264,7 +1264,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     try { window.localStorage.setItem(NIZA_BUTTON_VOLUME_KEY, on ? "1" : "0"); } catch { /* sin almacenamiento */ }
   };
   const changeVoice = (action: "up" | "down") => { void changeVoiceVolume(action).then(result => { if (!result.done) setError(result.message); }); };
-  useEffect(() => { nizaModeRef.current = nizaMode; }, [nizaMode]);
+  useEffect(() => { nizaModeRef.current = nizaMode; publishNizaMode(nizaMode); }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
     setNizaMode(next);
     nizaModeRef.current = next;

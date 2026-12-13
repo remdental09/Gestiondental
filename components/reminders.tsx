@@ -8,6 +8,7 @@ import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { parseSpokenReminder } from "@/lib/reminder-dictation";
 import { Input } from "@/components/ui/input";
 import { playIntakeChime } from "@/lib/intake-alert";
+import { currentNizaMode, NIZA_MODE_EVENT } from "@/lib/install-app";
 import { REMINDERS_UPDATED_EVENT } from "@/lib/live-reminders";
 import {
   addDays, chileParts, countdown, dayLabel, DEFAULT_REMINDER_TIME, dueReminders, MAX_REMINDER_DAYS, MAX_REMINDER_REPEAT_DAYS, MAX_REMINDER_REPEAT_HOURS,
@@ -29,6 +30,18 @@ async function send(body: Record<string, unknown>): Promise<Reminder | null> {
   return data.item ?? null;
 }
 
+/** Manos libres = conversando con Niza (conduciendo): no debe salir ni sonar ningún recordatorio. */
+function useNizaHandsFree() {
+  const [handsFree, setHandsFree] = useState(false);
+  useEffect(() => {
+    const sync = () => setHandsFree(currentNizaMode() === "manos");
+    sync();
+    window.addEventListener(NIZA_MODE_EVENT, sync);
+    return () => window.removeEventListener(NIZA_MODE_EVENT, sync);
+  }, []);
+  return handsFree;
+}
+
 /** Lista y reloj de los recordatorios. Se revisa al abrir, cada 2 minutos con la pestaña a la vista, al volver a ella y tras una orden de Niza. */
 export function useReminders(enabled: boolean) {
   const [items, setItems] = useState<Reminder[]>([]);
@@ -39,6 +52,15 @@ export function useReminders(enabled: boolean) {
   const [loaded, setLoaded] = useState(false);
   const firstLoad = useRef(true);
   const quietRef = useRef<string[]>([]);
+  const handsFree = useNizaHandsFree();
+  const rescheduleQuiet = useCallback(async (list: Reminder[]) => {
+    const stuck = list.filter(item => item.repeatEvery && quietRef.current.includes(reminderAlertKey(item)) && reminderState(item, new Date()) === "ahora");
+    if (!stuck.length) return;
+    const results = await Promise.all(stuck.map(item => send({ action: "seen", id: item.id })
+      .then(next => { if (next) setItems(current => current.map(entry => entry.id === next.id ? next : entry)); return true; })
+      .catch(() => false)));
+    if (results.includes(false)) setError("No se pudo reprogramar un recordatorio que se repite. Se reintentará en un momento.");
+  }, []);
   const refresh = useCallback(async () => {
     if (!enabled) return;
     try {
@@ -49,15 +71,18 @@ export function useReminders(enabled: boolean) {
       if (firstLoad.current) { firstLoad.current = false; quietRef.current = quietOnOpen(data.items ?? [], new Date()); setQuietKeys(quietRef.current); }
       // Los que se repiten pasan en silencio a su siguiente hora («Entendido» sin ventana); si no, quedarían callados para siempre.
       // Si la petición falla, se reintenta en la próxima lectura y mientras tanto se avisa.
-      const stuck = (data.items ?? []).filter(item => item.repeatEvery && quietRef.current.includes(reminderAlertKey(item)) && reminderState(item, new Date()) === "ahora");
-      if (stuck.length) {
-        const results = await Promise.all(stuck.map(item => send({ action: "seen", id: item.id })
-          .then(next => { if (next) setItems(list => list.map(entry => entry.id === next.id ? next : entry)); return true; })
-          .catch(() => false)));
-        if (results.includes(false)) setError("No se pudo reprogramar un recordatorio que se repite. Se reintentará en un momento.");
-      }
+      await rescheduleQuiet(data.items ?? []);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudieron leer los recordatorios."); }
-  }, [enabled]);
+  }, [enabled, rescheduleQuiet]);
+  // En manos libres lo que vence queda callado (y los que se repiten pasan en silencio a su siguiente hora).
+  useEffect(() => {
+    if (!enabled || !handsFree) return;
+    const fresh = dueReminders(items, now, new Set(quietRef.current)).map(reminderAlertKey);
+    if (!fresh.length) return;
+    quietRef.current = [...quietRef.current, ...fresh];
+    setQuietKeys(quietRef.current);
+    void rescheduleQuiet(items);
+  }, [enabled, handsFree, items, now, rescheduleQuiet]);
   useEffect(() => {
     if (!enabled) return;
     void refresh();
@@ -151,8 +176,13 @@ export function ReminderTiming({ remindDays, repeatEvery, onChange, tone = "lila
  * «Entendido» (sigue la frecuencia), «Hecho» (no vuelve), «Más tarde» y cambiar la frecuencia y los días ahí mismo.
  */
 export function ReminderAlert({ items, now, quietKeys = [], onAct, onOpenPatient }: { items: Reminder[]; now: Date; quietKeys?: string[]; onAct: (body: Record<string, unknown>) => Promise<Reminder | null>; onOpenPatient?: (id: number) => void }) {
+  // En manos libres (conduciendo, conversando con Niza) no sale ni suena ningún recordatorio: lo que vence ahí
+  // queda callado y no salta de golpe al volver al modo con pantalla (sigue a la vista en el panel y los post-it).
+  const handsFree = useNizaHandsFree();
   const due = dueReminders(items, now, new Set(quietKeys));
-  const current = due[0];
+  const current = handsFree ? undefined : due[0];
+  // Si se pasa a manos libres mientras suena (o antes de que empiece la voz), se corta de inmediato.
+  useEffect(() => { if (handsFree) { try { window.speechSynthesis?.cancel(); } catch { /* sin voz */ } } }, [handsFree]);
   const [voice, setVoice] = useState(true);
   const [editing, setEditing] = useState<{ remindDays: number; repeatEvery: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -166,7 +196,8 @@ export function ReminderAlert({ items, now, quietKeys = [], onAct, onOpenPatient
     if (!claimSpeech(key)) return;
     playIntakeChime();
     // La campanita va primero; la voz entra apenas termina.
-    if (voice) window.setTimeout(() => speak(reminderSpeech(current, new Date())), 700);
+    const timer = voice ? window.setTimeout(() => speak(reminderSpeech(current, new Date())), 700) : 0;
+    return () => { if (timer) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   if (!current) return null;

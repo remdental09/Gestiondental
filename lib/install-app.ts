@@ -82,6 +82,21 @@ export const NIZA_MODE_KEY = "gd-niza-modo";
 /** Android: «Volumen con los botones del teléfono» (micrófono sin cancelación de eco; conviene usar audífonos o el auto). */
 export const NIZA_BUTTON_VOLUME_KEY = "gd-niza-botones-volumen";
 /** Sin elección manual: la app instalada es manos libres; el navegador (PC o teléfono) es con pantalla. */
+/** El panel de Niza deja aquí el modo vigente para quien lo necesite (p. ej. los recordatorios, que no deben sonar en manos libres). */
+export const NIZA_MODE_EVENT = "gd-niza-mode";
+export function publishNizaMode(mode: NizaMode) {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.nizaMode = mode;
+  window.dispatchEvent(new CustomEvent(NIZA_MODE_EVENT, { detail: mode }));
+}
+/** Modo de Niza ya publicado por el panel; si aún no lo publicó, lo guardado en el aparato. */
+export function currentNizaMode(): NizaMode | null {
+  if (typeof document === "undefined") return null;
+  const published = document.documentElement.dataset.nizaMode;
+  if (published === "manos" || published === "pantalla") return published;
+  try { const stored = window.localStorage.getItem(NIZA_MODE_KEY); return stored === "manos" || stored === "pantalla" ? stored : null; } catch { return null; }
+}
+
 export function resolveNizaMode(stored: string | null, installed: boolean): NizaMode {
   if (stored === "manos" || stored === "pantalla") return stored;
   return installed ? "manos" : "pantalla";
