@@ -1,0 +1,31 @@
+name: LAB - prueba real de comprobantes
+on:
+  push:
+    branches: [test/lab-voucher-real]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: speakdent-voucher-real-smoke
+  cancel-in-progress: false
+jobs:
+  voucher:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Rutas reales + OpenAI + D1 y R2 locales
+        env:
+          OPENAI_LAB_API_KEY: ${{ secrets.OPENAI_LAB_API_KEY }}
+        run: |
+          test "$GITHUB_REPOSITORY_ID" = '1438338583'
+          test "$GITHUB_REF" = 'refs/heads/test/lab-voucher-real'
+          node scripts/run-receipt-smoke.mjs

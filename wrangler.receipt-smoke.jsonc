@@ -1,0 +1,36 @@
+{
+  "name": "speakdent-receipt-smoke-local",
+  "main": "scripts/staging/receipt-worker.ts",
+  "compatibility_date": "2026-10-30",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "STAGING_RECEIPT_ONLY": "1",
+    "AI_DAILY_CALLS": "4",
+    "AI_DAILY_TOKENS": "100000",
+    "AI_DAILY_AUDIO_MINUTES": "1"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speakdent-receipt-smoke-local",
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "remote": false
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "speakdent-receipt-smoke-local",
+      "remote": false
+    }
+  ],
+  "alias": {
+    "next/headers": "./scripts/staging/request-headers.ts",
+    "next/navigation": "./scripts/staging/request-navigation.ts"
+  }
+}
