@@ -88,8 +88,12 @@ test('manos libres a mitad de sesión: los instructivos guardados de cada motor 
   assert.match(source('components/gpt-live-panel.tsx'), /enginesRef\.current\?\.mapInstructions\(text => instructionsForMode\(text, "manos"\)\)/);
 });
 
-test("el interruptor de modo dice en palabras simples qué hace Niza", () => {
-  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
-  assert.match(panel, /"Niza con pantalla" : "Niza manos libres"/);
-  assert.doesNotMatch(panel, /"Con pantalla" : "Voz sola"/);
+test("el interruptor de modo muestra siempre Niza manos libres y conserva el cambio de modo", () => {
+  const panel = source('components/gpt-live-panel.tsx');
+  const button = panel.match(/<button\b[^\n]*data-testid="niza-mode-toggle"[^\n]*<\/button>/)?.[0];
+  assert.ok(button, 'el selector de modo existe');
+  assert.match(button, />Niza manos libres<\/button>$/);
+  assert.doesNotMatch(button, /Niza con pantalla/);
+  assert.match(button, /chooseNizaMode\(nizaMode === "pantalla" \? "manos" : "pantalla"\)/);
+  assert.match(button, /aria-pressed=\{nizaMode === "manos"\}/);
 });
