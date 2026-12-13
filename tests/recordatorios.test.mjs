@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  chileInstant, chileParts, cleanReminderInput, dueOnOpen, dueReminders, firstReminderAt, nextReminderAt, repeatFromWords, reminderSpeech, reminderState,
+  chileInstant, chileParts, cleanReminderInput, dueReminders, quietOnOpen, reminderAlertKey, firstReminderAt, nextReminderAt, repeatFromWords, reminderSpeech, reminderState,
   reminderSummary, rescheduleReminder, snoozeReminderAt,
 } from "../lib/reminders.ts";
 import { liveReminderFunctions, liveReminderNames, reminderBody, runLiveReminder } from "../lib/live-reminders.ts";
@@ -80,17 +80,23 @@ test("un recordatorio vencido no suena después del día del evento y reabrir pa
   assert.match(source("app/reminders-db.ts"), /done_at: null, last_shown_at: null/);
 });
 
-test("al abrir la app avisa lo que ya está en su plazo aunque no sea su hora, una vez al día", () => {
-  const morning = new Date(chile("2026-12-16", "08:00"));
-  const programmed = { ...base, id: 1, nextAt: chile("2026-12-16", "09:00") };
-  assert.deepEqual(dueOnOpen([programmed], morning), [1]);
-  assert.deepEqual(dueReminders([programmed], morning), [], "sin abrir la app no suena antes de su hora");
-  assert.deepEqual(dueReminders([programmed], morning, new Set([1])).map(item => item.id), [1]);
-  // Ya se mostró hoy: no vuelve a salir al reabrir; antes del plazo o terminado, tampoco.
-  assert.deepEqual(dueOnOpen([{ ...programmed, lastShownAt: chile("2026-12-16", "07:00") }], morning), []);
-  assert.deepEqual(dueOnOpen([{ ...programmed, lastShownAt: chile("2026-12-15", "09:00") }], morning), [1]);
-  assert.deepEqual(dueOnOpen([programmed], new Date(chile("2026-12-14", "08:00"))), []);
-  assert.deepEqual(dueOnOpen([{ ...programmed, doneAt: "x", nextAt: null }, { ...base, id: 3, eventDay: "", nextAt: null }], morning), []);
+test("al abrir la app no salta la ventana: lo que ya sonaba queda callado hasta su siguiente hora", () => {
+  const morning = new Date(chile("2026-12-16", "10:00"));
+  const programmed = { ...base, id: 1, nextAt: chile("2026-12-16", "11:00") };
+  const overdue = { ...base, id: 2, nextAt: chile("2026-12-16", "09:00") };
+  // Antes de su hora no suena, aunque esté en su plazo.
+  assert.deepEqual(dueReminders([programmed], morning), []);
+  // El que ya estaba por sonar al abrir queda callado en esta visita.
+  const quiet = new Set(quietOnOpen([programmed, overdue], morning));
+  assert.deepEqual([...quiet], [reminderAlertKey(overdue)]);
+  assert.deepEqual(dueReminders([programmed, overdue], morning, quiet), []);
+  // Con la app abierta, el que llega a su hora avisa como siempre.
+  assert.deepEqual(dueReminders([programmed, overdue], new Date(chile("2026-12-16", "11:00")), quiet).map(item => item.id), [1]);
+  // Repetido o pospuesto (otra próxima hora): vuelve a avisar.
+  const repeated = { ...overdue, nextAt: chile("2026-12-16", "10:30") };
+  assert.deepEqual(dueReminders([repeated], new Date(chile("2026-12-16", "10:30")), quiet).map(item => item.id), [2]);
+  assert.match(source("components/reminders.tsx"), /quietOnOpen\(data\.items/);
+  assert.doesNotMatch(source("components/reminders.tsx"), /dueOnOpen/);
 });
 
 test("frecuencia dicha por voz", () => {

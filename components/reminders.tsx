@@ -11,7 +11,7 @@ import { playIntakeChime } from "@/lib/intake-alert";
 import { REMINDERS_UPDATED_EVENT } from "@/lib/live-reminders";
 import {
   addDays, chileParts, countdown, dayLabel, DEFAULT_REMINDER_TIME, dueReminders, MAX_REMINDER_DAYS, MAX_REMINDER_REPEAT_DAYS, MAX_REMINDER_REPEAT_HOURS,
-  dueOnOpen, MAX_REMINDER_TEXT, REMINDER_DAY_CHOICES, REMINDER_REPEAT_CHOICES, REMINDER_SNOOZE_CHOICES, reminderSpeech, reminderState, reminderSummary, repeatLabel, type Reminder,
+  quietOnOpen, MAX_REMINDER_TEXT, REMINDER_DAY_CHOICES, REMINDER_REPEAT_CHOICES, REMINDER_SNOOZE_CHOICES, reminderSpeech, reminderState, reminderSummary, repeatLabel, type Reminder,
 } from "@/lib/reminders";
 
 /** Voz de la ventana amarilla: encendida por defecto; se puede silenciar en este equipo. */
@@ -34,8 +34,8 @@ export function useReminders(enabled: boolean) {
   const [items, setItems] = useState<Reminder[]>([]);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => new Date());
-  // Al abrir la app se avisa lo que ya está en su plazo aunque aún no sea su hora; se calcula una sola vez con la primera lectura.
-  const [openIds, setOpenIds] = useState<number[]>([]);
+  // Al abrir la app no salta ninguna ventana: lo que ya estaba por sonar queda callado en esta visita (se calcula con la primera lectura).
+  const [quietKeys, setQuietKeys] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
   const firstLoad = useRef(true);
   const refresh = useCallback(async () => {
@@ -45,7 +45,7 @@ export function useReminders(enabled: boolean) {
       const data = await response.json().catch(() => ({})) as { items?: Reminder[]; error?: string };
       if (!response.ok) throw new Error(data.error || "No se pudieron leer los recordatorios.");
       setItems(data.items ?? []); setError(""); setNow(new Date()); setLoaded(true);
-      if (firstLoad.current) { firstLoad.current = false; setOpenIds(dueOnOpen(data.items ?? [], new Date())); }
+      if (firstLoad.current) { firstLoad.current = false; setQuietKeys(quietOnOpen(data.items ?? [], new Date())); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudieron leer los recordatorios."); }
   }, [enabled]);
   useEffect(() => {
@@ -68,12 +68,10 @@ export function useReminders(enabled: boolean) {
     if (body.action === "remove") setItems(list => list.filter(entry => entry.id !== body.id));
     else if (item) setItems(list => list.some(entry => entry.id === item.id) ? list.map(entry => entry.id === item.id ? item : entry) : [...list, item].sort((a, b) => (a.eventDay + a.time).localeCompare(b.eventDay + b.time)));
     setNow(new Date());
-    if (body.action !== "update" && body.action !== "create") setOpenIds(ids => ids.filter(id => id !== body.id));
     try { const channel = new BroadcastChannel(CHANNEL); channel.postMessage("updated"); channel.close(); } catch { /* sin BroadcastChannel */ }
     return item;
   }, []);
-  const showNow = useCallback((id: number) => setOpenIds(ids => ids.includes(id) ? ids : [...ids, id]), []);
-  return { items, error, now, refresh, act, openIds, loaded, showNow };
+  return { items, error, now, refresh, act, quietKeys, loaded };
 }
 
 /** Lee el aviso en voz alta con la voz del navegador (sin costo). Prefiere una voz en español. */
@@ -142,8 +140,8 @@ export function ReminderTiming({ remindDays, repeatEvery, onChange, tone = "lila
  * Ventana emergente amarilla cuando llega la hora de un recordatorio: lo lee en voz alta (voz del navegador) y deja
  * «Entendido» (sigue la frecuencia), «Hecho» (no vuelve), «Más tarde» y cambiar la frecuencia y los días ahí mismo.
  */
-export function ReminderAlert({ items, now, openIds = [], onAct, onOpenPatient }: { items: Reminder[]; now: Date; openIds?: number[]; onAct: (body: Record<string, unknown>) => Promise<Reminder | null>; onOpenPatient?: (id: number) => void }) {
-  const due = dueReminders(items, now, new Set(openIds));
+export function ReminderAlert({ items, now, quietKeys = [], onAct, onOpenPatient }: { items: Reminder[]; now: Date; quietKeys?: string[]; onAct: (body: Record<string, unknown>) => Promise<Reminder | null>; onOpenPatient?: (id: number) => void }) {
+  const due = dueReminders(items, now, new Set(quietKeys));
   const current = due[0];
   const [voice, setVoice] = useState(true);
   const [editing, setEditing] = useState<{ remindDays: number; repeatEvery: number } | null>(null);
