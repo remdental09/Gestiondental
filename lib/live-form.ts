@@ -233,11 +233,40 @@ export function formProgress(boxes: FormBox[], guide: FormGuide, finish = false)
   };
 }
 
+const squash = (value: string) => fold(value).replace(/\s+/g, " ").replace(/[.!?;,\s]+$/, "").trim();
+const digitsOf = (value: string) => value.replace(/\D+/g, "");
+
+/** ¿La caja quedó con el valor completo que se escribió? Sin aceptar un valor anterior que solo lo contenga. */
+function sameValue(kind: FormBoxKind, expected: string, actual: string): boolean {
+  if (kind === "numero") { const a = Number(expected.replace(",", ".")), b = Number(actual.replace(",", ".")); return expected.trim() === "" ? actual.trim() === "" : Number.isFinite(a) && a === b; }
+  if (kind === "fecha" || kind === "hora") return expected.trim() === actual.trim();
+  const a = squash(expected), b = squash(actual);
+  if (a === b) return true;
+  // Teléfonos, RUT y otros códigos: la máscara puede cambiar guiones, puntos o el prefijo del país, nunca los dígitos.
+  const da = digitsOf(a), db = digitsOf(b);
+  const code = /^[\d\s().+\-kK]+$/.test(a) && /^[\d\s().+\-kK]+$/.test(b);
+  return code && da.length >= 6 && (db === da || (db.endsWith(da) && db.length - da.length <= 3)) && a.replace(/[^kK]/g, "").toLowerCase() === b.replace(/[^kK]/g, "").toLowerCase();
+}
+
+/**
+ * Relectura de la pantalla tras escribir: cada caja escrita debe quedar con el valor completo dictado (la app puede
+ * reformatear —mayúsculas, máscara de teléfono o RUT, punto final—, pero no revertir, recortar ni dejar un valor anterior).
+ */
+export function confirmFormWrites(intended: Array<{ label: string; value: string }>, after: FormBox[]): { confirmed: string[]; unconfirmed: Array<{ label: string; expected: string; actual: string }> } {
+  const confirmed: string[] = [], unconfirmed: Array<{ label: string; expected: string; actual: string }> = [];
+  for (const item of intended) {
+    const box = after.find(candidate => candidate.label === item.label);
+    if (box && sameValue(box.kind, item.value, box.value)) confirmed.push(cleanLabel(item.label));
+    else unconfirmed.push({ label: cleanLabel(item.label), expected: item.value, actual: box?.value ?? "" });
+  }
+  return { confirmed, unconfirmed };
+}
+
 export const liveFormFunctions = [{
   type: "function" as const,
   name: "fill_form",
   strict: false,
-  description: "Dictado guiado en el formulario ABIERTO con varias cajas (anamnesis, agendar o editar cita, editar datos, endodoncia, ortodoncia, implantes, controles, notas…), 100% por voz: el profesional tiene guantes, nunca le pidas tocar la pantalla. Lee las cajas visibles con su título, en el orden del formulario. Si dice el título («en motivo pon dolor», «observaciones: sin novedades»), pasa lo que dijo tal cual en dictado: la app lo corta por título. Si dicta sin decir la caja, pásalo en respuesta: va a la caja que preguntaste (nextQuestion) o, si no preguntaste ninguna, la app devuelve askTarget y debes preguntar «¿en qué caja lo pongo?» con sus opciones; luego llama con target. Sin nada dictado, empieza la guía: pregunta SOLO nextQuestion, una caja a la vez. «Siguiente» o «no lleva» saltan una caja opcional (queda sin registrar); «no», «nada», «ninguna» o «sin alergias» son respuestas y se escriben tal cual. Con «listo» o «eso es todo» llama finish=true. Cuando done=true, lee summary en voz alta y pregunta si guarda; con su sí pulsa el botón de guardar con press_button. Una sola caja (como el dictado de evolución) no necesita guía. No la uses para receta y documentos (fill_clinical_document), nuevo ingreso (fill_new_patient_form) ni presupuestos.",
+  description: "Dictado guiado en el formulario ABIERTO con varias cajas (anamnesis, agendar o editar cita, editar datos, endodoncia, ortodoncia, implantes, controles, notas…), 100% por voz: el profesional tiene guantes, nunca le pidas tocar la pantalla. Lee las cajas visibles con su título, en el orden del formulario. Si dice el título («en motivo pon dolor», «observaciones: sin novedades»), pasa lo que dijo tal cual en dictado: la app lo corta por título. Si dicta sin decir la caja, pásalo en respuesta: va a la caja que preguntaste (nextQuestion) o, si no preguntaste ninguna, la app devuelve askTarget y debes preguntar «¿en qué caja lo pongo?» con sus opciones; luego llama con target. Sin nada dictado, empieza la guía: pregunta SOLO nextQuestion, una caja a la vez. «Siguiente» o «no lleva» saltan una caja opcional (queda sin registrar); «no», «nada», «ninguna» o «sin alergias» son respuestas y se escriben tal cual. Con «listo» o «eso es todo» llama finish=true. Tras escribir, SpeakDent relee la pantalla: con verified=true las cajas quedaron como se dictaron; con unconfirmed, esa caja no quedó y debes volver a dictarla, sin decir que está lista. Cuando done=true, lee summary en voz alta y pregunta si guarda; con su sí pulsa el botón de guardar con press_button. Una sola caja (como el dictado de evolución) no necesita guía. No la uses para receta y documentos (fill_clinical_document), nuevo ingreso (fill_new_patient_form) ni presupuestos.",
   parameters: {
     type: "object",
     properties: {
