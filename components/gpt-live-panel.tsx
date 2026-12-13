@@ -1250,24 +1250,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     window.addEventListener(VOICE_VOLUME_EVENT, sync);
     return () => window.removeEventListener(VOICE_VOLUME_EVENT, sync);
   }, []);
-  // Android: botones físicos para el volumen de Niza (sin cancelación de eco → vuelve el volumen multimedia). Se recuerda por equipo.
-  const [isAndroid, setIsAndroid] = useState(false);
-  const [buttonVolume, setButtonVolume] = useState(false);
+  // La casilla de botones físicos se eliminó (13-dic-2026): se borra lo que algún equipo hubiera guardado, para que no
+  // quede el modo sin eco (media dúplex) activo sin forma de apagarlo. El volumen se ajusta con la barra de Niza.
   useEffect(() => {
-    const android = /Android/i.test(navigator.userAgent);
-    setIsAndroid(android);
-    // Viene apagado: lo normal es conversar interrumpiéndose (micrófono siempre abierto, con cancelación de eco).
-    // Activarlo hace que los botones del teléfono muevan la voz de Niza, pero no se le puede hablar encima.
-    let on = false;
-    try { on = android && window.localStorage.getItem(NIZA_BUTTON_VOLUME_KEY) === "1"; } catch { /* sin almacenamiento */ }
-    setButtonVolume(on);
-    buttonVolumeRef.current = on;
+    buttonVolumeRef.current = false;
+    try { window.localStorage.removeItem(NIZA_BUTTON_VOLUME_KEY); } catch { /* sin almacenamiento */ }
   }, []);
-  const chooseButtonVolume = (on: boolean) => {
-    setButtonVolume(on);
-    buttonVolumeRef.current = on;
-    try { window.localStorage.setItem(NIZA_BUTTON_VOLUME_KEY, on ? "1" : "0"); } catch { /* sin almacenamiento */ }
-  };
   useEffect(() => { nizaModeRef.current = nizaMode; publishNizaMode(nizaMode); }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
     setNizaMode(next);

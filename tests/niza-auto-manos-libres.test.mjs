@@ -169,4 +169,6 @@ test('al terminar la conversación el micrófono se apaga de inmediato para que 
   assert.match(after, /releaseMicHold\(\);/);
   assert.match(after, /setCallAudioSession\(false\);/);
   assert.doesNotMatch(src, /niza-button-volume/);
+  assert.match(src, /localStorage\.removeItem\(NIZA_BUTTON_VOLUME_KEY\)/);
+  assert.doesNotMatch(src, /getItem\(NIZA_BUTTON_VOLUME_KEY\)/);
 });
