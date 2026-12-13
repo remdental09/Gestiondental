@@ -2,7 +2,7 @@
  * En vez de entregar ~85 funciones juntas al modelo de delegación, Niza trabaja con un motor a la vez:
  * - directo: navegar, buscar y operar la pantalla (siempre cargado; es el núcleo de los otros dos),
  * - clínico: evoluciones, odontograma, periodontograma, imágenes, anamnesis, recetas, certificados y farmacología,
- * - gestión: agenda y citas, presupuestos, pagos (solo lectura), recordatorios e ingreso de pacientes.
+ * - gestión: agenda y citas, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios e ingreso de pacientes.
  * El orquestador es la función select_engine: el modelo la llama y el panel carga las funciones de ese
  * motor con session.update; solo cuenta como cargado cuando OpenAI lo confirma. Una función que no está
  * en ninguna lista va en todos los motores (nunca se pierde una capacidad por olvido).
@@ -14,7 +14,7 @@ export const SELECT_ENGINE = "select_engine";
 
 const DIRECT = [SELECT_ENGINE, "find_patient", "get_patient_record", "open_patient_record", "open_section", "open_received_file", "open_agenda_date", "shift_agenda", "get_screen_state", "look_at_screen", "list_buttons", "press_button", "fill_field", "select_option", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "click", "type_text", "press_key", "choose_option", "consult_speakdent_manual", "show_app", "show_microphone"];
 const CLINICAL = ["list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "get_dental_chart", "list_patient_images", "list_received_imaging", "list_received_medical", "append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "mark_teeth", "save_periodontal_exam", "structure_clinical_evolution", "get_clinical_review_plan", "save_clinical_review", "get_clinical_review_status", "get_current_evolution_draft", "save_reviewed_evolution", "revise_current_draft", "revise_existing_evolution", "review_patient_image", "consult_clinical_catalog", "consult_dental_knowledge", "structure_patient_anamnesis", "structure_document_dictation", "fill_clinical_document", "consult_vademecum", "consult_reviewed_regimen", "assess_reviewed_regimen", "fill_form"];
-const MANAGEMENT = ["list_agenda", "list_app_appointments", "get_appointment_availability", "search_agenda_availability", "create_appointment", "move_app_appointment", "cancel_app_appointment", "list_patient_payments", "list_patient_budgets", "open_budget_draft", "get_budget_draft", "edit_budget_draft", "save_budget_draft", "list_budget_protocols", "apply_budget_protocol", "search_budget_tariffs", "preview_budget_pdf", "close_budget_preview", "prepare_budget_email", "send_budget_email", "create_reminder", "list_reminders", "update_reminder", "delete_reminder", "fill_new_patient_form", "update_patient_contact", "fill_form"];
+const MANAGEMENT = ["list_agenda", "list_app_appointments", "get_appointment_availability", "search_agenda_availability", "create_appointment", "move_app_appointment", "cancel_app_appointment", "list_patient_payments", "prepare_budget_payment", "register_budget_payment", "list_patient_budgets", "open_budget_draft", "get_budget_draft", "edit_budget_draft", "save_budget_draft", "list_budget_protocols", "apply_budget_protocol", "search_budget_tariffs", "preview_budget_pdf", "close_budget_preview", "prepare_budget_email", "send_budget_email", "create_reminder", "list_reminders", "update_reminder", "delete_reminder", "fill_new_patient_form", "update_patient_contact", "fill_form"];
 
 const HOMES = new Map<string, Set<NizaEngine>>();
 for (const [engine, names] of [["directo", DIRECT], ["clinico", CLINICAL], ["gestion", MANAGEMENT]] as const) {
@@ -39,7 +39,7 @@ export const isEngine = (value: unknown): value is NizaEngine => typeof value ==
 
 export const selectEngineFunction = {
   type: "function" as const, name: SELECT_ENGINE, strict: false,
-  description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, presupuestos, pagos (solo lectura), recordatorios, nuevo ingreso y datos de contacto. Llámalo antes de usar funciones de otro motor; espera loaded=true. No cambia nada en la ficha.",
+  description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios, nuevo ingreso y datos de contacto. Llámalo antes de usar funciones de otro motor; espera loaded=true. No cambia nada en la ficha.",
   parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] } }, required: ["engine"], additionalProperties: false },
 };
 

@@ -612,6 +612,8 @@ export default function Home(){
   const budgetVoiceRevision=useRef({snapshot:"",revision:""});
   const budgetVoiceOriginal=useRef<{budgetId:number;version:string}|null>(null);
   const budgetVoiceRequest=useRef<{revision:string;id:string;uncertain:boolean}|null>(null);
+  const voicePaymentReview=useRef<{id:string;scope:string;patientId:number;budgetId:number;title:string;patientName:string;version:string;amount:number;method:string;concept:string;paidOn:string;paid:number;count:number;total:number;expires:number;stage:"ready"|"saving"|"uncertain"}|null>(null);
+
   const [budgetTitle,setBudgetTitle]=useState(""),[budgetItems,setBudgetItems]=useState<BudgetPlan["items"]>([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);
   const [budgetValidityDays,setBudgetValidityDays]=useState(DEFAULT_BUDGET_VALIDITY_DAYS);
   useEffect(()=>{let live=true;fetch("/api/preferencias",{cache:"no-store"}).then(r=>r.ok?r.json() as Promise<{budgetValidityDays?:number}>:null).then(d=>{if(live&&d?.budgetValidityDays)setBudgetValidityDays(d.budgetValidityDays)}).catch(()=>undefined);return ()=>{live=false}},[]);
@@ -1335,10 +1337,79 @@ export default function Home(){
   // Dedicated Niza budget tools work on the same visible editor, never on a parallel plan.
   const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     if(!patient||section!=="Ficha clínica"||args.patientId!==selectedId||!tabAllowed(spaceRole,"presupuestos"))return {ok:false,message:"Abre la ficha exacta y comprueba el paciente."};
+    if(name==="prepare_budget_payment"||name==="register_budget_payment"){
+      const fail=(message:string,uncertain=false)=>({ok:false,saved:false,verified:false,uncertain,message});
+      const scope=budgetScopeRef.current,patientId=selectedId;
+      const sameOrigin=()=>selectedIdRef.current===patientId&&budgetScopeRef.current===scope;
+      if(!/^[a-f0-9]{64}$/.test(scope)||!sameOrigin()||!tabAllowed(spaceRole,"pagos"))return fail("Abre la ficha correcta en tu clínica con permisos de pagos.");
+      if(voicePaymentReview.current?.stage==="uncertain")return fail("Hay un abono anterior sin verificar. Revisa la cartola antes de volver a registrar por voz.",true);
+      if(savingRef.current||voicePaymentReview.current?.stage==="saving"||paymentBudgetId!==null)return fail("Hay un guardado o formulario de pago abierto; termínalo antes de registrar otro.");
+      const readFresh=async()=>{
+        const response=await fetch("/api/clinical",{cache:"no-store",credentials:"same-origin"});
+        if(!response.ok)throw new Error("No se pudo consultar la cartola vigente.");
+        const data=await response.json() as ClinicalLoadResponse;
+        if(!sameOrigin()||data.viewer?.budgetCreationScope!==scope||!Array.isArray(data.payments))throw new Error("No se pudo verificar la clínica o la cartola actual.");
+        return data;
+      };
+      if(name==="prepare_budget_payment"){
+        voicePaymentReview.current=null;
+        const budgetId=args.budgetId,amount=args.amount,method=args.method;
+        const today=chileTodayIso(),paidOn=args.paidOn===undefined?today:args.paidOn;
+        const concept=args.concept===undefined?"":args.concept;
+        if(typeof budgetId!=="number"||!Number.isSafeInteger(budgetId)||budgetId<1||typeof amount!=="number"||!Number.isSafeInteger(amount)||amount<1||amount>1000000000||typeof method!=="string"||!["efectivo","debito","credito","transferencia","mercadopago","transbank","otro"].includes(method)||typeof concept!=="string"||concept.length>240||typeof paidOn!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)||paidOn>today)return fail("Indica el folio, monto en pesos, medio de pago y fecha válida no futura.");
+        const parsed=new Date(paidOn+"T00:00:00Z");if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==paidOn)return fail("Fecha de pago inválida.");
+        try{
+          const data=await readFresh();
+          const budget=data.budgets.find(b=>b.id===budgetId&&b.patientId===patientId),person=data.patients.find(p=>p.id===patientId);
+          if(!budget||!person||budget.isAlternative||/anul|rechaz/i.test(budget.status))return fail("El folio no corresponde a un presupuesto cobrable de esta ficha.");
+          const linked=data.payments!.filter(p=>p.patientId===patientId&&p.budgetId===budgetId),paid=linked.reduce((sum,p)=>sum+p.amount,0),total=budgetTotals(budget.items).total;
+          if(amount>Math.max(0,total-paid))return fail("El monto supera el saldo pendiente de este folio.");
+          const review={id:crypto.randomUUID(),scope,patientId,budgetId,title:budget.title,patientName:person.name,version:budgetVersionData(budget),amount,method,concept:concept.trim(),paidOn,paid,count:linked.length,total,expires:Date.now()+120000,stage:"ready" as const};
+          if(!sameOrigin()||savingRef.current)return fail("Cambió la ficha o hay otro guardado en curso.");
+          voicePaymentReview.current=review;
+          return {ok:true,saved:false,reviewId:review.id,patientId,patientName:review.patientName,budgetId,amount,method,paidOn,concept:review.concept,paid,balance:total-paid,newBalance:total-paid-amount,message:"Abono preparado, aún no registrado. Usa register_budget_payment."};
+        }catch(e){return fail(e instanceof Error?e.message:"No se pudo preparar el abono.");}
+      }
+      const review=voicePaymentReview.current;
+      if(!review||review.stage!=="ready"||review.id!==args.reviewId||review.scope!==scope||review.patientId!==patientId||review.expires<=Date.now())return fail("La revisión venció o no corresponde a esta ficha. Prepara de nuevo el abono.");
+      const money=(v:number)=>v.toLocaleString("es-CL")+" pesos";
+      if(!approved)return {ok:true,saved:false,question:"¿Confirmas registrar "+money(review.amount)+" por "+review.method+" el "+review.paidOn+" para "+review.patientName.slice(0,90)+", folio "+review.budgetId+" («"+review.title.slice(0,45)+"»)? Saldo después: "+money(review.total-review.paid-review.amount)+"."};
+      review.stage="saving";savingRef.current=true;
+      let attempted=false;
+      try{
+        const before=await readFresh();
+        const budget=before.budgets.find(b=>b.id===review.budgetId&&b.patientId===patientId);
+        const linked=before.payments!.filter(p=>p.patientId===patientId&&p.budgetId===review.budgetId);
+        if(!budget||budget.isAlternative||/anul|rechaz/i.test(budget.status)||budgetVersionData(budget)!==review.version||linked.length!==review.count||linked.reduce((sum,p)=>sum+p.amount,0)!==review.paid)throw new Error("El presupuesto o sus abonos cambiaron. Prepara una nueva revisión.");
+        if(!sameOrigin()||voicePaymentReview.current!==review)throw new Error("Cambió la ficha. No se registró el abono.");
+        attempted=true;
+        const response=await fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"addPayment",patientId,budgetId:review.budgetId,expectedBudgetScope:scope,expectedBudgetVersion:review.version,expectedPaid:review.paid,expectedPaymentCount:review.count,amount:review.amount,method:review.method,concept:review.concept,paidOn:review.paidOn,requestId:review.id})});
+        const result=await response.json() as ClinicalMutationResponse;
+        if(!response.ok){if(response.status<500)attempted=false;throw new Error(result.error||"No se pudo registrar el abono.");}
+        const matches=(p:Payment|undefined)=>!!p&&p.patientId===patientId&&p.budgetId===review.budgetId&&p.amount===review.amount&&p.method===review.method&&p.concept===review.concept&&p.paidOn===review.paidOn;
+        if(!result.payment?.id||!matches(result.payment))throw new Error("No se recibió el comprobante esperado.");
+        requestDriveBackup(patientId);
+        const after=await readFresh();
+        const saved=after.payments!.find(p=>p.id===result.payment!.id);
+        const freshBudget=after.budgets.find(b=>b.id===review.budgetId&&b.patientId===patientId);
+        if(!saved||!matches(saved)||!freshBudget)throw new Error("No se pudo verificar el pago en la cartola.");
+        const freshLinked=after.payments!.filter(p=>p.patientId===patientId&&p.budgetId===review.budgetId);
+        const balance=Math.max(0,budgetTotals(freshBudget.items).total-freshLinked.reduce((sum,p)=>sum+p.amount,0));
+        setPayments(previous=>[...freshLinked,...previous.filter(p=>p.patientId!==patientId||p.budgetId!==review.budgetId)]);
+        setBudgets(previous=>previous.map(b=>b.id===freshBudget.id&&b.patientId===patientId?freshBudget:b));
+        voicePaymentReview.current=null;
+        setChartMessage("Abono registrado y verificado en folio "+review.budgetId+". Saldo: "+money(balance)+".");
+        navigateTo("Ficha clínica",patientId,"pagos");
+        return {ok:true,saved:true,verified:true,paymentId:saved.id,patientId,budgetId:review.budgetId,amount:saved.amount,balance,message:"Pago registrado y verificado. Saldo pendiente: "+money(balance)+"."};
+      }catch(e){
+        if(attempted)review.stage="uncertain";else voicePaymentReview.current=null;
+        return fail((e instanceof Error?e.message:"No se pudo registrar.")+(attempted?" No repitas el pago; revisa la cartola.":""),attempted);
+      }finally{savingRef.current=false;}
+    }
     if(name==="list_patient_budgets"){
       const list=patientBudgets.filter(b=>args.budgetId===undefined||b.id===args.budgetId);
       if(args.budgetId!==undefined&&!list.length)return {ok:false,message:"No encontré ese presupuesto en esta ficha."};
-      return {ok:true,patientId:selectedId,patientName:patient.name,budgets:list.slice(0,30).map(b=>({id:b.id,title:b.title,status:b.status,editable:b.editable!==false,alternative:b.isAlternative,totals:budgetTotals(b.items),...(args.budgetId!==undefined?{items:b.items}: {})})),count:list.length,more:list.length>30};
+      return {ok:true,patientId:selectedId,patientName:patient.name,budgets:list.slice(0,30).map(b=>({id:b.id,title:b.title,status:b.status,editable:b.editable!==false,alternative:b.isAlternative,totals:budgetTotals(b.items),paid:patientPayments.filter(p=>p.budgetId===b.id).reduce((sum,p)=>sum+p.amount,0),balance:Math.max(0,budgetTotals(b.items).total-patientPayments.filter(p=>p.budgetId===b.id).reduce((sum,p)=>sum+p.amount,0)),...(args.budgetId!==undefined?{items:b.items}: {})})),count:list.length,more:list.length>30};
     }
     if(name==="preview_budget_pdf"){
       const existing=patientBudgets.find(b=>b.id===args.budgetId);
