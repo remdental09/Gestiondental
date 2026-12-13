@@ -86,7 +86,8 @@ test("al cambiar de motor se envían las funciones y el instructivo en un solo e
   // Sin confirmación: todas las funciones y el instructivo completo.
   const s2 = new EngineSwitch(send, all, 20, instructions);
   const fallback = s2.select("clinico");
-  await new Promise(resolve => setTimeout(resolve, 40));
+  // Espera el reintento con todas las funciones (no un plazo fijo: en un equipo lento el reloj se atrasa).
+  for (let i = 0; i < 100 && sent.at(-1).session.delegation.responses.instructions !== "T"; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(sent.at(-1).session.delegation.responses.instructions, "T");
   s2.handle({ type: "session.updated", client_event_id: sent.at(-1).event_id });
   assert.equal((await fallback).engine, "todos");
