@@ -116,3 +116,40 @@ test("el panel relee las citas y Niza recibe la regla de «verificado»", () => 
   const route = readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
   assert.match(readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8"), /VERIFY_INSTRUCTION/);
 });
+
+// ---- Ingreso de paciente (datos ficticios) ----
+const closed = { filled: true, created: true, saved: true, inProgress: false, patientId: 12, name: "Paciente Ficticio Uno", written: ["nombre"] };
+const record12 = (name = "Paciente Ficticio Uno") => async (readName, args) => { assert.equal(readName, "get_patient_record"); assert.equal(args.patientId, 12); return { found: true, patient: { id: 12, name }, evolutions: [] }; };
+
+test("ingreso cerrado: la ficha releída con el mismo nombre queda verificada", async () => {
+  const out = await run("fill_new_patient_form", {}, closed, record12());
+  assert.equal(out.verified, true);
+  assert.equal(operationPhase(out), "verified_success");
+});
+
+test("ingreso cerrado: si la ficha no está o el nombre no coincide, no se dice verificado", async () => {
+  assert.equal((await run("fill_new_patient_form", {}, closed, record12("Otro Nombre"))).verificationFailed, true);
+  assert.equal((await run("fill_new_patient_form", {}, closed, async () => ({ found: false, error: "No encontré esa ficha." }))).verificationFailed, true);
+  const unavailable = await run("fill_new_patient_form", {}, closed, async () => { throw new Error("red"); });
+  assert.equal(unavailable.verificationUnavailable, true);
+});
+
+test("ingreso en curso (faltan preguntas) no se relee", async () => {
+  let reads = 0;
+  const value = { ...closed, inProgress: true, nextQuestion: "¿Cuál es el RUT?" };
+  assert.deepEqual(await run("fill_new_patient_form", {}, value, async () => { reads++; return {}; }), value);
+  assert.equal(reads, 0);
+});
+
+test("ingreso con guardado directo (sin saved ni inProgress) también se relee", async () => {
+  const direct = { created: true, patientId: 12, name: "Paciente Ficticio Uno" };
+  const out = await run("fill_new_patient_form", {}, direct, record12());
+  assert.equal(out.verified, true);
+  const open = { created: true, inProgress: true, patientId: 12, name: "Paciente Ficticio Uno" };
+  assert.equal((await run("fill_new_patient_form", {}, open, record12())).verified, undefined);
+});
+
+test("una edición verificada de recordatorio cuenta como éxito verificado", () => {
+  assert.equal(operationPhase({ done: true, updated: true, verified: true }), "verified_success");
+  assert.equal(operationPhase({ done: true, updated: true }), "reported_success");
+});
