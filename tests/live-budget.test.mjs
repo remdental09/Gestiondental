@@ -139,3 +139,10 @@ test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>
  assert.match(page,/beforePost\?\.\(\);\s*const response=await fetch\("\/api\/clinical"/);
  assert.match(route,/input.expectedBudgetScope!==actualScope/);
 });
+
+test('guardar el presupuesto por orden del profesional no pide un segundo «sí»', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(src, /voiceApproved\|\|item\.name==="save_budget_draft"/);
+  assert.match(src, /register_budget_payment/);
+});

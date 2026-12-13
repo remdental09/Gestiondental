@@ -697,7 +697,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(!current()||screenRef.current?.patientId!==args.patientId)output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta. No se cambió nada."});
                     else {
-                      const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
+                      const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       await settle();
                       output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,state:screenState()});
                     }
