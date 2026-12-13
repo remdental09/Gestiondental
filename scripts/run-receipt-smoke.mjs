@@ -21,7 +21,7 @@ try{
  if(result.status!==0)throw Error("Inicialización D1 local falló: "+(result.stderr||result.stdout||"").slice(-1800));
  const server=createServer();await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
  const port=server.address().port;await new Promise(resolve=>server.close(resolve));
- child=spawn(process.execPath,[wrangler,"dev","--local","--env-file",envFile,"--config",config,"--persist-to",folder,"--ip","127.0.0.1","--port",String(port),"--inspector-port","0"],{cwd:root,env:isolated,stdio:["ignore","pipe","pipe"]});
+ child=spawn(process.execPath,[wrangler,"dev","--local","--env-file",envFile,"--config",config,"--persist-to",folder,"--ip","127.0.0.1","--port",String(port),"--inspector-port","0"],{cwd:root,env:{...isolated,CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:"true"},stdio:["ignore","pipe","pipe"]});
  let logs="";child.on("exit",()=>{exited=true;});child.on("error",e=>{exited=true;logs+=String(e);});
  for(const stream of [child.stdout,child.stderr])stream.on("data",b=>{logs=(logs+b.toString()).slice(-8000);});
  const url="http://127.0.0.1:"+port;let ready=false;
