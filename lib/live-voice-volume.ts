@@ -58,7 +58,8 @@ let makeContext: () => VoiceAudioContext | null = () => {
 };
 
 export const voiceVolume = () => percent;
-const boosted = () => percent !== VOICE_VOLUME_NORMAL && graph !== null;
+// El <audio> directo se silencia siempre que la cadena de Web Audio esté sonando (también al 100 % mientras se arrastra la barra).
+const boosted = () => graph !== null;
 
 function teardown() {
   const old = graph;

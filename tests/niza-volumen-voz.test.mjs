@@ -108,6 +108,8 @@ test('al arrastrar la barra no se desarma la cadena de audio en cada cruce del 1
   assert.equal(made.length, 1, 'una sola cadena durante el arrastre');
   assert.equal(made[0].closed, false);
   assert.equal(made[0].gain.gain.value, 1.3);
+  await changeVoiceVolume('set', 100, { dragging: true });
+  assert.equal(audio.muted, true, 'en 100 % con la cadena viva el <audio> directo sigue en silencio (no suena doble)');
   await changeVoiceVolume('set', 100);
   assert.equal(made[0].closed, true, 'al soltar en 100 % vuelve al <audio> directo');
   assert.equal(audio.muted, false);
