@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
-import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
+import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
+import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, VOICE_VOLUME_STEPS } from "@/lib/live-voice-volume";
+import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
@@ -54,7 +56,7 @@ import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
-import { formatLiveMinutes, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
+import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
@@ -217,6 +219,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<RTCDataChannel | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // Pista del micrófono en la llamada: se reemplaza sin cortar al cambiar la ruta de audio (auto, audífonos).
+  const micSenderRef = useRef<RTCRtpSender | null>(null);
+  const audioRouteRef = useRef<AudioRouteWatch | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const voiceHaloRef = useRef<NizaVoiceHalo | null>(null);
@@ -315,6 +320,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     peerRef.current = null;
     releaseMicStream(streamRef.current);
     streamRef.current = null;
+    micSenderRef.current = null;
     viewingRef.current = false;
     voiceHaloRef.current?.close();
     voiceHaloRef.current = null;
@@ -322,6 +328,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     setHaloSpeaking(false);
     remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
+    bindVoiceOutput(audioRef.current, null);
   }, []);
 
   useEffect(() => { if (!floating) void refreshSummary(); }, [floating, refreshSummary]);
@@ -496,15 +503,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const stream = await acquireMicStream();
       if(!orchestratorRef.current.isCurrent(operationEpoch)){releaseMicStream(stream);return;}
       streamRef.current = stream;
+      audioRouteRef.current?.sync();
       const peer = new RTCPeerConnection();
       peerRef.current = peer;
-      stream.getTracks().forEach(track => peer.addTrack(track, stream));
+      micSenderRef.current = null;
+      stream.getTracks().forEach(track => { const sender = peer.addTrack(track, stream); if (track.kind === "audio") micSenderRef.current = sender; });
       peer.ontrack = event => {
         if (peerRef.current !== peer) return;
         remoteStreamRef.current = event.streams[0];
         if (event.streams[0] && event.track.kind === "audio") voiceHaloRef.current?.attach(event.streams[0], paintVoiceHalo);
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0];
+        bindVoiceOutput(audioRef.current, event.streams[0]);
         void audioRef.current.play().catch(() => setError("Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
       };
 
@@ -1202,6 +1212,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => {
     const audio = audioRef.current, stream = remoteStreamRef.current;
     if (audio && stream && audio.srcObject !== stream) { audio.srcObject = stream; void audio.play().catch(() => undefined); }
+    bindVoiceOutput(audio, stream);
   });
   // App instalada en el teléfono: al abrir desde el ícono (o con el atajo «Hablar con Niza») se ofrece un botón grande.
   // Un toque enciende el micrófono; el teléfono no permite hacerlo sin ese toque.
@@ -1216,6 +1227,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     window.addEventListener(ZOOM_EVENT, sync);
     return () => window.removeEventListener(ZOOM_EVENT, sync);
   }, []);
+  // Volumen propio de la voz de Niza: en Android, con el micrófono abierto, los botones del teléfono mueven el de llamada.
+  const [voicePercent, setVoicePercent] = useState(100);
+  useEffect(() => {
+    const sync = (event: Event) => setVoicePercent(typeof (event as CustomEvent).detail === "number" ? (event as CustomEvent<number>).detail : voiceVolume());
+    window.addEventListener(VOICE_VOLUME_EVENT, sync);
+    return () => window.removeEventListener(VOICE_VOLUME_EVENT, sync);
+  }, []);
+  const changeVoice = (action: "up" | "down") => { void changeVoiceVolume(action).then(result => { if (!result.done) setError(result.message); }); };
   useEffect(() => { nizaModeRef.current = nizaMode; }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
     setNizaMode(next);
@@ -1235,6 +1254,43 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     return () => window.clearTimeout(timer);
   }, [compactView, navigationMessage]);
   useEffect(() => { sessionOpenRef.current = sessionOpen; }, [sessionOpen]);
+  // Manos libres en el auto: si el teléfono se conecta o desconecta del auto (Bluetooth o cable), entra una llamada
+  // o se vuelve de otra app, Niza recupera el micrófono y su voz sin cortar la conversación (pedido de Luis, 13-dic-2026).
+  useEffect(() => {
+    if (!sessionOpen) return;
+    setCallAudioSession(true);
+    showNizaInMediaSession(true);
+    const devices = navigator.mediaDevices;
+    const watch = watchAudioRoute({
+      stream: () => streamRef.current,
+      audio: () => audioRef.current,
+      open: () => sessionOpenRef.current,
+      visible: () => document.visibilityState === "visible",
+      onVisibility: listener => { document.addEventListener("visibilitychange", listener); return () => document.removeEventListener("visibilitychange", listener); },
+      onDeviceChange: listener => { if (!devices?.addEventListener) return () => {}; devices.addEventListener("devicechange", listener); return () => devices.removeEventListener("devicechange", listener); },
+      replaceMic: async () => {
+        const sender = micSenderRef.current, old = streamRef.current;
+        if (!sender || !peerRef.current) return false;
+        releaseMicHold();
+        const fresh = await acquireMicStream();
+        if (micSenderRef.current !== sender || !sessionOpenRef.current) { releaseMicStream(fresh); return false; }
+        const track = fresh.getAudioTracks()[0];
+        if (!track) { releaseMicStream(fresh); return false; }
+        try { await sender.replaceTrack(track); } catch { releaseMicStream(fresh); return false; }
+        // La conversación pudo cerrarse mientras se cambiaba la pista: entonces el micrófono nuevo se suelta.
+        if (micSenderRef.current !== sender || !sessionOpenRef.current || streamRef.current !== old) { releaseMicStream(fresh); return false; }
+        streamRef.current = fresh;
+        releaseMicStream(old);
+        return true;
+      },
+      onRecovered: () => setError(""),
+      onFailed: what => setError(what === "mic" ? "Se perdió el micrófono al cambiar el audio (auto o audífonos). Corta y vuelve a hablar con Niza." : "El teléfono pausó la voz de Niza. Toca la pantalla para seguir escuchándola."),
+    });
+    audioRouteRef.current = watch;
+    return () => { audioRouteRef.current = null; watch.stop(); setCallAudioSession(false); showNizaInMediaSession(false); };
+  }, [sessionOpen]);
+  // El micrófono llega después de abrir la sesión y el <audio> cambia con la pantalla: se re-enganchan los vigilantes.
+  useEffect(() => { audioRouteRef.current?.sync(); });
   // Tras mostrar un resultado, al terminar la conversación se vuelve sola a la pantalla del micrófono.
   // Al terminar la conversación con la pantalla del micrófono, no queda ninguna ventana de resultado encima (p. ej. «✓ Correo enviado»):
   // las ventanas de la app se abren sobre el micrófono y obligaban a tocar «Cerrar» (lib/live-cleanup.ts).
@@ -1280,7 +1336,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none " + (creditView.level === "agotado" ? "bg-[#b42332]" : creditView.level === "atencion" ? "bg-amber-500" : "bg-[#3f8f6b]")} style={{ width: creditView.percent + "%" }} />
     </div>
     <p className={"text-xs " + (creditView.level === "agotado" ? "font-semibold text-[#b42332]" : "text-[#6b6a7c]")}>
-      {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveMinutes(creditView.remainingSeconds) + " de conversación"}
+      {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveRemaining(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
@@ -1304,6 +1360,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         </div>
+        {listening && <div className="flex items-center gap-3 text-sm text-[#473a6d]" role="group" aria-label="Volumen de la voz de Niza" data-testid="niza-voice-volume">
+          <span>Volumen de Niza</span>
+          <button type="button" onClick={() => changeVoice("down")} disabled={voicePercent <= VOICE_VOLUME_STEPS[0]} aria-label="Bajar el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">−</button>
+          <span className="w-12 tabular-nums" aria-live="polite">{voicePercent} %</span>
+          <button type="button" onClick={() => changeVoice("up")} disabled={voicePercent >= VOICE_VOLUME_STEPS[VOICE_VOLUME_STEPS.length - 1]} aria-label="Subir el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">+</button>
+        </div>}
         {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
