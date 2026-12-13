@@ -5,6 +5,7 @@ import { instructionSections, nizaInstructions } from "../lib/niza-instructions.
 import { EngineSwitch } from "../lib/niza-engines.ts";
 import { LIVE_COMPUTER_INSTRUCTION } from "../lib/live-computer-tools.ts";
 import { LIVE_VIEW_INSTRUCTION } from "../lib/live-view.ts";
+import { LIVE_ZOOM_INSTRUCTION } from "../lib/live-zoom.ts";
 import { LIVE_REMINDER_INSTRUCTION } from "../lib/live-reminders.ts";
 import { LIVE_SPECIALIST_INSTRUCTION } from "../lib/live-specialists.ts";
 import { LIVE_BUDGET_INSTRUCTION } from "../lib/live-budget.ts";
@@ -24,7 +25,7 @@ test("«todos» junta todas las secciones, con los componentes al principio y el
   const old = readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
   assert.doesNotMatch(old, /Presupuestos: usa las herramientas específicas/); // ya no vive en la ruta
   const sections = instructionSections(options).map(section => section.text).join("");
-  const rebuilt = [VADEMECUM_INSTRUCTION + " ", LIVE_COMPUTER_INSTRUCTION + " " + LIVE_VIEW_INSTRUCTION + " ", LIVE_REMINDER_INSTRUCTION + " ", LIVE_SPECIALIST_INSTRUCTION + " ", LIVE_BUDGET_INSTRUCTION + " ", ADAPTIVE_REASONING_INSTRUCTION + " " + NIZA_ENGINE_INSTRUCTION + " " + VERIFY_INSTRUCTION + " "].join("");
+  const rebuilt = [VADEMECUM_INSTRUCTION + " ", LIVE_COMPUTER_INSTRUCTION + " " + LIVE_VIEW_INSTRUCTION + " " + LIVE_ZOOM_INSTRUCTION + " ", LIVE_REMINDER_INSTRUCTION + " ", LIVE_SPECIALIST_INSTRUCTION + " ", LIVE_BUDGET_INSTRUCTION + " ", ADAPTIVE_REASONING_INSTRUCTION + " " + NIZA_ENGINE_INSTRUCTION + " " + VERIFY_INSTRUCTION + " "].join("");
   assert.ok(sections.startsWith(rebuilt));
   assert.equal(nizaInstructions("todos", options, DATE), sections + DATE);
   assert.ok(sections.includes(VOICE_CONFIRM_INSTRUCTION + " " + LIVE_CHART_INSTRUCTION));

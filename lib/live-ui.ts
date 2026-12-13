@@ -9,13 +9,14 @@ import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isO
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
+import { changeZoom } from "./live-zoom.ts";
 
 export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
-export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "fill_form", ...liveComputerNames]);
+export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "fill_form", ...liveComputerNames]);
 
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
@@ -44,6 +45,11 @@ export const liveUiFunctions = [
     parameters: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false },
   },
   {
+    type: "function" as const, name: "zoom_screen", strict: false,
+    description: "Acerca o aleja toda la pantalla de SpeakDent (como el zoom con los dedos) para leer mejor una receta, una evolución o cualquier texto. action: in = un paso más grande (100, 125, 150, 175, 200, 250 %), out = un paso más pequeño, reset = tamaño normal, set = porcentaje exacto en percent. Mantiene a la vista lo que se leía. No cambia datos; se reinicia al abrir la app.",
+    parameters: { type: "object", properties: { action: { type: "string", enum: ["in", "out", "reset", "set"] }, percent: { type: "integer", minimum: 100, maximum: 250 } }, required: ["action"], additionalProperties: false },
+  },
+  {
     type: "function" as const, name: "scroll_screen", strict: false,
     description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, al inicio o al final. Si hay un diálogo activo, mueve el diálogo; si la página no se mueve, mueve el panel con desplazamiento más grande. Con ref (de look_at_screen) mueve el panel que contiene ese elemento, o lo trae a la vista si no pasas direction.",
     parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom"] }, ref: { type: "string", description: "Referencia de look_at_screen" } }, additionalProperties: false },
@@ -66,7 +72,7 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -280,6 +286,7 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
+  if (name === "zoom_screen") return changeZoom(args.action, args.percent);
   const dialog = activeDialog();
   if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
   if (name === "scroll_screen") {
