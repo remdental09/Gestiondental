@@ -325,6 +325,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     peerRef.current?.close();
     peerRef.current = null;
     releaseMicStream(streamRef.current);
+    // Al terminar la conversación el micrófono se apaga de inmediato (no queda 2 min «en reserva»): con la captura viva el
+    // teléfono sigue en modo llamada y la música o la radio no reanudan (reporte de Luis y Alejandro, 13-dic-2026).
+    releaseMicHold();
+    setCallAudioSession(false);
     streamRef.current = null;
     micSenderRef.current = null;
     halfDuplexRef.current?.stop();
@@ -1391,10 +1395,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </button>
           {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
-        {isAndroid && <label className="flex max-w-xs items-start gap-2 text-left text-xs text-[#5d5a6e]" data-testid="niza-button-volume">
-          <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={buttonVolume} disabled={sessionOpen} onChange={event => chooseButtonVolume(event.target.checked)} />
-          <span>Usar los botones de volumen del teléfono para la voz de Niza. Mientras ella habla, el micrófono se silencia: no se le puede hablar encima. Apagado, conversan interrumpiéndose y el volumen se ajusta con − y +. Vale desde la próxima conversación.</span>
-        </label>}
         {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
