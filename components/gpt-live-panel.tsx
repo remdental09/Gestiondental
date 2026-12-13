@@ -5,10 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
-import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
+import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, VOICE_VOLUME_STEPS } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
-import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
+import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
@@ -1234,6 +1234,21 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     window.addEventListener(VOICE_VOLUME_EVENT, sync);
     return () => window.removeEventListener(VOICE_VOLUME_EVENT, sync);
   }, []);
+  // Android: botones físicos para el volumen de Niza (sin cancelación de eco → vuelve el volumen multimedia). Se recuerda por equipo.
+  const [isAndroid, setIsAndroid] = useState(false);
+  const [buttonVolume, setButtonVolume] = useState(false);
+  useEffect(() => {
+    setIsAndroid(/Android/i.test(navigator.userAgent));
+    let on = false;
+    try { on = window.localStorage.getItem(NIZA_BUTTON_VOLUME_KEY) === "1"; } catch { /* sin almacenamiento */ }
+    setButtonVolume(on);
+    setMicEchoCancellation(!on);
+  }, []);
+  const chooseButtonVolume = (on: boolean) => {
+    setButtonVolume(on);
+    setMicEchoCancellation(!on);
+    try { window.localStorage.setItem(NIZA_BUTTON_VOLUME_KEY, on ? "1" : "0"); } catch { /* sin almacenamiento */ }
+  };
   const changeVoice = (action: "up" | "down") => { void changeVoiceVolume(action).then(result => { if (!result.done) setError(result.message); }); };
   useEffect(() => { nizaModeRef.current = nizaMode; }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
@@ -1360,6 +1375,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         </div>
+        {isAndroid && <label className="flex max-w-xs items-start gap-2 text-left text-xs text-[#5d5a6e]" data-testid="niza-button-volume">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={buttonVolume} disabled={sessionOpen} onChange={event => chooseButtonVolume(event.target.checked)} />
+          <span>Volumen con los botones del teléfono. Úsalo con audífonos o conectado al auto: sin cancelación de eco, Niza puede oírse a sí misma por el parlante. Vale desde la próxima conversación.</span>
+        </label>}
         {listening && <div className="flex items-center gap-3 text-sm text-[#473a6d]" role="group" aria-label="Volumen de la voz de Niza" data-testid="niza-voice-volume">
           <span>Volumen de Niza</span>
           <button type="button" onClick={() => changeVoice("down")} disabled={voicePercent <= VOICE_VOLUME_STEPS[0]} aria-label="Bajar el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">−</button>
