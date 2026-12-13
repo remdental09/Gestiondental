@@ -12,6 +12,8 @@ button,a,label,select,summary,[role=button],[role=tab]{touch-action:manipulation
 @page budget-document{size:letter;margin:12mm}
 #gd-print-root{display:none}
 @media print{
+  /* El zoom de pantalla de Niza (lib/live-zoom.ts) es solo para leer: nunca cambia lo que se imprime. */
+  html{zoom:1!important}
   body{background:#fff!important}
   /* Documento (certificado, receta, consentimiento…): solo la copia del documento, sin la app → páginas reales. */
   html.gd-print-node,html.gd-print-node body{height:auto!important;min-height:0!important;overflow:visible!important;background:#fff!important}

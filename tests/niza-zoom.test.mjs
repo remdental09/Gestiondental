@@ -55,4 +55,6 @@ test('zoom: botones + y − junto al botón de Niza, que siguen lo hecho por voz
   assert.match(source('lib/live-ui.ts'), /if \(name === "zoom_screen"\) return changeZoom\(args\.action, args\.percent\)/);
   // Se reinicia al abrir la app: no se guarda en ningún almacenamiento.
   assert.doesNotMatch(source('lib/live-zoom.ts'), /localStorage|sessionStorage/);
+  // Codex (PR 883): el zoom de lectura no cambia el tamaño ni la paginación de lo que se imprime.
+  assert.match(source('app/globals.css'), /@media print\{[\s\S]{0,200}html\{zoom:1!important\}/);
 });
