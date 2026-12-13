@@ -6,7 +6,7 @@ import { operationPhase } from "../lib/live-orchestrator.ts";
 // Datos ficticios: ninguna ficha real.
 const doc = (patch = {}) => ({ id: 41, patientId: 9, kind: "receta", status: "borrador", content: "{\"medicamentos\":[]}", ...patch });
 const reader = (docs) => async (patientId, documentId) => { assert.equal(patientId, 9); assert.ok(documentId > 0); return { documents: docs }; };
-const run = (args, result, read, patientId = 9) => verifyDocumentWrite(args, JSON.stringify(result), patientId, read).then(JSON.parse);
+const run = (args, result, read, patientId = 9, expected = null) => verifyDocumentWrite(args, JSON.stringify(result), patientId, read, expected).then(JSON.parse);
 
 test("guardado: el folio releído coincide y queda verificado", async () => {
   const out = await run({ kind: "receta", save: true }, { saved: true, documentId: 41 }, reader([doc()]));
@@ -56,4 +56,14 @@ test("sin escritura nueva, preguntas o confirmaciones pendientes: no se relee", 
 test("el envío por correo no se declara verificado por la relectura", async () => {
   const out = await run({ email: true }, { done: true, emitted: true, emailed: false, documentId: 41 }, reader([doc({ status: "emitido", verifyToken: "abc" })]));
   assert.equal(out.emailed, false);
+});
+
+test("guardado: si el servidor recortó lo confirmado, no se dice verificado", async () => {
+  const long = "x".repeat(850);
+  const stored = doc({ kind: "certificado", content: JSON.stringify({ motivo: long.slice(0, 800), observaciones: "", vigencia: "3 días" }) });
+  const out = await run({ kind: "certificado" }, { saved: true, documentId: 41 }, reader([stored]), 9, { motivo: long, observaciones: "", vigencia: "3 días" });
+  assert.equal(out.verificationFailed, true);
+  const same = doc({ kind: "certificado", content: JSON.stringify({ motivo: "Reposo", observaciones: "", vigencia: "3 días" }) });
+  const ok = await run({ kind: "certificado" }, { saved: true, documentId: 41 }, reader([same]), 9, { motivo: "  Reposo ", observaciones: "", vigencia: "3 días" });
+  assert.equal(ok.verified, true);
 });
