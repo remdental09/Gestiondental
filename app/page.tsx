@@ -1564,7 +1564,7 @@ export default function Home(){
     const paid=patientPayments.filter(payment=>payment.budgetId===budget.id).reduce((sum,payment)=>sum+payment.amount,0);
     const balance=Math.max(0,budgetTotals(budget.items).total-paid);
     if(input.amount>balance)throw new Error("El saldo cambió. Revisa el plan y vuelve a ingresar el monto.");
-    const data=await persist({action:"addPayment",patientId:selectedId,budgetId:budget.id,expectedBudgetVersion:budgetVersionData(budget),amount:input.amount,method:input.method,concept:input.concept,paidOn:input.paidOn,requestId:input.requestId,...(input.receiptDraftId?{receiptDraftId:input.receiptDraftId,receiptDuplicateAcknowledged:input.receiptDuplicateAcknowledged===true}:{}),...(input.allocations?.length?{allocations:input.allocations}:{})});
+    const data=await persist({action:"addPayment",patientId:selectedId,budgetId:budget.id,expectedBudgetVersion:budgetVersionData(budget),amount:input.amount,method:input.method,concept:input.concept,paidOn:input.paidOn,requestId:input.requestId,...(input.receiptDraftId?{receiptDraftId:input.receiptDraftId,receiptDuplicateAcknowledged:input.receiptDuplicateAcknowledged===true,receiptReviewAcknowledged:input.receiptReviewAcknowledged===true}:{}),...(input.allocations?.length?{allocations:input.allocations}:{})});
     const savedPayment=data.payment;
     if(!savedPayment)throw new Error("El servidor no confirmó el registro del pago.");
     setPayments(previous=>[savedPayment,...previous.filter(payment=>payment.id!==savedPayment.id)]);

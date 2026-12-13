@@ -1446,7 +1446,11 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
           if (!draft || !draft.note.startsWith(requestId+":") || !draft.objectKey.startsWith(ownerId+"/"+patientId+"/payment-receipt/"+budgetId+"/")) return error("El comprobante no pertenece a este paciente y folio.",409);
           const object = await env.BUCKET.head(draft.objectKey);
           if (!object || object.customMetadata?.requestId!==requestId || object.customMetadata?.budgetId!==String(budgetId)) return error("El comprobante no está disponible.",409);
-          if (object.customMetadata?.amount !== String(amount) || object.customMetadata?.method !== method || object.customMetadata?.date !== paidOn) return error("Los datos no coinciden con la lectura del comprobante.",409);
+          const metadata=object.customMetadata;
+          const reviewRequired=metadata.review==="required";
+          if (reviewRequired && (input.receiptReviewAcknowledged!==true || input.receiptDuplicateAcknowledged!==true)) return error("Confirma que verificaste la transferencia en tu cuenta y que no existe otro abono.",409);
+          // Old and complete drafts remain strictly immutable. Only explicit empty fields of a review draft can be filled.
+          if ((metadata.amount!==String(amount) && !(reviewRequired&&metadata.amount==="")) || (metadata.method!==method && !(reviewRequired&&metadata.method==="")) || (metadata.date!==paidOn && !(reviewRequired&&metadata.date===""))) return error("Los datos no coinciden con la lectura del comprobante.",409);
           receiptImageHash = object.customMetadata?.imageId ?? "";
           if (!/^voucher-[a-f0-9]{64}$/.test(receiptImageHash) || draft.note!==requestId+":"+receiptImageHash) return error("Identificador de comprobante inválido.",409);
           receiptDraft = draft;
