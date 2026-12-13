@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, notLike, type AnyColumn } from "drizzle-orm";
+import { and, asc, eq, gt, type AnyColumn } from "drizzle-orm";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { ensureConsentSignatureTable } from "@/app/consent-signature-db";
 import { fichaMarkdown } from "@/lib/backup-markdown";
@@ -90,7 +90,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
     visits: () => db.select().from(appointments).where(filter(appointments.ownerId, appointments.patientId)).orderBy(asc(appointments.id)),
     exams: () => db.select().from(periodontalExams).where(filter(periodontalExams.ownerId, periodontalExams.patientId)).orderBy(asc(periodontalExams.id)),
     teeth: () => db.select().from(toothStatuses).where(filter(toothStatuses.ownerId, toothStatuses.patientId)).limit(1),
-    attachments: () => db.select().from(clinicalImages).where(and(filter(clinicalImages.ownerId, clinicalImages.patientId),notLike(clinicalImages.kind,"Comprobante de pago %"))).orderBy(asc(clinicalImages.id)),
+    attachments: () => db.select().from(clinicalImages).where(filter(clinicalImages.ownerId, clinicalImages.patientId)).orderBy(asc(clinicalImages.id)),
     documents: () => db.select().from(patientDocuments).where(filter(patientDocuments.ownerId, patientDocuments.patientId)).orderBy(asc(patientDocuments.id)),
     backups: () => db.select().from(driveBackups).where(filter(driveBackups.ownerId, driveBackups.patientId)).limit(1),
     signatures: () => db.select().from(consentSignatures).where(and(eq(consentSignatures.ownerId, ownerId), eq(consentSignatures.patientId, patientId), eq(consentSignatures.status, "firmado"))),
@@ -131,7 +131,8 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   }
   const [patient] = rows.patient;
   if (!patient) return null;
-  const { notes, plans, visits, exams, teeth, attachments: images, documents, backups, signatures, products, implantRows } = rows;
+  const { notes, plans, visits, exams, teeth, attachments: allImages, documents, backups, signatures, products, implantRows } = rows;
+  const images = allImages.filter(image => image.kind !== "Comprobante de pago pendiente" && image.kind !== "Comprobante de pago descartado");
 
   const [address, anamnesis, extras] = await Promise.all([
     loadAddresses(ownerId, true).then(map => map.get(patientId) ?? null),
