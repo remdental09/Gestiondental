@@ -59,7 +59,7 @@ async function run(env:TestEnv){
  // Diagnostic data is exclusively synthetic; never log the API key or document contents.
  const hash="voucher-"+Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new Uint8Array(bytes))),n=>n.toString(16).padStart(2,"0")).join("");
  const row=await env.DB.prepare("SELECT kind,note FROM clinical_images WHERE owner_id=? AND id=?").bind(owner,reading.draftId).first<{kind:string;note:string}>();
- const sqlMatch=await env.DB.prepare("SELECT count(*) AS n FROM clinical_images WHERE owner_id=? AND kind='Comprobante de pago' AND note LIKE ?").bind(owner,"%;hash:"+hash).first<number>("n");
+ const sqlMatch=await env.DB.prepare("SELECT count(*) AS n FROM clinical_images WHERE owner_id=? AND kind='Comprobante de pago' AND substr(note,-78)=?").bind(owner,";hash:"+hash).first<number>("n");
  const duplicateResponse=await scan();
  const duplicateBody=await duplicateResponse.json() as Record<string,unknown>;
  console.log(JSON.stringify({stage:"duplicate-scan",status:duplicateResponse.status,error:duplicateBody.error??null,kind:row?.kind??null,exactFinalNote:row?.note==="payment:"+paymentId+";hash:"+hash,sqlMatches:sqlMatch,paymentCount:await paymentCount(),sameRequestId:duplicateBody.requestId===reading.requestId}));
