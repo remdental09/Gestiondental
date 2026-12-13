@@ -83,7 +83,7 @@ function reportedWrite(name: string, value: Raw): boolean {
   if (name === "move_app_appointment") return value.changed === true;
   if (name === "cancel_app_appointment") return value.cancelled === true && value.status === "cancelada";
   // Ingreso de paciente: solo el cierre (sin más preguntas) y con ficha y nombre; los pasos intermedios no se releen.
-  if (name === "fill_new_patient_form") return value.created === true && value.saved === true && value.inProgress === false && Number.isSafeInteger(value.patientId) && typeof value.name === "string" && !!value.name;
+  if (name === "fill_new_patient_form") return value.created === true && value.inProgress !== true && Number.isSafeInteger(value.patientId) && typeof value.name === "string" && !!value.name;
   return false;
 }
 

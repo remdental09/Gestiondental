@@ -140,3 +140,16 @@ test("ingreso en curso (faltan preguntas) no se relee", async () => {
   assert.deepEqual(await run("fill_new_patient_form", {}, value, async () => { reads++; return {}; }), value);
   assert.equal(reads, 0);
 });
+
+test("ingreso con guardado directo (sin saved ni inProgress) también se relee", async () => {
+  const direct = { created: true, patientId: 12, name: "Paciente Ficticio Uno" };
+  const out = await run("fill_new_patient_form", {}, direct, record12());
+  assert.equal(out.verified, true);
+  const open = { created: true, inProgress: true, patientId: 12, name: "Paciente Ficticio Uno" };
+  assert.equal((await run("fill_new_patient_form", {}, open, record12())).verified, undefined);
+});
+
+test("una edición verificada de recordatorio cuenta como éxito verificado", () => {
+  assert.equal(operationPhase({ done: true, updated: true, verified: true }), "verified_success");
+  assert.equal(operationPhase({ done: true, updated: true }), "reported_success");
+});

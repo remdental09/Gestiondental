@@ -14,7 +14,7 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
   if (value.retrieved === true) return value.analyzed === false && value.scope === "photo_quality_only" ? "unknown" : "observed";
   if (value.retrieved === false) return "failed";
   if (value.saved === false || value.done === false || value.filled === false || value.emailed === false) return "failed";
-  if (value.verified === true && (value.saved === true || value.deleted === true)) return "verified_success";
+  if (value.verified === true && (value.saved === true || value.deleted === true || value.updated === true)) return "verified_success";
   // El éxito declarado por una herramienta no equivale a una relectura independiente.
   if (value.saved === true || value.updated === true || value.deleted === true || value.emailed === true || value.emitted === true) return "reported_success";
   if (value.shown === true || value.pressed === true || value.found === true || value.done === true) return "observed";
