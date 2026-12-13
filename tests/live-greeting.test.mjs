@@ -51,7 +51,8 @@ test('sin nombre conocido no deja comas ni huecos raros', () => {
 test('la instrucción pide hablar primero y la sesión la envía al iniciar', () => {
   assert.match(greetingInstructions('Luis', 0, at(18)), /Saluda ahora mismo/);
   const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
-  assert.match(session, /greeting: greetingInstructions\(user\.fullName/);
+  assert.match(session, /greeting: historyAvailable && shouldGreetAfterIdle\(lastActivity, now\)/);
+  assert.match(session, /greetingInstructions\(user\.fullName/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /type: "session\.instructions\.append", event_id: "speakdent_greeting", delegation_id: null/);
 });
