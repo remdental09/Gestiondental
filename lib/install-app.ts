@@ -72,3 +72,13 @@ export function cameFromLogin(referrer: string, origin: string): boolean {
     return false;
   }
 }
+
+/** Modos de Niza: «manos» = voz sola (app instalada en el teléfono, conduciendo); «pantalla» = el profesional mira la pantalla (PC o navegador). */
+export type NizaMode = "manos" | "pantalla";
+/** Elección manual del interruptor, guardada por aparato. */
+export const NIZA_MODE_KEY = "gd-niza-modo";
+/** Sin elección manual: la app instalada es manos libres; el navegador (PC o teléfono) es con pantalla. */
+export function resolveNizaMode(stored: string | null, installed: boolean): NizaMode {
+  if (stored === "manos" || stored === "pantalla") return stored;
+  return installed ? "manos" : "pantalla";
+}
