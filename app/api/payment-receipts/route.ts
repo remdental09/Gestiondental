@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const methods = ["debito", "credito", "transferencia", "mercadopago", "transbank", "otro"];
 const receiptId = /^voucher-[a-f0-9]{64}$/;
-const keyFor = (owner: string, id: string) => owner + "/payment-receipts/" + id;
+const keyFor = (owner: string, patient: number, budget: number, id: string) => owner + "/payment-receipts/" + patient + "/" + budget + "/" + id;
 function base64(bytes: Uint8Array) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     const fields = JSON.parse(data.choices?.[0]?.message?.content || "null");
     if (!fields || fields.status !== "approved" || !Number.isSafeInteger(fields.amount) || fields.amount<1 || fields.amount>1000000000 || !methods.includes(fields.method) || typeof fields.date!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(fields.date)) return json({error:"No se identificó un pago aprobado con monto, medio y fecha legibles. Verifica el comprobante o registra manualmente."},422);
     // Draft object is private; only a matching committed payment permits reading via GET.
-    await env.BUCKET.put(keyFor(ownerId,id),bytes,{httpMetadata:{contentType:mime}});
+    await env.BUCKET.put(keyFor(ownerId,patientId,budgetId,id),bytes,{httpMetadata:{contentType:mime}});
     return json({requestId:id,amount:fields.amount,method:fields.method,date:fields.date,provider:typeof fields.provider==="string"?fields.provider.slice(0,60):"",operation:typeof fields.operation==="string"?fields.operation.slice(0,80):""});
   } catch { return json({error:"No se pudo leer el comprobante. Intenta nuevamente."},503); }
 }
@@ -74,9 +74,9 @@ export async function GET(request: Request) {
   if (!env.BUCKET) return json({error:"Almacenamiento no disponible."},503);
   const paymentId = Number(new URL(request.url).searchParams.get("paymentId"));
   if (!Number.isSafeInteger(paymentId) || paymentId<1) return json({error:"Pago inválido."},400);
-  const [payment] = await getDb().select({requestId:payments.requestId}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.id,paymentId))).limit(1);
-  if (!payment?.requestId || !receiptId.test(payment.requestId)) return json({error:"Comprobante no encontrado."},404);
-  const object = await env.BUCKET.get(keyFor(ownerId,payment.requestId));
+  const [payment] = await getDb().select({requestId:payments.requestId,patientId:payments.patientId,budgetId:payments.budgetId}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.id,paymentId))).limit(1);
+  if (!payment?.requestId || !receiptId.test(payment.requestId) || payment.budgetId === null) return json({error:"Comprobante no encontrado."},404);
+  const object = await env.BUCKET.get(keyFor(ownerId,payment.patientId,payment.budgetId,payment.requestId));
   if (!object) return json({error:"Comprobante no encontrado."},404);
   const mime = object.httpMetadata?.contentType;
   if (!mime || !["image/jpeg","image/png","image/webp"].includes(mime)) return json({error:"Comprobante inválido."},404);
