@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { IMAGE_ZOOM_STEPS, nextImageZoom, LIVE_IMAGE_VIEW_INSTRUCTION } from "../lib/live-image-view.ts";
+import { liveUiNames } from "../lib/live-ui.ts";
+import { nizaInstructions } from "../lib/niza-instructions.ts";
+
+test("el zoom de la imagen sube y baja por pasos y respeta los límites", () => {
+  assert.deepEqual(IMAGE_ZOOM_STEPS, [100, 150, 200, 300, 400]);
+  assert.equal(nextImageZoom(100, "in").percent, 150);
+  assert.equal(nextImageZoom(400, "in").percent, 400);
+  assert.equal(nextImageZoom(400, "in").atEdge, "max");
+  assert.equal(nextImageZoom(150, "out").percent, 100);
+  assert.equal(nextImageZoom(100, "out").atEdge, "min");
+  assert.equal(nextImageZoom(300, "reset").percent, 100);
+});
+
+test("adjust_image está registrada y Niza sabe usarla", () => {
+  assert.ok(liveUiNames.has("adjust_image"));
+  assert.match(LIVE_IMAGE_VIEW_INSTRUCTION, /adjust_image/);
+  assert.match(nizaInstructions("directo", {}, "2026-12-13"), /adjust_image/);
+});
+
+test("el visor y el desplazamiento son suaves", () => {
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.lz-frame/);
+  const ui = readFileSync(new URL("../lib/live-ui.ts", import.meta.url), "utf8");
+  assert.match(ui, /behavior: smooth \? "smooth"/);
+  const lienzo = readFileSync(new URL("../components/image-lienzo.tsx", import.meta.url), "utf8");
+  assert.match(lienzo, /data-testid="image-frame"/);
+  assert.match(lienzo, /image-zoom-in/);
+});

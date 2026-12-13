@@ -6,6 +6,7 @@
 import type { NizaEngine } from "./niza-engines.ts";
 import { LIVE_COMPUTER_INSTRUCTION } from "./live-computer-tools.ts";
 import { LIVE_ZOOM_INSTRUCTION } from "./live-zoom.ts";
+import { LIVE_IMAGE_VIEW_INSTRUCTION } from "./live-image-view.ts";
 import { LIVE_SCREEN_MODE_INSTRUCTION, LIVE_VIEW_INSTRUCTION } from "./live-view.ts";
 import { LIVE_REMINDER_INSTRUCTION } from "./live-reminders.ts";
 import { LIVE_SPECIALIST_INSTRUCTION } from "./live-specialists.ts";
@@ -54,7 +55,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
   const part = (engines: InstructionScope, text: string): InstructionSection => ({ engines, text });
   return [
     ...(options.vademecum ? [part("clinico", VADEMECUM_INSTRUCTION + " ")] : []),
-    part("base", LIVE_COMPUTER_INSTRUCTION + " " + (options.mode === "pantalla" ? LIVE_SCREEN_MODE_INSTRUCTION : LIVE_VIEW_INSTRUCTION) + " " + LIVE_ZOOM_INSTRUCTION + " "),
+    part("base", LIVE_COMPUTER_INSTRUCTION + " " + (options.mode === "pantalla" ? LIVE_SCREEN_MODE_INSTRUCTION : LIVE_VIEW_INSTRUCTION) + " " + LIVE_ZOOM_INSTRUCTION + " " + LIVE_IMAGE_VIEW_INSTRUCTION + " "),
     part("gestion", LIVE_REMINDER_INSTRUCTION + " "),
     part("clinico", LIVE_SPECIALIST_INSTRUCTION + " "),
     part("gestion", LIVE_BUDGET_INSTRUCTION + " "),

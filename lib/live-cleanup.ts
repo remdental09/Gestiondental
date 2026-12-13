@@ -19,10 +19,15 @@ export function isFinishedDialog(dialog: DialogLike): boolean {
   return !!dialog.querySelector(DIALOG_CLOSE);
 }
 
+/** Hoja de la ficha de una pieza (odontograma en el celular): cubre la pantalla y se cierra con su fondo; no guarda nada pendiente. */
+export const TOOTH_SHEET_CLOSE = 'button[aria-label="Cerrar ficha de la pieza"]';
+
 /** Cierra (con su propio botón «Cerrar») las ventanas terminadas, de la de más arriba a la de más abajo. Devuelve cuántas cerró. */
 export function closeFinishedDialogs(root: { querySelectorAll(selector: string): ArrayLike<DialogLike> } | null = typeof document === "undefined" ? null : document): number {
   if (!root) return 0;
   let closed = 0;
+  const sheet = (root.querySelectorAll(TOOTH_SHEET_CLOSE) as ArrayLike<{ click?: () => void }>)[0];
+  if (typeof sheet?.click === "function") { sheet.click(); closed += 1; }
   for (const dialog of Array.from(root.querySelectorAll(DIALOG_CONTENT)).reverse()) {
     if (!isFinishedDialog(dialog)) continue;
     const close = dialog.querySelector(DIALOG_CLOSE) as { click?: () => void } | null;
