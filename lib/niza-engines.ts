@@ -71,13 +71,17 @@ export class EngineSwitch {
   private readonly send: Send;
   private readonly all: readonly Named[];
   private readonly timeoutMs: number;
-  private readonly instructions: Partial<Record<NizaEngine | "todos", string>>;
+  private instructions: Partial<Record<NizaEngine | "todos", string>>;
   constructor(send: Send, all: readonly Named[], timeoutMs = 2000, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
     this.send = send;
     this.all = all;
     this.timeoutMs = timeoutMs;
     this.instructions = instructions;
     this.current = "directo";
+  }
+  /** Reescribe los instructivos guardados (p. ej. al pasar de modo con pantalla a manos libres), para que el próximo select_engine no los revierta. */
+  mapInstructions(change: (text: string) => string): void {
+    this.instructions = Object.fromEntries(Object.entries(this.instructions).map(([engine, text]) => [engine, typeof text === "string" ? change(text) : text]));
   }
   get engine() { return this.current; }
   get enabled() { return this.on; }

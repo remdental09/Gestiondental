@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { scrollTopFor, startsInView } from '../lib/live-focus.ts';
+import { instructionsForMode } from '../lib/live-view.ts';
+import { EngineSwitch } from '../lib/niza-engines.ts';
 import { NIZA_MODE_KEY, resolveNizaMode } from '../lib/install-app.ts';
 import { nizaInstructions } from '../lib/niza-instructions.ts';
 
@@ -68,4 +70,20 @@ test('manos libres: «vuelve al micrófono» en modo con pantalla pasa a manos l
   assert.match(panel, /const toHandsFree = item\.name === "show_microphone" && floating && !launcherUsedRef\.current && !draftRef\.current/);
   assert.match(panel, /chooseNizaMode\("manos"\)/);
   assert.match(panel, /session\.instructions\.append", event_id: "speakdent_mode"[^]*content: LIVE_VIEW_INSTRUCTION/);
+});
+
+test('manos libres a mitad de sesión: los instructivos guardados de cada motor también cambian de modo (Codex, PR 884)', () => {
+  const pantalla = nizaInstructions('clinico', { engines: true, mode: 'pantalla' }, '');
+  const manos = nizaInstructions('clinico', { engines: true, mode: 'manos' }, '');
+  assert.equal(instructionsForMode(pantalla, 'manos'), manos);
+  assert.equal(instructionsForMode(manos, 'pantalla'), pantalla);
+  assert.equal(instructionsForMode('sin regla de modo', 'manos'), 'sin regla de modo');
+  const sent = [];
+  const engines = new EngineSwitch(event => { sent.push(event); return true; }, [{ name: 'find_patient' }, { name: 'mark_teeth' }], 50, { clinico: pantalla, todos: pantalla });
+  engines.mapInstructions(text => instructionsForMode(text, 'manos'));
+  void engines.select('clinico');
+  const update = JSON.stringify(sent.at(-1));
+  assert.ok(update.includes('vuelve a manos libres'), 'el motor cargado lleva las reglas de manos libres');
+  assert.ok(!update.includes('Modo con pantalla'));
+  assert.match(source('components/gpt-live-panel.tsx'), /enginesRef\.current\?\.mapInstructions\(text => instructionsForMode\(text, "manos"\)\)/);
 });

@@ -45,7 +45,7 @@ import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
-import { LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
+import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
 import { changeZoom, currentZoom, ZOOM_EVENT, ZOOM_MAX, ZOOM_MIN } from "@/lib/live-zoom";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
@@ -716,6 +716,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     viewingRef.current = false; returnToMicRef.current = false;
                     closeFinishedDialogs();
                     chooseNizaMode("manos");
+                    // Los instructivos guardados de cada motor también pasan a manos libres: el próximo select_engine no los revierte.
+                    enginesRef.current?.mapInstructions(text => instructionsForMode(text, "manos"));
                     const channel = channelRef.current;
                     // La sesión nació con las reglas del modo con pantalla: se le entregan las de manos libres.
                     if (channel && channel.readyState === "open") try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_mode", delegation_id: null, content: LIVE_VIEW_INSTRUCTION })); } catch { /* sigue con las reglas anteriores */ }

@@ -16,6 +16,12 @@ export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el prof
 /** Modo con pantalla (PC o navegador del teléfono): el profesional ya mira la pantalla, sin pantalla del micrófono. */
 export const LIVE_SCREEN_MODE_INSTRUCTION = "Modo con pantalla: el profesional está mirando la pantalla (computador o navegador del teléfono). No uses show_app. Si pide volver al micrófono o a manos libres, llama show_microphone: la app pasa a manos libres. Cuando pida ver, abrir o mostrar algo, ábrelo con open_patient_record u open_section: la app lleva la vista al punto de interés y el resultado trae point.inView. Si point.inView es false, o lo pedido no cabe entero, usa scroll_screen hasta dejarlo a la vista. Confirma en una frase corta qué quedó a la vista; no leas en voz alta lo que ya está viendo salvo que lo pida.";
 
+/** Cambia en un instructivo ya armado la regla de mostrar de un modo a la del otro (cuando la sesión cambia de modo a mitad de camino). */
+export function instructionsForMode(text: string, mode: "manos" | "pantalla"): string {
+  const [from, to] = mode === "manos" ? [LIVE_SCREEN_MODE_INSTRUCTION, LIVE_VIEW_INSTRUCTION] : [LIVE_VIEW_INSTRUCTION, LIVE_SCREEN_MODE_INSTRUCTION];
+  return text.includes(from) ? text.replace(from, () => to) : text;
+}
+
 export const liveViewFunctions = [{
   type: "function" as const, name: "show_app", strict: false,
   description: "Retira la pantalla grande del micrófono para que el profesional vea la app tal como quedó (la ficha, la evolución, el documento o la agenda que abriste). La conversación sigue y espera hasta 15 segundos de silencio antes de apagarse. Úsala solo cuando pida «muéstrame» o equivalente, después de abrir la pantalla correcta.",
