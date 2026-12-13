@@ -10,7 +10,7 @@ import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
 import { changeZoom } from "./live-zoom.ts";
-import { adjustOpenImage } from "./live-image-view.ts";
+import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
 
 export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 
@@ -296,7 +296,12 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
-  if (name === "zoom_screen") return changeZoom(args.action, args.percent);
+  if (name === "zoom_screen") {
+    const screen = changeZoom(args.action, args.percent);
+    // Con una radiografía abierta, agrandar también la imagen: el zoom de la página sola no la agranda dentro de su marco.
+    const image = await zoomScreenWithImage(args.action, args.percent);
+    return image ? { ...screen, message: screen.message + image } : screen;
+  }
   if (name === "adjust_image") return adjustOpenImage(args);
   const dialog = activeDialog();
   if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };

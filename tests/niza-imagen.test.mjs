@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { IMAGE_ZOOM_STEPS, nextImageZoom, LIVE_IMAGE_VIEW_INSTRUCTION } from "../lib/live-image-view.ts";
+import { LIVE_ZOOM_INSTRUCTION } from "../lib/live-zoom.ts";
 import { liveUiNames } from "../lib/live-ui.ts";
 import { nizaInstructions } from "../lib/niza-instructions.ts";
 
@@ -29,4 +30,13 @@ test("el visor y el desplazamiento son suaves", () => {
   const lienzo = readFileSync(new URL("../components/image-lienzo.tsx", import.meta.url), "utf8");
   assert.match(lienzo, /data-testid="image-frame"/);
   assert.match(lienzo, /image-zoom-in/);
+});
+
+test("el zoom de pantalla también agranda la imagen abierta y el control es compacto en vertical", () => {
+  const ui = readFileSync(new URL("../lib/live-ui.ts", import.meta.url), "utf8");
+  assert.match(ui, /zoomScreenWithImage\(args\.action, args\.percent\)/);
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /flex flex-col items-center rounded-full[^"]*"[^>]*niza-zoom|aria-label="Tamaño de la pantalla y de la imagen abierta"/);
+  assert.match(panel, /zoomScreenWithImage\("in"\)/);
+  assert.match(LIVE_ZOOM_INSTRUCTION, /adjust_image/);
 });
