@@ -74,7 +74,12 @@ export async function POST(request: Request) {
     const [duplicate] = await db.select({id:payments.id}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,id))).limit(1);
     if (duplicate) return json({error:"Esta operación ya está registrada. Revisa la cartola antes de continuar."},409);
     // Conditional write avoids replacing evidence during a concurrent scan.
-    await env.BUCKET.put(keyFor(ownerId,patientId,budgetId,id),bytes,{httpMetadata:{contentType:mime},onlyIf:{etagDoesNotMatch:"*"},customMetadata:{amount:String(fields.amount),method:fields.method,date:fields.date,imageId}});
+    const storageKey = keyFor(ownerId,patientId,budgetId,id);
+    const stored = await env.BUCKET.put(storageKey,bytes,{httpMetadata:{contentType:mime},onlyIf:{etagDoesNotMatch:"*"},customMetadata:{amount:String(fields.amount),method:fields.method,date:fields.date,imageId}});
+    if (!stored) {
+      const previous = await env.BUCKET.head(storageKey);
+      if (!previous || previous.customMetadata?.amount !== String(fields.amount) || previous.customMetadata?.method !== fields.method || previous.customMetadata?.date !== fields.date) return json({error:"Ya existe una lectura distinta de esta operación. Revisa el comprobante antes de registrar."},409);
+    }
     return json({requestId:id,amount:fields.amount,method:fields.method,date:fields.date,provider,operation});
   } catch { return json({error:"No se pudo leer el comprobante. Intenta nuevamente."},503); }
 }
