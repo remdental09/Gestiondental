@@ -2,6 +2,9 @@ name: SpeakDent LAB - entorno aislado
 on:
   push:
     branches: [feat/speakdent-lab]
+  pull_request:
+    branches: [feat/payment-receipt-scan]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   lab:
+    if: github.event_name != 'pull_request' || github.head_ref == 'feat/speakdent-lab'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
