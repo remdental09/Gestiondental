@@ -52,7 +52,10 @@ jobs:
           node scripts/verify-lab-config.mjs
           node scripts/verify-lab-config.mjs dist/server/wrangler.json
           node scripts/apply-lab-migrations.mjs --remote
-          pnpm exec wrangler deploy --config dist/server/wrangler.json
+          # The private custom domain is managed separately in Cloudflare; CI must not mutate routes.
+          tag="lab-${GITHUB_SHA:0:12}"
+          pnpm exec wrangler versions upload --config dist/server/wrangler.json --tag "$tag"
+          pnpm exec wrangler versions deploy --config dist/server/wrangler.json --version-tag "$tag" --percentage 100 --yes
       - name: Configurar IA LAB si hay clave exclusiva
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
