@@ -11,8 +11,8 @@ export function haloLightField(level: number, time: number, reducedMotion = fals
   return {
     strength,
     radius: reducedMotion ? 115 : 107 + 8 * strength,
-    dx: motion * 2.5 * Math.sin(phase * 2.1),
-    dy: motion * 2.5 * Math.cos(phase * 1.7),
+    dx: motion === 0 ? 0 : motion * 2.5 * Math.sin(phase * 2.1),
+    dy: motion === 0 ? 0 : motion * 2.5 * Math.cos(phase * 1.7),
   };
 }
 
