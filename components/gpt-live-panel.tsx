@@ -3,6 +3,7 @@
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
+import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { acquireMicStream, releaseMicStream } from "@/lib/mic-stream";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_MODE_KEY, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
@@ -217,6 +218,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const streamRef = useRef<MediaStream | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
+  const voiceHaloRef = useRef<NizaVoiceHalo | null>(null);
+  const haloElementRef = useRef<HTMLSpanElement | null>(null);
+  const haloSpeakingRef = useRef(false);
+  const [haloSpeaking, setHaloSpeaking] = useState(false);
+  const paintVoiceHalo = (level: number, speaking: boolean) => {
+    const active = voiceStatusRef.current === "connected" && speaking;
+    if (haloSpeakingRef.current !== active) {
+      haloSpeakingRef.current = active;
+      setHaloSpeaking(active);
+    }
+    const halo = haloElementRef.current;
+    if (!halo) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const visible = voiceStatusRef.current === "connected";
+    halo.style.opacity = String(!visible ? 0 : reduced ? (active ? 0.55 : 0) : Math.min(0.83, level * 1.35 + (active ? 0.22 : 0)));
+    halo.style.transform = reduced ? "none" : "scale(" + (0.96 + level * 0.16) + ")";
+  };
   // «Muéstrame» / «vuelve al micrófono»: ver lib/live-view.ts. viewing = Niza está mostrando algo;
   // returnToMic = al terminar la conversación se vuelve a la pantalla del micrófono; launcherRef/launcherUsedRef = estado de esa pantalla.
   const viewingRef = useRef(false);
@@ -298,6 +316,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     releaseMicStream(streamRef.current);
     streamRef.current = null;
     viewingRef.current = false;
+    voiceHaloRef.current?.close();
+    voiceHaloRef.current = null;
+    haloSpeakingRef.current = false;
+    setHaloSpeaking(false);
     remoteStreamRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
   }, []);
@@ -442,6 +464,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const startSession = async () => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
     unlockSpeech(); // permiso local de audio dentro del toque del profesional.
+    // Preparar solo el medidor visual durante el gesto; no cambia la reproducción.
+    voiceHaloRef.current?.close();
+    voiceHaloRef.current = floating ? new NizaVoiceHalo() : null;
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
     efficiencyRef.current=emptyEfficiency();
@@ -475,7 +500,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       peerRef.current = peer;
       stream.getTracks().forEach(track => peer.addTrack(track, stream));
       peer.ontrack = event => {
+        if (peerRef.current !== peer) return;
         remoteStreamRef.current = event.streams[0];
+        if (event.streams[0] && event.track.kind === "audio") voiceHaloRef.current?.attach(event.streams[0], paintVoiceHalo);
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0];
         void audioRef.current.play().catch(() => setError("Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
@@ -1268,12 +1295,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
           <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? "Niza te escucha. Pregunta con calma." : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
         </div>
-        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"flex size-44 flex-col items-center justify-center gap-2 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white motion-safe:animate-pulse" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
+        <div className="relative isolate shrink-0">
+          {listening && <span ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" className="pointer-events-none absolute -inset-8 rounded-full opacity-0" style={{ background: "radial-gradient(circle, rgba(65,145,255,0.85) 53%, rgba(62,132,248,0.70) 65%, rgba(85,153,255,0.48) 75%, rgba(120,175,255,0.18) 86%, rgba(120,175,255,0) 100%)" }} />}
+        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex size-44 flex-col items-center justify-center gap-2 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" + (haloSpeaking ? "" : " motion-safe:animate-pulse") : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? "Escuchando" : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
+        </div>
         {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
