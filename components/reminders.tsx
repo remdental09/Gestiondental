@@ -8,6 +8,7 @@ import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { parseSpokenReminder } from "@/lib/reminder-dictation";
 import { Input } from "@/components/ui/input";
 import { playIntakeChime } from "@/lib/intake-alert";
+import { currentNizaMode, NIZA_MODE_EVENT } from "@/lib/install-app";
 import { REMINDERS_UPDATED_EVENT } from "@/lib/live-reminders";
 import {
   addDays, chileParts, countdown, dayLabel, DEFAULT_REMINDER_TIME, dueReminders, MAX_REMINDER_DAYS, MAX_REMINDER_REPEAT_DAYS, MAX_REMINDER_REPEAT_HOURS,
@@ -151,8 +152,23 @@ export function ReminderTiming({ remindDays, repeatEvery, onChange, tone = "lila
  * «Entendido» (sigue la frecuencia), «Hecho» (no vuelve), «Más tarde» y cambiar la frecuencia y los días ahí mismo.
  */
 export function ReminderAlert({ items, now, quietKeys = [], onAct, onOpenPatient }: { items: Reminder[]; now: Date; quietKeys?: string[]; onAct: (body: Record<string, unknown>) => Promise<Reminder | null>; onOpenPatient?: (id: number) => void }) {
-  const due = dueReminders(items, now, new Set(quietKeys));
-  const current = due[0];
+  // En manos libres (conduciendo, conversando con Niza) no sale ni suena ningún recordatorio: lo que vence ahí
+  // queda callado y no salta de golpe al volver al modo con pantalla (sigue a la vista en el panel y los post-it).
+  const [handsFree, setHandsFree] = useState(false);
+  const [swallowed, setSwallowed] = useState<string[]>([]);
+  useEffect(() => {
+    const sync = () => setHandsFree(currentNizaMode() === "manos");
+    sync();
+    window.addEventListener(NIZA_MODE_EVENT, sync);
+    return () => window.removeEventListener(NIZA_MODE_EVENT, sync);
+  }, []);
+  const due = dueReminders(items, now, new Set([...quietKeys, ...swallowed]));
+  const dueKeys = due.map(reminderAlertKey).join("\n");
+  useEffect(() => {
+    if (!handsFree || !dueKeys) return;
+    setSwallowed(previous => { const add = dueKeys.split("\n").filter(key => !previous.includes(key)); return add.length ? [...previous, ...add] : previous; });
+  }, [handsFree, dueKeys]);
+  const current = handsFree ? undefined : due[0];
   const [voice, setVoice] = useState(true);
   const [editing, setEditing] = useState<{ remindDays: number; repeatEvery: number } | null>(null);
   const [busy, setBusy] = useState(false);
