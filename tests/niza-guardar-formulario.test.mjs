@@ -7,12 +7,14 @@ test("reconoce los botones que guardan un formulario y no los destructivos", () 
   for (const label of ["Eliminar", "Anular cita", "Cerrar", "Guardar y enviar PDF", "Cancelar", "Emitir"]) assert.equal(isSaveButton(label), false, label);
 });
 
-test("ventana cerrada sin avisos: guardó, pero no se dice «verificado»", () => {
+test("ventana cerrada sin avisos: la pantalla lo aceptó, pero no se da por guardado sin releer", () => {
   const out = saveOutcome({ hadDialog: true, stillOpen: false, alerts: [], pendingFields: [] });
-  assert.equal(out.done, true);
+  assert.equal(out.accepted, true);
   assert.equal(out.closed, true);
-  assert.equal("verified" in out, false);
-  assert.match(out.message, /no digas «verificado»/);
+  assert.equal(out.done, false);
+  assert.equal("verified" in out && out.verified, false);
+  assert.match(out.message, /aún NO prueba/);
+  assert.match(out.message, /relee el dato/);
 });
 
 test("ventana abierta con aviso o campos pendientes: no guardó", () => {
