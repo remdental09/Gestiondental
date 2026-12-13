@@ -46,6 +46,9 @@ export function BudgetPaymentDialog({
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(false);
   const [receipt, setReceipt] = useState<{provider:string;operation:string}|null>(null);
+  const [receiptFile, setReceiptFile] = useState<File|null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  useEffect(() => { if (!receiptFile) { setPreviewUrl(""); return; } const url = URL.createObjectURL(receiptFile); setPreviewUrl(url); return () => URL.revokeObjectURL(url); }, [receiptFile]);
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const scanVersion = useRef(0);
@@ -66,6 +69,7 @@ export function BudgetPaymentDialog({
   useEffect(() => {
     if (!open || !budget) return;
     setReceipt(null);
+    setReceiptFile(null);
     setReading(false);
     setAmountText("");
     setMethod("");
@@ -103,7 +107,7 @@ export function BudgetPaymentDialog({
       if (!Number.isSafeInteger(data.amount) || data.amount < 1 || !PAYMENT_METHODS.includes(data.method) || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !/^voucher-[a-f0-9]{64}$/.test(data.requestId)) throw new Error("Respuesta del comprobante inválida.");
       setAmountText(String(data.amount)); setMethod(data.method); setPaidOn(data.date);
       setConcept([data.provider,data.operation ? "Operación "+data.operation : ""].filter(Boolean).join(" · ").slice(0,240));
-      setRequestId(data.requestId); setReceipt({provider:data.provider,operation:data.operation});
+      setRequestId(data.requestId); setReceipt({provider:data.provider,operation:data.operation}); setReceiptFile(prepared.file);
     } catch (caught) { if (version === scanVersion.current) setError(caught instanceof Error ? caught.message : "No se pudo leer el comprobante."); }
     finally { if (version === scanVersion.current) setReading(false); }
   };
@@ -154,10 +158,10 @@ export function BudgetPaymentDialog({
           <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
           <p className="text-xs text-[#6e6b7b]">Tarjetas y transferencias. No fotografíes tarjetas, claves ni datos completos de tarjeta. La lectura no verifica que el dinero haya llegado.</p>
           {reading && <p role="status" className="text-sm">Leyendo comprobante…</p>}
-          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar.</p><p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p><Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
+          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p><Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
         </section>
         <label className="block space-y-1 text-sm font-medium">Monto del pago (CLP)
-          <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
+          <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} readOnly={Boolean(receipt)} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
         </label>
         {current && budget.items.length > 1 && <fieldset className="space-y-2 rounded-xl border border-[#efe8e2] p-3 text-sm" data-testid="payment-apply">
           <legend className="px-1 text-sm font-medium">Aplicar a</legend>
@@ -183,13 +187,13 @@ export function BudgetPaymentDialog({
             })}</ul>}
         </fieldset>}
         <label className="block space-y-1 text-sm font-medium">Medio de pago
-          <select className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={method} onChange={event => setMethod(event.target.value as PaymentMethod | "")} required>
+          <select className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm" value={method} disabled={Boolean(receipt)} onChange={event => setMethod(event.target.value as PaymentMethod | "")} required>
             <option value="">Seleccionar…</option>
             {PAYMENT_METHODS.map(value => <option key={value} value={value}>{PAYMENT_METHOD_LABEL[value]}</option>)}
           </select>
         </label>
         <label className="block space-y-1 text-sm font-medium">Fecha del pago
-          <Input type="date" value={paidOn} max={today} onChange={event => setPaidOn(event.target.value)} required/>
+          <Input type="date" value={paidOn} readOnly={Boolean(receipt)} max={today} onChange={event => setPaidOn(event.target.value)} required/>
         </label>
         <label className="block space-y-1 text-sm font-medium">Concepto (opcional)
           <Input maxLength={240} value={concept} onChange={event => setConcept(event.target.value)} placeholder="Abono de tratamiento"/>
