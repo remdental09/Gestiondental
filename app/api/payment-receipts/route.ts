@@ -44,9 +44,9 @@ export async function POST(request: Request) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const mime = imageType(bytes);
     if (!mime || mime!==file.type) return json({error:"Usa una imagen JPG, PNG o WebP válida."},400);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const id = "voucher-" + Array.from(digest,n=>n.toString(16).padStart(2,"0")).join("");
-    const [prior] = await db.select({id:payments.id}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,id))).limit(1);
+    const imageDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const imageId = "voucher-" + Array.from(imageDigest,n=>n.toString(16).padStart(2,"0")).join("");
+    const [prior] = await db.select({id:payments.id}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,imageId))).limit(1);
     if (prior) return json({error:"Esta misma imagen ya está asociada a un pago registrado."},409);
     const quotaError = await checkUploadQuota(env.DB,ownerId,file.size);
     if (quotaError) return json({error:quotaError},413);
@@ -63,9 +63,19 @@ export async function POST(request: Request) {
     const data = await response.json() as {choices?:{message?:{content?:string}}[]};
     const fields = JSON.parse(data.choices?.[0]?.message?.content || "null");
     if (!fields || fields.status !== "approved" || !Number.isSafeInteger(fields.amount) || fields.amount<1 || fields.amount>1000000000 || !methods.includes(fields.method) || typeof fields.date!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(fields.date)) return json({error:"No se identificó un pago aprobado con monto, medio y fecha legibles. Verifica el comprobante o registra manualmente."},422);
-    // Draft object is private; only a matching committed payment permits reading via GET.
-    await env.BUCKET.put(keyFor(ownerId,patientId,budgetId,id),bytes,{httpMetadata:{contentType:mime}});
-    return json({requestId:id,amount:fields.amount,method:fields.method,date:fields.date,provider:typeof fields.provider==="string"?fields.provider.slice(0,60):"",operation:typeof fields.operation==="string"?fields.operation.slice(0,80):""});
+    const provider = typeof fields.provider === "string" ? fields.provider.slice(0,60) : "";
+    const operation = typeof fields.operation === "string" ? fields.operation.slice(0,80) : "";
+    const normalize = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+    // Provider + date + operation is stable across photographs, when clearly legible.
+    // Amount is deliberately excluded: a misread amount must not defeat duplicate detection.
+    const reference = normalize(provider) && normalize(operation).length >= 5 ? normalize(provider) + ":" + fields.date + ":" + normalize(operation) : "";
+    const digest = reference ? new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(reference))) : imageDigest;
+    const id = "voucher-" + Array.from(digest,n=>n.toString(16).padStart(2,"0")).join("");
+    const [duplicate] = await db.select({id:payments.id}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,id))).limit(1);
+    if (duplicate) return json({error:"Esta operación ya está registrada. Revisa la cartola antes de continuar."},409);
+    // Conditional write avoids replacing evidence during a concurrent scan.
+    await env.BUCKET.put(keyFor(ownerId,patientId,budgetId,id),bytes,{httpMetadata:{contentType:mime},onlyIf:{etagDoesNotMatch:"*"},customMetadata:{amount:String(fields.amount),method:fields.method,date:fields.date,imageId}});
+    return json({requestId:id,amount:fields.amount,method:fields.method,date:fields.date,provider,operation});
   } catch { return json({error:"No se pudo leer el comprobante. Intenta nuevamente."},503); }
 }
 export async function GET(request: Request) {
