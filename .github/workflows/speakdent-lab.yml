@@ -1,0 +1,76 @@
+name: SpeakDent LAB - entorno aislado
+on:
+  push:
+    branches: [feat/speakdent-lab]
+  pull_request:
+    branches: [feat/payment-receipt-scan]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # A pending PR validation must never cancel a real LAB deployment.
+  group: speakdent-lab-${{ github.event_name == 'pull_request' && 'review' || 'deploy' }}
+  cancel-in-progress: false
+jobs:
+  lab:
+    if: github.event_name != 'pull_request' || github.head_ref == 'feat/speakdent-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Verificar identidad y esquema LAB
+        run: |
+          node scripts/verify-lab-config.mjs
+          node scripts/apply-lab-migrations.mjs
+      - name: Tipos y pruebas
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm test
+      - name: Compilar exclusivamente Worker LAB
+        run: |
+          SPEAKDENT_LAB_BUILD=1 pnpm build
+          node scripts/verify-lab-config.mjs dist/server/wrangler.json
+      # LAB activation authorized after the dedicated secret was configured. Never deploy production.
+      # A push triggers this workflow only on the LAB branch. Shell guards below fail visibly on any other repository or branch.
+      - name: Publicar solo LAB
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_LAB_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN || secrets.CLOUDFLARE_TOKEN || secrets.CF_TOKEN || secrets.WRANGLER_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '0c75fd761034e8a90636abd48229aca6'
+        run: |
+          test "$GITHUB_REPOSITORY_ID" = '1438338583'
+          test "$GITHUB_REF" = 'refs/heads/feat/speakdent-lab'
+          test -n "$CLOUDFLARE_API_TOKEN"
+          node scripts/verify-lab-config.mjs
+          node scripts/verify-lab-config.mjs dist/server/wrangler.json
+          node scripts/apply-lab-migrations.mjs --remote
+          # The private custom domain is managed separately in Cloudflare; CI must not mutate routes.
+          tag="lab-${GITHUB_SHA:0:12}"
+          pnpm exec wrangler versions upload --config dist/server/wrangler.json --tag "$tag" | tee "$RUNNER_TEMP/lab-version.txt"
+          version_id=$(sed -nE "s/.*Worker Version ID: ([0-9a-f-]{36}).*/\1/p" "$RUNNER_TEMP/lab-version.txt" | tail -1)
+          test -n "$version_id"
+          pnpm exec wrangler versions deploy --config dist/server/wrangler.json --version-id "$version_id" --percentage 100 --yes
+      - name: Configurar IA LAB si hay clave exclusiva
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_LAB_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN || secrets.CLOUDFLARE_TOKEN || secrets.CF_TOKEN || secrets.WRANGLER_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '0c75fd761034e8a90636abd48229aca6'
+          OPENAI_LAB_API_KEY: ${{ secrets.OPENAI_LAB_API_KEY }}
+        run: |
+          node scripts/verify-lab-config.mjs dist/server/wrangler.json
+          test "$GITHUB_REPOSITORY_ID" = '1438338583'
+          test "$GITHUB_REF" = 'refs/heads/feat/speakdent-lab'
+          if [ -z "$OPENAI_LAB_API_KEY" ]; then
+            echo 'IA LAB pendiente: falta el secreto OPENAI_LAB_API_KEY.' >&2
+            exit 1
+          else
+            printf '%s' "$OPENAI_LAB_API_KEY" | pnpm exec wrangler secret put OPENAI_API_KEY --config dist/server/wrangler.json
+          fi
