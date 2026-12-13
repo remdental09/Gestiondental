@@ -157,3 +157,17 @@ test('receta por voz: el envío por correo no abre ventana emergente (el sí es 
   assert.match(tool.description, /email=true/);
   assert.ok(NIZA_EXAMPLES.some(item => item.call?.args?.email === true));
 });
+
+// ---- Relectura de la pantalla tras escribir (datos ficticios) ----
+import { confirmFormWrites } from "../lib/live-form.ts";
+test("relectura: lo escrito queda en la caja (con formato distinto) y se confirma", () => {
+  const after = [{ label: "Motivo", value: "Dolor al masticar", kind: "texto" }, { label: "Teléfono", value: "+56 9 1234 5678", kind: "texto" }, { label: "Día", value: "2027-01-05", kind: "fecha" }, { label: "Vía", value: "Oral", kind: "lista" }, { label: "Notas", value: "", kind: "texto" }];
+  const out = confirmFormWrites([{ label: "Motivo", value: "dolor al masticar" }, { label: "Teléfono", value: "912345678" }, { label: "Día", value: "2027-01-05" }, { label: "Vía", value: "Oral" }, { label: "Notas", value: "" }], after);
+  assert.equal(out.unconfirmed.length, 0);
+  assert.equal(out.confirmed.length, 5);
+});
+test("relectura: si la app revirtió, recortó o quitó la caja, no se confirma", () => {
+  const after = [{ label: "Motivo", value: "Dolor", kind: "texto" }, { label: "Vía", value: "", kind: "lista" }];
+  const out = confirmFormWrites([{ label: "Motivo", value: "Dolor al masticar" }, { label: "Vía", value: "Oral" }, { label: "Otra", value: "x" }, { label: "Vacía", value: "" }], after);
+  assert.deepEqual(out.unconfirmed.map(item => item.label), ["Motivo", "Vía", "Otra", "Vacía"]);
+});

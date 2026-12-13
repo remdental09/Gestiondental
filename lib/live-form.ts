@@ -233,11 +233,30 @@ export function formProgress(boxes: FormBox[], guide: FormGuide, finish = false)
   };
 }
 
+const comparable = (value: string) => fold(value).replace(/[^a-z0-9]+/g, "");
+
+/**
+ * Relectura de la pantalla tras escribir: cada caja escrita debe quedar con lo dictado (la app puede reformatear
+ * —máscaras, mayúsculas, formato de fecha—, pero no revertir ni recortar). Lo que no calza se pregunta de nuevo.
+ */
+export function confirmFormWrites(intended: Array<{ label: string; value: string }>, after: FormBox[]): { confirmed: string[]; unconfirmed: Array<{ label: string; expected: string; actual: string }> } {
+  const confirmed: string[] = [], unconfirmed: Array<{ label: string; expected: string; actual: string }> = [];
+  for (const item of intended) {
+    const box = after.find(candidate => candidate.label === item.label);
+    const expected = comparable(item.value), actual = comparable(box?.value ?? "");
+    // Vacío dictado = vacío releído. Si no, la caja debe contener todo lo escrito (puede agregar formato, no perder texto).
+    const ok = !!box && (expected === "" ? actual === "" : actual.includes(expected) || (/^\d+$/.test(expected) && actual.replace(/^0+/, "") === expected.replace(/^0+/, "")));
+    if (ok) confirmed.push(cleanLabel(item.label));
+    else unconfirmed.push({ label: cleanLabel(item.label), expected: item.value, actual: box?.value ?? "" });
+  }
+  return { confirmed, unconfirmed };
+}
+
 export const liveFormFunctions = [{
   type: "function" as const,
   name: "fill_form",
   strict: false,
-  description: "Dictado guiado en el formulario ABIERTO con varias cajas (anamnesis, agendar o editar cita, editar datos, endodoncia, ortodoncia, implantes, controles, notas…), 100% por voz: el profesional tiene guantes, nunca le pidas tocar la pantalla. Lee las cajas visibles con su título, en el orden del formulario. Si dice el título («en motivo pon dolor», «observaciones: sin novedades»), pasa lo que dijo tal cual en dictado: la app lo corta por título. Si dicta sin decir la caja, pásalo en respuesta: va a la caja que preguntaste (nextQuestion) o, si no preguntaste ninguna, la app devuelve askTarget y debes preguntar «¿en qué caja lo pongo?» con sus opciones; luego llama con target. Sin nada dictado, empieza la guía: pregunta SOLO nextQuestion, una caja a la vez. «Siguiente» o «no lleva» saltan una caja opcional (queda sin registrar); «no», «nada», «ninguna» o «sin alergias» son respuestas y se escriben tal cual. Con «listo» o «eso es todo» llama finish=true. Cuando done=true, lee summary en voz alta y pregunta si guarda; con su sí pulsa el botón de guardar con press_button. Una sola caja (como el dictado de evolución) no necesita guía. No la uses para receta y documentos (fill_clinical_document), nuevo ingreso (fill_new_patient_form) ni presupuestos.",
+  description: "Dictado guiado en el formulario ABIERTO con varias cajas (anamnesis, agendar o editar cita, editar datos, endodoncia, ortodoncia, implantes, controles, notas…), 100% por voz: el profesional tiene guantes, nunca le pidas tocar la pantalla. Lee las cajas visibles con su título, en el orden del formulario. Si dice el título («en motivo pon dolor», «observaciones: sin novedades»), pasa lo que dijo tal cual en dictado: la app lo corta por título. Si dicta sin decir la caja, pásalo en respuesta: va a la caja que preguntaste (nextQuestion) o, si no preguntaste ninguna, la app devuelve askTarget y debes preguntar «¿en qué caja lo pongo?» con sus opciones; luego llama con target. Sin nada dictado, empieza la guía: pregunta SOLO nextQuestion, una caja a la vez. «Siguiente» o «no lleva» saltan una caja opcional (queda sin registrar); «no», «nada», «ninguna» o «sin alergias» son respuestas y se escriben tal cual. Con «listo» o «eso es todo» llama finish=true. Tras escribir, SpeakDent relee la pantalla: con verified=true las cajas quedaron como se dictaron; con unconfirmed, esa caja no quedó y debes volver a dictarla, sin decir que está lista. Cuando done=true, lee summary en voz alta y pregunta si guarda; con su sí pulsa el botón de guardar con press_button. Una sola caja (como el dictado de evolución) no necesita guía. No la uses para receta y documentos (fill_clinical_document), nuevo ingreso (fill_new_patient_form) ni presupuestos.",
   parameters: {
     type: "object",
     properties: {

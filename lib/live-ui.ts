@@ -4,7 +4,7 @@ import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from ".
 import { DIALOG_CLOSE } from "./live-cleanup.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
-import { cleanLabel, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
+import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
@@ -421,6 +421,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   if (formGuide.form !== key || formScope?.deref() !== scope) { formGuide = newGuide(key); formScope = scope ? new WeakRef(scope) : null; }
   const plan = planForm(entries.map(entry => entry.box), args, formGuide);
   const written: string[] = [];
+  const intended: Array<{ label: string; value: string }> = [];
   let emailWritten = "";
   const problems = [...plan.problems];
   for (const item of plan.writes) {
@@ -432,11 +433,12 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     if (entry.element instanceof HTMLSelectElement) {
       const options = Array.from(entry.element.options);
       const optionItems = options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index }));
-      if (!item.text) { setNativeValue(entry.element, ""); written.push(name); continue; }
+      if (!item.text) { setNativeValue(entry.element, ""); intended.push({ label: entry.box.label, value: "" }); written.push(name); continue; }
       let picked = pickButton(normalizedProfile ?? item.text, optionItems.filter(option => Boolean(options[option.index].value)));
       if (!picked.match && !picked.ambiguous) picked = pickButton(spokenOption(item.text), optionItems.filter(option => Boolean(options[option.index].value)));
       if (!picked.match) { problems.push(picked.ambiguous ? `En «${name}» hay varias opciones parecidas: ${picked.ambiguous.join(", ")}. Pregunta cuál.` : `«${item.text}» no está entre las opciones de «${name}»: ${options.map(option => option.textContent?.trim()).filter(Boolean).slice(0, 10).join(", ")}.`); continue; }
       setNativeValue(entry.element as Control, options[picked.match.index].value);
+      intended.push({ label: entry.box.label, value: optionItems[picked.match.index].label });
       written.push(name);
       continue;
     }
@@ -444,11 +446,16 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     if (value === null) { problems.push(isEmailField(entry.element as unknown as { type?: string }, entry.box.label) ? `No entendí el correo «${item.text}». ${EMAIL_SPELL_HINT}` : `No entendí «${item.text}» para «${name}». Pregunta ${entry.box.kind === "hora" ? "la hora (por ejemplo «diez y media»)" : "la fecha (día, mes y año)"}.`); continue; }
     if (value && isEmailField(entry.element as unknown as { type?: string }, entry.box.label)) emailWritten = value;
     const previous = String(entry.element.value ?? "").trim();
-    setNativeValue(entry.element, item.append && previous && value ? previous + (/[.!?]$/.test(previous) ? " " : ". ") + value.charAt(0).toLocaleUpperCase("es-CL") + value.slice(1) : value);
+    const finalValue = item.append && previous && value ? previous + (/[.!?]$/.test(previous) ? " " : ". ") + value.charAt(0).toLocaleUpperCase("es-CL") + value.slice(1) : value;
+    setNativeValue(entry.element, finalValue);
+    intended.push({ label: entry.box.label, value: finalValue });
     written.push(value ? name : `${name}: vacía`);
   }
   if (plan.writes.length) await new Promise(resolve => setTimeout(resolve, 150));
   const after = formBoxes(additionalProfileScope).map(entry => entry.box);
+  // Relectura de la pantalla: lo escrito debe haber quedado en las cajas.
+  const reread = confirmFormWrites(intended, after);
+  for (const miss of reread.unconfirmed) problems.push(`La caja «${miss.label}» no quedó con lo dictado (se ve «${miss.actual.slice(0, 80)}»). Vuelve a dictarla y revisa.`);
   const progress = formProgress(after, plan.guide, args.finish === true);
   formGuide = { ...progress.guide, ...(plan.guide.pending ? { pending: plan.guide.pending } : {}) };
   if (plan.askTarget) formGuide.asked = undefined;
@@ -465,6 +472,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     ...(!problems.length && !progress.done ? { inProgress: true } : {}), written, ...(problems.length ? { problems } : {}), ...(plan.askTarget ? { askTarget: plan.askTarget } : {}),
     ...(progress.nextQuestion && !plan.askTarget ? { nextQuestion: progress.nextQuestion } : {}),
     ...(progress.done || args.finish === true ? { summary: progress.summary } : {}),
+    ...(intended.length ? (reread.unconfirmed.length ? { verified: false, unconfirmed: reread.unconfirmed.map(miss => miss.label) } : { verified: true, verifiedBy: "pantalla" }) : {}),
     boxes: progress.boxes, message,
   };
 }
