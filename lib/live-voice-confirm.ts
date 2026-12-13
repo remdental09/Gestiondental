@@ -57,6 +57,19 @@ export function takeVoiceConfirmation(name: string, args: Record<string, unknown
   return item.expires > now && item.key === voiceActionKey(name, args);
 }
 
+/**
+ * Agendar con la orden completa (paciente, día y hora) no repite «¿lo hago?» (13-dic-2026, un probador en el auto: «Niza pide
+ * confirmar mucho»). La orden expresa del profesional ya autoriza crearla; la cita se relee después y se puede mover o cancelar
+ * (esas dos sí piden el «sí» hablado). Si falta paciente, día u hora, sigue preguntando.
+ */
+export function ordersAppointmentDirectly(name: string, args: Record<string, unknown>): boolean {
+  if (name !== "create_appointment") return false;
+  const patient = (typeof args.fullName === "string" && args.fullName.trim().length > 1) || Number.isInteger(args.patientId);
+  const day = typeof args.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.day);
+  const time = typeof args.time === "string" && /^\d{1,2}:\d{2}$/.test(args.time.trim());
+  return patient && day && time;
+}
+
 /** Datos para enviar al servidor: sin el confirmationId (es solo de la conversación). */
 export function withoutVoiceConfirmation<T extends Record<string, unknown>>(args: T): Omit<T, "confirmationId"> {
   const copy = { ...args };
