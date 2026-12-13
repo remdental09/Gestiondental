@@ -159,3 +159,16 @@ test('si el micrófono llega después de abrir la sesión o cambia el <audio>, s
   stop();
   t.mock.timers.reset();
 });
+
+test('al terminar la conversación el micrófono se apaga de inmediato para que la música del teléfono reanude', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  const i = src.indexOf('releaseMicStream(streamRef.current);\n');
+  assert.ok(i > 0);
+  const after = src.slice(i, i + 700);
+  assert.match(after, /releaseMicHold\(\);/);
+  assert.match(after, /setCallAudioSession\(false\);/);
+  assert.doesNotMatch(src, /niza-button-volume/);
+  assert.match(src, /localStorage\.removeItem\(NIZA_BUTTON_VOLUME_KEY\)/);
+  assert.doesNotMatch(src, /getItem\(NIZA_BUTTON_VOLUME_KEY\)/);
+});
