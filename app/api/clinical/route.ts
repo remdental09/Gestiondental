@@ -860,7 +860,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const requestId = string(input.requestId, 80) || null;
       if (requestId) {
         const [existing] = await db.select().from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.requestId, requestId)));
-        if (existing && (existing.patientId !== patientId || existing.budgetId !== budgetId || existing.amount !== amount || existing.method !== method || existing.paidOn !== paidOn || existing.concept !== concept)) return error("Esta solicitud corresponde a un pago distinto.", 409);
+        if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
         if (existing && input.chartHandled === true && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
         if (existing) return Response.json({ note: { id: existing.id, patientId: existing.patientId, date: displayDate(existing.clinicalDate), clinicalDate: existing.clinicalDate, recordedAt: existing.recordedAt, title: existing.title, body: existing.body, backupStatus: existing.backupStatus } });
       }
@@ -1436,7 +1436,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const requestId = string(input.requestId, 80) || null;
       if (requestId) {
         const [existing] = await db.select().from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.requestId, requestId)));
-        if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
+        if (existing && (existing.patientId !== patientId || existing.budgetId !== budgetId || existing.amount !== amount || existing.method !== method || existing.paidOn !== paidOn || existing.concept !== concept)) return error("Esta solicitud corresponde a un pago distinto.", 409);
         if (existing) {
           const linkedScheduleRows = await db.select().from(paymentScheduleAllocations).where(and(eq(paymentScheduleAllocations.ownerId, ownerId), eq(paymentScheduleAllocations.paymentId, existing.id)));
           return Response.json({ payment: { ...paymentView(existing), ...(linkedScheduleRows.length ? { scheduleAllocations: linkedScheduleRows.map(paymentScheduleAllocationView) } : {}) } });
