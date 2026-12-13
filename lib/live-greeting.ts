@@ -38,3 +38,14 @@ export function openingPhrase(fullName: string | null | undefined, pick: number,
 export function greetingInstructions(fullName: string | null | undefined, pick: number, now = new Date()): string {
   return "La sesión acaba de activarse. Saluda ahora mismo, en voz alta y sin esperar a que el profesional hable, con esta frase (puedes variar levemente el tono, sin cambiar el sentido ni agregar nada más): «" + openingPhrase(fullName, pick, now) + "». Después guarda silencio y escucha.";
 }
+
+/** Reanudar sin saludo personal durante las dos horas posteriores a la última sesión. */
+export const GREETING_IDLE_MS = 2 * 60 * 60 * 1000;
+export function shouldGreetAfterIdle(lastActivity: string | null | undefined, now = new Date()): boolean {
+  if (!lastActivity) return true;
+  const last = Date.parse(lastActivity);
+  return Number.isFinite(last) && now.getTime() - last >= GREETING_IDLE_MS;
+}
+
+/** Una reconexión breve no es una presentación nueva. */
+export const RESUME_WITHOUT_GREETING = "Es una reconexión reciente. No saludes, no digas el nombre del profesional ni te presentes de nuevo. Si necesitas indicar que estás lista, di solo «Te escucho». Si hay una tarea pendiente, retómala directamente sin esa frase. Después escucha.";

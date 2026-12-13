@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ASSISTANT_NAME, greetingInstructions, greetingName, OPENER_COUNT, openingPhrase, timeOfDayGreeting } from '../lib/live-greeting.ts';
+import { ASSISTANT_NAME, greetingInstructions, greetingName, OPENER_COUNT, openingPhrase, timeOfDayGreeting, shouldGreetAfterIdle, GREETING_IDLE_MS, RESUME_WITHOUT_GREETING } from '../lib/live-greeting.ts';
 
 // Chile en diciembre es UTC-3.
 const at = (utcHour) => new Date(Date.UTC(2026, 11, 9, utcHour, 0, 0));
@@ -51,7 +51,30 @@ test('sin nombre conocido no deja comas ni huecos raros', () => {
 test('la instrucción pide hablar primero y la sesión la envía al iniciar', () => {
   assert.match(greetingInstructions('Luis', 0, at(18)), /Saluda ahora mismo/);
   const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
-  assert.match(session, /greeting: greetingInstructions\(user\.fullName/);
+  assert.match(session, /greeting: historyAvailable && shouldGreetAfterIdle\(lastActivity, now\)/);
+  assert.match(session, /greetingInstructions\(user\.fullName/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /type: "session\.instructions\.append", event_id: "speakdent_greeting", delegation_id: null/);
+});
+
+test('saludo personal solo al primer acceso o tras dos horas completas', () => {
+  const now = at(18);
+  const previous = ms => new Date(now.getTime() - ms).toISOString();
+  assert.equal(shouldGreetAfterIdle(null, now), true);
+  assert.equal(shouldGreetAfterIdle(previous(0), now), false);
+  assert.equal(shouldGreetAfterIdle(previous(GREETING_IDLE_MS - 1), now), false);
+  assert.equal(shouldGreetAfterIdle(previous(GREETING_IDLE_MS), now), true);
+  assert.equal(shouldGreetAfterIdle(previous(GREETING_IDLE_MS + 1), now), true);
+  assert.equal(shouldGreetAfterIdle(previous(-1), now), false);
+  assert.equal(shouldGreetAfterIdle('invalid', now), false);
+  assert.match(RESUME_WITHOUT_GREETING, /No saludes/);
+  assert.match(RESUME_WITHOUT_GREETING, /tarea pendiente/);
+});
+
+test('historial de sesiones personal y previo al registro nuevo', () => {
+  const route = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /SELECT MAX\(updated_at\) AS last_activity FROM live_session_usage WHERE owner_id = \?/);
+  assert.match(route, /\.bind\(voiceOwner\)\.first/);
+  assert.ok(route.indexOf('SELECT MAX(updated_at)') < route.indexOf('INSERT INTO live_session_usage'));
+  assert.match(route, /: RESUME_WITHOUT_GREETING/);
 });
