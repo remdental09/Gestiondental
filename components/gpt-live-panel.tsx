@@ -1088,7 +1088,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sdp: peer.localDescription?.sdp }),
       });
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { name: string }[] | null };
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
         return;
@@ -1103,7 +1103,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const sendEvent = (event: unknown) => { if (!boundChannel || channelRef.current !== boundChannel || boundChannel.readyState !== "open") return false; boundChannel.send(JSON.stringify(event)); return true; };
       reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
-      enginesRef.current = Array.isArray(data.engines) && data.engines.length ? new EngineSwitch(sendEvent, data.engines) : null;
+      enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
       // Si la llamada anterior se cortó con una tarea abierta, Niza retoma donde quedó.
       greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });

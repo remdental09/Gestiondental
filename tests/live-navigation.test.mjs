@@ -43,7 +43,7 @@ test('voz: solo abre una imagen por su ID en la pestaña de imágenes', () => {
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /imageForVoice\(ownImages,target\.imageId\)/);
   assert.match(page, /voiceFocus=\{voiceImageFocus\?\.patientId===selectedId/);
-  const live = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const live = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(live, /pregunta «¿Cuál abro\?»/);
   assert.match(live, /open_patient_record tab imagenes e imageId/);
 });

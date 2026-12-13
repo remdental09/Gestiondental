@@ -91,7 +91,7 @@ test('manual de Niza: los temas de «Ayuda» citados existen', () => {
 });
 
 test('manual de Niza: está conectado a la voz sin inflar cada sesión', () => {
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(session, /NIZA_MANUAL_INSTRUCTION/);
   assert.match(clinicalRoute, /liveManualFunctions/);

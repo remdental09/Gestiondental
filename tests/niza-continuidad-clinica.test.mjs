@@ -42,7 +42,7 @@ test("si falla la corrección, el revisor conserva el relato literal y solo guar
  assert.match(ui,/if \(literalFallback\) \{ setPatientConfirmed\(false\); voiceRevisionRef.current.clear\(\);/);
 });
 test("Niza continúa con borradores y no confunde avisos con autorización de emisión",()=>{
- const route=read("app/api/live/session/route.ts");
+ const route=(read("app/api/live/session/route.ts") + read("lib/niza-instructions.ts"));
  assert.match(route,/veto arbitrario/);
  assert.match(route,/allowIncompleteDraft=true/);
  assert.match(route,/confirmación farmacológica del profesional/);
