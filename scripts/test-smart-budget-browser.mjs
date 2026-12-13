@@ -89,6 +89,37 @@ try{
     await dialog.locator('input[type="file"]').last().setInputFiles({name:"voucher.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4")});
     await dialog.getByText("Comprobante leído.",{exact:false}).waitFor();
     assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
+    // Paste a real PNG from a synthetic clipboard event, not a file picker.
+    const pasteImage=async()=>page.evaluate(async()=>{
+      const canvas=document.createElement("canvas");canvas.width=120;canvas.height=80;
+      const ctx=canvas.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,120,80);ctx.fillStyle="black";ctx.fillText("LAB $50000",10,30);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+      const data=new DataTransfer();data.items.add(new File([blob],"captura.png",{type:"image/png"}));
+      const target=document.querySelector('[role="dialog"] input[type="number"]');
+      return !target.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+    });
+    const pasteRequest=page.waitForRequest(req=>req.url().endsWith("/api/payment-receipts")&&req.method()==="POST");
+    assert.equal(await pasteImage(),true);
+    assert.ok((await pasteRequest).postData().includes("captura-comprobante.png"));
+    await dialog.getByText("Comprobante leído.",{exact:false}).waitFor();
+    assert.equal(await dialog.getByLabel("Monto del pago (CLP)").inputValue(),"50000");
+    assert.equal(await page.getByTestId("saved-payment").textContent(),"null");
+    assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
+    // A permission-denied browser must offer a real native paste target and preserve the existing receipt.
+    await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{read:()=>Promise.reject(new DOMException("Denied","NotAllowedError"))}}));
+    await dialog.getByRole("button",{name:"Pegar captura",exact:true}).click();
+    await dialog.getByLabel("Pegar imagen del comprobante").waitFor();
+    assert.equal(await dialog.getByLabel("Monto del pago (CLP)").inputValue(),"50000");
+    const textNotIntercepted=await page.evaluate(()=>{const d=new DataTransfer();d.setData("text/plain","texto");return document.querySelector('[role="dialog"] input[maxlength="240"]').dispatchEvent(new ClipboardEvent("paste",{clipboardData:d,bubbles:true,cancelable:true}));});
+    assert.equal(textNotIntercepted,true);
+    // A clipboard read granted from the button also follows the same scanner.
+    await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{read:async()=>{const c=document.createElement("canvas");c.width=80;c.height=80;const b=await new Promise(resolve=>c.toBlob(resolve,"image/png"));return [{types:["image/png"],getType:async()=>b}];}}}));
+    const buttonRequest=page.waitForRequest(req=>req.url().endsWith("/api/payment-receipts")&&req.method()==="POST");
+    await dialog.getByRole("button",{name:"Pegar captura",exact:true}).click();
+    assert.ok((await buttonRequest).postData().includes("captura-comprobante.png"));
+    await dialog.getByText("Comprobante leído.",{exact:false}).waitFor();
+    assert.equal(await dialog.getByRole("button",{name:"Confirmar y registrar"}).isDisabled(),true);
+    assert.equal(await page.getByTestId("saved-payment").textContent(),"null");
     await dialog.getByRole("checkbox",{name:/Ya existe un abono/}).check();
     await dialog.getByRole("button",{name:"Confirmar y registrar"}).click();
     await page.waitForFunction(()=>document.querySelector('[data-testid="saved-payment"]')?.textContent!=="null");

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Camera, ImagePlus } from "lucide-react";
+import { Camera, ImagePlus, ClipboardPaste } from "lucide-react";
 import { prepareImageUpload, convertReceiptImage } from "@/lib/image-compress";
 import { budgetTotals } from "@/lib/budget-plans";
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from "@/lib/dictation/spoken";
@@ -12,6 +12,13 @@ import { santiagoDateISO } from "@/app/agenda-week";
 import type { BudgetPlan } from "@/components/budget-plan";
 import { cartola, splitAcross, type Allocation, type AllocPayment } from "@/lib/payment-allocation";
 import { ITEM_STATUS_LABEL, itemStatus } from "@/lib/budget-plans";
+
+// Only image bytes are accepted from the clipboard; never read text, HTML or links.
+const clipboardImageTypes = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"];
+function clipboardReceiptFile(blob: Blob): File {
+  const extension = blob.type === "image/jpeg" ? "jpg" : blob.type.split("/")[1];
+  return new File([blob], "captura-comprobante."+extension, {type:blob.type});
+}
 
 export type ManualPaymentInput = {
   budgetId: number;
@@ -56,6 +63,12 @@ export function BudgetPaymentDialog({
   const galleryRef = useRef<HTMLInputElement>(null);
   const scanVersion = useRef(0);
   const scanAbort = useRef<AbortController|null>(null);
+  const clipboardPending = useRef(false);
+  const [pasting, setPasting] = useState(false);
+  const [showPasteTarget, setShowPasteTarget] = useState(false);
+  const [pasteHint, setPasteHint] = useState("");
+  const pasteTargetRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (showPasteTarget && !pasting) pasteTargetRef.current?.focus(); }, [showPasteTarget,pasting]);
   const [mode, setMode] = useState<"libre" | "items">("libre");
   const [selected, setSelected] = useState<number[]>([]);
   const current = budget ? cartola(budget.items, payments) : null;
@@ -74,7 +87,7 @@ export function BudgetPaymentDialog({
     setReceipt(null);
     setDuplicateAcknowledged(false);
     setReceiptFile(null);
-    setReading(false);
+    setReading(false); clipboardPending.current=false; setPasting(false); setShowPasteTarget(false); setPasteHint("");
     setAmountText("");
     setMethod("");
     setConcept("");
@@ -89,12 +102,13 @@ export function BudgetPaymentDialog({
       const due = pre.reduce((sum, index) => sum + Math.max(0, c.items[index]?.saldo ?? 0), 0);
       if (due > 0) setAmountText(String(due));
     }
-    return () => { scanVersion.current++; scanAbort.current?.abort(); };
+    return () => { scanVersion.current++; scanAbort.current?.abort(); scanAbort.current=null; clipboardPending.current=false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, budget?.id]);
 
   const scan = async (file?: File) => {
-    if (!file || !budget || savingRef.current || reading) return;
+    if (!file || !budget || savingRef.current || scanAbort.current || clipboardPending.current) return;
+    setShowPasteTarget(false); setPasteHint("");
     const version = ++scanVersion.current;
     const controller = new AbortController();
     scanAbort.current = controller;
@@ -117,12 +131,55 @@ export function BudgetPaymentDialog({
       setConcept([data.provider,data.operation ? "Operación "+data.operation : ""].filter(Boolean).join(" · ").slice(0,240));
       setRequestId(data.requestId); setDuplicateAcknowledged(false); setReceipt({provider:data.provider,operation:data.operation,draftId:data.draftId,possibleDuplicate:data.possibleDuplicate}); setReceiptFile(prepared.file);
     } catch (caught) { if (version === scanVersion.current) setError(caught instanceof Error ? caught.message : "No se pudo leer el comprobante."); }
-    finally { if (version === scanVersion.current) setReading(false); }
+    finally { if (version === scanVersion.current) { scanAbort.current=null; setReading(false); } }
+  };
+
+  const pasteReceipt = async () => {
+    if (!open || !budget || savingRef.current || scanAbort.current || clipboardPending.current) return;
+    const version=scanVersion.current;
+    clipboardPending.current=true; setPasting(true); setPasteHint("");
+    let file:File|undefined;
+    try {
+      // Invoke read directly from the button gesture (Safari permission rules).
+      if (typeof navigator.clipboard?.read !== "function") throw new Error("manual");
+      const entries=await navigator.clipboard.read();
+      const images=entries.flatMap(entry=>{
+        const mime=clipboardImageTypes.find(type=>entry.types.includes(type));
+        return mime?[{entry,mime}]:[];
+      });
+      if(images.length!==1) {
+        if(version===scanVersion.current) setPasteHint(images.length>1?"Copia un solo comprobante a la vez.":"No hay una imagen compatible copiada. Copia una captura e inténtalo nuevamente.");
+      } else {
+        const {entry,mime}=images[0];
+        const blob=await entry.getType(mime);
+        if(blob.size && clipboardImageTypes.includes(blob.type)) file=clipboardReceiptFile(blob);
+      }
+    } catch {
+      if(version===scanVersion.current) setPasteHint("Tu navegador requiere pegar la imagen manualmente.");
+    } finally {
+      if(version===scanVersion.current) {
+        clipboardPending.current=false; setPasting(false);
+        if(file) void scan(file);
+        else setShowPasteTarget(true);
+      }
+    }
+  };
+
+  const handleReceiptPaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    // A paste with text only remains a normal paste into the amount/concept fields.
+    const files=Array.from(event.clipboardData.files).filter(file=>clipboardImageTypes.includes(file.type));
+    const items=Array.from(event.clipboardData.items).filter(item=>item.kind==="file"&&clipboardImageTypes.includes(item.type));
+    const images=files.length?files:items.map(item=>item.getAsFile()).filter((file):file is File=>Boolean(file));
+    if(!images.length) return;
+    event.preventDefault();
+    if(!open || savingRef.current || scanAbort.current || clipboardPending.current) return;
+    if(images.length!==1) {setPasteHint("Copia un solo comprobante a la vez.");setShowPasteTarget(true);return;}
+    void scan(clipboardReceiptFile(images[0]));
   };
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (savingRef.current || reading || !budget || (receipt?.possibleDuplicate && !duplicateAcknowledged)) return;
+    if (savingRef.current || scanAbort.current || clipboardPending.current || !budget || (receipt?.possibleDuplicate && !duplicateAcknowledged)) return;
     if (!validAmount) { setError("Ingresa un monto entero mayor que cero."); return; }
     if (exceedsBalance) { setError("El monto supera el saldo pendiente de este tratamiento."); return; }
     if (!validMethod) { setError("Selecciona el medio de pago."); return; }
@@ -145,7 +202,7 @@ export function BudgetPaymentDialog({
   };
 
   return <Dialog open={open && Boolean(budget)} onOpenChange={next => { if (!next && !saving) onOpenChange(false); }}>
-    <DialogContent data-live-human-only className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-5xl">
+    <DialogContent data-live-human-only onPaste={handleReceiptPaste} className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-5xl">
       <DialogHeader>
         <DialogTitle>Registrar pago o abono</DialogTitle>
         <DialogDescription>Se asociará a este tratamiento y actualizará su saldo pendiente. La evolución conserva lo dictado, pero no registra un pago automáticamente.</DialogDescription>
@@ -161,12 +218,13 @@ export function BudgetPaymentDialog({
         </div>
         <section className="space-y-2 rounded-xl border border-[#efe8e2] p-3" aria-label="Escanear comprobante de pago">
           <p className="text-sm font-semibold text-[#594775]">Escanear comprobante de pago</p>
-          <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>cameraRef.current?.click()}><Camera className="size-4" aria-hidden="true"/> Fotografiar</Button><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>galleryRef.current?.click()}><ImagePlus className="size-4" aria-hidden="true"/> Subir archivo</Button></div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><Button type="button" variant="outline" disabled={reading || saving || pasting} onClick={()=>cameraRef.current?.click()}><Camera className="size-4" aria-hidden="true"/> Fotografiar</Button><Button type="button" variant="outline" disabled={reading || saving || pasting} onClick={()=>galleryRef.current?.click()}><ImagePlus className="size-4" aria-hidden="true"/> Subir archivo</Button><Button type="button" variant="outline" className="col-span-2 sm:col-span-1" disabled={reading || saving || pasting} onClick={()=>void pasteReceipt()}><ClipboardPaste className="size-4" aria-hidden="true"/> {pasting?"Abriendo portapapeles…":"Pegar captura"}</Button></div>
+          {showPasteTarget && <div className="space-y-1 rounded-lg border border-dashed border-[#b6a6cd] p-2"><p role="status" className="text-xs">{pasteHint || "Copia una imagen del comprobante."} Usa Ctrl+V / Cmd+V o mantén pulsado el campo y elige Pegar.</p><textarea ref={pasteTargetRef} aria-label="Pegar imagen del comprobante" rows={2} value="" onChange={()=>setPasteHint("Se necesita una imagen, no texto.")} placeholder="Pega aquí la captura" className="w-full rounded-md border border-input p-2 text-base" /></div>}
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
           <input ref={galleryRef} type="file" accept="image/*,application/pdf,.heic,.heif" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
-          <p className="text-xs text-[#6e6b7b]">Tarjetas y transferencias (foto o PDF). El archivo se envía al servicio de lectura con IA. No fotografíes tarjetas, claves ni datos completos de tarjeta. La lectura no verifica que el dinero haya llegado.</p>
+          <p className="text-xs text-[#6e6b7b]">Tarjetas y transferencias (foto, captura o PDF). Puedes pegar una imagen con Ctrl+V o Cmd+V dentro de este diálogo. El archivo se envía al servicio de lectura con IA. No fotografíes tarjetas, claves ni datos completos de tarjeta. La lectura no verifica que el dinero haya llegado.</p>
           {reading && <p role="status" className="text-sm">Leyendo comprobante…</p>}
-          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && (receiptFile?.type==="application/pdf" ? <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="underline">Revisar comprobante PDF</a> : <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>)}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p>{receipt.possibleDuplicate && <label className="flex items-start gap-2 rounded-md border border-amber-300 p-2 text-sm"><input type="checkbox" checked={duplicateAcknowledged} onChange={e=>setDuplicateAcknowledged(e.target.checked)}/>Ya existe un abono por el mismo monto y fecha. Confirmo que se trata de otro pago distinto.</label>}<Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
+          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && (receiptFile?.type==="application/pdf" ? <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="underline">Revisar comprobante PDF</a> : <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>)}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p>{receipt.possibleDuplicate && <label className="flex items-start gap-2 rounded-md border border-amber-300 p-2 text-sm"><input type="checkbox" checked={duplicateAcknowledged} onChange={e=>setDuplicateAcknowledged(e.target.checked)}/>Ya existe un abono por el mismo monto y fecha. Confirmo que se trata de otro pago distinto.</label>}<Button type="button" size="sm" variant="outline" disabled={reading||saving||pasting} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
         </section>
         <label className="block space-y-1 text-sm font-medium">Monto del pago (CLP)
           <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} readOnly={Boolean(receipt)} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
@@ -210,7 +268,7 @@ export function BudgetPaymentDialog({
         {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || reading || (receipt?.possibleDuplicate && !duplicateAcknowledged) || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
+          <Button type="submit" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={saving || reading || pasting || (receipt?.possibleDuplicate && !duplicateAcknowledged) || !budget || !validAmount || exceedsBalance || !validMethod || !validDate || !requestId}>{saving ? "Guardando…" : "Confirmar y registrar"}</Button>
         </DialogFooter>
       </form>}
     </DialogContent>
