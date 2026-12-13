@@ -64,10 +64,11 @@ test('los cambios clínicos de Niza se preguntan en voz alta, en palabras y con 
 
 test('agendar con paciente, día y hora no repite el «¿lo hago?»; mover y cancelar sí', async () => {
   const { ordersAppointmentDirectly } = await import('../lib/live-voice-confirm.ts');
-  assert.equal(ordersAppointmentDirectly('create_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15', time: '10:30' }), true);
-  assert.equal(ordersAppointmentDirectly('create_appointment', { patientId: 12, day: '2026-12-15', time: '9:00' }), true);
-  assert.equal(ordersAppointmentDirectly('create_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15' }), false);
-  assert.equal(ordersAppointmentDirectly('create_appointment', { day: '2026-12-15', time: '10:30' }), false);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15', time: '10:30', minutes: 30, reason: 'control' }), true);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { patientId: 12, day: '2026-12-15', time: '9:00', minutes: 45, reason: 'limpieza' }), true);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { patientId: 12, day: '2026-12-15', time: '9:00' }), false);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15', minutes: 30, reason: 'control' }), false);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { day: '2026-12-15', time: '10:30', minutes: 30, reason: 'control' }), false);
   assert.equal(ordersAppointmentDirectly('move_app_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15', time: '10:30' }), false);
   assert.equal(ordersAppointmentDirectly('cancel_app_appointment', { fullName: 'Paciente Prueba' }), false);
 });

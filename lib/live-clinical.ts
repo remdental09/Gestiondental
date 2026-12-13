@@ -89,7 +89,7 @@ function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution" && fn.name !== "create_appointment") || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
   return {
     ...fn,
-    description: fn.name === "create_appointment" ? fn.description + " Si el profesional ya dio paciente, día y hora, agenda directo, sin repetir «¿lo hago?»: su orden es la autorización. Si falta alguno de los tres, la primera llamada devuelve needsVoiceConfirmation; mejor pregunta lo que falta en una sola frase antes de llamar." : asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
+    description: fn.name === "create_appointment" ? fn.description + " Con paciente, día, hora, duración y motivo completos se crea directo; si falta alguno, la primera llamada devuelve needsVoiceConfirmation." : asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
     parameters: { ...fn.parameters, properties: { ...(parameters.properties ?? {}), ...VOICE_CONFIRM_PROPERTY } },
   };
 }
