@@ -19,7 +19,8 @@ function base64(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
-function imageType(bytes: Uint8Array) {
+function receiptType(bytes: Uint8Array) {
+  if (String.fromCharCode(...bytes.slice(0,5)) === "%PDF-") return "application/pdf";
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
   if ([137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n)) return "image/png";
   if (String.fromCharCode(...bytes.slice(0,4)) === "RIFF" && String.fromCharCode(...bytes.slice(8,12)) === "WEBP") return "image/webp";
@@ -46,8 +47,8 @@ export async function POST(request: Request) {
     const [budget] = await db.select({id:budgets.id}).from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId),eq(budgets.id,budgetId))).limit(1);
     if (!budget) return json({error:"Presupuesto no encontrado en esta ficha."},404);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const mime = imageType(bytes);
-    if (!mime || mime!==file.type) return json({error:"Usa una imagen JPG, PNG o WebP válida."},400);
+    const mime = receiptType(bytes);
+    if (!mime || mime!==file.type) return json({error:"Usa una imagen JPG, PNG, WebP o un PDF válido."},400);
     const imageDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     const imageId = "voucher-" + Array.from(imageDigest,n=>n.toString(16).padStart(2,"0")).join("");
     const [prior] = await db.select({id:payments.id}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,imageId))).limit(1);
@@ -59,8 +60,10 @@ export async function POST(request: Request) {
     if (!apiKey || !(await aiWithinLimit(ownerId))) return json({error:"Lectura automática no disponible. Puedes registrar manualmente."},503);
     void trackAi(ownerId,{calls:1});
     const model = (env as unknown as Record<string,string|undefined>).OPENAI_VISION_MODEL?.trim() || "gpt-5.6-luna";
+    const dataUrl = "data:"+mime+";base64,"+base64(bytes);
+    const part = mime === "application/pdf" ? {type:"file",file:{filename:"comprobante.pdf",file_data:dataUrl}} : {type:"image_url",image_url:{url:dataUrl,detail:"high"}};
     const response = await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},signal:AbortSignal.timeout(45000),body:JSON.stringify({
-      model,store:false,messages:[{role:"system",content:prompt},{role:"user",content:[{type:"text",text:"Lee el comprobante."},{type:"image_url",image_url:{url:"data:"+mime+";base64,"+base64(bytes),detail:"high"}}]}],
+      model,store:false,messages:[{role:"system",content:prompt},{role:"user",content:[{type:"text",text:"Lee el comprobante."},part]}],
       response_format:{type:"json_schema",json_schema:{name:"payment_receipt",strict:true,schema}},
       ...(/^(?:gpt-[5-9]|o\d)/i.test(model)?{max_completion_tokens:3000,reasoning_effort:"low"}:{temperature:0,max_tokens:1200})
     })});
@@ -104,6 +107,6 @@ export async function GET(request: Request) {
   const object = await env.BUCKET.get(image.objectKey);
   if (!object) return json({error:"Comprobante no encontrado."},404);
   const mime = object.httpMetadata?.contentType;
-  if (!mime || !["image/jpeg","image/png","image/webp"].includes(mime)) return json({error:"Comprobante inválido."},404);
-  return new Response(object.body,{headers:{"Content-Type":mime,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Disposition":"inline","Vary":"Cookie"}});
+  if (!mime || !["image/jpeg","image/png","image/webp","application/pdf"].includes(mime)) return json({error:"Comprobante inválido."},404);
+  return new Response(object.body,{headers:{"Content-Type":mime,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Disposition":mime==="application/pdf"?'attachment; filename="comprobante.pdf"':"inline","Content-Security-Policy":"sandbox","Vary":"Cookie"}});
 }
