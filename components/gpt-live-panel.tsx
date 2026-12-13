@@ -7,7 +7,8 @@ import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
-import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, VOICE_VOLUME_STEPS } from "@/lib/live-voice-volume";
+import { VoiceVolumeBar } from "@/components/voice-volume-bar";
+import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, publishNizaMode, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
@@ -1263,7 +1264,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     buttonVolumeRef.current = on;
     try { window.localStorage.setItem(NIZA_BUTTON_VOLUME_KEY, on ? "1" : "0"); } catch { /* sin almacenamiento */ }
   };
-  const changeVoice = (action: "up" | "down") => { void changeVoiceVolume(action).then(result => { if (!result.done) setError(result.message); }); };
   useEffect(() => { nizaModeRef.current = nizaMode; publishNizaMode(nizaMode); }, [nizaMode]);
   const chooseNizaMode = (next: NizaMode) => {
     setNizaMode(next);
@@ -1394,12 +1394,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={buttonVolume} disabled={sessionOpen} onChange={event => chooseButtonVolume(event.target.checked)} />
           <span>Usar los botones de volumen del teléfono para la voz de Niza. Mientras ella habla, el micrófono se silencia: no se le puede hablar encima. Apagado, conversan interrumpiéndose y el volumen se ajusta con − y +. Vale desde la próxima conversación.</span>
         </label>}
-        {listening && <div className="flex items-center gap-3 text-sm text-[#473a6d]" role="group" aria-label="Volumen de la voz de Niza" data-testid="niza-voice-volume">
-          <span>Volumen de Niza</span>
-          <button type="button" onClick={() => changeVoice("down")} disabled={voicePercent <= VOICE_VOLUME_STEPS[0]} aria-label="Bajar el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">−</button>
-          <span className="w-12 tabular-nums" aria-live="polite">{voicePercent} %</span>
-          <button type="button" onClick={() => changeVoice("up")} disabled={voicePercent >= VOICE_VOLUME_STEPS[VOICE_VOLUME_STEPS.length - 1]} aria-label="Subir el volumen de Niza" className="flex size-11 items-center justify-center rounded-full border border-[#d6c5b3] bg-white text-xl font-semibold disabled:opacity-40">+</button>
-        </div>}
+        {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
