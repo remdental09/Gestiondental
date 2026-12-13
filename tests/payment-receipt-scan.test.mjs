@@ -93,5 +93,5 @@ test("partial receipts require explicit human verification; rejected and pending
  assert.match(server,/input.receiptReviewAcknowledged!==true/);
  assert.match(server,/reviewRequired&&metadata.amount===""/);
  assert.match(dialog,/receiptReviewAcknowledged:reviewAcknowledged/);
- assert.match(dialog,/receipt.reviewRequired && !reviewAcknowledged/);
+ assert.match(dialog,/receipt\?\.reviewRequired && !reviewAcknowledged/);
 });
