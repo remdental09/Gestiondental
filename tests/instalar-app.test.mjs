@@ -47,6 +47,8 @@ test("modo instalado: Android (standalone) e iPhone (navigator.standalone)", () 
   assert.equal(isInstalledDisplay(query => query === "(display-mode: standalone)"), true);
   assert.equal(isInstalledDisplay(() => false, true), true);
   assert.equal(isInstalledDisplay(() => false, false), false);
+  assert.equal(isInstalledDisplay(() => false, undefined, "Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile SpeakDentApp/1"), true, "la cápsula Android cuenta como app instalada");
+  assert.equal(isInstalledDisplay(() => false, undefined, "Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile"), false);
   assert.equal(isInstalledDisplay(() => { throw new Error("sin matchMedia"); }), false);
 });
 
