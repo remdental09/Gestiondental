@@ -683,7 +683,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     else {
                       const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       await settle();
-                      output=JSON.stringify(item.name==="save_budget_draft"&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,state:screenState()});
+                      output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,state:screenState()});
                     }
                   }
                 } else if (liveDocumentNames.has(item.name)) {
