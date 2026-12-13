@@ -36,7 +36,8 @@ export function VoiceVolumeBar({ percent, onChange }: { percent: number; onChang
       aria-valuenow={percent}
       aria-valuetext={percent + " %"}
       data-testid="niza-voice-volume"
-      className="fixed right-2 top-[62%] z-[60] h-60 w-11 -translate-y-1/2 touch-none select-none overflow-hidden rounded-full border border-[#d6c5b3] bg-[#e9e4ee] shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]"
+      style={{ left: "min(calc(50vw + 72px), calc(100% + 24px))" }}
+      className="absolute top-1/2 z-20 h-44 w-10 -translate-y-1/2 touch-none select-none overflow-hidden rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]"
       onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); move(event.clientY, false); }}
       onPointerMove={event => { if (dragging) move(event.clientY, false); }}
       onPointerUp={event => { if (!dragging) return; setDragging(false); event.currentTarget.releasePointerCapture(event.pointerId); move(event.clientY, true); }}
@@ -49,12 +50,12 @@ export function VoiceVolumeBar({ percent, onChange }: { percent: number; onChang
         else if (event.key === "0") { event.preventDefault(); onChange(VOICE_VOLUME_NORMAL, false); }
       }}
     >
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#d9d2e6] to-[#f4f1f9] transition-[height] duration-100 motion-reduce:transition-none" style={{ height: position * 100 + "%" }} aria-hidden="true" />
-      <div className="pointer-events-none absolute inset-x-3 top-1/2 h-px bg-[#8f86a6]/60" aria-hidden="true" />
-      <span className="pointer-events-none absolute inset-x-0 top-2 text-center text-[11px] font-semibold tabular-nums text-[#473a6d]" aria-hidden="true">{percent} %</span>
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#d9c3a8] to-[#ecdcc7] transition-[height] duration-100 motion-reduce:transition-none" style={{ height: position * 100 + "%" }} aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-x-3 top-1/2 h-px bg-[#473a6d]/40" aria-hidden="true" />
+      <span className="pointer-events-none absolute inset-x-0 top-1.5 text-center text-[10px] font-semibold tabular-nums text-[#473a6d]" aria-hidden="true">{percent} %</span>
       {percent <= 50
-        ? <VolumeX className="pointer-events-none absolute bottom-3 left-1/2 size-5 -translate-x-1/2 text-[#473a6d]" aria-hidden="true" />
-        : <Volume2 className="pointer-events-none absolute bottom-3 left-1/2 size-5 -translate-x-1/2 text-[#473a6d]" aria-hidden="true" />}
+        ? <VolumeX className="pointer-events-none absolute bottom-2 left-1/2 size-5 -translate-x-1/2 text-[#473a6d]" aria-hidden="true" />
+        : <Volume2 className="pointer-events-none absolute bottom-2 left-1/2 size-5 -translate-x-1/2 text-[#473a6d]" aria-hidden="true" />}
     </div>
   );
 }
