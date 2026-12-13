@@ -12,7 +12,8 @@ const { d1, r2 } = hostingConfig;
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
-const externalCloudflareDeploy = process.env.CLOUDFLARE_DEPLOY === "1";
+const labBuild = process.env.SPEAKDENT_LAB_BUILD === "1";
+const externalCloudflareDeploy = process.env.CLOUDFLARE_DEPLOY === "1" || labBuild;
 
 const localBindingConfig = {
   main: "vinext/server/fetch-handler",
@@ -53,7 +54,7 @@ export default defineConfig(async () => {
 
   return {
     // Momento de compilación (= de publicación): se muestra arriba a la derecha como «Actualizada».
-    define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
+    define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()), __SPEAKDENT_LAB__: JSON.stringify(labBuild) },
     server: {
       ...(managedLinux ? { host: "0.0.0.0", allowedHosts: ["terminal.local"] } : {}),
       ...(isCodexSeatbeltSandbox ? { watch: { useFsEvents: false, usePolling: true } } : {}),
@@ -71,7 +72,7 @@ export default defineConfig(async () => {
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         inspectorPort: false,
         ...(externalCloudflareDeploy
-          ? { configPath: "./wrangler.cloudflare.jsonc" }
+          ? { configPath: labBuild ? "./wrangler.lab.jsonc" : "./wrangler.cloudflare.jsonc" }
           : { config: localBindingConfig }),
       }),
     ],

@@ -5,8 +5,11 @@ import "@fontsource/fira-sans/latin-500.css";
 import "@fontsource/fira-sans/latin-600.css";
 import "./globals.css";
 
+declare const __SPEAKDENT_LAB__: boolean;
+const labBuild = typeof __SPEAKDENT_LAB__ !== "undefined" && __SPEAKDENT_LAB__;
+
 export const metadata: Metadata = {
-  title: "Gestión Dental",
+  title: labBuild ? "SpeakDent LAB · Pruebas" : "Gestión Dental",
   description: "Ficha clínica odontológica gratuita para dentistas en Chile: evoluciones por voz, agenda, presupuestos y recetas.",
   applicationName: "Gestión Dental",
   icons: {
@@ -15,7 +18,7 @@ export const metadata: Metadata = {
     apple: "/icons/apple-touch-icon.png",
   },
   // Instalable en el teléfono (pantalla de inicio): se abre a pantalla completa y ofrece «Hablar con Niza» (lib/install-app.ts).
-  manifest: "/manifest.webmanifest",
+  ...(labBuild ? { robots: { index: false, follow: false } } : { manifest: "/manifest.webmanifest" }),
   appleWebApp: { capable: true, title: "SpeakDent", statusBarStyle: "default" },
   other: { "mobile-web-app-capable": "yes" },
 };
@@ -40,6 +43,7 @@ export default function RootLayout({
   return (
     <html lang="es-CL">
       <body className="antialiased">
+        {labBuild && <div role="status" data-testid="lab-banner" className="sticky top-0 z-[100] bg-orange-700 px-3 py-2 text-center text-xs font-bold text-white sm:text-sm">SPEAKDENT LAB · ENTORNO DE PRUEBAS · SOLO DATOS FICTICIOS</div>}
         {children}
         <AndroidBack />
         {/* Si la página quedó de una versión anterior (tras una actualización) y no arrancó, se recarga sola una vez; antes se vuelve a pedir el archivo que falló sin caché, para reemplazar un 404 guardado por Safari. */}
