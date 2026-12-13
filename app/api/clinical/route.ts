@@ -1438,6 +1438,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         if (!/^voucher-[a-f0-9]{64}$/.test(requestId) || budgetId === null || !env.BUCKET) return error("Comprobante inválido.",400);
         const object = await env.BUCKET.head(ownerId + "/payment-receipts/" + patientId + "/" + budgetId + "/" + requestId);
         if (!object) return error("El comprobante no pertenece a este paciente y folio.",409);
+        if (object.customMetadata?.amount !== String(amount) || object.customMetadata?.method !== method || object.customMetadata?.date !== paidOn) return error("Los datos no coinciden con la lectura del comprobante. Vuelve a escanearlo o registra el abono manualmente.",409);
       }
       if (requestId) {
         const [existing] = await db.select().from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.requestId, requestId)));
