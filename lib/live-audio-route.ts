@@ -54,7 +54,13 @@ export const micEnded = (stream: RouteStream | null) => !stream || stream.getAud
 /** Hay micrófono en la conversación y ya no capta (sin micrófono todavía, al conectar, no cuenta). */
 const hasEndedMic = (stream: RouteStream | null) => !!stream && micEnded(stream);
 
-export function watchAudioRoute(env: AudioRouteEnv): () => void {
+export type AudioRouteWatch = {
+  stop: () => void;
+  /** Vuelve a enganchar los vigilantes cuando cambian el micrófono o el <audio> (al conectar, al cambiar de pantalla). */
+  sync: () => void;
+};
+
+export function watchAudioRoute(env: AudioRouteEnv): AudioRouteWatch {
   const setTimer = env.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = env.clearTimer ?? ((id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>));
   let stopped = false, replacing = false, again = false;
@@ -117,6 +123,14 @@ export function watchAudioRoute(env: AudioRouteEnv): () => void {
     resumeVoice(0);
   };
 
+  const sync = () => {
+    if (stopped || !env.open()) return;
+    watchAudio();
+    const tracks = env.stream()?.getAudioTracks() ?? [];
+    if (hasEndedMic(env.stream())) void refreshMic();
+    else if (tracks.length !== watchedTracks.length || tracks.some((track, i) => track !== watchedTracks[i])) watchTracks();
+  };
+
   const offVisibility = env.onVisibility(() => { if (env.visible()) check(); });
   const offDevices = env.onDeviceChange(() => {
     if (stopped || !env.open()) return;
@@ -126,7 +140,7 @@ export function watchAudioRoute(env: AudioRouteEnv): () => void {
   });
   check();
 
-  return () => {
+  const stop = () => {
     stopped = true;
     offVisibility(); offDevices();
     if (settleTimer !== null) clearTimer(settleTimer);
@@ -135,6 +149,7 @@ export function watchAudioRoute(env: AudioRouteEnv): () => void {
     for (const track of watchedTracks) track.removeEventListener("ended", onTrackEnded);
     watchedAudio?.removeEventListener("pause", onPause);
   };
+  return { stop, sync };
 }
 
 type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };

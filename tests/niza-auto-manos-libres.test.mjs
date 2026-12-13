@@ -18,11 +18,11 @@ class Audio extends Emitter {
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({ open = true, replaceOk = true } = {}) {
+function setup({ open = true, replaceOk = true, noMic = false } = {}) {
   const state = { track: new Track(), audio: new Audio(), open, replaced: 0, recovered: [], failed: [], visible: true };
   const page = new Emitter(), devices = new Emitter();
-  state.stream = streamOf(state.track);
-  const stop = watchAudioRoute({
+  state.stream = noMic ? null : streamOf(state.track);
+  const watch = watchAudioRoute({
     stream: () => state.stream,
     audio: () => state.audio,
     open: () => state.open,
@@ -33,7 +33,7 @@ function setup({ open = true, replaceOk = true } = {}) {
     onRecovered: what => state.recovered.push(what),
     onFailed: what => state.failed.push(what),
   });
-  return { state, page, devices, stop };
+  return { state, page, devices, stop: watch.stop, sync: watch.sync };
 }
 
 test('el micrófono que se corta al conectar el auto se reemplaza sin cortar la conversación', async () => {
@@ -138,4 +138,24 @@ test('micEnded y sesiones de audio del navegador', () => {
   assert.equal(session.playbackState, 'playing');
   showNizaInMediaSession(false, session, class {});
   assert.equal(session.metadata, null);
+});
+
+test('si el micrófono llega después de abrir la sesión o cambia el <audio>, sync vuelve a vigilarlos', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { state, sync, stop } = setup({ noMic: true });
+  assert.deepEqual(state.failed, [], 'sin micrófono todavía no es una falla');
+  state.stream = streamOf(state.track);
+  const oldAudio = state.audio;
+  state.audio = new Audio();
+  sync();
+  assert.equal(oldAudio.count('pause'), 0, 'suelta el <audio> anterior');
+  state.track.end();
+  await flush();
+  assert.equal(state.replaced, 1);
+  state.audio.pause();
+  t.mock.timers.tick(VOICE_RESUME_DELAYS_MS[0]);
+  await flush();
+  assert.equal(state.audio.paused, false);
+  stop();
+  t.mock.timers.reset();
 });
