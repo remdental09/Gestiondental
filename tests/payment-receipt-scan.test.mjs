@@ -19,7 +19,9 @@ test("receipt is submitted through existing atomic ledger, not a second payment 
   assert.match(dialog,/capture="environment"/);
   assert.match(dialog,/setRequestId\(data.requestId\)/);
   assert.match(dialog,/await onSave\(\{/);
-  assert.match(server,/BUCKET.head\(ownerId \+ "\/payment-receipts\/" \+ patientId \+ "\/" \+ budgetId/);
+  assert.match(server,/BUCKET.head\(draft.objectKey\)/);
+  assert.match(server,/statements.unshift\(raw.prepare\("SELECT CASE WHEN EXISTS \(SELECT 1 FROM clinical_images/);
+  assert.match(server,/statements.push\(raw.prepare\("UPDATE clinical_images SET kind=/);
   assert.match(server,/BUDGET_PAYMENT_INSERT_SQL/);
 });
 test("identical receipt request cannot be applied twice or to a second budget under same owner",()=>{
