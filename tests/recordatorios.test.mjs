@@ -98,7 +98,7 @@ test("al abrir la app no salta la ventana: lo que ya sonaba queda callado hasta 
   assert.match(source("components/reminders.tsx"), /quietOnOpen\(data\.items/);
   assert.doesNotMatch(source("components/reminders.tsx"), /dueOnOpen/);
   // Los que se repiten no quedan callados para siempre: al abrir pasan a su siguiente hora.
-  assert.match(source("components/reminders.tsx"), /item\.repeatEvery[\s\S]{0,120}send\(\{ action: "seen", id: item\.id \}\)/);
+  assert.match(source("components/reminders.tsx"), /item\.repeatEvery[\s\S]{0,300}send\(\{ action: "seen", id: item\.id \}\)[\s\S]{0,300}No se pudo reprogramar/);
 });
 
 test("frecuencia dicha por voz", () => {
