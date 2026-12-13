@@ -77,6 +77,8 @@ export function cameFromLogin(referrer: string, origin: string): boolean {
 export type NizaMode = "manos" | "pantalla";
 /** Elección manual del interruptor, guardada por aparato. */
 export const NIZA_MODE_KEY = "gd-niza-modo";
+/** Android: «Volumen con los botones del teléfono» (micrófono sin cancelación de eco; conviene usar audífonos o el auto). */
+export const NIZA_BUTTON_VOLUME_KEY = "gd-niza-botones-volumen";
 /** Sin elección manual: la app instalada es manos libres; el navegador (PC o teléfono) es con pantalla. */
 export function resolveNizaMode(stored: string | null, installed: boolean): NizaMode {
   if (stored === "manos" || stored === "pantalla") return stored;

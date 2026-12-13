@@ -12,7 +12,11 @@
  */
 
 export const MIC_KEEP_WARM_MS = 120_000;
-const AUDIO: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const audioConstraints = (echoCancellation: boolean): MediaTrackConstraints => ({ echoCancellation, noiseSuppression: true, autoGainControl: true });
+// Android: con la cancelación de eco activa, Chrome pone el teléfono en modo llamada y los botones físicos de volumen
+// dejan de mover la voz de Niza. Sin ella los botones vuelven al volumen multimedia, pero con parlantes puede haber eco.
+let echoCancellation = true;
+let masterEcho = true;
 
 export type MicPermission = "granted" | "denied" | "prompt" | "unknown";
 
@@ -40,18 +44,27 @@ function watchPage() {
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("pagehide", () => releaseMicHold());
 }
 
+/** Elige si el micrófono lleva cancelación de eco; el cambio rige desde la próxima captura (se suelta la reserva). */
+export function setMicEchoCancellation(on: boolean) {
+  if (echoCancellation === on) return;
+  echoCancellation = on;
+  if (leases <= 0 && masterEcho !== on) releaseMicHold();
+}
+export const micEchoCancellation = () => echoCancellation;
+
 /** Entrega una copia del micrófono compartido; pide permiso solo si todavía no hay una captura viva. */
 export async function acquireMicStream(): Promise<MediaStream> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
   clearWarmTimer();
+  if (live(master) && masterEcho !== echoCancellation && leases <= 0) releaseMicHold();
   if (!live(master)) {
     stopTracks(master);
     master = null;
-    opening ??= navigator.mediaDevices.getUserMedia({ audio: AUDIO }).finally(() => { opening = null; });
+    opening ??= navigator.mediaDevices.getUserMedia({ audio: audioConstraints(echoCancellation) }).finally(() => { opening = null; });
     const stream = await opening;
     // Navegadores o entornos sin clone(): se usa la captura directa, como antes.
     if (!managed(stream)) return stream;
-    if (!live(master)) master = stream;
+    if (!live(master)) { master = stream; masterEcho = echoCancellation; }
     watchPage();
   }
   const shared = master as MediaStream;
@@ -119,4 +132,6 @@ export function resetMicStreamForTests() {
   releaseMicHold();
   opening = null;
   leases = 0;
+  echoCancellation = true;
+  masterEcho = true;
 }
