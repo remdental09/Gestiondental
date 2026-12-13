@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Camera, ImagePlus } from "lucide-react";
-import { prepareImageUpload } from "@/lib/image-compress";
+import { prepareImageUpload, convertReceiptImage } from "@/lib/image-compress";
 import { budgetTotals } from "@/lib/budget-plans";
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from "@/lib/dictation/spoken";
 import { santiagoDateISO } from "@/app/agenda-week";
@@ -100,7 +100,8 @@ export function BudgetPaymentDialog({
     scanAbort.current = controller;
     setReading(true); setError("");
     try {
-      const prepared = await prepareImageUpload(file, 2200);
+      const compatible = await convertReceiptImage(file).catch(()=>{throw new Error("Este dispositivo no puede leer HEIC. Usa la cámara de SpeakDent o una captura JPG/PNG.");});
+      const prepared = await prepareImageUpload(compatible, 2200);
       if (version !== scanVersion.current) return;
       const form = new FormData();
       form.set("file",prepared.file); form.set("patientId",String(budget.patientId)); form.set("budgetId",String(budget.id));
@@ -157,12 +158,12 @@ export function BudgetPaymentDialog({
         </div>
         <section className="space-y-2 rounded-xl border border-[#efe8e2] p-3" aria-label="Escanear comprobante de pago">
           <p className="text-sm font-semibold text-[#594775]">Escanear comprobante de pago</p>
-          <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>cameraRef.current?.click()}><Camera className="size-4" aria-hidden="true"/> Fotografiar</Button><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>galleryRef.current?.click()}><ImagePlus className="size-4" aria-hidden="true"/> Subir foto</Button></div>
+          <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>cameraRef.current?.click()}><Camera className="size-4" aria-hidden="true"/> Fotografiar</Button><Button type="button" variant="outline" disabled={reading || saving} onClick={()=>galleryRef.current?.click()}><ImagePlus className="size-4" aria-hidden="true"/> Subir archivo</Button></div>
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
-          <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
-          <p className="text-xs text-[#6e6b7b]">Tarjetas y transferencias. No fotografíes tarjetas, claves ni datos completos de tarjeta. La lectura no verifica que el dinero haya llegado.</p>
+          <input ref={galleryRef} type="file" accept="image/*,application/pdf,.heic,.heif" className="hidden" onChange={e=>{void scan(e.target.files?.[0]); e.target.value="";}}/>
+          <p className="text-xs text-[#6e6b7b]">Tarjetas y transferencias (foto o PDF). El archivo se envía al servicio de lectura con IA. No fotografíes tarjetas, claves ni datos completos de tarjeta. La lectura no verifica que el dinero haya llegado.</p>
           {reading && <p role="status" className="text-sm">Leyendo comprobante…</p>}
-          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p>{receipt.possibleDuplicate && <label className="flex items-start gap-2 rounded-md border border-amber-300 p-2 text-sm"><input type="checkbox" checked={duplicateAcknowledged} onChange={e=>setDuplicateAcknowledged(e.target.checked)}/>Ya existe un abono por el mismo monto y fecha. Confirmo que se trata de otro pago distinto.</label>}<Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
+          {receipt && <div className="space-y-2 text-sm"><p role="status">Comprobante leído. Revisa monto, medio y fecha antes de confirmar. Si la lectura no coincide, vuelve a fotografiar o quita el comprobante para ingresar el pago manualmente.</p>{previewUrl && (receiptFile?.type==="application/pdf" ? <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="underline">Revisar comprobante PDF</a> : <img src={previewUrl} alt="Vista previa del comprobante" className="max-h-48 w-full rounded-md object-contain"/>)}<p>{[receipt.provider,receipt.operation].filter(Boolean).join(" · ")}</p>{receipt.possibleDuplicate && <label className="flex items-start gap-2 rounded-md border border-amber-300 p-2 text-sm"><input type="checkbox" checked={duplicateAcknowledged} onChange={e=>setDuplicateAcknowledged(e.target.checked)}/>Ya existe un abono por el mismo monto y fecha. Confirmo que se trata de otro pago distinto.</label>}<Button type="button" size="sm" variant="outline" disabled={reading||saving} onClick={()=>{setReceipt(null);setReceiptFile(null);setRequestId(crypto.randomUUID());setAmountText("");setMethod("");setConcept("");setPaidOn(today);}}>Quitar comprobante</Button></div>}
         </section>
         <label className="block space-y-1 text-sm font-medium">Monto del pago (CLP)
           <Input autoFocus type="number" inputMode="numeric" min="1" max={Math.min(1_000_000_000, balance)} step="1" value={amountText} readOnly={Boolean(receipt)} onChange={event => setAmountText(event.target.value)} placeholder="50000" aria-invalid={Boolean(amountText) && (!validAmount || exceedsBalance)} required/>
