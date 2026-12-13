@@ -441,7 +441,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
   const action = input.action, patientId = Number(input.patientId);
   try {
     // The browser's immutable origin must agree with the authenticated space, even if another tab switched it during save.
-    if(action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"){
+    if(action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"||(action==="addPayment"&&input.expectedBudgetScope!==undefined)){
       const actualScope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalIdOf(actor)])));
       if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen del presupuesto no coincide. Actualiza la ficha antes de guardar.",409);
     }
@@ -860,7 +860,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const requestId = string(input.requestId, 80) || null;
       if (requestId) {
         const [existing] = await db.select().from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.requestId, requestId)));
-        if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
+        if (existing && (existing.patientId !== patientId || existing.budgetId !== budgetId || existing.amount !== amount || existing.method !== method || existing.paidOn !== paidOn || existing.concept !== concept)) return error("Esta solicitud corresponde a un pago distinto.", 409);
         if (existing && input.chartHandled === true && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
         if (existing) return Response.json({ note: { id: existing.id, patientId: existing.patientId, date: displayDate(existing.clinicalDate), clinicalDate: existing.clinicalDate, recordedAt: existing.recordedAt, title: existing.title, body: existing.body, backupStatus: existing.backupStatus } });
       }
@@ -1446,6 +1446,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         const existingPayments = await db.select({ amount: payments.amount }).from(payments).where(and(eq(payments.ownerId, ownerId), eq(payments.patientId, patientId), eq(payments.budgetId, budgetId)));
         const paid = existingPayments.reduce((sum, payment) => sum + payment.amount, 0);
         paymentCountSnapshot=existingPayments.length;paidSnapshot=paid;
+        if(input.expectedPaid!==undefined&&(input.expectedPaid!==paid||input.expectedPaymentCount!==existingPayments.length))return error("Los abonos cambiaron después de la confirmación. Revisa el saldo antes de registrar otro pago.",409);
         const balance = Math.max(0, budgetTotal - paid);
         if (amount > balance) return error("El monto supera el saldo pendiente del tratamiento. Revisa el total y los abonos ya registrados.", 409);
       }
