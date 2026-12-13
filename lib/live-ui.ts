@@ -4,6 +4,7 @@ import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from ".
 import { DIALOG_CLOSE } from "./live-cleanup.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
+import { isSaveButton, saveOutcome } from "./live-save-outcome.ts";
 import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
@@ -358,6 +359,21 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     return { pressed: true, done: false, message: "Pulsé el botón, pero no pude comprobar el resultado del correo. Revisa el estado de la cita antes de reenviar." };
   }
   // Las acciones que suelen preguntar algo (enviar, emitir, eliminar…) a veces lo hacen tras una espera: se da tiempo a que pregunte.
+  const saving = isSaveButton(target.label);
+  if (saving) {
+    // Guardar: se espera a que la app responda (cierra la ventana o muestra un aviso) y se informa lo que se ve.
+    const openedDialog = dialog;
+    let screen = { hadDialog: !!openedDialog, stillOpen: false, alerts: [] as string[], pendingFields: [] as string[] };
+    for (let attempt = 0; attempt < 15; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const details = readScreenDetails();
+      const stillOpen = !!openedDialog && openedDialog.isConnected && visible(openedDialog) && openedDialog.getAttribute("data-state") !== "closed";
+      screen = { hadDialog: !!openedDialog, stillOpen, alerts: details.alerts, pendingFields: details.pendingFields };
+      if (!stillOpen || details.alerts.length) break;
+    }
+    const outcome = saveOutcome(screen);
+    return { pressed: true, ...outcome };
+  }
   await new Promise(resolve => setTimeout(resolve, likelyAsks(target.label) && !warning ? 1500 : 200));
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
