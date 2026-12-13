@@ -172,6 +172,8 @@ export function summarizeToothMarks(actions: ToothAction[], results: unknown[]) 
   });
   return {
     saved: failed.length === 0 && applied > 0, applied, failed,
+    // Cada pieza se relee al guardarla (persistMcpToothStatus/Surface); el grupo queda verificado solo si todas lo están.
+    verified: failed.length === 0 && applied > 0 && results.every(result => !!result && typeof result === "object" && (result as Record<string, unknown>).verified === true),
     message: failed.length ? `Quedaron ${applied} de ${actions.length} cambios; di cuáles fallaron y por qué.` : `Guardé los ${applied} cambios en el odontograma. Responde corto («Marcadas.») y pregunta «¿Algo más?».`,
   };
 }
