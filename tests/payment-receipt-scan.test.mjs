@@ -51,7 +51,7 @@ test("receipt promotion, duplicate photo guard, and payment insert are one trans
     const apply=(id,request,count,paid,ack=0)=>{
       db.exec("BEGIN");
       try {
-        db.prepare(guard).get("clinic",7,id,request+":"+hash,"clinic","%;hash:"+hash,ack,"clinic",7,50000,"2026-12-13");
+        db.prepare(guard).get("clinic",7,id,request+":"+hash,"clinic",";hash:"+hash,ack,"clinic",7,50000,"2026-12-13");
         db.prepare(BUDGET_PAYMENT_INSERT_SQL).run("clinic",7,1,"clinic",7,1,"items","clinic",7,1,count,"clinic",7,1,paid,50000,200000,paid,"clinic",7,1,"",50000,"debito","","2026-12-13",request,"2026-12-13");
         db.prepare(promote).run("clinic",request,hash,"clinic",7,id);
         db.exec("COMMIT");
@@ -73,4 +73,13 @@ test("payment scanner is a management tool, never a write action",()=>{
   const branch=page.split('if(name==="open_payment_receipt_scanner"){')[1].split('if(name==="prepare_budget_payment"')[0];
   assert.match(branch,/saved:false/);
   assert.doesNotMatch(branch,/addPayment|persist\(/);
+});
+
+test("receipt identity lookup uses exact strings, not D1 LIKE patterns",()=>{
+ const scan=read("app/api/payment-receipts/route.ts");
+ assert.match(scan,/substr\(\$\{clinicalImages.note\}, -78\)/);
+ assert.match(scan,/instr\(\$\{clinicalImages.note\},/);
+ assert.doesNotMatch(scan,/like\(clinicalImages.note/);
+ const db=new DatabaseSync(":memory:");
+ try { const suffix=";hash:voucher-"+"a".repeat(64);assert.equal(suffix.length,78);assert.equal(db.prepare("SELECT substr(?,-78)=? AS ok").get("payment:42"+suffix,suffix).ok,1);assert.equal(db.prepare("SELECT substr(?,-78)=? AS ok").get("payment:42"+suffix+"x",suffix).ok,0); } finally {db.close();}
 });

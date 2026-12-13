@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getChatGPTUser, spaceRoleOf } from "@/app/chatgpt-auth";
 import { aiWithinLimit, trackAi } from "@/app/ai-guard";
 import { getDb } from "@/db";
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     const imageDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     const imageId = "voucher-" + Array.from(imageDigest,n=>n.toString(16).padStart(2,"0")).join("");
     const [prior] = await db.select({id:payments.id}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.requestId,imageId))).limit(1);
-    const [sameImage] = await db.select({id:clinicalImages.id}).from(clinicalImages).where(and(eq(clinicalImages.ownerId,ownerId),eq(clinicalImages.kind,FINAL),like(clinicalImages.note,"%;hash:"+imageId))).limit(1);
+    const [sameImage] = await db.select({id:clinicalImages.id}).from(clinicalImages).where(and(eq(clinicalImages.ownerId,ownerId),eq(clinicalImages.kind,FINAL),sql`substr(${clinicalImages.note}, -78) = ${";hash:"+imageId}`)).limit(1);
     if (prior || sameImage) return json({error:"Esta misma imagen ya está asociada a un pago registrado."},409);
     const quotaError = await checkUploadQuota(env.DB,ownerId,file.size);
     if (quotaError) return json({error:quotaError},413);
@@ -106,7 +106,7 @@ export async function GET(request: Request) {
   if (!Number.isSafeInteger(paymentId) || paymentId<1) return json({error:"Pago inválido."},400);
   const [payment] = await getDb().select({requestId:payments.requestId,patientId:payments.patientId,budgetId:payments.budgetId}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.id,paymentId))).limit(1);
   if (!payment?.requestId || !receiptId.test(payment.requestId) || payment.budgetId === null) return json({error:"Comprobante no encontrado."},404);
-  const [image] = await getDb().select().from(clinicalImages).where(and(eq(clinicalImages.ownerId,ownerId),eq(clinicalImages.patientId,payment.patientId),eq(clinicalImages.kind,FINAL),like(clinicalImages.note,"payment:"+paymentId+";hash:%"))).limit(1);
+  const [image] = await getDb().select().from(clinicalImages).where(and(eq(clinicalImages.ownerId,ownerId),eq(clinicalImages.patientId,payment.patientId),eq(clinicalImages.kind,FINAL),sql`instr(${clinicalImages.note}, ${"payment:"+paymentId+";hash:"}) = 1`)).limit(1);
   if (!image) return json({error:"Comprobante no encontrado."},404);
   const object = await env.BUCKET.get(image.objectKey);
   if (!object) return json({error:"Comprobante no encontrado."},404);
