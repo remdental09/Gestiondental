@@ -20,7 +20,7 @@ export async function GET(request: Request, context: Context) {
   if (!ownerId) return fail("Inicia sesión.", 401);
   if (!env.BUCKET) return fail("Imágenes no disponibles.", 503);
   const image = await owned((await context.params).id, ownerId);
-  if (!image) return fail("Imagen no encontrada.", 404);
+  if (!image || image.kind.startsWith("Comprobante de pago")) return fail("Imagen no encontrada.", 404);
   // ?thumb=1: miniatura de la grilla; las imágenes antiguas sin miniatura entregan el original.
   const wantsThumb = new URL(request.url).searchParams.get("thumb") === "1" && image.contentType !== "application/pdf";
   const thumb = wantsThumb ? await env.BUCKET.get(thumbKey(image.objectKey)) : null;
@@ -36,7 +36,7 @@ export async function DELETE(request: Request, context: Context) {
   if (origin && origin !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
   if (!env.BUCKET) return fail("Imágenes no disponibles.", 503);
   const image = await owned((await context.params).id, ownerId);
-  if (!image) return fail("Imagen no encontrada.", 404);
+  if (!image || image.kind.startsWith("Comprobante de pago")) return fail("Imagen no encontrada.", 404);
   // La foto de la etiqueta de un producto registrado es parte de su trazabilidad: se quita junto con el producto, desde la pestaña Productos.
   const [linked] = await getDb().select({ id: biomedicalProducts.id }).from(biomedicalProducts).where(and(eq(biomedicalProducts.imageId, image.id), eq(biomedicalProducts.ownerId, ownerId))).limit(1);
   if (linked) return fail("Esta foto pertenece a un producto del registro de trazabilidad. Quítala desde la pestaña Productos.", 409);
