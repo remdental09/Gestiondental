@@ -1280,8 +1280,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
         {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
-        {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla")} className="rounded-lg px-4 py-1 text-sm font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-mode-screen">Usar con pantalla</button>}
-        {!sessionOpen && <button type="button" onClick={() => setLauncher(false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
+        {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla")} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
       </div>
     );
   }
