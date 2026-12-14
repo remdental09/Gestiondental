@@ -1309,7 +1309,8 @@ export function ClinicalDictation({
   };
   const announced = useRef<unknown>(null);
   useEffect(() => {
-    if (!speakAlerts || !proposal || listening || announced.current === proposal) return;
+    // Si el relato vino de Niza, ella lee las dudas con su voz: la voz del navegador no habla encima (una sola voz).
+    if (!speakAlerts || !proposal || listening || voiceOriginRef.current || announced.current === proposal) return;
     announced.current = proposal;
     const isTail = (phrase: string) => /^Y \d+ avisos? más en pantalla\.$/.test(phrase);
     const fresh = alertPhrases.filter((phrase) => !isTail(phrase) && !spokenBefore.current.has(phrase.toLowerCase()));

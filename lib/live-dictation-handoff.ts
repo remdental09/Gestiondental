@@ -22,16 +22,10 @@ export function handoffPhase(result:LiveDictationResult):HandoffPhase{
  if(result.prepared!==true||result.shown!==true||result.saved!==false)return "uncertain";
  return result.motorFailed?"literal":"proposal";
 }
-/** Fixed text only. Local voices only; never send clinical content or open a GPT-Live session. */
-export function speakHandoffNotice(phase:HandoffPhase):boolean{
- if(phase==="processing"||typeof window==="undefined"||typeof SpeechSynthesisUtterance==="undefined")return false;
- try{
-  const synth=window.speechSynthesis;
-  if(!synth||synth.speaking||synth.pending)return false;
-  const voice=synth.getVoices().find(v=>v.localService&&/^es(?:-|$)/i.test(v.lang)&&v.lang.toLowerCase()!=="es-es");
-  if(!voice)return false;
-  const msg=new SpeechSynthesisUtterance(HANDOFF_TEXT[phase]);
-  msg.voice=voice;msg.lang=voice.lang;
-  synth.speak(msg);return true;
- }catch{return false;}
-}
+/**
+ * Traspaso automático APAGADO (14-dic-2026). Al dictar una evolución, Niza cortaba la conversación en plena tarea
+ * y, al terminar el motor, la voz del navegador anunciaba «Propuesta clínica preparada…»: el profesional oía una
+ * segunda voz distinta y una Niza que se callaba de golpe. Regla de Luis: nunca cortar mientras Niza trabaja y una
+ * sola voz. Niza espera el resultado del motor y lo dice ella; el aviso en pantalla queda solo como texto.
+ */
+export const DICTATION_HANDOFF_ENABLED=false;

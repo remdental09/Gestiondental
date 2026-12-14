@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {DictationHandoff,handoffPhase,HANDOFF_TEXT,speakHandoffNotice} from '../lib/live-dictation-handoff.ts';
+import {DICTATION_HANDOFF_ENABLED,DictationHandoff,handoffPhase,HANDOFF_TEXT} from '../lib/live-dictation-handoff.ts';
 import {LiveDictationBridge} from '../lib/live-dictation-bridge.ts';
 const proposal={prepared:true,shown:true,saved:false,message:'synthetic'};
 test('motor acknowledged handoff survives voice epoch only, never a different chart',async()=>{
@@ -32,14 +32,23 @@ test('replacing the handler invalidates an accepted job even if the patient numb
 test('local notices distinguish prepared literal and uncertain from saved and do not call a provider',()=>{
  assert.equal(handoffPhase(proposal),'proposal');assert.equal(handoffPhase({...proposal,motorFailed:true}),'literal');
  assert.equal(handoffPhase({...proposal,shown:false}),'uncertain');assert.match(HANDOFF_TEXT.proposal,/no está guardada/);
- assert.equal(speakHandoffNotice('proposal'),false);
  const local=readFileSync(new URL('../lib/live-dictation-handoff.ts',import.meta.url),'utf8');
- assert.doesNotMatch(local,/fetch\(|\/api\/live/);assert.match(local,/v.localService/);
+ assert.doesNotMatch(local,/fetch\(|\/api\/live/);
 });
 test('handoff invokes ordinary voice close only after leaving dialog scope, with existing review still visible',()=>{
  const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
  assert.match(panel,/if\(closeAfterHandoff\).*finishSession\(\)/);
  assert.match(panel,/returnToMicRef.current=false;\s*setLauncher\(false\)/);
- assert.match(panel,/pendingCallsRef.current===1/);
- assert.match(panel,/sessionOpen\|\|!handoffNotice/);
+ assert.match(panel,/DICTATION_HANDOFF_ENABLED&&pendingCallsRef.current===1/);
+});
+test('una sola voz: Niza no corta al dictar una evolución y el navegador no anuncia «preparada» con otra voz',()=>{
+ // Reporte de un colega (14-dic-2026): «se mareó… luego que terminó apareció otra voz que me decía que estaba listo».
+ assert.equal(DICTATION_HANDOFF_ENABLED,false);
+ const h=new DictationHandoff(()=>true,()=>true,DICTATION_HANDOFF_ENABLED);h.accept();assert.equal(h.detached,false);
+ const local=readFileSync(new URL('../lib/live-dictation-handoff.ts',import.meta.url),'utf8');
+ assert.doesNotMatch(local,/speechSynthesis|SpeechSynthesisUtterance/);
+ const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
+ assert.doesNotMatch(panel,/speakHandoffNotice/);
+ const dictation=readFileSync(new URL('../components/clinical-dictation.tsx',import.meta.url),'utf8');
+ assert.match(dictation,/if \(!speakAlerts \|\| !proposal \|\| listening \|\| voiceOriginRef\.current \|\| announced\.current === proposal\) return;/);
 });
