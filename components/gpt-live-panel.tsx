@@ -59,7 +59,7 @@ import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
-import { HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, isHangUpPhrase } from "@/lib/live-hangup";
+import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, isHangUpPhrase, isNizaFarewell } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { MIC_SILENCE_RMS, micLevelText, micLevelVerdict, rms, type MicLevelVerdict } from "@/lib/live-mic-level";
@@ -293,6 +293,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const hangUpTimerRef = useRef<number | null>(null);
   const hangUpSettleTimerRef = useRef<number | null>(null);
   const hangUpRequestedRef = useRef(false);
+  // Lo que Niza va diciendo (su transcripción) y cuándo habló por última vez: si solo se despide, se corta al terminar de hablar.
+  const nizaSaidRef = useRef("");
+  const nizaVoiceAtRef = useRef(0);
+  const nizaFarewellTimerRef = useRef<number | null>(null);
 
   const refreshSummary = useCallback(async (quiet = false) => {
     setLoadingSummary(true);
@@ -341,6 +345,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     hangUpSettleTimerRef.current = null;
     hangUpRequestedRef.current = false;
     hangUpRef.current.reset();
+    if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
+    nizaFarewellTimerRef.current = null;
+    nizaSaidRef.current = "";
     channelRef.current?.close();
     channelRef.current = null;
     peerRef.current?.close();
@@ -453,6 +460,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     hangUpSettleTimerRef.current = null;
     hangUpRequestedRef.current = false;
     hangUpRef.current.reset();
+    if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
+    nizaFarewellTimerRef.current = null;
+    nizaSaidRef.current = "";
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
     silenceTimerRef.current = null;
     orchestratorRef.current.endSession();
@@ -501,16 +511,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     hangUpSettleTimerRef.current = null;
     hangUpRef.current.reset();
     const startedAt = Date.now();
-    // If a clinical operation/confirmation was active, retain its full existing work budget.
-    let protectedWork = false;
     const attempt = () => {
       hangUpTimerRef.current = null;
       if (voiceStatusRef.current !== "connected" || !sessionIdRef.current || !hangUpRequestedRef.current) return;
-      // Trabajo en curso = guardado, función, delegación o respuesta todavía armándose («sí, chao» confirma y luego corta).
-      const busy = workingNow();
-      protectedWork ||= saving.current || !!draftRef.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || pendingCallsRef.current > 0 || delegatingRef.current || awaitingToolReplyRef.current;
-      if (hangUpShouldWait(Date.now() - startedAt, busy || protectedWork && (saving.current || pendingCallsRef.current > 0), protectedWork)) {
-        hangUpTimerRef.current = window.setTimeout(attempt, 200);
+      // Solo un guardado o una función ejecutándose ahora alargan la espera (hasta 20 s). Lo demás —respuesta o delegación
+      // en curso («sí, chao» confirma y luego corta), Niza terminando su «Chao»— espera como máximo 5 s.
+      const savingNow = saving.current || liveDictationBridge.isSaving(screenRef.current?.patientId) || pendingCallsRef.current > 0;
+      const nizaTalking = Date.now() - nizaVoiceAtRef.current < HANGUP_AFTER_VOICE_MS;
+      if (hangUpShouldWait(Date.now() - startedAt, workingNow() || nizaTalking, savingNow)) {
+        hangUpTimerRef.current = window.setTimeout(attempt, 150);
         return;
       }
       finishRef.current();
@@ -522,6 +531,24 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
   const listenForHangUp = (message: Record<string, unknown>) => {
     if (voiceStatusRef.current !== "connected") return;
+    // Voz de Niza: si lo que dijo es solo una despedida («Chao, Luis»), se corta apenas termina de hablar,
+    // aunque la transcripción del profesional no haya llegado o no calce (antes esperaba los 15 s de silencio).
+    if (message.type === "session.output_audio.delta" || message.type === "session.output_transcript.delta") {
+      const now = Date.now();
+      if (message.type === "session.output_transcript.delta" && typeof message.delta === "string") {
+        if (now - nizaVoiceAtRef.current > HANGUP_GAP_MS) nizaSaidRef.current = "";
+        nizaSaidRef.current += message.delta;
+      }
+      nizaVoiceAtRef.current = now;
+      if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
+      nizaFarewellTimerRef.current = window.setTimeout(() => {
+        nizaFarewellTimerRef.current = null;
+        if (isNizaFarewell(nizaSaidRef.current)) hangUpByVoiceRef.current();
+      }, HANGUP_AFTER_VOICE_MS + 50);
+      return;
+    }
+    // El profesional vuelve a hablar: lo anterior de Niza ya no es la última palabra.
+    if (message.type === "session.input_transcript.delta") nizaSaidRef.current = "";
     if (callResumeConfirmationPendingRef.current && message.type === "session.input_transcript.done") {
       const transcript = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
       const decision = classifyCallResumeAnswer(transcript);

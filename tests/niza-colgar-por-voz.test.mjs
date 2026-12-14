@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, isHangUpPhrase, hangUpShouldWait, HANGUP_REPLY_WAIT_MS, HANGUP_WORK_WAIT_MS } from '../lib/live-hangup.ts';
+import { HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, isHangUpPhrase, hangUpShouldWait, HANGUP_REPLY_WAIT_MS, HANGUP_WORK_WAIT_MS, HANGUP_AFTER_VOICE_MS, isNizaFarewell } from '../lib/live-hangup.ts';
 
 test('cuelga con despedidas y órdenes de cortar dichas solas (pedido de Luis, 14-dic-2026)', () => {
   for (const phrase of ['Terminar.', 'Chao', 'Chao, Niza.', 'Ya, chao.', 'Cuelga', 'Colgar', 'Hasta acá nomás.', 'Hasta aquí no más', 'Listo, gracias, chao', 'Terminemos la conversación', 'Corta la llamada', 'Nos vemos', 'Adiós Niza', 'Bueno, eso sería todo, chao', 'Termina la llamada', 'Ok, hasta luego', 'Apágate', 'Gracias Niza, nos vemos mañana', 'Finalizar sesión', 'Ya, terminamos.', 'Suelta el micrófono', 'Cierra la conversación', 'Chaíto']) {
@@ -33,20 +33,30 @@ test('el panel corta igual que el botón y espera un guardado en curso', () => {
   assert.match(panel, /finishRef\.current\(\);\n    };\n    attempt\(\);/);
   assert.match(panel, /hangUpShouldWait\(/);
   // «sí, chao» con una delegación o respuesta en curso: espera (Codex, PR 919).
-  assert.match(panel, /const busy = workingNow\(\);/);
+  assert.match(panel, /hangUpShouldWait\(Date\.now\(\) - startedAt, workingNow\(\) \|\| nizaTalking, savingNow\)/);
   const motors = readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8');
   assert.match(motors, /HANGUP_DELEGATION_INSTRUCTION/);
   const route = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
   assert.match(route, /LIVE_HANGUP_INSTRUCTION,/);
 });
 
-test('la despedida simple tiene un límite breve y el trabajo clínico conserva el margen anterior', () => {
-  assert.equal(hangUpShouldWait(0, false, false), false);
+test('tras despedirse corta en 5 s como máximo; solo un guardado en curso alarga la espera (Luis, 14-dic-2026)', () => {
+  assert.equal(HANGUP_REPLY_WAIT_MS, 5000);
+  assert.equal(hangUpShouldWait(0, false, false), false, 'sin nada en curso corta de inmediato');
   assert.equal(hangUpShouldWait(HANGUP_REPLY_WAIT_MS - 1, true, false), true);
-  assert.equal(hangUpShouldWait(HANGUP_REPLY_WAIT_MS, true, false), false);
-  assert.equal(hangUpShouldWait(HANGUP_REPLY_WAIT_MS, true, true), true);
-  assert.equal(hangUpShouldWait(HANGUP_WORK_WAIT_MS - 1, true, true), true);
-  assert.equal(hangUpShouldWait(HANGUP_WORK_WAIT_MS, true, true), false);
+  assert.equal(hangUpShouldWait(HANGUP_REPLY_WAIT_MS, true, false), false, 'una respuesta o bandera pegada no pasa de 5 s');
+  assert.equal(hangUpShouldWait(HANGUP_REPLY_WAIT_MS, false, true), true, 'un guardado en curso sí espera');
+  assert.equal(hangUpShouldWait(HANGUP_WORK_WAIT_MS - 1, false, true), true);
+  assert.equal(hangUpShouldWait(HANGUP_WORK_WAIT_MS, false, true), false);
+});
+
+test('si Niza solo se despide, se corta apenas termina de hablar', () => {
+  for (const said of ['Chao.', 'Chao, Luis.', 'Hasta luego, Luis. Que estés bien.', 'Listo, chao.', 'Nos vemos.', 'Hasta mañana, doctor.']) assert.equal(isNizaFarewell(said), true, said);
+  for (const said of ['¿Algo más?', 'Chao, ¿quieres que guarde la evolución?', 'La paciente de las diez confirmó por correo.', 'Hola Luis, ¿en qué te ayudo?', '', 'Hasta luego tienes tres citas más hoy en la tarde con pacientes nuevos y controles']) assert.equal(isNizaFarewell(said), false, said);
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /session\.output_transcript\.delta/);
+  assert.match(panel, /if \(isNizaFarewell\(nizaSaidRef\.current\)\) hangUpByVoiceRef\.current\(\);/);
+  assert.ok(HANGUP_AFTER_VOICE_MS <= 1000);
 });
 
 test('los nuevos fragmentos no cancelan ni reinician una despedida ya aceptada', () => {
@@ -57,7 +67,7 @@ test('los nuevos fragmentos no cancelan ni reinician una despedida ya aceptada',
   assert.doesNotMatch(listener, /hangUpTimerRef/);
   const farewell = panel.slice(panel.indexOf('const hangUpByVoice ='), panel.indexOf('const hangUpByVoiceRef'));
   assert.match(farewell, /hangUpRequestedRef\.current = true/);
-  assert.match(farewell, /protectedWork.*pendingCallsRef\.current > 0/);
+  assert.match(farewell, /savingNow = .*pendingCallsRef\.current > 0/);
 });
 
 test('el cierre libera la captura antes de confirmar consumo y el detector local espera el cierre', () => {

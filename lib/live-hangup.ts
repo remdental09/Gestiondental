@@ -60,13 +60,29 @@ export const HANGUP_SETTLE_MS = 1200;
 /** Si Niza está guardando algo, se espera a que termine hasta este tope antes de cortar. */
 export const HANGUP_WORK_WAIT_MS = 20000;
 
-/** A simple farewell must not wait 20 seconds for a stale model-response flag. */
-export const HANGUP_REPLY_WAIT_MS = 2500;
-/** Do not shorten the existing clinical-work budget, even with wake listening enabled. */
-export function hangUpShouldWait(elapsed: number, busy: boolean, clinicalWork: boolean): boolean {
-  return busy && elapsed < (clinicalWork ? HANGUP_WORK_WAIT_MS : HANGUP_REPLY_WAIT_MS);
+/** Tras una despedida, la conversación se corta a más tardar en este tiempo (Luis, 14-dic-2026: «a los 5 segundos, no esperar
+ * los 15 de silencio»). Solo un guardado o una función ejecutándose de verdad alargan la espera (HANGUP_WORK_WAIT_MS). */
+export const HANGUP_REPLY_WAIT_MS = 5000;
+/** Silencio tras la última voz de Niza para dar por terminada su despedida («Chao, Luis») y cortar. */
+export const HANGUP_AFTER_VOICE_MS = 700;
+/**
+ * ¿Seguir esperando antes de cortar? `busy` = algo en curso (respuesta, delegación, voz de Niza); `savingNow` = un guardado
+ * o una función de SpeakDent ejecutándose en este momento (solo eso usa el tope largo; un borrador abierto o una bandera
+ * de respuesta pegada no).
+ */
+export function hangUpShouldWait(elapsed: number, busy: boolean, savingNow: boolean): boolean {
+  if (savingNow) return elapsed < HANGUP_WORK_WAIT_MS;
+  return busy && elapsed < HANGUP_REPLY_WAIT_MS;
 }
 
+/** Despedidas de Niza al cerrar: «Chao», «Chao, Luis», «Hasta luego, que estés bien». */
+const NIZA_FAREWELL = /^(?:(?:ya|bueno|listo|perfecto|ok|dale|gracias|muchas gracias) )*(?:chao|chau|chaito|adios|hasta luego|hasta pronto|hasta manana|hasta la proxima|nos vemos|nos hablamos|que (?:estes|este) (?:muy )?bien|que te vaya bien|cuidate)(?: [a-zñ]+){0,5}$/;
+/** ¿Lo que acaba de decir Niza es solo una despedida (no una pregunta ni una respuesta con datos)? */
+export function isNizaFarewell(text: string): boolean {
+  if (/[?¿]/.test(text)) return false;
+  const clean = normalizeHangUp(text);
+  return !!clean && clean.length <= 60 && NIZA_FAREWELL.test(clean);
+}
 
 /** Junta los trozos (`delta`) de la transcripción de la voz del profesional en frases. */
 export class HangUpListener {
