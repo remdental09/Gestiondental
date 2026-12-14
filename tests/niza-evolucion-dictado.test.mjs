@@ -46,6 +46,9 @@ test("el orden es dictar → estructurar → leer el plan → corregir en la mis
   assert.ok(at("amend_clinical_review") < at("save_clinical_review"));
   assert.ok(at("save_clinical_review") < at("confirmationId"));
   assert.match(text, /saved=true y verified=true/);
+  assert.match(text, /si agrega o corrige algo, amend_clinical_review con el relato íntegro/);
+  assert.match(text, /nunca solo lo agregado/);
+  assert.match(EVOLUTION_VOICE_INSTRUCTION, /relato completo con lo nuevo/);
 });
 
 test("se quitaron las instrucciones que se contradecían", () => {
