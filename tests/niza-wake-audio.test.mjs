@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchesNizaWake, wakeAlternatives, nextWakeNameAt } from '../components/use-niza-wake.ts';
+import { matchesNizaWake, wakeAlternatives, nextWakeNameAt, wakeRetryDelay, wakeErrorNeedsUser, WAKE_MAX_FAILURES } from '../components/use-niza-wake.ts';
 
 test('acepta pronunciaciones y puntuación de la frase, incluso seguida de una orden', () => {
   for (const phrase of ['Niza, despierta.', 'Nisa despierta', 'Niza, actívate', 'Niza despierta abre la agenda']) {
@@ -27,7 +27,7 @@ test('usa resultados parciales, confirma captura con eventos de audio y mantiene
   assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (i > lastResultIndex)'));
   assert.match(handler, /nextWakeNameAt\(previousNameAt, recognized\.name, result\.isFinal, Date\.now\(\)\)/);
   assert.match(src, /El motor no confirmó la captura de audio/);
-  assert.match(src, /if \(shortEnds >= 3\)/);
+  assert.match(src, /failures >= WAKE_MAX_FAILURES/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /wake\.audioState === "sound"/);
   assert.match(panel, /wake\.audioState === "listening"/);
@@ -86,4 +86,54 @@ test('permite decir despierta Niza sin habilitar palabras genéricas', () => {
   assert.equal(matchesNizaWake('despierta Nisa'), true);
   assert.equal(matchesNizaWake('despierta niña'), false);
   assert.equal(matchesNizaWake('despierta'), false);
+});
+
+test('responde a la primera aunque haya una muletilla antes o una orden después', () => {
+  for (const phrase of [
+    'Eh, Niza, despierta', 'Bueno Niza despierta', 'Ya, Nisa, despierta', 'A ver, Niza despierta por favor',
+    'Ok Niza despierta', 'Niza despierta, abre la agenda de mañana', '¡Niza, despiértate!', 'Nisa despiértate',
+    'Niza, despierte', 'Niza, actívate', 'Niza activa', 'Despiértate Niza',
+    'NIZA DESPIERTA', 'niza... despierta', 'Niza. Despierta.',
+  ]) assert.equal(matchesNizaWake(phrase), true, phrase);
+});
+
+test('entiende cómo escribe el reconocimiento el nombre «Niza»', () => {
+  for (const name of ['Niza', 'Nisa', 'Nissa', 'Nizza', 'Nisha', 'Neesa', 'Lisa', 'Liza', 'Nice', 'Ni sa', 'Ni za', 'Nísa'])
+    assert.equal(matchesNizaWake(name + ', despierta'), true, name);
+});
+
+test('sigue sin activarse con conversación de consulta', () => {
+  for (const phrase of [
+    'el paciente despierta con dolor', 'la niña despierta de la anestesia', 'dile a Niza que despierte',
+    'Niza, abre la agenda', 'despierta', 'Niza', 'Niza despertador', 'Niza despiertan', 'Nizadespierta',
+    'la anestesia se activa con el pH', 'mi hija se despierta temprano', 'Niza se despertó',
+  ]) assert.equal(matchesNizaWake(phrase), false, phrase);
+});
+
+test('junta el nombre y el verbo cuando el reconocimiento los separa en dos trozos', () => {
+  const result = transcript => [{ transcript }];
+  for (const first of ['Niza', 'bueno Niza', 'eh, Nisa', 'Hola Niza']) assert.equal(wakeAlternatives(result(first), false).name, true, first);
+  assert.equal(wakeAlternatives(result('Niza abre'), false).name, false);
+  for (const second of ['despierta', 'despiértate', 'actívate', 'despierta, abre la agenda']) assert.equal(wakeAlternatives(result(second), true).match, true, second);
+  assert.equal(wakeAlternatives(result('el paciente despierta'), true).match, false);
+});
+
+test('un corte pasajero del micrófono no apaga la escucha: reintenta con esperas crecientes', () => {
+  assert.equal(wakeRetryDelay(0), 200);
+  const delays = Array.from({ length: WAKE_MAX_FAILURES }, (_, i) => wakeRetryDelay(i + 1));
+  for (let i = 1; i < delays.length; i++) assert.ok(delays[i] >= delays[i - 1]);
+  assert.ok(delays.every(d => d <= 4000));
+  assert.ok(WAKE_MAX_FAILURES >= 5);
+  for (const error of ['audio-capture', 'aborted', 'network', 'no-match', 'no-speech']) assert.equal(wakeErrorNeedsUser(error), false, error);
+  for (const error of ['not-allowed', 'service-not-allowed', 'language-not-supported']) assert.equal(wakeErrorNeedsUser(error), true, error);
+  const src = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
+  const onerror = src.slice(src.indexOf('r.onerror = ({ error })'), src.indexOf('r.onend = () =>'));
+  // Solo los permisos o el idioma apagan la escucha; el resto se recupera solo.
+  assert.match(onerror, /if \(wakeErrorNeedsUser\(error\)\) \{\s*stop\(/);
+  assert.match(onerror, /recover\(error === "audio-capture"/);
+  assert.match(onerror, /if \(error === "no-speech"\) return;/);
+  assert.match(src, /catch \{ recover\("No se pudo iniciar la escucha local\."\); \}/);
+  assert.match(src, /if \(current\(\)\) recover\("El motor no confirmó la captura de audio/);
+  // Un resultado reconocido limpia el contador de fallos.
+  assert.match(src, /gotResult = true;\s*failures = 0;/);
 });
