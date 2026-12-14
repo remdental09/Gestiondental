@@ -43,6 +43,12 @@ export type AudioRouteEnv = {
   onAudioInterrupted?: () => void;
   onAudioResumed?: () => void;
   onFailed?: (what: "mic" | "voice") => void;
+  /**
+   * Solo teléfonos: al volver a la app, una pista «muted» (el sistema tomó el audio durante una llamada) se
+   * reemplaza. En el computador no: Chrome marca «muted» la pista cuando el micrófono no entrega audio un
+   * momento y reemplazarla en cada render dejaba a Niza sin oír (14-dic-2026).
+   */
+  refreshMutedMic?: boolean;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
 };
@@ -128,24 +134,25 @@ export function watchAudioRoute(env: AudioRouteEnv): AudioRouteWatch {
     watchedAudio?.addEventListener("pause", onPause);
   };
 
-  /** Revisión completa: micrófono vivo y voz sonando. */
-  const check = () => {
+  /** Revisión completa: micrófono vivo y voz sonando. `returning`: la app vuelve a primer plano. */
+  const check = (returning = false) => {
     if (stopped || !env.open()) return;
     watchAudio();
-    if (hasEndedMic(env.stream()) || hasMutedMic(env.stream())) void refreshMic();
+    if (hasEndedMic(env.stream()) || (returning && env.refreshMutedMic === true && hasMutedMic(env.stream()))) void refreshMic();
     else watchTracks();
     resumeVoice(0);
   };
 
+  // Se llama en cada render del panel: solo una pista terminada pide micrófono nuevo, nunca una «muted».
   const sync = () => {
     if (stopped || !env.open()) return;
     watchAudio();
     const tracks = env.stream()?.getAudioTracks() ?? [];
-    if (hasEndedMic(env.stream()) || hasMutedMic(env.stream())) void refreshMic();
+    if (hasEndedMic(env.stream())) void refreshMic();
     else if (tracks.length !== watchedTracks.length || tracks.some((track, i) => track !== watchedTracks[i])) watchTracks();
   };
 
-  const offVisibility = env.onVisibility(() => { if (env.visible()) check(); });
+  const offVisibility = env.onVisibility(() => { if (env.visible()) check(true); });
   const offDevices = env.onDeviceChange(() => {
     if (stopped || !env.open()) return;
     if (settleTimer !== null) clearTimer(settleTimer);
