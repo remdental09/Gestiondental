@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { RECENT_MAX_OFFSET, RECENT_PAGE_SIZE, RECENT_SUMMARY_DAYS, isRecentDocumentFilter, kindsForFilter, parseRecentOffset, summarizeKindCounts } from "@/lib/recent-documents";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { loadSignatureViews } from "@/app/consent-signature-db";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
@@ -23,16 +24,35 @@ export async function GET(request: Request) {
   // Portada de Documentación: solo metadatos de documentos emitidos del espacio autorizado.
   if (params.get("recientes") === "1") {
     if (isStaffRole(spaceRoleOf(user))) return fail("No tienes permiso para consultar documentos recientes.", 403);
+    const filter = params.get("tipo") ?? "todos";
+    if (!isRecentDocumentFilter(filter)) return fail("Tipo de documento inválido.");
+    const offset = parseRecentOffset(params.get("desde"));
+    if (offset === null) return fail("Página inválida.");
+    const kinds = kindsForFilter(filter);
     try {
-      const documents = await getDb().select({
+      const db = getDb();
+      const issued = and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.status, "emitido"));
+      const rows = await db.select({
         id: patientDocuments.id, patientId: patientDocuments.patientId, patientName: patients.name,
         title: patientDocuments.title, kind: patientDocuments.kind, issuedAt: patientDocuments.issuedAt,
         createdByName: patientDocuments.createdByName,
       }).from(patientDocuments)
         .innerJoin(patients, and(eq(patients.id, patientDocuments.patientId), eq(patients.ownerId, patientDocuments.ownerId)))
-        .where(and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.status, "emitido")))
-        .orderBy(desc(patientDocuments.issuedAt), desc(patientDocuments.id)).limit(10);
-      return Response.json({ documents }, { headers: { "Cache-Control": "private, no-store" } });
+        .where(and(issued, kinds.length ? inArray(patientDocuments.kind, kinds) : undefined))
+        .orderBy(desc(patientDocuments.issuedAt), desc(patientDocuments.id)).limit(RECENT_PAGE_SIZE + 1).offset(offset);
+      // Al llegar al tope de páginas no se ofrece «Ver más» (la siguiente sería rechazada).
+      const hasMore = rows.length > RECENT_PAGE_SIZE && offset + RECENT_PAGE_SIZE <= RECENT_MAX_OFFSET;
+      const documents = rows.slice(0, RECENT_PAGE_SIZE);
+      // Conteo por tipo de los últimos días: solo en la primera página (los filtros no lo cambian).
+      let counts: ReturnType<typeof summarizeKindCounts> | null = null;
+      if (offset === 0) {
+        const since = new Date(Date.now() - RECENT_SUMMARY_DAYS * 86_400_000).toISOString();
+        const grouped = await db.select({ kind: patientDocuments.kind, total: sql<number>`count(*)` }).from(patientDocuments)
+          .innerJoin(patients, and(eq(patients.id, patientDocuments.patientId), eq(patients.ownerId, patientDocuments.ownerId)))
+          .where(and(issued, gte(patientDocuments.issuedAt, since))).groupBy(patientDocuments.kind).catch(() => null);
+        counts = grouped ? summarizeKindCounts(grouped) : null;
+      }
+      return Response.json({ documents, hasMore, counts, days: RECENT_SUMMARY_DAYS }, { headers: { "Cache-Control": "private, no-store" } });
     } catch { return fail("No se pudieron cargar los documentos recientes.", 500); }
   }
   const patientId = Number(params.get("patientId"));

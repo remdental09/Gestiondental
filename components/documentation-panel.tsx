@@ -7,6 +7,7 @@ import Image from "next/image";
 import qrcode from "qrcode-generator";
 import { ageFromBirthDate, parseMedications, MEDICATION_MAX, VIAS, VIAS_FRECUENTES, DOSE_UNITS, DOSE_UNIT_KEYS, TIME_UNITS, TIME_UNIT_KEYS, autoQuantityText, medicationDosis, medicationLine, type Medication, splitPrescriptionLines, isPrescriptionKind, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_KINDS, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
+import { RECENT_DOCUMENT_FILTERS, groupRecentByDay, recentSummaryText, recentTime, type RecentDocumentFilter } from "@/lib/recent-documents";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
 import { prepareLiveDocumentDelivery } from "@/lib/live-document-delivery";
 import { MedicationNameInput } from "@/components/medication-search";
@@ -37,6 +38,8 @@ import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts,
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
 type SavedDocument = { id: number; patientId: number; kind: ClinicalDocumentKind; title: string; content: string; status: string; createdBy: string; createdByName: string; authorTitle?: string | null; createdAt: string; documentMark: string; stampMark?: string; stampLayout?: PrintableStampLayout | null; verifyToken?: string | null; contentHash?: string; issuedAt?: string; revokedAt?: string; revokedReason?: string; replacesId?: number | null; registration?: PublicRegistration | null; signature?: SignatureView | null };
 type RecentDocument = { id: number; patientId: number; patientName: string; title: string; kind: ClinicalDocumentKind; issuedAt: string; createdByName: string };
+type RecentResponse = { documents?: RecentDocument[]; hasMore?: boolean; counts?: Record<RecentDocumentFilter, number> | null; days?: number; error?: string };
+const RECENT_KIND_ICON: Record<ClinicalDocumentKind, typeof FileText> = { receta: Pill, receta_magistral: FlaskConical, orden: ClipboardList, certificado: FileCheck2, consentimiento: ClipboardCheck };
 type ClinicInfo = { clinicName: string; address: string; city: string; phone: string; email: string; logo: string };
 type Field = { key: string; label: string; hint: string; rows?: number };
 const fields: Record<ClinicalDocumentKind, Field[]> = {
@@ -132,6 +135,11 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const [recentDocuments, setRecentDocuments] = useState<RecentDocument[] | null>(null);
   const [recentError, setRecentError] = useState("");
   const [recentReload, setRecentReload] = useState(0);
+  const [recentFilter, setRecentFilter] = useState<RecentDocumentFilter>("todos");
+  const [recentHasMore, setRecentHasMore] = useState(false);
+  const [recentLoadingMore, setRecentLoadingMore] = useState(false);
+  const [recentMoreError, setRecentMoreError] = useState("");
+  const [recentCounts, setRecentCounts] = useState<{ counts: Record<RecentDocumentFilter, number>; days: number } | null>(null);
   const recentTargetRef = useRef<{ patientId: number; id: number } | null>(null);
   const [clinic, setClinic] = useState<ClinicInfo | null>(null);
   const [documentMark, setDocumentMark] = useState("");
@@ -187,13 +195,33 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   useEffect(() => {
     if (embedded || patientId) return;
     const controller = new AbortController();
-    void fetch("/api/documentos?recientes=1", { cache: "no-store", signal: controller.signal }).then(async response => {
-      const data = await response.json() as { documents?: RecentDocument[]; error?: string };
+    void fetch(`/api/documentos?recientes=1&tipo=${recentFilter}`, { cache: "no-store", signal: controller.signal }).then(async response => {
+      const data = await response.json() as RecentResponse;
       if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar los documentos recientes.");
-      if (!controller.signal.aborted) { setRecentDocuments(data.documents); setRecentError(""); }
+      if (controller.signal.aborted) return;
+      setRecentDocuments(data.documents); setRecentHasMore(Boolean(data.hasMore)); setRecentError("");
+      if (data.counts) setRecentCounts({ counts: data.counts, days: data.days ?? 30 });
     }).catch(reason => { if (!controller.signal.aborted) setRecentError(reason instanceof Error ? reason.message : "No se pudieron cargar los documentos recientes."); });
     return () => controller.abort();
-  }, [embedded, patientId, recentReload]);
+  }, [embedded, patientId, recentReload, recentFilter]);
+
+  // Cada cambio de filtro o «Actualizar» sube la generación: una página que llega tarde se descarta.
+  const recentGenerationRef = useRef(0);
+  const loadMoreRecent = () => {
+    if (!recentDocuments || recentLoadingMore) return;
+    const generation = recentGenerationRef.current;
+    setRecentLoadingMore(true); setRecentMoreError("");
+    void fetch(`/api/documentos?recientes=1&tipo=${recentFilter}&desde=${recentDocuments.length}`, { cache: "no-store" }).then(async response => {
+      const data = await response.json() as RecentResponse;
+      if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar más documentos.");
+      if (generation !== recentGenerationRef.current) return;
+      setRecentDocuments(previous => previous ? [...previous, ...data.documents!.filter(doc => !previous.some(item => item.id === doc.id))] : data.documents!);
+      setRecentHasMore(Boolean(data.hasMore));
+    }).catch(reason => { if (generation === recentGenerationRef.current) setRecentMoreError(reason instanceof Error ? reason.message : "No se pudieron cargar más documentos."); })
+      .finally(() => { if (generation === recentGenerationRef.current) setRecentLoadingMore(false); });
+  };
+  const resetRecent = () => { recentGenerationRef.current += 1; setRecentDocuments(null); setRecentHasMore(false); setRecentLoadingMore(false); setRecentMoreError(""); setRecentError(""); };
+  const chooseRecentFilter = (filter: RecentDocumentFilter) => { if (filter === recentFilter) return; resetRecent(); setRecentFilter(filter); };
 
   useEffect(() => {
     if (!patientId) return;
@@ -501,16 +529,27 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     {!embedded && !patient && <section className="surface" aria-label="Últimos documentos emitidos" data-testid="documentation-recent">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2"><ScrollText className="size-5 shrink-0 text-[#594775]"/><h2 className="text-lg font-semibold text-[#37353e]">Últimos documentos emitidos</h2></div>
-        <button type="button" onClick={() => { setRecentDocuments(null); setRecentError(""); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
+        <button type="button" onClick={() => { resetRecent(); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
       </div>
-      <p className="mt-1 text-sm text-[#646072]">Abre directamente los últimos 10 documentos, sin buscar al paciente.</p>
-      {recentError ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentError}</p> : recentDocuments === null ? <p role="status" className="mt-3 text-sm text-[#646072]">Cargando documentos recientes…</p> : recentDocuments.length === 0 ? <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos emitidos.</p> : <ul className="mt-3 divide-y divide-[#efe9e3]">
-        {recentDocuments.map(doc => <li key={doc.id}><button type="button" data-testid="documentation-recent-open" onClick={() => openRecentDocument(doc)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-[#fbf8f5]">
-          <FileText className="size-5 shrink-0 text-[#594775]"/>
-          <span className="min-w-0 flex-1 break-words"><strong className="block text-sm text-[#37353e]">{doc.patientName}</strong><span className="block text-sm text-[#594775]">{doc.title} · Folio {documentFolio(doc.id)}</span><span className="block text-xs text-[#646072]">{formatDate(doc.issuedAt)}{doc.createdByName ? ` · ${doc.createdByName}` : ""}</span></span>
-          <ChevronRight className="size-4 shrink-0 text-[#594775]" aria-hidden="true"/>
-        </button></li>)}
-      </ul>}
+      <p className="mt-1 text-sm text-[#646072]">Recetas, certificados y demás documentos de todos tus pacientes, del más nuevo al más antiguo. Toca uno para abrirlo.</p>
+      {recentCounts && <p className="mt-2 text-xs font-semibold text-[#594775]" data-testid="documentation-recent-summary">{recentSummaryText(recentCounts.counts, recentCounts.days)}</p>}
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por tipo">
+        {RECENT_DOCUMENT_FILTERS.map(item => <button key={item.value} type="button" aria-pressed={recentFilter === item.value} data-testid={`documentation-recent-filter-${item.value}`} onClick={() => chooseRecentFilter(item.value)} className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${recentFilter === item.value ? "border-[#594775] bg-[#594775] text-white" : "border-[#dfd8d2] bg-white text-[#594775] hover:bg-[#f9f4ef]"}`}>{item.label}</button>)}
+      </div>
+      {recentError ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentError}</p> : recentDocuments === null ? <p role="status" className="mt-3 text-sm text-[#646072]">Cargando documentos recientes…</p> : recentDocuments.length === 0 ? <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">{recentFilter === "todos" ? "Todavía no hay documentos emitidos." : "No hay documentos emitidos de este tipo."}</p> : <div className="mt-2">
+        {groupRecentByDay(recentDocuments).map(group => <Fragment key={group.label}>
+          <h3 className="mt-3 border-b border-[#efe9e3] pb-1 text-xs font-bold uppercase tracking-wide text-[#736289]">{group.label}</h3>
+          <ul className="divide-y divide-[#efe9e3]">
+            {group.items.map(doc => { const KindIcon = RECENT_KIND_ICON[doc.kind] ?? FileText; return <li key={doc.id}><button type="button" data-testid="documentation-recent-open" onClick={() => openRecentDocument(doc)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-[#fbf8f5]">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f3eef8] text-[#594775]"><KindIcon className="size-5" aria-hidden="true"/></span>
+              <span className="min-w-0 flex-1 break-words"><strong className="block text-sm text-[#37353e]">{doc.patientName}</strong><span className="block text-sm text-[#594775]">{doc.title} · Folio {documentFolio(doc.id)}</span><span className="block text-xs text-[#646072]">{recentTime(doc.issuedAt) || formatDate(doc.issuedAt)}{doc.createdByName ? ` · ${doc.createdByName}` : ""}</span></span>
+              <ChevronRight className="size-4 shrink-0 text-[#594775]" aria-hidden="true"/>
+            </button></li>; })}
+          </ul>
+        </Fragment>)}
+        {recentMoreError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentMoreError}</p>}
+        {recentHasMore && <button type="button" onClick={loadMoreRecent} disabled={recentLoadingMore} data-testid="documentation-recent-more" className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-60 sm:w-auto">{recentLoadingMore && <LoaderCircle className="size-4 animate-spin"/>}Ver más</button>}
+      </div>}
     </section>}
 
     {patient && activeDocument && activeContent && <section className="surface" aria-label="Vista previa del documento" ref={previewRef}>
