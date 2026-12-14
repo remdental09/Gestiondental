@@ -1540,6 +1540,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       audio: () => audioRef.current,
       open: () => sessionOpenRef.current && voiceStatusRef.current !== "closing",
       visible: () => document.visibilityState === "visible",
+      refreshMutedMic: isMobilePhoneBrowser(),
       onVisibility: listener => { document.addEventListener("visibilitychange", listener); return () => document.removeEventListener("visibilitychange", listener); },
       onDeviceChange: listener => { if (!devices?.addEventListener) return () => {}; devices.addEventListener("devicechange", listener); return () => devices.removeEventListener("devicechange", listener); },
       replaceMic: async () => {

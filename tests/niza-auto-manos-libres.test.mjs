@@ -172,3 +172,37 @@ test('al terminar la conversación el micrófono se apaga de inmediato para que 
   assert.match(src, /localStorage\.removeItem\(NIZA_BUTTON_VOLUME_KEY\)/);
   assert.doesNotMatch(src, /getItem\(NIZA_BUTTON_VOLUME_KEY\)/);
 });
+
+function setupMuted({ refreshMutedMic }) {
+  const state = { track: new Track(), replaced: 0, visible: true };
+  state.track.muted = true;
+  const page = new Emitter();
+  const watch = watchAudioRoute({
+    stream: () => streamOf(state.track),
+    audio: () => null,
+    open: () => true,
+    visible: () => state.visible,
+    refreshMutedMic,
+    onVisibility: fn => { page.addEventListener('v', fn); return () => page.removeEventListener('v', fn); },
+    onDeviceChange: () => () => {},
+    replaceMic: async () => { state.replaced++; const next = new Track(); next.muted = true; state.track = next; return true; },
+  });
+  return { state, page, watch };
+}
+
+test('computador: una pista «muted» no se reemplaza al abrir ni en cada render (Niza no oía en PC)', async () => {
+  const { state, page, watch } = setupMuted({ refreshMutedMic: false });
+  for (let i = 0; i < 20; i++) { watch.sync(); await flush(); }
+  page.emit('v'); await flush();
+  assert.equal(state.replaced, 0);
+  watch.stop();
+});
+
+test('teléfono: la pista «muted» se reemplaza una vez al volver a la app, no en cada render', async () => {
+  const { state, page, watch } = setupMuted({ refreshMutedMic: true });
+  for (let i = 0; i < 20; i++) { watch.sync(); await flush(); }
+  assert.equal(state.replaced, 0, 'al abrir y en cada render no se toca');
+  page.emit('v'); await flush(); await flush();
+  assert.equal(state.replaced, 1);
+  watch.stop();
+});
