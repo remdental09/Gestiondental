@@ -495,7 +495,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (wake.armed) wake.stop();
           else { unlockSpeech(); void wake.enable(); }
         }}>{wake.armed ? "Apagar escucha por frase" : "Activar escucha de Niza"}</button>
-      {wake.notice && <p role="status">{wake.armed && !wakeReady ? "Detector en pausa" : wake.notice}</p>}
+      {wake.notice && <p role="status" className="flex items-center justify-end gap-1.5">
+        {wake.armed && wakeReady && <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${wake.audioState === "sound" ? "bg-sky-500 animate-pulse" : wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />}
+        {wake.armed && !wakeReady ? "Detector en pausa" : wake.notice}
+      </p>}
     </div>
   );
 
