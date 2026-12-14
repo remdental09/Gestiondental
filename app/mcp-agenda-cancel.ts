@@ -33,7 +33,7 @@ const isDay = (value: unknown): value is string => typeof value === "string" && 
 const isTime = (value: unknown): value is string => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
 /** Un evento de Google leído en vivo que aún no está en SpeakDent: se trae (solo ese evento) para poder cancelarlo o borrarlo. */
-async function storedEventId(ownerId: string, calendarKey: string, eventId: string): Promise<number | null> {
+export async function storedEventId(ownerId: string, calendarKey: string, eventId: string): Promise<number | null> {
   const database = calendarDatabase();
   if (!database) return null;
   const find = () => database.prepare("SELECT id FROM calendar_events WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(ownerId, calendarKey, eventId).first<{ id: number }>().catch(() => null);

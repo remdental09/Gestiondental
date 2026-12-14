@@ -72,6 +72,9 @@ export function ordersAppointmentDirectly(name: string, args: Record<string, unk
   return patient && day && time && minutes && reason;
 }
 
+/** Escrituras que no borran, anulan ni cobran: se hacen con la orden del profesional, sin un segundo «sí» (14-dic-2026: estado y estrella de una cita). */
+export const DIRECT_WRITES: ReadonlySet<string> = new Set(["set_appointment_status"]);
+
 /** Datos para enviar al servidor: sin el confirmationId (es solo de la conversación). */
 export function withoutVoiceConfirmation<T extends Record<string, unknown>>(args: T): Omit<T, "confirmationId"> {
   const copy = { ...args };

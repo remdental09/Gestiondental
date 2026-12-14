@@ -4,6 +4,7 @@ import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth }
 import { readDentalChart } from "@/app/mcp-chart-read";
 import { agendaAvailabilityTool, agendaReadTool, listAgenda, searchAgendaAvailability } from "@/app/mcp-agenda";
 import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } from "@/app/mcp-agenda-cancel";
+import { agendaStatusTool, setAppointmentStatus } from "@/app/mcp-agenda-status";
 import { dayLoad } from "@/lib/day-load";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
@@ -88,6 +89,7 @@ const tools = [
   agendaAvailabilityTool,
   agendaCancelTool,
   agendaMoveTool,
+  agendaStatusTool,
   ...evolutionReadTools,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
@@ -909,6 +911,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_app_appointments" || name === "move_app_appointment" || name === "cancel_app_appointment") return internalAppointmentAction(ownerId, name, input);
   if (name === "cancel_agenda_event") return cancelAgendaEvent(ownerId, input);
   if (name === "move_agenda_event") return moveAgendaEvent(ownerId, input);
+  if (name === "set_appointment_status") return setAppointmentStatus(ownerId, input);
   if (name === "get_appointment_availability" || name === "create_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5);
     const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
