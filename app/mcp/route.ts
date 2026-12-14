@@ -3,6 +3,8 @@ import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
 import { agendaAvailabilityTool, agendaReadTool, listAgenda, searchAgendaAvailability } from "@/app/mcp-agenda";
+import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } from "@/app/mcp-agenda-cancel";
+import { dayLoad } from "@/lib/day-load";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
@@ -84,6 +86,8 @@ const patientFields = { id: patients.id, name: patients.name, birthDate: patient
 const tools = [
   agendaReadTool,
   agendaAvailabilityTool,
+  agendaCancelTool,
+  agendaMoveTool,
   ...evolutionReadTools,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
@@ -314,7 +318,7 @@ const tools = [
   {
     name: "cancel_app_appointment",
     title: "Cancelar cita interna",
-    description: "Cancela una cita nativa de SpeakDent tras verificar ID, paciente y orden expresa. Conserva el historial y elimina su evento enlazado de Google Calendar; si Google falla, informa el estado pendiente y reintenta automáticamente. No cancela eventos externos sin enlace a esta cita.",
+    description: "Cancela una cita nativa de SpeakDent tras verificar ID, paciente y orden expresa. Conserva el historial y elimina su evento enlazado de Google Calendar; si Google falla, informa el estado pendiente y reintenta automáticamente. Solo citas con ficha; para eventos de Google o citas de pacientes aún sin ficha usa cancel_agenda_event.",
     inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
@@ -818,7 +822,8 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
     if (!result.ok) return { changed: false, error: result.error };
     const saved = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, appointmentId).first();
     const googleSync = await appointmentGoogleSyncState(ownerId, appointmentId);
-    return { changed: Boolean(saved), appointment: saved ?? null, googleSync };
+    const load = saved ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes, excludeKey: `app:${appointmentId}` }) : null;
+    return { changed: Boolean(saved), appointment: saved ?? null, googleSync, ...(load ? { dayLoad: load } : {}) };
   }
   const cancelled = await setBoxStatus(ownerId, "app", appointmentId, "cancelada");
   const state = await database.prepare("SELECT status FROM appointment_attendance WHERE owner_id = ? AND source = 'app' AND ref_id = ?").bind(ownerId, appointmentId).first<{ status: string }>();
@@ -855,6 +860,8 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_received_medical") return listReceivedImaging(ownerId, input, true);
   if (name === "get_received_imaging_file") return getReceivedImagingFile(ownerId, input);
   if (name === "list_app_appointments" || name === "move_app_appointment" || name === "cancel_app_appointment") return internalAppointmentAction(ownerId, name, input);
+  if (name === "cancel_agenda_event") return cancelAgendaEvent(ownerId, input);
+  if (name === "move_agenda_event") return moveAgendaEvent(ownerId, input);
   if (name === "get_appointment_availability" || name === "create_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5);
     const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
@@ -873,8 +880,9 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
       .catch(() => "failed" as const);
     const availability = { ...await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes), calendarRefresh, ...(pastTimeNote ? { note: pastTimeNote } : {}) };
-    if (name === "get_appointment_availability") return availability;
-    if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability };
+    const slotLoad = time && !pastTimeNote ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes }) : null;
+    if (name === "get_appointment_availability") return slotLoad ? { ...availability, dayLoad: slotLoad } : availability;
+    if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability, ...(slotLoad ? { dayLoad: slotLoad } : {}) };
     if (calendarRefresh === "failed") return { created: false, error: "No se pudo actualizar Google Calendar para comprobar los cruces. Intenta nuevamente.", availability };
     const patientId = Number(input.patientId), reason = string(input.reason, 500);
     if (!Number.isSafeInteger(patientId) || patientId <= 0 || !reason || !string(input.fullName, 180)) return { created: false, error: "Confirma paciente y motivo de la cita." };
@@ -894,7 +902,9 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     if (!saved) return { created: false, error: "El horario fue ocupado mientras se creaba la cita." };
     const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason }, patient.name, patientId).catch(() => "error" as const);
     const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string }>();
-    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok" };
+    // Aviso (no veto): cuántos pacientes hay antes y después de la franja en que quedó la cita.
+    const load = persisted ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes, excludeKey: `app:${saved.id}` }) : null;
+    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok", ...(load ? { dayLoad: load } : {}) };
   }
   if (name === "save_periodontal_exam") return savePeriodontalExam(ownerId, input, verifyWriteIdentity);
   if (name === "create_patient") return createPatient(ownerId, input);

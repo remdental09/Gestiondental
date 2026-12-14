@@ -1657,6 +1657,27 @@ async function calendarTitleAlreadyBooked(ownerId: string, title: string, day: s
   return appointments.results.some(row => normalizedAppointmentText([row.name, row.reason].filter(Boolean).join(" · ")) === key);
 }
 
+/** Trae a SpeakDent un solo evento de Google (el elegido en la agenda en vivo), aunque esté fuera de la ventana de sincronización de dos semanas. */
+export async function importGoogleEvent(ownerId: string, calendarKey: string, eventId: string): Promise<number | null> {
+  const config = configuration();
+  const match = calendarKey.match(/^g:([^:]+):(.+)$/);
+  if (!config.configured || !match) return null;
+  await ensureCalendarTable();
+  const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, match[1]).first<CalendarConnection>();
+  if (!row) return null;
+  const user: ChatGPTUser = { userId: row.owner_id, displayName: "", email: row.google_email, fullName: null };
+  const token = await getAccessToken(user, row as unknown as DriveConnection, config.clientSecret);
+  const e = await googleApi<GoogleEvent>(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(match[2]) + "/events/" + encodeURIComponent(eventId) + "?fields=id,status,summary,updated,start,end");
+  if (!e.id || !(e.start?.dateTime || e.start?.date)) return null;
+  const allDay = !e.start?.dateTime;
+  const startAt = e.start?.dateTime ? new Date(e.start.dateTime).toISOString() : e.start!.date! + "T03:00:00.000Z";
+  const endAt = e.end?.dateTime ? new Date(e.end.dateTime).toISOString() : (e.end?.date ?? e.start!.date!) + "T03:00:00.000Z";
+  const { UPSERT_EVENT } = await import("@/app/calendar-sync");
+  await database().prepare(UPSERT_EVENT).bind(ownerId, calendarKey, e.id, (e.summary || "(sin título)").slice(0, 300), startAt, endAt, "America/Santiago", e.status === "cancelled" ? "cancelled" : "confirmed", allDay ? 1 : 0, now(), e.updated ?? null).run();
+  const saved = await database().prepare("SELECT id FROM calendar_events WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(ownerId, calendarKey, e.id).first<{ id: number }>();
+  return saved?.id ?? null;
+}
+
 /** Borra una cita de la agenda: en Google (si hay permiso) y, si venía de «Agendar control», también de la ficha. */
 const markAppChanged = (ownerId: string, appointmentId: number) => import("@/app/calendar-two-way").then(m => m.markAppChanged(ownerId, appointmentId)).catch(() => undefined);
 const noteAppWrite = (ownerId: string, appointmentId: number, updated: string | null | undefined, iCalUID?: string) => import("@/app/calendar-two-way").then(m => m.noteAppWrite(ownerId, appointmentId, updated, iCalUID)).catch(() => undefined);

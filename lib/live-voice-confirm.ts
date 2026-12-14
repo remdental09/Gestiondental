@@ -105,6 +105,17 @@ export function describeLiveWrite(name: string, args: Record<string, unknown>): 
     case "create_appointment": return `Voy a agendar${who(args) ? " a " + String(args.fullName).trim() : ""} ${when(args)}${minutes}${reason}. ¿Lo hago?`.replace(/\s+/g, " ");
     case "move_app_appointment": return `Voy a mover la cita${who(args)} al ${when(args).replace(/^el /, "")}${minutes}. ¿Lo hago?`.replace(/\s+/g, " ");
     case "cancel_app_appointment": return `Voy a cancelar la cita${who(args)}. ¿Lo hago?`;
+    case "move_agenda_event": {
+      const title = typeof args.title === "string" && args.title.trim() ? " de " + args.title.trim() : "";
+      return `Voy a mover la cita${title} al ${when({ day: args.newDay, time: args.newTime }).replace(/^el /, "")}${minutes}. ¿Lo hago?`.replace(/\s+/g, " ");
+    }
+    case "cancel_agenda_event": {
+      const title = typeof args.title === "string" && args.title.trim() ? " de " + args.title.trim() : "";
+      const day = when(args);
+      return args.action === "eliminar"
+        ? `Voy a eliminar la cita${title}${day ? " del " + day.replace(/^el /, "") : ""} de la agenda y de Google Calendar. ¿Lo hago?`
+        : `Voy a cancelar la cita${title}${day ? " del " + day.replace(/^el /, "") : ""}. ¿Lo hago?`;
+    }
     default: return "¿Lo hago?";
   }
 }
