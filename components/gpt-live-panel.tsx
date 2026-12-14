@@ -499,6 +499,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {wake.armed && wakeReady && <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${wake.audioState === "sound" ? "bg-sky-500 animate-pulse" : wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />}
         {wake.armed && !wakeReady ? "Detector en pausa" : wake.notice}
       </p>}
+      {wake.armed && wakeReady && (wake.audioState === "listening" || wake.audioState === "sound" || wake.diagnostic) && (
+        <div className="mt-1 rounded-lg bg-white/95 p-2 text-left">
+          <button type="button" className="underline" onClick={wake.testPhrase} disabled={wake.diagnostic?.phase === "waiting" || wake.audioState === "starting"}>Probar frase de activación</button>
+          {wake.diagnostic && <div className="mt-1" role="status">
+            {wake.diagnostic.phase === "waiting" ? "Di solo «Niza, despierta». Evita hablar de pacientes durante la prueba." :
+              wake.diagnostic.phase === "empty" ? "No se obtuvo texto durante la prueba." : <>
+                <p>Reconocido localmente ({wake.lang}):</p>
+                {wake.diagnostic.alternatives.map((value, index) => <p key={index} className="break-words">«{value}»</p>)}
+              </>}
+            <button type="button" className="mt-1 underline" onClick={wake.clearDiagnostic}>Borrar prueba</button>
+          </div>}
+        </div>
+      )}
     </div>
   );
 

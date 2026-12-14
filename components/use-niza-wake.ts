@@ -50,6 +50,11 @@ export function useNizaWake(ready: boolean, wake: () => void) {
   const [armed, setArmed] = useState(false);
   const [notice, setNotice] = useState("");
   const [audioState, setAudioState] = useState<"off" | "starting" | "listening" | "sound">("off");
+  // Diagnóstico explícito, temporal y exclusivamente local. Nunca almacenar dictados.
+  const [diagnostic, setDiagnostic] = useState<{ phase: "waiting" | "result" | "empty"; alternatives: string[] } | null>(null);
+  const diagnosticUntil = useRef(0);
+  const diagnosticTimer = useRef(0);
+  const diagnosticSample = useRef<string[]>([]);
   const watchdog = useRef(0);
   const speechWatchdog = useRef(0);
   const language = useRef("");
@@ -76,7 +81,30 @@ export function useNizaWake(ready: boolean, wake: () => void) {
       try { r.abort(); } catch { /* El motor ya terminó. */ }
     }
   }
+  function clearDiagnostic() {
+    window.clearTimeout(diagnosticTimer.current);
+    diagnosticUntil.current = 0;
+    diagnosticSample.current = [];
+    setDiagnostic(null);
+  }
+  function finishDiagnostic() {
+    if (!diagnosticUntil.current) return;
+    diagnosticUntil.current = 0;
+    window.clearTimeout(diagnosticTimer.current);
+    const alternatives = diagnosticSample.current;
+    diagnosticSample.current = [];
+    setDiagnostic({ phase: alternatives.length ? "result" : "empty", alternatives });
+    diagnosticTimer.current = window.setTimeout(clearDiagnostic, 30000);
+  }
+  function testPhrase() {
+    if (!armed || !ready || !active.current) return;
+    clearDiagnostic();
+    diagnosticUntil.current = Date.now() + 10000;
+    setDiagnostic({ phase: "waiting", alternatives: [] });
+    diagnosticTimer.current = window.setTimeout(finishDiagnostic, 10000);
+  }
   function stop(message = "") {
+    clearDiagnostic();
     epoch.current++;
     language.current = "";
     pause();
@@ -198,8 +226,13 @@ export function useNizaWake(ready: boolean, wake: () => void) {
         speechTimerActive = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
+          if (diagnosticUntil.current > Date.now()) {
+            diagnosticSample.current = Array.from(result, alternative => alternative.transcript.trim().slice(0, 100)).filter(Boolean).slice(0, 3);
+            if (result.isFinal && diagnosticSample.current.length) finishDiagnostic();
+          }
           const recognized = wakeAlternatives(result, previousNameAt > 0 && Date.now() - previousNameAt <= 3000);
           if (recognized.match) {
+            clearDiagnostic();
             pause();
             setNotice("Frase detectada · activando Niza…");
             callback.current();
@@ -261,9 +294,12 @@ export function useNizaWake(ready: boolean, wake: () => void) {
     return pause;
   }, [armed, ready, lang]);
   useEffect(() => {
+    if (!ready) clearDiagnostic();
+  }, [ready]);
+  useEffect(() => {
     const leave = () => stop();
     window.addEventListener("pagehide", leave);
-    return () => { epoch.current++; pause(); window.removeEventListener("pagehide", leave); };
+    return () => { epoch.current++; clearDiagnostic(); pause(); window.removeEventListener("pagehide", leave); };
   }, []);
-  return { armed, notice, audioState, enable, stop, pause };
+  return { armed, notice, audioState, lang, diagnostic, testPhrase, clearDiagnostic, enable, stop, pause };
 }
