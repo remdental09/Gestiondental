@@ -65,7 +65,9 @@ test("dos controles iguales no se confunden con un único botón", () => {
 });
 
 test("presupuestos y planes de tratamiento tienen un límite propio", () => {
-  for (const label of ["Nuevo presupuesto", "Presupuestar", "Planes de tratamiento", "Imprime cotización"]) assert.equal(isHumanBudgetControl(label), true);
+  for (const label of ["Nuevo presupuesto", "Planes de tratamiento", "Imprime cotización"]) assert.equal(isHumanBudgetControl(label), true);
+  // Desde la evolución Niza sí pulsa «Presup.» y «Realizado» (Luis, 14-dic-2026); «Realizado» pregunta en voz alta.
+  for (const label of ["Presupuestar", "Presup.: Arma un presupuesto nuevo con lo de esta evolución", "Realizado: Marca como terminadas las prestaciones ya presupuestadas"]) assert.equal(isHumanBudgetControl(label), false);
   for (const label of ["Agenda", "Editar evolución", "Guardar odontograma"]) assert.equal(isHumanBudgetControl(label), false);
   const clinical = readFileSync(new URL("../lib/live-clinical.ts", import.meta.url), "utf8");
   assert.doesNotMatch(clinical, /get_drive_backup_snapshot/);

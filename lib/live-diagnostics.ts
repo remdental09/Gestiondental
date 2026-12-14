@@ -3,7 +3,7 @@ export const diagnosticGroups = {
   dictation:["structure_clinical_evolution","get_clinical_review_plan","save_clinical_review","get_clinical_review_status","revise_existing_evolution"],
   chart:["mark_teeth","get_dental_chart","set_tooth_status","set_tooth_surface"],
   periodontal:["save_periodontal_exam"],
-  agenda:["list_agenda","get_appointment_availability","create_appointment","move_app_appointment","cancel_app_appointment","cancel_agenda_event","move_agenda_event","list_app_appointments"],
+  agenda:["list_agenda","get_appointment_availability","create_appointment","move_app_appointment","cancel_app_appointment","cancel_agenda_event","move_agenda_event","set_appointment_status","list_app_appointments"],
   images:["list_patient_images","list_received_imaging","open_received_file","review_patient_image"],
   records:["find_patient","get_patient_record","list_patient_evolutions","get_evolution"],
   specialists:["structure_patient_anamnesis","structure_document_dictation","consult_clinical_catalog","consult_dental_knowledge"],

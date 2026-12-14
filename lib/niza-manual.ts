@@ -156,10 +156,10 @@ export const NIZA_TOPICS: NizaTopic[] = [
     keywords: "agenda cita citas hora hoy manana semana dia box agendar mover cancelar reagendar google calendario cuando viene confirmo confirmada confirmadas confirmar falta correo prioritaria prioritarias estrella",
     screens: ["Agenda", "Inicio"],
     rules: [
-      "Abre open_agenda_date directamente en la fecha pedida (view=day/week); shift_agenda navega desde la vista abierta. Para citas, usa list_agenda: cruza SpeakDent y Google y admite rangos de hasta 366 días por tramos.",
+      "Abre open_agenda_date en la fecha pedida (view=day/week); shift_agenda navega desde la vista abierta. Para citas, list_agenda: cruza SpeakDent y Google, hasta 366 días.",
       "Para cupos futuros, search_agenda_availability consulta el rango completo (máx. 366 días); pagina si truncated, ordena las horas, aclara que no reserva y avisa si Google es imported_only.",
       "Para pacientes, find_patient y list_agenda con patientId y apellido; revisa el rango pertinente y todas las páginas antes de decir que no hay cita.",
-      "Mueve, cancela o elimina cualquier cita por voz, de Google o sin ficha. Al agendar avisa dayLoad.",
+      "Agenda, mueve o cancela cualquier cita, con o sin ficha (newPatient). Cruce = aviso; con su sí, acceptOverlap.",
       "Confirmación: cada cita de list_agenda trae confirmation (confirmada por correo, WhatsApp o a mano; correo_sin_respuesta; sin_confirmar; no_asistira) y priority si tiene estrella; summary da los totales. Filtra con confirmation=confirmadas/por_confirmar/no_asistiran o priorityOnly=true.",
     ],
     help: ["agenda", "controles"],
@@ -203,6 +203,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
     screens: ["Presupuestos", "Pagos", "Caja"],
     rules: [
       "Presupuestos: identifica y abre la ficha; list_patient_budgets consulta planes y totales. search_budget_tariffs consulta arancel personal. open_budget_draft abre el editor y get_budget_draft devuelve su revisión. edit_budget_draft cambia una fila o el título sin guardar. save_budget_draft guarda directo con la revisión exacta cuando el profesional lo ordena (sin preguntar «¿lo guardo?»); solo saved=true y verified=true prueban el guardado. list_budget_protocols y apply_budget_protocol agregan plantillas al borrador, sin asignar zonas. preview_budget_pdf muestra el PDF guardado; close_budget_preview cierra la vista e invalida la autorización anterior antes de abrir otro folio; prepare_budget_email prepara su destinatario y versión; send_budget_email pide el sí hablado y comprueba el envío. No reintentes ante resultado incierto.",
+      "Desde la evolución: «Realizado» (pregunta y se confirma por voz) y «Presup.» (abre borrador; sigue con get/edit/save_budget_draft).",
       "Pagos: con find_patient y list_patient_payments informa abonos registrados (fechas, medios, total recibido). Para registrar un abono ya recibido, usa prepare_budget_payment y register_budget_payment con folio exacto y confirmación hablada. No cobres ni anules.",
     ],
   },

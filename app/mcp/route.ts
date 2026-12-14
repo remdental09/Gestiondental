@@ -4,6 +4,7 @@ import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth }
 import { readDentalChart } from "@/app/mcp-chart-read";
 import { agendaAvailabilityTool, agendaReadTool, listAgenda, searchAgendaAvailability } from "@/app/mcp-agenda";
 import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } from "@/app/mcp-agenda-cancel";
+import { agendaStatusTool, setAppointmentStatus } from "@/app/mcp-agenda-status";
 import { dayLoad } from "@/lib/day-load";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
@@ -88,6 +89,7 @@ const tools = [
   agendaAvailabilityTool,
   agendaCancelTool,
   agendaMoveTool,
+  agendaStatusTool,
   ...evolutionReadTools,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
@@ -186,7 +188,7 @@ const tools = [
     name: "set_tooth_status",
     title: "Actualizar estado general de una pieza",
     description: "Actualiza el estado general de una pieza del odontograma de una ficha ya identificada. Envía todos los componentes del nombre que el clínico conozca junto con el ID; permite coincidencia con nombres registrados incompletos y solicita RUT o fecha de nacimiento ante empate. La interfaz muestra FDI con punto (1.2, 1.3, 2.1); el almacenamiento usa el entero compacto (1.2 se guarda como 12). En esta aplicación, una referencia dictada como 'pieza 12' sin etiqueta FDI usa numeración nacional chilena y corresponde a FDI 2.4; no la interpretes como FDI 1.2. Modifica solo la pieza indicada y conserva las superficies y demás datos del odontograma, salvo con «Sin erupcionar» o «Exfoliado», que quitan las caras, la corona, las lesiones y la causa de pérdida de esa pieza (el estado anterior queda en el historial). Usa esos dos estados para el recambio dentario («Exfoliado» solo en temporales): «Ausente» cuenta como pieza perdida en COP-D / ceo-d. Una lesión no se registra en una pieza ausente, sin erupcionar, exfoliada, con implante o con exodoncia indicada: se devuelve el motivo. Llama solo después de que el clínico haya confirmado explícitamente el registro.",
-    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de la ficha clínica ya identificada" }, fullName: { type: "string", description: "Nombre registrado o nombre dictado con todos los componentes conocidos; la ficha puede tener menos componentes" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si hace falta" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si hace falta" }, toothFDI: { type: "integer", description: "Código FDI compacto para almacenamiento (por ejemplo, entero 12 representa FDI 1.2); no es numeración nacional chilena" }, status: { type: "string", enum: [...ALL_TOOTH_STATUSES] }, confirmed: { type: "boolean", description: "true solo tras confirmación expresa del clínico" } }, required: ["patientId", "fullName", "toothFDI", "status", "confirmed"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de la ficha clínica ya identificada" }, fullName: { type: "string", description: "Nombre registrado o nombre dictado con todos los componentes conocidos; la ficha puede tener menos componentes" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si hace falta" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si hace falta" }, toothFDI: { type: "integer", description: "Código FDI compacto para almacenamiento (por ejemplo, entero 12 representa FDI 1.2); no es numeración nacional chilena" }, status: { type: "string", enum: [...ALL_TOOTH_STATUSES] }, remove: { type: "boolean", description: "true para QUITAR ese estado o lesión de la pieza (deshacer un hallazgo) en vez de ponerlo" }, crownMaterial: { type: "string", enum: ["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"], description: "Material de la corona, con status Corona, Implante o Implante con pilar" }, crownShade: { type: "string", description: "Color de la corona (p. ej. A2), si lo dijo" }, missingReason: { type: "string", enum: ["caries", "other", "unknown"], description: "Causa de la ausencia para COP-D, con status Ausente, Indicación de exodoncia, Implante o Implante con pilar" }, confirmed: { type: "boolean", description: "true solo tras confirmación expresa del clínico" } }, required: ["patientId", "fullName", "toothFDI", "status", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
@@ -311,8 +313,8 @@ const tools = [
   {
     name: "move_app_appointment",
     title: "Mover cita interna",
-    description: "Mueve una cita nativa de SpeakDent a una fecha y hora futuras, tras identificar paciente y cita y recibir orden expresa del profesional. Rechaza cruces y relee la cita guardada. Devuelve el estado comprobado de sincronización con Google Calendar; si queda pendiente, se reintenta automáticamente.",
-    inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, day: { type: "string", description: "Nueva fecha AAAA-MM-DD" }, time: { type: "string", description: "Nueva hora HH:MM" }, minutes: { type: "integer", description: "Duración opcional, 15 a 240 minutos en módulos de 15" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "day", "time", "confirmed"], additionalProperties: false },
+    description: "Mueve una cita nativa de SpeakDent a una fecha y hora futuras (y, si lo dice, a otro box o profesional), tras identificar paciente y cita y recibir orden expresa del profesional. Un cruce o Google sin comprobar devuelve needsOverlapConfirmation con el aviso; con su sí repite con acceptOverlap=true. Relee la cita guardada. Devuelve el estado comprobado de sincronización con Google Calendar; si queda pendiente, se reintenta automáticamente.",
+    inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, day: { type: "string", description: "Nueva fecha AAAA-MM-DD" }, time: { type: "string", description: "Nueva hora HH:MM" }, minutes: { type: "integer", description: "Duración opcional, 15 a 240 minutos en módulos de 15" }, box: { type: "string", description: "Nuevo box dicho, opcional" }, professional: { type: "string", description: "Nuevo profesional dicho, opcional" }, acceptOverlap: { type: "boolean", description: "true solo tras avisar el cruce y oír su sí" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "day", "time", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
@@ -332,8 +334,8 @@ const tools = [
   {
     name: "create_appointment",
     title: "Crear cita en SpeakDent",
-    description: "Agenda a un paciente existente en SpeakDent en hora de Chile, comprobando la identidad y los cruces antes de guardar. La orden expresa del profesional autoriza crearla. Devuelve el ID de la cita releída y el estado real de sincronización con Google Calendar. Busca primero al paciente con find_patient; ante homónimos aclara RUT o fecha de nacimiento.",
-    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID confirmado por find_patient" }, fullName: { type: "string", description: "Nombre registrado o dictado del paciente" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si corresponde" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD para distinguir homónimos" }, day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, time: { type: "string", description: "Hora HH:MM en Chile" }, minutes: { type: "integer", description: "Duración de 15 a 240 minutos, en múltiplos de 15" }, reason: { type: "string", description: "Motivo de la cita" }, confirmed: { type: "boolean", description: "true solo tras la orden expresa del profesional" } }, required: ["patientId", "fullName", "day", "time", "minutes", "reason", "confirmed"], additionalProperties: false },
+    description: "Agenda una cita en SpeakDent en hora de Chile, como la Agenda: a un paciente con ficha (patientId de find_patient; ante homónimos aclara RUT o fecha de nacimiento) o a un paciente nuevo sin ficha (newPatient=true con su nombre y, si lo dijo, phone: crea una ficha mínima). Box y profesional opcionales, por su nombre dicho. Un cruce con otra cita o bloqueo, o Google sin comprobar, no es un veto: devuelve needsOverlapConfirmation con el aviso; con el sí del profesional repite con acceptOverlap=true (sobrecupo). Solo se rechaza si el mismo paciente ya tiene otra cita cruzada. La orden expresa del profesional autoriza crearla. Devuelve el ID de la cita releída y el estado real de sincronización con Google Calendar.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID confirmado por find_patient; omítelo con newPatient=true" }, newPatient: { type: "boolean", description: "true si el paciente aún no tiene ficha: se crea una ficha mínima con fullName y phone" }, phone: { type: "string", description: "Teléfono del paciente nuevo, si lo dijo" }, differentPerson: { type: "boolean", description: "true solo si el profesional aclaró que es otra persona con el mismo nombre que una ficha existente" }, fullName: { type: "string", description: "Nombre registrado o dictado del paciente" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si corresponde" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD para distinguir homónimos" }, day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, time: { type: "string", description: "Hora HH:MM en Chile" }, minutes: { type: "integer", description: "Duración de 15 a 240 minutos, en múltiplos de 15" }, reason: { type: "string", description: "Motivo de la cita" }, box: { type: "string", description: "Box dicho por el profesional («box 2»), opcional" }, professional: { type: "string", description: "Profesional dicho («doctora Pérez»), opcional" }, acceptOverlap: { type: "boolean", description: "true solo después de avisar el cruce (needsOverlapConfirmation) y oír su sí: queda como sobrecupo" }, confirmed: { type: "boolean", description: "true solo tras la orden expresa del profesional" } }, required: ["fullName", "day", "time", "minutes", "reason", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },];
 
@@ -731,7 +733,11 @@ async function setToothStatus(ownerId: string, args: JsonRecord) {
   if (!patient) return { saved: false, error: "No encontré esa ficha. Busca al paciente antes de guardar." };
   const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, args, db);
   if (identityError) return { saved: false, ...identityError, patient };
-  return persistMcpToothStatus(ownerId, patientId, tooth, status);
+  // Corona y su material, causa de la ausencia y quitar un estado (14-dic-2026): antes solo por clics en la pantalla.
+  const crownMaterial = string(args.crownMaterial, 40), missingReason = string(args.missingReason, 10);
+  if (crownMaterial && !["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"].includes(crownMaterial)) return { saved: false, invalidFields: ["Material de la corona"] };
+  if (missingReason && !["caries", "other", "unknown"].includes(missingReason)) return { saved: false, invalidFields: ["Causa de la ausencia"] };
+  return persistMcpToothStatus(ownerId, patientId, tooth, status, { remove: args.remove === true, crownMaterial: crownMaterial || undefined, crownShade: string(args.crownShade, 20) || undefined, missingReason: (missingReason || undefined) as "caries" | "other" | "unknown" | undefined });
 }
 
 async function setToothSurface(ownerId: string, args: JsonRecord) {
@@ -792,6 +798,46 @@ async function appointmentAvailability(ownerId: string, day: string, time?: stri
   return { day, time: time ?? null, minutes: time ? minutes : null, available: start === null ? null : conflicts.length === 0 && blocked.length === 0, busy: busy.map(item => ({ start: item.start, minutes: item.minutes, source: item.source, boxId: item.boxId })), blocks: blocks.map(item => ({ start: item.start, end: item.end, boxId: item.boxId })), conflicts: conflicts.length, blocked: blocked.length };
 }
 
+type Place = { boxId: number | null; box: string | null; professionalId: number | null; professional: string | null };
+/** Box y profesional dichos por voz («box dos», «con la doctora Pérez»). Sin decirlos, la cita queda como antes: sin box ni profesional. */
+async function placeFor(ownerId: string, input: JsonRecord): Promise<Place | { error: string; options?: string[] }> {
+  const place: Place = { boxId: null, box: null, professionalId: null, professional: null };
+  const boxSaid = string(input.box, 60), proSaid = string(input.professional, 80);
+  if (!boxSaid && !proSaid) return place;
+  const { pickByName } = await import("@/lib/agenda-voice-pick");
+  if (boxSaid) {
+    const { listBoxes } = await import("@/app/box-db");
+    const picked = pickByName((await listBoxes(ownerId)).filter(item => item.enabled), boxSaid);
+    if (!picked.item) return { error: `No encontré ${picked.ambiguous ? "un único box" : "el box"} «${boxSaid}». Pregunta cuál.`, options: picked.options };
+    place.boxId = picked.item.id; place.box = picked.item.name;
+  }
+  if (proSaid) {
+    const { database } = await import("@/app/professionals-db");
+    const list = (await (await database()).prepare("SELECT id, name FROM professionals WHERE owner_id = ? AND active = 1 ORDER BY is_owner DESC, name").bind(ownerId).all<{ id: number; name: string }>()).results;
+    const picked = pickByName(list, proSaid);
+    if (!picked.item) return { error: `No encontré ${picked.ambiguous ? "un único profesional" : "al profesional"} «${proSaid}». Pregunta cuál.`, options: picked.options };
+    place.professionalId = picked.item.id; place.professional = picked.item.name;
+  }
+  return place;
+}
+
+/** Lo que Niza dice antes de un sobrecupo: con qué se cruza, o que Google no se pudo comprobar. Es un aviso: con su «sí», acceptOverlap=true. */
+function overlapMessage(availability: { conflicts?: number; blocked?: number }, googleUnchecked: boolean): string {
+  const parts = [
+    availability.conflicts ? `se cruza con ${availability.conflicts === 1 ? "otra cita" : availability.conflicts + " citas"}` : "",
+    availability.blocked ? `cae en ${availability.blocked === 1 ? "un bloqueo" : availability.blocked + " bloqueos"} de la agenda` : "",
+    googleUnchecked ? "no pude comprobar Google Calendar en este momento" : "",
+  ].filter(Boolean);
+  return `Aviso, no veto: ${parts.join(", ")}. Díselo en una frase y pregunta «¿la agendo igual?»; con su sí repite la misma llamada con acceptOverlap=true.`;
+}
+
+/** La cita que se mueve no cuenta como cruce consigo misma (sigue en su hora anterior hasta guardarse). */
+function overlapsSelf(current: { time: string; minutes: number | null }, time: string, minutes: number): boolean {
+  const toMin = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  const a = toMin(current.time), b = toMin(time);
+  return a < b + minutes && b < a + (current.minutes ?? 30);
+}
+
 
 async function internalAppointmentAction(ownerId: string, name: string, input: JsonRecord) {
   if (name === "list_app_appointments") {
@@ -817,8 +863,15 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
     const day = string(input.day, 10), time = string(input.time, 5), minutes = input.minutes === undefined ? current.minutes ?? 30 : Number(input.minutes);
     if (!validDate(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isSafeInteger(minutes) || minutes < 15 || minutes > 240 || minutes % 15 !== 0 || Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440 || !isFutureChileAppointment(day, time)) return { changed: false, error: "Indica una fecha y hora futuras y duración válida." };
     const refreshed = await syncAppEventsFromGoogle(ownerId, { onDemand: true }).then(results => results.every(result => result.ok && result.detail === "al día")).catch(() => false);
-    if (!refreshed) return { changed: false, error: "No se pudo actualizar Google Calendar para verificar cruces." };
-    const result = await updateBoxAppointment(ownerId, appointmentId, { day, time, minutes });
+    // Cruce o Google sin comprobar: aviso, no veto (14-dic-2026). Con su «sí», acceptOverlap=true lo deja como sobrecupo.
+    const acceptOverlap = input.acceptOverlap === true;
+    const place = await placeFor(ownerId, input);
+    if ("error" in place) return { changed: false, ...place };
+    const availability = await appointmentAvailability(ownerId, day, time, minutes);
+    const others = (availability.conflicts ?? 0) - (current.day === day && overlapsSelf(current, time, minutes) ? 1 : 0);
+    const crossing = others > 0 || (availability.blocked ?? 0) > 0 || !refreshed;
+    if (crossing && !acceptOverlap) return { changed: false, needsOverlapConfirmation: true, message: overlapMessage({ conflicts: Math.max(0, others), blocked: availability.blocked }, !refreshed) };
+    const result = await updateBoxAppointment(ownerId, appointmentId, { day, time, minutes, ...(place.boxId !== null ? { boxId: place.boxId } : {}), ...(place.professionalId !== null ? { professionalId: place.professionalId } : {}) }, { allowOverlap: acceptOverlap });
     if (!result.ok) return { changed: false, error: result.error };
     const saved = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, appointmentId).first();
     const googleSync = await appointmentGoogleSyncState(ownerId, appointmentId);
@@ -862,6 +915,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_app_appointments" || name === "move_app_appointment" || name === "cancel_app_appointment") return internalAppointmentAction(ownerId, name, input);
   if (name === "cancel_agenda_event") return cancelAgendaEvent(ownerId, input);
   if (name === "move_agenda_event") return moveAgendaEvent(ownerId, input);
+  if (name === "set_appointment_status") return setAppointmentStatus(ownerId, input);
   if (name === "get_appointment_availability" || name === "create_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5);
     const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
@@ -883,28 +937,56 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const slotLoad = time && !pastTimeNote ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes }) : null;
     if (name === "get_appointment_availability") return slotLoad ? { ...availability, dayLoad: slotLoad } : availability;
     if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability, ...(slotLoad ? { dayLoad: slotLoad } : {}) };
-    if (calendarRefresh === "failed") return { created: false, error: "No se pudo actualizar Google Calendar para comprobar los cruces. Intenta nuevamente.", availability };
-    const patientId = Number(input.patientId), reason = string(input.reason, 500);
-    if (!Number.isSafeInteger(patientId) || patientId <= 0 || !reason || !string(input.fullName, 180)) return { created: false, error: "Confirma paciente y motivo de la cita." };
-    const db = getDb();
-    const [patient] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
-    if (!patient) return { created: false, error: "No se encontró la ficha indicada." };
-    const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, input, db);
-    if (identityError) return { created: false, ...identityError };
-    const conflict = await validateAppointmentBooking(ownerId, { patientId, day, time, minutes, reason });
-    if (conflict || !availability.available) return { created: false, error: conflict ?? "Ese horario ya tiene una cita o bloqueo.", availability };
-    await ensureTwoWay();
+    // Agenda completa por voz (14-dic-2026, Luis): como en la Agenda, se puede agendar a un paciente nuevo (ficha mínima con nombre
+    // y teléfono), elegir box y profesional, y un cruce es un aviso, no un veto: con su «sí» queda como sobrecupo.
+    const acceptOverlap = input.acceptOverlap === true;
+    const reason = string(input.reason, 500), fullName = string(input.fullName, 180);
+    const isNew = input.newPatient === true && input.patientId === undefined;
+    let patientId = Number(input.patientId);
+    if (!reason || !fullName || (!isNew && (!Number.isSafeInteger(patientId) || patientId <= 0))) return { created: false, error: isNew || input.patientId !== undefined ? "Confirma paciente y motivo de la cita." : "Falta la ficha: búscala con find_patient; si no tiene ficha, usa newPatient=true con su nombre." };
     const database = calendarDatabase();
     if (!database) return { created: false, error: "La agenda no está disponible." };
-    // Una inserción condicional evita duplicar una hora si dos solicitudes llegan juntas.
-    const saved = await database.prepare("INSERT INTO appointments (owner_id, patient_id, day, time, minutes, reason, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id")
-      .bind(ownerId, patientId, day, time, minutes, reason, now(), ownerId, day, Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes, Number(time.slice(0, 2)) * 60 + Number(time.slice(3))).first<{ id: number }>();
-    if (!saved) return { created: false, error: "El horario fue ocupado mientras se creaba la cita." };
-    const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason }, patient.name, patientId).catch(() => "error" as const);
+    let patientName = fullName, phone = "";
+    if (isNew) {
+      if (fullName.length < 3) return { created: false, error: "Dime el nombre del paciente nuevo." };
+      phone = string(input.phone, 30);
+      const same = (await database.prepare("SELECT id, name FROM patients WHERE owner_id = ? AND lower(trim(name)) = lower(?) LIMIT 5").bind(ownerId, fullName).all<{ id: number; name: string }>().catch(() => ({ results: [] as { id: number; name: string }[] }))).results;
+      if (same.length && input.differentPerson !== true) return { created: false, existingPatients: same.map(row => ({ patientId: row.id, name: row.name })), message: "Ya hay una ficha con ese nombre. Pregunta si es esa persona (agenda con su patientId) o si es otra (repite con differentPerson=true)." };
+    } else {
+      const db = getDb();
+      const [patient] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
+      if (!patient) return { created: false, error: "No se encontró la ficha indicada." };
+      const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, input, db);
+      if (identityError) return { created: false, ...identityError };
+      patientName = patient.name;
+    }
+    const place = await placeFor(ownerId, input);
+    if ("error" in place) return { created: false, ...place };
+    const crossing = availability.available === false || calendarRefresh === "failed";
+    if (crossing && !acceptOverlap) return { created: false, needsOverlapConfirmation: true, availability, ...(slotLoad ? { dayLoad: slotLoad } : {}), message: overlapMessage(availability, calendarRefresh === "failed") };
+    const conflict = await validateAppointmentBooking(ownerId, { patientId: isNew ? null : patientId, day, time, minutes, reason, boxId: place.boxId, professionalId: place.professionalId, ...(acceptOverlap ? { allowOverlap: true } : {}) });
+    if (conflict) return { created: false, error: conflict, availability };
+    await ensureTwoWay();
+    if (isNew) {
+      const stamp = now();
+      const row = await database.prepare("INSERT INTO patients (owner_id, name, phone, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id").bind(ownerId, fullName, phone, stamp, stamp).first<{ id: number }>();
+      if (!row) return { created: false, error: "No se pudo crear la ficha del paciente nuevo." };
+      patientId = row.id;
+    }
+    const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    // Una inserción condicional evita duplicar una hora si dos solicitudes llegan juntas. Con sobrecupo solo se descarta
+    // un cruce del mismo paciente (Codex, PR 912): otro paciente sí puede quedar a la misma hora.
+    const columns = "owner_id, patient_id, day, time, minutes, reason, created_at, box_id, professional, professional_id";
+    const values = [ownerId, patientId, day, time, minutes, reason, now(), place.boxId, place.professional, place.professionalId];
+    const samePatientOnly = acceptOverlap ? " AND a.patient_id = ?" : "";
+    const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id`)
+      .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start).first<{ id: number }>();
+    if (!saved) return { created: false, error: acceptOverlap ? "Este paciente ya tiene otra cita en ese horario." : "El horario fue ocupado mientras se creaba la cita.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
+    const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason, ...(place.professional ? { professional: place.professional } : {}), ...(place.box ? { box: place.box } : {}) }, patientName, patientId).catch(() => "error" as const);
     const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string }>();
     // Aviso (no veto): cuántos pacientes hay antes y después de la franja en que quedó la cita.
     const load = persisted ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes, excludeKey: `app:${saved.id}` }) : null;
-    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok", ...(load ? { dayLoad: load } : {}) };
+    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok", ...(place.box ? { box: place.box } : {}), ...(place.professional ? { professional: place.professional } : {}), ...(acceptOverlap && crossing ? { overbooked: true } : {}), ...(isNew ? { newPatientCreated: true, patientId, pending: "Ficha mínima con nombre" + (phone ? " y teléfono" : "") + ": completa RUT y demás datos en «Editar datos»." } : {}), ...(load ? { dayLoad: load } : {}) };
   }
   if (name === "save_periodontal_exam") return savePeriodontalExam(ownerId, input, verifyWriteIdentity);
   if (name === "create_patient") return createPatient(ownerId, input);
