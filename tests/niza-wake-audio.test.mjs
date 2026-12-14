@@ -23,7 +23,7 @@ test('usa resultados parciales, confirma captura con eventos de audio y mantiene
   assert.match(src, /r\.onsoundstart = r\.onspeechstart = sound/);
   const handler = src.slice(src.indexOf('r.onresult = event'), src.indexOf('r.onerror = ({ error })'));
   // The wake callback must run for interim matches, before the final-only bookkeeping.
-  assert.match(handler, /if \(recognized\.match\) \{\s*pause\(\);\s*setNotice\([^;]+\);\s*callback\.current\(\);\s*return;\s*\}/);
+  assert.match(handler, /if \(recognized\.match\) \{\s*clearDiagnostic\(\);\s*pause\(\);\s*setNotice\([^;]+\);\s*callback\.current\(\);\s*return;\s*\}/);
   assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (result.isFinal &&'));
   assert.match(handler, /if \(result\.isFinal && i > lastResultIndex\)/);
   assert.match(src, /El motor no confirmó la captura de audio/);
@@ -54,4 +54,16 @@ test('el detector local distingue sonido sin texto y vuelve a intentar sin suger
   assert.match(src, /phrases-not-supported/);
   assert.match(src, /Hay sonido, pero no texto reconocido/);
   assert.match(src, /Voz reconocida · falta la frase/);
+});
+
+test('el diagnóstico de frase requiere una prueba explícita, caduca y no se guarda', () => {
+  const src = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
+  assert.match(src, /diagnosticUntil\.current = Date\.now\(\) \+ 10000/);
+  assert.match(src, /if \(diagnosticUntil\.current > Date\.now\(\)\)/);
+  assert.match(src, /window\.setTimeout\(clearDiagnostic, 30000\)/);
+  assert.match(src, /diagnosticSample\.current = \[\]/);
+  assert.doesNotMatch(src, /localStorage|sessionStorage|fetch\(|indexedDB/);
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /onClick=\{wake\.testPhrase\}/);
+  assert.match(panel, /onClick=\{wake\.clearDiagnostic\}/);
 });
