@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchesNizaWake, wakeAlternatives } from '../components/use-niza-wake.ts';
+import { matchesNizaWake, wakeAlternatives, nextWakeNameAt } from '../components/use-niza-wake.ts';
 
 test('acepta pronunciaciones y puntuación de la frase, incluso seguida de una orden', () => {
   for (const phrase of ['Niza, despierta.', 'Nisa despierta', 'Niza, actívate', 'Niza despierta abre la agenda']) {
@@ -24,8 +24,8 @@ test('usa resultados parciales, confirma captura con eventos de audio y mantiene
   const handler = src.slice(src.indexOf('r.onresult = event'), src.indexOf('r.onerror = ({ error })'));
   // The wake callback must run for interim matches, before the final-only bookkeeping.
   assert.match(handler, /if \(recognized\.match\) \{\s*clearDiagnostic\(\);\s*pause\(\);\s*setNotice\([^;]+\);\s*callback\.current\(\);\s*return;\s*\}/);
-  assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (result.isFinal && i > lastResultIndex)'));
-  assert.match(handler, /if \(result\.isFinal && i > lastResultIndex\)/);
+  assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (i > lastResultIndex)'));
+  assert.match(handler, /nextWakeNameAt\(previousNameAt, recognized\.name, result\.isFinal, Date\.now\(\)\)/);
   assert.match(src, /El motor no confirmó la captura de audio/);
   assert.match(src, /if \(shortEnds >= 3\)/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
@@ -49,7 +49,7 @@ test('considera alternativas y combina nombre y verbo separados solo con context
 
 test('el detector local distingue sonido sin texto y vuelve a intentar sin sugerencias si no son compatibles', () => {
   const src = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
-  assert.match(src, /r\.maxAlternatives = 3/);
+  assert.match(src, /r\.maxAlternatives = 5/);
   assert.match(src, /r\.continuous = !singleUtterance/);
   assert.match(src, /phrases-not-supported/);
   assert.match(src, /Hay sonido, pero no texto reconocido/);
@@ -66,4 +66,24 @@ test('el diagnóstico de frase requiere una prueba explícita, caduca y no se gu
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /onClick=\{wake\.testPhrase\}/);
   assert.match(panel, /onClick=\{wake\.clearDiagnostic\}/);
+});
+
+test('retiene el nombre reconocido parcialmente hasta recibir el verbo, sin activar con el verbo solo', () => {
+  const result = transcript => [{ transcript }];
+  const first = wakeAlternatives(result('Niza'), false);
+  assert.equal(first.match, false);
+  const at = nextWakeNameAt(0, first.name, false, 10000);
+  assert.equal(at, 10000);
+  assert.equal(wakeAlternatives(result('despierta'), 11000 - at <= 3000).match, true);
+  assert.equal(wakeAlternatives(result('despierta'), 14000 - at <= 3000).match, false);
+  assert.equal(nextWakeNameAt(at, false, true, 11000), 0);
+  assert.equal(nextWakeNameAt(at, false, false, 14000), 0);
+  assert.equal(matchesNizaWake('despierta'), false);
+});
+
+test('permite decir despierta Niza sin habilitar palabras genéricas', () => {
+  assert.equal(matchesNizaWake('despierta Niza'), true);
+  assert.equal(matchesNizaWake('despierta Nisa'), true);
+  assert.equal(matchesNizaWake('despierta niña'), false);
+  assert.equal(matchesNizaWake('despierta'), false);
 });
