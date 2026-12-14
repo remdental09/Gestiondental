@@ -6,6 +6,7 @@ import ts from 'typescript';
 import * as agendaRef from '../lib/agenda-ref.ts';
 import { verifyWrite } from '../lib/live-write-verify.ts';
 import { operationPhase } from '../lib/live-orchestrator.ts';
+import { dayLoad } from '../lib/day-load.ts';
 import { describeLiveWrite } from '../lib/live-voice-confirm.ts';
 import { engineHomes } from '../lib/niza-engines.ts';
 
@@ -19,7 +20,7 @@ const appRow = () => ({ ...base, key: 'app:8', source: 'app', id: 8, patientId: 
 const fichaRow = () => ({ ...base, key: 'app:9', source: 'app', id: 9, patientId: 4, patientName: 'Persona Con Ficha', reason: 'Control', day, start: '12:00', status: 'agendada' });
 
 function setup({ rows = [googleRow(), appRow(), fichaRow()], stored = [], syncBrings = [], deleteResult = { ok: true } } = {}) {
-  const state = { rows, stored: new Map(stored), statusCalls: [], deleted: [], synced: 0, googleCancels: [], appointmentsLeft: new Set(rows.filter(r => r.source === 'app').map(r => r.id)), calStatus: new Map() };
+  const state = { rows, stored: new Map(stored), statusCalls: [], moves: [], deleted: [], synced: 0, googleCancels: [], appointmentsLeft: new Set(rows.filter(r => r.source === 'app').map(r => r.id)), calStatus: new Map() };
   const database = { prepare: sql => ({ bind: (...values) => ({ first: async () => {
     if (sql.startsWith('SELECT id FROM calendar_events')) { const id = state.stored.get(values[2]); return id ? { id } : null; }
     if (sql.startsWith('SELECT id FROM appointments')) return state.appointmentsLeft.has(values[1]) ? { id: values[1] } : null;
@@ -28,20 +29,24 @@ function setup({ rows = [googleRow(), appRow(), fichaRow()], stored = [], syncBr
   } }) }) };
   const imports = {
     '@/app/agenda-box-db': {
-      loadBoxAppointments: async () => state.rows.map(r => ({ ...r })),
+      loadBoxAppointments: async (owner, from, to) => state.rows.filter(r => r.day >= from && r.day <= to).map(r => ({ ...r })),
+      updateBoxAppointment: async (owner, id, change) => { state.moves.push(['app', id, change]); const r = state.rows.find(x => x.source === 'app' && x.id === id); r.day = change.day; r.start = change.time; return { ok: true }; },
       setBoxStatus: async (owner, src, id, status) => { state.statusCalls.push([src, id, status]); const r = state.rows.find(x => x.source === src && x.id === id); if (!r) return false; r.status = status; return true; },
     },
     '@/app/box-db': { db: () => database },
     '@/app/drive-oauth': {
       syncGoogleCalendars: async () => { state.synced++; for (const [ev, id] of syncBrings) { state.stored.set(ev, id); } },
       cancelLinkedAppointmentInGoogle: async (owner, id) => { state.googleCancels.push(id); return 'sin-conexion'; },
+      updateAgendaEvent: async (owner, id, change) => { state.moves.push(['cal', id, change]); const r = state.rows.find(x => x.source === 'cal' && x.id === id); r.day = change.day; r.start = change.time; return { ok: true }; },
       deleteAgendaEvent: async (owner, id) => { state.deleted.push(id); if (!deleteResult.ok) return deleteResult; if (id < 0) state.appointmentsLeft.delete(-id); else state.calStatus.set(id, 'cancelled'); return deleteResult; },
     },
     '@/lib/agenda-ref': agendaRef,
+    '@/lib/day-load': { dayLoad },
+    '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
   };
   const exported = {};
   runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name in imports, name); return imports[name]; } });
-  return { state, call: input => exported.cancelAgendaEvent('owner-a', input) };
+  return { state, call: input => exported.cancelAgendaEvent('owner-a', input), move: input => exported.moveAgendaEvent('owner-a', input) };
 }
 
 test('agendaRef: identifica citas de SpeakDent, de Google ya traídas y de Google en vivo', () => {
@@ -128,4 +133,50 @@ test('Niza la tiene en el motor de gestión, con pregunta hablada y relectura', 
   const deleted = { changed: true, deleted: true, action: 'eliminar', agendaRef: 'cal:55', day, time: '09:30', status: 'eliminada' };
   assert.equal(JSON.parse(await verifyWrite('cancel_agenda_event', {}, JSON.stringify(deleted), reread([]))).verified, true);
   assert.equal(JSON.parse(await verifyWrite('cancel_agenda_event', {}, JSON.stringify(deleted), reread([{ agendaRef: 'cal:55', status: 'agendada' }]))).verificationFailed, true);
+});
+
+test('dayLoad: cuenta pacientes antes y después en la franja y avisa cruces', () => {
+  const rows = [
+    { key: 'a', start: '08:00', minutes: 30, status: 'agendada' }, { key: 'b', start: '09:00', minutes: 30, status: 'agendada' },
+    { key: 'c', start: '10:15', minutes: 30, status: 'agendada' }, { key: 'd', start: '10:00', minutes: 30, status: 'cancelada' },
+    { key: 'e', start: '11:30', minutes: 30, status: 'agendada' }, { key: 'f', start: '15:00', minutes: 30, status: 'agendada' },
+  ];
+  const load = dayLoad(rows, { time: '10:00', minutes: 30 });
+  assert.deepEqual(load.sameDay, { before: 2, after: 2 });
+  assert.deepEqual(load.inFranja, { before: 2, after: 1 });
+  assert.equal(load.overlapping, 1);
+  assert.equal(load.previousEndsAt, '09:30');
+  assert.equal(load.nextStartsAt, '11:30');
+  assert.match(load.summary, /mañana: 2 pacientes antes y 1 paciente después de las 10:00/);
+  assert.match(load.summary, /se cruzan/);
+  assert.equal(dayLoad(rows, { time: '10:00', minutes: 30, excludeKey: 'c' }).overlapping, 0);
+});
+
+test('mueve un evento de Google sin ficha a otra hora, relee y avisa la carga', async () => {
+  const h = setup();
+  const ask = await h.call({ agendaRef: 'cal:55', day, time: '09:30', action: 'cancelar', confirmed: false });
+  assert.equal(ask.needsConfirmation, true);
+  const out = await h.move({ agendaRef: 'cal:55', day, time: '09:30', newDay: day, newTime: '15:00', confirmed: true });
+  assert.equal(out.moved, true);
+  assert.equal(JSON.stringify(h.state.moves), JSON.stringify([['cal', 55, { title: 'Persona Sin Ficha', day, time: '15:00', minutes: 30 }]]));
+  assert.equal(out.dayLoad.sameDay.before, 2);
+  assert.equal(h.state.rows.find(r => r.id === 55).start, '15:00');
+});
+
+test('mueve una cita sin ficha de SpeakDent; sin el «sí» no mueve; con ficha pide move_app_appointment', async () => {
+  const h = setup();
+  const ask = await h.move({ agendaRef: 'app:8', day, time: '11:00', newDay: day, newTime: '16:00', confirmed: false });
+  assert.equal(ask.needsConfirmation, true);
+  assert.equal(h.state.moves.length, 0);
+  const out = await h.move({ agendaRef: 'app:8', day, time: '11:00', newDay: day, newTime: '16:00', confirmed: true });
+  assert.equal(out.moved, true);
+  assert.equal(JSON.stringify(h.state.moves[0]), JSON.stringify(['app', 8, { day, time: '16:00', minutes: 30 }]));
+  const withFicha = await h.move({ agendaRef: 'app:9', day, time: '12:00', newDay: day, newTime: '16:00', confirmed: true });
+  assert.match(withFicha.error, /move_app_appointment/);
+});
+
+test('la carga se agrega al crear y mover con ficha, y a la disponibilidad', () => {
+  const route = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
+  assert.equal((route.match(/dayLoad: /g) ?? []).length >= 3 || (route.match(/dayLoad/g) ?? []).length >= 6, true);
+  assert.match(describeLiveWrite('move_agenda_event', { title: 'Persona Sin Ficha', newDay: '2026-12-16', newTime: '15:00' }), /mover la cita de Persona Sin Ficha al miércoles, 16 de diciembre a las 15:00/);
 });

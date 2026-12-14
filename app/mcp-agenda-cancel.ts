@@ -1,6 +1,8 @@
-import { loadBoxAppointments, setBoxStatus, type BoxAppointment } from "@/app/agenda-box-db";
+import { loadBoxAppointments, setBoxStatus, updateBoxAppointment, type BoxAppointment } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
-import { cancelLinkedAppointmentInGoogle, deleteAgendaEvent, syncGoogleCalendars } from "@/app/drive-oauth";
+import { cancelLinkedAppointmentInGoogle, deleteAgendaEvent, syncGoogleCalendars, updateAgendaEvent } from "@/app/drive-oauth";
+import { dayLoad } from "@/lib/day-load";
+import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { agendaRefOf, parseAgendaRef } from "@/lib/agenda-ref";
 
 /** Cancelar o eliminar por voz una cita que no es de una ficha (14-dic-2026, pedido de Luis):
@@ -87,4 +89,55 @@ export async function cancelAgendaEvent(ownerId: string, input: Input) {
     ? !(await database.prepare("SELECT id FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, row.id).first().catch(() => ({ id: row.id })))
     : (await database.prepare("SELECT status FROM calendar_events WHERE owner_id = ? AND id = ?").bind(ownerId, row.id).first<{ status: string }>().catch(() => null))?.status === "cancelled";
   return { changed: gone, deleted: gone, action, agendaRef, title, day, time, status: gone ? "eliminada" : null, googleSync: row.source === "cal" || row.google ? "ok" : "sin-conexion" };
+}
+
+export const agendaMoveTool = {
+  name: "move_agenda_event",
+  title: "Mover cita de la agenda (Google o sin ficha)",
+  description: "Mueve a otra fecha u hora una cita que no se maneja con move_app_appointment: eventos de Google Calendar y citas de pacientes que aún no tienen ficha. Usa el agendaRef, día y hora actuales que devolvió list_agenda (voiceCancelTool=cancel_agenda_event) y la nueva fecha y hora. Solo tras el «sí» del profesional. Devuelve dayLoad: cuántos pacientes hay antes y después en esa franja; menciónalo.",
+  inputSchema: { type: "object", properties: {
+    agendaRef: { type: "string", description: "agendaRef exacto devuelto por list_agenda" },
+    day: { type: "string", description: "Día actual de la cita AAAA-MM-DD" },
+    time: { type: "string", description: "Hora actual HH:MM" },
+    newDay: { type: "string", description: "Nueva fecha AAAA-MM-DD" },
+    newTime: { type: "string", description: "Nueva hora HH:MM" },
+    minutes: { type: "integer", description: "Duración opcional, 15 a 240 en módulos de 15" },
+    confirmed: { type: "boolean", description: "true solo tras el «sí» del profesional" },
+  }, required: ["agendaRef", "day", "time", "newDay", "newTime", "confirmed"], additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+};
+
+export async function moveAgendaEvent(ownerId: string, input: Input) {
+  const ref = parseAgendaRef(input.agendaRef);
+  if (!ref) return { changed: false, error: "Falta el agendaRef de list_agenda." };
+  if (!isDay(input.day) || !isTime(input.time) || !isDay(input.newDay) || !isTime(input.newTime)) return { changed: false, error: "Indica día y hora actuales y la nueva fecha y hora (AAAA-MM-DD y HH:MM)." };
+  const day = input.day, time = input.time, newDay = input.newDay, newTime = input.newTime;
+  const minutesGiven = input.minutes === undefined ? null : Number(input.minutes);
+  if (minutesGiven !== null && (!Number.isSafeInteger(minutesGiven) || minutesGiven < 15 || minutesGiven > 240 || minutesGiven % 15 !== 0)) return { changed: false, error: "La duración debe ser de 15 a 240 minutos, en módulos de 15." };
+  if (!isFutureChileAppointment(newDay, newTime)) return { changed: false, error: "La nueva fecha y hora deben ser futuras." };
+  if (!calendarDatabase()) return { changed: false, error: "La agenda no está disponible." };
+
+  let source: "app" | "cal", id: number;
+  if (ref.kind === "gcal") {
+    const stored = await storedEventId(ownerId, ref.calendarKey, ref.eventId);
+    if (!stored) return { changed: false, error: "No pude traer ese evento de Google a SpeakDent. Pide abrir la Agenda y vuelve a intentarlo." };
+    source = "cal"; id = stored;
+  } else { source = ref.kind; id = ref.id; }
+  const row = findRow(await loadBoxAppointments(ownerId, day, day), source, id);
+  if (!row || row.start !== time) return { changed: false, error: "No encontré esa cita ese día a esa hora. Vuelve a leer la agenda con list_agenda." };
+  if (released(row.status)) return { changed: false, error: "Esa cita ya está cancelada o reagendada." };
+  if (row.source === "app" && row.patientId !== null) return { changed: false, error: "Es una cita con ficha: muévela con move_app_appointment." };
+  const title = row.source === "app" ? row.reason || "cita sin ficha" : row.reason || row.patientName;
+  const minutes = minutesGiven ?? row.minutes;
+  const agendaRef = agendaRefOf(row);
+  if (input.confirmed !== true) return { changed: false, needsConfirmation: true, appointment: { agendaRef, title, day, time, minutes }, newDay, newTime };
+
+  const result = row.source === "app"
+    ? await updateBoxAppointment(ownerId, row.id, { day: newDay, time: newTime, minutes })
+    : await updateAgendaEvent(ownerId, row.id, { title, day: newDay, time: newTime, minutes });
+  if (!result.ok) return { changed: false, error: result.error };
+  const after = findRow(await loadBoxAppointments(ownerId, newDay, newDay), row.source, row.id);
+  const done = !!after && after.start === newTime;
+  return { changed: done, moved: done, agendaRef: after ? agendaRefOf(after) : agendaRef, title, day: newDay, time: newTime, minutes, status: after?.status ?? null,
+    ...(done ? { dayLoad: dayLoad(await loadBoxAppointments(ownerId, newDay, newDay), { time: newTime, minutes, excludeKey: row.key }) } : {}) };
 }
