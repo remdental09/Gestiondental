@@ -39,6 +39,13 @@ export function greetingInstructions(fullName: string | null | undefined, pick: 
   return "La sesión acaba de activarse. Saluda ahora mismo, en voz alta y sin esperar a que el profesional hable, con esta frase (puedes variar levemente el tono, sin cambiar el sentido ni agregar nada más): «" + openingPhrase(fullName, pick, now) + "». Después guarda silencio y escucha.";
 }
 
+/** Saludo breve y personalizado al volver de una interrupción de audio en el teléfono. */
+export function callInterruptionGreeting(fullName: string | null | undefined): string {
+  const name = greetingName(fullName);
+  const phrase = `Hola${name ? ", " + name : ""}. Se interrumpió la conversación y el proceso quedó incompleto. ¿Retomamos?`;
+  return "La conversación volvió después de una interrupción de audio. Di ahora, en voz alta, esta frase y nada más: «" + phrase + "». Después escucha y espera la respuesta del profesional.";
+}
+
 /** Reanudar sin saludo personal durante las dos horas posteriores a la última sesión. */
 export const GREETING_IDLE_MS = 2 * 60 * 60 * 1000;
 export function shouldGreetAfterIdle(lastActivity: string | null | undefined, now = new Date()): boolean {

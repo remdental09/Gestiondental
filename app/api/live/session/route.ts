@@ -7,7 +7,7 @@ import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
-import { greetingInstructions, OPENER_COUNT, shouldGreetAfterIdle, RESUME_WITHOUT_GREETING } from "@/lib/live-greeting";
+import { callInterruptionGreeting, greetingInstructions, OPENER_COUNT, shouldGreetAfterIdle, RESUME_WITHOUT_GREETING } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
@@ -252,6 +252,7 @@ export async function POST(request: Request) {
       greeting: historyAvailable && shouldGreetAfterIdle(lastActivity, now)
         ? greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
         : RESUME_WITHOUT_GREETING,
+      interruptionGreeting: callInterruptionGreeting(user.fullName),
     }, 201);
   } catch (cause) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));
