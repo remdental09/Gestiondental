@@ -22,7 +22,7 @@ function handler() {
     'drizzle-orm': { and: (...conditions) => conditions, eq },
     '@/app/mcp-chart-read': { readDentalChart() {} },
     '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
-    '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
+    '@/app/mcp-agenda': { agendaConfirmationsTool: { name: 'agenda_confirmations', annotations: { readOnlyHint: true } }, listAgendaConfirmations() {}, agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
     '@/app/mcp-agenda-status': { agendaStatusTool: { name: 'set_appointment_status', annotations: { readOnlyHint: false } }, setAppointmentStatus() {} },
     '@/app/mcp-agenda-cancel': { agendaCancelTool: { name: 'cancel_agenda_event', annotations: { readOnlyHint: false } }, agendaMoveTool: { name: 'move_agenda_event', annotations: { readOnlyHint: false } }, cancelAgendaEvent() {}, moveAgendaEvent() {} },
     '@/lib/day-load': { dayLoad: () => ({ summary: 'carga' }) },

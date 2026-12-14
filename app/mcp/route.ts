@@ -2,7 +2,7 @@ import { and, count, desc, eq, gt, inArray, ne, notLike, sum } from "drizzle-orm
 import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
-import { agendaAvailabilityTool, agendaReadTool, listAgenda, searchAgendaAvailability } from "@/app/mcp-agenda";
+import { agendaAvailabilityTool, agendaConfirmationsTool, agendaReadTool, listAgenda, listAgendaConfirmations, searchAgendaAvailability } from "@/app/mcp-agenda";
 import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } from "@/app/mcp-agenda-cancel";
 import { agendaStatusTool, setAppointmentStatus } from "@/app/mcp-agenda-status";
 import { dayLoad } from "@/lib/day-load";
@@ -86,6 +86,7 @@ const patientFields = { id: patients.id, name: patients.name, birthDate: patient
 
 const tools = [
   agendaReadTool,
+  agendaConfirmationsTool,
   agendaAvailabilityTool,
   agendaCancelTool,
   agendaMoveTool,
@@ -901,6 +902,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   }
   if (name === "find_patient") return findPatient(ownerId, input.query);
   if (name === "list_agenda") return listAgenda(ownerId, input);
+  if (name === "agenda_confirmations") return listAgendaConfirmations(ownerId, input);
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);

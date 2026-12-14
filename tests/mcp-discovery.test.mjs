@@ -17,7 +17,7 @@ const imports = {
   'drizzle-orm': {},
   '@/app/mcp-chart-read': { readDentalChart: async (owner, patientId) => ({ owner, patientId, found: true }) },
   '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
-  '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, agendaAvailabilityTool: { name: 'search_agenda_availability', annotations: { readOnlyHint: true } }, listAgenda() {}, searchAgendaAvailability() {} },
+  '@/app/mcp-agenda': { agendaConfirmationsTool: { name: 'agenda_confirmations', annotations: { readOnlyHint: true } }, listAgendaConfirmations() {}, agendaReadTool: { name: 'list_agenda' }, agendaAvailabilityTool: { name: 'search_agenda_availability', annotations: { readOnlyHint: true } }, listAgenda() {}, searchAgendaAvailability() {} },
   '@/app/mcp-agenda-status': { agendaStatusTool: { name: 'set_appointment_status', annotations: { readOnlyHint: false } }, setAppointmentStatus() {} },
   '@/app/mcp-agenda-cancel': { agendaCancelTool: { name: 'cancel_agenda_event', annotations: { readOnlyHint: false } }, agendaMoveTool: { name: 'move_agenda_event', annotations: { readOnlyHint: false } }, cancelAgendaEvent() {}, moveAgendaEvent() {} },
   '@/lib/day-load': { dayLoad: () => ({ summary: 'carga' }) },

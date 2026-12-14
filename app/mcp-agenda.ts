@@ -195,7 +195,20 @@ export function agendaSignalsFor(row: BoxAppointment, signals: AgendaSignals) {
     : mailAt !== undefined && whatsappAt !== undefined ? (whatsappAt >= mailAt ? "whatsapp" : "correo")
     : whatsappAt !== undefined || (mailAt === undefined && row.status === "confirmada_whatsapp") ? "whatsapp"
     : mailAt !== undefined || row.status === "confirmada_email" ? "correo" : "a_mano";
-  return { confirmation, confirmedVia, confirmedAt, mailSentAt, whatsappSent: row.status === "notificada_whatsapp", priority: star ? { ready: Boolean(star.readyAt), note: star.note.slice(0, 150) } : null };
+  const declinedVia = confirmation !== "no_asistira" ? null
+    : ids.some(id => signals.declinedByWhatsApp?.includes(id)) ? "whatsapp" : ids.some(id => signals.declinedByMail?.includes(id)) ? "correo" : null;
+  return { confirmation, confirmedVia, confirmedAt, mailSentAt, declinedVia, whatsappSent: row.status === "notificada_whatsapp", priority: star ? { ready: Boolean(star.readyAt), note: star.note.slice(0, 150) } : null };
+}
+/** Citas de SpeakDent y de Google (en vivo si se puede) del rango, sin duplicar las que están en las dos. */
+async function loadAgendaRange(ownerId: string, from: string, to: string, includeCancelled = false) {
+  const rows: BoxAppointment[] = [];
+  let googleChecked = !includeCancelled;
+  for (const chunk of dateChunks(from, to)) {
+    const [base, live] = await Promise.all([loadBoxAppointments(ownerId, chunk.from, chunk.to), includeCancelled ? Promise.resolve(null) : readLiveGoogleAgenda(ownerId, chunk.from, chunk.to)]);
+    if (live === null) googleChecked = false;
+    rows.push(...combineLiveAgenda(base, live, chunk.from, chunk.to));
+  }
+  return { rows, googleChecked };
 }
 const PENDING = new Set<Confirmation>(["correo_sin_respuesta", "notificada_sin_respuesta", "sin_confirmar"]);
 
@@ -216,13 +229,7 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
   const query = typeof input.query === "string" ? normalizePatientName(input.query.slice(0, 80)) : "";
   const parts = query.split(/\s+/).filter(Boolean);
   const released = new Set(["cancelada", "reagendada"]);
-  const rows: BoxAppointment[] = [];
-  let googleChecked = input.includeCancelled !== true;
-  for (const chunk of dateChunks(from, to)) {
-    const [base, live] = await Promise.all([loadBoxAppointments(ownerId, chunk.from, chunk.to), input.includeCancelled === true ? Promise.resolve(null) : readLiveGoogleAgenda(ownerId, chunk.from, chunk.to)]);
-    if (live === null) googleChecked = false;
-    rows.push(...combineLiveAgenda(base, live, chunk.from, chunk.to));
-  }
+  const { rows, googleChecked } = await loadAgendaRange(ownerId, from, to, input.includeCancelled === true);
   const signals = await loadAgendaSignals(ownerId, todayInChile());
   const inRange = rows.filter(row => (input.includeCancelled === true || !released.has(row.status))
     && (patientId === null && !parts.length || patientId !== null && row.patientId === patientId || parts.length > 0 && parts.every(part => normalizePatientName(row.patientName + " " + row.reason).includes(part))))
@@ -247,6 +254,7 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
     reason: row.reason.slice(0, 180), status: row.status, confirmation: signal.confirmation,
     ...(signal.confirmedVia ? { confirmedVia: signal.confirmedVia } : {}),
     ...(signal.confirmedAt ? { confirmedAt: signal.confirmedAt } : {}), ...(signal.mailSentAt ? { mailSentAt: signal.mailSentAt } : {}),
+    ...(signal.declinedVia ? { declinedVia: signal.declinedVia } : {}),
     ...(signal.whatsappSent ? { whatsappSent: true } : {}),
     ...(signal.priority ? { priority: signal.priority } : {}),
     box: row.boxId, professional: row.professional.slice(0, 100) || null,
@@ -270,6 +278,96 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
     };
   };
   let size = MAX_ROWS, result = build(size);
+  while (size > 1 && JSON.stringify(result).length > MAX_CHARS) result = build(--size);
+  return result;
+}
+
+// «¿Quién confirmó y quién no?» en una sola llamada: la lista completa del día (o de unos pocos días) agrupada, por canal y con la
+// hora de la lectura. list_agenda trae 10 citas por página con todos sus datos; para esta pregunta la voz tenía que paginar dos
+// filtros y terminaba mandando al profesional a mirar la pantalla.
+const CONFIRMATION_MAX_DAYS = 31;
+const CONFIRMATION_PAGE = 80;
+export const agendaConfirmationsTool = {
+  name: "agenda_confirmations",
+  title: "Quién confirmó y quién no",
+  description: "Estado de confirmación de las citas, leído en vivo en este momento (base de SpeakDent y Google): quién confirmó y por dónde (correo, whatsapp o a_mano) y cuándo, quién falta por confirmar y qué aviso se le mandó (correo y/o WhatsApp sin respuesta, o ninguno), y quién avisó que no viene y por dónde. Una sola llamada trae todo el día agrupado. day: hoy, manana o AAAA-MM-DD; o from/to (máximo 31 días). Sin fechas: hoy y mañana. checkedAtChile es la hora de la lectura: las respuestas de los pacientes llegan en cualquier momento, así que vuelve a llamarla cada vez que pregunten, en vez de repetir una respuesta anterior. ref, dia y hora sirven para set_appointment_status (por ejemplo marcarla confirmada a mano).",
+  inputSchema: { type: "object", properties: {
+    day: { type: "string", description: "hoy, manana o AAAA-MM-DD (un solo día)" },
+    from: { type: "string", description: "Desde AAAA-MM-DD (en vez de day)" },
+    to: { type: "string", description: "Hasta AAAA-MM-DD, máximo 31 días desde from" },
+    offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si truncated es true" },
+  }, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+};
+
+const chileClock = (iso: string, withDay: boolean) => {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return null;
+  return new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hour12: false, ...(withDay ? { weekday: "short", day: "numeric", month: "short" } : {}) }).format(new Date(parsed));
+};
+const shiftDay = (day: string, days: number) => toDay(Date.parse(day + "T00:00:00Z") + days * 86400000);
+function confirmationRange(input: Record<string, unknown>, today: string): { from: string; to: string } | { error: string } {
+  if (input.day !== undefined) {
+    if (input.from !== undefined || input.to !== undefined) return { error: "Usa day o from/to, no ambos." };
+    const word = typeof input.day === "string" ? normalizePatientName(input.day) : "";
+    const day = word === "hoy" ? today : word === "manana" ? shiftDay(today, 1) : word === "pasado manana" ? shiftDay(today, 2) : input.day;
+    return isDay(day) ? { from: day, to: day } : { error: "day debe ser hoy, manana o una fecha AAAA-MM-DD." };
+  }
+  const from = input.from === undefined ? today : input.from;
+  const to = input.to === undefined ? (input.from === undefined ? shiftDay(today, 1) : from) : input.to;
+  if (!isDay(from) || !isDay(to) || to < from) return { error: "Usa from y to como fechas AAAA-MM-DD, en ese orden." };
+  if (Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000) + 1 > CONFIRMATION_MAX_DAYS) return { error: `Para confirmaciones el rango máximo es de ${CONFIRMATION_MAX_DAYS} días; para más usa list_agenda.` };
+  return { from, to };
+}
+
+export async function listAgendaConfirmations(ownerId: string, input: Record<string, unknown>, now = new Date()) {
+  const today = todayInChile(now);
+  const range = confirmationRange(input, today);
+  if ("error" in range) return range;
+  const { from, to } = range;
+  const offset = input.offset === undefined ? 0 : input.offset;
+  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) return { error: "Continuación inválida." };
+  const [{ rows, googleChecked }, signals] = await Promise.all([loadAgendaRange(ownerId, from, to), loadAgendaSignals(ownerId, today)]);
+  const checkedAt = now.toISOString();
+  const multiDay = from !== to;
+  const all = rows.filter(row => !isReleased(row.status))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start))
+    .map(row => ({ row, signal: agendaSignalsFor(row, signals) }));
+  const listed = all.filter(({ signal }) => signal.confirmation !== "no_aplica");
+  const confirmed = listed.filter(({ signal }) => signal.confirmation === "confirmada");
+  const totals = {
+    citas: all.length, confirmadas: confirmed.length,
+    porConfirmar: listed.filter(({ signal }) => PENDING.has(signal.confirmation)).length,
+    noVienen: listed.filter(({ signal }) => signal.confirmation === "no_asistira").length,
+    yaLlegaronOPasaron: all.length - listed.length,
+  };
+  const confirmadasPor = {
+    correo: confirmed.filter(({ signal }) => signal.confirmedVia === "correo").length,
+    whatsapp: confirmed.filter(({ signal }) => signal.confirmedVia === "whatsapp").length,
+    a_mano: confirmed.filter(({ signal }) => signal.confirmedVia === "a_mano").length,
+  };
+  const base = ({ row }: (typeof listed)[number]) => ({ paciente: row.patientName.slice(0, 80), ...(multiDay ? { dia: row.day } : {}), hora: row.start, ref: agendaRefOf(row) });
+  const build = (size: number) => {
+    const page = listed.slice(offset, offset + size), more = offset + size < listed.length;
+    return {
+      from, to, checkedAt, checkedAtChile: chileClock(checkedAt, false),
+      freshness: "Leído en vivo ahora: las confirmaciones por correo y WhatsApp quedan registradas al instante en que el paciente responde. Si vuelven a preguntar, llama otra vez.",
+      totals, confirmadasPor,
+      confirmadas: page.filter(({ signal }) => signal.confirmation === "confirmada").map(item => ({ ...base(item), via: item.signal.confirmedVia,
+        ...(item.signal.confirmedAt ? { cuando: chileClock(item.signal.confirmedAt, true) } : {}) })),
+      porConfirmar: page.filter(({ signal }) => PENDING.has(signal.confirmation)).map(item => {
+        const avisos = [...(item.signal.mailSentAt || item.row.status === "notificada_email" ? ["correo"] : []), ...(item.signal.whatsappSent ? ["whatsapp"] : [])];
+        return { ...base(item), avisos: avisos.length ? avisos : ["ninguno"], ...(item.signal.mailSentAt ? { correoEnviado: chileClock(item.signal.mailSentAt, true) } : {}) };
+      }),
+      noVienen: page.filter(({ signal }) => signal.confirmation === "no_asistira").map(item => ({ ...base(item), ...(item.signal.declinedVia ? { via: item.signal.declinedVia } : {}) })),
+      truncated: more, nextOffset: more ? offset + size : null,
+      sources: { googleCheck: googleChecked ? "live_enabled_calendars" : "imported_only" },
+      ...(signals.unavailable.length ? { signalsCheck: "partial", unavailableSignals: signals.unavailable,
+        signalsNote: "No se pudo leer " + signals.unavailable.join(", ") + " en este momento: di cuáles confirmaron y que el resto puede no estar al día; no afirmes que no confirmaron. Puedes volver a intentar en unos segundos." } : { signalsCheck: "complete" }),
+      note: more ? "Hay más citas: continúa con nextOffset antes de decir quién falta." : !all.length ? "No hay citas en ese rango." : undefined,
+    };
+  };
+  let size = CONFIRMATION_PAGE, result = build(size);
   while (size > 1 && JSON.stringify(result).length > MAX_CHARS) result = build(--size);
   return result;
 }
