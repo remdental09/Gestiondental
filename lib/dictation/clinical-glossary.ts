@@ -69,9 +69,9 @@ export const SPOKEN_FORMS: ReadonlyArray<readonly [heard: string, written: strin
   ["pro taper / protayper", "ProTaper"],
   ["wave one", "WaveOne Gold"],
   ["eimax / emax / e max", "e.max"],
-  ["newton centímetro / newtons", "Ncm (Newton centímetro)"],
+  ["newton centímetro / newtons centímetro", "Ncm (Newton centímetro)"],
 ];
 
 export function spokenFormsPrompt(): string {
-  return `Formas habladas frecuentes (se escuchan pegadas o deformadas): ${SPOKEN_FORMS.map(([heard, written]) => `«${heard}» = «${written}»`).join("; ")}. Escribe la forma correcta solo cuando el contexto sea odontológico.`;
+  return `Formas habladas frecuentes (se escuchan pegadas o deformadas): ${SPOKEN_FORMS.map(([heard, written]) => `«${heard}» = «${written}»`).join("; ")}. Escribe la forma correcta solo cuando el contexto sea odontológico. «Newtons» solos (fuerza) no son «Ncm» (torque): no agregues la unidad de torque si no se dictó «centímetro».`;
 }

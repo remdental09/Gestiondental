@@ -85,3 +85,10 @@ test('banco: cuenta términos que el motor escribió sin que se dijeran', () => 
   assert.equal(report.rows[0].invented, 1);
   assert.match(report.markdown, /escribió sin que se dijeran:\n- biodentine \(1\)/);
 });
+
+test('newtons (fuerza) no se convierten en Ncm (torque) si no se dictó centímetro', async () => {
+  const { spokenFormsPrompt, SPOKEN_FORMS } = await import('../lib/dictation/clinical-glossary.ts');
+  const ncm = SPOKEN_FORMS.find(([, written]) => written.startsWith('Ncm'));
+  assert.doesNotMatch(ncm[0], /(^|\/ )newtons( \/|$)/);
+  assert.match(spokenFormsPrompt(), /«Newtons» solos \(fuerza\) no son «Ncm» \(torque\)/);
+});
