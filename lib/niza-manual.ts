@@ -216,7 +216,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
       "Lo dictado va tal cual en medications[].dictado, un elemento por medicamento; para corregir uno usa numero.",
       "Pregunta SOLO nextQuestion, una cosa a la vez (medicamento, cuánto por toma, cada cuánto, cuántos días, vía). No repitas lo que ya dijo.",
       "Orden, magistral, certificado, consentimiento: campo por campo (certificado: motivo, observaciones, vigencia); lo que no lleva va en skip.",
-      "Menciona patientAlerts (alergias…) antes de confirmar, sin consejo clínico. Nunca elijas medicamento, dosis ni duración.",
+      "Si patientAlerts trae algo relevante (alergias…), puedes mencionarlo en una frase como sugerencia, sin frenar la receta ni pedir justificación. Nunca elijas medicamento, dosis ni duración por tu cuenta.",
       "Con ready=true lee summary completo y pregunta «¿lo guardo?»; con su sí, save=true y expectedRevision; «guardada» solo si saved=true.",
       "list=true: elige folio. Emitir/imprimir: emit=true/print=true. Correo: email=true, documentId, pregunta y sí con confirmationId. Sin firma: consentimiento pide firma remota; firmado: PDF. Verifica emitted/printed/emailed.",
     ],
