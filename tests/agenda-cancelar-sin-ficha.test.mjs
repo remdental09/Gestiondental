@@ -35,7 +35,7 @@ function setup({ rows = [googleRow(), appRow(), fichaRow()], stored = [], syncBr
     },
     '@/app/box-db': { db: () => database },
     '@/app/drive-oauth': {
-      syncGoogleCalendars: async () => { state.synced++; for (const [ev, id] of syncBrings) { state.stored.set(ev, id); } },
+      importGoogleEvent: async (owner, calendarKey, eventId) => { state.synced++; const hit = syncBrings.find(([ev]) => ev === eventId); if (hit) state.stored.set(eventId, hit[1]); return hit ? hit[1] : null; },
       cancelLinkedAppointmentInGoogle: async (owner, id) => { state.googleCancels.push(id); return 'sin-conexion'; },
       updateAgendaEvent: async (owner, id, change) => { state.moves.push(['cal', id, change]); const r = state.rows.find(x => x.source === 'cal' && x.id === id); r.day = change.day; r.start = change.time; return { ok: true }; },
       deleteAgendaEvent: async (owner, id) => { state.deleted.push(id); if (!deleteResult.ok) return deleteResult; if (id < 0) state.appointmentsLeft.delete(-id); else state.calStatus.set(id, 'cancelled'); return deleteResult; },
@@ -126,7 +126,7 @@ test('Niza la tiene en el motor de gestión, con pregunta hablada y relectura', 
   assert.deepEqual(engineHomes('cancel_agenda_event'), ['gestion']);
   assert.match(describeLiveWrite('cancel_agenda_event', { title: 'Persona Sin Ficha', day: '2026-12-16', time: '09:30', action: 'cancelar' }), /cancelar la cita de Persona Sin Ficha del miércoles, 16 de diciembre a las 09:30\. ¿Lo hago\?/);
   assert.match(describeLiveWrite('cancel_agenda_event', { title: 'Persona Sin Ficha', action: 'eliminar' }), /eliminar la cita de Persona Sin Ficha de la agenda y de Google Calendar/);
-  const reread = rows => async (name, args) => { assert.equal(name, 'list_agenda'); assert.deepEqual(args, { from: day, to: day }); return { appointments: rows, truncated: false }; };
+  const reread = rows => async (name, args) => { assert.equal(name, 'list_agenda'); assert.equal(args.includeCancelled, true); return { appointments: rows, truncated: false }; };
   const cancelled = { changed: true, cancelled: true, action: 'cancelar', agendaRef: 'cal:55', title: 'Persona Sin Ficha', day, time: '09:30', status: 'cancelada' };
   const ok = JSON.parse(await verifyWrite('cancel_agenda_event', {}, JSON.stringify(cancelled), reread([{ agendaRef: 'cal:55', status: 'cancelada' }])));
   assert.equal(operationPhase(ok), 'verified_success');

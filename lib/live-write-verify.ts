@@ -27,6 +27,20 @@ function appointmentMatches(list: unknown, id: number, day: string, time: string
   });
 }
 
+/** Relee la agenda del día incluyendo canceladas y sigue las páginas hasta hallar la cita por su agendaRef. */
+async function readAgendaDay(read: LiveRead, day: string, ref: string): Promise<{ found: Raw | null; truncated: boolean } | null> {
+  let offset = 0;
+  for (let page = 0; page < 10; page++) {
+    const list = record(await readWhole(read, "list_agenda", { from: day, to: day, includeCancelled: true, ...(offset ? { offset } : {}) }));
+    if (!list || typeof list.error === "string" || !Array.isArray(list.appointments)) return null;
+    const found = list.appointments.map(record).find(row => row?.agendaRef === ref);
+    if (found) return { found, truncated: false };
+    if (list.truncated !== true || typeof list.nextOffset !== "number") return { found: null, truncated: false };
+    offset = list.nextOffset;
+  }
+  return { found: null, truncated: true };
+}
+
 type Check = { verified: boolean } | null; // null = no se pudo releer
 
 /** Una lectura larga llega en fragmentos de transporte (lib/live-read-pagination.ts): se arma completa antes de comparar.
@@ -73,21 +87,21 @@ async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promi
     const ref = value.agendaRef, day = String(value.day ?? ""), time = String(value.time ?? "");
     if (typeof ref !== "string" || !day || !time) return { verified: false };
     if ((args.newDay !== undefined && args.newDay !== day) || (args.newTime !== undefined && args.newTime !== time)) return { verified: false };
-    const list = record(await readWhole(read, "list_agenda", { from: day, to: day }));
-    if (!list || typeof list.error === "string" || !Array.isArray(list.appointments)) return null;
-    const found = list.appointments.map(record).find(row => row?.agendaRef === ref);
-    if (!found) return list.truncated === true ? null : { verified: false };
+    const list = await readAgendaDay(read, day, ref);
+    if (list === null) return null;
+    const found = list.found;
+    if (!found) return list.truncated ? null : { verified: false };
     return { verified: found.day === day && found.time === time && found.status !== "cancelada" };
   }
   if (name === "cancel_agenda_event") {
     // Cita de Google o sin ficha: se relee la agenda de ese día (list_agenda) y se busca por agendaRef.
     const ref = value.agendaRef, day = String(value.day ?? args.day ?? "");
     if (typeof ref !== "string" || !day) return { verified: false };
-    const list = record(await readWhole(read, "list_agenda", { from: day, to: day }));
-    if (!list || typeof list.error === "string" || !Array.isArray(list.appointments)) return null;
-    const found = list.appointments.map(record).find(row => row?.agendaRef === ref);
+    const list = await readAgendaDay(read, day, ref);
+    if (list === null) return null;
+    const found = list.found;
     if (value.action === "eliminar") return found ? { verified: false } : list.truncated === true ? null : { verified: true };
-    return found ? { verified: found.status === "cancelada" } : null;
+    return found ? { verified: found.status === "cancelada" } : { verified: false };
   }
   if (name === "cancel_app_appointment") {
     // La anulación ya se relee en la base (estado «cancelada» tras escribir); la agenda del día no se conoce aquí.

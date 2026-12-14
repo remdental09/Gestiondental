@@ -1,6 +1,6 @@
 import { loadBoxAppointments, setBoxStatus, updateBoxAppointment, type BoxAppointment } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
-import { cancelLinkedAppointmentInGoogle, deleteAgendaEvent, syncGoogleCalendars, updateAgendaEvent } from "@/app/drive-oauth";
+import { cancelLinkedAppointmentInGoogle, deleteAgendaEvent, importGoogleEvent, updateAgendaEvent } from "@/app/drive-oauth";
 import { dayLoad } from "@/lib/day-load";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { agendaRefOf, parseAgendaRef } from "@/lib/agenda-ref";
@@ -32,15 +32,15 @@ const released = (status: string) => status === "cancelada" || status === "reage
 const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 const isTime = (value: unknown): value is string => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
-/** Un evento de Google leído en vivo que aún no está en SpeakDent: se trae (sincroniza) para poder cancelarlo o borrarlo. */
+/** Un evento de Google leído en vivo que aún no está en SpeakDent: se trae (solo ese evento) para poder cancelarlo o borrarlo. */
 async function storedEventId(ownerId: string, calendarKey: string, eventId: string): Promise<number | null> {
   const database = calendarDatabase();
   if (!database) return null;
   const find = () => database.prepare("SELECT id FROM calendar_events WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(ownerId, calendarKey, eventId).first<{ id: number }>().catch(() => null);
   const found = await find();
   if (found) return found.id;
-  await syncGoogleCalendars(ownerId).catch(() => null);
-  return (await find())?.id ?? null;
+  // Se trae solo ese evento: no depende de la ventana de dos semanas de la sincronización.
+  return await importGoogleEvent(ownerId, calendarKey, eventId).catch(() => null);
 }
 
 const findRow = (rows: BoxAppointment[], source: "app" | "cal", id: number) => rows.find(row => row.source === source && row.id === id);
