@@ -152,8 +152,12 @@ export function nextWakeNameAt(previous: number, recognizedName: boolean, final:
 const learned = { singleUtterance: false, noHints: false };
 // Si el primer sonido llega casi junto con la apertura del micrófono, la persona ya estaba hablando.
 export const CLIPPED_START_MS = 700;
-export function clippedStart(audioStartedAt: number, soundStartedAt: number): boolean {
-  return audioStartedAt > 0 && soundStartedAt > 0 && soundStartedAt - audioStartedAt <= CLIPPED_START_MS;
+// El rescate solo vale para un texto que llega poco después de abrir el micrófono: un ruido
+// inicial no habilita un «despierta…» dicho mucho después.
+export const CLIPPED_TEXT_WINDOW_MS = 3000;
+export function clippedStart(audioStartedAt: number, soundStartedAt: number, now: number): boolean {
+  return audioStartedAt > 0 && soundStartedAt > 0 && soundStartedAt - audioStartedAt <= CLIPPED_START_MS
+    && now - audioStartedAt <= CLIPPED_TEXT_WINDOW_MS;
 }
 
 export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: () => void = () => undefined) {
@@ -377,7 +381,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
           const hasText = Array.from(result, alternative => alternative.transcript.trim()).some(Boolean);
           const recognized = wakeAlternatives(result, {
             previousName: previousNameAt > 0 && Date.now() - previousNameAt <= 3000,
-            clippedStart: firstText && clippedStart(audioStartedAt, soundStartedAt),
+            clippedStart: firstText && clippedStart(audioStartedAt, soundStartedAt, Date.now()),
           });
           if (hasText && result.isFinal) firstText = false;
           if (recognized.match) {

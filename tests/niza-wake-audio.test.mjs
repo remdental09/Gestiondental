@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchesNizaWake, wakeAlternatives, nextWakeNameAt, wakeRetryDelay, wakeErrorNeedsUser, WAKE_MAX_FAILURES, clippedStart, CLIPPED_START_MS } from '../components/use-niza-wake.ts';
+import { matchesNizaWake, wakeAlternatives, nextWakeNameAt, wakeRetryDelay, wakeErrorNeedsUser, WAKE_MAX_FAILURES, clippedStart, CLIPPED_START_MS, CLIPPED_TEXT_WINDOW_MS } from '../components/use-niza-wake.ts';
 
 test('acepta pronunciaciones y puntuación de la frase, incluso seguida de una orden', () => {
   for (const phrase of ['Niza, despierta.', 'Nisa despierta', 'Niza, actívate', 'Niza despierta abre la agenda']) {
@@ -168,9 +168,12 @@ test('reacciona con el resultado provisorio apenas empieza el verbo, no con un r
 
 test('rescata el primer «Niza, despierta» cuando el micrófono abre tarde y se come el nombre', () => {
   const result = transcript => [{ transcript }];
-  assert.equal(clippedStart(1000, 1000 + CLIPPED_START_MS), true);
-  assert.equal(clippedStart(1000, 2500), false);
-  assert.equal(clippedStart(0, 1000), false);
+  assert.equal(clippedStart(1000, 1000 + CLIPPED_START_MS, 2500), true);
+  assert.equal(clippedStart(1000, 2500, 3000), false);
+  assert.equal(clippedStart(0, 1000, 1500), false);
+  // Un ruido al abrir el micrófono no habilita un «despierta con dolor» dicho 20 s después.
+  assert.equal(clippedStart(1000, 1100, 1000 + CLIPPED_TEXT_WINDOW_MS + 1), false);
+  assert.equal(clippedStart(1000, 1100, 21000), false);
   for (const text of ['despierta', 'sa despierta', 'za, despiértate', 'a despierta'])
     assert.equal(wakeAlternatives(result(text), { clippedStart: true }).match, true, text);
   for (const text of ['despierta', 'sa despierta'])
@@ -184,7 +187,7 @@ test('no repite tras cada conversación la prueba que se comía la primera frase
   assert.match(src, /let singleUtterance = learned\.singleUtterance;/);
   assert.match(src, /let useHints = !learned\.noHints;/);
   assert.match(src, /singleUtterance = learned\.singleUtterance = true;/);
-  assert.match(src, /clippedStart: firstText && clippedStart\(audioStartedAt, soundStartedAt\)/);
+  assert.match(src, /clippedStart: firstText && clippedStart\(audioStartedAt, soundStartedAt, Date\.now\(\)\)/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /matchesNizaWake\(value\) \? "✓ despertaría a Niza" : "✗ no la despierta"/);
 });
