@@ -24,7 +24,7 @@ test('usa resultados parciales, confirma captura con eventos de audio y mantiene
   const handler = src.slice(src.indexOf('r.onresult = event'), src.indexOf('r.onerror = ({ error })'));
   // The wake callback must run for interim matches, before the final-only bookkeeping.
   assert.match(handler, /if \(recognized\.match\) \{\s*clearDiagnostic\(\);\s*pause\(\);\s*setNotice\([^;]+\);\s*callback\.current\(\);\s*return;\s*\}/);
-  assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (result.isFinal &&'));
+  assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (result.isFinal && i > lastResultIndex)'));
   assert.match(handler, /if \(result\.isFinal && i > lastResultIndex\)/);
   assert.match(src, /El motor no confirmó la captura de audio/);
   assert.match(src, /if \(shortEnds >= 3\)/);
