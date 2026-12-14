@@ -27,6 +27,11 @@ type Engine = {
   install(options: Options): Promise<boolean>;
 };
 
+export function matchesNizaWake(transcript: string): boolean {
+  const phrase = transcript.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]/g, " ").trim();
+  return /^(?:niza|nisa)\s+(?:despierta|activate)(?:\s|$)/.test(phrase);
+}
+
 export function useNizaWake(ready: boolean, wake: () => void) {
   const [armed, setArmed] = useState(false);
   const [notice, setNotice] = useState("");
@@ -142,8 +147,7 @@ export function useNizaWake(ready: boolean, wake: () => void) {
         sound();
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
-          const phrase = result[0].transcript.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]/g, " ").trim();
-          if (/^(?:niza|nisa)\s+(?:despierta|activate)(?:\s|$)/.test(phrase)) {
+          if (matchesNizaWake(result[0].transcript)) {
             pause();
             setNotice("Frase detectada · activando Niza…");
             callback.current();
