@@ -593,7 +593,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, []);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
   const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
-  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession(); }, releaseMicHold);
+  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession("wake"); }, releaseMicHold);
   const wakeControl = desktopWake && (
     <div className="max-w-64 text-right text-xs text-[#473a6d]">
       <button type="button" aria-pressed={wake.armed} className="rounded-full border bg-white px-3 py-2"
@@ -622,7 +622,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     </div>
   );
 
-  const startSession = async () => {
+  // trigger "wake": abierta con «Niza, despierta»; el servidor responde siempre con el saludo personal.
+  const startSession = async (trigger: "button" | "wake" = "button") => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
     const resumesMobileCall = callResumePendingRef.current;
     callResumeConfirmationPendingRef.current = resumesMobileCall;
@@ -1334,7 +1335,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current }),
+        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
