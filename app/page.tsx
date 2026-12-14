@@ -76,6 +76,7 @@ import type { PaymentSchedule, PaymentScheduleAllocation } from "@/lib/payment-s
 import { PatientFinanceSummary } from "@/components/patient-finance-summary";
 import { beginBudgetCreation, readPendingBudgetCreation, clearBudgetCreation, beginToothDictation, clearToothDictation } from "@/lib/budget-creation-client";
 import { budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
+import { cartola, splitAcross, type Allocation } from "@/lib/payment-allocation";
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { buildAppUrl, parseAppUrl, resolveAppUrl, type ParsedAppUrl } from "@/lib/app-url";
 const Periodontogram = lazy(() => import("@/components/periodontogram").then(module => ({ default: module.Periodontogram })));
@@ -612,7 +613,7 @@ export default function Home(){
   const budgetVoiceRevision=useRef({snapshot:"",revision:""});
   const budgetVoiceOriginal=useRef<{budgetId:number;version:string}|null>(null);
   const budgetVoiceRequest=useRef<{revision:string;id:string;uncertain:boolean}|null>(null);
-  const voicePaymentReview=useRef<{id:string;scope:string;patientId:number;budgetId:number;title:string;patientName:string;version:string;amount:number;method:string;concept:string;paidOn:string;paid:number;count:number;total:number;expires:number;stage:"ready"|"saving"|"uncertain"}|null>(null);
+  const voicePaymentReview=useRef<{id:string;scope:string;patientId:number;budgetId:number;title:string;patientName:string;version:string;amount:number;method:string;concept:string;paidOn:string;paid:number;count:number;total:number;allocations:Allocation[];expires:number;stage:"ready"|"saving"|"uncertain"}|null>(null);
 
   const [budgetTitle,setBudgetTitle]=useState(""),[budgetItems,setBudgetItems]=useState<BudgetPlan["items"]>([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);
   const [budgetValidityDays,setBudgetValidityDays]=useState(DEFAULT_BUDGET_VALIDITY_DAYS);
@@ -1373,16 +1374,21 @@ export default function Home(){
           if(!budget||!person||budget.isAlternative||/anul|rechaz/i.test(budget.status))return fail("El folio no corresponde a un presupuesto cobrable de esta ficha.");
           const linked=data.payments!.filter(p=>p.patientId===patientId&&p.budgetId===budgetId),paid=linked.reduce((sum,p)=>sum+p.amount,0),total=budgetTotals(budget.items).total;
           if(amount>Math.max(0,total-paid))return fail("El monto supera el saldo pendiente de este folio.");
-          const review={id:crypto.randomUUID(),scope,patientId,budgetId,title:budget.title,patientName:person.name,version:budgetVersionData(budget),amount,method,concept:concept.trim(),paidOn,paid,count:linked.length,total,expires:Date.now()+120000,stage:"ready" as const};
+          // Abono a prestaciones concretas del folio (Luis, 14-dic-2026), como «Por ítem» del formulario: se reparte hasta el saldo de cada una.
+          const picked=args.items===undefined?[]:args.items;
+          if(!Array.isArray(picked)||picked.length>40||picked.some(i=>typeof i!=="number"||!Number.isInteger(i)||i<0||i>=budget.items.length))return fail("Indica las prestaciones con su índice de list_patient_budgets (budgetId).");
+          const allocations=picked.length?splitAcross(amount,[...new Set(picked as number[])],budget.items,cartola(budget.items,linked)):[];
+          if(picked.length&&!allocations.length)return fail("Esas prestaciones ya están pagadas: no queda saldo donde aplicar el abono.");
+          const review={id:crypto.randomUUID(),scope,patientId,budgetId,title:budget.title,patientName:person.name,version:budgetVersionData(budget),amount,method,concept:concept.trim(),paidOn,paid,count:linked.length,total,allocations,expires:Date.now()+120000,stage:"ready" as const};
           if(!sameOrigin()||savingRef.current)return fail("Cambió la ficha o hay otro guardado en curso.");
           voicePaymentReview.current=review;
-          return {ok:true,saved:false,reviewId:review.id,patientId,patientName:review.patientName,budgetId,amount,method,paidOn,concept:review.concept,paid,balance:total-paid,newBalance:total-paid-amount,message:"Abono preparado, aún no registrado. Usa register_budget_payment."};
+          return {ok:true,saved:false,reviewId:review.id,patientId,patientName:review.patientName,budgetId,amount,method,paidOn,concept:review.concept,paid,balance:total-paid,newBalance:total-paid-amount,...(allocations.length?{appliedTo:allocations.map(a=>({index:a.index,label:a.label,amount:a.amount})),unassigned:amount-allocations.reduce((sum,a)=>sum+a.amount,0)}:{}),message:"Abono preparado, aún no registrado. Usa register_budget_payment."};
         }catch(e){return fail(e instanceof Error?e.message:"No se pudo preparar el abono.");}
       }
       const review=voicePaymentReview.current;
       if(!review||review.stage!=="ready"||review.id!==args.reviewId||review.scope!==scope||review.patientId!==patientId||review.expires<=Date.now())return fail("La revisión venció o no corresponde a esta ficha. Prepara de nuevo el abono.");
       const money=(v:number)=>v.toLocaleString("es-CL")+" pesos";
-      if(!approved)return {ok:true,saved:false,question:"¿Confirmas registrar "+money(review.amount)+" por "+review.method+" el "+review.paidOn+" para "+review.patientName.slice(0,90)+", folio "+review.budgetId+" («"+review.title.slice(0,45)+"»)? Saldo después: "+money(review.total-review.paid-review.amount)+"."};
+      if(!approved)return {ok:true,saved:false,question:"¿Confirmas registrar "+money(review.amount)+" por "+review.method+" el "+review.paidOn+" para "+review.patientName.slice(0,90)+", folio "+review.budgetId+" («"+review.title.slice(0,45)+"»)"+(review.allocations.length?", aplicado a "+review.allocations.map(a=>a.label.slice(0,40)+" ("+money(a.amount)+")").join(", "):"")+"? Saldo después: "+money(review.total-review.paid-review.amount)+"."};
       review.stage="saving";savingRef.current=true;
       let attempted=false;
       try{
@@ -1392,7 +1398,7 @@ export default function Home(){
         if(!budget||budget.isAlternative||/anul|rechaz/i.test(budget.status)||budgetVersionData(budget)!==review.version||linked.length!==review.count||linked.reduce((sum,p)=>sum+p.amount,0)!==review.paid)throw new Error("El presupuesto o sus abonos cambiaron. Prepara una nueva revisión.");
         if(!sameOrigin()||voicePaymentReview.current!==review)throw new Error("Cambió la ficha. No se registró el abono.");
         attempted=true;
-        const response=await fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"addPayment",patientId,budgetId:review.budgetId,expectedBudgetScope:scope,expectedBudgetVersion:review.version,expectedPaid:review.paid,expectedPaymentCount:review.count,amount:review.amount,method:review.method,concept:review.concept,paidOn:review.paidOn,requestId:review.id})});
+        const response=await fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"addPayment",patientId,budgetId:review.budgetId,expectedBudgetScope:scope,expectedBudgetVersion:review.version,expectedPaid:review.paid,expectedPaymentCount:review.count,amount:review.amount,method:review.method,concept:review.concept,paidOn:review.paidOn,requestId:review.id,...(review.allocations.length?{allocations:review.allocations}:{})})});
         const result=await response.json() as ClinicalMutationResponse;
         if(!response.ok){if(response.status<500)attempted=false;throw new Error(result.error||"No se pudo registrar el abono.");}
         const matches=(p:Payment|undefined)=>!!p&&p.patientId===patientId&&p.budgetId===review.budgetId&&p.amount===review.amount&&p.method===review.method&&p.concept===review.concept&&p.paidOn===review.paidOn;

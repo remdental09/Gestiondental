@@ -33,3 +33,24 @@ test("integración de abonos: folio, alcance, saldo, versión, relectura y no re
  assert.ok(route.includes('input.expectedPaid!==paid||input.expectedPaymentCount!==existingPayments.length'));
  assert.ok(route.includes('existing.budgetId !== budgetId || existing.amount !== amount'));
 });
+// Abono a un tratamiento concreto por voz y regla de Luis (14-dic-2026): Niza nunca anula ni retira un pago.
+import {cartola,splitAcross,sanitizeAllocations} from "../lib/payment-allocation.ts";
+import {nizaInstructions} from "../lib/niza-instructions.ts";
+test("abono por voz a una prestación del folio: se reparte hasta su saldo y el servidor lo acepta",()=>{
+ const items=[{label:"Endodoncia 3.6",amount:200000},{label:"Corona 3.6",amount:300000}];
+ const before=cartola(items,[{id:1,amount:50000,paidOn:"2026-12-01",allocations:[{index:0,label:"Endodoncia 3.6",amount:50000}]}]);
+ const allocations=splitAcross(200000,[0],items,before);
+ assert.deepEqual(allocations,[{index:0,label:"Endodoncia 3.6",amount:150000}]);
+ assert.deepEqual(sanitizeAllocations(allocations,items,200000),allocations);
+ const page=read("app/page.tsx");
+ assert.ok(page.includes("splitAcross(amount,[...new Set(picked as number[])],budget.items,cartola(budget.items,linked))"));
+ assert.ok(page.includes("...(review.allocations.length?{allocations:review.allocations}:{})"));
+ const prepare=liveBudgetFunctions.find(fn=>fn.name==="prepare_budget_payment");
+ assert.equal(prepare.parameters.properties.items.type,"array");
+});
+test("Niza nunca anula ni retira un pago: lo hace una persona",()=>{
+ const text=nizaInstructions("gestion",{vademecum:false,engines:true},"");
+ assert.match(text,/Nunca anules, retires ni edites un pago: eso lo hace siempre una persona a mano/);
+ const register=liveBudgetFunctions.find(fn=>fn.name==="register_budget_payment");
+ assert.match(register.description,/no anula ni retira dinero/);
+});
