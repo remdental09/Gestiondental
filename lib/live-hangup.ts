@@ -53,6 +53,28 @@ export function isHangUpPhrase(text: string): boolean {
   return SEQUENCE.test(clean);
 }
 
+/**
+ * ¿La intervención TERMINA con una despedida? La transcripción a veces junta en un mismo bloque lo anterior y la despedida
+ * («¿Qué citas tengo mañana? Niza, adiós, corta»): se revisa desde la última oración hacia atrás. Solo cuenta si una o más
+ * oraciones finales completas son despedida; «Corta la receta ahí. Gracias» sigue sin cortar.
+ */
+export function endsWithHangUp(text: string): boolean {
+  if (isHangUpPhrase(text)) return true;
+  const sentences = text.split(/[.!?¡¿;]+/).map(part => part.trim()).filter(Boolean);
+  for (let i = sentences.length - 1; i > 0; i--) {
+    if (isHangUpPhrase(sentences.slice(i).join(" "))) return true;
+  }
+  return false;
+}
+
+/**
+ * ¿Esperar la respuesta de Niza antes de cortar? Sí cuando la despedida confirma algo («sí, chao») o viene después de una
+ * orden en la misma intervención («Guarda el borrador. Chao.»: primero se ejecuta la orden). Una despedida sola, no.
+ */
+export function farewellWaitsForReply(text: string): boolean {
+  return isConfirmingFarewell(text) || !isHangUpPhrase(text);
+}
+
 /** Frases de una misma intervención: un salto de más de este tiempo entre trozos de transcripción empieza otra frase. */
 export const HANGUP_GAP_MS = 1500;
 /** Espera tras el último trozo antes de decidir (deja terminar la frase: «chao… no, espera»). */
@@ -75,13 +97,23 @@ export function hangUpShouldWait(elapsed: number, busy: boolean, savingNow: bool
   return busy && elapsed < HANGUP_REPLY_WAIT_MS;
 }
 
-/** Despedidas de Niza al cerrar: «Chao», «Chao, Luis», «Hasta luego, que estés bien». */
-const NIZA_FAREWELL = /^(?:(?:ya|bueno|listo|perfecto|ok|dale|gracias|muchas gracias) )*(?:chao|chau|chaito|adios|hasta luego|hasta pronto|hasta manana|hasta la proxima|nos vemos|nos hablamos|que (?:estes|este) (?:muy )?bien|que te vaya bien|cuidate)(?: [a-zñ]+){0,5}$/;
+/** Despedidas de Niza al cerrar: «Chao», «Adiós, Luis, que tengas un buen día», «De nada. ¡Hasta luego!». */
+const NIZA_COURTESY = "(?:(?:ya|bueno|listo|perfecto|ok|dale|claro|gracias|muchas gracias|gracias a ti|de nada|con gusto|un gusto|fue un gusto)(?: [a-zñ]+)? )*";
+const NIZA_FAREWELL = new RegExp("^" + NIZA_COURTESY + "(?:chao|chau|chaito|adios|hasta luego|hasta pronto|hasta manana|hasta la proxima|nos vemos|nos hablamos|que (?:estes|este) (?:muy )?bien|que te vaya bien|cuidate)(?: [a-zñ]+){0,10}$");
 /** ¿Lo que acaba de decir Niza es solo una despedida (no una pregunta ni una respuesta con datos)? */
 export function isNizaFarewell(text: string): boolean {
-  if (/[?¿]/.test(text)) return false;
+  if (/[?¿0-9]/.test(text)) return false;
   const clean = normalizeHangUp(text);
-  return !!clean && clean.length <= 60 && NIZA_FAREWELL.test(clean);
+  return !!clean && clean.length <= 90 && NIZA_FAREWELL.test(clean);
+}
+
+/**
+ * ¿La despedida confirma algo pendiente («sí, chao», «dale, chao»)? Solo entonces se espera a que Niza ejecute esa
+ * confirmación (hasta 5 s). Una despedida sola («Niza, adiós, corta») corta de inmediato: antes se esperaba a que Niza
+ * terminara de contestar «Adiós, que tengas buen día» y parecía que no cortaba a la primera (Luis, 14-dic-2026).
+ */
+export function isConfirmingFarewell(text: string): boolean {
+  return /(?:^| )(?:si|dale|ok|oka|okey|okay|confirmo|guardalo|hazlo)(?: |$)/.test(normalizeHangUp(text));
 }
 
 /** Junta los trozos (`delta`) de la transcripción de la voz del profesional en frases. */

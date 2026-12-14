@@ -59,7 +59,7 @@ import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
-import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, isHangUpPhrase, isNizaFarewell } from "@/lib/live-hangup";
+import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { MIC_SILENCE_RMS, micLevelText, micLevelVerdict, rms, type MicLevelVerdict } from "@/lib/live-mic-level";
@@ -505,7 +505,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   // El profesional se despidió o pidió cortar: igual que tocar el botón. Si Niza está guardando algo, primero termina eso
   // (hasta 20 s), para no perder un guardado a medias.
-  const hangUpByVoice = () => {
+  // waitForReply = la despedida confirma algo («sí, chao»): se espera esa respuesta (hasta 5 s). Si no, corta ya.
+  const hangUpByVoice = (waitForReply = false) => {
     if (voiceStatusRef.current !== "connected" || !sessionIdRef.current || hangUpRequestedRef.current) return;
     hangUpRequestedRef.current = true;
     if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
@@ -519,7 +520,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       // en curso («sí, chao» confirma y luego corta), Niza terminando su «Chao»— espera como máximo 5 s.
       const savingNow = saving.current || liveDictationBridge.isSaving(screenRef.current?.patientId) || pendingCallsRef.current > 0;
       const nizaTalking = Date.now() - nizaVoiceAtRef.current < HANGUP_AFTER_VOICE_MS;
-      if (hangUpShouldWait(Date.now() - startedAt, workingNow() || nizaTalking, savingNow)) {
+      if (hangUpShouldWait(Date.now() - startedAt, waitForReply && (workingNow() || nizaTalking), savingNow)) {
         hangUpTimerRef.current = window.setTimeout(attempt, 150);
         return;
       }
@@ -573,7 +574,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       hangUpSettleTimerRef.current = window.setTimeout(() => {
         hangUpSettleTimerRef.current = null;
         const phrase = hangUpRef.current.settled(Date.now());
-        if (phrase && isHangUpPhrase(phrase)) hangUpByVoiceRef.current();
+        if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -584,7 +585,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
       hangUpSettleTimerRef.current = null;
       hangUpRef.current.reset();
-      if (isHangUpPhrase(text)) hangUpByVoiceRef.current();
+      if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
     }
   };
 
