@@ -3,7 +3,7 @@ name: Gate de calidad
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/niza-despertar-local-pc-check]
 jobs:
   gate:
     runs-on: ubuntu-latest
