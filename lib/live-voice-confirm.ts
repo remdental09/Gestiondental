@@ -103,7 +103,11 @@ export function describeLiveWrite(name: string, args: Record<string, unknown>): 
   const reason = typeof args.reason === "string" && args.reason.trim() ? ", motivo " + args.reason.trim() : "";
   const minutes = Number.isInteger(args.minutes) ? ", " + args.minutes + " minutos" : "";
   switch (name) {
-    case "set_tooth_status": return `Voy a dejar la pieza ${fdi(args.toothFDI)}${who(args)} como ${status || "el estado indicado"}. ¿Lo hago?`;
+    case "set_tooth_status": {
+      if (args.remove === true) return `Voy a quitar «${status || "ese estado"}» de la pieza ${fdi(args.toothFDI)}${who(args)}. ¿Lo hago?`;
+      const extra = [typeof args.crownMaterial === "string" && args.crownMaterial ? "de " + args.crownMaterial + (typeof args.crownShade === "string" && args.crownShade ? ", color " + args.crownShade : "") : "", args.missingReason === "caries" ? "por caries" : args.missingReason === "other" ? "por otra causa" : ""].filter(Boolean).join(" ");
+      return `Voy a dejar la pieza ${fdi(args.toothFDI)}${who(args)} como ${status || "el estado indicado"}${extra ? " " + extra : ""}. ¿Lo hago?`;
+    }
     case "set_tooth_surface": return `Voy a marcar la cara ${SURFACES[String(args.surface)] ?? String(args.surface ?? "")} de la pieza ${fdi(args.toothFDI)}${who(args)} como ${condition || "el hallazgo indicado"}${depth}. ¿Lo hago?`;
     case "update_patient_contact": return `Voy a actualizar${who(args) ? " la ficha" + who(args) : " la ficha"}: ${contact || "los datos dictados"}. ¿Lo hago?`;
     case "create_appointment": return `Voy a agendar${who(args) ? " a " + String(args.fullName).trim() : ""}${args.newPatient === true ? " (paciente nuevo)" : ""} ${when(args)}${minutes}${reason}${place(args)}${args.acceptOverlap === true ? ", aunque se cruza" : ""}. ¿Lo hago?`.replace(/\s+/g, " ");

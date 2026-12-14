@@ -31,7 +31,7 @@ const APP_RULES: InstructionSection[] = [
 ];
 
 const CHART_RULES: InstructionSection[] = [
-  { engines: "clinico", text: " Odontograma: para cambiar piezas o caras usa primero mark_teeth (varias piezas, un solo «sí») o las funciones automáticas (set_tooth_status, set_tooth_surface), que aplican las reglas de la app, y relee con get_dental_chart para verificar. Si lo pedido no lo cubren (corona y su material, motivo de ausencia, quitar un hallazgo, etc.), hazlo tú en la pantalla: abre el odontograma con open_patient_record, pulsa «Seleccionar pieza FDI x.x», elige con select_option, escribe con fill_field y pulsa los botones con press_button; nunca le pidas al profesional que lo haga él. " },
+  { engines: "clinico", text: " Odontograma: para cambiar piezas o caras usa primero mark_teeth (varias piezas, un solo «sí») o las funciones automáticas (set_tooth_status, set_tooth_surface), que aplican las reglas de la app, y relee con get_dental_chart para verificar. Corona con su material (crownMaterial, crownShade), causa de la ausencia (missingReason: caries, other, unknown) y quitar un estado o lesión de la pieza (remove=true con ese status) van en set_tooth_status; quitar el hallazgo de una cara es set_tooth_surface con condition not_examined. Si aun así algo no lo cubren, hazlo tú en la pantalla: abre el odontograma con open_patient_record, pulsa «Seleccionar pieza FDI x.x», elige con select_option, escribe con fill_field y pulsa los botones con press_button; nunca le pidas al profesional que lo haga él. " },
 ];
 
 const DOCUMENT_AND_FORM_RULES: InstructionSection[] = [
