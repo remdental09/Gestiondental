@@ -20,14 +20,6 @@ async function invoke(handler:(r:Request)=>Promise<Response>,path:string,body:un
 }
 const preview=(identity:Identity|null=author,body:unknown={id:1,patientId:1},origin=base)=>invoke(previewRoute,"/api/documentos/revision-emision",body,identity,origin);
 const emit=(body:unknown,identity:Identity|null=author,origin=base)=>invoke(issueRoute,"/api/documentos/emitir",body,identity,origin);
-type Preview={fingerprint:string;requiresReason:boolean;documentId:number;patientId:number;content:string};
-const decision=async()=>{
- const response=await preview();
- if(response.status!==200)throw Error("Vista previa sintética: "+response.status);
- const value=await response.json() as Preview;
- if(!/^[a-f0-9]{64}$/.test(value.fingerprint)||value.documentId!==1||value.patientId!==1||!value.requiresReason)throw Error("Vista previa inválida.");
- return {id:1,rxReview:{fingerprint:value.fingerprint,confirmed:true,reason:"Fundamento ficticio",source:"Prueba sintética"}};
-};
 export async function runRouteCases(db:D1Database,reset:()=>Promise<void>,state:()=>Promise<State>):Promise<Result[]>{
  const out:Result[]=[];
  const reject=async(label:string,fn:()=>Promise<Response>,expected:number)=>{
@@ -44,32 +36,23 @@ export async function runRouteCases(db:D1Database,reset:()=>Promise<void>,state:
  await reject("HTTP origen externo emisión",()=>emit({id:1},author,"https://example.invalid"),403);
  await reject("HTTP revisión paciente ajeno",()=>preview(author,{id:1,patientId:2}),404);
  await reject("HTTP emisión espacio ajeno",()=>emit({id:1},{...author,space:"fiction-other-space"}),404);
- await reject("HTTP emisión sin revisión",()=>emit({id:1}),409);
- await reject("HTTP emisión autor distinto",async()=>emit(await decision(),{...author,actor:"fiction-other-author"}),409);
- await reject("HTTP emisión sin fundamento",async()=>{const d=await decision();return emit({...d,rxReview:{...d.rxReview,reason:""}});},409);
- await reject("HTTP huella desactualizada",async()=>{const d=await decision();await db.prepare("UPDATE patients SET allergies='Cambio ficticio' WHERE id=1").run();return emit(d);},409);
- await reject("HTTP profesional no habilitado",async()=>{const d=await decision();await db.prepare("UPDATE professional_registrations SET status='pendiente'").run();return emit(d);},403);
+ await reject("HTTP profesional no habilitado",async()=>{await db.prepare("UPDATE professional_registrations SET status='pendiente'").run();return emit({id:1});},403);
+ // La receta se emite sin cribado farmacológico ni fundamento: el criterio clínico es del profesional.
  await reset();
- const voice=await decision();
- const voiceResult=await emit({...voice,rxReview:{...voice.rxReview,reason:"",channel:"voice"}});
- out.push({label:"HTTP voz: cobertura sin fundamento adicional",http:voiceResult.status,pass:voiceResult.status===200&&(await state()).status==="emitido"&&(await state()).receipts===1});
+ const shown=await preview(),before=await state();
+ out.push({label:"HTTP vista previa no emite",http:shown.status,pass:shown.status===200&&before.status==="borrador"&&before.receipts===0});
  await reset();
  await db.prepare("UPDATE patients SET allergies='Alergia a penicilina' WHERE id=1").run();
  await db.prepare("UPDATE patient_documents SET content=? WHERE id=1").bind(JSON.stringify({medicamentos:JSON.stringify([{nombre:"Amoxicilina",dosis:"Pauta ficticia",via:"oral",cantidad:"Cantidad ficticia"}])})).run();
- const major=await decision();
- const missing=await emit({...major,rxReview:{...major.rxReview,reason:"",channel:"voice"}});
- out.push({label:"HTTP voz: alerta mayor exige fundamento",http:missing.status,pass:missing.status===409&&(await state()).status==="borrador"&&(await state()).receipts===0});
- const approved=await emit({...major,rxReview:{...major.rxReview,reason:"Fundamento ficticio de prueba",channel:"voice"}});
- out.push({label:"HTTP voz: registra fundamento de alerta mayor",http:approved.status,pass:approved.status===200&&(await state()).status==="emitido"&&(await state()).receipts===1});
+ const major=await emit({id:1});
+ out.push({label:"HTTP alerta mayor no frena la emisión",http:major.status,pass:major.status===200&&(await state()).status==="emitido"});
  await reset();
- const d=await decision(),before=await state();
- out.push({label:"HTTP vista previa no emite",pass:before.status==="borrador"&&before.receipts===0});
- const res=await emit(d);
+ const res=await emit({id:1});
  const payload=await res.json() as {document?:{id:number;status:string;verifyToken:string;contentHash:string}};
  const doc=payload.document,after=await state();
- out.push({label:"HTTP emisión con revisión",http:res.status,pass:res.status===200&&doc?.id===1&&doc.status==="emitido"&&/^[A-Za-z0-9_-]{32}$/.test(doc.verifyToken)&&/^[a-f0-9]{64}$/.test(doc.contentHash)&&after.status==="emitido"&&after.receipts===1});
- const duplicate=await emit(d);
- out.push({label:"HTTP reintento idempotente",http:duplicate.status,pass:duplicate.status===200&&(await state()).receipts===1});
+ out.push({label:"HTTP emisión directa sin revisión ni fundamento",http:res.status,pass:res.status===200&&doc?.id===1&&doc.status==="emitido"&&/^[A-Za-z0-9_-]{32}$/.test(doc.verifyToken)&&/^[a-f0-9]{64}$/.test(doc.contentHash)&&after.status==="emitido"});
+ const duplicate=await emit({id:1});
+ out.push({label:"HTTP reintento idempotente",http:duplicate.status,pass:duplicate.status===200&&(await state()).status==="emitido"});
  if(doc?.verifyToken){
   const check=await verifyRoute(new Request(base+"/api/verificar?t="+doc.verifyToken));
   const html=await check.text();

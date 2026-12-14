@@ -23,8 +23,8 @@ test("guardar borrador incompleto exige solicitud explícita, revisión exacta y
  assert.match(ui,/saved: true, incompleteDraft: true/);
  assert.match(ui,/No se emitió ni se envió/);
  const emit=read("app/api/documentos/emitir/route.ts");
- assert.match(emit,/prescription && \(!decision \|\| doc.createdBy !== actor\)/);
- assert.match(emit,/needsRxReason\(result,decision\) && !decision.reason/);
+ assert.match(emit,/eq\(patientDocuments.status, "borrador"\)/);
+ assert.doesNotMatch(emit,/needsRxReason|rxReview|screenRx/);
 });
 test("si falla la corrección, el revisor conserva el relato literal y solo guarda la nota",()=>{
  const ui=read("components/clinical-dictation.tsx");

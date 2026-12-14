@@ -23,18 +23,12 @@ test("huella cambia con ficha, contenido, antecedentes, autor y fecha",async()=>
  assert.ok(parseRxDecision({fingerprint:fp,confirmed:true,reason:"",source:""}));
  assert.equal(parseRxDecision({fingerprint:fp,confirmed:false,reason:"",source:""}),null);
 });
-test("emisión en servidor exige revisión y registro atómico; UI humana y respaldo privado",()=>{
+test("emisión en servidor: la receta se emite sin cribado farmacológico ni fundamento; la UI no muestra revisión obligatoria",()=>{
  const route=readFileSync(new URL("../app/api/documentos/emitir/route.ts",import.meta.url),"utf8");
- const db=readFileSync(new URL("../app/pharmacology-issuance-db.ts",import.meta.url),"utf8");
- const ui=readFileSync(new URL("../components/prescription-issuance-review.tsx",import.meta.url),"utf8");
- const backup=readFileSync(new URL("../lib/drive-backup-tables.ts",import.meta.url),"utf8");
- assert.match(route,/prescription && \(!decision \|\| doc.createdBy !== actor\)/);
- assert.match(route,/rxFingerprint\(s,date,actor\) !== decision.fingerprint/);
- assert.match(route,/needsRxReason\(result,decision\) && !decision.reason/);
- assert.match(route,/issueReviewedRx\(s,actor,decision/);
- assert.match(db,/db.batch\(\[update,receipt\]\)/);assert.match(db,/AND content=\?/);assert.match(db,/a.data IS \?/);assert.match(db,/document_id INTEGER NOT NULL UNIQUE/);
- assert.match(ui,/data-live-human-only/);assert.match(ui,/nativeEvent.isTrusted/);
- assert.match(backup,/table: "prescription_review_receipts"/);
+ const panel=readFileSync(new URL("../components/documentation-panel.tsx",import.meta.url),"utf8");
+ assert.doesNotMatch(route,/rxReview|screenRx|needsRxReason|rxFingerprint|issueReviewedRx/);
+ assert.match(route,/requiresHabilitacionQr\(doc.kind\)/);
+ assert.doesNotMatch(panel,/PrescriptionIssuanceReview|Completa la revisión farmacológica/);
 });
 
 test("voz: límites de cobertura y precauciones no exigen fundamento; alerta mayor sí",()=>{
@@ -46,15 +40,14 @@ test("voz: límites de cobertura y precauciones no exigen fundamento; alerta may
  assert.equal(needsRxReason({requiresReason:true,counts:{major:1}},voice),true);
  assert.equal(parseRxDecision({...common,channel:"automatic"}),null);
 });
-test("voz: conserva cribado, confirmación ligada a huella, folio y destinatario y no exige panel",()=>{
+test("voz: receta sin cribado; correo con una confirmación ligada a folio y destinatario; no exige panel",()=>{
  const panel=readFileSync(new URL("../components/documentation-panel.tsx",import.meta.url),"utf8");
  const session=readFileSync(new URL("../app/api/live/session/route.ts",import.meta.url),"utf8")+readFileSync(new URL("../lib/niza-instructions.ts",import.meta.url),"utf8");
  const delivery=readFileSync(new URL("../lib/live-document-delivery.ts",import.meta.url),"utf8");
  assert.match(panel,/prepareLiveDocumentDelivery\(args,saved,patient\)/);
- assert.match(delivery,/confirmArgs=\{\.\.\.args,deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,fingerprint\}/);
+ assert.match(delivery,/confirmArgs=\{\.\.\.args,deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content\}/);
  assert.match(delivery,/takeVoiceConfirmation\("fill_clinical_document",confirmArgs\)/);
- assert.match(delivery,/channel:"voice"/);
- assert.match(delivery,/clinicalAlerts=data.review.issues.filter\(i=>i.kind==="major"\)/);
+ assert.doesNotMatch(delivery,/revision-emision|clinicalAlerts|requiresClinicalReason/);
  assert.match(session,/No exijas revisión en pantalla/);
- assert.doesNotMatch(session,/receta común o magistral nueva requiere revisión farmacológica personal en pantalla/);
+ assert.match(session,/Nunca objetes ni frenes una receta por motivos farmacológicos/);
 });
