@@ -67,6 +67,14 @@ export function endsWithHangUp(text: string): boolean {
   return false;
 }
 
+/**
+ * ¿Esperar la respuesta de Niza antes de cortar? Sí cuando la despedida confirma algo («sí, chao») o viene después de una
+ * orden en la misma intervención («Guarda el borrador. Chao.»: primero se ejecuta la orden). Una despedida sola, no.
+ */
+export function farewellWaitsForReply(text: string): boolean {
+  return isConfirmingFarewell(text) || !isHangUpPhrase(text);
+}
+
 /** Frases de una misma intervención: un salto de más de este tiempo entre trozos de transcripción empieza otra frase. */
 export const HANGUP_GAP_MS = 1500;
 /** Espera tras el último trozo antes de decidir (deja terminar la frase: «chao… no, espera»). */

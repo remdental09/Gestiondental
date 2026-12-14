@@ -59,7 +59,7 @@ import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
-import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, isConfirmingFarewell, isNizaFarewell } from "@/lib/live-hangup";
+import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { MIC_SILENCE_RMS, micLevelText, micLevelVerdict, rms, type MicLevelVerdict } from "@/lib/live-mic-level";
@@ -574,7 +574,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       hangUpSettleTimerRef.current = window.setTimeout(() => {
         hangUpSettleTimerRef.current = null;
         const phrase = hangUpRef.current.settled(Date.now());
-        if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(isConfirmingFarewell(phrase));
+        if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -585,7 +585,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
       hangUpSettleTimerRef.current = null;
       hangUpRef.current.reset();
-      if (endsWithHangUp(text)) hangUpByVoiceRef.current(isConfirmingFarewell(text));
+      if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
     }
   };
 

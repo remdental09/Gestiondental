@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, isHangUpPhrase, hangUpShouldWait, HANGUP_REPLY_WAIT_MS, HANGUP_WORK_WAIT_MS, HANGUP_AFTER_VOICE_MS, isNizaFarewell, endsWithHangUp, isConfirmingFarewell } from '../lib/live-hangup.ts';
+import { HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, isHangUpPhrase, hangUpShouldWait, HANGUP_REPLY_WAIT_MS, HANGUP_WORK_WAIT_MS, HANGUP_AFTER_VOICE_MS, isNizaFarewell, endsWithHangUp, isConfirmingFarewell, farewellWaitsForReply } from '../lib/live-hangup.ts';
 
 test('cuelga con despedidas y órdenes de cortar dichas solas (pedido de Luis, 14-dic-2026)', () => {
   for (const phrase of ['Terminar.', 'Chao', 'Chao, Niza.', 'Ya, chao.', 'Cuelga', 'Colgar', 'Hasta acá nomás.', 'Hasta aquí no más', 'Listo, gracias, chao', 'Terminemos la conversación', 'Corta la llamada', 'Nos vemos', 'Adiós Niza', 'Bueno, eso sería todo, chao', 'Termina la llamada', 'Ok, hasta luego', 'Apágate', 'Gracias Niza, nos vemos mañana', 'Finalizar sesión', 'Ya, terminamos.', 'Suelta el micrófono', 'Cierra la conversación', 'Chaíto']) {
@@ -103,11 +103,18 @@ test('cuelga a la primera con las frases que probó Luis (14-dic-2026)', () => {
 test('una despedida sola corta de inmediato; solo «sí, chao» espera la respuesta de Niza', () => {
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /const hangUpByVoice = \(waitForReply = false\) =>/);
-  assert.match(panel, /endsWithHangUp\(phrase\)\) hangUpByVoiceRef\.current\(isConfirmingFarewell\(phrase\)\)/);
-  assert.match(panel, /endsWithHangUp\(text\)\) hangUpByVoiceRef\.current\(isConfirmingFarewell\(text\)\)/);
+  assert.match(panel, /endsWithHangUp\(phrase\)\) hangUpByVoiceRef\.current\(farewellWaitsForReply\(phrase\)\)/);
+  assert.match(panel, /endsWithHangUp\(text\)\) hangUpByVoiceRef\.current\(farewellWaitsForReply\(text\)\)/);
 });
 
 test('respaldo: Niza se despide con frases más largas y igual corta', () => {
   for (const said of ['Adiós, Luis. Que tengas un excelente día.', 'De nada, Luis. ¡Hasta luego!', 'Con gusto. Chao.', 'Chao, Luis, que tengas un buen día.']) assert.equal(isNizaFarewell(said), true, said);
   for (const said of ['Hasta luego tienes 3 citas más hoy.', 'Adiós, ¿seguro que quieres cortar?']) assert.equal(isNizaFarewell(said), false, said);
+});
+
+test('orden y despedida en la misma frase: primero se ejecuta la orden (Codex, PR 934)', () => {
+  assert.equal(endsWithHangUp('Guarda el borrador de presupuesto. Chao.'), true);
+  assert.equal(farewellWaitsForReply('Guarda el borrador de presupuesto. Chao.'), true);
+  assert.equal(farewellWaitsForReply('Niza, adiós, corta.'), false);
+  assert.equal(farewellWaitsForReply('Sí, chao.'), true);
 });
