@@ -1406,15 +1406,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       onDeviceChange: listener => { if (!devices?.addEventListener) return () => {}; devices.addEventListener("devicechange", listener); return () => devices.removeEventListener("devicechange", listener); },
       replaceMic: async () => {
         const sender = micSenderRef.current, old = streamRef.current;
-        if (!sender || !peerRef.current || voiceStatusRef.current === "closing") return false;
+        const canRecover = () => sessionOpenRef.current && voiceStatusRef.current !== "closing";
+        if (!sender || !peerRef.current || !canRecover()) return false;
         releaseMicHold();
         const fresh = await acquireMicStream();
-        if (micSenderRef.current !== sender || !sessionOpenRef.current || voiceStatusRef.current === "closing") { releaseMicStream(fresh); return false; }
+        if (micSenderRef.current !== sender || !canRecover()) { releaseMicStream(fresh); return false; }
         const track = fresh.getAudioTracks()[0];
         if (!track) { releaseMicStream(fresh); return false; }
         try { await sender.replaceTrack(track); } catch { releaseMicStream(fresh); return false; }
         // La conversación pudo cerrarse mientras se cambiaba la pista: entonces el micrófono nuevo se suelta.
-        if (micSenderRef.current !== sender || !sessionOpenRef.current || streamRef.current !== old || voiceStatusRef.current === "closing") { releaseMicStream(fresh); return false; }
+        if (micSenderRef.current !== sender || !canRecover() || streamRef.current !== old) { releaseMicStream(fresh); return false; }
         streamRef.current = fresh;
         halfDuplexRef.current?.apply();
         releaseMicStream(old);
