@@ -56,3 +56,19 @@ export function shouldGreetAfterIdle(lastActivity: string | null | undefined, no
 
 /** Una reconexión breve no es una presentación nueva. */
 export const RESUME_WITHOUT_GREETING = "Es una reconexión reciente. No saludes, no digas el nombre del profesional ni te presentes de nuevo. Si necesitas indicar que estás lista, di solo «Te escucho». Si hay una tarea pendiente, retómala directamente sin esa frase. Después escucha.";
+
+/** Cómo se abrió la sesión: con el botón o con la frase «Niza, despierta» (escucha por frase en el computador). */
+export type LiveStartTrigger = "button" | "wake";
+export function liveStartTrigger(value: unknown): LiveStartTrigger {
+  return value === "wake" ? "wake" : "button";
+}
+
+/**
+ * ¿Saludo personal al abrir? Con la frase de activación siempre: la persona no ve el botón ni toca nada,
+ * así que el saludo con su nombre es la única señal de que Niza quedó activa (Luis, 14-dic-2026).
+ * Con el botón se mantiene la regla de las dos horas.
+ */
+export function shouldGreetOnStart(trigger: LiveStartTrigger, historyAvailable: boolean, lastActivity: string | null | undefined, now = new Date()): boolean {
+  if (trigger === "wake") return true;
+  return historyAvailable && shouldGreetAfterIdle(lastActivity, now);
+}

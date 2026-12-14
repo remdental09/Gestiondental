@@ -40,7 +40,7 @@ Para un paciente nuevo («nuevo ingreso») la voz usa `fill_new_patient_form` (`
 
 ### Saludo inicial
 
-Al activarse, la voz habla primero: saluda con el primer nombre de la cuenta y el saludo de la hora de Chile, y pregunta en qué puede ayudar, con una frase distinta cada sesión (`lib/live-greeting.ts`). Se llama **Niza** (pedido del usuario) y se presenta así en algunas aperturas. El servidor devuelve la instrucción en `greeting` y el panel la envía con `session.instructions.append` al recibir `session.started`.
+Al activarse, la voz habla primero: saluda con el primer nombre de la cuenta y el saludo de la hora de Chile, y pregunta en qué puede ayudar, con una frase distinta cada sesión (`lib/live-greeting.ts`). Se llama **Niza** (pedido del usuario) y se presenta así en algunas aperturas. El servidor devuelve la instrucción en `greeting` y el panel la envía con `session.instructions.append` al recibir `session.started`. Con el botón, una reconexión de menos de dos horas no saluda; abierta con «Niza, despierta» (`trigger: "wake"`) saluda siempre, porque es la única señal de que quedó activa.
 
 ### Tono chileno
 

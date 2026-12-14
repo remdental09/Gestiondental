@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ASSISTANT_NAME, greetingInstructions, greetingName, OPENER_COUNT, openingPhrase, timeOfDayGreeting, shouldGreetAfterIdle, GREETING_IDLE_MS, RESUME_WITHOUT_GREETING } from '../lib/live-greeting.ts';
+import { ASSISTANT_NAME, greetingInstructions, greetingName, OPENER_COUNT, openingPhrase, timeOfDayGreeting, shouldGreetAfterIdle, GREETING_IDLE_MS, RESUME_WITHOUT_GREETING, shouldGreetOnStart, liveStartTrigger } from '../lib/live-greeting.ts';
 
 // Chile en diciembre es UTC-3.
 const at = (utcHour) => new Date(Date.UTC(2026, 11, 9, utcHour, 0, 0));
@@ -51,7 +51,7 @@ test('sin nombre conocido no deja comas ni huecos raros', () => {
 test('la instrucción pide hablar primero y la sesión la envía al iniciar', () => {
   assert.match(greetingInstructions('Luis', 0, at(18)), /Saluda ahora mismo/);
   const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
-  assert.match(session, /greeting: historyAvailable && shouldGreetAfterIdle\(lastActivity, now\)/);
+  assert.match(session, /greeting: shouldGreetOnStart\(liveStartTrigger\(\(body as Record<string, unknown>\)\.trigger\), historyAvailable, lastActivity, now\)/);
   assert.match(session, /greetingInstructions\(user\.fullName/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /type: "session\.instructions\.append", event_id: "speakdent_greeting", delegation_id: null/);
@@ -77,4 +77,32 @@ test('historial de sesiones personal y previo al registro nuevo', () => {
   assert.match(route, /\.bind\(voiceOwner\)\.first/);
   assert.ok(route.indexOf('SELECT MAX(updated_at)') < route.indexOf('INSERT INTO live_session_usage'));
   assert.match(route, /: RESUME_WITHOUT_GREETING/);
+});
+
+test('«Niza, despierta» saluda siempre con el nombre, aunque haya hablado hace poco', () => {
+  const now = at(18);
+  const recent = new Date(now.getTime() - 60_000).toISOString();
+  assert.equal(shouldGreetOnStart('wake', true, recent, now), true);
+  assert.equal(shouldGreetOnStart('wake', false, null, now), true);
+  // El botón mantiene la regla de las dos horas.
+  assert.equal(shouldGreetOnStart('button', true, recent, now), false);
+  assert.equal(shouldGreetOnStart('button', false, null, now), false);
+  assert.equal(shouldGreetOnStart('button', true, null, now), true);
+  assert.equal(liveStartTrigger('wake'), 'wake');
+  for (const other of [undefined, null, 'WAKE', 'boton', 1, {}]) assert.equal(liveStartTrigger(other), 'button');
+  const phrase = greetingInstructions('Luis Rodríguez', 1, now);
+  assert.match(phrase, /«Hola, Luis\. ¿En qué te puedo ayudar\?»/);
+  assert.doesNotMatch(phrase, /doctor/i);
+});
+
+test('la frase de activación abre la sesión marcada como «wake» y el saludo sigue siendo uno solo', () => {
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /useNizaWake\(desktopWake && wakeReady, \(\) => \{ void startSession\("wake"\); \}/);
+  assert.match(panel, /const startSession = async \(trigger: "button" \| "wake" = "button"\)/);
+  assert.match(panel, /nizaModeRef\.current, trigger \}\)/);
+  // Los botones siguen abriendo sin marca (no pasan el evento del clic como trigger).
+  assert.doesNotMatch(panel, /onClick=\{startSession\}/);
+  // Un solo envío del saludo por sesión: se vacía antes de mandarlo.
+  assert.equal(panel.match(/event_id: "speakdent_greeting"/g).length, 1);
+  assert.match(panel, /const greeting = greetingRef\.current;\s*greetingRef\.current = "";/);
 });
