@@ -167,6 +167,11 @@ test("Niza: crear, consultar «¿qué recordatorios tengo?», marcar hecho y cam
   assert.equal(store[0].eventDay, "2026-12-18", "lo que no cambió se conserva");
   await runLiveReminder("update_reminder", { id: 1, status: "hecho" }, call, "2026-12-15", now);
   assert.equal((await runLiveReminder("list_reminders", {}, call, "2026-12-15", now)).count, 1);
+  // Uno de una sola vez ya avisado («Entendido») sigue pendiente para Niza hasta su día, igual que en Inicio.
+  store.push({ ...store[0], id: 99, text: "Llamar al laboratorio", doneAt: null, nextAt: null, repeatEvery: 0, lastShownAt: now.toISOString() });
+  const afterSeen = await runLiveReminder("list_reminders", {}, call, "2026-12-15", now);
+  assert.equal(afterSeen.count, 2);
+  assert.equal(afterSeen.reminders.find(item => item.id === 99).status, "programado");
   assert.equal((await runLiveReminder("update_reminder", {}, call, "2026-12-15", now)).done, false);
 });
 
