@@ -15,7 +15,7 @@ import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } fr
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
-import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, type ReviewReceipt } from "@/lib/live-review-receipt";
+import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, voiceSavedClosesWindow, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { announceEvolutionMic } from "@/lib/live-evolution-mic";
 import { liveDictationBridge, type LiveAmendRequest, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
 import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
@@ -211,6 +211,8 @@ function ChangeHighlight({ current, next }: { current: string; next: string }) {
 
 /** Tras un guardado limpio, la hoja del dictado se cierra sola pasado este tiempo (ms). */
 const AUTO_CLOSE_MS = 2500;
+/** Tras guardar por voz, lo justo para que se vea el «guardada» antes de cerrar la ventana. */
+const VOICE_SAVED_CLOSE_MS = 1200;
 
 export function ClinicalDictation({
   patientId,
@@ -1275,7 +1277,14 @@ export function ClinicalDictation({
     if (latest.noteOnly) await saveNoteWithWarnings(latest.warnings ?? [], request.isCurrent);
     else await confirm(false,approvedIds);
     const receipt=voiceReceiptRef.current;
-    return receipt && receipt.reviewId===request.reviewId && ["verified","partial","uncertain","failed"].includes(receipt.stage)?reviewStatusOutput(receipt):{saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
+    if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
+    const output=reviewStatusOutput(receipt);
+    // Guardada por voz (aunque queden avisos o cambios pendientes, que Niza ya dice desde este comprobante): la ventana se cierra
+    // sola para no tapar la ficha ni el micrófono (Luis, 14-dic-2026: «Niza no sabe cerrar ventanas emergentes después de guardar»).
+    // El comprobante sigue disponible en get_clinical_review_status. Si no se pudo verificar, la ventana queda abierta para revisarla.
+    if (!voiceSavedClosesWindow(receipt.stage)) return output;
+    setTimeout(()=>closeRef.current(), VOICE_SAVED_CLOSE_MS);
+    return {...output,windowClosed:true};
   };
   useEffect(() => {
     if (!prominent) return;
@@ -1407,7 +1416,7 @@ export function ClinicalDictation({
       ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#6c5883] via-[#594775] to-[#4b3b62] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(89,71,117,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#725f89] hover:via-[#614e7c] hover:to-[#524167] hover:shadow-[0_18px_38px_-18px_rgba(89,71,117,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6 max-sm:mr-0 max-sm:size-5" /><span className="max-sm:hidden">Dictar nueva evolución</span></Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
-      <DialogContent data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
+      <DialogContent data-live-saved={result?.ok ? "true" : undefined} data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{amend ? "Sumar a esta sesión" : "Dictado de una sesión nueva"}</DialogTitle>
           <DialogDescription>Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>
