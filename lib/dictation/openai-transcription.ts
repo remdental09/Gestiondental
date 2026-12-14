@@ -1,6 +1,7 @@
 import { TOOTH_NUMBERING_PROMPT } from "./clinical-writing.ts";
 import { AUDIO_PROVIDER_TIMEOUT_MS } from "./audio-policy.ts";
-import { DENTAL_SPEECH_HINTS } from "./dental-lexicon.ts";
+import { transcriptionKeywords, type TranscriptionVocabulary } from "./dental-lexicon.ts";
+import { spokenFormsPrompt } from "./clinical-glossary.ts";
 import { PERIO_TRANSCRIPTION_KEYWORDS, PERIO_TRANSCRIPTION_PROMPT } from "./perio-voice.ts";
 import { voiceReviewApprovalPhrase } from "./voice-answer.ts";
 
@@ -18,13 +19,13 @@ export function audioExtension(type: string): string | null {
 }
 
 /** Solo audio y vocabulario general: nunca se añade identidad ni ficha previa al contexto. */
-export async function transcribeDentalAudio(audio: Blob, apiKey: string, options: { model?: string; fetcher?: typeof fetch; signal?: AbortSignal; /** Contexto opcional para respuestas breves del periodontograma o para órdenes de revisión de una pieza. */ purpose?: "perio" | "tooth_command" } = {}): Promise<{ text: string; model: string }> {
+export async function transcribeDentalAudio(audio: Blob, apiKey: string, options: { model?: string; fetcher?: typeof fetch; signal?: AbortSignal; /** Contexto opcional para respuestas breves del periodontograma o para órdenes de revisión de una pieza. */ purpose?: "perio" | "tooth_command"; /** Vocabulario del transcriptor: «amplio» (diccionario completo, por defecto) o «base» (solo pistas curadas). */ vocabulary?: TranscriptionVocabulary } = {}): Promise<{ text: string; model: string; vocabulary?: TranscriptionVocabulary }> {
   const deadline = AbortSignal.timeout(AUDIO_PROVIDER_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   return transcribeAttempt(audio, apiKey, { ...options, signal });
 }
 
-async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullable<Parameters<typeof transcribeDentalAudio>[2]> & { signal: AbortSignal }): Promise<{ text: string; model: string }> {
+async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullable<Parameters<typeof transcribeDentalAudio>[2]> & { signal: AbortSignal }): Promise<{ text: string; model: string; vocabulary?: TranscriptionVocabulary }> {
   options.signal.throwIfAborted();
   const perio = options.purpose === "perio";
   const toothCommand = options.purpose === "tooth_command";
@@ -35,10 +36,10 @@ async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullab
   form.append("file", audio, `dictado.${extension}`);
   form.append("model", model);
   form.append("response_format", "json");
-  form.append("prompt", perio ? PERIO_TRANSCRIPTION_PROMPT : toothCommand ? TOOTH_COMMAND_PROMPT : TOOTH_NUMBERING_PROMPT + "\n\nConsulta odontológica en español de Chile. El dictado puede incluir procedimientos, hallazgos, piezas dentales, superficies, medidas, presupuestos, pagos y datos administrativos explícitos como RUN/RUT, dígito verificador, fecha de nacimiento, correo electrónico y teléfono. Transcribe cada nombre, cifra y cero en el orden pronunciado; no completes ni deduzcas identidades, números o datos de contacto. Terminología: mesial, distal, palatino, lingual, vestibular, oclusal, incisal, cervical, destartraje, detartraje, supragingival, subgingival, pulpa, encía, pulpectomía, pulpotomía, ligamento periodontal, sondaje, seis grupos periodontales, pulido coronario, cirugía bucal, flapless, colgajo mucoperióstico, odontosección, alveoloplastia, sutura Vicryl o poliglactina 910, Vicryl Rapide, Monocryl, PDS, Prolene, nylon, poliamida, seda quirúrgica, calibres 3-0 y 4-0, injerto óseo, membrana, hemostasia, tubos de anestesia, tubete anestésico, lidocaína, articaína, paciente abonó, dejó la mitad, 50 por ciento del presupuesto, monto pagado. Conserva nombres de materiales y cifras tal como se dictaron; no completes dosis ni calibres.");
+  form.append("prompt", perio ? PERIO_TRANSCRIPTION_PROMPT : toothCommand ? TOOTH_COMMAND_PROMPT : TOOTH_NUMBERING_PROMPT + "\n\nConsulta odontológica en español de Chile. El dictado puede incluir procedimientos, hallazgos, piezas dentales, superficies, medidas, presupuestos, pagos y datos administrativos explícitos como RUN/RUT, dígito verificador, fecha de nacimiento, correo electrónico y teléfono. Transcribe cada nombre, cifra y cero en el orden pronunciado; no completes ni deduzcas identidades, números o datos de contacto. Terminología: mesial, distal, palatino, lingual, vestibular, oclusal, incisal, cervical, destartraje, detartraje, supragingival, subgingival, pulpa, encía, pulpectomía, pulpotomía, ligamento periodontal, sondaje, seis grupos periodontales, pulido coronario, cirugía bucal, flapless, colgajo mucoperióstico, odontosección, alveoloplastia, sutura Vicryl o poliglactina 910, Vicryl Rapide, Monocryl, PDS, Prolene, nylon, poliamida, seda quirúrgica, calibres 3-0 y 4-0, injerto óseo, membrana, vidrio ionómero, desdentado, desdentamiento, edéntulo, edentulismo, brecha edéntula, disilicato de litio, zirconio, carillas, hilo retractor, silicona por adición, poste de fibra, perno muñón, pilar de cicatrización, tornillo de cobertura, torque de inserción en Newton centímetro, MTA, Biodentine, Bio-Oss, hemostasia, tubos de anestesia, tubete anestésico, lidocaína, articaína, paciente abonó, dejó la mitad, 50 por ciento del presupuesto, monto pagado. Conserva nombres de materiales, marcas de implantes y cifras tal como se dictaron; no completes dosis ni calibres. " + spokenFormsPrompt());
   if (model === "gpt-transcribe") {
     form.append("languages[]", "es");
-    for (const phrase of perio ? PERIO_TRANSCRIPTION_KEYWORDS : toothCommand ? TOOTH_COMMAND_KEYWORDS : DENTAL_SPEECH_HINTS.map(hint => hint.phrase)) form.append("keywords[]", phrase);
+    for (const phrase of perio ? PERIO_TRANSCRIPTION_KEYWORDS : toothCommand ? TOOTH_COMMAND_KEYWORDS : transcriptionKeywords(options.vocabulary ?? "amplio")) form.append("keywords[]", phrase);
   } else {
     form.append("language", "es");
   }
@@ -48,6 +49,10 @@ async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullab
   });
   // No devolver cuerpos del proveedor, que podrían contener datos del dictado.
   if (!response.ok) {
+    // Si el proveedor rechaza la lista amplia de términos, se reintenta una vez con las pistas curadas.
+    if (response.status === 400 && model === "gpt-transcribe" && !perio && !toothCommand && (options.vocabulary ?? "amplio") === "amplio") {
+      return transcribeAttempt(audio, apiKey, { ...options, vocabulary: "base" });
+    }
     if (response.status === 404 && model === AUDIO_TRANSCRIPTION_MODEL) {
       return transcribeAttempt(audio, apiKey, { ...options, model: AUDIO_COMPATIBILITY_MODEL });
     }
@@ -59,5 +64,5 @@ async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullab
   const data = await response.json() as { text?: unknown };
   if (typeof data.text !== "string" || !data.text.trim()) throw new Error("No se reconoció voz en la grabación. Intenta dictar de nuevo.");
   if (data.text.length > 8_000) throw new Error("El dictado supera 8.000 caracteres. Divide la atención en grabaciones más cortas.");
-  return { text: data.text.trim(), model };
+  return { text: data.text.trim(), model, ...(!perio && !toothCommand && model === "gpt-transcribe" ? { vocabulary: options.vocabulary ?? "amplio" } : {}) };
 }

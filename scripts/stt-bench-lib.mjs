@@ -94,29 +94,47 @@ export function toothAccuracy(reference, hypothesis) {
   return { rate: (ref.length - missed.length) / ref.length, expected: ref, got, missed };
 }
 
-export function scoreOne(entry, hypothesis) {
+/**
+ * Términos del vocabulario que el motor escribió pero que no se dijeron (riesgo de dar demasiadas pistas):
+ * aparecen en la transcripción y no en el texto leído. Solo se cuentan términos de 2+ palabras o de 6+ letras.
+ */
+export function inventedTerms(vocabulary, reference, hypothesis) {
+  const ref = ` ${normalize(reference)} `, hyp = ` ${normalize(hypothesis)} `;
+  const out = [];
+  for (const term of new Set((vocabulary ?? []).map((t) => normalize(t)).filter(Boolean))) {
+    if (!term.includes(" ") && term.length < 6) continue;
+    if (hyp.includes(` ${term} `) && !ref.includes(` ${term} `)) out.push(term);
+  }
+  // Si un término inventado está contenido en otro inventado más largo, se cuenta solo el largo.
+  return out.filter((term) => !out.some((other) => other !== term && other.includes(term)));
+}
+
+export function scoreOne(entry, hypothesis, vocabulary = []) {
   const terms = termRecall(entry.terminos ?? [], hypothesis);
   const teeth = toothAccuracy(entry.texto, hypothesis);
-  return { wer: wer(entry.texto, hypothesis), terms, teeth };
+  return { wer: wer(entry.texto, hypothesis), terms, teeth, invented: inventedTerms(vocabulary, entry.texto, hypothesis) };
 }
 
 const pct = (x) => `${(x * 100).toFixed(1)} %`;
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
-/** results: { motor: { id: texto } } → tabla markdown + errores de términos repetidos. */
-export function buildReport(dictados, results) {
+/** results: { motor: { id: texto } } → tabla markdown + errores de términos repetidos. vocabulary: términos para detectar inventados. */
+export function buildReport(dictados, results, { vocabulary = [] } = {}) {
   const engines = Object.keys(results);
   const rows = [];
   const missedByEngine = {};
+  const inventedByEngine = {};
   for (const engine of engines) {
     const scores = [];
     const missed = new Map();
+    const invented = new Map();
     for (const entry of dictados) {
       const hyp = results[engine][entry.id];
       if (typeof hyp !== "string") continue;
-      const s = scoreOne(entry, hyp);
+      const s = scoreOne(entry, hyp, vocabulary);
       scores.push({ entry, ...s });
       for (const term of s.terms.missed) missed.set(term, (missed.get(term) ?? 0) + 1);
+      for (const term of s.invented) invented.set(term, (invented.get(term) ?? 0) + 1);
     }
     const bySpec = {};
     for (const s of scores) (bySpec[s.entry.especialidad] ??= []).push(s);
@@ -125,18 +143,22 @@ export function buildReport(dictados, results) {
       wer: mean(scores.map((s) => s.wer)),
       terms: mean(scores.map((s) => s.terms.rate)),
       teeth: mean(scores.map((s) => s.teeth.rate)),
+      invented: scores.reduce((sum, s) => sum + s.invented.length, 0),
       bySpec: Object.fromEntries(Object.entries(bySpec).map(([k, v]) => [k, mean(v.map((s) => s.terms.rate))])),
     });
     missedByEngine[engine] = [...missed.entries()].sort((a, b) => b[1] - a[1]);
+    inventedByEngine[engine] = [...invented.entries()].sort((a, b) => b[1] - a[1]);
   }
-  const lines = ["| Motor | Dictados | WER (menos es mejor) | Términos dentales reconocidos | Piezas correctas |", "|---|---|---|---|---|"];
-  for (const r of rows) lines.push(`| ${r.engine} | ${r.n} | ${pct(r.wer)} | ${pct(r.terms)} | ${pct(r.teeth)} |`);
+  const lines = ["| Motor | Dictados | WER (menos es mejor) | Términos dentales reconocidos | Piezas correctas | Términos inventados (menos es mejor) |", "|---|---|---|---|---|---|"];
+  for (const r of rows) lines.push(`| ${r.engine} | ${r.n} | ${pct(r.wer)} | ${pct(r.terms)} | ${pct(r.teeth)} | ${r.invented} |`);
   const specs = [...new Set(dictados.map((d) => d.especialidad))];
   lines.push("", "Términos reconocidos por especialidad:", "", `| Motor | ${specs.join(" | ")} |`, `|---|${specs.map(() => "---").join("|")}|`);
   for (const r of rows) lines.push(`| ${r.engine} | ${specs.map((s) => (r.bySpec[s] === undefined ? "—" : pct(r.bySpec[s]))).join(" | ")} |`);
   for (const engine of engines) {
     const top = missedByEngine[engine].slice(0, 15);
     lines.push("", `Términos que más falla ${engine}:`, top.length ? top.map(([t, n]) => `- ${t} (${n})`).join("\n") : "- ninguno");
+    const made = inventedByEngine[engine].slice(0, 10);
+    if (made.length) lines.push("", `Términos que ${engine} escribió sin que se dijeran:`, made.map(([t, n]) => `- ${t} (${n})`).join("\n"));
   }
   return { rows, markdown: lines.join("\n") };
 }
