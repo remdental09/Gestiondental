@@ -14,7 +14,7 @@ test('Niza como persona: mirar, clic, escribir, teclas y listas están declarado
   for (const name of liveComputerNames) assert.ok(liveUiNames.has(name) && liveUiFunctions.some(f => f.name === name), name);
   const panel = read('components/gpt-live-panel.tsx');
   assert.match(panel, /liveComputerNames\.has\(item\.name\) \? await runLiveComputer/);
-  const session = read('app/api/live/session/route.ts');
+  const session = (read('app/api/live/session/route.ts') + read('lib/niza-instructions.ts'));
   assert.match(session, /LIVE_COMPUTER_INSTRUCTION/);
   assert.match(session, /look_at_screen/);
 });

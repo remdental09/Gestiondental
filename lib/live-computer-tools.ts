@@ -5,7 +5,7 @@ import { VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
  * clic en la aplicación»): mira lo que hay en pantalla, hace clic en cualquier cosa visible, escribe, pulsa teclas
  * y elige en listas. Funciona en cualquier pantalla, también las que no tienen una herramienta propia.
  * Cada elemento que ve lleva una referencia corta (e1, e2…) que sigue siendo del mismo elemento mientras exista.
- * Las reglas de siempre siguen: presupuestos fuera, y eliminar/anular/descartar/cobrar/firmar/cerrar sesión solo
+ * Los presupuestos se operan con herramientas específicas de Smart Budget, y eliminar/anular/descartar/cobrar/firmar/cerrar sesión solo
  * con el «sí» hablado, nunca una ventana en pantalla.
  */
 export const liveComputerNames = new Set(["look_at_screen", "click", "type_text", "press_key", "choose_option"]);

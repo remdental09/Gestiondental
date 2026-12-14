@@ -693,7 +693,7 @@ type PatientFile = { id: number; label: string; name: string; contentType: strin
 
 /** Radiografías, fotos y PDF (desde R2) y las imágenes de las firmas de consentimientos (desde la base). */
 async function patientFiles(ownerId: string, patientId: number): Promise<PatientFile[]> {
-  const { results: images } = await database().prepare("SELECT id, object_key, name, content_type, size FROM clinical_images WHERE owner_id = ? AND patient_id = ? ORDER BY id").bind(ownerId, patientId)
+  const { results: images } = await database().prepare("SELECT id, object_key, name, content_type, size FROM clinical_images WHERE owner_id = ? AND patient_id = ? AND kind NOT LIKE 'Comprobante de pago %' ORDER BY id").bind(ownerId, patientId)
     .all<{ id: number; object_key: string; name: string; content_type: string; size: number }>();
   const signatures = await database().prepare("SELECT id, document_id, image FROM consent_signatures WHERE owner_id = ? AND patient_id = ? AND status = 'firmado' AND image != '' ORDER BY id").bind(ownerId, patientId)
     .all<{ id: number; document_id: number; image: string }>()
@@ -1499,7 +1499,7 @@ export async function syncGoogleCalendars(ownerId?: string) {
 
 
 /** Envía un correo con la cuenta de Google elegida por el clínico (permiso «solo enviar»). Nunca lee la bandeja. */
-export async function sendMailWithSender(sender: MailSender, raw: string): Promise<void> {
+export async function sendMailWithSender(sender: MailSender, raw: string): Promise<string|null> {
   const config = configuration();
   if (!config.configured) throw new Error("Falta configurar Google en la aplicación.");
   const user: ChatGPTUser = { userId: sender.owner_id, displayName: "", email: sender.google_email, fullName: null };
@@ -1513,6 +1513,8 @@ export async function sendMailWithSender(sender: MailSender, raw: string): Promi
     const reason = await googleErrorReason(response);
     throw new Error(/accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(reason) ? "Falta activar la «Gmail API» en el proyecto de Google Cloud (" + reason + ")." : "Gmail no aceptó el envío (" + reason + ").");
   }
+  const result=await response.json().catch(()=>null) as {id?:unknown}|null;
+  return typeof result?.id==="string"?result.id:null;
 }
 
 
@@ -1653,6 +1655,27 @@ async function calendarTitleAlreadyBooked(ownerId: string, title: string, day: s
   const appointments = await db.prepare("SELECT a.id, p.name, a.reason FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id AND p.owner_id = a.owner_id WHERE a.owner_id = ? AND a.day = ? AND a.time = ? AND (? IS NULL OR a.id <> ?) LIMIT 1000")
     .bind(ownerId, isoDay, time, excludeAppointmentId ?? null, excludeAppointmentId ?? null).all<{ id: number; name: string | null; reason: string }>();
   return appointments.results.some(row => normalizedAppointmentText([row.name, row.reason].filter(Boolean).join(" · ")) === key);
+}
+
+/** Trae a SpeakDent un solo evento de Google (el elegido en la agenda en vivo), aunque esté fuera de la ventana de sincronización de dos semanas. */
+export async function importGoogleEvent(ownerId: string, calendarKey: string, eventId: string): Promise<number | null> {
+  const config = configuration();
+  const match = calendarKey.match(/^g:([^:]+):(.+)$/);
+  if (!config.configured || !match) return null;
+  await ensureCalendarTable();
+  const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, match[1]).first<CalendarConnection>();
+  if (!row) return null;
+  const user: ChatGPTUser = { userId: row.owner_id, displayName: "", email: row.google_email, fullName: null };
+  const token = await getAccessToken(user, row as unknown as DriveConnection, config.clientSecret);
+  const e = await googleApi<GoogleEvent>(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(match[2]) + "/events/" + encodeURIComponent(eventId) + "?fields=id,status,summary,updated,start,end");
+  if (!e.id || !(e.start?.dateTime || e.start?.date)) return null;
+  const allDay = !e.start?.dateTime;
+  const startAt = e.start?.dateTime ? new Date(e.start.dateTime).toISOString() : e.start!.date! + "T03:00:00.000Z";
+  const endAt = e.end?.dateTime ? new Date(e.end.dateTime).toISOString() : (e.end?.date ?? e.start!.date!) + "T03:00:00.000Z";
+  const { UPSERT_EVENT } = await import("@/app/calendar-sync");
+  await database().prepare(UPSERT_EVENT).bind(ownerId, calendarKey, e.id, (e.summary || "(sin título)").slice(0, 300), startAt, endAt, "America/Santiago", e.status === "cancelled" ? "cancelled" : "confirmed", allDay ? 1 : 0, now(), e.updated ?? null).run();
+  const saved = await database().prepare("SELECT id FROM calendar_events WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(ownerId, calendarKey, e.id).first<{ id: number }>();
+  return saved?.id ?? null;
 }
 
 /** Borra una cita de la agenda: en Google (si hay permiso) y, si venía de «Agendar control», también de la ficha. */

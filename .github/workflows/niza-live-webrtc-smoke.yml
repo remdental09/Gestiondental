@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'close, standby, reasoning o evaluation (18 sesiones sintéticas secuenciales)'
+        description: 'close, standby, reasoning, evaluation o tools (hasta 18 sesiones sintéticas)'
         type: choice
-        options: [close, standby, reasoning, evaluation]
+        options: [close, standby, reasoning, evaluation, tools]
         default: close
 permissions:
   contents: read
@@ -48,7 +48,10 @@ jobs:
           if [ "${{ inputs.mode }}" = standby ]; then
             export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/niza-standby.wav"
           fi
-          if [ "${{ inputs.mode }}" = evaluation ]; then
+          if [ "${{ inputs.mode }}" = tools ]; then
+            export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-tools.json"
+            node --experimental-strip-types scripts/test-live-tool-evaluation.mjs
+          elif [ "${{ inputs.mode }}" = evaluation ]; then
             export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-evaluation.json"
             node --experimental-strip-types scripts/test-live-evaluation.mjs
           elif [ "${{ inputs.mode }}" = reasoning ]; then

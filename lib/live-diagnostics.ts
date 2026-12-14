@@ -3,7 +3,7 @@ export const diagnosticGroups = {
   dictation:["structure_clinical_evolution","get_clinical_review_plan","save_clinical_review","get_clinical_review_status","revise_existing_evolution"],
   chart:["mark_teeth","get_dental_chart","set_tooth_status","set_tooth_surface"],
   periodontal:["save_periodontal_exam"],
-  agenda:["list_agenda","get_appointment_availability","create_appointment","move_app_appointment","cancel_app_appointment","list_app_appointments"],
+  agenda:["list_agenda","get_appointment_availability","create_appointment","move_app_appointment","cancel_app_appointment","cancel_agenda_event","move_agenda_event","set_appointment_status","list_app_appointments"],
   images:["list_patient_images","list_received_imaging","open_received_file","review_patient_image"],
   records:["find_patient","get_patient_record","list_patient_evolutions","get_evolution"],
   specialists:["structure_patient_anamnesis","structure_document_dictation","consult_clinical_catalog","consult_dental_knowledge"],
@@ -13,14 +13,14 @@ export type DiagnosticGroup=keyof typeof diagnosticGroups;
 export type DiagnosticOutcome="observed"|"verified"|"waiting"|"partial"|"failed"|"conflict"|"unverified";
 export type DiagnosticRow={id:string;label:string;status:"ok"|"warning"|"error"|"untested";detail:string;ms?:number};
 export type DiagnosticSample={group:DiagnosticGroup;outcome:DiagnosticOutcome;ms:number};
-const writes=new Set(["save_clinical_review","revise_existing_evolution","mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam","create_appointment","move_app_appointment","cancel_app_appointment"]);
+const writes=new Set(["save_clinical_review","revise_existing_evolution","mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam","create_appointment","move_app_appointment","cancel_app_appointment","cancel_agenda_event","move_agenda_event"]);
 export function diagnosticSample(tool:string,output:string,elapsed:number):DiagnosticSample|null {
   const group=(Object.keys(diagnosticGroups) as DiagnosticGroup[]).find(key=>(diagnosticGroups[key] as readonly string[]).includes(tool));
   if(!group)return null;
   let v:Record<string,unknown>={};
   try{const p=JSON.parse(output);if(p&&typeof p==="object"&&!Array.isArray(p))v=p;}catch{/* no texto almacenado */}
   let outcome:DiagnosticOutcome="unverified";
-  if(v.cancelled===true||v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string")outcome="waiting";
+  if((v.cancelled===true&&v.saved!==true)||v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string")outcome="waiting";
   else if((v.saved===true&&v.verificationFailed===true)||(v.verified===true&&v.saved===false&&writes.has(tool))||(v.analyzed===true&&v.retrieved!==true))outcome="conflict";
   else if(v.partial===true)outcome="partial";
   else if(typeof v.error==="string"||v.updated===false||v.prepared===false||v.shown===false||v.retrieved===false||v.verificationFailed===true||v.done===false||(writes.has(tool)&&v.saved===false))outcome="failed";

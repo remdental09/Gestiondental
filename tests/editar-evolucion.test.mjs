@@ -26,7 +26,7 @@ test("la historia ofrece Editar solo en evoluciones vigentes", () => {
 test("Niza corrige el mismo ID y rechaza texto obsoleto antes de escribir", () => {
   const live = readFileSync(new URL("../lib/live-clinical.ts", import.meta.url), "utf8");
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
-  const session = readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
+  const session = (readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8"));
   assert.match(live, /name: "revise_existing_evolution"/);
   assert.match(live, /name: "revise_current_draft"/);
   assert.match(panel, /action:"updateEvolution",patientId,evolutionId,title,body:args.body,expectedBody:args.expectedBody/);

@@ -454,8 +454,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.skipped = []; voice.revision += 1;
       contentRef.current = blankContent(); composingRef.current = false;
-      if (!ready) return { ...info, saved: true, incompleteDraft: true, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
-      return { ...info, saved: true, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
+      if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
+      return { ...info, saved: true, contentSent: change.content, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }

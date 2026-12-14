@@ -133,5 +133,6 @@ test('integración: barra de alertas, tarjetas, controles y aislamiento por espa
   const dictation = readFileSync(new URL('../components/clinical-dictation.tsx', import.meta.url), 'utf8');
   assert.match(dictation, /setControlItem\(control \? \{ \.\.\.control, note: "", decision: "rejected" \} : null\)/);
   const clinical = readFileSync(new URL('../app/api/clinical/route.ts', import.meta.url), 'utf8');
-  assert.match(clinical, /action === "setBudgetStatus"[\s\S]{0,600}budgetAccess\(ownerId, budgetId\)/);
+  const budgetStatus=clinical.slice(clinical.indexOf('if (action === "setBudgetStatus")'),clinical.indexOf('if (action === "deleteBudget")'));
+  assert.match(budgetStatus,/budgetAccess\(ownerId, budgetId\)/);
 });

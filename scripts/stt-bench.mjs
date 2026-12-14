@@ -7,7 +7,8 @@
 // Audios: <carpeta>/<id>.(wav|mp3|m4a|mp4|webm|ogg|flac), con los id de tests/stt-bench/guion.json (op01, en03, ...).
 // Claves por variable de entorno (nunca por argumento): OPENAI_API_KEY, ELEVENLABS_API_KEY, DEEPGRAM_API_KEY.
 // Opciones:
-//   --engines openai,elevenlabs,deepgram   (por defecto: los que tengan clave)
+//   --engines openai,openai-base,elevenlabs,deepgram   (por defecto: los que tengan clave)
+//                                          openai = la app (glosario amplio); openai-base = pistas curadas de antes, para comparar
 //   --keyterms                             añade el glosario dental como pistas (EL y Deepgram) — se puntúa aparte
 //   --el-model scribe_v2                   modelo de ElevenLabs (verificar el ID del modelo médico en su documentación)
 //   --dg-model nova-3                      modelo de Deepgram
@@ -20,7 +21,7 @@ import { dirname, join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildReport } from './stt-bench-lib.mjs';
 import { transcribeDentalAudio } from '../lib/dictation/openai-transcription.ts';
-import { DENTAL_SPEECH_HINTS } from '../lib/dictation/dental-lexicon.ts';
+import { DENTAL_SPEECH_HINTS, transcriptionKeywords } from '../lib/dictation/dental-lexicon.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -61,7 +62,12 @@ const ENGINES = {
   async openai(file, mime) {
     const key = process.env.OPENAI_API_KEY; if (!key) throw new Error('Falta OPENAI_API_KEY');
     const blob = new Blob([readFileSync(file)], { type: mime });
-    return (await transcribeDentalAudio(blob, key)).text; // exactamente lo que usa la app hoy
+    return (await transcribeDentalAudio(blob, key, { vocabulary: 'amplio' })).text; // exactamente lo que usa la app hoy
+  },
+  async 'openai-base'(file, mime) {
+    const key = process.env.OPENAI_API_KEY; if (!key) throw new Error('Falta OPENAI_API_KEY');
+    const blob = new Blob([readFileSync(file)], { type: mime });
+    return (await transcribeDentalAudio(blob, key, { vocabulary: 'base' })).text; // pistas curadas, como antes de dic-2026
   },
   async elevenlabs(file, mime) {
     const key = process.env.ELEVENLABS_API_KEY; if (!key) throw new Error('Falta ELEVENLABS_API_KEY');
@@ -84,10 +90,10 @@ const ENGINES = {
     return (await res.json()).results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '';
   },
 };
-const KEYS = { openai: 'OPENAI_API_KEY', elevenlabs: 'ELEVENLABS_API_KEY', deepgram: 'DEEPGRAM_API_KEY' };
+const KEYS = { openai: 'OPENAI_API_KEY', 'openai-base': 'OPENAI_API_KEY', elevenlabs: 'ELEVENLABS_API_KEY', deepgram: 'DEEPGRAM_API_KEY' };
 
 const suffix = flag('--keyterms') ? '+glosario' : '';
-const label = (engine) => (engine === 'openai' ? 'openai (app actual)' : engine === 'elevenlabs' ? `elevenlabs ${value('--el-model', 'scribe_v2')}${suffix}` : `deepgram ${value('--dg-model', 'nova-3')}${suffix}`);
+const label = (engine) => (engine === 'openai' ? 'openai glosario amplio (app)' : engine === 'openai-base' ? 'openai pistas base (antes)' : engine === 'elevenlabs' ? `elevenlabs ${value('--el-model', 'scribe_v2')}${suffix}` : `deepgram ${value('--dg-model', 'nova-3')}${suffix}`);
 const folder = (engine) => join(outDir, label(engine).replace(/[^\w+.-]+/g, '_'));
 
 const scoreOnly = flag('--score-only');
@@ -119,7 +125,7 @@ for (const { name, dir, engine } of toScore) {
   }
 }
 
-const report = buildReport(dictados, results);
+const report = buildReport(dictados, results, { vocabulary: transcriptionKeywords('amplio') });
 const file = join(outDir, 'informe.md');
 writeFileSync(file, `# Informe del banco de dictado\n\n${report.markdown}\n`);
 console.log(report.markdown);

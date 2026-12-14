@@ -11,7 +11,16 @@ export const VIEW_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_SHOW_IDLE_SECO
 
 export const liveViewNames = new Set(["show_app", "show_microphone"]);
 
-export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el profesional va en movimiento la pantalla del micrófono tapa la app. Cuando pida «muéstrame» el resultado (la receta, el certificado, la evolución, la ficha, la agenda), primero abre esa pantalla (open_patient_record, open_section, etc.), confirma que quedó bien con get_screen_state y recién entonces llama show_app; dile en una frase qué está viendo y recuérdale que puede decir «vuelve al micrófono» (si no dice nada, vuelve sola en 15 segundos). Cuando diga «vuelve al micrófono», «listo» o «gracias, eso es todo» después de mostrarle algo, llama show_microphone. No llames show_app por tu cuenta si no lo pidió.";
+export const LIVE_VIEW_INSTRUCTION = "Mostrar y volver al micrófono: si el profesional va en movimiento la pantalla del micrófono tapa la app. Cuando pida «muéstrame» el resultado (la receta, el certificado, la evolución, la ficha, la agenda), primero abre esa pantalla (open_patient_record, open_section, etc.), confirma que quedó bien con get_screen_state y recién entonces llama show_app (la app lleva la vista al punto pedido y el resultado trae point.inView; si es false, o si lo pedido no cabe entero, usa scroll_screen hasta dejarlo a la vista antes de show_app); dile en una frase qué está viendo y recuérdale que puede decir «vuelve al micrófono» (si no dice nada, vuelve sola en 15 segundos). Cuando diga «vuelve al micrófono», «vuelve a manos libres», «pasa a manos libres», «pantalla del micrófono», «listo» o «gracias, eso es todo» después de mostrarle algo, llama show_microphone (también si estaba en modo con pantalla: pasa a manos libres). En manos libres respondes por voz y NO abres ni muestras nada en pantalla mientras no lo pida. Cuando diga «muéstrame eso», «muéstrame lo que hablamos» o equivalente, muestra justo lo que se estaba conversando (la ficha, pestaña, pieza, evolución o fecha de la que hablaban) y solo eso, en el punto exacto, y recién entonces show_app. No llames show_app por tu cuenta si no lo pidió.";
+
+/** Modo con pantalla (PC o navegador del teléfono): el profesional ya mira la pantalla, sin pantalla del micrófono. */
+export const LIVE_SCREEN_MODE_INSTRUCTION = "Modo con pantalla: el profesional está mirando la pantalla (computador o navegador del teléfono). No uses show_app. Si pide volver al micrófono o a manos libres, llama show_microphone: la app pasa a manos libres. Cuando pida ver, abrir o mostrar algo, ábrelo con open_patient_record u open_section: la app lleva la vista al punto de interés y el resultado trae point.inView. Si point.inView es false, o lo pedido no cabe entero, usa scroll_screen hasta dejarlo a la vista. Confirma en una frase corta qué quedó a la vista; no leas en voz alta lo que ya está viendo salvo que lo pida.";
+
+/** Cambia en un instructivo ya armado la regla de mostrar de un modo a la del otro (cuando la sesión cambia de modo a mitad de camino). */
+export function instructionsForMode(text: string, mode: "manos" | "pantalla"): string {
+  const [from, to] = mode === "manos" ? [LIVE_SCREEN_MODE_INSTRUCTION, LIVE_VIEW_INSTRUCTION] : [LIVE_VIEW_INSTRUCTION, LIVE_SCREEN_MODE_INSTRUCTION];
+  return text.includes(from) ? text.replace(from, () => to) : text;
+}
 
 export const liveViewFunctions = [{
   type: "function" as const, name: "show_app", strict: false,
@@ -19,7 +28,7 @@ export const liveViewFunctions = [{
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }, {
   type: "function" as const, name: "show_microphone", strict: false,
-  description: "Vuelve a la pantalla grande del micrófono (sin cambiar lo que quedó abierto en la app). Úsala cuando el profesional diga «vuelve al micrófono», «listo» o dé por terminado lo que miraba.",
+  description: "Vuelve a la pantalla grande del micrófono (sin cambiar lo que quedó abierto en la app). Úsala cuando el profesional diga «vuelve al micrófono», «vuelve a manos libres», «listo» o dé por terminado lo que miraba. Si estaba en modo con pantalla, pasa a manos libres. Cierra la ventana o ficha de pieza que tape el micrófono.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }];
 

@@ -135,7 +135,7 @@ test('fill_form está conectada a Niza, al manual y a sus instrucciones', () => 
   assert.ok(liveUiFunctions.some(f => f.name === 'fill_form'));
   assert.equal(liveFormFunctions[0].name, 'fill_form');
   assert.match(liveFormFunctions[0].description, /guantes/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /fill_form/);
   assert.match(session, /dictado de evolución, sigue igual/);
   const examples = NIZA_EXAMPLES.filter(item => item.topic === 'formularios');
@@ -156,4 +156,25 @@ test('receta por voz: el envío por correo no abre ventana emergente (el sí es 
   assert.ok(tool.parameters.properties.email);
   assert.match(tool.description, /email=true/);
   assert.ok(NIZA_EXAMPLES.some(item => item.call?.args?.email === true));
+});
+
+// ---- Relectura de la pantalla tras escribir (datos ficticios) ----
+import { confirmFormWrites } from "../lib/live-form.ts";
+test("relectura: lo escrito queda en la caja (con formato distinto) y se confirma", () => {
+  const after = [{ label: "Motivo", value: "Dolor al masticar", kind: "texto" }, { label: "Teléfono", value: "+56 9 1234 5678", kind: "texto" }, { label: "Día", value: "2027-01-05", kind: "fecha" }, { label: "Vía", value: "Oral", kind: "lista" }, { label: "Notas", value: "", kind: "texto" }];
+  const out = confirmFormWrites([{ label: "Motivo", value: "dolor al masticar" }, { label: "Teléfono", value: "912345678" }, { label: "Día", value: "2027-01-05" }, { label: "Vía", value: "Oral" }, { label: "Notas", value: "" }], after);
+  assert.equal(out.unconfirmed.length, 0);
+  assert.equal(out.confirmed.length, 5);
+});
+test("relectura: si la app revirtió, recortó o quitó la caja, no se confirma", () => {
+  const after = [{ label: "Motivo", value: "Dolor", kind: "texto" }, { label: "Vía", value: "", kind: "lista" }];
+  const out = confirmFormWrites([{ label: "Motivo", value: "Dolor al masticar" }, { label: "Vía", value: "Oral" }, { label: "Otra", value: "x" }, { label: "Vacía", value: "" }], after);
+  assert.deepEqual(out.unconfirmed.map(item => item.label), ["Motivo", "Vía", "Otra", "Vacía"]);
+});
+
+test("relectura: un valor anterior que solo contiene lo dictado no se confirma", () => {
+  const mk = (label, value, kind = "texto") => ({ label, value, kind });
+  const out = confirmFormWrites([{ label: "Motivo", value: "dolor" }, { label: "Dosis", value: "1" }, { label: "Cantidad", value: "1.5" }, { label: "Teléfono", value: "912345678" }],
+    [mk("Motivo", "Niega dolor"), mk("Dosis", "10", "numero"), mk("Cantidad", "15", "numero"), mk("Teléfono", "+56 9 8765 4321")]);
+  assert.deepEqual(out.unconfirmed.map(item => item.label), ["Motivo", "Dosis", "Cantidad", "Teléfono"]);
 });

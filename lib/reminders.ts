@@ -197,29 +197,30 @@ export type ReminderState = "ahora" | "programado" | "nota" | "terminado";
 export function reminderState(item: Pick<Reminder, "nextAt" | "doneAt" | "eventDay">, now: Date): ReminderState {
   if (item.doneAt) return "terminado";
   if (!item.eventDay) return "nota";
-  if (!item.nextAt) return "terminado";
   // Pasado el día del evento ya no avisa, aunque la app haya estado cerrada cuando tocaba.
   if (now.getTime() >= reminderEndAt(item.eventDay).getTime()) return "terminado";
+  // Ya avisó y no quedan avisos («Entendido» en uno de una sola vez), pero el evento aún no llega:
+  // sigue pendiente en el panel y en los post-it de Inicio hasta su día (Luis, 14-dic-2026: «no veo todas las notas»).
+  if (!item.nextAt) return "programado";
   return Date.parse(item.nextAt) <= now.getTime() ? "ahora" : "programado";
 }
 
+/** Clave de un aviso: el mismo recordatorio vuelve a sonar cuando cambia su próxima hora (repetición o posponer). */
+export const reminderAlertKey = (item: Pick<Reminder, "id" | "nextAt">) => `${item.id}|${item.nextAt ?? ""}`;
+
 /**
- * Al abrir la app: los que ya están en su plazo (desde N días antes hasta el día del evento) y todavía no se mostraron hoy,
- * aunque su próxima hora sea más tarde («que lo recuerde apenas inicie la app»).
+ * Al abrir la app no salta la ventana amarilla (Luis, 13-dic-2026: «cancela los recordatorios en la apertura de Niza, son molestos»).
+ * Lo que ya estaba por sonar al abrir queda callado en esta visita y se ve en el panel y los post-it de Inicio;
+ * los que se repiten pasan en silencio a su siguiente hora (components/reminders.tsx) y ahí vuelven a avisar.
+ * Los que llegan a su hora con la app abierta avisan como siempre.
  */
-export function dueOnOpen(items: Reminder[], now: Date): number[] {
-  const today = chileParts(now).day;
-  return items.filter(item => {
-    const state = reminderState(item, now);
-    if (state !== "programado" && state !== "ahora") return false;
-    if (today < addDays(item.eventDay, -item.remindDays) || today > item.eventDay) return false;
-    return !item.lastShownAt || chileParts(new Date(item.lastShownAt)).day < today;
-  }).map(item => item.id);
+export function quietOnOpen(items: Reminder[], now: Date): string[] {
+  return items.filter(item => reminderState(item, now) === "ahora").map(reminderAlertKey);
 }
 
-/** Los que hay que mostrar ya (su hora llegó o se abrió la app dentro del plazo), el más antiguo primero. */
-export const dueReminders = (items: Reminder[], now: Date, onOpen: ReadonlySet<number> = new Set()) =>
-  items.filter(item => reminderState(item, now) === "ahora" || (onOpen.has(item.id) && reminderState(item, now) === "programado")).sort((a, b) => String(a.nextAt).localeCompare(String(b.nextAt)));
+/** Los que hay que mostrar ya (llegó su hora con la app abierta), el más antiguo primero. */
+export const dueReminders = (items: Reminder[], now: Date, quiet: ReadonlySet<string> = new Set()) =>
+  items.filter(item => reminderState(item, now) === "ahora" && !quiet.has(reminderAlertKey(item))).sort((a, b) => String(a.nextAt).localeCompare(String(b.nextAt)));
 
 export function dayLabel(day: string): string {
   if (!isIsoDay(day)) return "sin fecha";

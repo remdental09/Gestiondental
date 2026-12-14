@@ -9,11 +9,12 @@ import { liveViewFunctions } from "@/lib/live-view";
 import { liveSpecialistFunctions } from "@/lib/live-specialists";
 import { liveDocumentFunctions } from "@/lib/live-document";
 import { liveChartFunctions } from "@/lib/live-chart";
-import { VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
+import { DIRECT_WRITES, VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
 import { liveReminderFunctions } from "@/lib/live-reminders";
+import { liveBudgetFunctions } from "@/lib/live-budget";
 
-export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment", "save_periodontal_exam"];
-const liveReads = ["list_agenda", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "list_budget_treatments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments"];
+export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "set_appointment_status", "save_periodontal_exam"];
+const liveReads = ["list_agenda", "agenda_confirmations", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "list_budget_treatments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments"];
 export const liveNames = new Set([...liveReads, ...liveWrites]);
 
 export async function clinicalRpc(ownerId: string, method: string, params: unknown) {
@@ -79,16 +80,16 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions).map(withVoiceConfirmation);
+    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
 function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const parameters = fn.parameters as { properties?: Record<string, unknown> };
-  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution") || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
+  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution" && fn.name !== "create_appointment" && !DIRECT_WRITES.has(fn.name)) || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
   return {
     ...fn,
-    description: asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
+    description: fn.name === "create_appointment" ? fn.description + " Con paciente, día, hora, duración y motivo completos se crea directo; si falta alguno, la primera llamada devuelve needsVoiceConfirmation." : asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
     parameters: { ...fn.parameters, properties: { ...(parameters.properties ?? {}), ...VOICE_CONFIRM_PROPERTY } },
   };
 }

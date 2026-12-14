@@ -14,6 +14,8 @@
 export type AccessRole = "titular" | "admin" | "dentista" | "recepcion" | "asistente";
 export type StaffRole = "recepcion" | "asistente";
 
+/** Nisa reads only the signed-in professional’s personal tariffs, never clinic-wide settings. */
+export const canUseVoiceBudgetTariffs = (role:unknown):boolean => role==="titular"||role==="admin"||role==="dentista";
 export const isStaffRole = (role: unknown): role is StaffRole => role === "recepcion" || role === "asistente";
 export const ACCESS_ROLE_LABEL: Record<AccessRole, string> = { titular: "Titular", admin: "Administrador", dentista: "Dentista colaborador", recepcion: "Recepción", asistente: "Asistente" };
 
@@ -23,7 +25,7 @@ const READ = new Set(["GET", "HEAD"]);
 const READS: Record<StaffRole, string[]> = {
   recepcion: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/appointment-confirmations", "/api/controles", "/api/dashboard",
-    "/api/calendar", "/api/presupuesto", "/api/payment-link", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
+    "/api/calendar", "/api/presupuesto", "/api/payment-link", "/api/payment-receipts", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
     "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar", "/api/caja",
     "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios", "/api/prioridades", "/api/indicadores", "/api/clima",
   ],
@@ -40,7 +42,7 @@ const WRITES: Record<StaffRole, string[]> = {
     "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations", "POST /api/appointment-confirmations",
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
-    "POST /api/caja", "POST /api/payment-link", "PUT /api/payment-link",
+    "POST /api/caja", "POST /api/payment-receipts", "POST /api/payment-link", "PUT /api/payment-link",
     "PUT /api/prioridades", "PATCH /api/prioridades", "DELETE /api/prioridades",
     "POST /api/ingreso-paciente/enlace",
     "POST /api/contacto", "POST /api/ayuda",
@@ -70,7 +72,7 @@ export function apiDenied(role: string | null | undefined, method: string, path:
 
 /** Acciones de POST /api/clinical que Recepción puede hacer (administrativas, presupuestos, pagos y agenda). */
 const RECEPTION_ACTIONS = new Set([
-  "createPatient", "updatePatient", "addBudget", "updateBudget", "setBudgetStatus", "addBudgetItems", "selectBudgetAlternative",
+  "createPatient", "updatePatient", "addBudget", "resolveBudgetCreation", "updateBudget", "setBudgetStatus", "addBudgetItems", "selectBudgetAlternative",
   "addPayment", "savePaymentSchedule", "addAppointment", "updateAppointment", "deleteAppointment", "updateAppointmentReason", "importCalendarEvents",
 ]);
 

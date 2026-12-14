@@ -131,7 +131,8 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
   }
   const [patient] = rows.patient;
   if (!patient) return null;
-  const { notes, plans, visits, exams, teeth, attachments: images, documents, backups, signatures, products, implantRows } = rows;
+  const { notes, plans, visits, exams, teeth, attachments: allImages, documents, backups, signatures, products, implantRows } = rows;
+  const images = allImages.filter(image => image.kind !== "Comprobante de pago pendiente" && image.kind !== "Comprobante de pago descartado");
 
   const [address, anamnesis, extras] = await Promise.all([
     loadAddresses(ownerId, true).then(map => map.get(patientId) ?? null),
