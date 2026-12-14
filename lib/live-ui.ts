@@ -2,7 +2,7 @@ import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
-import { DIALOG_CLOSE } from "./live-cleanup.ts";
+import { DIALOG_CLOSE, hasUnsavedTyping, isCloseLabel } from "./live-cleanup.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
 import { isSaveButton, saveOutcome } from "./live-save-outcome.ts";
@@ -18,7 +18,7 @@ export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
-export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "fill_form", ...liveComputerNames]);
+export const liveUiNames = new Set(["close_window", "press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "fill_form", ...liveComputerNames]);
 
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
@@ -41,6 +41,13 @@ export const liveUiFunctions = [
     strict: false,
     description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Para presupuestos usa las herramientas específicas de Smart Budget; no uses controles genéricos para modificar el editor ni emitir documentos. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
     parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" }, answer: { type: "string", description: "Respuesta dictada cuando la app pide escribir algo (por ejemplo el motivo de un rechazo)" }, ...VOICE_CONFIRM_PROPERTY }, required: ["label"], additionalProperties: false },
+  },
+  {
+    type: "function" as const,
+    name: "close_window",
+    strict: false,
+    description: "Cierra la ventana emergente que está encima (la de más arriba) con su propio botón «Cerrar» o la X. Úsala cuando el profesional diga «cierra», «cierra la ventana», «ciérrala» o «listo, cierra», y también tú, sin que te lo pida, cuando terminaste de guardar algo y la ventana quedó abierta solo mostrando el resultado. Si la ventana tiene algo escrito que aún no se guardó, primero pregunta «¿la cierro sin guardar?» y repite con confirmationId tras el sí. Cerrar no borra nada ya guardado.",
+    parameters: { type: "object", properties: { ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -299,6 +306,25 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 }
 
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
+const isOpenDialog = (dialog: HTMLElement) => dialog.isConnected && visible(dialog) && dialog.getAttribute("data-state") !== "closed";
+
+/** «Cierra»: cierra la ventana de más arriba con su propio botón (o Escape), preguntando antes si se perdería algo escrito. */
+async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
+  const dialog = activeDialog();
+  if (!dialog) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
+  const title = dialogTitle(dialog);
+  const named = title ? "«" + title + "»" : "abierta";
+  if (hasUnsavedTyping(dialog) && !approved) return askVoiceConfirmation("close_window", args, "La ventana " + named + " tiene datos sin guardar. ¿La cierro sin guardar?");
+  const closer = dialog.querySelector<HTMLElement>(DIALOG_CLOSE + ":not(:disabled)")
+    ?? Array.from(dialog.querySelectorAll<HTMLElement>("button, [role=\"button\"]")).find(el => visible(el) && !el.matches(":disabled") && isCloseLabel(buttonLabel(el)));
+  if (closer) closer.click();
+  else dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  for (let attempt = 0; attempt < 10 && isOpenDialog(dialog); attempt++) await new Promise(resolve => setTimeout(resolve, 150));
+  if (isOpenDialog(dialog)) return { closed: false, done: false, message: "Intenté cerrar la ventana " + named + ", pero sigue abierta (puede estar guardando). Espera un momento y vuelve a intentarlo; no le pidas al profesional que la toque." };
+  const next = activeDialog();
+  return { closed: true, done: true, message: "Cerré la ventana " + named + "." + (next ? " Debajo queda abierta «" + dialogTitle(next) + "»; ciérrala también si el profesional lo pidió." : "") };
+}
+
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
   if (name === "zoom_screen") {
@@ -309,6 +335,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   }
   if (name === "voice_volume") return changeVoiceVolume(args.action, args.percent);
   if (name === "adjust_image") return adjustOpenImage(args);
+  if (name === "close_window") return closeTopWindow(args, approved);
   const dialog = activeDialog();
   if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
   if (name === "scroll_screen") {

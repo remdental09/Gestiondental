@@ -37,3 +37,23 @@ export function closeFinishedDialogs(root: { querySelectorAll(selector: string):
   }
   return closed;
 }
+
+// «Cierra» por voz (Luis, 14-dic-2026: «Niza no sabe cerrar ventanas emergentes después de guardar»).
+// Una ventana marcada data-live-saved="true" ya guardó lo suyo: cerrarla no pierde nada.
+export const LIVE_SAVED_ATTR = "data-live-saved";
+const TYPED = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]):not([type="search"]):not(:disabled):not([readonly]), textarea:not(:disabled):not([readonly]), [contenteditable="true"]';
+type TypedField = { value?: string; textContent?: string | null; getAttribute?(name: string): string | null };
+type TypedDialog = { getAttribute(name: string): string | null; querySelectorAll(selector: string): ArrayLike<TypedField> };
+
+/** ¿La ventana tiene algo escrito que se perdería al cerrarla? Las ya guardadas (data-live-saved) nunca. */
+export function hasUnsavedTyping(dialog: TypedDialog): boolean {
+  if (dialog.getAttribute(LIVE_SAVED_ATTR) === "true") return false;
+  return Array.from(dialog.querySelectorAll(TYPED)).some(field => {
+    const text = field.getAttribute?.("contenteditable") === "true" ? field.textContent : field.value;
+    return typeof text === "string" && text.trim() !== "";
+  });
+}
+
+/** Botón que cierra una ventana sin guardar: «Cerrar», la X, «Cancelar» o «Volver» (nunca «Cancelar cita» ni similares). */
+export const isCloseLabel = (label: string): boolean =>
+  /^(cerrar|cerrar ventana|cerrar dialogo|cerrar ficha de la pieza|cancelar|volver|x|×|✕)$/.test(label.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim());

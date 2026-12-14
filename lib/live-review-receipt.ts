@@ -30,3 +30,7 @@ export function reviewStatusOutput(receipt: ReviewReceipt): Record<string,unknow
   if (stage==="uncertain" || stage==="failed") return {found:true,...rest,stage,verificationFailed:true};
   return {found:true,...rest,stage};
 }
+
+/** Tras guardar por voz, ¿se cierra sola la ventana del dictado? Solo si quedó guardada (verificada o con cambios pendientes):
+ * si la escritura quedó dudosa o falló, la ventana sigue abierta para revisarla. */
+export const voiceSavedClosesWindow = (stage: ReviewReceipt["stage"]): boolean => stage === "verified" || stage === "partial";
