@@ -87,6 +87,7 @@ const when = (args: Record<string, unknown>) => {
   const date = iso ? new Intl.DateTimeFormat("es-CL", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3]))) : day;
   return [date && "el " + date, typeof args.time === "string" && args.time ? "a las " + args.time : ""].filter(Boolean).join(" ");
 };
+const place = (args: Record<string, unknown>) => [typeof args.box === "string" && args.box.trim() ? ", en " + args.box.trim() : "", typeof args.professional === "string" && args.professional.trim() ? ", con " + args.professional.trim() : ""].join("");
 const SURFACES: Record<string, string> = { V: "vestibular", P: "palatina o lingual", M: "mesial", D: "distal", O: "oclusal o incisal" };
 
 /** La pregunta hablada de cada cambio clínico que Niza hace por función (antes, un cuadro en pantalla con el JSON). */
@@ -102,8 +103,8 @@ export function describeLiveWrite(name: string, args: Record<string, unknown>): 
     case "set_tooth_status": return `Voy a dejar la pieza ${fdi(args.toothFDI)}${who(args)} como ${status || "el estado indicado"}. ¿Lo hago?`;
     case "set_tooth_surface": return `Voy a marcar la cara ${SURFACES[String(args.surface)] ?? String(args.surface ?? "")} de la pieza ${fdi(args.toothFDI)}${who(args)} como ${condition || "el hallazgo indicado"}${depth}. ¿Lo hago?`;
     case "update_patient_contact": return `Voy a actualizar${who(args) ? " la ficha" + who(args) : " la ficha"}: ${contact || "los datos dictados"}. ¿Lo hago?`;
-    case "create_appointment": return `Voy a agendar${who(args) ? " a " + String(args.fullName).trim() : ""} ${when(args)}${minutes}${reason}. ¿Lo hago?`.replace(/\s+/g, " ");
-    case "move_app_appointment": return `Voy a mover la cita${who(args)} al ${when(args).replace(/^el /, "")}${minutes}. ¿Lo hago?`.replace(/\s+/g, " ");
+    case "create_appointment": return `Voy a agendar${who(args) ? " a " + String(args.fullName).trim() : ""}${args.newPatient === true ? " (paciente nuevo)" : ""} ${when(args)}${minutes}${reason}${place(args)}${args.acceptOverlap === true ? ", aunque se cruza" : ""}. ¿Lo hago?`.replace(/\s+/g, " ");
+    case "move_app_appointment": return `Voy a mover la cita${who(args)} al ${when(args).replace(/^el /, "")}${minutes}${place(args)}${args.acceptOverlap === true ? ", aunque se cruza" : ""}. ¿Lo hago?`.replace(/\s+/g, " ");
     case "cancel_app_appointment": return `Voy a cancelar la cita${who(args)}. ¿Lo hago?`;
     case "move_agenda_event": {
       const title = typeof args.title === "string" && args.title.trim() ? " de " + args.title.trim() : "";

@@ -156,10 +156,10 @@ export const NIZA_TOPICS: NizaTopic[] = [
     keywords: "agenda cita citas hora hoy manana semana dia box agendar mover cancelar reagendar google calendario cuando viene confirmo confirmada confirmadas confirmar falta correo prioritaria prioritarias estrella",
     screens: ["Agenda", "Inicio"],
     rules: [
-      "Abre open_agenda_date directamente en la fecha pedida (view=day/week); shift_agenda navega desde la vista abierta. Para citas, usa list_agenda: cruza SpeakDent y Google y admite rangos de hasta 366 días por tramos.",
+      "Abre open_agenda_date en la fecha pedida (view=day/week); shift_agenda navega desde la vista abierta. Para citas, list_agenda: cruza SpeakDent y Google, hasta 366 días.",
       "Para cupos futuros, search_agenda_availability consulta el rango completo (máx. 366 días); pagina si truncated, ordena las horas, aclara que no reserva y avisa si Google es imported_only.",
       "Para pacientes, find_patient y list_agenda con patientId y apellido; revisa el rango pertinente y todas las páginas antes de decir que no hay cita.",
-      "Mueve, cancela o elimina cualquier cita por voz, de Google o sin ficha. Al agendar avisa dayLoad.",
+      "Agenda, mueve o cancela cualquier cita, con o sin ficha (newPatient). Cruce = aviso; con su sí, acceptOverlap.",
       "Confirmación: cada cita de list_agenda trae confirmation (confirmada por correo, WhatsApp o a mano; correo_sin_respuesta; sin_confirmar; no_asistira) y priority si tiene estrella; summary da los totales. Filtra con confirmation=confirmadas/por_confirmar/no_asistiran o priorityOnly=true.",
     ],
     help: ["agenda", "controles"],
