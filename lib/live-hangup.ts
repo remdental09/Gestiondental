@@ -1,0 +1,89 @@
+// Colgar por voz (14-dic-2026, Luis: «Niza debe entender la instrucción terminar, colgar o similares: debe apretar el botón
+// y volver a este estado»). Antes, al despedirse, Niza contestaba pero la sesión seguía abierta: el botón quedaba rojo en
+// «Escuchando» y el micrófono tomado hasta tocarlo a mano. Ahora la app escucha lo que dice el profesional (la transcripción
+// de su voz que entrega OpenAI) y, si la frase COMPLETA es una despedida o una orden de cortar, hace lo mismo que el botón.
+//
+// Regla de seguridad: solo cuenta la frase entera. «Terminar la evolución», «corta la receta ahí», «chao dolor» o un dictado
+// que contenga «chao» no cortan; «listo», «gracias» o «eso es todo» solos tampoco (con algo a la vista significan «vuelve al
+// micrófono», show_microphone). Para colgar tiene que haber una palabra de cierre (terminar, colgar, cortar, chao, adiós…).
+
+/** Minúsculas, sin tildes ni signos, espacios simples. */
+export function normalizeHangUp(text: string): string {
+  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim();
+}
+
+const NAME = "(?:niza|nisa|nissa|nizza)";
+const OBJECT = "(?:(?:la |esta )?(?:conversacion|llamada|sesion|charla)|(?:con )?" + NAME + "|(?:el |la )?(?:audio|microfono))";
+
+/** Palabras de cierre: al menos una tiene que estar para colgar. */
+const CLOSE = [
+  // terminar / finalizar («termina» o «finaliza» solos pueden ser «termina de llenar»: piden qué)
+  "(?:terminar|terminemos|terminamos|finalizar|finalicemos|finalizamos|acabemos)(?: " + OBJECT + ")?",
+  "(?:termina|finaliza) " + OBJECT,
+  // colgar / cortar
+  "(?:colgar|cuelga|cuelgue|colguemos|colgamos|cortar|corta|cortemos|cortamos)(?: " + OBJECT + ")?",
+  // cerrar / apagar / desconectar / soltar: «cierra» solo cierra una ventana, por eso piden qué
+  "(?:cerrar|cierra|cerremos|apagar|apaga|desconectar|desconecta|suelta|soltar) " + OBJECT,
+  "(?:apagate|desconectate)",
+  "(?:hasta (?:aca|aqui|ahi) (?:nomas|no mas|nada mas|llegamos|quedamos))",
+  "(?:(?:eso )?(?:seria|es) todo(?: por (?:ahora|hoy))? chao)",
+  // despedidas
+  "(?:chao|chau|chaito|chaucito|ciao|adios|bye|bai|goodbye)",
+  "(?:hasta (?:luego|pronto|manana|la proxima|mas rato|otra))",
+  "(?:nos (?:vemos|hablamos|vemos luego|hablamos luego|vemos manana))",
+  "(?:me (?:voy|despido))",
+  "(?:fin(?: de (?:la )?(?:conversacion|llamada|sesion))?)",
+  "(?:no (?:necesito|quiero) (?:nada )?mas(?: gracias)?(?: chao)?)",
+];
+
+/** Relleno permitido antes y después (no cuelga por sí solo). */
+const FILLER = [
+  NAME, "ya", "ok", "oka", "okey", "okay", "bueno", "buena", "listo", "lista", "perfecto", "dale", "vale", "bien", "ah", "eh", "oye",
+  "gracias", "muchas gracias", "mil gracias", "gracias por todo", "entonces", "y", "por favor", "porfa", "porfavor", "ahora", "nomas", "no mas", "si",
+  "eso", "eso es todo", "eso seria", "eso seria todo", "eso nomas", "eso no mas", "nada mas", "por ahora", "por hoy", "por el momento",
+  "que (?:estes|este) bien", "cuidate", "saludos", "amiga", "querida", "un abrazo", "que te vaya bien",
+];
+
+const SEQUENCE = new RegExp("^(?:(?:" + FILLER.join("|") + ") )*(?:" + CLOSE.join("|") + ")(?: (?:" + CLOSE.join("|") + "|" + FILLER.join("|") + "))*$");
+
+/** ¿La frase completa del profesional es una despedida u orden de cortar la conversación? */
+export function isHangUpPhrase(text: string): boolean {
+  const clean = normalizeHangUp(text);
+  if (!clean || clean.length > 120) return false;
+  return SEQUENCE.test(clean);
+}
+
+/** Frases de una misma intervención: un salto de más de este tiempo entre trozos de transcripción empieza otra frase. */
+export const HANGUP_GAP_MS = 1500;
+/** Espera tras el último trozo antes de decidir (deja terminar la frase: «chao… no, espera»). */
+export const HANGUP_SETTLE_MS = 1200;
+/** Si Niza está guardando algo, se espera a que termine hasta este tope antes de cortar. */
+export const HANGUP_WORK_WAIT_MS = 20000;
+
+/** Junta los trozos (`delta`) de la transcripción de la voz del profesional en frases. */
+export class HangUpListener {
+  private text = "";
+  private lastAt = 0;
+  private lastEndMs: number | null = null;
+  /** Agrega un trozo y devuelve la frase en curso. */
+  push(delta: string, now: number, startMs?: number, endMs?: number): string {
+    const gapByClock = this.lastAt > 0 && now - this.lastAt > HANGUP_GAP_MS;
+    const gapByAudio = typeof startMs === "number" && this.lastEndMs !== null && startMs - this.lastEndMs > HANGUP_GAP_MS;
+    if (gapByClock || gapByAudio) this.text = "";
+    this.text += delta;
+    this.lastAt = now;
+    if (typeof endMs === "number") this.lastEndMs = endMs;
+    return this.text;
+  }
+  /** Frase en curso, siempre que no haya llegado otro trozo hace menos de `HANGUP_SETTLE_MS`. */
+  settled(now: number): string | null {
+    return this.text && now - this.lastAt >= HANGUP_SETTLE_MS ? this.text : null;
+  }
+  reset(): void { this.text = ""; this.lastAt = 0; this.lastEndMs = null; }
+}
+
+/** Para los motores (lib/niza-instructions.ts): una despedida no es una tarea. */
+export const HANGUP_DELEGATION_INSTRUCTION = "Despedida: si el profesional solo se despide o pide terminar, colgar o cortar la conversación («chao», «terminar», «cuelga», «hasta acá nomás»), no es una tarea: no llames funciones ni abras nada; la app cierra la conversación sola después de terminar lo que esté en curso. Si en la misma frase confirma algo pendiente («sí, chao»), ejecuta primero esa confirmación.";
+
+/** Para el modelo de voz (solo recibe las instrucciones de app/api/live/session/route.ts): despedirse corto, sin preguntar «¿algo más?», porque la app corta sola. */
+export const LIVE_HANGUP_INSTRUCTION = "Si el profesional se despide o pide terminar, colgar o cortar la conversación («chao», «terminar», «cuelga», «hasta acá nomás», «nos vemos»), responde solo «Chao» o «Hasta luego» y nada más: la app cierra la conversación sola y suelta el micrófono. No le preguntes si necesita algo más ni le pidas que toque el botón. «Terminar» seguido de otra cosa («terminar la evolución», «termina el tratamiento») es una orden de trabajo, no una despedida.";

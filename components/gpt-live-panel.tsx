@@ -58,6 +58,7 @@ import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
+import { HANGUP_SETTLE_MS, HANGUP_WORK_WAIT_MS, HangUpListener, isHangUpPhrase } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -279,6 +280,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const lastReportedRef = useRef("");
   const finalizedRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
+  // Colgar por voz (lib/live-hangup.ts): «chao», «terminar», «cuelga», «hasta acá nomás» hacen lo mismo que el botón.
+  const hangUpRef = useRef(new HangUpListener());
+  const hangUpTimerRef = useRef<number | null>(null);
 
   const refreshSummary = useCallback(async (quiet = false) => {
     setLoadingSummary(true);
@@ -321,6 +325,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     enginesRef.current = null;
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
+    if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
+    hangUpTimerRef.current = null;
+    hangUpRef.current.reset();
     channelRef.current?.close();
     channelRef.current = null;
     peerRef.current?.close();
@@ -447,6 +454,44 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
 
   finishRef.current = finishSession;
+
+  // El profesional se despidió o pidió cortar: igual que tocar el botón. Si Niza está guardando algo, primero termina eso
+  // (hasta 20 s), para no perder un guardado a medias.
+  const hangUpByVoice = () => {
+    if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
+    hangUpTimerRef.current = null;
+    hangUpRef.current.reset();
+    const startedAt = Date.now();
+    const attempt = () => {
+      hangUpTimerRef.current = null;
+      if (voiceStatusRef.current === "closing" || !sessionIdRef.current) return;
+      // Trabajo en curso = guardado, función, delegación o respuesta todavía armándose («sí, chao» confirma y luego corta).
+      const busy = workingNow();
+      if (busy && Date.now() - startedAt < HANGUP_WORK_WAIT_MS) { hangUpTimerRef.current = window.setTimeout(attempt, 500); return; }
+      finishRef.current();
+    };
+    attempt();
+  };
+  const hangUpByVoiceRef = useRef(hangUpByVoice);
+  hangUpByVoiceRef.current = hangUpByVoice;
+  /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
+  const listenForHangUp = (message: Record<string, unknown>) => {
+    if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") {
+      hangUpRef.current.push(message.delta, Date.now(), typeof message.start_ms === "number" ? message.start_ms : undefined, typeof message.end_ms === "number" ? message.end_ms : undefined);
+      if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
+      hangUpTimerRef.current = window.setTimeout(() => {
+        hangUpTimerRef.current = null;
+        const phrase = hangUpRef.current.settled(Date.now());
+        if (phrase && isHangUpPhrase(phrase)) hangUpByVoiceRef.current();
+      }, HANGUP_SETTLE_MS + 50);
+      return;
+    }
+    // Si OpenAI entrega la frase completa, se decide de inmediato.
+    if (message.type === "session.input_transcript.done") {
+      const text = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
+      if (text && isHangUpPhrase(text)) hangUpByVoiceRef.current();
+    }
+  };
 
   // Trabajo en curso: una función de SpeakDent, una respuesta del modelo o una delegación que aún no responde.
   const workingNow = () => liveDictationBridge.isSaving(screenRef.current?.patientId) || isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, delegating: delegatingRef.current });
@@ -1120,6 +1165,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             markWork();
           }
         }
+        listenForHangUp(message);
         if (isConversationActivity(message.type)) activityRef.current = true;
         // Voz de cualquiera de los dos o la conversación delegada: reinicia el silencio.
         if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
