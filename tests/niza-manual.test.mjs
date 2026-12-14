@@ -12,7 +12,7 @@ import { liveReminderFunctions } from '../lib/live-reminders.ts';
 import { liveChartFunctions } from '../lib/live-chart.ts';
 
 // Cada ejemplo del manual es también una prueba: si alguien agrega una frase, se comprueba sola.
-const clinicalRoute = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
+const clinicalRoute = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/live-evolution-guide.ts', import.meta.url), 'utf8');
 const mcpRoute = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-agenda.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-evolutions.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-budget-treatments.ts', import.meta.url), 'utf8');
 const browserTools = new Set([...liveNavigationFunctions, ...liveUiFunctions, ...livePatientFunctions, ...liveManualFunctions, ...liveScreenFunctions, ...liveDocumentFunctions, ...liveChartFunctions, ...liveReminderFunctions].map(tool => tool.name));
 const knownTool = name => browserTools.has(name) || new RegExp(`["']${name}["']`).test(clinicalRoute);

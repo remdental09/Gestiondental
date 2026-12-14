@@ -1,6 +1,6 @@
 /** Diagnóstico sin datos clínicos: solo etiquetas fijas, resultado y duración. */
 export const diagnosticGroups = {
-  dictation:["structure_clinical_evolution","get_clinical_review_plan","save_clinical_review","get_clinical_review_status","revise_existing_evolution"],
+  dictation:["structure_clinical_evolution","get_clinical_review_plan","save_clinical_review","get_clinical_review_status","amend_clinical_review","revise_existing_evolution"],
   chart:["mark_teeth","get_dental_chart","set_tooth_status","set_tooth_surface"],
   periodontal:["save_periodontal_exam"],
   agenda:["list_agenda","get_appointment_availability","create_appointment","move_app_appointment","cancel_app_appointment","cancel_agenda_event","move_agenda_event","set_appointment_status","list_app_appointments"],

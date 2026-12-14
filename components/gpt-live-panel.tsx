@@ -19,6 +19,8 @@ import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
 import { verifiedWriteNames, verifyWrite } from "@/lib/live-write-verify";
 import { verifyDocumentWrite } from "@/lib/live-document-verify";
+import { evolutionGuide } from "@/lib/live-evolution-guide";
+import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
@@ -230,6 +232,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Android con botones de volumen: micrófono sin eco + media dúplex (se silencia mientras Niza habla).
   const buttonVolumeRef = useRef(false);
   const halfDuplexRef = useRef<HalfDuplex | null>(null);
+  // Mientras el profesional graba con el botón «Dictar» de la ficha, el micrófono de Niza se silencia (lib/live-evolution-mic.ts).
+  const evolutionMicRef = useRef(false);
+  const applyMicGate = () => {
+    const open = nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
+    streamRef.current?.getAudioTracks().forEach(track => { track.enabled = open; });
+  };
+  useEffect(() => {
+    const onEvolutionMic = (event: Event) => { evolutionMicRef.current = evolutionMicActive(event); applyMicGate(); };
+    window.addEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
+    return () => window.removeEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
+    // applyMicGate solo lee refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const audioRouteRef = useRef<AudioRouteWatch | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
@@ -703,7 +718,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       }
       streamRef.current = stream;
       halfDuplexRef.current?.stop();
-      halfDuplexRef.current = noEcho ? createHalfDuplex(enabled => { streamRef.current?.getAudioTracks().forEach(track => { track.enabled = enabled; }); }) : null;
+      halfDuplexRef.current = noEcho ? createHalfDuplex(() => applyMicGate()) : null;
+      applyMicGate();
       audioRouteRef.current?.sync();
       const peer = new RTCPeerConnection();
       peerRef.current = peer;
@@ -1128,6 +1144,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output=JSON.stringify(result);
                     }
                   }
+                } else if (item.name === "get_evolution_guide") {
+                  output = JSON.stringify(evolutionGuide());
+                } else if (item.name === "amend_clinical_review") {
+                  const patientId=Number(callArgs.patientId);
+                  output = JSON.stringify(Number.isSafeInteger(patientId)&&patientId>0&&screenRef.current?.patientId===patientId&&typeof callArgs.reviewId==="string"&&callArgs.reviewId.length<=80
+                    ? liveDictationBridge.amendReview({patientId,reviewId:callArgs.reviewId,transcript:typeof callArgs.transcript==="string"?callArgs.transcript:""})
+                    : {updated:false,message:"Abre la ficha de esa revisión y usa su reviewId exacto; no se cambió nada."});
                 } else if (item.name === "get_clinical_review_status") {
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;reviewId?:unknown};
                   const patientId = Number(args.patientId);
@@ -1631,6 +1654,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (micSenderRef.current !== sender || !canRecover() || streamRef.current !== old) { releaseMicStream(fresh); return false; }
         streamRef.current = fresh;
         halfDuplexRef.current?.apply();
+        applyMicGate();
         releaseMicStream(old);
         return true;
       },

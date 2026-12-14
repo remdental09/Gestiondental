@@ -10,7 +10,9 @@ export function validClinicalDictationDate(value: unknown, today: string): value
 }
 export type LiveDictationRequest = { patientId: number; transcript: string; clinicalDate?: string; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
-export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>> };
+export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown> };
+/** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
+export type LiveAmendRequest = { patientId: number; reviewId: string; transcript: string };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
 export class LiveDictationBridge {
   private handler: LiveDictationHandler | null = null;
@@ -43,6 +45,14 @@ export class LiveDictationBridge {
       if (this.handler!==handler || !request.isCurrent()) return {saved:false,verified:false,verificationFailed:true,message:"Cambió la sesión o ficha durante el guardado. Comprueba el registro antes de reintentar."};
       return result;
     } finally {this.busy=false;}
+  }
+  amendReview(request: LiveAmendRequest): Record<string,unknown> {
+    const handler=this.handler;
+    const transcript=typeof request.transcript==="string"?request.transcript.trim():"";
+    if (!transcript || transcript.length>30000) return {updated:false,message:"Envía el relato íntegro corregido (no vacío)."};
+    if (!handler?.amend || handler.patientId!==request.patientId) return {updated:false,message:"No está abierta la revisión de esa ficha. Abre la ficha correcta; no se cambió nada."};
+    if (this.busy) return {updated:false,message:"La revisión está ocupada; espera y vuelve a leer get_clinical_review_plan."};
+    return handler.amend({...request,transcript});
   }
   isSaving(patientId?: number): boolean {
     return patientId !== undefined && this.handler?.patientId === patientId && this.handler.receipt?.()?.stage === "saving";
