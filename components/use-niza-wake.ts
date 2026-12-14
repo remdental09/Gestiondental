@@ -31,21 +31,38 @@ type Engine = {
 };
 
 const normalizeWake = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
-const wakeName = "(?:niza|nisa|nissa|nizza|ni sa|ni za)";
-const optionalGreeting = "(?:(?:hola|oye|hey) )?";
-const nameOnly = new RegExp("^" + optionalGreeting + wakeName + "$");
-const wakeVerb = "(?:despierta|activate)";
-const wakePattern = new RegExp("^" + optionalGreeting + "(?:" + wakeName + " " + wakeVerb + "|" + wakeVerb + " " + wakeName + ")(?: |$)");
+// Variantes que el reconocimiento local escribe para «Niza» (s/z, doble s, l por n, inglés)
+// y formas del verbo que la gente dice de verdad («despiértate», «despierte», «actívate»).
+const wakeName = "(?:niza|nisa|nissa|nizza|nisha|neesa|lisa|liza|nice|ni sa|ni za)";
+const wakeVerb = "(?:despierta|despiertate|despierte|despiertese|activate|activa|activese)";
+const wordStart = "(?:^| )";
+const wordEnd = "(?: |$)";
+// La frase puede venir después de una muletilla («eh», «bueno», «ya», «hola», «oye»):
+// se busca en cualquier parte, pero el nombre y el verbo deben ir juntos.
+const wakePattern = new RegExp(wordStart + "(?:" + wakeName + " " + wakeVerb + "|" + wakeVerb + " " + wakeName + ")" + wordEnd);
+// El nombre al final de un trozo («bueno, Niza…») queda a la espera del verbo.
+const nameAtEnd = new RegExp(wordStart + wakeName + "$");
+const verbFirst = new RegExp("^" + wakeVerb + wordEnd);
 export function matchesNizaWake(transcript: string): boolean {
   return wakePattern.test(normalizeWake(transcript));
 }
 export function wakeAlternatives(result: ArrayLike<{ transcript: string }>, previousName: boolean): { match: boolean; name: boolean } {
   const alternatives = Array.from(result, value => normalizeWake(value.transcript));
   return {
-    match: alternatives.some(value => wakePattern.test(value) || (previousName && /^(?:despierta|activate)(?: |$)/.test(value))),
-    name: alternatives.some(value => nameOnly.test(value)),
+    match: alternatives.some(value => wakePattern.test(value) || (previousName && verbFirst.test(value))),
+    name: alternatives.some(value => nameAtEnd.test(value)),
   };
 }
+
+// Espera antes de volver a escuchar tras un fallo: rápida al principio y más larga si se repite.
+export function wakeRetryDelay(failures: number): number {
+  return failures <= 0 ? 200 : Math.min(200 * 2 ** failures, 4000);
+}
+// Solo estos errores necesitan que la persona haga algo; el resto se reintenta solo.
+export function wakeErrorNeedsUser(error: string): boolean {
+  return error === "not-allowed" || error === "service-not-allowed" || error === "language-not-supported";
+}
+export const WAKE_MAX_FAILURES = 6;
 
 // Retain a name observed in an interim result for a short period: some engines
 // revise a partial "Niza" to "despierta" rather than returning the two together.
@@ -161,11 +178,25 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
     if (!armed || !lang || lang !== language.current) return;
     const Engine = engine();
     if (!Engine) return;
-    let shortEnds = 0;
+    let failures = 0;
     let singleUtterance = false;
     let useHints = true;
     let previousNameAt = 0;
     let lastDiagnostic = "";
+    // Un corte pasajero (micrófono recién soltado por la conversación, otra pestaña, motor que
+    // se reinicia) no debe apagar la escucha: se vuelve a intentar solo, con esperas crecientes,
+    // y solo tras varios fallos seguidos se pide a la persona que la reactive.
+    function recover(message: string) {
+      pause();
+      failures++;
+      if (failures >= WAKE_MAX_FAILURES) {
+        stop(message);
+        return;
+      }
+      setAudioState("starting");
+      setNotice(lastDiagnostic || "Recuperando escucha local…");
+      retry.current = window.setTimeout(listen, wakeRetryDelay(failures));
+    }
     function listen() {
       if (!Engine) return;
       releaseMicHold();
@@ -217,7 +248,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
               lastDiagnostic = "Sin transcripción · probando escucha por frase. Repite «Niza, despierta».";
               pause();
               setNotice(lastDiagnostic);
-              retry.current = window.setTimeout(listen, 350);
+              retry.current = window.setTimeout(listen, wakeRetryDelay(0));
             } else {
               lastDiagnostic = "Hay sonido, pero no texto reconocido. Revisa el micrófono y repite la frase.";
               setNotice(lastDiagnostic);
@@ -237,12 +268,13 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
         setNotice("Micrófono detenido · recuperando escucha…");
         window.clearTimeout(watchdog.current);
         watchdog.current = window.setTimeout(() => {
-          if (current()) stop("El micrófono dejó de capturar audio. Vuelve a activar la escucha.");
+          if (current()) recover("El micrófono dejó de capturar audio. Vuelve a activar la escucha.");
         }, 10000);
       };
       r.onresult = event => {
         if (!current()) return;
         gotResult = true;
+        failures = 0;
         window.clearTimeout(watchdog.current);
         setAudioState("sound");
         window.clearTimeout(speechWatchdog.current);
@@ -274,19 +306,16 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
         if (error === "phrases-not-supported" && useHints) {
           useHints = false;
           pause();
-          retry.current = window.setTimeout(listen, 350);
+          retry.current = window.setTimeout(listen, wakeRetryDelay(0));
           return;
         }
-        if (error === "no-speech") {
-          setAudioState("starting");
-          setNotice("Sin voz detectada · recuperando escucha…");
-          window.clearTimeout(watchdog.current);
-          watchdog.current = window.setTimeout(() => {
-            if (current()) stop("El detector no se recuperó. Vuelve a activar la escucha.");
-          }, 10000);
+        // Silencio largo: el motor termina y onend vuelve a escuchar de inmediato.
+        if (error === "no-speech") return;
+        if (wakeErrorNeedsUser(error)) {
+          stop(error === "language-not-supported" ? "El navegador no reconoce español en este equipo." : "Permite el micrófono y el reconocimiento local.");
           return;
         }
-        stop(error === "not-allowed" || error === "service-not-allowed" ? "Permite el micrófono y el reconocimiento local." : error === "audio-capture" ? "No hay audio del micrófono. Revisa el dispositivo de entrada." : "Se interrumpió la escucha local. Puedes volver a activarla.");
+        recover(error === "audio-capture" ? "No hay audio del micrófono. Revisa el dispositivo de entrada." : "Se interrumpió la escucha local. Puedes volver a activarla.");
       };
       r.onend = () => {
         if (!current()) return;
@@ -298,20 +327,22 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
             lastDiagnostic = "Hay sonido, pero no texto reconocido. Revisa el micrófono y repite la frase.";
           }
         }
-        pause();
-        shortEnds = !gotResult && Date.now() - beganAt < 2000 ? shortEnds + 1 : 0;
-        if (shortEnds >= 3) {
-          stop("La escucha local se detuvo varias veces. Revisa el micrófono y vuelve a activarla.");
+        if (!gotResult && Date.now() - beganAt < 2000) {
+          recover("La escucha local se detuvo varias veces. Revisa el micrófono y vuelve a activarla.");
           return;
         }
+        // Fin normal del motor (silencio, frase terminada): volver a escuchar casi sin hueco,
+        // para no perder un «Niza, despierta» dicho justo en ese momento.
+        pause();
+        if (Date.now() - beganAt >= 5000) failures = 0;
         setAudioState("starting");
         setNotice(lastDiagnostic || "Recuperando escucha local…");
-        retry.current = window.setTimeout(listen, 350);
+        retry.current = window.setTimeout(listen, wakeRetryDelay(0));
       };
       watchdog.current = window.setTimeout(() => {
-        if (current()) stop("El motor no confirmó la captura de audio. Revisa el micrófono y vuelve a activar la escucha.");
+        if (current()) recover("El motor no confirmó la captura de audio. Revisa el micrófono y vuelve a activar la escucha.");
       }, 10000);
-      try { r.start(); } catch { stop("No se pudo iniciar la escucha local."); }
+      try { r.start(); } catch { recover("No se pudo iniciar la escucha local."); }
     }
     if (resumeAfterLive.current) {
       resumeAfterLive.current = false;
