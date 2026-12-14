@@ -4,7 +4,7 @@
 // pide el «sí» hablado (needsVoiceConfirmation), como toda eliminación de Niza.
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { parseSpokenReminder } from "./reminder-dictation.ts";
-import { cleanReminderInput, countdown, daysBeforeLabel, repeatFromWords, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
+import { cleanReminderInput, countdown, daysBeforeLabel, repeatFromWords, reminderState, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
 
 export const liveReminderNames = new Set(["create_reminder", "list_reminders", "update_reminder", "delete_reminder"]);
 /** Evento de ventana para que el panel y la ventana amarilla se actualicen tras una orden de voz. */
@@ -89,7 +89,7 @@ export function reminderBody(rawArgs: Raw, today: string, base?: Reminder): { bo
 export const reminderForVoice = (item: Reminder, now: Date) => ({
   id: item.id, text: item.text, ...(item.patientName ? { patient: item.patientName } : {}),
   eventDate: item.eventDay, when: countdown(item.eventDay, now), daysBefore: daysBeforeLabel(item.remindDays), time: item.time, frequency: repeatLabel(item.repeatEvery),
-  status: item.doneAt ? "hecho" : !item.eventDay ? "nota" : !item.nextAt ? "terminado" : Date.parse(item.nextAt) <= now.getTime() ? "avisando ahora" : "programado",
+  status: item.doneAt ? "hecho" : ({ ahora: "avisando ahora", programado: "programado", nota: "nota", terminado: "terminado" } as const)[reminderState(item, now)],
   ...(item.nextAt ? { nextAt: item.nextAt } : {}), summary: reminderSummary(item),
 });
 
@@ -123,7 +123,7 @@ export async function runLiveReminder(name: string, args: Raw, call: Fetcher, to
     const { ok, data } = await call(null);
     if (!ok) return { done: false, message: String(data.error ?? "No se pudieron leer los recordatorios.") };
     const rank = (item: Reminder) => !item.eventDay ? 2 : item.nextAt && Date.parse(item.nextAt) <= now.getTime() ? 0 : 1;
-    const items = (data.items as Reminder[] | undefined ?? []).filter(item => !item.doneAt && (item.nextAt || !item.eventDay)).sort((a, b) => rank(a) - rank(b));
+    const items = (data.items as Reminder[] | undefined ?? []).filter(item => reminderState(item, now) !== "terminado").sort((a, b) => rank(a) - rank(b));
     return { done: true, count: items.length, reminders: items.slice(0, 20).map(item => reminderForVoice(item, now)), message: items.length ? "" : "No hay recordatorios ni notas pendientes." };
   }
   if (name === "create_reminder") {

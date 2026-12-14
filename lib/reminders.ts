@@ -197,9 +197,11 @@ export type ReminderState = "ahora" | "programado" | "nota" | "terminado";
 export function reminderState(item: Pick<Reminder, "nextAt" | "doneAt" | "eventDay">, now: Date): ReminderState {
   if (item.doneAt) return "terminado";
   if (!item.eventDay) return "nota";
-  if (!item.nextAt) return "terminado";
   // Pasado el día del evento ya no avisa, aunque la app haya estado cerrada cuando tocaba.
   if (now.getTime() >= reminderEndAt(item.eventDay).getTime()) return "terminado";
+  // Ya avisó y no quedan avisos («Entendido» en uno de una sola vez), pero el evento aún no llega:
+  // sigue pendiente en el panel y en los post-it de Inicio hasta su día (Luis, 14-dic-2026: «no veo todas las notas»).
+  if (!item.nextAt) return "programado";
   return Date.parse(item.nextAt) <= now.getTime() ? "ahora" : "programado";
 }
 
