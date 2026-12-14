@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, isHangUpPhrase, hangUpShouldWait, HANGUP_REPLY_WAIT_MS, HANGUP_WORK_WAIT_MS, HANGUP_AFTER_VOICE_MS, isNizaFarewell } from '../lib/live-hangup.ts';
+import { HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, isHangUpPhrase, hangUpShouldWait, HANGUP_REPLY_WAIT_MS, HANGUP_WORK_WAIT_MS, HANGUP_AFTER_VOICE_MS, isNizaFarewell, endsWithHangUp, isConfirmingFarewell } from '../lib/live-hangup.ts';
 
 test('cuelga con despedidas y órdenes de cortar dichas solas (pedido de Luis, 14-dic-2026)', () => {
   for (const phrase of ['Terminar.', 'Chao', 'Chao, Niza.', 'Ya, chao.', 'Cuelga', 'Colgar', 'Hasta acá nomás.', 'Hasta aquí no más', 'Listo, gracias, chao', 'Terminemos la conversación', 'Corta la llamada', 'Nos vemos', 'Adiós Niza', 'Bueno, eso sería todo, chao', 'Termina la llamada', 'Ok, hasta luego', 'Apágate', 'Gracias Niza, nos vemos mañana', 'Finalizar sesión', 'Ya, terminamos.', 'Suelta el micrófono', 'Cierra la conversación', 'Chaíto']) {
@@ -33,7 +33,7 @@ test('el panel corta igual que el botón y espera un guardado en curso', () => {
   assert.match(panel, /finishRef\.current\(\);\n    };\n    attempt\(\);/);
   assert.match(panel, /hangUpShouldWait\(/);
   // «sí, chao» con una delegación o respuesta en curso: espera (Codex, PR 919).
-  assert.match(panel, /hangUpShouldWait\(Date\.now\(\) - startedAt, workingNow\(\) \|\| nizaTalking, savingNow\)/);
+  assert.match(panel, /hangUpShouldWait\(Date\.now\(\) - startedAt, waitForReply && \(workingNow\(\) \|\| nizaTalking\), savingNow\)/);
   const motors = readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8');
   assert.match(motors, /HANGUP_DELEGATION_INSTRUCTION/);
   const route = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
@@ -86,4 +86,28 @@ test('el cierre libera la captura antes de confirmar consumo y el detector local
   assert.match(wake, /releaseMicHold\(\);\s*const r = new Engine/);
   assert.match(wake, /Audio de conversación liberado · reactivando escucha local/);
   assert.match(wake, /retry\.current = window\.setTimeout\(listen, 350\)/);
+});
+
+test('cuelga a la primera con las frases que probó Luis (14-dic-2026)', () => {
+  for (const phrase of ['Niza, adiós, corta.', 'Nisa, adiós, corta.', 'Corta.', 'Niza, corta', 'Adiós, eso es todo, gracias.', 'Adiós. Eso es todo. Gracias.', 'Adiós, eso es todo.', 'Niza, adiós', 'Gracias, adiós.', 'Adiós, gracias, Niza.', 'Ya, Nisa, corta.']) {
+    assert.equal(endsWithHangUp(phrase), true, phrase);
+    assert.equal(isConfirmingFarewell(phrase), false, phrase + ': despedida sola, corta sin esperar la respuesta de Niza');
+  }
+  // La transcripción junta lo anterior con la despedida: cuenta si termina en despedida.
+  assert.equal(endsWithHangUp('¿Qué citas tengo mañana? Niza, adiós, corta.'), true);
+  for (const phrase of ['Corta la receta ahí. Gracias.', 'Gracias, eso es todo.', 'Listo.', 'Terminar la evolución.', 'Adiós a las caries de la 36, anota eso.']) assert.equal(endsWithHangUp(phrase), false, phrase);
+  // «sí, chao» sí espera a que Niza ejecute la confirmación.
+  for (const phrase of ['Sí, chao.', 'Dale, chao.', 'Ok, corta.']) assert.equal(isConfirmingFarewell(phrase), true, phrase);
+});
+
+test('una despedida sola corta de inmediato; solo «sí, chao» espera la respuesta de Niza', () => {
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /const hangUpByVoice = \(waitForReply = false\) =>/);
+  assert.match(panel, /endsWithHangUp\(phrase\)\) hangUpByVoiceRef\.current\(isConfirmingFarewell\(phrase\)\)/);
+  assert.match(panel, /endsWithHangUp\(text\)\) hangUpByVoiceRef\.current\(isConfirmingFarewell\(text\)\)/);
+});
+
+test('respaldo: Niza se despide con frases más largas y igual corta', () => {
+  for (const said of ['Adiós, Luis. Que tengas un excelente día.', 'De nada, Luis. ¡Hasta luego!', 'Con gusto. Chao.', 'Chao, Luis, que tengas un buen día.']) assert.equal(isNizaFarewell(said), true, said);
+  for (const said of ['Hasta luego tienes 3 citas más hoy.', 'Adiós, ¿seguro que quieres cortar?']) assert.equal(isNizaFarewell(said), false, said);
 });
