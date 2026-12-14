@@ -50,6 +50,7 @@ import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
+import { classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
@@ -254,6 +255,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const returnToMicRef = useRef(false);
   // Tarea en curso: se conserva para retomar tras cerrar la voz por silencio (lib/live-task.ts).
   const taskRef = useRef<LiveTask | null>(null);
+  const callResumePendingRef = useRef(false);
+  const callResumeConfirmationPendingRef = useRef(false);
+  const callResumeGreetingRef = useRef("");
+  const callResumeReadyRef = useRef(false);
+  const callResumeCheckRef = useRef<() => void>(() => undefined);
+  const startSessionRef = useRef<() => void>(() => undefined);
   useEffect(() => { taskRef.current = readLiveTask(); }, []);
   const setTask = (task: LiveTask | null) => { taskRef.current = task; writeLiveTask(task); };
   const launcherRef = useRef(false);
@@ -397,6 +404,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(()=>{
     const onPageHide=()=>{
       if(sessionIdRef.current||voiceStatusRef.current==="starting"){
+        if (isMobilePhoneBrowser()) {
+          markCallInterruptionHidden();
+          const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
+          const tracks = streamRef.current?.getAudioTracks() ?? [];
+          if (audioSession?.state === "interrupted" || tracks.some(track => track.muted || track.readyState === "ended") || ["disconnected","failed"].includes(peerRef.current?.connectionState ?? "")) markCallAudioInterrupted();
+        }
         const id=sessionIdRef.current,latest=usageRef.current;
         if(id&&latest&&!finalizedRef.current)void fetch("/api/live/usage",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:id,usage:latest,final:false,incomplete:true,reason:"connection_lost"})}).catch(()=>undefined);
         releaseMedia();setVoiceStatus("unconfirmed");
@@ -428,6 +441,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   const finishSession = () => {
     if (voiceStatusRef.current === "closing") return;
+    clearCallInterruptionMarker();
+    callResumePendingRef.current = false;
+    callResumeConfirmationPendingRef.current = false;
+    callResumeReadyRef.current = false;
     voiceStatusRef.current = "closing";
     if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
     hangUpTimerRef.current = null;
@@ -503,7 +520,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   hangUpByVoiceRef.current = hangUpByVoice;
   /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
   const listenForHangUp = (message: Record<string, unknown>) => {
-    if (voiceStatusRef.current !== "connected" || hangUpRequestedRef.current) return;
+    if (voiceStatusRef.current !== "connected") return;
+    if (callResumeConfirmationPendingRef.current && message.type === "session.input_transcript.done") {
+      const transcript = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
+      const decision = classifyCallResumeAnswer(transcript);
+      if (decision === "resume") callResumeConfirmationPendingRef.current = false;
+      else if (decision === "close") {
+        callResumeConfirmationPendingRef.current = false;
+        finishRef.current();
+        return;
+      }
+    }
+    if (hangUpRequestedRef.current) return;
     if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") {
       hangUpRef.current.push(message.delta, Date.now(), typeof message.start_ms === "number" ? message.start_ms : undefined, typeof message.end_ms === "number" ? message.end_ms : undefined);
       if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
@@ -527,7 +555,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   // Trabajo en curso: una función de SpeakDent, una respuesta del modelo o una delegación que aún no responde.
   const workingNow = () => liveDictationBridge.isSaving(screenRef.current?.patientId) || isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, delegating: delegatingRef.current });
-  const markWork = () => { lastWorkAtRef.current = Date.now(); };
+  const markWork = () => { lastWorkAtRef.current = Date.now(); callResumeCheckRef.current(); };
 
   // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s en todas las vistas.
   const startSilenceClock = () => {
@@ -595,6 +623,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   const startSession = async () => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
+    const resumesMobileCall = callResumePendingRef.current;
+    callResumeConfirmationPendingRef.current = resumesMobileCall;
     wake.pause();
     unlockSpeech(); // permiso local de audio dentro del toque del profesional.
     // Preparar solo el medidor visual durante el gesto; no cambia la reproducción.
@@ -629,7 +659,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
       setMicEchoCancellation(!noEcho);
       const stream = await acquireMicStream();
-      if(!orchestratorRef.current.isCurrent(operationEpoch)){releaseMicStream(stream);return;}
+      if(!orchestratorRef.current.isCurrent(operationEpoch)){
+        releaseMicStream(stream);
+        if (resumesMobileCall) { callResumePendingRef.current = false; callResumeConfirmationPendingRef.current = false; }
+        return;
+      }
       streamRef.current = stream;
       halfDuplexRef.current?.stop();
       halfDuplexRef.current = noEcho ? createHalfDuplex(enabled => { streamRef.current?.getAudioTracks().forEach(track => { track.enabled = enabled; }); }) : null;
@@ -645,7 +679,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0];
         bindVoiceOutput(audioRef.current, event.streams[0]);
-        void audioRef.current.play().catch(() => setError("Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
+        void audioRef.current.play().catch(() => setError(callResumeConfirmationPendingRef.current ? "Toca el botón de Niza para retomar la conversación." : "Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
       };
 
       const handledCalls = new Set<string>();
@@ -677,6 +711,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
             const decidedWith = responseFloorRef.current;
+            const resumeGateAtCall = callResumeConfirmationPendingRef.current;
             const enqueuedAt=performance.now();
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               const diagnosticStarted=performance.now();
@@ -686,6 +721,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
+              if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
+                output = JSON.stringify({ blocked: true, message: "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
+                if (channel.readyState === "open") {
+                  channel.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: item.call_id, output } }));
+                  awaitingToolReplyRef.current = true;
+                  responseBusyRef.current = true;
+                  channel.send(JSON.stringify({ type: "response.create" }));
+                }
+                return;
+              }
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
               // Una escritura decidida con el nivel rebajado no se ejecuta: se sube el nivel y el modelo la vuelve a decidir.
               const reasoning = reasoningRef.current;
@@ -1256,6 +1301,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       channel.addEventListener("open", () => {if(channelRef.current===channel && voiceStatusRef.current!=="closing")setVoiceStatus("starting");});
       peer.addEventListener("connectionstatechange", () => {
         if(peerRef.current!==peer)return;
+        if (isMobilePhoneBrowser() && document.visibilityState === "hidden" && ["disconnected","failed"].includes(peer.connectionState)) markCallAudioInterrupted();
         if (peer.connectionState === "failed" && !finalizedRef.current) {
           const current = usageRef.current;
           const sessionId = sessionIdRef.current;
@@ -1287,9 +1333,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current }),
+        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, resumeAfterInterruption: resumesMobileCall }),
       });
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
         return;
@@ -1305,14 +1351,26 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
       enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
-      // Si la llamada anterior se cortó con una tarea abierta, Niza retoma donde quedó.
-      greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
+      callResumeGreetingRef.current = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : callResumeGreetingRef.current;
+      if (resumesMobileCall) {
+        const resumeGreeting = typeof data.greeting === "string" ? data.greeting : callResumeGreetingRef.current;
+        greetingRef.current = guardedCallResumeInstruction(resumeGreeting, resumeInstruction(taskRef.current));
+        callResumePendingRef.current = false;
+      } else {
+        // Sesión nueva por decisión del usuario: se conserva la recuperación existente de formularios/documentos activos.
+        greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current)].filter(Boolean).join(" ");
+      }
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
     } catch (cause) {
       if(!orchestratorRef.current.isCurrent(operationEpoch))return;
+      if (resumesMobileCall) {
+        callResumePendingRef.current = false;
+        callResumeConfirmationPendingRef.current = false;
+      }
       releaseMedia();
       setVoiceStatus("error");
-      setError(cause instanceof Error ? cause.message : "No se pudo iniciar GPT-Live.");
+      const startError = cause instanceof Error ? cause.message : "No se pudo iniciar GPT-Live.";
+      setError(resumesMobileCall ? startError + " Toca el botón de Niza para volver a intentar." : startError);
     }
   };
 
@@ -1329,6 +1387,91 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     error: "No se pudo iniciar la sesión",
   };
 
+  startSessionRef.current = startSession;
+  useEffect(() => {
+    if (!isMobilePhoneBrowser()) return;
+    let resumeTimer: number | null = null;
+    let audioWasInterrupted = false;
+    const sessionActive = () => !!sessionIdRef.current || ["starting","connected"].includes(voiceStatusRef.current);
+    const inspectInterruptedState = () => {
+      if (!sessionActive()) return;
+      const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
+      const tracks = streamRef.current?.getAudioTracks() ?? [];
+      if (audioSession?.state === "interrupted" || tracks.some(track => track.muted || track.readyState === "ended") || ["disconnected","failed"].includes(peerRef.current?.connectionState ?? "")) markCallAudioInterrupted();
+    };
+    const attemptResume = () => {
+      const audioState = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession?.state;
+      if (!callResumeReadyRef.current || document.visibilityState !== "visible" || audioState === "interrupted") return;
+      const status = voiceStatusRef.current;
+      if (status === "starting" || status === "closing") return;
+      if (status === "connected" && workingNow()) return;
+      if (!takeCallInterruptionResume()) { callResumeReadyRef.current = false; return; }
+      callResumeReadyRef.current = false;
+      callResumeConfirmationPendingRef.current = true;
+      const resumePrompt = guardedCallResumeInstruction(callResumeGreetingRef.current, resumeInstruction(taskRef.current));
+      const channel = channelRef.current;
+      if (status === "connected" && channel?.readyState === "open") {
+        lastActivityAtRef.current = Date.now();
+        try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_call_resume", delegation_id: null, content: resumePrompt })); }
+        catch { callResumeConfirmationPendingRef.current = false; setError("La conversación se interrumpió. Toca el botón de Niza para retomar."); }
+        return;
+      }
+      if (["unconfirmed","closed","idle","error"].includes(status)) {
+        callResumePendingRef.current = true;
+        startSessionRef.current();
+        return;
+      }
+      callResumeConfirmationPendingRef.current = false;
+    };
+    callResumeCheckRef.current = attemptResume;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(() => {
+        resumeTimer = null;
+        const audioState = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession?.state;
+        if (audioState !== "interrupted") {
+          markCallAudioResumed();
+          callResumeReadyRef.current = true;
+          attemptResume();
+        }
+      }, 900);
+    };
+    const onHidden = () => {
+      if (document.visibilityState !== "hidden" || !sessionActive()) return;
+      markCallInterruptionHidden();
+      inspectInterruptedState();
+    };
+    const onAudioSessionState = () => {
+      const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
+      if (audioSession?.state === "interrupted") {
+        audioWasInterrupted = true;
+        if (sessionActive()) markCallAudioInterrupted();
+      } else if (audioWasInterrupted && audioSession?.state === "active") {
+        audioWasInterrupted = false;
+        markCallAudioResumed();
+        callResumeReadyRef.current = true;
+        attemptResume();
+      }
+    };
+    const onPageHide = () => { if (sessionActive()) { markCallInterruptionHidden(); inspectInterruptedState(); } };
+    document.addEventListener("visibilitychange", onHidden);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    window.addEventListener("pagehide", onPageHide);
+    const audioSession = (navigator as Navigator & { audioSession?: { state?: string; addEventListener?: (type: "statechange", listener: () => void) => void; removeEventListener?: (type: "statechange", listener: () => void) => void } }).audioSession;
+    audioSession?.addEventListener?.("statechange", onAudioSessionState);
+    if (document.visibilityState === "visible") onVisible();
+    return () => {
+      if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+      callResumeCheckRef.current = () => undefined;
+      document.removeEventListener("visibilitychange", onHidden);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+      window.removeEventListener("pagehide", onPageHide);
+      audioSession?.removeEventListener?.("statechange", onAudioSessionState);
+    };
+  }, []);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
   useKeepAwake(sessionOpen);
@@ -1417,6 +1560,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         return true;
       },
       onRecovered: () => setError(""),
+      onAudioInterrupted: () => {
+        const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
+        if (isMobilePhoneBrowser() && ["starting","connected"].includes(voiceStatusRef.current) && (document.visibilityState === "hidden" || audioSession?.state === "interrupted")) markCallAudioInterrupted();
+      },
+      onAudioResumed: () => {
+        if (!isMobilePhoneBrowser()) return;
+        const audioState = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession?.state;
+        if (audioState === "interrupted") return;
+        markCallAudioResumed();
+        callResumeReadyRef.current = true;
+        callResumeCheckRef.current();
+      },
       onFailed: what => setError(what === "mic" ? "Se perdió el micrófono al cambiar el audio (auto o audífonos). Corta y vuelve a hablar con Niza." : "El teléfono pausó la voz de Niza. Toca la pantalla para seguir escuchándola."),
     });
     audioRouteRef.current = watch;
@@ -1495,7 +1650,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </button>
           {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
-        {error && <p role="alert" className="max-w-xs text-sm text-[#b42332]">{error}</p>}
+        {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
@@ -1592,7 +1747,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
       {handoffStatus}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
-      {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
+      {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
   );

@@ -7,7 +7,7 @@ import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
-import { greetingInstructions, OPENER_COUNT, shouldGreetAfterIdle, RESUME_WITHOUT_GREETING } from "@/lib/live-greeting";
+import { callInterruptionGreeting, greetingInstructions, OPENER_COUNT, shouldGreetAfterIdle, RESUME_WITHOUT_GREETING } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
@@ -91,6 +91,7 @@ export async function POST(request: Request) {
   try { body = JSON.parse(rawBody); }
   catch { return json({ error: "Solicitud JSON inválida." }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Solicitud inválida." }, 400);
+  const resumeAfterInterruption = (body as Record<string, unknown>).resumeAfterInterruption === true;
   const sdp = (body as Record<string, unknown>).sdp;
   if (typeof sdp !== "string" || !sdp.trim() || sdp.length > MAX_BODY_BYTES || !sdp.startsWith("v=")) {
     return json({ error: "Falta una oferta SDP WebRTC válida." }, 400);
@@ -248,10 +249,13 @@ export async function POST(request: Request) {
       // Funciones de todos los motores, para que el panel cargue el que pida Niza.
       engines: engines ? { tools: allTools, instructions: Object.fromEntries((["directo", "clinico", "gestion", "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null,
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
-      // Saludo personal solo al primer acceso o después de dos horas sin una sesión registrada.
-      greeting: historyAvailable && shouldGreetAfterIdle(lastActivity, now)
-        ? greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
-        : RESUME_WITHOUT_GREETING,
+      // Reanudación por audio interrumpido: saluda, explica que quedó incompleto y espera confirmación.
+      greeting: resumeAfterInterruption
+        ? callInterruptionGreeting(user.fullName)
+        : historyAvailable && shouldGreetAfterIdle(lastActivity, now)
+          ? greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
+          : RESUME_WITHOUT_GREETING,
+      interruptionGreeting: callInterruptionGreeting(user.fullName),
     }, 201);
   } catch (cause) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));

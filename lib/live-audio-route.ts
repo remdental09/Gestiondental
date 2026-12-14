@@ -13,8 +13,9 @@
 
 export type RouteTrack = {
   readyState: string;
-  addEventListener: (type: "ended", listener: () => void) => void;
-  removeEventListener: (type: "ended", listener: () => void) => void;
+  muted?: boolean;
+  addEventListener: (type: "ended" | "mute" | "unmute", listener: () => void) => void;
+  removeEventListener: (type: "ended" | "mute" | "unmute", listener: () => void) => void;
 };
 export type RouteStream = { getAudioTracks: () => RouteTrack[] };
 export type RouteAudio = {
@@ -39,6 +40,8 @@ export type AudioRouteEnv = {
   /** Cambio de dispositivos de audio (navigator.mediaDevices «devicechange»). */
   onDeviceChange: (listener: () => void) => () => void;
   onRecovered?: (what: "mic" | "voice") => void;
+  onAudioInterrupted?: () => void;
+  onAudioResumed?: () => void;
   onFailed?: (what: "mic" | "voice") => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -53,6 +56,7 @@ export const micEnded = (stream: RouteStream | null) => !stream || stream.getAud
 
 /** Hay micrófono en la conversación y ya no capta (sin micrófono todavía, al conectar, no cuenta). */
 const hasEndedMic = (stream: RouteStream | null) => !!stream && micEnded(stream);
+const hasMutedMic = (stream: RouteStream | null) => !!stream && stream.getAudioTracks().some(track => track.muted === true);
 
 export type AudioRouteWatch = {
   stop: () => void;
@@ -69,11 +73,21 @@ export function watchAudioRoute(env: AudioRouteEnv): AudioRouteWatch {
   let watchedTracks: RouteTrack[] = [];
   let watchedAudio: RouteAudio | null = null;
 
-  const onTrackEnded = () => { void refreshMic(); };
+  const onTrackEnded = () => { env.onAudioInterrupted?.(); if (env.visible()) void refreshMic(); };
+  const onTrackMute = () => { env.onAudioInterrupted?.(); };
+  const onTrackUnmute = () => { env.onAudioResumed?.(); };
   const watchTracks = () => {
-    for (const track of watchedTracks) track.removeEventListener("ended", onTrackEnded);
+    for (const track of watchedTracks) {
+      track.removeEventListener("ended", onTrackEnded);
+      track.removeEventListener("mute", onTrackMute);
+      track.removeEventListener("unmute", onTrackUnmute);
+    }
     watchedTracks = env.stream()?.getAudioTracks() ?? [];
-    for (const track of watchedTracks) track.addEventListener("ended", onTrackEnded);
+    for (const track of watchedTracks) {
+      track.addEventListener("ended", onTrackEnded);
+      track.addEventListener("mute", onTrackMute);
+      track.addEventListener("unmute", onTrackUnmute);
+    }
   };
 
   async function refreshMic(): Promise<void> {
@@ -85,7 +99,7 @@ export function watchAudioRoute(env: AudioRouteEnv): AudioRouteWatch {
     replacing = false;
     if (stopped) return;
     watchTracks();
-    if (ok) env.onRecovered?.("mic");
+    if (ok) { env.onRecovered?.("mic"); env.onAudioResumed?.(); }
     else if (hasEndedMic(env.stream())) env.onFailed?.("mic");
     if (again) { again = false; void refreshMic(); }
   }
@@ -118,7 +132,7 @@ export function watchAudioRoute(env: AudioRouteEnv): AudioRouteWatch {
   const check = () => {
     if (stopped || !env.open()) return;
     watchAudio();
-    if (hasEndedMic(env.stream())) void refreshMic();
+    if (hasEndedMic(env.stream()) || hasMutedMic(env.stream())) void refreshMic();
     else watchTracks();
     resumeVoice(0);
   };
@@ -127,7 +141,7 @@ export function watchAudioRoute(env: AudioRouteEnv): AudioRouteWatch {
     if (stopped || !env.open()) return;
     watchAudio();
     const tracks = env.stream()?.getAudioTracks() ?? [];
-    if (hasEndedMic(env.stream())) void refreshMic();
+    if (hasEndedMic(env.stream()) || hasMutedMic(env.stream())) void refreshMic();
     else if (tracks.length !== watchedTracks.length || tracks.some((track, i) => track !== watchedTracks[i])) watchTracks();
   };
 
@@ -146,7 +160,11 @@ export function watchAudioRoute(env: AudioRouteEnv): AudioRouteWatch {
     if (settleTimer !== null) clearTimer(settleTimer);
     for (const id of voiceTimers) clearTimer(id);
     voiceTimers.clear();
-    for (const track of watchedTracks) track.removeEventListener("ended", onTrackEnded);
+    for (const track of watchedTracks) {
+      track.removeEventListener("ended", onTrackEnded);
+      track.removeEventListener("mute", onTrackMute);
+      track.removeEventListener("unmute", onTrackUnmute);
+    }
     watchedAudio?.removeEventListener("pause", onPause);
   };
   return { stop, sync };
