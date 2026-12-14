@@ -67,10 +67,10 @@ test('el cierre libera la captura antes de confirmar consumo y el detector local
   assert.match(close, /releaseMicStream\(streamRef\.current\);\s*releaseMicHold\(\);\s*streamRef\.current = null/);
   assert.match(close, /closeTimerRef\.current = window\.setTimeout/);
   assert.match(panel, /open: \(\) => sessionOpenRef\.current && voiceStatusRef\.current !== "closing"/);
-  assert.match(panel, /const wakeReady = voiceStatus === "idle" \|\| voiceStatus === "closed"/);
+  assert.match(panel, /const wakeReady = voiceStatus === "idle" \|\| voiceStatus === "closed" \|\| \(voiceStatus === "unconfirmed" && !sessionIdRef\.current && !peerRef\.current\)/);
   const wake = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
   assert.match(wake, /if \(!ready\) \{\s*if \(armed\) resumeAfterLive\.current = true;\s*return;/);
   assert.match(wake, /releaseMicHold\(\);\s*const r = new Engine/);
-  assert.match(wake, /Conversación cerrada · reactivando escucha local/);
+  assert.match(wake, /Audio de conversación liberado · reactivando escucha local/);
   assert.match(wake, /retry\.current = window\.setTimeout\(listen, 350\)/);
 });
