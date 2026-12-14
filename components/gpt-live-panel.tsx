@@ -296,6 +296,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Lo que Niza va diciendo (su transcripción) y cuándo habló por última vez: si solo se despide, se corta al terminar de hablar.
   const nizaSaidRef = useRef("");
   const nizaVoiceAtRef = useRef(0);
+  const nizaSaidAtRef = useRef(0);
   const nizaFarewellTimerRef = useRef<number | null>(null);
 
   const refreshSummary = useCallback(async (quiet = false) => {
@@ -535,9 +536,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     // aunque la transcripción del profesional no haya llegado o no calce (antes esperaba los 15 s de silencio).
     if (message.type === "session.output_audio.delta" || message.type === "session.output_transcript.delta") {
       const now = Date.now();
+      // El turno de Niza se separa con su propio reloj de transcripción: el audio puede llegar antes que el texto.
       if (message.type === "session.output_transcript.delta" && typeof message.delta === "string") {
-        if (now - nizaVoiceAtRef.current > HANGUP_GAP_MS) nizaSaidRef.current = "";
+        if (now - nizaSaidAtRef.current > HANGUP_GAP_MS) nizaSaidRef.current = "";
         nizaSaidRef.current += message.delta;
+        nizaSaidAtRef.current = now;
       }
       nizaVoiceAtRef.current = now;
       if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
@@ -547,8 +550,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       }, HANGUP_AFTER_VOICE_MS + 50);
       return;
     }
-    // El profesional vuelve a hablar: lo anterior de Niza ya no es la última palabra.
-    if (message.type === "session.input_transcript.delta") nizaSaidRef.current = "";
+    // El profesional vuelve a hablar: lo anterior de Niza ya no es la última palabra y su despedida no corta.
+    if (message.type === "input_audio_buffer.speech_started" || message.type === "session.input_transcript.delta" || message.type === "session.input_transcript.done") {
+      nizaSaidRef.current = "";
+      if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
+      nizaFarewellTimerRef.current = null;
+    }
     if (callResumeConfirmationPendingRef.current && message.type === "session.input_transcript.done") {
       const transcript = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
       const decision = classifyCallResumeAnswer(transcript);

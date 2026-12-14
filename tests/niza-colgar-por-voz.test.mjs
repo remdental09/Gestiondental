@@ -57,6 +57,9 @@ test('si Niza solo se despide, se corta apenas termina de hablar', () => {
   assert.match(panel, /session\.output_transcript\.delta/);
   assert.match(panel, /if \(isNizaFarewell\(nizaSaidRef\.current\)\) hangUpByVoiceRef\.current\(\);/);
   assert.ok(HANGUP_AFTER_VOICE_MS <= 1000);
+  // Codex PR 931: turno separado por el reloj del texto, y si el profesional habla se anula la despedida pendiente.
+  assert.match(panel, /now - nizaSaidAtRef\.current > HANGUP_GAP_MS/);
+  assert.match(panel, /input_audio_buffer\.speech_started" \|\| message\.type === "session\.input_transcript\.delta" \|\| message\.type === "session\.input_transcript\.done"/);
 });
 
 test('los nuevos fragmentos no cancelan ni reinician una despedida ya aceptada', () => {
