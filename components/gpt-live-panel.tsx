@@ -58,7 +58,7 @@ import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
-import { HANGUP_SETTLE_MS, HANGUP_WORK_WAIT_MS, HangUpListener, isHangUpPhrase } from "@/lib/live-hangup";
+import { HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, isHangUpPhrase } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -483,12 +483,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     hangUpSettleTimerRef.current = null;
     hangUpRef.current.reset();
     const startedAt = Date.now();
+    // If a clinical operation/confirmation was active, retain its full existing work budget.
+    let protectedWork = false;
     const attempt = () => {
       hangUpTimerRef.current = null;
       if (voiceStatusRef.current !== "connected" || !sessionIdRef.current || !hangUpRequestedRef.current) return;
       // Trabajo en curso = guardado, función, delegación o respuesta todavía armándose («sí, chao» confirma y luego corta).
       const busy = workingNow();
-      if (busy && Date.now() - startedAt < HANGUP_WORK_WAIT_MS) { hangUpTimerRef.current = window.setTimeout(attempt, 500); return; }
+      protectedWork ||= saving.current || !!draftRef.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || pendingCallsRef.current > 0 || delegatingRef.current || awaitingToolReplyRef.current;
+      if (hangUpShouldWait(Date.now() - startedAt, busy || protectedWork && (saving.current || pendingCallsRef.current > 0), protectedWork)) {
+        hangUpTimerRef.current = window.setTimeout(attempt, 200);
+        return;
+      }
       finishRef.current();
     };
     attempt();
