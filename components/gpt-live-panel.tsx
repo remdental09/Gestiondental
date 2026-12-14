@@ -1333,7 +1333,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, resumeAfterInterruption: resumesMobileCall }),
+        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current }),
       });
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
@@ -1353,7 +1353,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
       callResumeGreetingRef.current = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : callResumeGreetingRef.current;
       if (resumesMobileCall) {
-        const resumeGreeting = typeof data.greeting === "string" ? data.greeting : callResumeGreetingRef.current;
+        const resumeGreeting = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : typeof data.greeting === "string" ? data.greeting : callResumeGreetingRef.current;
         greetingRef.current = guardedCallResumeInstruction(resumeGreeting, resumeInstruction(taskRef.current));
         callResumePendingRef.current = false;
       } else {
