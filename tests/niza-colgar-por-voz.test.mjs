@@ -32,6 +32,10 @@ test('el panel corta igual que el botón y espera un guardado en curso', () => {
   assert.match(panel, /session\.input_transcript\.delta/);
   assert.match(panel, /finishRef\.current\(\);\n    };\n    attempt\(\);/);
   assert.match(panel, /HANGUP_WORK_WAIT_MS/);
+  // «sí, chao» con una delegación o respuesta en curso: espera (Codex, PR 919).
+  assert.match(panel, /const busy = workingNow\(\);/);
+  const motors = readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8');
+  assert.match(motors, /HANGUP_DELEGATION_INSTRUCTION/);
   const route = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
   assert.match(route, /LIVE_HANGUP_INSTRUCTION,/);
 });

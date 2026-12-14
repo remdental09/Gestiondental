@@ -19,6 +19,7 @@ import { VOICE_CONFIRM_INSTRUCTION } from "./live-voice-confirm.ts";
 import { LIVE_CHART_INSTRUCTION } from "./live-chart.ts";
 import { NIZA_MANUAL_INSTRUCTION } from "./niza-manual.ts";
 import { VADEMECUM_INSTRUCTION } from "./vademecum.ts";
+import { HANGUP_DELEGATION_INSTRUCTION } from "./live-hangup.ts";
 
 export type InstructionScope = "base" | "clinico" | "gestion" | ("clinico" | "gestion")[];
 export type InstructionSection = { engines: InstructionScope; text: string };
@@ -67,7 +68,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     part("base", VOICE_CONFIRM_INSTRUCTION + " "),
     part("clinico", LIVE_CHART_INSTRUCTION),
     ...CHART_RULES,
-    part("base", NIZA_MANUAL_INSTRUCTION),
+    part("base", NIZA_MANUAL_INSTRUCTION + " " + HANGUP_DELEGATION_INSTRUCTION),
     ...DOCUMENT_AND_FORM_RULES,
   ];
 }

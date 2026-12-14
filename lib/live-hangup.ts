@@ -82,5 +82,8 @@ export class HangUpListener {
   reset(): void { this.text = ""; this.lastAt = 0; this.lastEndMs = null; }
 }
 
-/** Para el modelo de voz: despedirse corto, sin preguntar «¿algo más?», porque la app corta sola. */
+/** Para los motores (lib/niza-instructions.ts): una despedida no es una tarea. */
+export const HANGUP_DELEGATION_INSTRUCTION = "Despedida: si el profesional solo se despide o pide terminar, colgar o cortar la conversación («chao», «terminar», «cuelga», «hasta acá nomás»), no es una tarea: no llames funciones ni abras nada; la app cierra la conversación sola después de terminar lo que esté en curso. Si en la misma frase confirma algo pendiente («sí, chao»), ejecuta primero esa confirmación.";
+
+/** Para el modelo de voz (solo recibe las instrucciones de app/api/live/session/route.ts): despedirse corto, sin preguntar «¿algo más?», porque la app corta sola. */
 export const LIVE_HANGUP_INSTRUCTION = "Si el profesional se despide o pide terminar, colgar o cortar la conversación («chao», «terminar», «cuelga», «hasta acá nomás», «nos vemos»), responde solo «Chao» o «Hasta luego» y nada más: la app cierra la conversación sola y suelta el micrófono. No le preguntes si necesita algo más ni le pidas que toque el botón. «Terminar» seguido de otra cosa («terminar la evolución», «termina el tratamiento») es una orden de trabajo, no una despedida.";

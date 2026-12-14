@@ -465,7 +465,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const attempt = () => {
       hangUpTimerRef.current = null;
       if (voiceStatusRef.current === "closing" || !sessionIdRef.current) return;
-      const busy = liveDictationBridge.isSaving(screenRef.current?.patientId) || pendingCallsRef.current > 0;
+      // Trabajo en curso = guardado, función, delegación o respuesta todavía armándose («sí, chao» confirma y luego corta).
+      const busy = workingNow();
       if (busy && Date.now() - startedAt < HANGUP_WORK_WAIT_MS) { hangUpTimerRef.current = window.setTimeout(attempt, 500); return; }
       finishRef.current();
     };
