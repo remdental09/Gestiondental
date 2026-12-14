@@ -120,7 +120,9 @@ test('un cruce es aviso, no veto: pide el sí y con acceptOverlap agenda el sobr
   assert.equal(booked.created, true);
   assert.equal(booked.overbooked, true);
   assert.equal(h.writes.length, 1);
-  assert.doesNotMatch(h.sqls[0], /NOT EXISTS/); // el sobrecupo no lo frena la inserción condicional
+  // El sobrecupo sigue siendo atómico, pero solo frena un cruce del mismo paciente.
+  assert.match(h.sqls[0], /NOT EXISTS .*a\.patient_id = \?/);
+  assert.equal(h.writes[0][12], 17);
 });
 
 test('si Google no se pudo comprobar avisa y agenda solo con el sí', async () => {

@@ -974,14 +974,14 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       patientId = row.id;
     }
     const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-    // Sin sobrecupo, una inserción condicional evita duplicar una hora si dos solicitudes llegan juntas.
+    // Una inserción condicional evita duplicar una hora si dos solicitudes llegan juntas. Con sobrecupo solo se descarta
+    // un cruce del mismo paciente (Codex, PR 912): otro paciente sí puede quedar a la misma hora.
     const columns = "owner_id, patient_id, day, time, minutes, reason, created_at, box_id, professional, professional_id";
     const values = [ownerId, patientId, day, time, minutes, reason, now(), place.boxId, place.professional, place.professionalId];
-    const saved = acceptOverlap
-      ? await database.prepare(`INSERT INTO appointments (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(...values).first<{ id: number }>()
-      : await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id`)
-        .bind(...values, ownerId, day, start + minutes, start).first<{ id: number }>();
-    if (!saved) return { created: false, error: "El horario fue ocupado mientras se creaba la cita.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
+    const samePatientOnly = acceptOverlap ? " AND a.patient_id = ?" : "";
+    const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id`)
+      .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start).first<{ id: number }>();
+    if (!saved) return { created: false, error: acceptOverlap ? "Este paciente ya tiene otra cita en ese horario." : "El horario fue ocupado mientras se creaba la cita.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
     const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason, ...(place.professional ? { professional: place.professional } : {}), ...(place.box ? { box: place.box } : {}) }, patientName, patientId).catch(() => "error" as const);
     const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string }>();
     // Aviso (no veto): cuántos pacientes hay antes y después de la franja en que quedó la cita.
