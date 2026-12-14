@@ -315,7 +315,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
     }
     if (resumeAfterLive.current) {
       resumeAfterLive.current = false;
-      setNotice("Conversación cerrada · reactivando escucha local…");
+      setNotice("Audio de conversación liberado · reactivando escucha local…");
       retry.current = window.setTimeout(listen, 350);
     } else listen();
     return pause;
