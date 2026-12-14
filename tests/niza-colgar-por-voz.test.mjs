@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, isHangUpPhrase } from '../lib/live-hangup.ts';
+
+test('cuelga con despedidas y órdenes de cortar dichas solas (pedido de Luis, 14-dic-2026)', () => {
+  for (const phrase of ['Terminar.', 'Chao', 'Chao, Niza.', 'Ya, chao.', 'Cuelga', 'Colgar', 'Hasta acá nomás.', 'Hasta aquí no más', 'Listo, gracias, chao', 'Terminemos la conversación', 'Corta la llamada', 'Nos vemos', 'Adiós Niza', 'Bueno, eso sería todo, chao', 'Termina la llamada', 'Ok, hasta luego', 'Apágate', 'Gracias Niza, nos vemos mañana', 'Finalizar sesión', 'Ya, terminamos.', 'Suelta el micrófono', 'Cierra la conversación', 'Chaíto']) {
+    assert.equal(isHangUpPhrase(phrase), true, phrase);
+  }
+});
+
+test('no cuelga con órdenes de trabajo, dictados ni con «listo» o «gracias» (eso es volver al micrófono)', () => {
+  for (const phrase of ['Terminar la evolución', 'Termina el tratamiento', 'Corta la receta ahí', 'Listo', 'Gracias, eso es todo', 'Vuelve al micrófono', 'El paciente dijo chao y se fue', 'Cierra', 'Cierra la ventana', 'termina', 'hasta acá', 'Hasta ahí', 'Chao dolor', 'terminó la endodoncia', 'Nada más', 'Cancela la cita', 'Corta el hilo dental', '']) {
+    assert.equal(isHangUpPhrase(phrase), false, phrase);
+  }
+});
+
+test('junta los trozos de una frase y empieza otra tras una pausa', () => {
+  const l = new HangUpListener();
+  l.push('Hasta acá', 1000, 0, 400);
+  assert.equal(l.settled(1000 + HANGUP_SETTLE_MS - 1), null, 'espera a que termine la frase');
+  l.push(' nomás.', 1300, 450, 900);
+  assert.equal(isHangUpPhrase(l.settled(1300 + HANGUP_SETTLE_MS)), true);
+  // Una frase anterior no se pega a la nueva: «chao» de hace rato + «terminar la evolución» no cuelga.
+  l.push('Terminar la evolución', 1300 + HANGUP_GAP_MS + 10, 900 + HANGUP_GAP_MS + 10, 3500);
+  assert.equal(isHangUpPhrase(l.settled(10000)), false);
+});
+
+test('el panel corta igual que el botón y espera un guardado en curso', () => {
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /listenForHangUp\(message\);/);
+  assert.match(panel, /session\.input_transcript\.delta/);
+  assert.match(panel, /finishRef\.current\(\);\n    };\n    attempt\(\);/);
+  assert.match(panel, /HANGUP_WORK_WAIT_MS/);
+  const route = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /LIVE_HANGUP_INSTRUCTION,/);
+});

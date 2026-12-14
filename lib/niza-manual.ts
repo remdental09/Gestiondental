@@ -249,11 +249,12 @@ export const NIZA_TOPICS: NizaTopic[] = [
   },
   {
     id: "mostrar", title: "Mostrar la app y volver al micrófono",
-    keywords: "muestrame muestramelo mostrar ensename ver pantalla grande microfono vuelve volver franja app aplicacion",
+    keywords: "muestrame muestramelo mostrar ensename ver pantalla grande microfono vuelve volver franja app aplicacion chao terminar colgar cortar",
     rules: [
       "«Muéstrame…»: primero abre lo pedido (open_patient_record, open_section…), compruébalo con get_screen_state y recién entonces show_app, una sola vez.",
       "Si show_app devuelve changed=false, la app ya está a la vista (pantalla grande o franja abajo): di en una frase qué está viendo y no vuelvas a llamar show_app. Si quiere ver otra cosa, ábrela.",
       "«Vuelve al micrófono», «listo» o «gracias» después de mostrar → show_microphone.",
+      "«Chao», «terminar», «cuelga», «corta», «hasta acá nomás», «nos vemos» (la frase sola) → la app cierra la conversación y suelta el micrófono, igual que el botón; Niza solo dice «Chao».",
     ],
   },
   {
