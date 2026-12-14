@@ -562,7 +562,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     setDesktopWake(!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
   }, []);
   const wakeReady = voiceStatus === "idle" || voiceStatus === "closed";
-  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession(); });
+  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession(); }, releaseMicHold);
   const wakeControl = desktopWake && (
     <div className="max-w-64 text-right text-xs text-[#473a6d]">
       <button type="button" aria-pressed={wake.armed} className="rounded-full border bg-white px-3 py-2"
