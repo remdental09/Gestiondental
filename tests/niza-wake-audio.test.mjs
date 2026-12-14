@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchesNizaWake, wakeAlternatives, nextWakeNameAt, wakeRetryDelay, wakeErrorNeedsUser, WAKE_MAX_FAILURES } from '../components/use-niza-wake.ts';
+import { matchesNizaWake, wakeAlternatives, nextWakeNameAt, wakeRetryDelay, wakeErrorNeedsUser, WAKE_MAX_FAILURES, clippedStart, CLIPPED_START_MS } from '../components/use-niza-wake.ts';
 
 test('acepta pronunciaciones y puntuación de la frase, incluso seguida de una orden', () => {
   for (const phrase of ['Niza, despierta.', 'Nisa despierta', 'Niza, actívate', 'Niza despierta abre la agenda']) {
@@ -119,7 +119,7 @@ test('junta el nombre y el verbo cuando el reconocimiento los separa en dos troz
 });
 
 test('un corte pasajero del micrófono no apaga la escucha: reintenta con esperas crecientes', () => {
-  assert.equal(wakeRetryDelay(0), 200);
+  assert.ok(wakeRetryDelay(0) <= 100);
   const delays = Array.from({ length: WAKE_MAX_FAILURES }, (_, i) => wakeRetryDelay(i + 1));
   for (let i = 1; i < delays.length; i++) assert.ok(delays[i] >= delays[i - 1]);
   assert.ok(delays.every(d => d <= 4000));
@@ -136,4 +136,55 @@ test('un corte pasajero del micrófono no apaga la escucha: reintenta con espera
   assert.match(src, /if \(current\(\)\) recover\("El motor no confirmó la captura de audio/);
   // Un resultado reconocido limpia el contador de fallos.
   assert.match(src, /gotResult = true;\s*failures = 0;/);
+});
+
+test('más sensible: entiende «Misa», «Mica» y otras confusiones del reconocedor en español de Chile', () => {
+  for (const phrase of [
+    'Misa despierta', 'Misa, despiértate', 'Miza despierta', 'Mica despierta', 'Mitza despierta', 'Nitza despierta',
+    'Nesa despierta', 'Lissa despierta', 'Nica despierta', 'Mi sa despierta', 'Niece despierta', 'despierta Misa',
+    'Nisa dispierta', 'Niza despierto', 'Niza despiertas', 'Niza des pierta', 'Niza despierta te',
+    'Niza, eh, despierta', 'Misa ya despierta', 'Oye Misa despierta',
+  ]) assert.equal(matchesNizaWake(phrase), true, phrase);
+});
+
+test('más sensible sin dispararse con frases normales de consulta', () => {
+  for (const phrase of [
+    'la niña despierta', 'despierta niña', 'la mesa está despierta', 'mira despierta', 'la misa del domingo',
+    'Misa', 'Misa abre la agenda', 'el paciente se despierta', 'Misa se despertó', 'Niza despiertan',
+    'Niza despertador', 'la risa despierta al bebé', 'pisa despierta', 'la casa despierta', 'Niza que despierte',
+    'despiértate ya', 'Niza, eh, abre la agenda', 'Niza eh eh despierta',
+  ]) assert.equal(matchesNizaWake(phrase), false, phrase);
+});
+
+test('reacciona con el resultado provisorio apenas empieza el verbo, no con un resultado final a medias', () => {
+  const interim = (...texts) => Object.assign(texts.map(transcript => ({ transcript })), { isFinal: false });
+  const final = (...texts) => Object.assign(texts.map(transcript => ({ transcript })), { isFinal: true });
+  assert.equal(wakeAlternatives(interim('Niza despi'), false).match, true);
+  assert.equal(wakeAlternatives(interim('Misa desp'), false).match, false);
+  assert.equal(wakeAlternatives(final('Niza despi'), false).match, false);
+  assert.equal(wakeAlternatives(interim('Niza despi y abre'), false).match, false);
+  assert.equal(wakeAlternatives(interim('el paciente despi'), false).match, false);
+});
+
+test('rescata el primer «Niza, despierta» cuando el micrófono abre tarde y se come el nombre', () => {
+  const result = transcript => [{ transcript }];
+  assert.equal(clippedStart(1000, 1000 + CLIPPED_START_MS), true);
+  assert.equal(clippedStart(1000, 2500), false);
+  assert.equal(clippedStart(0, 1000), false);
+  for (const text of ['despierta', 'sa despierta', 'za, despiértate', 'a despierta'])
+    assert.equal(wakeAlternatives(result(text), { clippedStart: true }).match, true, text);
+  for (const text of ['despierta', 'sa despierta'])
+    assert.equal(wakeAlternatives(result(text), { clippedStart: false }).match, false, text);
+  for (const text of ['el paciente despierta', 'se despierta con dolor', 'despertador'])
+    assert.equal(wakeAlternatives(result(text), { clippedStart: true }).match, false, text);
+});
+
+test('no repite tras cada conversación la prueba que se comía la primera frase', () => {
+  const src = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
+  assert.match(src, /let singleUtterance = learned\.singleUtterance;/);
+  assert.match(src, /let useHints = !learned\.noHints;/);
+  assert.match(src, /singleUtterance = learned\.singleUtterance = true;/);
+  assert.match(src, /clippedStart: firstText && clippedStart\(audioStartedAt, soundStartedAt\)/);
+  const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /matchesNizaWake\(value\) \? "✓ despertaría a Niza" : "✗ no la despierta"/);
 });
