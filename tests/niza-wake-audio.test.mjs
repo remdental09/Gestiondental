@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { matchesNizaWake } from '../components/use-niza-wake.ts';
+import { matchesNizaWake, wakeAlternatives } from '../components/use-niza-wake.ts';
 
 test('acepta pronunciaciones y puntuación de la frase, incluso seguida de una orden', () => {
   for (const phrase of ['Niza, despierta.', 'Nisa despierta', 'Niza, actívate', 'Niza despierta abre la agenda']) {
@@ -27,4 +27,27 @@ test('usa resultados parciales, confirma captura con eventos de audio y mantiene
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /wake\.audioState === "sound"/);
   assert.match(panel, /wake\.audioState === "listening"/);
+});
+
+test('acepta variantes del nombre y saludos explícitos sin activar por el nombre solo', () => {
+  for (const phrase of ['Hola Niza, despierta', 'Oye Nissa despierta', 'Ni sa actívate']) assert.equal(matchesNizaWake(phrase), true, phrase);
+  for (const phrase of ['Hola Niza', 'Niza abre la agenda', 'la niña despierta', 'despierta']) assert.equal(matchesNizaWake(phrase), false, phrase);
+});
+
+test('considera alternativas y combina nombre y verbo separados solo con contexto reciente', () => {
+  const result = (...texts) => texts.map(transcript => ({ transcript }));
+  assert.deepEqual(wakeAlternatives(result('Misa despierta', 'Nisa despierta'), false), { match: true, name: false });
+  assert.deepEqual(wakeAlternatives(result('Niza'), false), { match: false, name: true });
+  assert.equal(wakeAlternatives(result('despierta'), true).match, true);
+  assert.equal(wakeAlternatives(result('despierta'), false).match, false);
+  assert.equal(wakeAlternatives(result('despiertan'), true).match, false);
+});
+
+test('el detector local distingue sonido sin texto y vuelve a intentar sin sugerencias si no son compatibles', () => {
+  const src = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
+  assert.match(src, /r\.maxAlternatives = 3/);
+  assert.match(src, /r\.continuous = !singleUtterance/);
+  assert.match(src, /phrases-not-supported/);
+  assert.match(src, /Hay sonido, pero no texto reconocido/);
+  assert.match(src, /Voz reconocida · falta la frase/);
 });
