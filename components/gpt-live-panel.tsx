@@ -516,11 +516,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     }
     // Si OpenAI entrega la frase completa, se decide de inmediato.
     if (message.type === "session.input_transcript.done") {
+      const text = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
+      if (!text.trim()) return; // Keep the delta fallback when the final event contains no text.
       if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
       hangUpSettleTimerRef.current = null;
       hangUpRef.current.reset();
-      const text = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
-      if (text && isHangUpPhrase(text)) hangUpByVoiceRef.current();
+      if (isHangUpPhrase(text)) hangUpByVoiceRef.current();
     }
   };
 
@@ -561,7 +562,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => {
     setDesktopWake(!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
   }, []);
-  const wakeReady = voiceStatus === "idle" || voiceStatus === "closed";
+  // Even if usage confirmation failed, local listening can resume once the old transport is gone.
+  const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
   const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession(); }, releaseMicHold);
   const wakeControl = desktopWake && (
     <div className="max-w-64 text-right text-xs text-[#473a6d]">
