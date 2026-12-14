@@ -62,6 +62,7 @@ import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, isHangUpPhrase } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
+import { MIC_SILENCE_RMS, micLevelText, micLevelVerdict, rms, type MicLevelVerdict } from "@/lib/live-mic-level";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
@@ -1388,6 +1389,43 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
 
   startSessionRef.current = startSession;
+  // Medidor del micrófono en la conversación: qué micrófono usa el navegador y si le llega sonido.
+  const [micLevel, setMicLevel] = useState<{ verdict: MicLevelVerdict; label: string; on: boolean } | null>(null);
+  useEffect(() => {
+    if (voiceStatus !== "connected") { setMicLevel(null); return; }
+    let context: AudioContext | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+    let analyser: AnalyserNode | null = null;
+    let watched: MediaStream | null = null;
+    let lastSignalAt = 0;
+    const startedAt = Date.now();
+    const buffer = new Float32Array(1024);
+    try { context = new AudioContext(); } catch { return; }
+    const tick = () => {
+      const stream = streamRef.current;
+      if (!context || !stream) return;
+      if (stream !== watched) {
+        try { source?.disconnect(); } catch { /* nada */ }
+        watched = stream;
+        try { source = context.createMediaStreamSource(stream); analyser = context.createAnalyser(); analyser.fftSize = 1024; source.connect(analyser); } catch { source = null; analyser = null; }
+      }
+      if (context.state === "suspended") void context.resume().catch(() => undefined);
+      const track = stream.getAudioTracks()[0];
+      let on = false;
+      if (analyser) {
+        analyser.getFloatTimeDomainData(buffer);
+        on = rms(buffer) >= MIC_SILENCE_RMS;
+        if (on) lastSignalAt = Date.now();
+      }
+      const verdict = micLevelVerdict(lastSignalAt, startedAt, Date.now());
+      const label = track?.label ?? "";
+      setMicLevel(prev => prev && prev.verdict === verdict && prev.label === label && prev.on === on ? prev : { verdict, label, on });
+    };
+    const timer = window.setInterval(tick, 250);
+    tick();
+    return () => { window.clearInterval(timer); try { source?.disconnect(); } catch { /* nada */ } void context?.close().catch(() => undefined); };
+  }, [voiceStatus]);
+  const micLevelLine = micLevel && <p role="status" data-testid="niza-mic-level" className={"flex max-w-xs items-center gap-1.5 text-xs " + (micLevel.verdict === "silent" ? "text-[#b42332]" : "text-[#4f4e62]")}><span aria-hidden="true" className={"inline-block size-2 shrink-0 rounded-full " + (micLevel.on ? "bg-emerald-500" : micLevel.verdict === "silent" ? "bg-[#b42332]" : "bg-[#c9c4d6]")} />{micLevelText(micLevel.verdict, micLevel.label)}</p>;
   useEffect(() => {
     if (!isMobilePhoneBrowser()) return;
     let resumeTimer: number | null = null;
@@ -1652,6 +1690,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
+        {micLevelLine}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
@@ -1730,6 +1769,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           ? <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="rounded-lg bg-[#b42332] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Finalizar conversación</button>
           : <button type="button" onClick={() => void startSession()} disabled={voiceStatus === "starting"} className="rounded-lg bg-[#473a6d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Iniciar asistente de voz</button>}
         <span className="text-sm text-[#4f4e62]" role="status" aria-live="polite">{statusLabel[voiceStatus]}</span>
+        {micLevelLine}
         {usage && <span className="text-sm font-medium text-[#473a6d]">{duration(usage.seconds)} · estimado {money(liveEstimate)}</span>}
       </div>
 
