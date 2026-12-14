@@ -69,6 +69,14 @@ test("estado, lista de los que suenan y lo que se dice en voz alta", () => {
   assert.equal(reminderSummary({ ...base, eventDay: "" }), "Nota, sin aviso.");
 });
 
+test("uno de una sola vez ya avisado sigue pendiente (post-it de Inicio) hasta el día del evento", () => {
+  const now = new Date(chile("2026-12-16", "10:00"));
+  const avisado = { ...base, nextAt: null, lastShownAt: chile("2026-12-15", "09:00") };
+  assert.equal(reminderState(avisado, now), "programado");
+  assert.deepEqual(dueReminders([avisado], now), []);
+  assert.equal(reminderState(avisado, new Date(chile("2026-12-19", "00:00"))), "terminado");
+});
+
 test("un recordatorio vencido no suena después del día del evento y reabrir parte de cero", () => {
   const late = new Date(chile("2026-12-25", "10:00"));
   const stale = { ...base, nextAt: chile("2026-12-17", "09:00") };
