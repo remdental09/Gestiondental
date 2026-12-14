@@ -124,5 +124,6 @@ test('al guardar, la sección CIE-11 refleja solo las etiquetas confirmadas', ()
   assert.equal(finalizeEvolution(body, [], '').includes(DIAGNOSES_HEADER), true, 'sin lista se respeta la nota');
   assert.equal(finalizeEvolution(body, [], []).includes(DIAGNOSES_HEADER), false, 'lista vacía: el profesional quitó todo');
   const kept = finalizeEvolution(body, [], [{ id: 'a', tooth: 26, code: '', title: 'Gingivitis inducida por placa (biofilm)', label: '', evidence: '' }]);
-  assert.match(kept, /FDI 2\.6: Gingivitis inducida por placa \(biofilm\) \(sin código CIE-11\)/);
+  assert.match(kept, /Pieza 2\.6: Gingivitis inducida por placa \(biofilm\)$/m);
+  assert.doesNotMatch(kept, /CIE/);
 });

@@ -1,5 +1,6 @@
 import { isPmmaCrown, isProvisionalCrown } from "../../app/crown-evidence.ts";
 import { normalizeShades } from "./shade.ts";
+import { clinicalDiagnosisText, withoutIcdCodes } from "../clinical-procedure-text.ts";
 import { asksKnownAbbreviation, expandClinicShorthand } from "./clinic-shorthand.ts";
 import { dentalDictionaryHints } from "./dental-lexicon.ts";
 import { ALL_TOOTH_STATUSES, APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES, hasNoSurfaces, isLesionStatus } from "../tooth-status.ts";
@@ -1623,7 +1624,10 @@ export function planFichaUpdate(patient: { allergies?: string | null; history?: 
   return { allergies: allergies || "Sin registrar", history };
 }
 
-export const DIAGNOSES_HEADER = "Diagnósticos (CIE-11)";
+/** Sección de la nota con los diagnósticos confirmados, en palabras y sin códigos CIE (Luis, dic-2026). Los códigos quedan en las etiquetas de diagnóstico. */
+export const DIAGNOSES_HEADER = "Diagnósticos registrados";
+/** Encabezado de las notas guardadas antes de dic-2026 («FDI 4.1: … (CIE-11 DA08.0)»): se sigue reconociendo. */
+export const LEGACY_DIAGNOSES_HEADER = "Diagnósticos (CIE-11)";
 
 const DIAGNOSIS_STEM = "(?:pulp|necros|absces|periodont|fractur|fisur|quiste|retracc|recesi|agrand|hiperplas|atrici|desgast|abras|erosi|abfracc|infracc|pericoron|rest|raiz)";
 const DIAGNOSIS_DOUBT = new RegExp(`\\b(?:descart\\p{L}*|sospecha|probable|posible|diagnostico diferencial|d\\/d|no\\s+se\\s+confirma|sin\\s+confirmar|por\\s+confirmar|a\\s+descartar|sin\\s+(?:signos?\\s+de\\s+|evidencia\\s+de\\s+)?(?:\\p{L}+\\s+)?${DIAGNOSIS_STEM})`, "iu");
@@ -1888,14 +1892,14 @@ function withoutSection(lines: string[], header: string): string[] {
 
 /** Agrega (o reemplaza) la sección de diagnósticos CIE-11 dictados, antes de la transcripción literal. */
 export function withDiagnosesSection(body: string, diagnoses: DiagnosisItem[]): string {
-  const lines = withoutSection(body.replace(/\r\n/g, "\n").split("\n"), DIAGNOSES_HEADER);
+  const lines = withoutSection(withoutSection(body.replace(/\r\n/g, "\n").split("\n"), DIAGNOSES_HEADER), LEGACY_DIAGNOSES_HEADER);
   // Un mismo código sin pieza sobra si ya está con pieza («FDI 4.3: Pérdida de dientes…» y «Pérdida de dientes…»).
   const withTooth = new Set(diagnoses.filter((item) => item.tooth).map((item) => item.code));
-  const textOnly = diagnoses.filter((item) => !item.code.startsWith("DA08.0") && !(!item.tooth && withTooth.has(item.code))).map((item) => ({ ...item, label: item.label || diagnosisLabel(item) }));
+  const textOnly = diagnoses.filter((item) => !item.code.startsWith("DA08.0") && !(!item.tooth && withTooth.has(item.code))).map((item) => ({ ...item, label: clinicalDiagnosisText(item.label || diagnosisLabel(item)) }));
   if (!textOnly.length) return lines.join("\n").trim();
   const cut = lines.findIndex((line) => line.trim() === TRANSCRIPT_HEADER);
   const at = cut >= 0 ? cut : lines.length;
-  lines.splice(at, 0, ...(at > 0 && lines[at - 1].trim() !== "" ? [""] : []), DIAGNOSES_HEADER, ...textOnly.map((item) => item.label), "");
+  lines.splice(at, 0, ...(at > 0 && lines[at - 1].trim() !== "" ? [""] : []), DIAGNOSES_HEADER, ...[...new Set(textOnly.map((item) => item.label))], "");
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -1919,7 +1923,7 @@ export function finalizeEvolution(body: string, accepted: OdontogramChange[], di
       at = stop + 1;
     } else at = kept.length;
   }
-  const registry = examLines(accepted);
+  const registry = examLines(accepted).map(withoutIcdCodes);
   if (registry.length) kept.splice(Math.min(at, kept.length), 0, EXAM_REGISTRY_HEADER, ...registry, "");
   const note = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return note.slice(0, 30000);

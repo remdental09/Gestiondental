@@ -6,6 +6,9 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## Evolución sin códigos y según el presupuesto (12 de diciembre de 2026)
+- Decisión de Luis: el texto guardado de la evolución va en lenguaje clínico, sin códigos de arancel ni CIE. Secciones «Prestaciones realizadas» («Restauración de resina compuesta en pieza 2.1.») y «Diagnósticos registrados» («Pieza 4.1: Caries dental»); el registro del odontograma tampoco lleva el CIE. Los códigos siguen en las etiquetas de diagnóstico y en los ítems del presupuesto. Las notas antiguas con «Prestaciones (arancel)» / «Diagnósticos (CIE-11)» se reconocen y se reemplazan al volver a guardarlas; no se reescriben solas. Fuente: `lib/clinical-procedure-text.ts`.
+- Niza puede escribir la evolución «según el presupuesto»: `list_budget_treatments` (MCP, solo lectura, sin valores; `lib/budget-treatments.ts`) da cada tratamiento con su frase clínica; lo hecho hoy (onDate) o lo que el profesional elija pasa a `structure_clinical_evolution`. Sigue prohibido leer valores, calcular, editar o enviar presupuestos por voz.
 ## Niza y Smart Budget (fase 6, primera entrega)
 - Consulta de aranceles personales y planes de la ficha abierta, apertura de editor nuevo/existente y edición de filas con revisión exacta, sin duplicar por repetición de llamada. Precios y totales delegados al motor de presupuestos. Guardado por voz con revisión exacta, confirmación única y relectura del folio; creación idempotente con migración 0065 y control de versión para edición. Protocolos personales por voz y envío del PDF visible con revisión exacta, destinatario y confirmación única incorporados. Pendientes gate, revisión independiente, prueba real de voz y correo; el bloqueo de reenvío incierto vive en el diálogo, no es idempotencia persistente de correo. Se mantiene protección genérica de pantalla y pagos.
 

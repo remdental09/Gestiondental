@@ -38,7 +38,7 @@ export function describeScreen(screen: LiveScreen | undefined, withPatient = fal
 }
 
 /** Consultas que son de UNA ficha: si Niza no pasa patientId y hay una ficha abierta, se usa esa (no la adivina: es la que se ve). */
-export const PATIENT_SCOPED_READS = new Set(["list_patient_images", "list_patient_evolutions", "get_patient_record", "get_dental_chart", "list_patient_payments"]);
+export const PATIENT_SCOPED_READS = new Set(["list_patient_images", "list_patient_evolutions", "get_patient_record", "get_dental_chart", "list_patient_payments", "list_budget_treatments"]);
 
 /**
  * Completa patientId con la ficha abierta cuando falta (fallo real del 10-dic-2026: list_patient_images sin patientId en

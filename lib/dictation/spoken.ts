@@ -446,7 +446,7 @@ const NAME_STOP = /^(?:la|el|los|las)\s+paciente\b|^paciente\b|^(?:viene|vino|ac
 const FRAME_CLOSE = /[\s,.;:]*\b(?:y\s+)?eso\s+(?:es|ser[ií]a)\s+todo(?:\s+lo\s+que\s+(?:quiero|quer[ií]a|voy\s+a)\s+(?:evolucionar|dictar|decir|registrar|anotar)(?:\s+(?:por\s+)?(?:ahora|hoy))?)?(?:\s+(?:por\s+)?(?:ahora|hoy))?(?:\s*,?\s*gracias)?[\s,.;:]*/giu;
 
 /** Línea que es solo el nombre de una sección de la nota (con o sin «:»). */
-const SECTION_HEADING_LINE = /^[ \t]*(?:Motivo de consulta|Anamnesis y antecedentes|Alergias|Medicamentos|Examen(?: \(odontograma\))?|Diagn[óo]sticos?(?: \(CIE-11\))?|Procedimientos realizados|Plan de tratamiento|Indicaciones|Presupuesto|Pr[óo]xima cita|Condici[óo]n al egreso)[ \t]*:?[ \t]*$\n?/gim;
+const SECTION_HEADING_LINE = /^[ \t]*(?:Motivo de consulta|Anamnesis y antecedentes|Alergias|Medicamentos|Examen(?: \(odontograma\))?|Diagn[óo]sticos?(?: \(CIE-11\)| registrados)?|Procedimientos realizados|Prestaciones realizadas|Prestaciones \(arancel\)|Plan de tratamiento|Indicaciones|Presupuesto|Pr[óo]xima cita|Condici[óo]n al egreso)[ \t]*:?[ \t]*$\n?/gim;
 
 export function stripDictationFrame(text: string): { text: string; corrections: TranscriptCorrection[]; spokenName: string; nameEnd: number } {
   let out = text;

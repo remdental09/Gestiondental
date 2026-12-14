@@ -1,4 +1,4 @@
-import { DIAGNOSES_HEADER, EXAM_REGISTRY_HEADER, formatFdi, teethInText, TRANSCRIPT_HEADER } from "./proposal.ts";
+import { DIAGNOSES_HEADER, LEGACY_DIAGNOSES_HEADER, EXAM_REGISTRY_HEADER, formatFdi, teethInText, TRANSCRIPT_HEADER } from "./proposal.ts";
 import { numberRuns } from "./spoken.ts";
 
 /**
@@ -159,7 +159,7 @@ function narrative(body: string): string {
   for (const line of lines) {
     const trimmed = line.trim();
     if (trimmed === TRANSCRIPT_HEADER) break;
-    if (trimmed === DIAGNOSES_HEADER || trimmed === EXAM_REGISTRY_HEADER) { skipping = true; continue; }
+    if (trimmed === DIAGNOSES_HEADER || trimmed === LEGACY_DIAGNOSES_HEADER || trimmed === "Prestaciones realizadas" || trimmed === "Prestaciones (arancel)" || trimmed === EXAM_REGISTRY_HEADER) { skipping = true; continue; }
     if (skipping) { if (trimmed === "") skipping = false; continue; }
     out.push(line);
   }
