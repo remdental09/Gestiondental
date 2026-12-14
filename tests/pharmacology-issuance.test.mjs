@@ -28,6 +28,7 @@ test("emisión en servidor: la receta se emite sin cribado farmacológico ni fun
  const panel=readFileSync(new URL("../components/documentation-panel.tsx",import.meta.url),"utf8");
  assert.doesNotMatch(route,/rxReview|screenRx|needsRxReason|rxFingerprint|issueReviewedRx/);
  assert.match(route,/requiresHabilitacionQr\(doc.kind\)/);
+ assert.match(route,/isPrescriptionKind\(doc.kind\) && doc.createdBy !== personalIdOf\(user\)/);
  assert.doesNotMatch(panel,/PrescriptionIssuanceReview|Completa la revisión farmacológica/);
 });
 

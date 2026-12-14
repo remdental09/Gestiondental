@@ -36,6 +36,7 @@ export async function runRouteCases(db:D1Database,reset:()=>Promise<void>,state:
  await reject("HTTP origen externo emisión",()=>emit({id:1},author,"https://example.invalid"),403);
  await reject("HTTP revisión paciente ajeno",()=>preview(author,{id:1,patientId:2}),404);
  await reject("HTTP emisión espacio ajeno",()=>emit({id:1},{...author,space:"fiction-other-space"}),404);
+ await reject("HTTP emisión autor distinto",()=>emit({id:1},{...author,actor:"fiction-other-author"}),403);
  await reject("HTTP profesional no habilitado",async()=>{await db.prepare("UPDATE professional_registrations SET status='pendiente'").run();return emit({id:1});},403);
  // La receta se emite sin cribado farmacológico ni fundamento: el criterio clínico es del profesional.
  await reset();

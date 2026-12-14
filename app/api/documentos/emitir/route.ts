@@ -1,10 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
-import { getChatGPTUser, spaceRoleOf } from "@/app/chatgpt-auth";
+import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { isStaffRole } from "@/lib/role-policy";
 import { getDb } from "@/db";
 import { patientDocuments } from "@/db/schema";
-import { habilitacionNoun, requiresHabilitacionQr } from "@/lib/clinical-documents";
+import { habilitacionNoun, requiresHabilitacionQr, isPrescriptionKind } from "@/lib/clinical-documents";
 import { documentHash, newVerifyToken } from "@/lib/document-verification";
 import { loadApprovedRegistrations, loadRegistration, publicRegistration } from "@/app/prestador-db";
 import { loadProfileTitles } from "@/app/clinician-profile-db";
@@ -37,6 +37,8 @@ export async function POST(request: Request) {
       if (reg?.status !== "aprobado") return fail(`Para emitir ${noun}, sube tu certificado de inscripción de la Superintendencia de Salud y espera su aprobación.`, 403);
       if (!publicRegistration(reg).qrUrl) return fail(`Para emitir ${noun} falta el QR de tu certificado de la Superintendencia. Vuelve a subir el certificado (PDF).`, 403);
     }
+    // Solo el profesional autor emite su receta (identidad, no criterio farmacológico).
+    if (isPrescriptionKind(doc.kind) && doc.createdBy !== personalIdOf(user)) return fail("Solo el profesional que redactó la receta puede emitirla.", 403);
     // La receta se emite como cualquier documento: la decisión farmacológica es del profesional (sin cribado obligatorio ni fundamento exigido).
     const issuedAt = new Date().toISOString();
     const verifyToken = newVerifyToken();
