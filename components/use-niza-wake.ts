@@ -192,6 +192,8 @@ export function useNizaWake(ready: boolean, wake: () => void) {
       r.onresult = event => {
         if (!current()) return;
         gotResult = true;
+        window.clearTimeout(watchdog.current);
+        setAudioState("sound");
         window.clearTimeout(speechWatchdog.current);
         speechTimerActive = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -232,6 +234,14 @@ export function useNizaWake(ready: boolean, wake: () => void) {
       };
       r.onend = () => {
         if (!current()) return;
+        if (speechTimerActive && !gotResult) {
+          if (!singleUtterance) {
+            singleUtterance = true;
+            lastDiagnostic = "Sin transcripción · probando escucha por frase. Repite «Niza, despierta».";
+          } else {
+            lastDiagnostic = "Hay sonido, pero no texto reconocido. Revisa el micrófono y repite la frase.";
+          }
+        }
         pause();
         shortEnds = !gotResult && Date.now() - beganAt < 2000 ? shortEnds + 1 : 0;
         if (shortEnds >= 3) {
