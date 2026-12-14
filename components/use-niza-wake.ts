@@ -55,7 +55,7 @@ export function nextWakeNameAt(previous: number, recognizedName: boolean, final:
   return previous;
 }
 
-export function useNizaWake(ready: boolean, wake: () => void) {
+export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: () => void = () => undefined) {
   const [armed, setArmed] = useState(false);
   const [notice, setNotice] = useState("");
   const [audioState, setAudioState] = useState<"off" | "starting" | "listening" | "sound">("off");
@@ -70,6 +70,7 @@ export function useNizaWake(ready: boolean, wake: () => void) {
   const epoch = useRef(0);
   const active = useRef<Recognition | null>(null);
   const retry = useRef(0);
+  const resumeAfterLive = useRef(false);
   const callback = useRef(wake);
   useEffect(() => { callback.current = wake; }, [wake]);
 
@@ -116,6 +117,7 @@ export function useNizaWake(ready: boolean, wake: () => void) {
     clearDiagnostic();
     epoch.current++;
     language.current = "";
+    resumeAfterLive.current = false;
     pause();
     setArmed(false);
     setNotice(message);
@@ -152,7 +154,11 @@ export function useNizaWake(ready: boolean, wake: () => void) {
   const [lang, setLanguage] = useState("");
   useEffect(() => {
     if (!armed) setLanguage("");
-    if (!armed || !ready || !lang || lang !== language.current) return;
+    if (!ready) {
+      if (armed) resumeAfterLive.current = true;
+      return;
+    }
+    if (!armed || !lang || lang !== language.current) return;
     const Engine = engine();
     if (!Engine) return;
     let shortEnds = 0;
@@ -162,6 +168,7 @@ export function useNizaWake(ready: boolean, wake: () => void) {
     let lastDiagnostic = "";
     function listen() {
       if (!Engine) return;
+      releaseMicHold();
       const r = new Engine();
       active.current = r;
       r.lang = lang;
@@ -306,7 +313,11 @@ export function useNizaWake(ready: boolean, wake: () => void) {
       }, 10000);
       try { r.start(); } catch { stop("No se pudo iniciar la escucha local."); }
     }
-    listen();
+    if (resumeAfterLive.current) {
+      resumeAfterLive.current = false;
+      setNotice("Audio de conversación liberado · reactivando escucha local…");
+      retry.current = window.setTimeout(listen, 350);
+    } else listen();
     return pause;
   }, [armed, ready, lang]);
   useEffect(() => {

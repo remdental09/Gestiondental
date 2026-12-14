@@ -60,6 +60,14 @@ export const HANGUP_SETTLE_MS = 1200;
 /** Si Niza está guardando algo, se espera a que termine hasta este tope antes de cortar. */
 export const HANGUP_WORK_WAIT_MS = 20000;
 
+/** A simple farewell must not wait 20 seconds for a stale model-response flag. */
+export const HANGUP_REPLY_WAIT_MS = 2500;
+/** Do not shorten the existing clinical-work budget, even with wake listening enabled. */
+export function hangUpShouldWait(elapsed: number, busy: boolean, clinicalWork: boolean): boolean {
+  return busy && elapsed < (clinicalWork ? HANGUP_WORK_WAIT_MS : HANGUP_REPLY_WAIT_MS);
+}
+
+
 /** Junta los trozos (`delta`) de la transcripción de la voz del profesional en frases. */
 export class HangUpListener {
   private text = "";

@@ -58,7 +58,7 @@ import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
-import { HANGUP_SETTLE_MS, HANGUP_WORK_WAIT_MS, HangUpListener, isHangUpPhrase } from "@/lib/live-hangup";
+import { HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, isHangUpPhrase } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -283,6 +283,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Colgar por voz (lib/live-hangup.ts): «chao», «terminar», «cuelga», «hasta acá nomás» hacen lo mismo que el botón.
   const hangUpRef = useRef(new HangUpListener());
   const hangUpTimerRef = useRef<number | null>(null);
+  const hangUpSettleTimerRef = useRef<number | null>(null);
+  const hangUpRequestedRef = useRef(false);
 
   const refreshSummary = useCallback(async (quiet = false) => {
     setLoadingSummary(true);
@@ -327,6 +329,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     closeTimerRef.current = null;
     if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
     hangUpTimerRef.current = null;
+    if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
+    hangUpSettleTimerRef.current = null;
+    hangUpRequestedRef.current = false;
     hangUpRef.current.reset();
     channelRef.current?.close();
     channelRef.current = null;
@@ -424,6 +429,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const finishSession = () => {
     if (voiceStatusRef.current === "closing") return;
     voiceStatusRef.current = "closing";
+    if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
+    hangUpTimerRef.current = null;
+    if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
+    hangUpSettleTimerRef.current = null;
+    hangUpRequestedRef.current = false;
+    hangUpRef.current.reset();
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
     silenceTimerRef.current = null;
     orchestratorRef.current.endSession();
@@ -438,6 +449,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     setVoiceStatus("closing");
     try {
       channel.send(JSON.stringify({ type: "session.close", event_id: "speakdent_close" }));
+      // Stop capture immediately; keep the data channel alive to confirm final usage.
+      micSenderRef.current = null;
+      halfDuplexRef.current?.stop();
+      halfDuplexRef.current = null;
+      releaseMicStream(streamRef.current);
+      releaseMicHold();
+      streamRef.current = null;
+      setCallAudioSession(false);
     } catch {
       setVoiceStatus("unconfirmed");
       releaseMedia();
@@ -458,16 +477,24 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // El profesional se despidió o pidió cortar: igual que tocar el botón. Si Niza está guardando algo, primero termina eso
   // (hasta 20 s), para no perder un guardado a medias.
   const hangUpByVoice = () => {
-    if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
-    hangUpTimerRef.current = null;
+    if (voiceStatusRef.current !== "connected" || !sessionIdRef.current || hangUpRequestedRef.current) return;
+    hangUpRequestedRef.current = true;
+    if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
+    hangUpSettleTimerRef.current = null;
     hangUpRef.current.reset();
     const startedAt = Date.now();
+    // If a clinical operation/confirmation was active, retain its full existing work budget.
+    let protectedWork = false;
     const attempt = () => {
       hangUpTimerRef.current = null;
-      if (voiceStatusRef.current === "closing" || !sessionIdRef.current) return;
+      if (voiceStatusRef.current !== "connected" || !sessionIdRef.current || !hangUpRequestedRef.current) return;
       // Trabajo en curso = guardado, función, delegación o respuesta todavía armándose («sí, chao» confirma y luego corta).
       const busy = workingNow();
-      if (busy && Date.now() - startedAt < HANGUP_WORK_WAIT_MS) { hangUpTimerRef.current = window.setTimeout(attempt, 500); return; }
+      protectedWork ||= saving.current || !!draftRef.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || pendingCallsRef.current > 0 || delegatingRef.current || awaitingToolReplyRef.current;
+      if (hangUpShouldWait(Date.now() - startedAt, busy || protectedWork && (saving.current || pendingCallsRef.current > 0), protectedWork)) {
+        hangUpTimerRef.current = window.setTimeout(attempt, 200);
+        return;
+      }
       finishRef.current();
     };
     attempt();
@@ -476,11 +503,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   hangUpByVoiceRef.current = hangUpByVoice;
   /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
   const listenForHangUp = (message: Record<string, unknown>) => {
+    if (voiceStatusRef.current !== "connected" || hangUpRequestedRef.current) return;
     if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") {
       hangUpRef.current.push(message.delta, Date.now(), typeof message.start_ms === "number" ? message.start_ms : undefined, typeof message.end_ms === "number" ? message.end_ms : undefined);
-      if (hangUpTimerRef.current !== null) window.clearTimeout(hangUpTimerRef.current);
-      hangUpTimerRef.current = window.setTimeout(() => {
-        hangUpTimerRef.current = null;
+      if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
+      hangUpSettleTimerRef.current = window.setTimeout(() => {
+        hangUpSettleTimerRef.current = null;
         const phrase = hangUpRef.current.settled(Date.now());
         if (phrase && isHangUpPhrase(phrase)) hangUpByVoiceRef.current();
       }, HANGUP_SETTLE_MS + 50);
@@ -489,7 +517,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     // Si OpenAI entrega la frase completa, se decide de inmediato.
     if (message.type === "session.input_transcript.done") {
       const text = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
-      if (text && isHangUpPhrase(text)) hangUpByVoiceRef.current();
+      if (!text.trim()) return; // Keep the delta fallback when the final event contains no text.
+      if (hangUpSettleTimerRef.current !== null) window.clearTimeout(hangUpSettleTimerRef.current);
+      hangUpSettleTimerRef.current = null;
+      hangUpRef.current.reset();
+      if (isHangUpPhrase(text)) hangUpByVoiceRef.current();
     }
   };
 
@@ -530,8 +562,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => {
     setDesktopWake(!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
   }, []);
-  const wakeReady = voiceStatus === "idle" || voiceStatus === "closed";
-  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession(); });
+  // Even if usage confirmation failed, local listening can resume once the old transport is gone.
+  const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
+  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession(); }, releaseMicHold);
   const wakeControl = desktopWake && (
     <div className="max-w-64 text-right text-xs text-[#473a6d]">
       <button type="button" aria-pressed={wake.armed} className="rounded-full border bg-white px-3 py-2"
@@ -1367,21 +1400,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const watch = watchAudioRoute({
       stream: () => streamRef.current,
       audio: () => audioRef.current,
-      open: () => sessionOpenRef.current,
+      open: () => sessionOpenRef.current && voiceStatusRef.current !== "closing",
       visible: () => document.visibilityState === "visible",
       onVisibility: listener => { document.addEventListener("visibilitychange", listener); return () => document.removeEventListener("visibilitychange", listener); },
       onDeviceChange: listener => { if (!devices?.addEventListener) return () => {}; devices.addEventListener("devicechange", listener); return () => devices.removeEventListener("devicechange", listener); },
       replaceMic: async () => {
         const sender = micSenderRef.current, old = streamRef.current;
-        if (!sender || !peerRef.current) return false;
+        const canRecover = () => sessionOpenRef.current && voiceStatusRef.current !== "closing";
+        if (!sender || !peerRef.current || !canRecover()) return false;
         releaseMicHold();
         const fresh = await acquireMicStream();
-        if (micSenderRef.current !== sender || !sessionOpenRef.current) { releaseMicStream(fresh); return false; }
+        if (micSenderRef.current !== sender || !canRecover()) { releaseMicStream(fresh); return false; }
         const track = fresh.getAudioTracks()[0];
         if (!track) { releaseMicStream(fresh); return false; }
         try { await sender.replaceTrack(track); } catch { releaseMicStream(fresh); return false; }
         // La conversación pudo cerrarse mientras se cambiaba la pista: entonces el micrófono nuevo se suelta.
-        if (micSenderRef.current !== sender || !sessionOpenRef.current || streamRef.current !== old) { releaseMicStream(fresh); return false; }
+        if (micSenderRef.current !== sender || !canRecover() || streamRef.current !== old) { releaseMicStream(fresh); return false; }
         streamRef.current = fresh;
         halfDuplexRef.current?.apply();
         releaseMicStream(old);
