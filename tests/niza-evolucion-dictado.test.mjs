@@ -121,6 +121,14 @@ test("sin trámite: con el plan listo, una sola pregunta de guardar con los avis
   assert.match(withWarnings, / y 1 más\. ¿Guardo la evolución de Ana Prueba, fecha 2026-12-14, solo la nota/);
   assert.ok(withWarnings.endsWith("?"), "la pregunta va al final: el sí es a guardar");
   assert.ok(withWarnings.length <= 400, "cabe entera en la pregunta hablada");
+  const long = "Aclaración pendiente: " + "la superficie de la pieza no quedó clara en el relato dictado ".repeat(4);
+  const fullName = "María Fernanda de los Ángeles González Pérez";
+  const crowded = evolutionSaveQuestion({ patientName: fullName, clinicalDate: "2026-12-14", noteOnly: true, warnings: [long, long, long, long] });
+  assert.ok(crowded.length <= 400, `cabe en 400 (${crowded.length})`);
+  assert.ok(crowded.endsWith(`¿Guardo la evolución de ${fullName}, fecha 2026-12-14, solo la nota, sin aplicar el odontograma ni los diagnósticos propuestos?`), "nunca se recorta lo que se guarda ni la pregunta");
+  assert.match(crowded, /^Ojo: .+ y \d más\. ¿Guardo/);
+  const spoken = askVoiceConfirmation("save_clinical_review", { patientId: 1, reviewId: "r", revision: "v" }, crowded).question;
+  assert.equal(spoken, crowded, "askVoiceConfirmation no la corta");
   for (const text of [EVOLUTION_ENGINE_INSTRUCTION, EVOLUTION_VOICE_INSTRUCTION, EVOLUTION_SAVE_OFFER_MESSAGE]) {
     assert.match(text, /Así quedó tu evolución/);
     assert.doesNotMatch(text, /pregunta (solo )?las dudas/);

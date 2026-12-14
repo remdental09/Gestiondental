@@ -83,20 +83,28 @@ export function evolutionGuide() {
 }
 
 type SaveOfferPlan = { patientName?: string; clinicalDate?: string; noteOnly?: boolean; warnings?: string[] };
+/** Tope de la pregunta hablada (askVoiceConfirmation recorta a 400). */
+const VOICE_QUESTION_MAX = 400;
 const clip = (text: string, max: number) => text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 
 /** La única pregunta para guardar una evolución dictada (14-dic-2026, Luis: «Niza no tiene que darle tanto trámite [a lo que
  * propone el motor]… que le pida al dentista si quiere guardar o no con las objeciones. Nada más»). Los avisos van dentro,
  * resumidos (a lo más tres), y la pregunta queda al final para que el «sí» sea a guardar. */
 export function evolutionSaveQuestion(plan: SaveOfferPlan): string {
-  const warnings = (plan.warnings ?? []).map(item => item.replace(/\s+/g, " ").trim()).filter(Boolean);
-  const shown = warnings.slice(0, 3).map(item => clip(item, 110));
-  const more = warnings.length > shown.length ? ` y ${warnings.length - shown.length} más` : "";
-  const avisos = shown.length ? `Ojo: ${shown.join("; ")}${more}. ` : "";
-  const who = plan.patientName ? ` de ${plan.patientName}` : "";
+  const who = plan.patientName ? ` de ${clip(plan.patientName, 80)}` : "";
   const when = plan.clinicalDate ? `, fecha ${plan.clinicalDate}` : "";
   const scope = plan.noteOnly ? ", solo la nota, sin aplicar el odontograma ni los diagnósticos propuestos" : "";
-  return `${avisos}¿Guardo la evolución${who}${when}${scope}?`;
+  const ask = `¿Guardo la evolución${who}${when}${scope}?`;
+  // La pregunta y lo que se guarda nunca se recortan: los avisos ocupan solo lo que queda de las 400 letras de la pregunta hablada.
+  const budget = VOICE_QUESTION_MAX - ask.length - 1;
+  const warnings = (plan.warnings ?? []).map(item => item.replace(/\s+/g, " ").trim()).filter(Boolean);
+  for (let count = Math.min(3, warnings.length); count > 0; count--) {
+    const more = warnings.length > count ? ` y ${warnings.length - count} más` : "";
+    const room = Math.floor((budget - "Ojo: ".length - more.length - 1 - 2 * (count - 1)) / count);
+    if (room < 40) continue;
+    return `Ojo: ${warnings.slice(0, count).map(item => clip(item, Math.min(110, room))).join("; ")}${more}. ${ask}`;
+  }
+  return warnings.length && budget >= 40 ? `Hay ${warnings.length} avisos. ${ask}` : ask;
 }
 
 /** Lo que Niza hace con el plan listo: resumir corto, una pregunta y, con el sí, guardar sin volver a preguntar. */
