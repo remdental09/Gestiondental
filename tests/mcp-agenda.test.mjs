@@ -297,3 +297,92 @@ test('Niza: con correo y WhatsApp vale el canal más reciente', async () => {
     assert.equal((await exported.listAgenda('owner', { from: '2026-12-10', to: '2026-12-10', query: 'mixto' })).appointments[0].confirmedVia, 'whatsapp');
   } finally { agenda.splice(agenda.indexOf(mixed), 1); signals = noSignals(); }
 });
+
+test('agenda_confirmations: quién confirmó y por dónde, quién falta y con qué aviso, y quién no viene, en una sola llamada', async () => {
+  const day = '2026-12-15';
+  const extra = [
+    row({ id: 1100, patientId: 1100, patientName: 'Ana Correo', day, start: '09:00', calendarEventId: 9100 }),
+    row({ id: 1101, patientId: 1101, patientName: 'Beto Whatsapp', day, start: '10:00', status: 'confirmada_whatsapp' }),
+    row({ source: 'cal', id: 9102, patientId: 1102, patientName: 'Carla Mano', day, start: '11:00' }),
+    row({ id: 1103, patientId: 1103, patientName: 'Dani Espera Correo', day, start: '12:00' }),
+    row({ id: 1104, patientId: 1104, patientName: 'Eli Espera Whatsapp', day, start: '13:00', status: 'notificada_whatsapp' }),
+    row({ id: 1105, patientId: 1105, patientName: 'Fede Sin Aviso', day, start: '14:00' }),
+    row({ id: 1106, patientId: 1106, patientName: 'Gabi No Viene', day, start: '15:00', declined: true, status: 'notificada_whatsapp' }),
+    row({ id: 1107, patientId: 1107, patientName: 'Hugo No Viene Correo', day, start: '16:00', declined: true }),
+    row({ id: 1108, patientId: 1108, patientName: 'Iris Atendida', day, start: '08:00', status: 'atendida' }),
+    row({ id: 1109, patientId: 1109, patientName: 'Juan Cancelado', day, start: '17:00', status: 'cancelada' }),
+  ];
+  agenda.push(...extra);
+  signals = { ...noSignals(),
+    confirmed: { 9100: '2026-12-14T13:05:00Z', 9102: '2026-12-14T15:00:00Z' },
+    byMail: { 9100: '2026-12-14T13:05:00Z' }, byWhatsApp: { [-1101]: '2026-12-14T14:00:00Z' },
+    sent: { [-1103]: '2026-12-14T12:00:00Z' },
+    declinedByWhatsApp: [-1106], declinedByMail: [-1107],
+  };
+  try {
+    const now = new Date('2026-12-14T17:40:00Z');
+    const result = await exported.listAgendaConfirmations('owner', { day: 'manana' }, now);
+    assert.equal(result.from, day); assert.equal(result.to, day);
+    assert.equal(result.checkedAt, '2026-12-14T17:40:00.000Z');
+    assert.equal(result.checkedAtChile, '14:40');
+    assert.deepEqual(plain(result.totals), { citas: 9, confirmadas: 3, porConfirmar: 3, noVienen: 2, yaLlegaronOPasaron: 1 });
+    assert.deepEqual(plain(result.confirmadasPor), { correo: 1, whatsapp: 1, a_mano: 1 });
+    assert.deepEqual(plain(result.confirmadas.map(c => [c.paciente, c.via])), [['Ana Correo', 'correo'], ['Beto Whatsapp', 'whatsapp'], ['Carla Mano', 'a_mano']]);
+    assert.match(result.confirmadas[0].cuando, /10:05/);
+    assert.deepEqual(plain(result.porConfirmar.map(c => [c.paciente, c.avisos])), [['Dani Espera Correo', ['correo']], ['Eli Espera Whatsapp', ['whatsapp']], ['Fede Sin Aviso', ['ninguno']]]);
+    assert.match(result.porConfirmar[0].correoEnviado, /09:00/);
+    assert.deepEqual(plain(result.noVienen.map(c => [c.paciente, c.via])), [['Gabi No Viene', 'whatsapp'], ['Hugo No Viene Correo', 'correo']]);
+    assert.equal(result.confirmadas[0].ref, 'app:1100');
+    assert.equal(result.confirmadas[0].dia, undefined, 'un solo día: no repite la fecha');
+    assert.equal(result.signalsCheck, 'complete');
+    assert.equal(result.truncated, false);
+    assert.match(result.freshness, /en vivo/);
+
+    // Una respuesta nueva se ve en la siguiente llamada: nada queda guardado de la anterior.
+    signals = { ...signals, confirmed: { ...signals.confirmed, [-1105]: '2026-12-14T17:45:00Z' }, byWhatsApp: { ...signals.byWhatsApp, [-1105]: '2026-12-14T17:45:00Z' } };
+    const again = await exported.listAgendaConfirmations('owner', { day }, new Date('2026-12-14T17:50:00Z'));
+    assert.equal(again.totals.confirmadas, 4);
+    assert.equal(again.checkedAtChile, '14:50');
+    assert.ok(again.confirmadas.some(c => c.paciente === 'Fede Sin Aviso' && c.via === 'whatsapp'));
+
+    // list_agenda también dice por dónde avisó que no viene.
+    const viaList = await exported.listAgenda('owner', { from: day, to: day, confirmation: 'no_asistiran' });
+    assert.deepEqual(plain(viaList.appointments.map(a => a.declinedVia)), ['whatsapp', 'correo']);
+  } finally { agenda.splice(-extra.length); signals = noSignals(); }
+});
+
+test('agenda_confirmations: sin fechas lee hoy y mañana; valida y limita el rango; avisa si una fuente falla', async () => {
+  const now = new Date('2026-12-14T17:40:00Z');
+  const plainRange = await exported.listAgendaConfirmations('owner', {}, now);
+  assert.equal(plainRange.from, '2026-12-14'); assert.equal(plainRange.to, '2026-12-15');
+  assert.equal((await exported.listAgendaConfirmations('owner', { day: 'hoy' }, now)).from, '2026-12-14');
+  assert.equal((await exported.listAgendaConfirmations('owner', { day: 'mañana' }, now)).from, '2026-12-15');
+  assert.ok((await exported.listAgendaConfirmations('owner', { day: 'ayer por la tarde' }, now)).error);
+  assert.ok((await exported.listAgendaConfirmations('owner', { day: 'hoy', from: '2026-12-14' }, now)).error);
+  assert.ok((await exported.listAgendaConfirmations('owner', { from: '2026-12-01', to: '2027-02-01' }, now)).error);
+  signals = { ...noSignals(), unavailable: ['whatsapp'] };
+  try {
+    const partial = await exported.listAgendaConfirmations('owner', { day: '2026-12-10' }, now);
+    assert.equal(partial.signalsCheck, 'partial');
+    assert.match(partial.signalsNote, /no afirmes/);
+  } finally { signals = noSignals(); }
+});
+
+test('agenda_confirmations: un día lleno cabe en una o pocas llamadas, bajo el límite de la voz, sin perder citas', async () => {
+  const day = '2026-12-16';
+  const extra = Array.from({ length: 45 }, (_, i) => row({ id: 1200 + i, patientId: 1200 + i, patientName: `Paciente Número ${i} Con Apellidos Largos`, day, start: `${String(8 + Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}` }));
+  agenda.push(...extra);
+  signals = { ...noSignals(), sent: Object.fromEntries(extra.map(r => [-r.id, '2026-12-15T12:00:00Z'])) };
+  try {
+    const seen = [];
+    let offset = 0, calls = 0;
+    do {
+      const page = await exported.listAgendaConfirmations('owner', { day, offset }, new Date('2026-12-15T13:00:00Z'));
+      assert.ok(JSON.stringify(page).length <= 6000);
+      seen.push(...page.porConfirmar.map(c => c.ref));
+      offset = page.nextOffset; calls++;
+    } while (offset !== null && calls < 10);
+    assert.equal(new Set(seen).size, 45);
+    assert.ok(calls <= 2, `bastan ${calls} llamadas para 45 citas`);
+  } finally { agenda.splice(-extra.length); signals = noSignals(); }
+});
