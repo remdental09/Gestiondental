@@ -1,6 +1,6 @@
 "use client";
 
-import { useNizaWake } from "@/components/use-niza-wake";
+import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
@@ -647,7 +647,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             {wake.diagnostic.phase === "waiting" ? "Di solo «Niza, despierta». Evita hablar de pacientes durante la prueba." :
               wake.diagnostic.phase === "empty" ? "No se obtuvo texto durante la prueba." : <>
                 <p>Reconocido localmente ({wake.lang}):</p>
-                {wake.diagnostic.alternatives.map((value, index) => <p key={index} className="break-words">«{value}»</p>)}
+                {wake.diagnostic.alternatives.map((value, index) => <p key={index} className="break-words">«{value}» · {matchesNizaWake(value) ? "✓ despertaría a Niza" : "✗ no la despierta"}</p>)}
               </>}
             <button type="button" className="mt-1 underline" onClick={wake.clearDiagnostic}>Borrar prueba</button>
           </div>}
