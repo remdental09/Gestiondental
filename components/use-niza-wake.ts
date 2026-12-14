@@ -34,7 +34,8 @@ const normalizeWake = (text: string) => text.normalize("NFD").replace(/[\u0300-\
 const wakeName = "(?:niza|nisa|nissa|nizza|ni sa|ni za)";
 const optionalGreeting = "(?:(?:hola|oye|hey) )?";
 const nameOnly = new RegExp("^" + optionalGreeting + wakeName + "$");
-const wakePattern = new RegExp("^" + optionalGreeting + wakeName + " (?:despierta|activate)(?: |$)");
+const wakeVerb = "(?:despierta|activate)";
+const wakePattern = new RegExp("^" + optionalGreeting + "(?:" + wakeName + " " + wakeVerb + "|" + wakeVerb + " " + wakeName + ")(?: |$)");
 export function matchesNizaWake(transcript: string): boolean {
   return wakePattern.test(normalizeWake(transcript));
 }
@@ -44,6 +45,14 @@ export function wakeAlternatives(result: ArrayLike<{ transcript: string }>, prev
     match: alternatives.some(value => wakePattern.test(value) || (previousName && /^(?:despierta|activate)(?: |$)/.test(value))),
     name: alternatives.some(value => nameOnly.test(value)),
   };
+}
+
+// Retain a name observed in an interim result for a short period: some engines
+// revise a partial "Niza" to "despierta" rather than returning the two together.
+export function nextWakeNameAt(previous: number, recognizedName: boolean, final: boolean, now: number): number {
+  if (recognizedName) return now;
+  if (final || now - previous > 3000) return 0;
+  return previous;
 }
 
 export function useNizaWake(ready: boolean, wake: () => void) {
@@ -159,11 +168,18 @@ export function useNizaWake(ready: boolean, wake: () => void) {
       r.processLocally = true;
       r.continuous = !singleUtterance;
       r.interimResults = true;
-      r.maxAlternatives = 3;
+      r.maxAlternatives = 5;
       const Phrase = (window as unknown as { SpeechRecognitionPhrase?: new (phrase: string, boost: number) => unknown }).SpeechRecognitionPhrase;
       if (useHints && Phrase && "phrases" in r) {
         try {
-          r.phrases = [new Phrase("Niza despierta", 3), new Phrase("Niza actívate", 3)];
+          r.phrases = [
+            new Phrase("Niza", 5),
+            new Phrase("Nisa", 5),
+            new Phrase("Niza despierta", 7),
+            new Phrase("Nisa despierta", 7),
+            new Phrase("Niza actívate", 6),
+            new Phrase("despierta Niza", 6),
+          ];
         } catch { useHints = false; }
       }
       const current = () => active.current === r;
@@ -238,9 +254,9 @@ export function useNizaWake(ready: boolean, wake: () => void) {
             callback.current();
             return;
           }
-          if (result.isFinal && i > lastResultIndex) {
-            previousNameAt = recognized.name ? Date.now() : 0;
-            lastResultIndex = i;
+          if (i > lastResultIndex) {
+            previousNameAt = nextWakeNameAt(previousNameAt, recognized.name, result.isFinal, Date.now());
+            if (result.isFinal) lastResultIndex = i;
           }
         }
         lastDiagnostic = "Voz reconocida · falta la frase «Niza, despierta».";
