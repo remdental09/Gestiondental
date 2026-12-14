@@ -21,7 +21,11 @@ test('usa resultados parciales, confirma captura con eventos de audio y mantiene
   assert.match(src, /r\.interimResults = true/);
   assert.match(src, /r\.onaudiostart = listening/);
   assert.match(src, /r\.onsoundstart = r\.onspeechstart = sound/);
-  assert.doesNotMatch(src, /result\.isFinal &&/);
+  const handler = src.slice(src.indexOf('r.onresult = event'), src.indexOf('r.onerror = ({ error })'));
+  // The wake callback must run for interim matches, before the final-only bookkeeping.
+  assert.match(handler, /if \(recognized\.match\) \{\s*pause\(\);\s*setNotice\([^;]+\);\s*callback\.current\(\);\s*return;\s*\}/);
+  assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (result.isFinal &&'));
+  assert.match(handler, /if \(result\.isFinal && i > lastResultIndex\)/);
   assert.match(src, /El motor no confirmó la captura de audio/);
   assert.match(src, /if \(shortEnds >= 3\)/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
