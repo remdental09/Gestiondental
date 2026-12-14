@@ -80,5 +80,6 @@ test('Niza tiene close_window en todos los motores y sabe usarla al oír «cierr
   for (const engine of ['directo', 'clinico', 'gestion']) assert.match(nizaInstructions(engine, { engines: true }, ''), /close_window/);
   const ui = readFileSync(new URL('../lib/live-ui.ts', import.meta.url), 'utf8');
   assert.match(ui, /if \(name === "close_window"\) return closeTopWindow\(args, approved\);/);
-  assert.match(ui, /hasUnsavedTyping\(dialog\) && !approved\) return askVoiceConfirmation\("close_window"/);
+  assert.match(ui, /const confirmed = approved && closeAskedFor === dialog;/);
+  assert.match(ui, /hasUnsavedTyping\(dialog\) && !confirmed\) \{\s*closeAskedFor = dialog;\s*return askVoiceConfirmation\("close_window"/);
 });

@@ -308,13 +308,20 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
 const isOpenDialog = (dialog: HTMLElement) => dialog.isConnected && visible(dialog) && dialog.getAttribute("data-state") !== "closed";
 
+let closeAskedFor: HTMLElement | null = null;
 /** «Cierra»: cierra la ventana de más arriba con su propio botón (o Escape), preguntando antes si se perdería algo escrito. */
 async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
   const dialog = activeDialog();
   if (!dialog) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
   const title = dialogTitle(dialog);
   const named = title ? "«" + title + "»" : "abierta";
-  if (hasUnsavedTyping(dialog) && !approved) return askVoiceConfirmation("close_window", args, "La ventana " + named + " tiene datos sin guardar. ¿La cierro sin guardar?");
+  // El «sí» vale solo para la ventana por la que se preguntó: si encima quedó otra, se vuelve a preguntar por esa (Codex, PR 937).
+  const confirmed = approved && closeAskedFor === dialog;
+  closeAskedFor = null;
+  if (hasUnsavedTyping(dialog) && !confirmed) {
+    closeAskedFor = dialog;
+    return askVoiceConfirmation("close_window", args, "La ventana " + named + " tiene datos sin guardar. ¿La cierro sin guardar?");
+  }
   const closer = dialog.querySelector<HTMLElement>(DIALOG_CLOSE + ":not(:disabled)")
     ?? Array.from(dialog.querySelectorAll<HTMLElement>("button, [role=\"button\"]")).find(el => visible(el) && !el.matches(":disabled") && isCloseLabel(buttonLabel(el)));
   if (closer) closer.click();
