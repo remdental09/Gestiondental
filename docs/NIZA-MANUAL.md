@@ -65,10 +65,9 @@ Tema `evoluciones` · pantallas: Evoluciones, Historial
 
 Tema `evolucion-por-voz` · pantallas: Evoluciones
 
-- Atención nueva: abre la ficha y usa structure_clinical_evolution una vez; revisa la hoja. Para corregir un borrador de respaldo, get_current_evolution_draft y revise_current_draft.
-- Evolución ya guardada: list_patient_evolutions + get_evolution y revise_existing_evolution con el texto íntegro. Nunca append para corregir.
-- Lee get_clinical_review_plan; si ready, save_clinical_review con revision y sí con confirmationId. Si hay bloqueos, acláralos, no pulses Guardar. Comprueba verified y saved; save_reviewed_evolution solo es respaldo.
-- Antes de append, get_current_evolution_draft: si ya hay borrador, corrígelo (no crees otro). created=true = quedó en pantalla sin guardar.
+- Te dictan a ti: al «listo», structure_clinical_evolution una vez con el relato literal completo. Botón «Dictar» de la ficha: es suyo; tu micrófono se pausa.
+- Luego get_clinical_review_plan, resume y pregunta sus dudas; corrige con amend_clinical_review; con su sí, save_clinical_review. Secciones y qué agregar: get_evolution_guide.
+- Ya guardada: get_evolution y revise_existing_evolution con el texto íntegro. Nunca append para corregir.
 - Botones y recorridos de pantalla: guía de «Ayuda» → Dictar una evolución; Rectificar, corregir o eliminar un dictado o una evolución.
 
 ### Odontograma y numeración de piezas
@@ -324,6 +323,9 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Envíale el correo de confirmación de la cita a Juan Pérez» | agenda | Ficha abierta: press_button «Enviar confirmación» da la vista previa; decir a quién y cuándo y, con su sí, pulsar «Enviar a…». Si no aparece, list_buttons query «correo». | Repetía press_button «Enviar confirmación» en Evoluciones sin encontrarlo, y la vista previa quedaba como fallo. |
 | «Cierra la ventana de la anamnesis» | botones | press_button «Cerrar»: los dos «Cerrar» de la ventana hacen lo mismo y la app pulsa uno. Si hay cambios sin guardar, preguntar antes si los guarda. | Preguntaba entre dos «Cerrar» iguales y después repetía «Cerrar (Anamnesis médico-odontológica)» sin encontrarlo. |
 | «Anota la evolución de hoy: control de implante sin molestias» | evolucion-por-voz | get_current_evolution_draft primero; si no hay revisión pendiente, abre la ficha y usa structure_clinical_evolution. Si hay borrador de respaldo, revise_current_draft; no crees otro. | Llamaba append_clinical_evolution con un borrador ya abierto y no lo leía. |
+| «Evoluciona a Ana Prueba: pieza 3.6, anestesia infiltrativa, resina oclusal, control en seis meses. Listo» | evolucion-por-voz | find_patient y open_patient_record; structure_clinical_evolution una vez con todo lo dictado tal cual; get_clinical_review_plan, resumir y pedir el sí; save_clinical_review con confirmationId. | No sabía cuándo usar el motor de dictado ni qué agregar. |
+| «No, la resina fue mesio oclusal» | evolucion-por-voz | Con la revisión abierta: amend_clinical_review con el transcript de get_clinical_review_plan corregido (oclusal → mesio oclusal), mismo reviewId; volver a leer el plan. | Abría otra evolución o pedía tocar «Corregir texto». |
+| «Voy a dictar con el botón» | evolucion-por-voz | Es el micrófono de la evolución de la ficha: no proceses ese dictado; tu micrófono se pausa mientras graba. Si luego pide guardarla, look_at_screen y press_button en esa ventana. | Oía el dictado del botón y respondía como si fuera para ella. |
 | «¿Tengo hora libre hoy a las siete?» | agenda | get_appointment_availability de hoy a las 19:00 si es de tarde (si dudas, preguntar «¿de la mañana o de la tarde?»). Si responde que la hora debe ser futura, usar la hora de Chile que trae para corregir; no repetir la misma consulta. | Consultaba una hora ya pasada y recibía «La fecha y la hora deben ser futuras». |
 | «¿Qué radiografías tiene?» | imagenes | list_patient_images con la ficha abierta; decir los tipos y preguntar «¿Cuál abro?». | Respondía «Ficha inválida» al listar sin el número de ficha. |
 | «Muéstramelo en la pantalla grande» | mostrar | Abrir antes lo pedido y llamar show_app una vez; con changed=false la app ya se ve: decir qué está viendo y no repetir show_app. | Repetía show_app en Imagenología y respondía «Ya está a la vista la aplicación» cuatro veces. |

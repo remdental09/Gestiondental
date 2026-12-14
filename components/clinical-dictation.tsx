@@ -16,7 +16,8 @@ import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_D
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
 import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, type ReviewReceipt } from "@/lib/live-review-receipt";
-import { liveDictationBridge, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
+import { announceEvolutionMic } from "@/lib/live-evolution-mic";
+import { liveDictationBridge, type LiveAmendRequest, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
 import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
 import { VoiceCommandCard, type AnnulHandler } from "@/components/evolution-annul";
@@ -271,6 +272,12 @@ export function ClinicalDictation({
   const [supported, setSupported] = useState(true);
   const [unsupportedMessage, setUnsupportedMessage] = useState("");
   const [listening, setListening] = useState(false);
+  // Mientras este micrófono graba, Niza deja de escuchar (no toma el dictado como una orden para ella).
+  useEffect(() => {
+    if (!listening) return;
+    announceEvolutionMic(true);
+    return () => announceEvolutionMic(false);
+  }, [listening]);
   const [transcribing, setTranscribing] = useState(false);
   const [audioRetry, setAudioRetry] = useState<"main" | "answer" | null>(null);
   const [speechError, setSpeechError] = useState("");
@@ -1138,7 +1145,7 @@ export function ClinicalDictation({
     const data = await structure(request.transcript, true, current, request.onAccepted);
     if(!current())return {prepared:false,shown:false,saved:false,message:"Cambió la ficha o la revisión; comprueba el dictado antes de repetirlo."};
     if (!data || data.aiError) return {reviewId,prepared:true,shown:true,saved:false,motorFailed:true,handedToFicha:true,message:"El motor clínico no corrigió el texto. Consulta get_clinical_review_plan del mismo reviewId para ofrecer guardar el dictado literal con advertencia y confirmación profesional. No abras otro borrador ni apliques campos estructurados."};
-    return {reviewId,prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee la hoja con look_at_screen, revisa las dudas y espera el sí para guardar. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
+    return {reviewId,prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),next:"get_clinical_review_plan",message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee get_clinical_review_plan con este reviewId, resume lo que quedó, pregunta las dudas y espera el sí para guardar con save_clinical_review. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
   };
   // Una edición del relato en la revisión de Niza vuelve al mismo motor, no crea otro borrador.
   useEffect(() => {
@@ -1200,9 +1207,9 @@ export function ClinicalDictation({
       if (!transcript.trim()) blockedReasons.push("El dictado está vacío.");
       const clinicalDate=attentionDate||chileTodayIso(), title="Evolución dictada", body=transcript.trim(), warnings=[literalWarning];
       const revision=voiceRevisionRef.current.issue({reviewId:receipt.reviewId,patientId,clinicalDate,title,body,warnings,blockedReasons,patientConfirmed,literalFallback:true});
-      return {found:true,ready:blockedReasons.length===0,reviewId:receipt.reviewId,revision,patientName,clinicalDate,title,body,changes:{noteOnly:true},noteOnly:true,warnings,blockedReasons,message:blockedReasons.length ? blockedReasons.join(" ") : "Ofrece reintentar o guardar el dictado literal; pide confirmación. No se aplican campos estructurados."};
+      return {found:true,ready:blockedReasons.length===0,reviewId:receipt.reviewId,revision,patientName,clinicalDate,transcript:transcript.trim(),title,body,changes:{noteOnly:true},noteOnly:true,warnings,blockedReasons,message:blockedReasons.length ? blockedReasons.join(" ") : "Ofrece reintentar o guardar el dictado literal; pide confirmación. No se aplican campos estructurados."};
     }
-    if (!outcome) return {found:true,ready:false,inProgress:structureBusyRef.current,reviewId:receipt.reviewId,message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
+    if (!outcome) return {found:true,ready:false,inProgress:structureBusyRef.current,reviewId:receipt.reviewId,transcript:transcript.trim(),message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
     const blockedReasons:string[]=[];
     if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering) blockedReasons.push("La revisión está ocupada, pendiente o ya fue guardada.");
     if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
@@ -1239,9 +1246,20 @@ export function ClinicalDictation({
     const noteOnly = hardBlockCount === 0 && (warnings.length > 0 || blockedReasons.length > 0);
     const allWarnings = noteOnly ? [...new Set([...warnings,...blockedReasons])] : warnings;
     const revision=voiceRevisionRef.current.issue({...snapshot,noteOnly,allWarnings});
-    return {found:true,reviewId:receipt.reviewId,revision,ready:hardBlockCount===0,patientName,clinicalDate,title,body:evolutionBody,changes:noteOnly?{noteOnly:true}:changes,noteOnly,warnings:allWarnings,blockedReasons:hardBlockCount?blockedReasons.slice(0,hardBlockCount):[],message:hardBlockCount?"Hay un bloqueo de identidad, estado o validez.":noteOnly?"Lee la nota y los avisos. Ofrece corregir o guardar igualmente SOLO la evolución, sin aplicar campos estructurados.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
+    return {found:true,reviewId:receipt.reviewId,revision,ready:hardBlockCount===0,patientName,clinicalDate,transcript:transcript.trim(),title,body:evolutionBody,changes:noteOnly?{noteOnly:true}:changes,noteOnly,warnings:allWarnings,blockedReasons:hardBlockCount?blockedReasons.slice(0,hardBlockCount):[],message:hardBlockCount?"Hay un bloqueo de identidad, estado o validez.":noteOnly?"Lee la nota y los avisos. Ofrece corregir o guardar igualmente SOLO la evolución, sin aplicar campos estructurados.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
   };
   voicePlanRef.current=getVoicePlan;
+  // Corrección por voz del relato de la revisión que abrió Niza: mismo reviewId, el motor la vuelve a ordenar (efecto de arriba).
+  const voiceAmendRef = useRef<(request:LiveAmendRequest)=>Record<string,unknown>>(()=>({updated:false,message:"Sin revisión."}));
+  voiceAmendRef.current=request=>{
+    const receipt=voiceReceiptRef.current;
+    if (request.patientId!==patientId || !voiceOriginRef.current || !open || !receipt || receipt.reviewId!==request.reviewId) return {updated:false,message:"No está abierta esa revisión exacta en la ficha; no se cambió nada ni se abrió otra."};
+    if (saving || saveInFlightRef.current || structuring || structureBusyRef.current || listening || transcribing || !!answering || savedSinceOpen.current || noteOnlyAttempt.current || receipt.stage==="saving") return {updated:false,reviewId:receipt.reviewId,message:"La revisión está ocupada o ya se guardó; espera y vuelve a leer get_clinical_review_plan."};
+    if (request.transcript===transcript.trim()) return {updated:false,reviewId:receipt.reviewId,message:"El relato corregido es igual al actual; no hay nada que volver a ordenar."};
+    setTranscript(request.transcript);
+    resetReview();
+    return {updated:true,reviewId:receipt.reviewId,saved:false,message:"Relato corregido en la misma revisión; el motor lo vuelve a ordenar. Lee get_clinical_review_plan del mismo reviewId (inProgress=true = sigue trabajando). No se guardó nada."};
+  };
   voiceSaveRef.current=async request=>{
     const current=voicePlanRef.current();
     if (!request.isCurrent()||request.patientId!==patientId||current.reviewId!==request.reviewId||!current.ready||current.revision!==request.revision) return {saved:false,message:"Cambió la propuesta o la ficha. Léela y vuelve a confirmar."};
@@ -1261,7 +1279,7 @@ export function ClinicalDictation({
   };
   useEffect(() => {
     if (!prominent) return;
-    return liveDictationBridge.register({patientId, isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request),receipt:()=>voiceReceiptRef.current,plan:()=>voicePlanRef.current(),save:request=>voiceSaveRef.current(request)});
+    return liveDictationBridge.register({patientId, isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request),receipt:()=>voiceReceiptRef.current,plan:()=>voicePlanRef.current(),save:request=>voiceSaveRef.current(request),amend:request=>voiceAmendRef.current(request)});
   }, [prominent, patientId]);
   // Guardado limpio (releído y sin avisos): la hoja se cierra sola tras unos segundos; así el profesional no tiene que pulsar «Cerrar»
   // (principio de diseño 2). Si quedó algo que revisar, la hoja sigue abierta. Cerrar a mano sigue funcionando igual.

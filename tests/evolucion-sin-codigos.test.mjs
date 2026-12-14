@@ -61,8 +61,11 @@ test("Niza lee el presupuesto para la evolución: tratamientos en lenguaje clín
 
 test("Niza tiene la lectura del presupuesto y ya no se le dice que no lo lea", async () => {
   const fs = await import("node:fs");
+  // La regla de evoluciones de la voz vive en lib/live-evolution-guide.ts (una sola vez) y la ruta la importa.
   const route = fs.readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
-  assert.match(route, /list_budget_treatments/);
+  const guide = fs.readFileSync(new URL("../lib/live-evolution-guide.ts", import.meta.url), "utf8");
+  assert.match(route, /EVOLUTION_VOICE_INSTRUCTION/);
+  assert.match(guide, /list_budget_treatments/);
   assert.doesNotMatch(route, /con su código CIE-11/);
   const clinical = fs.readFileSync(new URL("../lib/live-clinical.ts", import.meta.url), "utf8");
   assert.match(clinical, /"list_budget_treatments"/);

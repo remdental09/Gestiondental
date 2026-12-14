@@ -12,6 +12,7 @@ import { liveChartFunctions } from "@/lib/live-chart";
 import { DIRECT_WRITES, VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
 import { liveReminderFunctions } from "@/lib/live-reminders";
 import { liveBudgetFunctions } from "@/lib/live-budget";
+import { amendClinicalReviewFunction, evolutionGuideFunction } from "@/lib/live-evolution-guide";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "set_appointment_status", "save_periodontal_exam"];
 const liveReads = ["list_agenda", "agenda_confirmations", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "list_budget_treatments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments"];
@@ -34,11 +35,11 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
   return catalog.tools.filter((tool: {name:string}) => liveNames.has(tool.name))
     .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}): LiveFunction => ({
       type: "function", name: tool.name, strict: false,
-      description: tool.name === "append_clinical_evolution" ? "Prepara el borrador escrito de la entrevista para revisión y edición por el profesional. Identifica primero al paciente. El profesional lo acepta en pantalla." : tool.name === "save_periodontal_exam" ? tool.description + " Por voz: solo para examen independiente solicitado expresamente. Abre la ficha correcta, repasa todos los datos, no infieras sangrado ni supuración, no dupliques un examen incluido en una revisión clínica y espera confirmationId. No lo dividas en varios exámenes ni reintentes si la escritura es incierta." : tool.description,
+      description: tool.name === "append_clinical_evolution" ? "Respaldo: prepara un borrador escrito con lo dictado solo si el motor de dictado (structure_clinical_evolution) falló y no queda ninguna revisión abierta en la ficha. Identifica primero al paciente. No guarda." : tool.name === "save_periodontal_exam" ? tool.description + " Por voz: solo para examen independiente solicitado expresamente. Abre la ficha correcta, repasa todos los datos, no infieras sangrado ni supuración, no dupliques un examen incluido en una revisión clínica y espera confirmationId. No lo dividas en varios exámenes ni reintentes si la escritura es incierta." : tool.description,
       parameters: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...(liveReads.includes(tool.name) ? { responseOffset: { type: "integer", minimum: 0, description: "Solo fragmentos del mismo resultado: usa nextResponseOffset; offset/cursor/afterId de registros no cambia." }, responseVersion:{type:"string",description:"Versión devuelta por el fragmento anterior; obligatoria al continuar."} } : {}) } },
     })).concat([{
       type: "function", name: "structure_clinical_evolution", strict: false,
-      description: "Abre primero la ficha identificada con find_patient y open_patient_record. Delega una sola vez el relato literal al revisor clínico contextual de la ficha. Devuelve propuesta y dudas tras la respuesta del motor. Revisa con look_at_screen y guarda solo tras el sí; nunca crea otra propuesta en paralelo. Si el motor falla y handedToFicha=true, consulta get_clinical_review_plan para ofrecer guardar el texto literal en esa misma revisión, con confirmación; solo usa append_clinical_evolution como respaldo cuando no quede revisión abierta. No guarda ni modifica el odontograma automáticamente.",
+      description: "Motor de dictado de evoluciones: úsalo cuando el profesional te dicta una atención nueva y terminó de dictar. Abre primero la ficha identificada con find_patient y open_patient_record. Entrega una sola vez el relato literal completo (todos sus turnos, sin resumir) al revisor clínico de la ficha, que lo ordena en sus secciones y propone diagnósticos y odontograma sin guardar. Devuelve reviewId y dudas; luego lee get_clinical_review_plan con ese reviewId, resume, corrige con amend_clinical_review y guarda solo tras el sí con save_clinical_review. Nunca crea otra propuesta en paralelo. Si el motor falla, el mismo reviewId ofrece guardar el texto literal con confirmación; append_clinical_evolution es solo respaldo cuando no queda revisión abierta. No guarda ni modifica el odontograma automáticamente.",
       parameters: { type: "object", properties: {
         patientId: { type: "integer", minimum: 1 },
         fullName: { type: "string", description: "Nombre tal como aparece en la ficha identificada" },
@@ -47,7 +48,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       }, required: ["patientId", "fullName", "transcript"], additionalProperties: false },
     }, {
       type: "function", name: "get_clinical_review_plan", strict: false,
-      description:"Lee la propuesta exacta en la ficha abierta: texto, fecha, cambios aceptados y advertencias. Devuelve revision para confirmar el guardado directo. Si ready=false, resuelve los bloqueos sin escribir. No guarda ni usa IA.",
+      description:"Lee la propuesta exacta en la ficha abierta: relato dictado (transcript), evolución ordenada, fecha, cambios aceptados y advertencias. Devuelve revision para confirmar el guardado directo. Si ready=false, resuelve los bloqueos sin escribir. No guarda ni usa IA.",
       parameters:{type:"object",properties:{patientId:{type:"integer",minimum:1},reviewId:{type:"string"}},required:["patientId","reviewId"],additionalProperties:false},
     },{
       type:"function",name:"save_clinical_review",strict:false,
@@ -80,7 +81,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
+    }, amendClinicalReviewFunction, evolutionGuideFunction], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */

@@ -19,7 +19,7 @@ test("Niza usa el motor de dictado y guarda los diagnósticos con la evolución"
   assert.match(dictation, /cie10:item.code \? icd10For\(item.code\)/);
   assert.match(dictation, /action: "setEvolutionDiagnoses"/);
   assert.match(dictation, /sameDiagnosisTags\(dxTags, rereadNote.diagnoses/);
-  assert.match((readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8")), /SIEMPRE usa primero structure_clinical_evolution/);
+  assert.match((readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/live-evolution-guide.ts", import.meta.url), "utf8")), /SIEMPRE usa primero structure_clinical_evolution/);
 });
 
 test("Niza pasa los cambios estructurados al revisor de la ficha", async () => {
