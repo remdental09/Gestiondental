@@ -1407,7 +1407,9 @@ export default function Home(){
         const after=await readFresh();
         const saved=after.payments!.find(p=>p.id===result.payment!.id);
         const freshBudget=after.budgets.find(b=>b.id===review.budgetId&&b.patientId===patientId);
-        if(!saved||!matches(saved)||!freshBudget)throw new Error("No se pudo verificar el pago en la cartola.");
+        // Con prestaciones indicadas, la relectura debe traer las mismas asignaciones (Codex, PR 913); si no, queda incierto.
+        const sameAllocations=(p:Payment)=>{const got=[...(p.allocations??[])].sort((a,b)=>a.index-b.index),want=[...review.allocations].sort((a,b)=>a.index-b.index);return got.length===want.length&&got.every((a,i)=>a.index===want[i].index&&a.label===want[i].label&&a.amount===want[i].amount)};
+        if(!saved||!matches(saved)||!sameAllocations(saved)||!freshBudget)throw new Error(saved&&matches(saved)&&!sameAllocations(saved)?"El abono quedó registrado, pero no pude verificar a qué prestaciones se aplicó. Revisa la cartola.":"No se pudo verificar el pago en la cartola.");
         const freshLinked=after.payments!.filter(p=>p.patientId===patientId&&p.budgetId===review.budgetId);
         const balance=Math.max(0,budgetTotals(freshBudget.items).total-freshLinked.reduce((sum,p)=>sum+p.amount,0));
         setPayments(previous=>[...freshLinked,...previous.filter(p=>p.patientId!==patientId||p.budgetId!==review.budgetId)]);

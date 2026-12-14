@@ -45,6 +45,7 @@ test("abono por voz a una prestación del folio: se reparte hasta su saldo y el 
  const page=read("app/page.tsx");
  assert.ok(page.includes("splitAcross(amount,[...new Set(picked as number[])],budget.items,cartola(budget.items,linked))"));
  assert.ok(page.includes("...(review.allocations.length?{allocations:review.allocations}:{})"));
+ assert.ok(page.includes("!sameAllocations(saved)"),"sin relectura de asignaciones no hay verificado");
  const prepare=liveBudgetFunctions.find(fn=>fn.name==="prepare_budget_payment");
  assert.equal(prepare.parameters.properties.items.type,"array");
 });
