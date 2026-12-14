@@ -15,7 +15,7 @@ const record = (value: unknown): Raw | null => value && typeof value === "object
 const inactive = (status: unknown) => status === "cancelada" || status === "reagendada";
 
 /** Escrituras que este verificador relee. Las demás conservan lo que diga su función. */
-export const verifiedWriteNames = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "fill_new_patient_form"]);
+export const verifiedWriteNames = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "fill_new_patient_form"]);
 
 /** ¿La cita releída coincide con lo guardado? */
 function appointmentMatches(list: unknown, id: number, day: string, time: string, minutes?: number): boolean {
@@ -69,6 +69,16 @@ async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promi
     if (found.found === false) return { verified: false };
     return { verified: record(found.patient)?.id === value.patientId && record(found.patient)?.name === value.name };
   }
+  if (name === "cancel_agenda_event") {
+    // Cita de Google o sin ficha: se relee la agenda de ese día (list_agenda) y se busca por agendaRef.
+    const ref = value.agendaRef, day = String(value.day ?? args.day ?? "");
+    if (typeof ref !== "string" || !day) return { verified: false };
+    const list = record(await readWhole(read, "list_agenda", { from: day, to: day }));
+    if (!list || typeof list.error === "string" || !Array.isArray(list.appointments)) return null;
+    const found = list.appointments.map(record).find(row => row?.agendaRef === ref);
+    if (value.action === "eliminar") return found ? { verified: false } : list.truncated === true ? null : { verified: true };
+    return found ? { verified: found.status === "cancelada" } : null;
+  }
   if (name === "cancel_app_appointment") {
     // La anulación ya se relee en la base (estado «cancelada» tras escribir); la agenda del día no se conoce aquí.
     return { verified: value.cancelled === true && value.status === "cancelada" && value.appointmentId === args.appointmentId };
@@ -82,6 +92,7 @@ function reportedWrite(name: string, value: Raw): boolean {
   if (name === "create_appointment") return value.created === true;
   if (name === "move_app_appointment") return value.changed === true;
   if (name === "cancel_app_appointment") return value.cancelled === true && value.status === "cancelada";
+  if (name === "cancel_agenda_event") return value.action === "eliminar" ? value.deleted === true : value.cancelled === true && value.status === "cancelada";
   // Ingreso de paciente: solo el cierre (sin más preguntas) y con ficha y nombre; los pasos intermedios no se releen.
   if (name === "fill_new_patient_form") return value.created === true && value.inProgress !== true && Number.isSafeInteger(value.patientId) && typeof value.name === "string" && !!value.name;
   return false;

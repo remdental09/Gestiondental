@@ -48,6 +48,7 @@ runInNewContext(compiled, {
     '@/app/mcp-chart-read': { readDentalChart() {} },
     '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
     '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
+    '@/app/mcp-agenda-cancel': { agendaCancelTool: { name: 'cancel_agenda_event', annotations: { readOnlyHint: false } }, cancelAgendaEvent() {} },
     '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },

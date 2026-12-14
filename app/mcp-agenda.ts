@@ -6,6 +6,7 @@ import { listBoxes } from "@/app/box-db";
 import { freeSlots, type AgendaBlock } from "@/lib/agenda-box";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { loadAgendaSignals, type AgendaSignals } from "@/app/agenda-signals";
+import { agendaRefOf } from "@/lib/agenda-ref";
 
 // Lectura de la agenda completa para la voz y el conector: citas de la app Y eventos de Google Calendar, en un rango de
 // días. `list_app_appointments` solo ve un día y solo las citas nativas, por lo que negaba citas que sí están en la agenda.
@@ -35,7 +36,7 @@ export const todayInChile = (now = new Date()) => new Intl.DateTimeFormat("en-CA
 export const agendaReadTool = {
   name: "list_agenda",
   title: "Recorrer la agenda",
-  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó), confirmedVia (correo, whatsapp o a_mano) si confirmó, mailSentAt si se le mandó el correo, whatsappSent si se le mandó WhatsApp, y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Solo citas source «app» se pueden mover o cancelar por voz.",
+  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó), confirmedVia (correo, whatsapp o a_mano) si confirmó, mailSentAt si se le mandó el correo, whatsappSent si se le mandó WhatsApp, y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Mover por voz: solo citas con movableOrCancellableByVoice=true (move_app_appointment). Cancelar o eliminar por voz: cualquier cita, con la función que diga voiceCancelTool (cancel_app_appointment para citas con ficha; cancel_agenda_event con agendaRef para citas de Google o de pacientes aún sin ficha).",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD; por defecto hoy" },
     to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 366 días desde from); por defecto from + 6 días" },
@@ -250,6 +251,9 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
     ...(signal.priority ? { priority: signal.priority } : {}),
     box: row.boxId, professional: row.professional.slice(0, 100) || null,
     movableOrCancellableByVoice: row.source === "app" && row.patientId !== null,
+    // Toda cita se puede cancelar o eliminar por voz: las de ficha con cancel_app_appointment, las demás (Google o sin ficha) con cancel_agenda_event.
+    agendaRef: agendaRefOf(row),
+    voiceCancelTool: row.source === "app" && row.patientId !== null ? "cancel_app_appointment" : "cancel_agenda_event",
   });
   const build = (size: number) => {
     const end = offset + size, more = end < matching.length;

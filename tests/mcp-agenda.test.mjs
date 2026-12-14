@@ -33,6 +33,7 @@ const imports = {
   },
   '@/app/box-db': { listBoxes: async () => boxes },
   '@/app/agenda-signals': { loadAgendaSignals: async () => signals },
+  '@/lib/agenda-ref': { agendaRefOf: row => row.source === 'app' ? `app:${row.id}` : `cal:${row.id}` },
   '@/lib/agenda-box': { freeSlots: (items, boxId, day, busy, blocks, durationOverride) => {
     const weekday = new Date(day + 'T00:00:00Z').getUTCDay();
     return items.filter(s => s.boxId === boxId && s.weekdays.includes(weekday)
