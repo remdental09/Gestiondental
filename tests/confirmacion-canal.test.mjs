@@ -52,7 +52,7 @@ test('la agenda semanal muestra el canal y la voz lo recibe', () => {
   assert.match(page, /Correo enviado \{sentLabel\(marks\.sent\[event\.id\]\)\} · sin respuesta/);
   const route = readFileSync(new URL('../app/api/appointment-confirmations/route.ts', import.meta.url), 'utf8');
   assert.match(route, /via, hints/);
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /confirmedVia/);
 });
 

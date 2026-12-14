@@ -52,7 +52,7 @@ async function call(body: Record<string, unknown>): Promise<TeamState> {
   return data;
 }
 
-function useTeam() {
+function useTeam(prepareSpaceChange?:()=>false|(()=>void)) {
   const [state, setState] = useState<TeamState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,15 +68,17 @@ function useTeam() {
     return () => { live = false; };
   }, []);
   const act = useCallback(async (body: Record<string, unknown>) => {
+    const completeSpaceChange=(body.action==="espacio"||body.action==="aceptar")?prepareSpaceChange?.():undefined;
+    if(completeSpaceChange===false)return false;
     setBusy(true); setError("");
     try {
       const data = await call(body);
       // Cambió el espacio de trabajo: se recarga para leer las fichas del nuevo espacio.
-      if (data.reload) { window.location.reload(); return true; }
+      if (data.reload) { completeSpaceChange?.(); window.location.reload(); return true; }
       setState(data); return true;
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar el cambio."); return false; }
     finally { setBusy(false); }
-  }, []);
+  }, [prepareSpaceChange]);
   return { state, error, busy, act };
 }
 
@@ -132,8 +134,8 @@ function WrongEmail({ link, email }: { link: NonNullable<TeamState["link"]>; ema
   );
 }
 
-export function ClinicSpaceBar() {
-  const { state, error, busy, act } = useTeam();
+export function ClinicSpaceBar({prepareSpaceChange}:{prepareSpaceChange?:()=>false|(()=>void)}={}) {
+  const { state, error, busy, act } = useTeam(prepareSpaceChange);
   if (!state) return null;
   const errorLine = error && <p role="alert" className="text-sm text-rose-800">{error}</p>;
 

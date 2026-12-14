@@ -15,6 +15,8 @@ declare namespace Cloudflare {
     OPENAI_TEXT_MODEL?: string;
     /** Modelo de transcripción de audio; por defecto gpt-transcribe. */
     OPENAI_TRANSCRIPTION_MODEL?: string;
+    /** Vocabulario del transcriptor del dictado: «amplio» (por defecto) o «base» para volver a las pistas curadas. */
+    DICTATION_VOCABULARY?: string;
     /** Modelo de OpenAI de respaldo para estructurar el dictado; por defecto gpt-4o-mini. */
     OPENAI_STRUCTURE_MODEL?: string;
     /** Modelo que «piensa» por Niza (delegación de GPT-Live); por defecto gpt-6-luna. */

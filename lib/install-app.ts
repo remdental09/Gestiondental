@@ -11,8 +11,10 @@ export const NIZA_LAUNCHER_KEY = "gd-niza-launcher";
 export const NIZA_RELAUNCH_HIDDEN_MS = 5 * 60_000;
 
 /** Abierta desde la pantalla de inicio (Android: display-mode standalone; iPhone: navigator.standalone). */
-export function isInstalledDisplay(matches: (query: string) => boolean, iosStandalone?: boolean): boolean {
+export function isInstalledDisplay(matches: (query: string) => boolean, iosStandalone?: boolean, userAgent = ""): boolean {
   if (iosStandalone === true) return true;
+  // Cápsula Android de Niza (android/): una WebView que se identifica con este texto.
+  if (/SpeakDentApp\//.test(userAgent)) return true;
   try {
     return matches("(display-mode: standalone)") || matches("(display-mode: fullscreen)");
   } catch {
@@ -71,4 +73,31 @@ export function cameFromLogin(referrer: string, origin: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Modos de Niza: «manos» = voz sola (app instalada en el teléfono, conduciendo); «pantalla» = el profesional mira la pantalla (PC o navegador). */
+export type NizaMode = "manos" | "pantalla";
+/** Elección manual del interruptor, guardada por aparato. */
+export const NIZA_MODE_KEY = "gd-niza-modo";
+/** Android: «Volumen con los botones del teléfono» (micrófono sin cancelación de eco; conviene usar audífonos o el auto). */
+export const NIZA_BUTTON_VOLUME_KEY = "gd-niza-botones-volumen";
+/** Sin elección manual: la app instalada es manos libres; el navegador (PC o teléfono) es con pantalla. */
+/** El panel de Niza deja aquí el modo vigente para quien lo necesite (p. ej. los recordatorios, que no deben sonar en manos libres). */
+export const NIZA_MODE_EVENT = "gd-niza-mode";
+export function publishNizaMode(mode: NizaMode) {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.nizaMode = mode;
+  window.dispatchEvent(new CustomEvent(NIZA_MODE_EVENT, { detail: mode }));
+}
+/** Modo de Niza ya publicado por el panel; si aún no lo publicó, lo guardado en el aparato. */
+export function currentNizaMode(): NizaMode | null {
+  if (typeof document === "undefined") return null;
+  const published = document.documentElement.dataset.nizaMode;
+  if (published === "manos" || published === "pantalla") return published;
+  try { const stored = window.localStorage.getItem(NIZA_MODE_KEY); return stored === "manos" || stored === "pantalla" ? stored : null; } catch { return null; }
+}
+
+export function resolveNizaMode(stored: string | null, installed: boolean): NizaMode {
+  if (stored === "manos" || stored === "pantalla") return stored;
+  return installed ? "manos" : "pantalla";
 }

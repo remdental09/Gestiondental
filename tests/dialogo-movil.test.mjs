@@ -24,7 +24,7 @@ test("«Nueva evolución» da la ventana al registro clínico: pantalla completa
   assert.ok(!dialog.includes("Cancelar"), "se cierra con la X: sin una segunda fila de botones");
   const page = read("app/page.tsx");
   assert.match(page, /<NoteDialog open=\{modal==="note"\}[^\n]*onSave=\{save\} onClose=\{resetModal\}/);
-  assert.match(page, /<Dialog open=\{modal!==null&&modal!=="note"\}/);
+  assert.match(page, /<Dialog open=\{modal!==null&&modal!=="note"&&/);
 });
 
 test("evolución manual: cerrar no tapa al paciente y los botones permanecen fuera del área de scroll", () => {

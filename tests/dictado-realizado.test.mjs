@@ -189,6 +189,11 @@ test('endodoncia realizada: abre caso en curso, lo continúa sin duplicar y lo o
 
 test('el dictado por pieza llama al endograma solo cuando es realizado', () => {
   const page = src('app/page.tsx');
-  assert.match(page, /performed\?endoFromDictation/);
-  assert.match(page, /applyEndoDictation\(base,tooth/);
+  const block = page.slice(page.indexOf('const applyToothDictation='), page.indexOf('const savePerio='));
+  assert.match(block, /const endo=performed\?endoFromDictation[^\n]+:null;/);
+  assert.match(block, /if\(endo\)\{/);
+  assert.match(block, /fetch\(`\/api\/endodontics\?patientId=\$\{patientId\}`/);
+  assert.match(block, /if\(!response.ok\|\|!loaded.data\)throw/);
+  assert.match(block, /await saveEndo\(applyEndoDictation\(loaded.data,tooth,endo,[^\n]+,patientId\)/);
+  assert.ok(block.indexOf('if(endo){') < block.indexOf('await saveEndo(applyEndoDictation'));
 });

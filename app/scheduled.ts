@@ -43,6 +43,10 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
     return result;
   }
   if (cron === BACKUP_CRON || cron === HOURLY_BACKUP_CRON) {
+    if (cron === HOURLY_BACKUP_CRON) {
+      const { sweepReceiptDrafts } = await import("@/lib/payment-receipt-cleanup");
+      await job("payment-receipt-drafts",()=>sweepReceiptDrafts(env as unknown as Parameters<typeof sweepReceiptDrafts>[0]));
+    }
     // Los calendarios de cada profesional también se refrescan cada hora (una lectura por calendario).
     if (cron === HOURLY_BACKUP_CRON) {
       const { syncGoogleCalendars } = await import("./drive-oauth");

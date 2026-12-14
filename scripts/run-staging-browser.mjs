@@ -205,6 +205,18 @@ try{
  assert.equal(count("/dictation/structure"),priorCalls+1);assert.equal(syntheticNotes.length,priorWrites);
  assert.equal(requests.filter(r=>r.path==="/api/clinical"&&r.body).length,2);
  pass("Dictado desacoplado: epoch de voz cerrado antes de respuesta lenta, misma hoja clínica, sin duplicados ni guardado automático");
+ if(process.env.STAGING_REAL_LIVE==="1"){
+  await page.reload();await page.getByTestId("dictation-open").waitFor();
+  localFailure=null;
+  const livePrepared=await prepareClinical(original);assert.equal(livePrepared.motorFailed,true);
+  await page.getByTestId("dictation-save-literal").waitFor();
+  await page.getByTestId("dictation-transcript").fill(corrected);
+  const before=syntheticNotes.length;
+  const {validateLiveClinicalFlow}=await import("./staging/live-clinical-flow.mjs");
+  await validateLiveClinicalFlow({page,reviewId:livePrepared.reviewId,notesCount:()=>syntheticNotes.length,expectedBody:corrected});
+  assert.equal(syntheticNotes.length,before+1);assert.ok(syntheticNotes.at(-1).body.startsWith(corrected+"\n\n"));assert.equal(syntheticNotes.at(-1).patientId,1);
+  pass("GPT-Live real: autorización explícita, guardado en componente clínico, relectura y rechazo de repetición");
+ }
  await page.goto(origin+"/continuity.html?documents=1");await page.waitForFunction(()=>window.stagingDocumentReady?.());
  const docCall=(args)=>page.evaluate(args=>window.stagingDocument(args),{kind:"certificado",...args});
  const partial=await docCall({motivo:"Control ficticio"});assert.equal(partial.ready,false);assert.equal(partial.canSaveDraft,true);assert.match(partial.summary,/Control ficticio/);

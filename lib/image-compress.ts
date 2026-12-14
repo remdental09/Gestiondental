@@ -83,3 +83,14 @@ export async function prepareImageUpload(file: File, maxEdge = MAX_EDGE): Promis
 export function thumbUrl(url: string): string {
   return url.includes("?") ? url + "&thumb=1" : url + "?thumb=1";
 }
+
+/** HEIC/HEIF: el decodificador nativo de Safari puede convertirlo a JPEG sin enviar el formato original. */
+export async function convertReceiptImage(file: File): Promise<File> {
+  if (!/^image\/(heic|heif)(-sequence)?$/i.test(file.type) && !/\.(heic|heif)$/i.test(file.name)) return file;
+  const loaded = await loadImage(file);
+  try {
+    const blob = await draw(loaded.image, 2600, 0.92);
+    if (!blob || !blob.size) throw new Error("No se pudo convertir la foto HEIC.");
+    return new File([blob],jpegName(file.name),{type:"image/jpeg",lastModified:file.lastModified});
+  } finally { loaded.release(); }
+}

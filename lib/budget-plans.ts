@@ -201,6 +201,17 @@ export function preservesPaidBudgetRows(previous: BudgetItem[], next: BudgetItem
   });
 }
 
+/** A budget edit must never silently turn clinical history into a different treatment. */
+export const hasBudgetClinicalHistory = (item:BudgetItem):boolean => !!(item.doneOn || item.startedOn || item.status || item.professional);
+export function preservesBudgetClinicalHistory(previous:BudgetItem[],next:BudgetItem[]):boolean {
+  const signature=(item:BudgetItem)=>JSON.stringify([item.label,item.code??null,item.customTariffId??null,item.zone??"",item.area??"",[...(item.teeth??[])].sort((a,b)=>a-b),[...(item.surfaces??[])].sort(),item.doneOn??"",item.startedOn??"",item.status??"",item.professional??""]);
+  return previous.every((item,index)=>{
+    if(!hasBudgetClinicalHistory(item))return true;
+    const candidate=item.itemId?next.find(row=>row.itemId===item.itemId):next[index];
+    return !!candidate&&signature(item)===signature(candidate);
+  });
+}
+
 /** Preserve the exact rounding of historical rows; new structured prices use integer basis points. */
 export function budgetItemDiscount(item: BudgetItem): number {
   if (item.discountAmount !== undefined) return item.discountAmount;
@@ -336,4 +347,13 @@ export function itemWhereText(item: BudgetItem, options: { chile?: boolean } = {
   }
   if (item.area?.trim()) parts.push(item.area.trim());
   return parts.join(" — ");
+}
+
+/** Exact stored-plan version for optimistic concurrency. Excludes display metadata and payments. */
+export function budgetVersionData(budget:{title:string;status:string;items:BudgetItem[];isAlternative?:boolean;parentBudgetId?:number|null}):string {
+  return JSON.stringify([budget.title,budget.status,normalizeBudgetItems(budget.items,true)??budget.items,!!budget.isAlternative,budget.parentBudgetId??null]);
+}
+export function sameBudgetContents(a:BudgetItem[],b:BudgetItem[]):boolean {
+  const canonical=(items:BudgetItem[])=>JSON.stringify((normalizeBudgetItems(items,true)??items).map(({itemId:_id,...item})=>item));
+  return canonical(a)===canonical(b);
 }

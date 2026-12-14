@@ -53,7 +53,7 @@ test('Niza lee el correo de vuelta antes de guardarlo', () => {
   assert.equal(emailFromInput('ana arroba gmail'), 'ana@gmail.com');
   assert.match(read('../app/mcp/route.ts'), /email = emailFromInput\(string\(args\.email, 254\)\)/);
   assert.match(read('../app/mcp/route.ts'), /hasEmail \? emailFromInput\(string\(args\.email, 254\)\)/);
-  assert.match(read('../app/api/live/session/route.ts'), /Nunca dejes la palabra «arroba» escrita en la caja/);
+  assert.match((read('../app/api/live/session/route.ts') + read('../lib/niza-instructions.ts')), /Nunca dejes la palabra «arroba» escrita en la caja/);
   assert.match(read('../lib/live-computer.ts'), /emailConfirmHint\(converted\)/);
 });
 

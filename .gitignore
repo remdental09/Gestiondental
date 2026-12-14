@@ -46,3 +46,9 @@ next-env.d.ts
 /work/
 *.tsbuildinfo
 tools/capturadora/build/
+
+# cápsula Android
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties

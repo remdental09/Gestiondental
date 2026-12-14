@@ -68,7 +68,7 @@ test('solo eventos de voz reinician el silencio', () => {
 });
 
 test('la sesión se crea sin idle_timeout_s (OpenAI pausaba la voz en plena tarea) y el panel lleva el reloj', () => {
-  const session = read('../app/api/live/session/route.ts');
+  const session = (read('../app/api/live/session/route.ts') + read('../lib/niza-instructions.ts'));
   assert.doesNotMatch(session, /^\s*idle_timeout_s:/m);
   const panel = read('../components/gpt-live-panel.tsx');
   assert.match(panel, /startSilenceClock\(\)/);

@@ -1,0 +1,86 @@
+const STORE_KEY = "speakdent-niza-audio-interruption-v1";
+export const CALL_RESUME_MIN_INTERRUPTION_MS = 3_500;
+export const CALL_RESUME_MAX_INTERRUPTION_MS = 60 * 60 * 1000;
+type Marker = { hiddenAt: number | null; interruptedAt: number | null; resumedAt: number | null };
+type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const storage = (): Store | null => { try { return typeof sessionStorage === "undefined" ? null : sessionStorage; } catch { return null; } };
+
+function readMarker(store = storage()): Marker | null {
+  try {
+    const value = JSON.parse(store?.getItem(STORE_KEY) || "null") as Partial<Marker> | null;
+    if (!value || ![value.hiddenAt, value.interruptedAt, value.resumedAt].every(v => v === null || typeof v === "number" && Number.isFinite(v))) return null;
+    return { hiddenAt: value.hiddenAt ?? null, interruptedAt: value.interruptedAt ?? null, resumedAt: value.resumedAt ?? null };
+  } catch { return null; }
+}
+function writeMarker(value: Marker, store = storage()) {
+  try { store?.setItem(STORE_KEY, JSON.stringify(value)); } catch { /* sin storage: la recuperación queda limitada a la página viva */ }
+}
+
+/** Marca que SpeakDent pasó a segundo plano mientras Niza estaba activa. */
+export function markCallInterruptionHidden(now = Date.now(), store = storage()) {
+  const prior = readMarker(store);
+  const recent = prior && (prior.interruptedAt === null || now - prior.interruptedAt <= CALL_RESUME_MAX_INTERRUPTION_MS);
+  writeMarker({
+    hiddenAt: recent && prior.hiddenAt !== null ? prior.hiddenAt : now,
+    interruptedAt: recent ? prior.interruptedAt : null,
+    resumedAt: recent ? prior.resumedAt : null,
+  }, store);
+}
+
+/** Señal de que el sistema tomó temporalmente el audio; la web no recibe el motivo exacto. */
+export function markCallAudioInterrupted(now = Date.now(), store = storage()) {
+  const prior = readMarker(store);
+  if (prior?.interruptedAt !== null && prior?.interruptedAt !== undefined && prior.resumedAt === null && now >= prior.interruptedAt && now - prior.interruptedAt <= CALL_RESUME_MAX_INTERRUPTION_MS) return;
+  const keepHidden = prior?.hiddenAt !== null && prior?.hiddenAt !== undefined && Math.abs(now - prior.hiddenAt) <= 60_000;
+  writeMarker({ hiddenAt: keepHidden ? prior.hiddenAt : null, interruptedAt: now, resumedAt: null }, store);
+}
+
+/** Registra que el audio volvió después de la interrupción. */
+export function markCallAudioResumed(now = Date.now(), store = storage()) {
+  const prior = readMarker(store);
+  if (!prior || prior.interruptedAt === null || now < prior.interruptedAt) return;
+  writeMarker({ ...prior, resumedAt: now }, store);
+}
+
+/** Consume una única reanudación; descarta alertas breves y marcadores antiguos. */
+export function takeCallInterruptionResume(now = Date.now(), store = storage()): boolean {
+  const marker = readMarker(store);
+  try { store?.removeItem(STORE_KEY); } catch { /* nada */ }
+  if (!marker || marker.interruptedAt === null) return false;
+  const resumedAt = marker.resumedAt ?? now;
+  const duration = resumedAt - marker.interruptedAt;
+  return duration >= CALL_RESUME_MIN_INTERRUPTION_MS
+    && duration <= CALL_RESUME_MAX_INTERRUPTION_MS
+    && now >= resumedAt
+    && now - resumedAt <= CALL_RESUME_MAX_INTERRUPTION_MS;
+}
+
+export function clearCallInterruptionMarker(store = storage()) {
+  try { store?.removeItem(STORE_KEY); } catch { /* nada */ }
+}
+
+export function isMobilePhoneBrowser(userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent): boolean {
+  return /Android|iPhone|iPad|iPod/i.test(userAgent);
+}
+
+/** Exige confirmación antes de reanudar cualquier tarea clínica tras la interrupción. */
+export function guardedCallResumeInstruction(greeting: string, taskInstruction: string): string {
+  return [
+    greeting || "Di: «La conversación se interrumpió y el proceso quedó incompleto. ¿Retomamos?».",
+    "Después de preguntar, espera una confirmación afirmativa clara. No uses herramientas, no cambies pantallas ni ejecutes acciones clínicas antes de esa confirmación.",
+    taskInstruction
+      ? "Solo después de que el profesional confirme que quiere retomar, sigue esta instrucción de recuperación y verifica el estado actual antes de actuar: " + taskInstruction
+      : "Si confirma, no inventes qué proceso estaba haciendo; pregunta qué quiere continuar.",
+    "Si dice que no, que cortes, o se despide, termina la conversación sin retomar el proceso. Si no responde, no vuelvas a preguntar; la aplicación cerrará por silencio.",
+  ].join(" ");
+}
+
+/** Reconoce respuestas claras a «¿Retomamos?». */
+export function classifyCallResumeAnswer(text: string): "resume" | "close" | null {
+  const clean = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim();
+  if (!clean) return null;
+  if (/\b(retoma|retomar|retomemos|continuemos|continuar|sigamos|sigue|continua|termina lo que|hazlo)\b/.test(clean)) return "resume";
+  if (/^(si|claro|dale|ok|okay|bueno|perfecto)(?:\b|$)/.test(clean)) return "resume";
+  if (/^(no(?: gracias)?|corta(?: la conversacion)?|cortemos|cuelga|termina la conversacion|termina la llamada|finaliza la conversacion|chao|chau|adios|hasta luego|dejalo|dejemoslo)(?:\b|$)/.test(clean)) return "close";
+  return null;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acquireMicStream, ensureMicPermission, MIC_KEEP_WARM_MS, micPermissionState, releaseMicHold, releaseMicStream, resetMicStreamForTests } from '../lib/mic-stream.ts';
+import { setMicEchoCancellation, acquireMicStream, ensureMicPermission, MIC_KEEP_WARM_MS, micPermissionState, releaseMicHold, releaseMicStream, resetMicStreamForTests } from '../lib/mic-stream.ts';
 
 class Track {
   constructor(source) { this.source = source; this.enabled = true; this.readyState = 'live'; source.live.add(this); }
@@ -15,8 +15,8 @@ class Stream {
 
 async function environment(callback, { permission } = {}) {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-  const calls = { getUserMedia: 0, sources: [] };
-  const value = { mediaDevices: { getUserMedia: async () => { calls.getUserMedia++; const source = { live: new Set() }; calls.sources.push(source); return new Stream(source); } } };
+  const calls = { getUserMedia: 0, sources: [], constraints: [] };
+  const value = { mediaDevices: { getUserMedia: async constraints => { calls.getUserMedia++; calls.constraints.push(constraints.audio); const source = { live: new Set() }; calls.sources.push(source); return new Stream(source); } } };
   if (permission) value.permissions = { query: async ({ name }) => { assert.equal(name, 'microphone'); return { state: permission }; } };
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value });
   resetMicStreamForTests();
@@ -108,3 +108,21 @@ test('navegador sin clone() sigue funcionando con la captura directa', async () 
     assert.equal(stops, 1);
   } finally { resetMicStreamForTests(); Object.defineProperty(globalThis, 'navigator', original); }
 });
+
+test('«volumen con los botones» pide el micrófono sin cancelación de eco, sin perder la reserva si no cambia', async t => environment(async calls => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const normal = await acquireMicStream();
+  assert.equal(calls.constraints[0].echoCancellation, true);
+  releaseMicStream(normal);
+  setMicEchoCancellation(false);
+  const sinEco = await acquireMicStream();
+  assert.equal(calls.getUserMedia, 2, 'cambió la preferencia: captura nueva');
+  assert.equal(calls.constraints[1].echoCancellation, false);
+  assert.equal(calls.constraints[1].noiseSuppression, true);
+  releaseMicStream(sinEco);
+  const otra = await acquireMicStream();
+  assert.equal(calls.getUserMedia, 2, 'misma preferencia: se reutiliza');
+  releaseMicStream(otra);
+  setMicEchoCancellation(true);
+  t.mock.timers.reset();
+}));

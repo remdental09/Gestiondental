@@ -225,7 +225,7 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
     if (!raw) continue;
     const value = normalizeLiveProfileValue(key, raw);
     if (value !== null) fields[key] = value;
-    else problems.push({ field: key, heard: raw, message: "No entendí esa opción. Pregunta cuál: " + (PROFILE_OPTIONS[key] ?? []).join(", ") + ". También puede decir siguiente." });
+    else problems.push({ field: key, heard: raw, message: "No entendí esa opción. Pregunta cuál: " + (PROFILE_OPTIONS[key] ?? []).join(", ") + ". También puede decir siguiente (entonces llama con skip de esa caja)." });
   }
   const rawPhone = text(args.phone, 60);
   if (rawPhone) {
@@ -263,6 +263,29 @@ export const NEW_PATIENT_STEPS: Array<{ key: NewPatientStepKey; label: string; a
   { key: "reason", label: "motivo de consulta", ask: "¿Cuál es el motivo de consulta?" },
 ];
 const STEP_KEYS = new Set<string>(NEW_PATIENT_STEPS.map(step => step.key));
+
+/**
+ * Datos adicionales que no calzan dos veces seguidas con una opción (género, estado civil, educación): se dejan
+ * en blanco y se pasa a la caja siguiente, para que Niza no quede pegada repitiendo la misma pregunta.
+ * `misses` cuenta los intentos fallidos por caja durante el ingreso; se reinicia al terminarlo.
+ */
+export function settleProfileMisses(intake: LivePatientIntake, misses: Record<string, number>): { intake: LivePatientIntake; autoSkipped: NewPatientStepKey[] } {
+  const profileKeys = new Set<string>(LIVE_PROFILE_KEYS);
+  const autoSkipped: NewPatientStepKey[] = [];
+  const problems = intake.problems.filter(problem => {
+    if (!profileKeys.has(problem.field)) return true;
+    misses[problem.field] = (misses[problem.field] ?? 0) + 1;
+    if (misses[problem.field] < 2) return true;
+    autoSkipped.push(problem.field as NewPatientStepKey);
+    return false;
+  });
+  for (const key of Object.keys(intake.fields)) if (profileKeys.has(key)) delete misses[key];
+  if (!autoSkipped.length) return { intake, autoSkipped };
+  return { intake: { ...intake, problems, skip: [...new Set([...(intake.skip ?? []), ...autoSkipped])] }, autoSkipped };
+}
+
+/** Lo que Niza dice cuando una caja quedó en blanco por no calzar dos veces. */
+export const autoSkippedNote = (keys: NewPatientStepKey[]) => keys.length ? `No calzó ${keys.map(key => NEW_PATIENT_STEPS.find(step => step.key === key)?.label ?? key).join(", ")} con ninguna opción; lo dejé en blanco para completarlo después. ` : "";
 
 /** Cajas que el profesional pidió saltar («siguiente», «no lleva»). El nombre no se salta: sin él no hay ficha. */
 export function parseNewPatientSkip(value: unknown): NewPatientStepKey[] {
@@ -327,7 +350,7 @@ export const livePatientFunctions = [{
   type: "function" as const,
   name: "fill_new_patient_form",
   strict: false,
-  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Es un ingreso GUIADO caja por caja: la respuesta trae nextQuestion (la siguiente caja vacía, incluyendo género, estado civil, profesión, nacionalidad y nivel educacional); pregunta solo esa, en voz alta, y vuelve a llamar con lo que responda. Si dice «siguiente», «no lleva» o «no tiene», llama con skip de esa caja. Si en una frase dicta varios datos, escríbelos todos y pregunta lo que siga. Basta con nombre y un apellido para guardar: cuando diga «está bien», «ok», «con eso basta», «listo» o «guárdalo», llama con save=true sin preguntar más. No inventes datos que no dio. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si el paciente es extranjero sin RUT y da su pasaporte, usa documentType=pasaporte, pon el número en rut tal como se deletreó y, si lo dijo, el país en documentCountry: el pasaporte no tiene dígito verificador ni se valida como RUT. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
+  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Es un ingreso GUIADO caja por caja: la respuesta trae nextQuestion (la siguiente caja vacía, incluyendo género, estado civil, profesión, nacionalidad y nivel educacional); pregunta solo esa, en voz alta, y vuelve a llamar con lo que responda. Si dice «siguiente», «no lleva» o «no tiene», llama con skip de esa caja. En género, estado civil y nivel educacional pasa la respuesta tal como la dijo («es soltera», «enseñanza media completa»): la app la lleva a la opción; si dos veces no calza, la deja en blanco y trae la pregunta siguiente. Si en una frase dicta varios datos, escríbelos todos y pregunta lo que siga. Basta con nombre y un apellido para guardar: cuando diga «está bien», «ok», «con eso basta», «listo» o «guárdalo», llama con save=true sin preguntar más. No inventes datos que no dio. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si el paciente es extranjero sin RUT y da su pasaporte, usa documentType=pasaporte, pon el número en rut tal como se deletreó y, si lo dijo, el país en documentCountry: el pasaporte no tiene dígito verificador ni se valida como RUT. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
   parameters: {
     type: "object",
     properties: {

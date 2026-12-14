@@ -4,7 +4,7 @@
 // pide el «sí» hablado (needsVoiceConfirmation), como toda eliminación de Niza.
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { parseSpokenReminder } from "./reminder-dictation.ts";
-import { cleanReminderInput, countdown, daysBeforeLabel, repeatFromWords, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
+import { cleanReminderInput, countdown, daysBeforeLabel, repeatFromWords, reminderState, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
 
 export const liveReminderNames = new Set(["create_reminder", "list_reminders", "update_reminder", "delete_reminder"]);
 /** Evento de ventana para que el panel y la ventana amarilla se actualicen tras una orden de voz. */
@@ -89,11 +89,33 @@ export function reminderBody(rawArgs: Raw, today: string, base?: Reminder): { bo
 export const reminderForVoice = (item: Reminder, now: Date) => ({
   id: item.id, text: item.text, ...(item.patientName ? { patient: item.patientName } : {}),
   eventDate: item.eventDay, when: countdown(item.eventDay, now), daysBefore: daysBeforeLabel(item.remindDays), time: item.time, frequency: repeatLabel(item.repeatEvery),
-  status: item.doneAt ? "hecho" : !item.eventDay ? "nota" : !item.nextAt ? "terminado" : Date.parse(item.nextAt) <= now.getTime() ? "avisando ahora" : "programado",
+  status: item.doneAt ? "hecho" : ({ ahora: "avisando ahora", programado: "programado", nota: "nota", terminado: "terminado" } as const)[reminderState(item, now)],
   ...(item.nextAt ? { nextAt: item.nextAt } : {}), summary: reminderSummary(item),
 });
 
 type Fetcher = (body: Raw | null) => Promise<{ ok: boolean; data: Raw }>;
+
+/** Relectura independiente (verificador común): vuelve a pedir la lista y compara con lo que se pidió guardar.
+ * «present» = debe estar con esos datos; «absent» = ya no debe estar. null = no se pudo releer (no es un desacuerdo). */
+async function reread(call: Fetcher, id: number, expect: "absent" | Partial<Reminder>): Promise<{ verified: boolean } | null> {
+  try {
+    const list = await call(null);
+    if (!list.ok || !Array.isArray(list.data.items)) return null;
+    const found = (list.data.items as Reminder[]).find(item => item.id === id);
+    if (expect === "absent") return { verified: !found };
+    if (!found) return { verified: false };
+    return { verified: (Object.keys(expect) as (keyof Reminder)[]).every(key => found[key] === expect[key]) };
+  } catch { return null; }
+}
+
+/** Agrega el resultado de la relectura a lo que se informa a Niza. */
+function withVerification(result: Raw, check: { verified: boolean } | null): Raw {
+  if (!check) return { ...result, verified: false, verificationUnavailable: true, verificationNote: "No se pudo releer para verificar. Dilo así: guardado, sin verificar." };
+  if (check.verified) return { ...result, verified: true, verifiedBy: "relectura" };
+  return { ...result, verified: false, verificationFailed: true, message: "SpeakDent informó el cambio, pero al releer la lista no coincide con lo pedido. No lo repitas: pide revisar el panel de recordatorios." };
+}
+
+const fieldsOf = (body: Raw): Partial<Reminder> => ({ text: body.text as string, eventDay: body.eventDay as string, time: body.time as string, remindDays: body.remindDays as number, repeatEvery: body.repeatEvery as number });
 
 /** Ejecuta la orden de voz en el navegador. El «sí» para eliminar lo pide el panel de Niza antes de llamar aquí. */
 export async function runLiveReminder(name: string, args: Raw, call: Fetcher, today: string, now = new Date()): Promise<Raw> {
@@ -101,7 +123,7 @@ export async function runLiveReminder(name: string, args: Raw, call: Fetcher, to
     const { ok, data } = await call(null);
     if (!ok) return { done: false, message: String(data.error ?? "No se pudieron leer los recordatorios.") };
     const rank = (item: Reminder) => !item.eventDay ? 2 : item.nextAt && Date.parse(item.nextAt) <= now.getTime() ? 0 : 1;
-    const items = (data.items as Reminder[] | undefined ?? []).filter(item => !item.doneAt && (item.nextAt || !item.eventDay)).sort((a, b) => rank(a) - rank(b));
+    const items = (data.items as Reminder[] | undefined ?? []).filter(item => reminderState(item, now) !== "terminado").sort((a, b) => rank(a) - rank(b));
     return { done: true, count: items.length, reminders: items.slice(0, 20).map(item => reminderForVoice(item, now)), message: items.length ? "" : "No hay recordatorios ni notas pendientes." };
   }
   if (name === "create_reminder") {
@@ -110,13 +132,13 @@ export async function runLiveReminder(name: string, args: Raw, call: Fetcher, to
     const { ok, data } = await call({ action: "create", ...body });
     if (!ok || !data.item) return { done: false, saved: false, message: String(data.error ?? "No se pudo guardar el recordatorio.") };
     const item = data.item as Reminder;
-    return { done: true, saved: true, reminder: reminderForVoice(item, now), summary: reminderSummary(item), message: "Recordatorio guardado. Léele summary en una frase." };
+    return withVerification({ done: true, saved: true, reminder: reminderForVoice(item, now), summary: reminderSummary(item), message: "Recordatorio guardado. Léele summary en una frase." }, await reread(call, item.id, fieldsOf(body)));
   }
   const id = Number(args.id);
   if (!Number.isSafeInteger(id) || id <= 0) return { done: false, message: "Falta cuál recordatorio: usa list_reminders y pregunta cuál." };
   if (name === "delete_reminder") {
     const { ok, data } = await call({ action: "remove", id });
-    return ok ? { done: true, deleted: true, message: "Recordatorio eliminado." } : { done: false, message: String(data.error ?? "No se pudo eliminar.") };
+    return ok ? withVerification({ done: true, deleted: true, message: "Recordatorio eliminado." }, await reread(call, id, "absent")) : { done: false, message: String(data.error ?? "No se pudo eliminar.") };
   }
   // update_reminder: primero el estado y la posposición; luego, si cambió algo más, los datos.
   if (args.status === "hecho" || args.status === "pendiente") {
@@ -137,5 +159,5 @@ export async function runLiveReminder(name: string, args: Raw, call: Fetcher, to
   const { ok, data } = await call({ action: "update", id, ...body });
   if (!ok || !data.item) return { done: false, message: String(data.error ?? "No se pudo cambiar el recordatorio.") };
   const item = data.item as Reminder;
-  return { done: true, reminder: reminderForVoice(item, now), summary: reminderSummary(item), message: "Recordatorio cambiado. Léele summary en una frase." };
+  return withVerification({ done: true, updated: true, reminder: reminderForVoice(item, now), summary: reminderSummary(item), message: "Recordatorio cambiado. Léele summary en una frase." }, await reread(call, id, fieldsOf(body)));
 }

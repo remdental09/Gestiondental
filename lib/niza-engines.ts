@@ -1,0 +1,118 @@
+/** Los tres motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
+ * En vez de entregar ~85 funciones juntas al modelo de delegación, Niza trabaja con un motor a la vez:
+ * - directo: navegar, buscar y operar la pantalla (siempre cargado; es el núcleo de los otros dos),
+ * - clínico: evoluciones, odontograma, periodontograma, imágenes, anamnesis, recetas, certificados y farmacología,
+ * - gestión: agenda y citas, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios e ingreso de pacientes.
+ * El orquestador es la función select_engine: el modelo la llama y el panel carga las funciones de ese
+ * motor con session.update; solo cuenta como cargado cuando OpenAI lo confirma. Una función que no está
+ * en ninguna lista va en todos los motores (nunca se pierde una capacidad por olvido).
+ * No cambia permisos, confirmaciones ni lo que hace cada función.
+ */
+export type NizaEngine = "directo" | "clinico" | "gestion";
+export const NIZA_ENGINES: readonly NizaEngine[] = ["directo", "clinico", "gestion"];
+export const SELECT_ENGINE = "select_engine";
+
+const DIRECT = [SELECT_ENGINE, "find_patient", "get_patient_record", "open_patient_record", "open_section", "open_received_file", "open_agenda_date", "shift_agenda", "agenda_confirmations", "get_screen_state", "look_at_screen", "list_buttons", "press_button", "fill_field", "select_option", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "click", "type_text", "press_key", "choose_option", "consult_speakdent_manual", "show_app", "show_microphone"];
+const CLINICAL = ["list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "get_dental_chart", "list_patient_images", "list_received_imaging", "list_received_medical", "append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "mark_teeth", "save_periodontal_exam", "structure_clinical_evolution", "get_clinical_review_plan", "save_clinical_review", "get_clinical_review_status", "get_current_evolution_draft", "save_reviewed_evolution", "revise_current_draft", "revise_existing_evolution", "review_patient_image", "consult_clinical_catalog", "consult_dental_knowledge", "structure_patient_anamnesis", "structure_document_dictation", "fill_clinical_document", "consult_vademecum", "consult_reviewed_regimen", "assess_reviewed_regimen", "fill_form"];
+const MANAGEMENT = ["list_agenda", "agenda_confirmations", "list_app_appointments", "get_appointment_availability", "search_agenda_availability", "create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "set_appointment_status", "list_patient_payments", "prepare_budget_payment", "register_budget_payment", "open_payment_receipt_scanner", "list_patient_budgets", "open_budget_draft", "get_budget_draft", "edit_budget_draft", "save_budget_draft", "list_budget_protocols", "apply_budget_protocol", "search_budget_tariffs", "preview_budget_pdf", "close_budget_preview", "prepare_budget_email", "send_budget_email", "create_reminder", "list_reminders", "update_reminder", "delete_reminder", "fill_new_patient_form", "update_patient_contact", "fill_form"];
+
+const HOMES = new Map<string, Set<NizaEngine>>();
+for (const [engine, names] of [["directo", DIRECT], ["clinico", CLINICAL], ["gestion", MANAGEMENT]] as const) {
+  for (const name of names) HOMES.set(name, new Set([...(HOMES.get(name) ?? []), engine]));
+}
+
+/** Motores donde vive una función; vacío = no está clasificada (va en todos). */
+export const engineHomes = (name: string): NizaEngine[] => [...(HOMES.get(name) ?? [])];
+
+/** ¿Esta función queda cargada con ese motor? El directo es el núcleo de todos. */
+export function inEngine(name: string, engine: NizaEngine): boolean {
+  const homes = HOMES.get(name);
+  return !homes || homes.has("directo") || homes.has(engine);
+}
+
+type Named = { name: string };
+export function engineTools<T extends Named>(all: readonly T[], engine: NizaEngine): T[] {
+  return all.filter(tool => inEngine(tool.name, engine));
+}
+
+export const isEngine = (value: unknown): value is NizaEngine => typeof value === "string" && (NIZA_ENGINES as readonly string[]).includes(value);
+
+export const selectEngineFunction = {
+  type: "function" as const, name: SELECT_ENGINE, strict: false,
+  description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios, nuevo ingreso y datos de contacto. Llámalo antes de usar funciones de otro motor; espera loaded=true. No cambia nada en la ficha.",
+  parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] } }, required: ["engine"], additionalProperties: false },
+};
+
+export const NIZA_ENGINE_INSTRUCTION = "Trabajas con tres motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Antes de agenda, citas, horas libres, presupuestos, pagos, recordatorios, nuevo ingreso o datos de contacto llama select_engine con gestion. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis, recetas, certificados o farmacología llama select_engine con clinico. El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
+
+/** Configuración de la sesión: activado salvo NIZA_ENGINES=0. */
+export const enginesEnabled = (flag?: string) => flag?.trim() !== "0";
+
+/** Cambia las funciones y, si se entrega, el instructivo del motor (lib/niza-instructions.ts) en un solo evento. */
+export function engineUpdate(tools: readonly unknown[], eventId: string, instructions?: string) {
+  return { type: "session.update", event_id: eventId, session: { delegation: { type: "responses", responses: { tools, ...(instructions ? { instructions } : {}) } } } };
+}
+export function confirmedEngine(event: unknown, eventId: string): boolean {
+  if (!event || typeof event !== "object") return false;
+  const e = event as { type?: string; client_event_id?: string };
+  return e.type === "session.updated" && e.client_event_id === eventId;
+}
+
+type Send = (event: unknown) => boolean;
+
+/** Motor cargado en la delegación. Si OpenAI no confirma un cambio, se intenta cargar todas las funciones (igual que antes de esta mejora);
+ * solo se deja de cambiar cuando esa carga completa se confirma. Si tampoco se confirma, el estado queda «desconocido» y se puede reintentar.
+ */
+export class EngineSwitch {
+  private current: NizaEngine | "todos" | "desconocido";
+  private pending: { id: string; done: (ok: boolean) => void } | null = null;
+  private on = true;
+  private seq = 0;
+  private readonly send: Send;
+  private readonly all: readonly Named[];
+  private readonly timeoutMs: number;
+  private instructions: Partial<Record<NizaEngine | "todos", string>>;
+  constructor(send: Send, all: readonly Named[], timeoutMs = 2000, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
+    this.send = send;
+    this.all = all;
+    this.timeoutMs = timeoutMs;
+    this.instructions = instructions;
+    this.current = "directo";
+  }
+  /** Reescribe los instructivos guardados (p. ej. al pasar de modo con pantalla a manos libres), para que el próximo select_engine no los revierta. */
+  mapInstructions(change: (text: string) => string): void {
+    this.instructions = Object.fromEntries(Object.entries(this.instructions).map(([engine, text]) => [engine, typeof text === "string" ? change(text) : text]));
+  }
+  get engine() { return this.current; }
+  get enabled() { return this.on; }
+  handle(message: Record<string, unknown>): void {
+    const p = this.pending;
+    if (!p) return;
+    if (confirmedEngine(message, p.id)) { p.done(true); return; }
+    if (message.type === "error") {
+      const e = message.error as { event_id?: unknown } | undefined;
+      if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
+    }
+  }
+  private request(tools: readonly Named[], scope: NizaEngine | "todos"): Promise<boolean> {
+    const id = "speakdent_engine_" + (++this.seq);
+    return new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => finish(false), this.timeoutMs);
+      const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
+      this.pending = { id, done: finish };
+      let sent = false;
+      try { sent = this.send(engineUpdate(tools, id, this.instructions[scope])); } catch { sent = false; }
+      if (!sent) finish(false);
+    });
+  }
+  /** Carga un motor y devuelve el resultado para el modelo. */
+  async select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+    if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
+    if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
+    if (await this.request(engineTools(this.all, engine), engine)) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
+    // Sin confirmación no se sabe qué funciones quedaron: se piden todas.
+    if (await this.request(this.all, "todos")) { this.on = false; this.current = "todos"; return { loaded: true, engine: "todos", message: "Se cargaron todas las funciones de SpeakDent." }; }
+    this.current = "desconocido";
+    return { loaded: false, engine, message: "No se pudieron cargar esas funciones. Reintenta select_engine una vez; si vuelve a fallar, dile al profesional que no se hizo y que cierre y vuelva a abrir Niza." };
+  }
+}

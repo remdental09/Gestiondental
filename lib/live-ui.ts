@@ -1,20 +1,24 @@
+import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
 import { DIALOG_CLOSE } from "./live-cleanup.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
-import { cleanLabel, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
+import { isSaveButton, saveOutcome } from "./live-save-outcome.ts";
+import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
+import { changeZoom } from "./live-zoom.ts";
+import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
 
 export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
-export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "fill_form", ...liveComputerNames]);
+export const liveUiNames = new Set(["press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "fill_form", ...liveComputerNames]);
 
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
@@ -22,9 +26,12 @@ const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emit
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
 
 const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carrito de prestaciones)\b/;
-export const isHumanBudgetControl = (label: string) => HUMAN_BUDGET.test(normalizeLabel(label));
+// «Presup.»/«Presupuestar» y «Realizado» de la evolución sí los pulsa Niza (14-dic-2026, Luis): el primero abre el borrador que
+// luego edita con las herramientas de Smart Budget; el segundo pregunta «¿Marcar como realizado?», que Niza hace en voz alta.
+const VOICE_OK_BUDGET = /^(presup|presupuestar|realizado)\b/;
+export const isHumanBudgetControl = (label: string) => { const text = normalizeLabel(label); return HUMAN_BUDGET.test(text) && !VOICE_OK_BUDGET.test(text); };
 export const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
-export const HUMAN_MESSAGE = "Los presupuestos los revisa una persona. Puedo abrir la sección para que la revises.";
+export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto. Para registrar abonos recibidos usa prepare_budget_payment y register_budget_payment; no manipules el formulario de pagos ni inicies cobros por voz.";
 
 
 export const liveUiFunctions = [
@@ -32,7 +39,7 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "press_button",
     strict: false,
-    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Los presupuestos son de revisión humana: para mostrarlos solo usa open_section u open_patient_record. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
+    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Para presupuestos usa las herramientas específicas de Smart Budget; no uses controles genéricos para modificar el editor ni emitir documentos. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
     parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" }, answer: { type: "string", description: "Respuesta dictada cuando la app pide escribir algo (por ejemplo el motivo de un rechazo)" }, ...VOICE_CONFIRM_PROPERTY }, required: ["label"], additionalProperties: false },
   },
   {
@@ -41,6 +48,17 @@ export const liveUiFunctions = [
     strict: false,
     description: "Lista controles visibles o enfocables, sin incluir presupuestos. Incluye botones, enlaces, pestañas, casillas y controles accesibles. Usa query para acotar por nombre o contexto y localizar controles que no aparecen en la primera lista.",
     parameters: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false },
+  },
+  VOICE_VOLUME_TOOL,
+  {
+    type: "function" as const, name: "zoom_screen", strict: false,
+    description: "Acerca o aleja toda la pantalla de SpeakDent (como el zoom con los dedos) para leer mejor una receta, una evolución o cualquier texto. action: in = un paso más grande (100, 125, 150, 175, 200, 250 %), out = un paso más pequeño, reset = tamaño normal, set = porcentaje exacto en percent. Mantiene a la vista lo que se leía. No cambia datos; se reinicia al abrir la app.",
+    parameters: { type: "object", properties: { action: { type: "string", enum: ["in", "out", "reset", "set"] }, percent: { type: "integer", minimum: 100, maximum: 250 } }, required: ["action"], additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "adjust_image", strict: false,
+    description: "Centra, acerca o aleja la radiografía o imagen abierta en el visor de imágenes de la ficha. action: center = dejarla en medio de la pantalla, in / out = un paso más cerca / lejos (100, 150, 200, 300, 400 %), reset = ajustarla completa, set = porcentaje exacto en percent. Abre antes la imagen con open_patient_record (tab imagenes, imageId). Es el zoom de la imagen; para toda la pantalla usa zoom_screen. No cambia la imagen guardada.",
+    parameters: { type: "object", properties: { action: { type: "string", enum: ["center", "in", "out", "reset", "set"] }, percent: { type: "integer", minimum: 100, maximum: 400 } }, required: ["action"], additionalProperties: false },
   },
   {
     type: "function" as const, name: "scroll_screen", strict: false,
@@ -65,12 +83,16 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
 // Una ventana que se está cerrando (animación de salida, data-state="closed") ya no cuenta como abierta.
-export const activeDialog = () => Array.from(document.querySelectorAll<HTMLElement>('[data-slot="dialog-content"], [role="dialog"][aria-modal="true"], [role="alertdialog"]')).filter(el => visible(el) && el.getAttribute("data-state") !== "closed").at(-1);
+// Ventana abierta más arriba. Incluye las hojas fijas sin aria-modal (la ficha de la pieza en el celular): sin esto Niza
+// miraba y pulsaba la página de atrás en vez de lo que tenía delante (13-dic-2026). Las ayudas en línea (no fijas) no cuentan.
+const DIALOG_SELECTOR = '[data-slot="dialog-content"], [role="dialog"], [role="alertdialog"]';
+const isModalLike = (el: HTMLElement) => el.matches('[data-slot="dialog-content"], [role="alertdialog"], [aria-modal="true"]') || getComputedStyle(el).position === "fixed";
+export const activeDialog = () => Array.from(document.querySelectorAll<HTMLElement>(DIALOG_SELECTOR)).filter(el => visible(el) && el.getAttribute("data-state") !== "closed" && isModalLike(el)).at(-1);
 export const contextLabel = (element: HTMLElement) => {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const label = labelledBy(parent) || parent.getAttribute("aria-label");
@@ -279,24 +301,38 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
+  if (name === "zoom_screen") {
+    const screen = changeZoom(args.action, args.percent);
+    // Con una radiografía abierta, agrandar también la imagen: el zoom de la página sola no la agranda dentro de su marco.
+    const image = await zoomScreenWithImage(args.action, args.percent);
+    return image ? { ...screen, message: screen.message + image } : screen;
+  }
+  if (name === "voice_volume") return changeVoiceVolume(args.action, args.percent);
+  if (name === "adjust_image") return adjustOpenImage(args);
   const dialog = activeDialog();
   if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
   if (name === "scroll_screen") {
     const anchor = typeof args.ref === "string" && args.ref ? elementForRef(args.ref) : null;
     if (typeof args.ref === "string" && args.ref && !anchor) return { done: false, message: "«" + args.ref + "» ya no está en pantalla. Usa look_at_screen otra vez." };
-    if (anchor && !args.direction) { anchor.scrollIntoView({ block: "center" }); return { done: true, message: "Traje el elemento a la vista." }; }
+    if (anchor && !args.direction) { anchor.scrollIntoView({ block: "center", behavior: "smooth" }); return { done: true, message: "Traje el elemento a la vista." }; }
     const target = scrollTarget(anchor ?? dialog ?? null);
     if (!target || !["up", "down", "top", "bottom"].includes(String(args.direction))) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
     const direction = String(args.direction);
+    // Desplazamiento suave (antes saltaba de golpe y se sentía áspero, sobre todo en las radiografías); con «reducir movimiento» salta.
+    const smooth = !(typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     const move = (element: Element) => {
       const before = element.scrollTop;
+      const max = Math.max(0, element.scrollHeight - element.clientHeight);
       const step = Math.max(160, element.clientHeight * 0.8);
-      element.scrollTop = direction === "top" ? 0 : direction === "bottom" ? element.scrollHeight : before + (direction === "down" ? step : -step);
-      return element.scrollTop !== before;
+      const want = direction === "top" ? 0 : direction === "bottom" ? max : Math.min(max, Math.max(0, before + (direction === "down" ? step : -step)));
+      if (Math.abs(want - before) < 1) return false;
+      element.scrollTo({ top: want, behavior: smooth ? "smooth" : "auto" });
+      return true;
     };
-    if (move(target)) return { done: true, message: "Moví la pantalla." };
+    const settled = () => new Promise<void>(resolve => setTimeout(resolve, smooth ? 380 : 0));
+    if (move(target)) { await settled(); return { done: true, message: "Moví la pantalla." }; }
     // La página ya no se mueve, pero puede haber otro panel que sí (la grilla de la agenda, una lista larga): se prueba ese.
-    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) return { done: true, message: "Moví el panel con desplazamiento de la pantalla." };
+    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) { await settled(); return { done: true, message: "Moví el panel con desplazamiento de la pantalla." }; }
     const edge = direction === "up" || direction === "top" ? "inicio" : "final";
     return { done: false, atEdge: edge, message: `Ya está al ${edge}: no hay más ${edge === "inicio" ? "arriba" : "abajo"}. Díselo al profesional en una frase («ya estás al ${edge}») y no vuelvas a mover hacia allá.` };
   }
@@ -358,6 +394,21 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     return { pressed: true, done: false, message: "Pulsé el botón, pero no pude comprobar el resultado del correo. Revisa el estado de la cita antes de reenviar." };
   }
   // Las acciones que suelen preguntar algo (enviar, emitir, eliminar…) a veces lo hacen tras una espera: se da tiempo a que pregunte.
+  const saving = isSaveButton(target.label);
+  if (saving) {
+    // Guardar: se espera a que la app responda (cierra la ventana o muestra un aviso) y se informa lo que se ve.
+    const openedDialog = dialog;
+    let screen = { hadDialog: !!openedDialog, stillOpen: false, alerts: [] as string[], pendingFields: [] as string[] };
+    for (let attempt = 0; attempt < 15; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const details = readScreenDetails();
+      const stillOpen = !!openedDialog && openedDialog.isConnected && visible(openedDialog) && openedDialog.getAttribute("data-state") !== "closed";
+      screen = { hadDialog: !!openedDialog, stillOpen, alerts: details.alerts, pendingFields: details.pendingFields };
+      if (!stillOpen || details.alerts.length) break;
+    }
+    const outcome = saveOutcome(screen);
+    return { pressed: true, ...outcome };
+  }
   await new Promise(resolve => setTimeout(resolve, likelyAsks(target.label) && !warning ? 1500 : 200));
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
@@ -421,6 +472,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   if (formGuide.form !== key || formScope?.deref() !== scope) { formGuide = newGuide(key); formScope = scope ? new WeakRef(scope) : null; }
   const plan = planForm(entries.map(entry => entry.box), args, formGuide);
   const written: string[] = [];
+  const intended: Array<{ label: string; value: string }> = [];
   let emailWritten = "";
   const problems = [...plan.problems];
   for (const item of plan.writes) {
@@ -432,11 +484,12 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     if (entry.element instanceof HTMLSelectElement) {
       const options = Array.from(entry.element.options);
       const optionItems = options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index }));
-      if (!item.text) { setNativeValue(entry.element, ""); written.push(name); continue; }
+      if (!item.text) { setNativeValue(entry.element, ""); intended.push({ label: entry.box.label, value: "" }); written.push(name); continue; }
       let picked = pickButton(normalizedProfile ?? item.text, optionItems.filter(option => Boolean(options[option.index].value)));
       if (!picked.match && !picked.ambiguous) picked = pickButton(spokenOption(item.text), optionItems.filter(option => Boolean(options[option.index].value)));
       if (!picked.match) { problems.push(picked.ambiguous ? `En «${name}» hay varias opciones parecidas: ${picked.ambiguous.join(", ")}. Pregunta cuál.` : `«${item.text}» no está entre las opciones de «${name}»: ${options.map(option => option.textContent?.trim()).filter(Boolean).slice(0, 10).join(", ")}.`); continue; }
       setNativeValue(entry.element as Control, options[picked.match.index].value);
+      intended.push({ label: entry.box.label, value: optionItems[picked.match.index].label });
       written.push(name);
       continue;
     }
@@ -444,11 +497,16 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     if (value === null) { problems.push(isEmailField(entry.element as unknown as { type?: string }, entry.box.label) ? `No entendí el correo «${item.text}». ${EMAIL_SPELL_HINT}` : `No entendí «${item.text}» para «${name}». Pregunta ${entry.box.kind === "hora" ? "la hora (por ejemplo «diez y media»)" : "la fecha (día, mes y año)"}.`); continue; }
     if (value && isEmailField(entry.element as unknown as { type?: string }, entry.box.label)) emailWritten = value;
     const previous = String(entry.element.value ?? "").trim();
-    setNativeValue(entry.element, item.append && previous && value ? previous + (/[.!?]$/.test(previous) ? " " : ". ") + value.charAt(0).toLocaleUpperCase("es-CL") + value.slice(1) : value);
+    const finalValue = item.append && previous && value ? previous + (/[.!?]$/.test(previous) ? " " : ". ") + value.charAt(0).toLocaleUpperCase("es-CL") + value.slice(1) : value;
+    setNativeValue(entry.element, finalValue);
+    intended.push({ label: entry.box.label, value: finalValue });
     written.push(value ? name : `${name}: vacía`);
   }
   if (plan.writes.length) await new Promise(resolve => setTimeout(resolve, 150));
   const after = formBoxes(additionalProfileScope).map(entry => entry.box);
+  // Relectura de la pantalla: lo escrito debe haber quedado en las cajas.
+  const reread = confirmFormWrites(intended, after);
+  for (const miss of reread.unconfirmed) problems.push(`La caja «${miss.label}» no quedó con lo dictado (se ve «${miss.actual.slice(0, 80)}»). Vuelve a dictarla y revisa.`);
   const progress = formProgress(after, plan.guide, args.finish === true);
   formGuide = { ...progress.guide, ...(plan.guide.pending ? { pending: plan.guide.pending } : {}) };
   if (plan.askTarget) formGuide.asked = undefined;
@@ -465,6 +523,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
     ...(!problems.length && !progress.done ? { inProgress: true } : {}), written, ...(problems.length ? { problems } : {}), ...(plan.askTarget ? { askTarget: plan.askTarget } : {}),
     ...(progress.nextQuestion && !plan.askTarget ? { nextQuestion: progress.nextQuestion } : {}),
     ...(progress.done || args.finish === true ? { summary: progress.summary } : {}),
+    ...(intended.length ? (reread.unconfirmed.length ? { verified: false, unconfirmed: reread.unconfirmed.map(miss => miss.label) } : { verified: true, verifiedBy: "pantalla" }) : {}),
     boxes: progress.boxes, message,
   };
 }

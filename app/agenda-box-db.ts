@@ -265,7 +265,7 @@ export async function createBoxAppointment(ownerId: string, input: NewAppointmen
 }
 
 /** Mover una cita de la app a otro box (y/u otra hora/duración). Si está en Google, se actualiza el evento (lugar incluido). */
-export async function updateBoxAppointment(ownerId: string, id: number, change: { boxId?: unknown; time?: unknown; day?: unknown; minutes?: unknown; professionalId?: unknown }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function updateBoxAppointment(ownerId: string, id: number, change: { boxId?: unknown; time?: unknown; day?: unknown; minutes?: unknown; professionalId?: unknown }, options: { allowOverlap?: boolean } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
   const db = await database();
   const current = await db.prepare("SELECT id, patient_id, day, time, reason, minutes, box_id, professional_id FROM appointments WHERE id = ? AND owner_id = ?").bind(id, ownerId).first<{ id: number; patient_id: number | null; day: string; time: string; reason: string; minutes: number | null; box_id: number | null; professional_id: number | null }>();
   if (!current) return { ok: false, error: "Cita no encontrada." };
@@ -288,6 +288,7 @@ export async function updateBoxAppointment(ownerId: string, id: number, change: 
   const conflict = await validateAppointmentBooking(ownerId, {
     patientId: current.patient_id, day, time, minutes: minutes ?? 30, reason: current.reason, boxId,
     professionalId: change.professionalId === undefined ? current.professional_id : professionalId,
+    ...(options.allowOverlap ? { allowOverlap: true } : {}),
   }, id);
   if (conflict) return { ok: false, error: conflict };
   const twoWay = await import("@/app/calendar-two-way");

@@ -25,6 +25,15 @@ test('listado muestra folio y medicamento; asunto identifica el mismo folio', ()
   assert.match(documentEmail({patientName:'Persona Ficticia',kind:'receta',folio:'00012'}).subject,/Folio 00012/);
 });
 
+test('certificados, órdenes y consentimientos también se distinguen por su resumen', () => {
+  const c=describeDocumentFolio(doc(20,{kind:'certificado',title:'Certificado médico',content:JSON.stringify({motivo:'Reposo  por exodoncia',vigencia:'2 días'})}));
+  assert.equal(c.folio,'00020');
+  assert.equal(c.summary,'Reposo por exodoncia · vigencia 2 días');
+  assert.equal(describeDocumentFolio(doc(21,{kind:'orden',content:JSON.stringify({examenes:'Radiografía panorámica',diagnostico:'Caries'})})).summary,'Radiografía panorámica · diagnóstico Caries');
+  assert.equal(describeDocumentFolio(doc(22,{kind:'consentimiento',content:JSON.stringify({procedimiento:'Exodoncia pieza 38'})})).summary,'Exodoncia pieza 38');
+  assert.equal(describeDocumentFolio(doc(23,{kind:'certificado',content:'{}'})).summary,'');
+});
+
 import { readFileSync } from 'node:fs';
 import { askVoiceConfirmation, takeVoiceConfirmation } from '../lib/live-voice-confirm.ts';
 test('confirmación de envío: solo una vez y ligada al folio, ficha, destinatario y contenido', () => {

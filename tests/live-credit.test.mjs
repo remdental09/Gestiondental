@@ -42,7 +42,7 @@ test('los minutos y montos se muestran legibles', () => {
 });
 
 test('el servidor no abre una sesión sin minutos y el panel corta a Niza al agotarse', () => {
-  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   const guard = session.indexOf('credit.remainingSeconds <= 0');
   assert.ok(guard > 0 && guard < session.indexOf('https://api.openai.com/v1/live/sessions"'), 'revisa el crédito antes de pedir la sesión a OpenAI');
   assert.match(session, /, 429\)/);

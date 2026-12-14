@@ -204,7 +204,7 @@ test("interfaz: la evolución de otro profesional muestra su autor y no ofrece e
   assert.ok(history.includes('note.mine === false && <p') && history.includes('data-testid="note-author"'));
   assert.ok(history.includes("{note.mine !== false && <div"));
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
-  assert.ok(page.includes("<ClinicSpaceBar/>") && page.includes("<EquipoPanel/>"));
+  assert.ok(page.includes("<ClinicSpaceBar prepareSpaceChange={prepareBudgetSpaceChange}/>") && page.includes("<EquipoPanel/>"));
 });
 
 test("revisión: panel de desarrollador por id personal; importar desde Drive y enviar la agenda solo administradores; transcripción por persona", () => {
@@ -223,7 +223,7 @@ test("revisión: panel de desarrollador por id personal; importar desde Drive y 
 test("presupuesto: queda a nombre de quien lo armó (p. ej. el ortodoncista invitado), lo descargue o envíe quien sea", () => {
   const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
   const create = route.slice(route.indexOf('action === "addBudget"'), route.indexOf('action === "updateBudget"'));
-  assert.ok(create.includes("db.batch([db.insert(budgets)") && create.includes("(await budgetAuthorStatement(db, ownerId)).statement]"), "autor en el mismo batch que el presupuesto");
+  assert.ok(create.includes("const insert=db.insert(budgets)") && create.includes("const author=(await budgetAuthorStatement(db,ownerId)).statement") && create.includes("const receipt=db.insert(budgetCreationRequests)") && create.includes("db.batch([insert,author,receipt])") && create.includes("db.batch([guard,insert,author,receipt])"), "autor y presupuesto se guardan en el mismo batch, con recibo si hay clave");
   assert.ok(route.includes("budgetId: sql`last_insert_rowid()`"));
   const mail = read("../app/budget-mail.ts");
   assert.ok(mail.includes("await budgetAuthorOf(") && mail.includes("const professionalId = author || ownerId;"), "PDF con el autor; los antiguos, del titular");

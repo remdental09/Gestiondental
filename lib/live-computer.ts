@@ -178,7 +178,7 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
       if (style?.display !== "contents") return;
     }
     if (el.matches(HUMAN_ONLY)) {
-      if (!budgetNoted && where(el)) { push("[presupuestos: los revisa una persona]"); budgetNoted = true; }
+      if (!budgetNoted && where(el)) { push("[presupuestos: usar herramientas de Smart Budget]"); budgetNoted = true; }
       return;
     }
     if (isInteractive(el)) {
@@ -432,6 +432,9 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
     target.focus?.({ preventScroll: true });
   }
   if (own(target)) target = document.body;
+  if (name === "Enter" && target instanceof HTMLAnchorElement && !allowedLink(target)) {
+    return { done: false, message: "No puedo abrir enlaces fuera de SpeakDent desde el teclado." };
+  }
   const label = elementLabel(target);
   if (target.closest(HUMAN_ONLY)) return { done: false, message: HUMAN_MESSAGE };
   // Enter/Space activan el botón con foco o envían el formulario: lo delicado igual pide el «sí».
@@ -448,10 +451,10 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
     else if (submitter && form) form.requestSubmit(submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement ? submitter : undefined);
     else if (name === "Tab") {
       const scope = activeDialog() ?? document.body;
-      const list = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => visible(el) && !own(el));
+      const list = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => visible(el) && !own(el) && allowedLink(el));
       const index = list.indexOf(target);
-      const next = list[(index + (shift ? -1 : 1) + list.length) % list.length];
-      next?.focus();
+      const nextIndex = index < 0 ? (shift ? list.length - 1 : 0) : (index + (shift ? -1 : 1) + list.length) % list.length;
+      list[nextIndex]?.focus();
     } else if (name === "Backspace" && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) setNativeValue(target as unknown as Control, target.value.slice(0, -1));
     else if (["PageUp", "PageDown", "Home", "End"].includes(name) && !target.matches(CONTROL)) {
       const scroller = activeDialog() ?? document.scrollingElement;
