@@ -19,7 +19,7 @@ import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
 import { verifiedWriteNames, verifyWrite } from "@/lib/live-write-verify";
 import { verifyDocumentWrite } from "@/lib/live-document-verify";
-import { evolutionGuide } from "@/lib/live-evolution-guide";
+import { evolutionGuide, evolutionSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE } from "@/lib/live-evolution-guide";
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { unlockSpeech } from "@/lib/dictation/speech";
@@ -1135,9 +1135,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output=JSON.stringify({saved:false,message:"Abre la ficha y usa el ID exacto de revisión."});
                   } else {
                     const plan=liveDictationBridge.inspect(patientId,reviewId);
-                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(plan);
+                    // Lista para guardar: la pregunta de guardado ya va en el plan (con los avisos), así el «sí» guarda de una vez.
+                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan);
                     else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."});
-                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,`¿Confirmas guardar la evolución de ${plan.patientName}, fecha ${plan.clinicalDate}${plan.noteOnly ? ", únicamente la nota clínica, sin aplicar cambios estructurados" : ", y únicamente los cambios clínicos aceptados que acabamos de revisar"}?${plan.warnings?.length ? ` Se mantienen estos avisos: ${plan.warnings.join("; ")}. ¿Deseas guardar igualmente?` : ""}`));
+                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");

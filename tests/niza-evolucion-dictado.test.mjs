@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EVOLUTION_ENGINE_INSTRUCTION, EVOLUTION_VOICE_INSTRUCTION, EVOLUTION_SECTIONS, evolutionGuide, amendClinicalReviewFunction, evolutionGuideFunction } from "../lib/live-evolution-guide.ts";
+import { EVOLUTION_ENGINE_INSTRUCTION, EVOLUTION_VOICE_INSTRUCTION, EVOLUTION_SECTIONS, EVOLUTION_SAVE_OFFER_MESSAGE, evolutionGuide, evolutionSaveQuestion, amendClinicalReviewFunction, evolutionGuideFunction } from "../lib/live-evolution-guide.ts";
+import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
 import { NOTE_SECTIONS } from "../lib/dictation/proposal.ts";
 import { nizaInstructions } from "../lib/niza-instructions.ts";
 import { inEngine } from "../lib/niza-engines.ts";
@@ -35,7 +36,7 @@ test("explica cuándo usar el motor, qué agrega Niza, qué pone SpeakDent y qu�
   assert.match(text, /no agregues material, anestesia, indicaciones, próximo control ni diagnóstico que no dijo/);
   assert.match(text, /profesional autor/);
   assert.match(text, /no la rellenes ni la preguntes una por una/);
-  assert.match(text, /solo las dudas que devuelva el motor/);
+  assert.match(text, /no le des trámite a las dudas ni sugerencias del motor/);
 });
 
 test("el orden es dictar → estructurar → leer el plan → corregir en la misma revisión → guardar con su sí", () => {
@@ -111,4 +112,32 @@ test("mientras graba el micrófono de la evolución, Niza no escucha", () => {
   assert.match(panel, /window.addEventListener\(EVOLUTION_MIC_EVENT/);
   assert.match(panel, /createHalfDuplex\(\(\) => applyMicGate\(\)\)/);
   assert.doesNotMatch(panel, /createHalfDuplex\(enabled =>/);
+});
+
+test("sin trámite: con el plan listo, una sola pregunta de guardar con los avisos dentro (pedido de Luis, 14-dic)", () => {
+  assert.equal(evolutionSaveQuestion({ patientName: "Ana Prueba", clinicalDate: "2026-12-14" }), "¿Guardo la evolución de Ana Prueba, fecha 2026-12-14?");
+  const withWarnings = evolutionSaveQuestion({ patientName: "Ana Prueba", clinicalDate: "2026-12-14", noteOnly: true, warnings: ["Aclaración pendiente: ¿la caries de la 3.6 es profunda?", "Hay contradicciones clínicas por resolver.", "x".repeat(300), "cuarto aviso"] });
+  assert.match(withWarnings, /^Ojo: Aclaración pendiente: ¿la caries de la 3\.6 es profunda\?; Hay contradicciones/);
+  assert.match(withWarnings, / y 1 más\. ¿Guardo la evolución de Ana Prueba, fecha 2026-12-14, solo la nota/);
+  assert.ok(withWarnings.endsWith("?"), "la pregunta va al final: el sí es a guardar");
+  assert.ok(withWarnings.length <= 400, "cabe entera en la pregunta hablada");
+  for (const text of [EVOLUTION_ENGINE_INSTRUCTION, EVOLUTION_VOICE_INSTRUCTION, EVOLUTION_SAVE_OFFER_MESSAGE]) {
+    assert.match(text, /Así quedó tu evolución/);
+    assert.doesNotMatch(text, /pregunta (solo )?las dudas/);
+  }
+  assert.match(EVOLUTION_SAVE_OFFER_MESSAGE, /sin volver a preguntar/);
+  assert.match(evolutionGuide().flow.join(" "), /saveOffer\.confirmationId/);
+});
+
+test("el «sí» a la pregunta del plan guarda de una vez, solo esa revisión exacta", () => {
+  const args = { patientId: 7, reviewId: "r1", revision: "v1" };
+  const offer = askVoiceConfirmation("save_clinical_review", args, evolutionSaveQuestion({ patientName: "Ana" }));
+  assert.equal(takeVoiceConfirmation("save_clinical_review", { ...args, revision: "v2", confirmationId: offer.confirmationId }), false, "si cambió la propuesta, vuelve a preguntar");
+  const again = askVoiceConfirmation("save_clinical_review", args, "¿Guardo?");
+  assert.equal(takeVoiceConfirmation("save_clinical_review", { ...args, confirmationId: again.confirmationId }), true);
+  assert.equal(takeVoiceConfirmation("save_clinical_review", { ...args, confirmationId: again.confirmationId }), false, "sirve una sola vez");
+  const panel = read("../components/gpt-live-panel.tsx");
+  assert.match(panel, /saveOffer:askVoiceConfirmation\("save_clinical_review",\{patientId,reviewId,revision:plan\.revision\},evolutionSaveQuestion\(plan\)\)/);
+  assert.match(panel, /plan\.ready&&plan\.revision \?/, "solo se ofrece guardar con la revisión lista");
+  assert.match(panel, /askVoiceConfirmation\(item\.name,callArgs,evolutionSaveQuestion\(plan\)\)/);
 });
