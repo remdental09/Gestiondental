@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 
+type RecognitionResult = ArrayLike<{ transcript: string }> & { isFinal: boolean };
 type Recognition = {
   processLocally: boolean;
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives: number;
+  phrases?: unknown[];
   start(): void;
   abort(): void;
   onstart: (() => void) | null;
@@ -18,7 +21,7 @@ type Recognition = {
   onaudioend: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
-  onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<RecognitionResult> }) => void) | null;
 };
 type Options = { langs: string[]; processLocally: true };
 type Engine = {
@@ -27,9 +30,20 @@ type Engine = {
   install(options: Options): Promise<boolean>;
 };
 
+const normalizeWake = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+const wakeName = "(?:niza|nisa|nissa|nizza|ni sa|ni za)";
+const optionalGreeting = "(?:(?:hola|oye|hey) )?";
+const nameOnly = new RegExp("^" + optionalGreeting + wakeName + "$");
+const wakePattern = new RegExp("^" + optionalGreeting + wakeName + " (?:despierta|activate)(?: |$)");
 export function matchesNizaWake(transcript: string): boolean {
-  const phrase = transcript.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]/g, " ").trim();
-  return /^(?:niza|nisa)\s+(?:despierta|activate)(?:\s|$)/.test(phrase);
+  return wakePattern.test(normalizeWake(transcript));
+}
+export function wakeAlternatives(result: ArrayLike<{ transcript: string }>, previousName: boolean): { match: boolean; name: boolean } {
+  const alternatives = Array.from(result, value => normalizeWake(value.transcript));
+  return {
+    match: alternatives.some(value => wakePattern.test(value) || (previousName && /^(?:despierta|activate)(?: |$)/.test(value))),
+    name: alternatives.some(value => nameOnly.test(value)),
+  };
 }
 
 export function useNizaWake(ready: boolean, wake: () => void) {
@@ -37,6 +51,7 @@ export function useNizaWake(ready: boolean, wake: () => void) {
   const [notice, setNotice] = useState("");
   const [audioState, setAudioState] = useState<"off" | "starting" | "listening" | "sound">("off");
   const watchdog = useRef(0);
+  const speechWatchdog = useRef(0);
   const language = useRef("");
   const epoch = useRef(0);
   const active = useRef<Recognition | null>(null);
@@ -51,6 +66,7 @@ export function useNizaWake(ready: boolean, wake: () => void) {
   function pause() {
     window.clearTimeout(retry.current);
     window.clearTimeout(watchdog.current);
+    window.clearTimeout(speechWatchdog.current);
     setAudioState("off");
     const r = active.current;
     active.current = null;
@@ -103,29 +119,60 @@ export function useNizaWake(ready: boolean, wake: () => void) {
     const Engine = engine();
     if (!Engine) return;
     let shortEnds = 0;
+    let singleUtterance = false;
+    let useHints = true;
+    let previousNameAt = 0;
+    let lastDiagnostic = "";
     function listen() {
       if (!Engine) return;
       const r = new Engine();
       active.current = r;
       r.lang = lang;
       r.processLocally = true;
-      r.continuous = true;
+      r.continuous = !singleUtterance;
       r.interimResults = true;
+      r.maxAlternatives = 3;
+      const Phrase = (window as unknown as { SpeechRecognitionPhrase?: new (phrase: string, boost: number) => unknown }).SpeechRecognitionPhrase;
+      if (useHints && Phrase && "phrases" in r) {
+        try {
+          r.phrases = [new Phrase("Niza despierta", 3), new Phrase("Niza actívate", 3)];
+        } catch { useHints = false; }
+      }
       const current = () => active.current === r;
       const beganAt = Date.now();
+      let gotResult = false;
+      let speechTimerActive = false;
+      let lastResultIndex = -1;
       setAudioState("starting");
       setNotice("Iniciando micrófono local…");
       const listening = () => {
         if (!current()) return;
         window.clearTimeout(watchdog.current);
         setAudioState("listening");
-        setNotice("Micrófono activo · Di «Niza, despierta»");
+        setNotice(lastDiagnostic || "Micrófono activo · Di «Niza, despierta»");
       };
       const sound = () => {
         if (!current()) return;
         window.clearTimeout(watchdog.current);
         setAudioState("sound");
         setNotice("Detectando sonido · Di «Niza, despierta»");
+        if (!speechTimerActive) {
+          speechTimerActive = true;
+          speechWatchdog.current = window.setTimeout(() => {
+            speechTimerActive = false;
+            if (!current()) return;
+            if (!singleUtterance) {
+              singleUtterance = true;
+              lastDiagnostic = "Sin transcripción · probando escucha por frase. Repite «Niza, despierta».";
+              pause();
+              setNotice(lastDiagnostic);
+              retry.current = window.setTimeout(listen, 350);
+            } else {
+              lastDiagnostic = "Hay sonido, pero no texto reconocido. Revisa el micrófono y repite la frase.";
+              setNotice(lastDiagnostic);
+            }
+          }, 7000);
+        }
       };
       r.onstart = () => {
         if (current()) setNotice("Motor iniciado · comprobando micrófono…");
@@ -144,19 +191,36 @@ export function useNizaWake(ready: boolean, wake: () => void) {
       };
       r.onresult = event => {
         if (!current()) return;
-        sound();
+        gotResult = true;
+        window.clearTimeout(watchdog.current);
+        setAudioState("sound");
+        window.clearTimeout(speechWatchdog.current);
+        speechTimerActive = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
-          if (matchesNizaWake(result[0].transcript)) {
+          const recognized = wakeAlternatives(result, previousNameAt > 0 && Date.now() - previousNameAt <= 3000);
+          if (recognized.match) {
             pause();
             setNotice("Frase detectada · activando Niza…");
             callback.current();
             return;
           }
+          if (result.isFinal && i > lastResultIndex) {
+            previousNameAt = recognized.name ? Date.now() : 0;
+            lastResultIndex = i;
+          }
         }
+        lastDiagnostic = "Voz reconocida · falta la frase «Niza, despierta».";
+        setNotice(lastDiagnostic);
       };
       r.onerror = ({ error }) => {
         if (!current()) return;
+        if (error === "phrases-not-supported" && useHints) {
+          useHints = false;
+          pause();
+          retry.current = window.setTimeout(listen, 350);
+          return;
+        }
         if (error === "no-speech") {
           setAudioState("starting");
           setNotice("Sin voz detectada · recuperando escucha…");
@@ -170,14 +234,22 @@ export function useNizaWake(ready: boolean, wake: () => void) {
       };
       r.onend = () => {
         if (!current()) return;
+        if (speechTimerActive && !gotResult) {
+          if (!singleUtterance) {
+            singleUtterance = true;
+            lastDiagnostic = "Sin transcripción · probando escucha por frase. Repite «Niza, despierta».";
+          } else {
+            lastDiagnostic = "Hay sonido, pero no texto reconocido. Revisa el micrófono y repite la frase.";
+          }
+        }
         pause();
-        shortEnds = Date.now() - beganAt < 2000 ? shortEnds + 1 : 0;
+        shortEnds = !gotResult && Date.now() - beganAt < 2000 ? shortEnds + 1 : 0;
         if (shortEnds >= 3) {
           stop("La escucha local se detuvo varias veces. Revisa el micrófono y vuelve a activarla.");
           return;
         }
         setAudioState("starting");
-        setNotice("Recuperando escucha local…");
+        setNotice(lastDiagnostic || "Recuperando escucha local…");
         retry.current = window.setTimeout(listen, 350);
       };
       watchdog.current = window.setTimeout(() => {
