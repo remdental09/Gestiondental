@@ -18,6 +18,7 @@ import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUM
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
+import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -1386,16 +1387,25 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 else if (label && !approved) output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
                 else {
                   const writeArgs = withoutVoiceConfirmation(args);
-                  const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:writeArgs,approved})}),r=>traceHttp(r.status));
-                  if (response.ok) {
-                    const data = await response.json() as unknown;
-                    output = JSON.stringify(scoped.fromScreen && data && typeof data === "object" && !Array.isArray(data) ? { ...data, patientIdFrom: "ficha abierta" } : data);
-                    // Verificador común: relee la cita con una lectura independiente antes de decir «verificado».
-                    if (approved && verifiedWriteNames.has(item.name)) output = await trace.run("post_read",()=>verifyWrite(item.name, writeArgs, output, async (name, readArgs) => {
-                      const read = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
-                      return read.ok ? await read.json() as unknown : null;
+                  const reply=await recoverAction(item.name,writeArgs,async(name,actionArgs)=>{
+                    const response=await trace.run("http",()=>fetch("/api/live/action",{
+                      method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+                      body:JSON.stringify({name,args:actionArgs,approved:approved&&name===item.name})
+                    }),r=>traceHttp(r.status));
+                    const body=await response.json().catch(()=>null);
+                    if(response.ok&&body===null)throw new Error("Respuesta incompleta");
+                    return {status:response.status,body};
+                  },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
+                    (patientAtCall===undefined||screenRef.current?.patientId===patientAtCall));
+                  const data=reply.body;
+                  output=JSON.stringify(scoped.fromScreen && data && typeof data==="object" && !Array.isArray(data) ? { ...data, patientIdFrom:"ficha abierta" } : data??{error:"No se pudo completar la operación."});
+                  // Una escritura se relee cuando hay un recibo; nunca se envía de nuevo para recuperarla.
+                  if(reply.status>=200&&reply.status<300&&approved&&verifiedWriteNames.has(item.name))
+                    output=await trace.run("post_read",()=>verifyWrite(item.name,writeArgs,output,async(name,readArgs)=>{
+                      const read=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
+                      return read.ok?await read.json() as unknown:null;
                     }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verified===true?"ok":"failed";}catch{return "failed";}});
-                  }
+
                 }
                 }
                 }, typeof callArgs.answer === "string" ? callArgs.answer : undefined);
