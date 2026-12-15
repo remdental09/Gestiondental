@@ -911,13 +911,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&screenRef.current?.patientId===patientId;
                   if(!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(budgetId)||budgetId<1||!current())output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta."});
                   else{
-                    const opened=item.name==="preview_budget_pdf"?await budgetActionRef.current?.(item.name,args):{ok:true};
+                    // Preparar el correo puede abrir su PDF. Nunca reconstruir una aprobación ni reenviar.
+                    const needsPreview=item.name==="preview_budget_pdf"||item.name==="prepare_budget_email";
+                    const opened=needsPreview?await budgetActionRef.current?.("preview_budget_pdf",args):{ok:true};
                     if(!opened?.ok)output=JSON.stringify(opened??{ok:false,message:"No se pudo abrir el presupuesto."});
                     else{
                       const handler=await waitBudgetDelivery(patientId,budgetId,current);
-                      if(!handler||!current())output=JSON.stringify({ok:false,message:"No está abierta la vista previa de ese presupuesto."});
+                      if(!handler||!current())output=JSON.stringify({ok:false,message:"La vista previa no está disponible. No se envió nada. Prepara de nuevo ese folio y solicita una nueva autorización antes de enviar."});
                       else{
-                        const result=await handler.run(item.name,args,voiceApproved);
+                        let result=await handler.run(item.name,args,voiceApproved);
+                        // Solo esperar si el PDF aún se está dibujando, sin reintentar ningún envío.
+                        for(let n=0;item.name==="prepare_budget_email" && result.pending===true && n<12 && current();n++){
+                          await new Promise(resolve=>setTimeout(resolve,250));
+                          const ready=await waitBudgetDelivery(patientId,budgetId,current,300);
+                          if(!ready||!current())break;
+                          result=await ready.run("prepare_budget_email",args,false);
+                        }
+                        if(!current())result={ok:false,message:"Cambió la ficha o la sesión. Verifica el estado antes de continuar."};
                         output=JSON.stringify(item.name==="send_budget_email"&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
                       }
                     }
@@ -958,7 +968,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   let docArgs: Record<string, unknown> = {};
                   try { docArgs = JSON.parse(item.arguments || "{}"); } catch { docArgs = {}; }
                   const opened = openDocumentsRef.current?.() ?? { opened: false, message: "Los documentos no están disponibles en esta pantalla." };
-                  const handler = opened.opened ? await waitLiveDocumentHandler(opened.patientId) : null;
+                  const registered = opened.opened && opened.patientId ? await waitLiveDocumentHandler(opened.patientId, 8000) : null;
+                  const handler = registered && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && screenRef.current?.patientId === registered.patientId ? registered : null;
                   const result = handler ? await handler.run(docArgs) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
@@ -1088,7 +1099,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       : {motor:item.name,prepared:true,shown:false,saved:false,message:"Primero abre la ficha del paciente identificado y vuelve a pedir la propuesta; el formulario no estaba disponible o ya tenía cambios en edición."});
                   } else if (item.name === "structure_document_dictation" && response.ok && result.content && typeof result.content === "object") {
                     const opened = openDocumentsRef.current?.() ?? {opened:false,message:"Abre primero la ficha del paciente."};
-                    const handler = opened.opened ? await waitLiveDocumentHandler(opened.patientId) : null;
+                    const registered = opened.opened && opened.patientId ? await waitLiveDocumentHandler(opened.patientId, 8000) : null;
+                  const handler = registered && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && screenRef.current?.patientId === registered.patientId ? registered : null;
                     if (!handler) output = JSON.stringify({motor:item.name,prepared:false,shown:false,message:opened.message || "El formulario de documentos no se abrió."});
                     else {
                       const content = result.content as Record<string, unknown>;
@@ -1224,13 +1236,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     };
                     const previous = await trace.run("pre_read",read,v=>v.found&&v.evolution?.status!=="anulada"?"ok":"failed");
                     if (!previous.found || !previous.evolution || previous.evolution.status === "anulada") throw new Error("No encontré una evolución vigente con ese ID en esta ficha.");
+                    if (previous.evolution.id !== evolutionId) throw new Error("La evolución leída no corresponde al registro solicitado.");
                     if (previous.evolution.body !== args.expectedBody) {trace.add("pre_read","blocked");throw new Error("La evolución cambió. Léela otra vez antes de editarla.");}
                     const title = typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0,180) : previous.evolution.title;
                     const response = await trace.run("write",()=>fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"updateEvolution",patientId,evolutionId,title,body:args.body,expectedBody:args.expectedBody})}),r=>traceHttp(r.status));
                     const result = await response.json() as {error?:string;note?:{id:number}};
                     if (!response.ok || result.note?.id !== evolutionId) throw new Error(result.error || "No se pudo confirmar la corrección.");
-                    const verified = await trace.run("post_read",read,v=>v.found&&v.evolution?.body===args.body&&v.evolution?.title===title?"ok":"failed");
-                    if (!verified.found || verified.evolution?.body !== args.body || verified.evolution?.title !== title) throw new Error("La corrección no pudo verificarse en la ficha.");
+                    const verified = await trace.run("post_read",async()=>{try{return await read();}catch{return read();}},v=>v.found&&v.evolution?.id===evolutionId&&v.evolution.status!=="anulada"&&v.evolution.body===args.body&&v.evolution?.title===title?"ok":"failed");
+                    if (!verified.found || verified.evolution?.id !== evolutionId || verified.evolution.status === "anulada" || verified.evolution?.body !== args.body || verified.evolution?.title !== title) throw new Error("La corrección no pudo verificarse en la ficha.");
                     window.dispatchEvent(new Event("gd-clinical-updated"));
                     void fetch("/api/drive/sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId}),keepalive:true}).catch(() => undefined);
                     setReviewMessage("Evolución corregida en el mismo registro. Revisa el odontograma si cambiaste piezas o procedimientos.");
@@ -1280,6 +1293,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 // La app quiso preguntar algo (confirm, prompt): no se hizo y la pregunta pasa a Niza para hacerla en voz alta.
                 const asked = voiceDialogOutcome(dialogs);
                 if (asked.question && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, asked.question));
+                else if (asked.question && voiceApproved) output = JSON.stringify({partial:true,additionalQuestion:asked.question,message:"Hay otra pregunta sin autorizar. Revisa el estado antes de continuar. No repitas la operación anterior."});
                 else if (asked.notice || missed.question || missed.notice) {
                   let base: unknown = output;
                   try { base = JSON.parse(output); } catch { base = { message: output }; }

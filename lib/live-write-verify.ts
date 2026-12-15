@@ -18,12 +18,12 @@ const inactive = (status: unknown) => status === "cancelada" || status === "reag
 export const verifiedWriteNames = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "fill_new_patient_form"]);
 
 /** ¿La cita releída coincide con lo guardado? */
-function appointmentMatches(list: unknown, id: number, day: string, time: string, minutes?: number): boolean {
+function appointmentMatches(list: unknown, id: number, day: string, time: string, minutes?: number, patientId?: number): boolean {
   const rows = record(list)?.appointments;
   if (!Array.isArray(rows)) return false;
   return rows.some(row => {
     const r = record(row);
-    return !!r && r.appointmentId === id && r.day === day && r.time === time && (minutes === undefined || r.minutes === minutes) && !inactive(r.status);
+    return !!r && r.appointmentId === id && (patientId === undefined || r.patientId === patientId) && r.day === day && r.time === time && (minutes === undefined || r.minutes === minutes) && !inactive(r.status);
   });
 }
 
@@ -67,14 +67,20 @@ async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promi
   if (name === "create_appointment" || name === "move_app_appointment") {
     const appointment = record(value.appointment);
     const id = Number(appointment?.id), day = String(appointment?.day ?? ""), time = String(appointment?.time ?? "");
-    const patientId = Number(appointment?.patient_id ?? args.patientId);
+    const returnedPatient = appointment?.patient_id ?? appointment?.patientId;
+    const patientId = Number(args.patientId ?? returnedPatient);
+    if (args.patientId != null || returnedPatient != null) {
+      if (!Number.isSafeInteger(patientId) || patientId < 1 || (returnedPatient != null && Number(returnedPatient) !== patientId)) return { verified: false };
+    }
+    if (name === "move_app_appointment" && args.appointmentId !== undefined && Number(args.appointmentId) !== id) return { verified: false };
+    if (args.minutes !== undefined && (Number(args.minutes) !== appointment?.minutes || !Number.isSafeInteger(appointment?.minutes))) return { verified: false };
     if (!Number.isSafeInteger(id) || !day || !time) return { verified: false };
     // Lo guardado debe ser lo pedido (fecha y hora dichas), no solo lo que el servidor devolvió.
     if ((args.day !== undefined && args.day !== day) || (args.time !== undefined && args.time !== time)) return { verified: false };
     const minutes = typeof appointment?.minutes === "number" ? appointment.minutes : undefined;
     const list = await readWhole(read, "list_app_appointments", { day, ...(Number.isSafeInteger(patientId) && patientId > 0 ? { patientId } : {}) });
     if (!record(list) || typeof record(list)?.error === "string") return null;
-    return { verified: appointmentMatches(list, id, day, time, minutes) };
+    return { verified: appointmentMatches(list, id, day, time, minutes, Number.isSafeInteger(patientId) ? patientId : undefined) };
   }
   if (name === "fill_new_patient_form") {
     const record_ = await readWhole(read, "get_patient_record", { patientId: value.patientId });
@@ -127,12 +133,16 @@ function reportedWrite(name: string, value: Raw): boolean {
 export async function verifyWrite(name: string, args: Raw, output: string, read: LiveRead): Promise<string> {
   if (!verifiedWriteNames.has(name)) return output;
   const value = parse(output);
-  if (!value || value.verified === true) return output;
+  if (!value || (value.verified === true && name !== "create_appointment" && name !== "move_app_appointment")) return output;
   if (!reportedWrite(name, value)) return output; // no se escribió, falta el «sí» o ya falló
   // saved=true unifica cómo se lee el resultado (operationPhase): las citas informan created/changed/cancelled.
   if (name !== "fill_new_patient_form") value.saved = true;
   let result: Check;
   try { result = await check(name, args, value, read); } catch { result = null; }
+  // Una segunda lectura ante fallas de transporte. Nunca repetir la escritura.
+  if (!result && (name === "create_appointment" || name === "move_app_appointment")) {
+    try { result = await check(name, args, value, read); } catch { result = null; }
+  }
   if (!result) return JSON.stringify({ ...value, verified: false, verificationUnavailable: true, verificationNote: "No se pudo releer para verificar. Dilo así: guardado, sin verificar." });
   if (result.verified) return JSON.stringify({ ...value, verified: true, verifiedBy: "relectura" });
   return JSON.stringify({ ...value, verified: false, verificationFailed: true, message: "SpeakDent informó el cambio, pero al releer no coincide con lo pedido. No lo repitas: pide revisar la agenda." });

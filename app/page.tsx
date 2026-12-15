@@ -1412,7 +1412,11 @@ export default function Home(){
         const matches=(p:Payment|undefined)=>!!p&&p.patientId===patientId&&p.budgetId===review.budgetId&&p.amount===review.amount&&p.method===review.method&&p.concept===review.concept&&p.paidOn===review.paidOn;
         if(!result.payment?.id||!matches(result.payment))throw new Error("No se recibió el comprobante esperado.");
         requestDriveBackup(patientId);
-        const after=await readFresh();
+        const after=await readFresh().catch(error=>{
+          if(!sameOrigin()||voicePaymentReview.current!==review)throw error;
+          return readFresh();
+        });
+        if(!sameOrigin()||voicePaymentReview.current!==review)throw new Error("Cambió la ficha durante la verificación del abono.");
         const saved=after.payments!.find(p=>p.id===result.payment!.id);
         const freshBudget=after.budgets.find(b=>b.id===review.budgetId&&b.patientId===patientId);
         // Con prestaciones indicadas, la relectura debe traer las mismas asignaciones (Codex, PR 913); si no, queda incierto.

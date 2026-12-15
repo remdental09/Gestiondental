@@ -90,11 +90,11 @@ test('mientras actúa Niza, los confirm, alert y prompt de la app no abren venta
     // Lo que la app pide escribir se dicta.
     const typed = await withVoiceDialogs(true, async () => window.prompt('Motivo del rechazo'), 'Documento ilegible');
     assert.equal(typed.result, 'Documento ilegible');
-    // Con el «sí», si la app pregunta tarde (red lenta), esa primera pregunta tardía se acepta; la siguiente ya no.
+    // Al terminar la acción ya no se puede atribuir una pregunta tardía a ese sí.
     await withVoiceDialogs(true, async () => 'pulsado');
-    assert.equal(window.confirm('¿Enviar el PDF a Paciente Prueba?'), true, 'el sí vale para la pregunta tardía de esa acción');
-    assert.equal(window.confirm('¿Otra cosa?'), false, 'pero solo una vez');
-    takeLateVoiceDialogs();
+    assert.equal(window.confirm('¿Enviar el PDF a Paciente Prueba?'), false, 'el permiso se extingue al terminar su acción');
+    assert.equal(window.confirm('¿Otra cosa?'), false, 'tampoco debe aprobarse una segunda pregunta');
+    assert.deepEqual(takeLateVoiceDialogs().map(d=>[d.text,d.answered]),[['¿Enviar el PDF a Paciente Prueba?',false],['¿Otra cosa?',false]]);
     // Si la app pregunta después de que la función respondió, tampoco hay ventana: queda para avisar.
     window.confirm('¿Cerrar sin guardar lo escrito?');
     assert.match(voiceDialogOutcome(takeLateVoiceDialogs()).question, /Cerrar sin guardar/);
