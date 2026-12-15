@@ -7,7 +7,7 @@ import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
-import { callInterruptionGreeting, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, RESUME_WITHOUT_GREETING } from "@/lib/live-greeting";
+import { callInterruptionGreeting, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
@@ -252,7 +252,7 @@ export async function POST(request: Request) {
       // Saludo personal al primer acceso, después de dos horas sin una sesión registrada o siempre que se abre con «Niza, despierta».
       greeting: shouldGreetOnStart(liveStartTrigger((body as Record<string, unknown>).trigger), historyAvailable, lastActivity, now)
         ? greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
-        : RESUME_WITHOUT_GREETING,
+        : resumeGreeting(user.fullName),
       interruptionGreeting: callInterruptionGreeting(user.fullName),
     }, 201);
   } catch (cause) {
