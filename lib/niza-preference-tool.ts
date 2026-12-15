@@ -5,4 +5,4 @@ export const preferenceTool={
  parameters:{type:"object",additionalProperties:false,required:["action"],properties:{
  action:{type:"string",enum:["list","remember","observe","forget"]},
  kind:{type:"string",enum:[...preferenceKinds]},phrase:{type:"string",description:"Término o nombre de preferencia"},replacement:{type:"string",description:"Forma preferida o protocolo expresamente definido"}
- }};
+ }}};
