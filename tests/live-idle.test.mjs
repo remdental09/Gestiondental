@@ -128,7 +128,7 @@ test('qué cuenta como pregunta de Niza al profesional', async () => {
 
 test('el panel: la voz de Niza que aún suena y la pregunta pendiente frenan el reloj; la voz del profesional lo devuelve a 15 s', () => {
   const panel = read('../components/gpt-live-panel.tsx');
-  assert.match(panel, /if \(active\) lastActivityAtRef\.current = Date\.now\(\)/);
+  assert.match(panel, /if \(active\) \{ const now = Date\.now\(\); lastActivityAtRef\.current = now;/);
   assert.match(panel, /awaitingAnswer: awaitingAnswerRef\.current/);
   assert.match(panel, /if \(outputAwaitsAnswer\(output\)\) awaitingAnswerRef\.current = true/);
   assert.match(panel, /session\.output_transcript\.done" && endsWithQuestion\(/);
