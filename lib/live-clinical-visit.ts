@@ -58,12 +58,13 @@ export class ClinicalVisit {
   if(this.summary().next!==step)return stop("Resuelve primero el paso pendiente de la atención.");
   if(this.states.get(step)==="revisar"&&step!=="disponibilidad"&&step!=="especialidad")return stop("Relee el registro antes de repetir una escritura. Revisa o cierra el seguimiento.");
  }
- observe(name:string,value:Data,patient:unknown,now=Date.now()){
+ observe(name:string,value:Data,patient:unknown,now=Date.now(),requestPatient?:unknown){
   this.sync(patient);
   if(patient!==this.patient||!id(patient))return;
   const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
   if(!step||this.summary().next!==step)return;
-  if([value.patientId,record(value.patient)?.id,record(value.evolution)?.patientId].some(owner=>owner!==undefined&&owner!==patient)){this.states.set(step,"revisar");return this.summary()}
+  const owners=[requestPatient,value.patientId,record(value.patient)?.id,record(value.evolution)?.patientId].filter(owner=>owner!==undefined);
+  if(owners.some(owner=>owner!==patient)||(!owners.length&&value.verified===true)){this.states.set(step,"revisar");return this.summary()}
   if(value.needsVoiceConfirmation||value.needsConfirmation){this.states.set(step,"confirmar");return this.summary()}
   if(value.inProgress||value.nextQuestion||value.askTarget||value.ready)return;
   const failed=!!(value.error||value.blocked||value.verificationFailed||value.uncertain||value.partial);

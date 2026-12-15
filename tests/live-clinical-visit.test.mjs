@@ -7,11 +7,11 @@ test("solo avanza tras verificación y respeta el orden",()=>{
  assert.ok(v.before("mark_teeth",{patientId:7},7,101).blocked);
  v.observe("save_clinical_review",{needsVoiceConfirmation:true},7,102);
  assert.equal(v.control({patientId:7,action:"status"},7,103).steps.evolucion,"confirmar");
- v.observe("save_clinical_review",{saved:true,verified:true},7,104);
+ v.observe("save_clinical_review",{patientId:7,saved:true,verified:true},7,104);
  assert.equal(v.control({patientId:7,action:"status"},7,105).next,"odontograma");
- v.observe("mark_teeth",{saved:true,verified:true},7,106);
+ v.observe("mark_teeth",{patientId:7,saved:true,verified:true},7,106);
  v.observe("consult_specialty_record",{found:true,patientId:7},7,107);
- v.observe("complete_budget_treatment",{saved:true,verified:true},7,108);
+ v.observe("complete_budget_treatment",{patientId:7,saved:true,verified:true},7,108);
  v.observe("get_appointment_availability",{day:"2027-01-10",available:false,calendarRefresh:"completed"},7,109);
  assert.equal(v.control({patientId:7,action:"status"},7,110).allVerified,true);
  assert.ok(v.before("mark_teeth",{patientId:7},7,111).blocked);
