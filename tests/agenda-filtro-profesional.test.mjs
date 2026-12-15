@@ -65,3 +65,11 @@ test('la agenda del día usa el profesional propio y recuerda la elección; la A
   assert.match(src('components/professionals-panel.tsx'), /Correo con que entra a SpeakDent/);
   assert.match(src('app/api/profesionales/route.ts'), /email: body\.email/);
 });
+
+test('la agenda del día dice a qué profesional se está viendo y deja volver a todos', () => {
+  const day = src('components/agenda-box-day.tsx');
+  assert.match(day, /data-testid="professional-on-screen"/);
+  assert.match(day, /Viendo a \{pro\.name\}/);
+  assert.match(day, /onClick=\{\(\) => chooseProFilter\(""\)\}>Ver todos/);
+  assert.match(day, /proFilter !== ""/, 'solo aparece cuando hay un profesional elegido');
+});
