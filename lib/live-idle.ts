@@ -37,10 +37,43 @@ export type SilenceClock = {
   working: boolean;
   /** Último momento en que hubo trabajo en curso (al terminar, desde ahí corre el silencio). */
   lastWorkAt: number | null;
-  /** Compatibilidad: mostrar o esperar una decisión ya no prolonga la conexión. */
+  /** Compatibilidad: mostrar algo en pantalla ya no prolonga la conexión. */
   holdSeconds: number;
+  /** Niza hizo una pregunta (¿confirmas?, ¿a qué hora la muevo?) y el profesional aún no contesta. */
+  awaitingAnswer?: boolean;
 };
-export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" };
+export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" | "unanswered" };
+
+// Pregunta pendiente (15-dic-2026, Luis: «se desconecta a los 15 segundos mientras está cancelando una hora o
+// reagendando un paciente»). Al anular o mover una cita Niza pregunta «¿confirmas?» o «¿a qué hora la dejo?» y
+// queda esperando el sí: para el profesional eso todavía es parte del trabajo, y a los 15 s se cortaba en plena
+// operación. Mientras Niza espera la respuesta a su pregunta el silencio tolerado sube a 45 s; cualquier voz del
+// profesional lo devuelve a 15 s.
+export const LIVE_ANSWER_IDLE_SECONDS = 45;
+export const ANSWER_IDLE_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos tu respuesta. Revisa la pantalla antes de pedirlo de nuevo; púlsala para activarla.";
+
+/** ¿Lo último que dijo Niza termina en una pregunta al profesional? (mira solo la última oración). */
+export function endsWithQuestion(text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  const trimmed = text.replace(/[\s»"')\]]+$/u, "");
+  if (!trimmed) return false;
+  const sentences = trimmed.split(/(?<=[.!?])\s+/u);
+  const last = sentences[sentences.length - 1] ?? "";
+  // «¿Algo más?» tras terminar no deja nada pendiente: sigue el límite normal de 15 s.
+  if (/\b(?:algo\s+m[aá]s|otra\s+cosa)\b/iu.test(last) && last.split(/\s+/).length <= 8) return false;
+  return /\?$/.test(last);
+}
+
+/** ¿La respuesta de una función deja a Niza esperando una decisión del profesional? */
+export function outputAwaitsAnswer(output: unknown): boolean {
+  if (typeof output !== "string") return false;
+  try {
+    const value: unknown = JSON.parse(output);
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const v = value as Record<string, unknown>;
+    return v.needsVoiceConfirmation === true || v.needsOverlapConfirmation === true || typeof v.nextQuestion === "string" && v.nextQuestion.trim() !== "";
+  } catch { return false; }
+}
 
 /** ¿Hay que apagar a Niza ahora? Pura: el panel la consulta una vez por segundo. */
 export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
@@ -52,6 +85,7 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
   }
   if (lastActivityAt === null) return now - Math.max(startedAt, lastWorkAt ?? startedAt) >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
   const quietSince = Math.max(lastActivityAt, lastWorkAt ?? 0);
+  if (clock.awaitingAnswer) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "unanswered" } : { close: false };
   return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
 }
 
