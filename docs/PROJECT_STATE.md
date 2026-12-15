@@ -7,6 +7,11 @@
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
 
+## Migración desde otros sistemas, etapa 1 (15 de diciembre de 2026)
+- Prioridad de producto: facilitar el cambio de plataforma sin pérdida de información. Reutilizar los importadores existentes de Excel/CSV y ZIP/CSV; guía de elección en Configuración, con alcance explícito y conservación de originales. Las vistas previas se limpian al elegir un nuevo archivo y se bloquea la confirmación mientras se lee.
+- Pendiente para una migración integral: validar con exportaciones ficticias o anonimizadas de proveedores, incorporar identificadores externos estables (no unir por nombre o título), conciliación exacta por lote de registros y saldos, manejo de interrupciones y reanudación, adjuntos históricos y equivalencias de odontograma. No prometer compatibilidad específica ni importación completa antes de comprobarla.
+- Pendiente ejecutar gate completo y prueba de interfaz de ambos importadores. No publicar sin autorización.
+
 ## Niza administrativo y jornada de voz (15 de diciembre de 2026)
 - `lib/live-admin.ts`: `get_cash_status` (caja de hoy) y `list_call_lists` («a quién llamar»), solo lectura, en el motor de gestión. No abren ni cierran la caja, no anotan movimientos, no envían mensajes ni marcan contactos; no leen teléfonos.
 - Aranceles ya estaba cubierto por `search_budget_tariffs`. Siguen sin herramienta propia Inventario y Dashboard (solo se abren). Endodoncia, implantología, ortodoncia y CAD/CAM se leen por voz pero se llenan a mano, por decisión del cirujano dentista (endograma a mano).
