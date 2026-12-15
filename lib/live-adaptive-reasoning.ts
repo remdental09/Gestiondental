@@ -7,6 +7,7 @@
  */
 import { candidateReasoning, confirmedReasoning, reasoningUpdate, type ReasoningProfile, type ReasoningTask } from "./live-reasoning-policy.ts";
 import { operationPhase } from "./live-orchestrator.ts";
+import { EVOLUTION_MOTOR_TOOLS } from "./live-evolution-fast.ts";
 
 export type ToolKind = "read" | "navigate" | "write" | "clinical";
 const RANK: Record<ReasoningProfile, number> = { low: 0, medium: 1, high: 2 };
@@ -44,6 +45,9 @@ export function isAmbiguous(value: Record<string, unknown> | null): boolean {
 export function nextReasoning(name: string, output: string, baseline: ReasoningProfile): ReasoningProfile {
   // Cargar un motor no es la tarea: lo que sigue (usar sus funciones) parte del nivel base.
   if (name === "select_engine") return baseline;
+  // Evolución dictada: lo clínico ya lo hizo el motor de SpeakDent; a Niza le queda resumir y preguntar (Luis: fluida, no lenta).
+  // Una ambigüedad igual sube a alto.
+  if (EVOLUTION_MOTOR_TOOLS.has(name)) return isAmbiguous(parse(output)) ? "high" : baseline;
   const kind = toolKind(name);
   const value = parse(output);
   const phase = value ? operationPhase(value) : "unknown";
@@ -102,6 +106,8 @@ export class AdaptiveReasoning {
   get enabled() { return this.adapting; }
   /** ¿Hay que seguir vigilando el nivel (adaptación activa o vuelta al base sin confirmar)? */
   get active() { return this.adapting || (this.guard && (this.confirmed !== this.baseline || !!this.pending)); }
+  /** ¿Pedir este nivel exige un cambio (y esperar a OpenAI)? Si ya rige, no hay nada que esperar. */
+  needsChange(effort: ReasoningProfile): boolean { return !!this.pending || effort !== this.confirmed; }
   floor(): ReasoningProfile { return this.pending ? lowest(this.confirmed, this.pending.effort) : this.confirmed; }
   /** ¿Esta llamada se decidió con menos nivel del que exige para ejecutarse? El freno no se apaga con la adaptación. */
   mustRetry(name: string, decidedWith: ReasoningProfile): boolean { return this.guard && below(decidedWith, requiredReasoning(name, this.baseline)); }

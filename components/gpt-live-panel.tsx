@@ -20,6 +20,7 @@ import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
@@ -1279,7 +1280,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       }else{
                         const result=await completion;
                         if (result.motorFailed === true) motorTriedRef.current.add(patientId);
-                        output = JSON.stringify(result);
+                        // La propuesta y la pregunta de guardar van ya en esta respuesta: Niza no gasta otra vuelta en get_clinical_review_plan.
+                        const reviewId=typeof result.reviewId==="string"?result.reviewId:"";
+                        const plan=result.prepared===true&&reviewId?await waitForReadyPlan(()=>liveDictationBridge.inspect(patientId,reviewId),{isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}):null;
+                        output = JSON.stringify(plan?.revision ? withReadyPlan(result,plan,askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan))) : result);
                       }
                     }
                   }
@@ -1463,12 +1467,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 else if (update?.action === "clear") setTask(null);
               } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
               // Los avisos son de lectura y nunca interrumpen el resultado de la operación.
-              if(!taskStop&&!retryReasoning&&["get_clinical_review_plan","save_clinical_review","mark_teeth","complete_budget_treatment"].includes(item.name)){
-                const pid=callArgs.patientId;
-                if(typeof pid==="number"&&screenRef.current?.patientId===pid){
+              // Tras guardar una evolución no se repiten: ya se dijeron al ofrecer guardarla (y así «guardada» llega antes).
+              const offersEvolution=item.name==="structure_clinical_evolution"&&output.includes('"saveOffer"');
+              if(!taskStop&&!retryReasoning&&(offersEvolution||["get_clinical_review_plan","mark_teeth","complete_budget_treatment"].includes(item.name))){
+                const pid=Number(callArgs.patientId);
+                if(Number.isSafeInteger(pid)&&screenRef.current?.patientId===pid){
                   try{
                     const value=JSON.parse(output) as Record<string,unknown>;
-                    const review=item.name==="get_clinical_review_plan"?value:undefined;
+                    const review=item.name==="get_clinical_review_plan"||offersEvolution?value:undefined;
                     const res=await fetch("/api/niza-clinical-alerts",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
                       body:JSON.stringify({patientId:pid,proposed:review?{body:review.body,clinicalDate:review.clinicalDate}:undefined}),signal:AbortSignal.timeout(8000)});
                     if(res.ok&&screenRef.current?.patientId===pid&&orchestratorRef.current.isCurrent(operationEpoch)){
@@ -1488,8 +1494,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // La respuesta que sigue piensa según lo que se hizo (leer = rápido; clínico o ambiguo = con calma).
               if (reasoning && (reasoning.enabled || retryReasoning) && reasoning === reasoningRef.current) {
                 const wanted = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline);
-                for (let waited = 0; activeResponseIdsRef.current.size > 0 && waited < 1000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
-                const applied = activeResponseIdsRef.current.size === 0 && await reasoning.set(wanted);
+                // Si el nivel ya rige no hay session.update que esperar: la respuesta sale de inmediato.
+                const change = reasoning.needsChange(wanted);
+                for (let waited = 0; change && activeResponseIdsRef.current.size > 0 && waited < 1000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                const applied = !change || (activeResponseIdsRef.current.size === 0 && await reasoning.set(wanted));
                 if (!applied && retryReasoning) { reasoning.disable(); output = reasoningUnavailableOutput(); }
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }

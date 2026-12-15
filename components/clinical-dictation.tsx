@@ -545,6 +545,8 @@ export function ClinicalDictation({
         body: JSON.stringify({
           transcript: text,
           sensitivity: reviewLevel,
+          // Revisión abierta por Niza: el servidor prioriza una respuesta rápida (pasada única del motor).
+          ...(voiceOriginRef.current ? { origin: "voice" } : {}),
           // Solo sexo (deducido del nombre, si es claro) y edad: la identidad no sale de la ficha.
           patient: { sex: inferSexFromName(patientName), age: ageFrom(patient?.birthDate, chileTodayIso()) },
           ...(!newVoice && amend ? { sessionContext: amend.body.slice(0, 6000) } : {}),
@@ -1160,16 +1162,18 @@ export function ClinicalDictation({
     return {reviewId,prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:request.clinicalDate ?? chileTodayIso(),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),next:"get_clinical_review_plan",message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee get_clinical_review_plan con este reviewId: di en corto cómo quedó y pregunta de una vez si la guardas, con los avisos; no repases las dudas del motor. Con el sí, save_clinical_review con su saveOffer.confirmationId. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
   };
   // Una edición del relato en la revisión de Niza vuelve al mismo motor, no crea otro borrador.
+  const voiceAmendNowRef = useRef(false);
   useEffect(() => {
     if (!open || !voiceOriginRef.current || voiceReceiptRef.current?.stage !== "awaiting_review" ||
         outcome || structuring || listening || transcribing || answering || saving || transcript.trim().length < 3) return;
-    const timer = setTimeout(() => { if (!structureBusyRef.current && !saveInFlightRef.current) void structure(transcript); }, 900);
+    // Una corrección dictada a Niza llega entera: no hay que esperar a que termine de teclear.
+    const timer = setTimeout(() => { voiceAmendNowRef.current = false; if (!structureBusyRef.current && !saveInFlightRef.current) void structure(transcript); }, voiceAmendNowRef.current ? 50 : 900);
     return () => clearTimeout(timer);
     // El motor usa el contexto vigente al cambiar el relato.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, transcript, outcome, structuring, listening, transcribing, answering, saving]);
   // La decisión de guardar solo la nota queda en el mismo registro clínico, sin escrituras estructuradas.
-  const saveNoteWithWarnings = async (warnings: string[], isCurrent: () => boolean = () => true) => {
+  const saveNoteWithWarnings = async (warnings: string[], isCurrent: () => boolean = () => true, justRead?: Reload) => {
     const reviewedBody = literalFallback ? transcript.trim() : evolutionBody.trim();
     if (!open || (!outcome && !literalFallback) || patientBlocked || amend || !reviewedBody ||
         saving || structuring || listening || transcribing || answering || changesAsk ||
@@ -1184,7 +1188,8 @@ export function ClinicalDictation({
     const reviewId = voiceOriginRef.current ? voiceReceiptRef.current?.reviewId : undefined;
     let attempted = false;
     try {
-      const fresh = await reload();
+      // Por voz la ficha se acaba de releer justo antes (voiceSaveRef): no se repite esa lectura completa.
+      const fresh = justRead ?? await reload();
       if (!isCurrent() || !fresh.patients.some(row => row.id === patientId)) throw new Error("La ficha cambió antes del guardado.");
       requestId.current ||= crypto.randomUUID();
       noteOnlyAttempt.current = true;
@@ -1268,6 +1273,7 @@ export function ClinicalDictation({
     if (request.patientId!==patientId || !voiceOriginRef.current || !open || !receipt || receipt.reviewId!==request.reviewId) return {updated:false,message:"No está abierta esa revisión exacta en la ficha; no se cambió nada ni se abrió otra."};
     if (saving || saveInFlightRef.current || structuring || structureBusyRef.current || listening || transcribing || !!answering || savedSinceOpen.current || noteOnlyAttempt.current || receipt.stage==="saving") return {updated:false,reviewId:receipt.reviewId,message:"La revisión está ocupada o ya se guardó; espera y vuelve a leer get_clinical_review_plan."};
     if (request.transcript===transcript.trim()) return {updated:false,reviewId:receipt.reviewId,message:"El relato corregido es igual al actual; no hay nada que volver a ordenar."};
+    voiceAmendNowRef.current=true;
     setTranscript(request.transcript);
     resetReview();
     return {updated:true,reviewId:receipt.reviewId,saved:false,message:"Relato corregido en la misma revisión; el motor lo vuelve a ordenar. Lee get_clinical_review_plan del mismo reviewId (inProgress=true = sigue trabajando). No se guardó nada."};
@@ -1284,7 +1290,7 @@ export function ClinicalDictation({
     if (!request.isCurrent()||!latest.ready||latest.reviewId!==request.reviewId||latest.revision!==request.revision||!freshPatient||chartReviewState(fresh.toothStatuses[patientId])!==before||freshPatient.history!==(patient?.history??"")||freshPatient.allergies!==(patient?.allergies??"")) return {saved:false,message:"La ficha o la revisión cambió. Actualiza y vuelve a confirmar antes de guardar."};
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
-    if (latest.noteOnly) await saveNoteWithWarnings(latest.warnings ?? [], request.isCurrent);
+    if (latest.noteOnly) await saveNoteWithWarnings(latest.warnings ?? [], request.isCurrent, fresh);
     else await confirm(false,approvedIds);
     const receipt=voiceReceiptRef.current;
     if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
