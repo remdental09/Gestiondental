@@ -15,6 +15,7 @@ import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } f
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, publishNizaMode, resolveNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
+import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -726,6 +727,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     voiceHaloRef.current = floating ? new NizaVoiceHalo() : null;
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
+    const patientTasks = new PatientTasks();
     efficiencyRef.current=emptyEfficiency();
     heartbeatBusyRef.current=false;
     motorTriedRef.current.clear();
@@ -847,7 +849,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const { dialogs } = await withVoiceDialogs(voiceApproved && !liveNavigationNames.has(item.name) && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
-                const requiresPatient=["structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
+                const requiresPatient=["consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
                 if(requiresPatient && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
@@ -866,7 +868,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if (liveUiNames.has(item.name)) {
+                if (item.name==="track_patient_tasks"){
+                  output=JSON.stringify(patientTasks.control(callArgs,screenRef.current?.patientId));
+                } else if (item.name==="consult_patient_sequence"){
+                  output=JSON.stringify(await runPatientSequence(callArgs,()=>samePatient(),async(name,args)=>{
+                    const response=await trace.run("http",()=>fetch("/api/live/action",{
+                      method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+                      body:JSON.stringify({name,args}),signal:AbortSignal.timeout(12000)
+                    }),r=>traceHttp(r.status));
+                    return response.ok?await response.json():null;
+                  }));
+                } else if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
@@ -1353,7 +1365,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 else if (update?.action === "clear") setTask(null);
               } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
               // Estado común, sin sustituir el resultado específico de cada motor ni afirmar verificación inexistente.
-              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
+              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, taskProgress: retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
               const failure = liveFailureMessage(output);
               if (failure) {
                 const current = screenRef.current;
