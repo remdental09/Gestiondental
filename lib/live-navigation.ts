@@ -8,7 +8,7 @@ export const LIVE_SECTIONS = SECTION_IDS;
 export const LIVE_PATIENT_TABS = PATIENT_TAB_IDS;
 export const liveNavigationNames = new Set(["open_section", "open_patient_record", "open_agenda_date", "shift_agenda", "open_received_file"]);
 
-export type LiveNavigation = { kind: "section"; section: string } | { kind: "patient"; patientId: number; tab: string; evolutionIds?: number[]; expandAll?: boolean; imageId?: number; tooth?: number } | { kind: "agenda"; day: string; view: "day" | "week" } | { kind: "agenda_shift"; direction: "next" | "previous"; unit: "day" | "week" } | { kind: "received_file"; imageId: number; mode: "medico" | "imagen" };
+export type LiveNavigation = { kind: "section"; section: string; search?: string } | { kind: "patient"; patientId: number; tab: string; evolutionIds?: number[]; expandAll?: boolean; imageId?: number; tooth?: number } | { kind: "agenda"; day: string; view: "day" | "week" } | { kind: "agenda_shift"; direction: "next" | "previous"; unit: "day" | "week" } | { kind: "received_file"; imageId: number; mode: "medico" | "imagen" };
 
 /** Los números sueltos siguen la numeración chilena; FDI explícito admite punto o coma (2.6). */
 export function parseLiveTooth(value: unknown, numbering?: unknown): number | null {

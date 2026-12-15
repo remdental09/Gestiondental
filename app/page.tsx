@@ -732,6 +732,7 @@ export default function Home(){
     }
     if(target.kind==="section"){
       if(!navAllowed(spaceRole,target.section))return {shown:false,message:`No tienes acceso a «${target.section}».`};
+      if(target.section==="Pacientes" && target.search!==undefined)setSearch(target.search);
       openSection(target.section);return {shown:true,message:`Mostrando ${target.section}.`};
     }
     if(target.kind==="agenda"||target.kind==="agenda_shift"){

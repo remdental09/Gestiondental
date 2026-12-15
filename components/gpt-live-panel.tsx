@@ -65,6 +65,7 @@ import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
+import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
@@ -147,6 +148,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
+  const [visibleActivity, setVisibleActivity] = useState<{ label: string; phase: "working" | "finished"; notice?: string; lines?: string[] } | null>(null);
+  const activitySequence = useRef(0);
+  const activityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (activityTimer.current) clearTimeout(activityTimer.current); }, []);
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
   const motorTriedRef = useRef<Set<number>>(new Set());
@@ -841,6 +846,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             const patientAtCall = screenRef.current?.patientId;
             const resumeGateAtCall = callResumeConfirmationPendingRef.current;
             const enqueuedAt=performance.now();
+            let activityToken = 0;
+            let referenceShown = false;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               const diagnosticStarted=performance.now();
               const trace=new NizaTrace(item.name,diagnosticStarted-enqueuedAt);
@@ -874,6 +881,32 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
               const taskStop=retryReasoning||engineCall?undefined:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
+              let presentedSection: string | undefined;
+              // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
+              if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
+                const activity = screenActivity(item.name, callArgs, screenRef.current);
+                if (activity) {
+                  activityToken = ++activitySequence.current;
+                  if (activityTimer.current) clearTimeout(activityTimer.current);
+                  setVisibleActivity({ label: activity.label, phase: "working" });
+                  const notice = await presentScreenActivity(activity, {
+                    screen: () => screenRef.current,
+                    active: () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla",
+                    blocked: () => !!draftRef.current || saving.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || navigationBlocked(document),
+                    navigate: target => navigateRef.current?.(target),
+                    settle,
+                    focus: bringPointIntoView,
+                  }).catch(() => "No pude comprobar que la vista quedara a la vista.");
+                  if (notice && activityToken === activitySequence.current && panelMounted.current) {
+                    setVisibleActivity(previous => previous ? { ...previous, notice } : null);
+                  }
+                  // Las consultas globales pueden llevar de una ficha a Pacientes o Agenda.
+                  // Solo se acepta esa transición prevista mientras siga visible el destino.
+                  const destination = activity.target?.kind === "section" ? activity.target.section
+                    : activity.target?.kind === "agenda" ? "Agenda" : undefined;
+                  if (destination && screenRef.current?.section === destination) presentedSection = destination;
+                }
+              }
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && !liveNavigationNames.has(item.name) && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               if(taskStop)output=JSON.stringify(taskStop);
@@ -1415,7 +1448,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     if(response.ok&&body===null)throw new Error("Respuesta incompleta");
                     return {status:response.status,body};
                   },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
-                    (patientAtCall===undefined||screenRef.current?.patientId===patientAtCall));
+                    (patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
+                      (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
                   const data=reply.body;
                   output=JSON.stringify(scoped.fromScreen && data && typeof data==="object" && !Array.isArray(data) ? { ...data, patientIdFrom:"ficha abierta" } : data??{error:"No se pudo completar la operación."});
                   // Una escritura se relee cuando hay un recibo; nunca se envía de nuevo para recuperarla.
@@ -1502,6 +1536,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               // Anular, mover o emitir piden un «sí» hablado: hasta que conteste, Niza sigue en plena operación.
+              if (activityToken && activityToken === activitySequence.current && nizaModeRef.current === "pantalla") {
+                const lines = screenReferenceLines(item.name, output);
+                if (lines !== undefined) {
+                  referenceShown = true;
+                  setVisibleActivity(previous => previous ? { ...previous, lines } : null);
+                }
+              }
               if (outputAwaitsAnswer(output)) awaitingAnswerRef.current = true;
               if (channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
@@ -1510,6 +1551,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 channel.send(JSON.stringify({type:"response.create"}));
               }
             }).catch(() => { if (orchestratorRef.current.isCurrent(operationEpoch)) setError("Se interrumpió la respuesta clínica."); }).finally(() => {
+              if (activityToken && activityToken === activitySequence.current && panelMounted.current) {
+                setVisibleActivity(previous => previous ? { ...previous, phase: "finished" } : null);
+                activityTimer.current = setTimeout(() => {
+                  if (activityToken === activitySequence.current) setVisibleActivity(null);
+                }, referenceShown ? 20000 : 4000);
+              }
               if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
@@ -2038,6 +2085,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
+      {nizaMode === "pantalla" && visibleActivity && <div role="status" aria-live="polite" data-testid="niza-screen-activity" className="rounded-lg border border-[#d9d5e4] bg-[#f7f6fa] px-3 py-2 text-sm text-[#473a6d]">
+        <p className="text-xs font-semibold">{visibleActivity.phase === "working" ? "Niza está trabajando" : "Actividad reciente"}</p>
+        <p>{visibleActivity.label}</p>
+        {visibleActivity.notice && <p className="mt-1 text-xs text-[#8f2230]">{visibleActivity.notice}</p>}
+        {visibleActivity.lines && <div className="mt-2 space-y-1">
+          {visibleActivity.lines.length ? <ul className="list-disc pl-4">{visibleActivity.lines.map((line, index) => <li key={index}>{line}</li>)}</ul> : <p>Sin coincidencias.</p>}
+          <button type="button" className="text-xs underline" onClick={() => setVisibleActivity(null)}>Cerrar resultados</button>
+        </div>}
+      </div>}
       {handoffStatus}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
