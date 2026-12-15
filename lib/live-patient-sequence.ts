@@ -91,13 +91,13 @@ export async function runPatientSequence(args:Data,current:()=>boolean,read:Live
 // Seguimiento de una orden mixta. No ejecuta escrituras ni guarda argumentos, textos o importes.
 const tasks=["save_clinical_review","save_periodontal_exam","register_budget_payment","create_appointment","move_app_appointment","fill_clinical_document"] as const;
 type Task=typeof tasks[number];
-type State="pendiente"|"confirmar"|"revisar"|"verificado";
+type State="omitido"|"pendiente"|"confirmar"|"revisar"|"verificado";
 const task=(v:unknown):v is Task=>tasks.some(t=>t===v);
 export const trackTasksTool={
   type:"function" as const,name:"track_patient_tasks",strict:false,
-  description:"Organiza una orden con varias escrituras distintas de la ficha actual. start inicia seguimiento, status consulta, clear termina solo el seguimiento. No ejecuta ni autoriza acciones.",
+  description:"Organiza una orden con varias escrituras distintas de la ficha actual. start inicia seguimiento, status consulta, skip omite el paso actual tras autorización verbal, clear termina solo el seguimiento. No ejecuta ni autoriza acciones.",
   parameters:{type:"object",additionalProperties:false,required:["patientId","action"],properties:{
-    patientId:{type:"integer",minimum:1},action:{type:"string",enum:["start","status","clear"]},
+    patientId:{type:"integer",minimum:1},action:{type:"string",enum:["start","status","skip","clear"]},
     tasks:{type:"array",items:{type:"string",enum:[...tasks]},minItems:2,maxItems:6}
   }}
 };
@@ -106,37 +106,79 @@ export class PatientTasks {
   private patient?:number;
   private states=new Map<Task,State>();
   private until=0;
-  private reset(){this.patient=undefined;this.states.clear();this.until=0}
+  private revision=0;
+  private skipApproval?:{token:string;revision:number;expires:number};
+  private reset(){this.skipApproval=undefined;this.revision++;this.patient=undefined;this.states.clear();this.until=0}
   private sync(patient:unknown,now:number){
-    if(patient!==this.patient||now>=this.until)this.reset();
+    if(now>=this.until||id(patient)&&patient!==this.patient)this.reset();
+    else if(!id(patient))this.skipApproval=undefined;
   }
   private summary(){
-    const pending=Array.from(this.states).filter(([,s])=>s!=="verificado");
-    return {steps:Object.fromEntries(this.states),next:pending[0]?.[0]??null,allVerified:this.states.size>0&&!pending.length};
+    const pending=Array.from(this.states).filter(([,s])=>s!=="verificado"&&s!=="omitido");
+    const omitted=Array.from(this.states).filter(([,s])=>s==="omitido").map(([name])=>name);
+    return {steps:Object.fromEntries(this.states),next:pending[0]?.[0]??null,omitted,finished:this.states.size>0&&!pending.length,allVerified:this.states.size>0&&!pending.length&&!omitted.length};
   }
   control(args:Data,patient:unknown,now=Date.now()){
     this.sync(patient,now);
     if(!id(patient)||args.patientId!==patient)return {error:"Comprueba la ficha abierta."};
     if(args.action==="clear"){this.reset();return {cleared:true,message:"Se terminó el seguimiento. No se deshizo ninguna acción."}}
+    if(args.action==="skip"){
+      const next=this.summary().next;
+      if(!next)return {error:"No hay pasos pendientes."};
+      const approval=this.skipApproval;
+      this.skipApproval=undefined;
+      if(!approval||approval.token!==args.confirmationId||approval.revision!==this.revision||now>=approval.expires){
+        const token=crypto.randomUUID();
+        this.skipApproval={token,revision:this.revision,expires:now+120000};
+        const labels:Record<Task,string>={save_clinical_review:"la evolución",save_periodontal_exam:"el periodontograma",register_budget_payment:"el abono",create_appointment:"la cita",move_app_appointment:"el cambio de cita",fill_clinical_document:"el documento"};
+        return {needsVoiceConfirmation:true,confirmationId:token,question:"¿Dejo sin verificar "+labels[next]+" y continúo solo con lo independiente? Esto no revierte operaciones.",...this.summary()};
+      }
+      this.states.set(next,"omitido");this.revision++;
+      return {...this.summary(),message:"Paso omitido. No se verificó ni se deshizo. Continúa solo si el paso siguiente es independiente."};
+    }
     if(args.action==="start"){
       const list=args.tasks;
       if(!Array.isArray(list)||list.length<2||list.length>tasks.length||!list.every(task)||new Set(list).size!==list.length)return {error:"Indica acciones distintas de la misma ficha."};
-      if(this.states.size&&!this.summary().allVerified)return {error:"Hay una orden pendiente. Revisa su estado antes de sustituirla.",...this.summary()};
+      if(this.states.size&&!this.summary().finished)return {error:"Hay una orden pendiente. Revisa su estado antes de sustituirla.",...this.summary()};
       this.reset();this.patient=patient;this.until=now+600000;
       for(const name of list)this.states.set(name,"pendiente");
     }else if(args.action!=="status")return {error:"Acción no disponible."};
     return {found:!!this.states.size,...this.summary()};
   }
+  // La cola serializa las llamadas. Esta comprobación precede al consumo del sí y a cualquier escritura.
+  awaitingConfirmation(name:string){return task(name)&&this.states.get(name)==="confirmar"}
+  before(name:string,args:Data,patient:unknown,now=Date.now()){
+    if(!task(name)||!this.states.has(name))return;
+    if(name==="fill_clinical_document"&&!args.save&&!args.emit&&!args.email&&!args.print)return;
+    const stop=(message:string)=>({blocked:true,done:false,message,taskProgress:this.summary()});
+    if(!id(patient)&&now<this.until){
+      this.skipApproval=undefined;
+      return {blocked:true,done:false,taskProgress:undefined,message:"La orden está en pausa. Vuelve a la ficha original y consulta el estado antes de continuar."};
+    }
+    if(patient!==this.patient||now>=this.until){
+      this.reset();
+      return stop("Cambió la ficha o venció la orden. Identifica al paciente y revisa los registros antes de continuar.");
+    }
+    if((args.patientId!==patient && (args.patientId!==undefined||name==="create_appointment"||name==="move_app_appointment"))||args.newPatient===true)
+      return stop("La orden corresponde a otra ficha. No se ejecutó el paso.");
+    const state=this.states.get(name);
+    if(state==="verificado"||state==="omitido")return stop("Paso ya cerrado en esta orden. No lo repitas. Para otra solicitud inicia un seguimiento nuevo o termina el actual.");
+    if(name!==this.summary().next)return stop("Primero resuelve el paso pendiente. No se ejecutó esta acción.");
+    if(state==="revisar")return stop("Relee el registro antes de continuar. No repitas la escritura. Puedes omitir este paso por voz o terminar el seguimiento.");
+  }
   observe(name:string,args:Data,value:Data,patient:unknown,now=Date.now()){
     this.sync(patient,now);
     if(!task(name)||!this.states.has(name)||!id(patient)||args.patientId!==undefined&&args.patientId!==patient)return;
     if(name==="fill_clinical_document"&&!args.save&&!args.emit)return;
-    if(this.states.get(name)==="verificado")return;
+    if(this.states.get(name)==="verificado"||this.states.get(name)==="omitido"||name!==this.summary().next)return;
+    this.revision++;
+    this.skipApproval=undefined;
     const mismatch=value.patientId!==undefined&&value.patientId!==patient;
     const verified=!mismatch&&!value.uncertain&&value.ok!==false&&value.done!==false&&!value.error&&!value.verificationFailed&&!value.verificationUnavailable&&!value.partial&&!value.blocked&&
       !value.needsVoiceConfirmation&&!value.needsConfirmation&&value.verified===true&&
       (value.saved===true||value.emitted===true)&&(!args.emit||value.emitted===true)&&(!args.email||value.emailed===true);
-    this.states.set(name,verified?"verificado":value.needsVoiceConfirmation||value.needsConfirmation?"confirmar":"revisar");
+    const asks=!mismatch&&!value.uncertain&&!value.saved&&!value.emitted&&!value.verificationFailed&&(value.needsVoiceConfirmation||value.needsConfirmation);
+    this.states.set(name,verified?"verificado":asks?"confirmar":"revisar");
     return this.summary();
   }
 }
