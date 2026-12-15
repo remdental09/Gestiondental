@@ -101,7 +101,7 @@ export async function GET(request: Request) {
     ]);
     const available = new Set(images.map(image => image.id));
     return ok({
-      implants: rows.map(row => view(row, available)),
+      patientId, implants: rows.map(row => view(row, available)),
       connections,
       kinds: [...new Set(kinds.map(item => item.kind))].slice(0, 40),
       // Lo mínimo de cada producto para el resumen de las fases.

@@ -98,7 +98,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 300));
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onBudgetAction, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onBudgetAction, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+  const specialtyRef=useRef(onSpecialty);
+  useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
   const budgetActionRef = useRef(onBudgetAction);
   useEffect(()=>{budgetActionRef.current=onBudgetAction;},[onBudgetAction]);
   const openDocumentsRef = useRef(onOpenDocuments);
@@ -857,7 +859,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const { dialogs } = await withVoiceDialogs(voiceApproved && !liveNavigationNames.has(item.name) && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
-                const requiresPatient=["resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
+                const requiresPatient=["consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
                 if(requiresPatient && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
@@ -876,7 +878,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(item.name==="resolve_clinical_context"){
+                if(item.name==="consult_specialty_record"){
+                  const validFocus=clinicalContext.current.checkpoint();
+                  const active=()=>validFocus()&&samePatient();
+                  const result=await specialtyRef.current?.(callArgs,active);
+                  if(active())clinicalContext.current.specialtyFocus(callArgs.patientId,result);
+                  output=JSON.stringify(active()&&result?result:{found:false,error:"No pude verificar la ficha activa. Se descartó la consulta."});
+                } else if(item.name==="resolve_clinical_context"){
                   output=JSON.stringify(await clinicalContext.current.resolve(callArgs,{
                     current:()=>samePatient(),today:santiagoToday(),
                     read:async(name,args)=>{

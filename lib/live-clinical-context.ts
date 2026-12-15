@@ -40,6 +40,7 @@ export class ClinicalContext{
   private tooth?:{fdi:number;faces:string[];source:string;until:number};
   private budget?:{id:number;until:number};
   private revision=0;
+  checkpoint(){const initial=this.revision;return ()=>initial===this.revision}
   reset(){this.patient=undefined;this.tooth=undefined;this.budget=undefined;this.revision++}
   focus(patient:unknown){
     if(this.patient!==patient){this.reset();if(valid(patient))this.patient=patient}
@@ -52,6 +53,11 @@ export class ClinicalContext{
     if(teeth.size!==1||!valid(fdi)||!isFdiTooth(fdi))return;
     const faces=[...new Set(items.map(i=>i.surface).filter((v):v is string=>typeof v==="string"&&/^[VPMDO]$/.test(v)))];
     this.tooth={fdi,faces,source,until:now+600000};
+  }
+  specialtyFocus(patient:unknown,result:Data|undefined,now=Date.now()){
+    // Una consulta general o ambigua nunca convierte la primera fila en la pieza activa.
+    const fdi=result?.found===true&&result.patientId===patient?result.toothFDI:undefined;
+    this.remember(patient,valid(fdi)?[{toothFDI:fdi}]:[],"pieza de la consulta de especialidad",now);
   }
   rememberBudget(patient:unknown,id:unknown,now=Date.now()){
     if(valid(patient)&&patient===this.patient)this.budget=valid(id)?{id,until:now+600000}:undefined;
