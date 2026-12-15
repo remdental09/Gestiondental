@@ -351,6 +351,58 @@ test('agenda_confirmations: quién confirmó y por dónde, quién falta y con qu
   } finally { agenda.splice(-extra.length); signals = noSignals(); }
 });
 
+test('agenda_confirmations: un día con todos ya atendidos NO se lee como «no hay pacientes» (Niza, 15-dic-2026)', async () => {
+  const day = '2026-12-15';
+  const extra = [
+    row({ id: 1200, patientId: 1200, patientName: 'Paciente Ficticio Uno', day, start: '09:00', status: 'atendida' }),
+    row({ id: 1201, patientId: 1201, patientName: 'Paciente Ficticio Dos', day, start: '10:00', status: 'en_espera' }),
+    row({ id: 1202, patientId: 1202, patientName: 'Paciente Ficticio Tres', day, start: '11:00', status: 'ingresada' }),
+  ];
+  agenda.push(...extra);
+  try {
+    const result = await exported.listAgendaConfirmations('owner', { day }, new Date('2026-12-15T18:00:00Z'));
+    assert.equal(result.totals.citas, 3, 'las citas existen aunque ya no haya nada por confirmar');
+    assert.equal(result.totals.yaLlegaronOPasaron, 3);
+    assert.equal(result.confirmadas.length + result.porConfirmar.length + result.noVienen.length, 0);
+    assert.deepEqual(plain(result.yaLlegaron.map(c => [c.paciente, c.hora, c.estado])), [
+      ['Paciente Ficticio Uno', '09:00', 'atendida'], ['Paciente Ficticio Dos', '10:00', 'en_espera'], ['Paciente Ficticio Tres', '11:00', 'ingresada'],
+    ]);
+    assert.match(result.note, /3 citas/);
+    assert.match(result.note, /NO digas que no hay pacientes/);
+    assert.doesNotMatch(result.note, /No hay citas en ese rango/);
+    assert.match(exported.agendaConfirmationsTool.description, /NO incluyen a quienes ya llegaron o ya pasaron/);
+  } finally { agenda.splice(-extra.length); }
+
+  // Un día realmente vacío sigue diciéndolo.
+  const empty = await exported.listAgendaConfirmations('owner', { day: '2026-12-20' }, new Date('2026-12-15T18:00:00Z'));
+  assert.equal(empty.totals.citas, 0);
+  assert.equal(empty.yaLlegaron, undefined);
+  assert.match(empty.note, /No hay citas en ese rango/);
+});
+
+test('agenda_confirmations: con pendientes y ya atendidos mezclados nombra a ambos', async () => {
+  const day = '2026-12-15';
+  const extra = [
+    row({ id: 1210, patientId: 1210, patientName: 'Paciente Ficticio Cuatro', day, start: '09:00', status: 'atendida' }),
+    row({ id: 1211, patientId: 1211, patientName: 'Paciente Ficticio Cinco', day, start: '15:00' }),
+  ];
+  agenda.push(...extra);
+  try {
+    const result = await exported.listAgendaConfirmations('owner', { day }, new Date('2026-12-15T18:00:00Z'));
+    assert.deepEqual(plain(result.porConfirmar.map(c => c.paciente)), ['Paciente Ficticio Cinco']);
+    assert.deepEqual(plain(result.yaLlegaron.map(c => c.paciente)), ['Paciente Ficticio Cuatro']);
+    assert.match(result.note, /1 que ya llegaron o pasaron/);
+  } finally { agenda.splice(-extra.length); }
+});
+
+test('Niza: para «qué pacientes tengo» se usa list_agenda, no agenda_confirmations', async () => {
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8');
+  assert.match(text, /qué pacientes o citas tengo hoy[^"]*usa list_agenda/);
+  assert.match(text, /nunca digas que no hay pacientes ni que no encuentras la agenda sin haber leído list_agenda/);
+  assert.doesNotMatch(text, /usa primero agenda_confirmations/);
+});
+
 test('agenda_confirmations: sin fechas lee hoy y mañana; valida y limita el rango; avisa si una fuente falla', async () => {
   const now = new Date('2026-12-14T17:40:00Z');
   const plainRange = await exported.listAgendaConfirmations('owner', {}, now);
