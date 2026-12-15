@@ -212,6 +212,10 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
       <label className="flex items-center gap-1 text-sm"><span className="sr-only">Fecha</span><input type="date" aria-label="Fecha" className="h-11 rounded-md border border-[#e6dcd3] px-2 text-base sm:h-9 sm:text-sm" value={day} onChange={event => { if (event.target.value) chooseDay(event.target.value); }} /></label>
       <p className="text-sm font-medium capitalize text-[#4b3f5e]">{longDay(day)}</p>
       <p className="text-sm text-[#646072]" data-testid="box-day-count">{scheduled} {scheduled === 1 ? "cita agendada" : "citas agendadas"}</p>
+      {proFilter !== "" && (() => { const pro = professionals.find(p => p.id === proFilter); return pro && <p className="inline-flex items-center gap-2 rounded-full border border-[#e6dcd3] bg-white py-1 pl-2 pr-1 text-sm font-medium text-[#3b3350]" data-testid="professional-on-screen">
+        <span className="size-3 rounded-full" style={{ background: pro.color }} aria-hidden="true" />Viendo a {pro.name}
+        <button type="button" className="rounded-full px-2 py-0.5 text-xs font-medium text-[#594775] hover:bg-[#f7f1eb]" onClick={() => chooseProFilter("")}>Ver todos</button>
+      </p>; })()}
       {confirmation.total > 0 && <p className="inline-flex flex-wrap items-center gap-x-2 rounded-full bg-[#eef6ee] px-3 py-1 text-sm font-medium text-[#1f5a2c]" data-testid="confirm-rate" title="Confirmadas sobre las citas del día (sin canceladas ni inasistidas)">
         ✓ {confirmation.confirmed} de {confirmation.total} confirmadas · {confirmation.percent} %
         {confirmation.waiting > 0 && <span className="font-normal text-[#7a5a12]">· {confirmation.waiting} esperando respuesta</span>}
