@@ -174,3 +174,18 @@ test("la preparación de documentos sigue disponible sin emitir otro paso",()=>{
  assert.equal(t.before("fill_clinical_document",{patientId,list:true},7),undefined);
  for(const flag of ["emit","save","email","print"])assert.ok(t.before("fill_clinical_document",{patientId,[flag]:true},7).blocked);
 });
+
+test("ir a Agenda suspende la orden y no permite saltar un abono incierto",()=>{
+ const t=new PatientTasks();
+ t.control(start,patientId);
+ t.observe("register_budget_payment",{patientId},{uncertain:true},patientId);
+ const old=t.control(skip,patientId);
+ t.observe("open_section",{section:"Agenda"},{shown:true},undefined);
+ for(let i=0;i<2;i++)assert.ok(t.before("create_appointment",{patientId},undefined).blocked);
+ t.observe("list_agenda",{},{found:true},undefined);
+ t.observe("open_patient_record",{patientId},{shown:true},patientId);
+ const status=t.control({patientId,action:"status"},patientId);
+ assert.equal(status.steps.register_budget_payment,"revisar");
+ assert.ok(t.before("create_appointment",{patientId},patientId).blocked);
+ assert.ok(t.control({...skip,confirmationId:old.confirmationId},patientId).needsVoiceConfirmation);
+});

@@ -110,7 +110,8 @@ export class PatientTasks {
   private skipApproval?:{token:string;revision:number;expires:number};
   private reset(){this.skipApproval=undefined;this.revision++;this.patient=undefined;this.states.clear();this.until=0}
   private sync(patient:unknown,now:number){
-    if(patient!==this.patient||now>=this.until)this.reset();
+    if(now>=this.until||id(patient)&&patient!==this.patient)this.reset();
+    else if(!id(patient))this.skipApproval=undefined;
   }
   private summary(){
     const pending=Array.from(this.states).filter(([,s])=>s!=="verificado"&&s!=="omitido");
@@ -150,6 +151,10 @@ export class PatientTasks {
     if(!task(name)||!this.states.has(name))return;
     if(name==="fill_clinical_document"&&!args.save&&!args.emit&&!args.email&&!args.print)return;
     const stop=(message:string)=>({blocked:true,done:false,message,taskProgress:this.summary()});
+    if(!id(patient)&&now<this.until){
+      this.skipApproval=undefined;
+      return {blocked:true,done:false,taskProgress:undefined,message:"La orden está en pausa. Vuelve a la ficha original y consulta el estado antes de continuar."};
+    }
     if(patient!==this.patient||now>=this.until){
       this.reset();
       return stop("Cambió la ficha o venció la orden. Identifica al paciente y revisa los registros antes de continuar.");
