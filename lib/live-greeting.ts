@@ -55,7 +55,7 @@ export function shouldGreetAfterIdle(lastActivity: string | null | undefined, no
 }
 
 /** Una reconexión breve no es una presentación nueva. */
-export const RESUME_WITHOUT_GREETING = "Es una reconexión reciente. No saludes, no digas el nombre del profesional ni te presentes de nuevo. Si necesitas indicar que estás lista, di solo «Te escucho». Si hay una tarea pendiente, retómala directamente sin esa frase. Después escucha.";
+export const RESUME_WITHOUT_GREETING = "La sesión acaba de conectarse. Saluda en voz alta con amabilidad y tono natural diciendo «Hola, qué gusto saludarte. ¿En qué puedo ayudarte?». Si hay una tarea pendiente, saluda brevemente y ofrece retomarla. Después espera la respuesta. Evita responder únicamente «Te escucho».";
 
 /** Cómo se abrió la sesión: con el botón o con la frase «Niza, despierta» (escucha por frase en el computador). */
 export type LiveStartTrigger = "button" | "wake";
