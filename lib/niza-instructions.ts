@@ -10,6 +10,7 @@ import { LIVE_VOICE_VOLUME_INSTRUCTION } from "./live-voice-volume.ts";
 import { LIVE_IMAGE_VIEW_INSTRUCTION } from "./live-image-view.ts";
 import { LIVE_SCREEN_MODE_INSTRUCTION, LIVE_VIEW_INSTRUCTION } from "./live-view.ts";
 import { LIVE_REMINDER_INSTRUCTION } from "./live-reminders.ts";
+import { LIVE_ADMIN_INSTRUCTION } from "./live-admin.ts";
 import { LIVE_SPECIALIST_INSTRUCTION } from "./live-specialists.ts";
 import { LIVE_BUDGET_INSTRUCTION } from "./live-budget.ts";
 import { ADAPTIVE_REASONING_INSTRUCTION } from "./live-adaptive-reasoning.ts";
@@ -78,6 +79,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     part("base", NIZA_MANUAL_INSTRUCTION + " " + HANGUP_DELEGATION_INSTRUCTION),
     part("clinico", EVOLUTION_ENGINE_INSTRUCTION),
     ...DOCUMENT_AND_FORM_RULES,
+    part("gestion", " " + LIVE_ADMIN_INSTRUCTION),
   ];
 }
 
