@@ -841,7 +841,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
-              const voiceApproved = !retryReasoning && !engineCall && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : !liveNavigationNames.has(item.name) && takeVoiceConfirmation(item.name, callArgs));
+              const voiceApproved = !retryReasoning && !engineCall && !liveNavigationNames.has(item.name) && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               if (!retryReasoning && !engineCall) try {
                 const { dialogs } = await withVoiceDialogs(voiceApproved && !liveNavigationNames.has(item.name) && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
