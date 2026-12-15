@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createWorkersAiModel } from "../lib/dictation/workers-ai.ts";
+import { EVOLUTION_MOTOR_TOOLS, EVOLUTION_READY_MESSAGE, dictationAgentWanted, waitForReadyPlan, withReadyPlan } from "../lib/live-evolution-fast.ts";
+import { AdaptiveReasoning, nextReasoning } from "../lib/live-adaptive-reasoning.ts";
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const nota = { motivo: "Control.", anamnesis: "", alergias: "", medicamentos: "", examen: "", diagnostico: "", procedimientos: "Resina oclusal en 3.6.", plan: "", indicaciones: "", presupuesto: "" };
+const good = { nota, hallazgos: [], procedimientos: [], presupuesto: [], ficha: [], texto_corregido: "Resina oclusal en 3.6.", periodonto: [], pagos: [], citas: [], diagnosticos: [], dudas: [] };
+const input = { transcript: "pieza 3.6 resina oclusal", chart: [] };
+const toolReply = { choices: [{ message: { content: null, tool_calls: [{ id: "c0", type: "function", function: { name: "buscar_diagnostico", arguments: JSON.stringify({ consulta: "caries dentina" }) } }] } }] };
+const finalReply = { choices: [{ message: { content: JSON.stringify(good) } }] };
+
+/** OpenAI simulado: cada vuelta tarda `ms`; el agente primero pide una herramienta (lo habitual) y luego responde. */
+function slowOpenAi(ms, calls) {
+  return async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return Response.json(body.tools && calls.length === 1 ? toolReply : finalReply);
+  };
+}
+
+async function timed(agent) {
+  const calls = [];
+  const model = createWorkersAiModel(null, { openAi: { apiKey: "sk-prueba-no-real", model: "gpt-5.6-luna", fetcher: slowOpenAi(120, calls) }, preferOpenAi: true, agent });
+  const started = performance.now();
+  const answer = await model.complete(input);
+  return { calls: calls.length, ms: performance.now() - started, usedModel: answer.usedModel };
+}
+
+test("dictado de voz: una sola vuelta al modelo en vez de las vueltas del agente", async () => {
+  const agent = await timed(true);
+  const voice = await timed(false);
+  assert.equal(agent.calls, 2, "el agente pide herramientas y vuelve a enviar las ~68.000 instrucciones");
+  assert.equal(voice.calls, 1);
+  assert.match(voice.usedModel, /^openai\/gpt-5\.6-luna$/);
+  assert.ok(voice.ms < agent.ms * 0.75, `voz ${Math.round(voice.ms)} ms vs agente ${Math.round(agent.ms)} ms`);
+});
+
+test("agente: solo fuera de la voz, o por voz si se pide con NIZA_DICTATION_AGENT=1", () => {
+  assert.equal(dictationAgentWanted({ voice: true, listed: true }), false);
+  assert.equal(dictationAgentWanted({ voice: true, listed: true, flag: "1" }), true);
+  assert.equal(dictationAgentWanted({ voice: false, listed: true }), true, "el botón Dictar de la ficha queda igual");
+  assert.equal(dictationAgentWanted({ voice: false, listed: false }), false);
+  assert.equal(dictationAgentWanted({ voice: true, listed: false, flag: "1" }), false);
+  const route = read("../app/api/dictation/structure/route.ts");
+  assert.match(route, /record\.origin === "voice"/);
+  const dictation = read("../components/clinical-dictation.tsx");
+  assert.match(dictation, /voiceOriginRef\.current \? \{ origin: "voice" \}/);
+});
+
+test("la propuesta lista viaja con el resultado del motor: sin otra vuelta de Niza", async () => {
+  let polls = 0;
+  const waits = [];
+  const ready = { found: true, ready: true, reviewId: "r", revision: "v1", body: "Resina oclusal en 3.6.", message: "Lee la evolución" };
+  const plan = await waitForReadyPlan(() => (++polls < 3 ? { found: true, ready: false, reviewId: "r", blockedReasons: ["ocupada"], message: "" } : ready), { wait: async (ms) => { waits.push(ms); } });
+  assert.equal(plan, ready);
+  assert.equal(polls, 3, "espera a que la pantalla muestre la propuesta");
+  const offer = { question: "¿La guardo?", confirmationId: "c1" };
+  const out = withReadyPlan({ reviewId: "r", prepared: true, saved: false, next: "get_clinical_review_plan", message: "viejo" }, plan, offer);
+  assert.equal(out.next, undefined);
+  assert.equal(out.saveOffer, offer);
+  assert.equal(out.revision, "v1");
+  assert.equal(out.saved, false);
+  assert.equal(out.message, EVOLUTION_READY_MESSAGE);
+  assert.match(EVOLUTION_READY_MESSAGE, /No llames get_clinical_review_plan/);
+});
+
+test("si la propuesta no queda lista a tiempo, o cambia la ficha, Niza la lee como antes", async () => {
+  const notReady = () => ({ found: true, ready: false, reviewId: "r", message: "" });
+  assert.equal(await waitForReadyPlan(notReady, { timeoutMs: 100, stepMs: 50, wait: async () => {} }), null);
+  assert.equal(await waitForReadyPlan(() => ({ found: true, ready: true, reviewId: "r", revision: "v", message: "" }), { isCurrent: () => false }), null);
+  assert.equal(await waitForReadyPlan(() => ({ found: true, ready: true, reviewId: "r", message: "" }), { timeoutMs: 0 }), null, "sin revision no hay qué confirmar");
+});
+
+test("el panel arma saveOffer con la misma revisión y no repite avisos tras guardar", () => {
+  const panel = read("../components/gpt-live-panel.tsx");
+  assert.match(panel, /waitForReadyPlan\(\(\)=>liveDictationBridge\.inspect\(patientId,reviewId\)/);
+  assert.match(panel, /withReadyPlan\(result,plan,askVoiceConfirmation\("save_clinical_review",\{patientId,reviewId,revision:plan\.revision\},evolutionSaveQuestion\(plan\)\)\)/);
+  assert.match(panel, /offersEvolution\|\|\["get_clinical_review_plan","mark_teeth","complete_budget_treatment"\]/);
+  assert.doesNotMatch(panel, /\["get_clinical_review_plan","save_clinical_review","mark_teeth"/);
+});
+
+test("las funciones del motor de evolución no suben a alto: la voz responde con el nivel base", () => {
+  for (const name of EVOLUTION_MOTOR_TOOLS) assert.equal(nextReasoning(name, JSON.stringify({ saved: true, verified: true }), "medium"), "medium", name);
+  assert.equal(nextReasoning("set_tooth_status", JSON.stringify({ saved: true }), "medium"), "high", "lo demás clínico sigue igual");
+});
+
+test("si el nivel ya rige, no se espera la confirmación de OpenAI", async () => {
+  const sent = [];
+  const r = new AdaptiveReasoning((event) => { sent.push(event); return true; }, "medium", true, 30);
+  assert.equal(r.needsChange("medium"), false);
+  assert.equal(r.needsChange("high"), true);
+  const panel = read("../components/gpt-live-panel.tsx");
+  assert.match(panel, /const applied = !change \|\|/);
+  assert.equal(sent.length, 0);
+});
+
+test("guardar solo la nota por voz relee la ficha una vez antes de escribir, no dos", () => {
+  const dictation = read("../components/clinical-dictation.tsx");
+  assert.match(dictation, /saveNoteWithWarnings\(latest\.warnings \?\? \[\], request\.isCurrent, fresh\)/);
+  assert.match(dictation, /const fresh = justRead \?\? await reload\(\)/);
+  assert.match(dictation, /voiceAmendNowRef\.current \? 50 : 900/);
+});
