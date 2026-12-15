@@ -1,0 +1,25 @@
+{
+  "name": "speakdent-live-staging-synthetic",
+  "main": "scripts/staging/live-d1-worker.ts",
+  "compatibility_date": "2026-05-22",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "STAGING_SYNTHETIC_ONLY": "1"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speakdent-live-staging-synthetic",
+      "database_id": "c1ed795a-9411-4c25-93f2-d685246302dc",
+      "remote": false
+    }
+  ],
+  "alias": {
+    "next/headers": "./scripts/staging/request-headers.ts",
+    "next/navigation": "./scripts/staging/request-navigation.ts"
+  }
+}
