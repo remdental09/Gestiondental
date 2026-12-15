@@ -11,6 +11,12 @@
 export type NizaEngine = "directo" | "clinico" | "gestion";
 export const NIZA_ENGINES: readonly NizaEngine[] = ["directo", "clinico", "gestion"];
 export const SELECT_ENGINE = "select_engine";
+/**
+ * Espera a que OpenAI confirme la carga de un motor. 2 s era corto para el teléfono con datos móviles (en el auto, tras una llamada):
+ * una confirmación lenta se contaba como falla, se pedían todas las funciones y, si tampoco se confirmaban, Niza decía que la agenda
+ * (motor «gestion») no se había cargado (15-dic-2026).
+ */
+export const ENGINE_CONFIRM_MS = 6000;
 
 const DIRECT = ["coordinate_clinical_visit", "complete_budget_treatment", "list_patient_budgets", SELECT_ENGINE, "consult_patient_sequence", "track_patient_tasks", "resolve_clinical_context", "find_patient", "get_patient_record", "open_patient_record", "open_section", "open_received_file", "open_agenda_date", "shift_agenda", "agenda_confirmations", "get_screen_state", "look_at_screen", "close_window", "list_buttons", "press_button", "fill_field", "select_option", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "click", "type_text", "press_key", "choose_option", "consult_speakdent_manual", "show_app", "show_microphone"];
 const CLINICAL = ["consult_specialty_record", "list_budget_treatments", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "get_dental_chart", "list_patient_images", "list_received_imaging", "list_received_medical", "append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "mark_teeth", "save_periodontal_exam", "structure_clinical_evolution", "get_clinical_review_plan", "save_clinical_review", "get_clinical_review_status", "amend_clinical_review", "get_evolution_guide", "get_current_evolution_draft", "save_reviewed_evolution", "revise_current_draft", "revise_existing_evolution", "review_patient_image", "consult_clinical_catalog", "consult_dental_knowledge", "structure_patient_anamnesis", "structure_document_dictation", "fill_clinical_document", "consult_vademecum", "consult_reviewed_regimen", "assess_reviewed_regimen", "fill_form"];
@@ -72,7 +78,7 @@ export class EngineSwitch {
   private readonly all: readonly Named[];
   private readonly timeoutMs: number;
   private instructions: Partial<Record<NizaEngine | "todos", string>>;
-  constructor(send: Send, all: readonly Named[], timeoutMs = 2000, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
+  constructor(send: Send, all: readonly Named[], timeoutMs = ENGINE_CONFIRM_MS, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
     this.send = send;
     this.all = all;
     this.timeoutMs = timeoutMs;

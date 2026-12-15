@@ -12,30 +12,14 @@
  */
 
 export const MIC_KEEP_WARM_MS = 120_000;
-const audioConstraints = (echoCancellation: boolean, deviceId?: string): MediaTrackConstraints => ({ echoCancellation, noiseSuppression: true, autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) });
-/** Micrófono elegido a mano en el panel de Niza (se recuerda en este equipo). */
-export const MIC_DEVICE_KEY = "speakdent-mic-device";
-export function preferredMicId(): string {
-  try { return typeof localStorage === "undefined" ? "" : localStorage.getItem(MIC_DEVICE_KEY) ?? ""; } catch { return ""; }
-}
-export function setPreferredMicId(id: string) {
-  try { if (id) localStorage.setItem(MIC_DEVICE_KEY, id); else localStorage.removeItem(MIC_DEVICE_KEY); } catch { /* sin almacenamiento */ }
-}
-export type MicDevice = { id: string; label: string; groupId: string };
-/** Micrófonos del equipo (los nombres solo aparecen cuando el permiso ya está concedido). */
-export async function listMicDevices(): Promise<MicDevice[]> {
-  try {
-    const all = await navigator.mediaDevices?.enumerateDevices?.();
-    return (all ?? []).filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "communications")
-      .filter((d, i, list) => d.deviceId !== "default" || !list.some(o => o !== d && o.groupId && o.groupId === d.groupId))
-      .map((d, i) => ({ id: d.deviceId, label: d.label || `Micrófono ${i + 1}`, groupId: d.groupId }));
-  } catch { return []; }
-}
-const trackDeviceId = (stream: MediaStream | null) => { try { return stream?.getAudioTracks()[0]?.getSettings?.().deviceId ?? ""; } catch { return ""; } };
-/** Otro micrófono distinto del que está mudo: el primero de la lista que no sea el actual (ni su duplicado «predeterminado»). */
-export function nextMicDevice(devices: MicDevice[], current: { id: string; groupId?: string }, tried: string[] = []): MicDevice | null {
-  return devices.find(d => d.id !== current.id && !tried.includes(d.id) && !(d.groupId && d.groupId === current.groupId)) ?? null;
-}
+const audioConstraints = (echoCancellation: boolean): MediaTrackConstraints => ({ echoCancellation, noiseSuppression: true, autoGainControl: true });
+/**
+ * Un solo micrófono: el predeterminado del equipo (15-dic-2026, pedido de Luis). No se lista ni se elige otro, ni se
+ * cambia solo a «otro» cuando el actual parece mudo (durante una llamada lo está). Si el equipo cambia su predeterminado
+ * (auto, audífonos), la próxima captura toma el nuevo. Se borra la elección guardada por la versión anterior.
+ */
+const LEGACY_MIC_DEVICE_KEY = "speakdent-mic-device";
+const forgetLegacyMicChoice = () => { try { if (typeof localStorage !== "undefined") localStorage.removeItem(LEGACY_MIC_DEVICE_KEY); } catch { /* sin almacenamiento */ } };
 // Android: con la cancelación de eco activa, Chrome pone el teléfono en modo llamada y los botones físicos de volumen
 // dejan de mover la voz de Niza. Sin ella los botones vuelven al volumen multimedia, pero con parlantes puede haber eco.
 let echoCancellation = true;
@@ -75,23 +59,18 @@ export function setMicEchoCancellation(on: boolean) {
 }
 export const micEchoCancellation = () => echoCancellation;
 
-/** Entrega una copia del micrófono compartido; pide permiso solo si todavía no hay una captura viva. */
-export async function acquireMicStream(deviceId?: string): Promise<MediaStream> {
+/** Entrega una copia del micrófono compartido (siempre el predeterminado del equipo); pide permiso solo si todavía no hay una captura viva. */
+export async function acquireMicStream(): Promise<MediaStream> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
   clearWarmTimer();
-  const wanted = deviceId ?? preferredMicId();
+  forgetLegacyMicChoice();
   if (live(master) && masterEcho !== echoCancellation && leases <= 0) releaseMicHold();
-  // Otro micrófono elegido, o una reserva «muted» (iPhone/Android la dejan muda al volver de segundo plano o de una llamada): se abre de nuevo.
-  if (live(master) && leases <= 0 && ((wanted && trackDeviceId(master) !== wanted) || master.getAudioTracks().some(track => track.muted))) releaseMicHold();
+  // Una reserva «muted» (iPhone/Android la dejan muda al volver de segundo plano o de una llamada) no se reutiliza: se abre de nuevo.
+  if (live(master) && leases <= 0 && master.getAudioTracks().some(track => track.muted)) releaseMicHold();
   if (!live(master)) {
     stopTracks(master);
     master = null;
-    const open = () => navigator.mediaDevices.getUserMedia({ audio: audioConstraints(echoCancellation, wanted) }).catch(error => {
-      // El micrófono elegido ya no está (se desconectó): se usa el predeterminado en vez de dejar a Niza sorda.
-      if (wanted && ["OverconstrainedError", "NotFoundError"].includes((error as Error)?.name)) { if (!deviceId) setPreferredMicId(""); return navigator.mediaDevices.getUserMedia({ audio: audioConstraints(echoCancellation) }); }
-      throw error;
-    });
-    opening ??= open().finally(() => { opening = null; });
+    opening ??= navigator.mediaDevices.getUserMedia({ audio: audioConstraints(echoCancellation) }).finally(() => { opening = null; });
     const stream = await opening;
     // Navegadores o entornos sin clone(): se usa la captura directa, como antes.
     if (!managed(stream)) return stream;

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
-import { acquireMicStream, listMicDevices, nextMicDevice, preferredMicId, releaseMicHold, releaseMicStream, setMicEchoCancellation, setPreferredMicId, type MicDevice } from "@/lib/mic-stream";
+import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
@@ -57,7 +57,7 @@ import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
-import { classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
+import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
@@ -69,7 +69,6 @@ import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
-import { MIC_SILENCE_RMS, micLevelText, micLevelVerdict, rms, type MicLevelVerdict } from "@/lib/live-mic-level";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
@@ -247,20 +246,21 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const open = nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = open; });
   };
-  // Cambia la pista del micrófono en la llamada sin cortarla (ruta de audio nueva, micrófono elegido o micrófono mudo).
-  // Los cambios se hacen de a uno (elección manual, cambio automático y recuperación de ruta pueden coincidir).
+  // Cambia la pista del micrófono en la llamada sin cortarla cuando cambia la ruta de audio (auto, audífonos). Siempre toma el
+  // micrófono predeterminado del equipo: no hay elección de micrófono ni cambio a «otro» (pedido de Luis, 15-dic-2026).
+  // Los cambios se hacen de a uno (varios avisos de ruta pueden coincidir).
   const swapChainRef = useRef<Promise<unknown>>(Promise.resolve());
-  const swapMic = (deviceId?: string): Promise<boolean> => {
-    const run = swapChainRef.current.then(() => swapMicNow(deviceId));
+  const swapMic = (): Promise<boolean> => {
+    const run = swapChainRef.current.then(() => swapMicNow());
     swapChainRef.current = run.catch(() => undefined);
     return run;
   };
-  const swapMicNow = async (deviceId?: string): Promise<boolean> => {
+  const swapMicNow = async (): Promise<boolean> => {
     const sender = micSenderRef.current, old = streamRef.current;
     const canRecover = () => sessionOpenRef.current && voiceStatusRef.current !== "closing";
     if (!sender || !peerRef.current || !canRecover()) return false;
     releaseMicHold();
-    const fresh = await acquireMicStream(deviceId);
+    const fresh = await acquireMicStream();
     if (micSenderRef.current !== sender || !canRecover()) { releaseMicStream(fresh); return false; }
     const track = fresh.getAudioTracks()[0];
     if (!track) { releaseMicStream(fresh); return false; }
@@ -313,6 +313,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const callResumeGreetingRef = useRef("");
   const callResumeReadyRef = useRef(false);
   const callResumeCheckRef = useRef<() => void>(() => undefined);
+  // Programa el corte de la conversación si el audio sigue tomado por una llamada (lo arma el efecto de llamadas del teléfono).
+  const scheduleCallDropRef = useRef<() => void>(() => undefined);
   const startSessionRef = useRef<() => void>(() => undefined);
   useEffect(() => { taskRef.current = readLiveTask(); }, []);
   const setTask = (task: LiveTask | null) => { taskRef.current = task; writeLiveTask(task); };
@@ -463,6 +465,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     }, 1000);
   };
   useEffect(() => stopCreditTimer, [stopCreditTimer]);
+  // Corta la conversación sin avisos cuando el audio se perdió (llamada telefónica o micrófono que no se pudo recuperar):
+  // suelta el micrófono, deja a Niza en reposo y registra el consumo. En el teléfono, al volver el audio se reconecta sola.
+  const dropSession = useCallback(() => {
+    if (voiceStatusRef.current === "closing" || !(sessionIdRef.current || ["starting", "connected"].includes(voiceStatusRef.current))) return;
+    const id = sessionIdRef.current, latest = usageRef.current;
+    if (id && latest && !finalizedRef.current) void persistUsage(id, latest, false, true, "connection_lost").catch(() => undefined);
+    releaseMedia();
+    setVoiceStatus("unconfirmed");
+  }, [persistUsage, releaseMedia]);
   useEffect(()=>{
     const onPageHide=()=>{
       if(sessionIdRef.current||voiceStatusRef.current==="starting"){
@@ -1511,6 +1522,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       peer.addEventListener("connectionstatechange", () => {
         if(peerRef.current!==peer)return;
         if (isMobilePhoneBrowser() && document.visibilityState === "hidden" && ["disconnected","failed"].includes(peer.connectionState)) markCallAudioInterrupted();
+        // Conexión caída en el teléfono (p. ej. durante una llamada): si no vuelve sola, la conversación se corta y se reconecta al volver.
+        if (isMobilePhoneBrowser() && peer.connectionState === "disconnected") scheduleCallDropRef.current();
         if (peer.connectionState === "failed" && !finalizedRef.current) {
           const current = usageRef.current;
           const sessionId = sessionIdRef.current;
@@ -1597,96 +1610,30 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
 
   startSessionRef.current = startSession;
-  // Medidor del micrófono en la conversación: qué micrófono usa el navegador y si le llega sonido.
-  const [micLevel, setMicLevel] = useState<{ verdict: MicLevelVerdict; label: string; on: boolean } | null>(null);
-  // Selector de micrófono del panel: lista del equipo y el elegido (se recuerda en este equipo).
-  const [micDevices, setMicDevices] = useState<MicDevice[]>([]);
-  const [micChoice, setMicChoice] = useState("");
-  useEffect(() => {
-    if (voiceStatus !== "connected") return;
-    let alive = true;
-    const refresh = async () => {
-      const list = await listMicDevices();
-      if (!alive) return;
-      setMicDevices(list);
-      const current = streamRef.current?.getAudioTracks()[0]?.getSettings?.().deviceId ?? preferredMicId();
-      setMicChoice(list.some(d => d.id === current) ? current : "");
-    };
-    void refresh();
-    const devices = navigator.mediaDevices;
-    devices?.addEventListener?.("devicechange", refresh);
-    return () => { alive = false; devices?.removeEventListener?.("devicechange", refresh); };
-  }, [voiceStatus]);
-  const chooseMic = async (id: string) => {
-    setMicChoice(id);
-    setPreferredMicId(id);
-    if (!(await swapMicRef.current(id || undefined))) setError("No se pudo cambiar el micrófono. Corta y vuelve a hablar con Niza.");
-  };
-  const micPicker = voiceStatus === "connected" && micDevices.length > 1 && <label className="flex max-w-xs items-center gap-1.5 text-xs text-[#4f4e62]">Micrófono<select data-testid="niza-mic-select" value={micChoice} onChange={event => { void chooseMic(event.target.value); }} className="min-w-0 flex-1 truncate rounded border border-[#e2dfea] bg-white px-1.5 py-1 text-xs"><option value="">Predeterminado</option>{micDevices.map(device => <option key={device.id} value={device.id}>{device.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "")}</option>)}</select></label>;
-  useEffect(() => {
-    if (voiceStatus !== "connected") { setMicLevel(null); return; }
-    let context: AudioContext | null = null;
-    let source: MediaStreamAudioSourceNode | null = null;
-    let analyser: AnalyserNode | null = null;
-    let watched: MediaStream | null = null;
-    let lastSignalAt = 0;
-    let startedAt = Date.now();
-    let fellBack = false;
-    const triedIds: string[] = [];
-    const buffer = new Float32Array(1024);
-    try { context = new AudioContext(); } catch { return; }
-    // iPhone/Android dejan el AudioContext suspendido hasta un toque: el primer toque lo reanuda (sin él el medidor creía que no había sonido).
-    const wake = () => { if (context?.state === "suspended") void context.resume().catch(() => undefined); };
-    for (const type of ["pointerdown", "touchend", "keydown"]) document.addEventListener(type, wake, { passive: true });
-    const tick = () => {
-      const stream = streamRef.current;
-      if (!context || !stream) return;
-      if (stream !== watched) {
-        try { source?.disconnect(); } catch { /* nada */ }
-        watched = stream;
-        try { source = context.createMediaStreamSource(stream); analyser = context.createAnalyser(); analyser.fftSize = 1024; source.connect(analyser); } catch { source = null; analyser = null; }
-      }
-      if (context.state === "suspended") void context.resume().catch(() => undefined);
-      const track = stream.getAudioTracks()[0];
-      let on = false;
-      // Micrófono cerrado a propósito (Niza hablando, dictado) o medidor aún suspendido: no cuenta como «sin sonido».
-      const measurable = context.state === "running" && !!track?.enabled && document.visibilityState === "visible";
-      if (!measurable) { startedAt = Date.now(); lastSignalAt = 0; }
-      if (analyser && measurable) {
-        analyser.getFloatTimeDomainData(buffer);
-        on = rms(buffer) >= MIC_SILENCE_RMS;
-        if (on) lastSignalAt = Date.now();
-      }
-      const verdict = measurable ? micLevelVerdict(lastSignalAt, startedAt, Date.now()) : "quiet";
-      // Micrófono mudo: se prueba una vez con otro del equipo (el que no sea el actual) sin cortar la conversación.
-      if (verdict === "silent" && !fellBack) {
-        fellBack = true;
-        void (async () => {
-          const settings = track?.getSettings?.() ?? {};
-          const current = { id: settings.deviceId ?? "", groupId: settings.groupId };
-          triedIds.push(current.id);
-          const other = nextMicDevice(await listMicDevices(), current, triedIds);
-          if (other && await swapMicRef.current(other.id)) { lastSignalAt = 0; startedAt = Date.now(); fellBack = false; triedIds.push(other.id); setMicChoice(other.id); }
-        })();
-      }
-      const label = track?.label ?? "";
-      setMicLevel(prev => prev && prev.verdict === verdict && prev.label === label && prev.on === on ? prev : { verdict, label, on });
-    };
-    const timer = window.setInterval(tick, 250);
-    tick();
-    return () => { window.clearInterval(timer); for (const type of ["pointerdown", "touchend", "keydown"]) document.removeEventListener(type, wake); try { source?.disconnect(); } catch { /* nada */ } void context?.close().catch(() => undefined); };
-  }, [voiceStatus]);
-  const micLevelLine = micLevel && <p role="status" data-testid="niza-mic-level" className={"flex max-w-xs items-center gap-1.5 text-xs " + (micLevel.verdict === "silent" ? "text-[#b42332]" : "text-[#4f4e62]")}><span aria-hidden="true" className={"inline-block size-2 shrink-0 rounded-full " + (micLevel.on ? "bg-emerald-500" : micLevel.verdict === "silent" ? "bg-[#b42332]" : "bg-[#c9c4d6]")} />{micLevelText(micLevel.verdict, micLevel.label)}</p>;
   useEffect(() => {
     if (!isMobilePhoneBrowser()) return;
     let resumeTimer: number | null = null;
+    let dropTimer: number | null = null;
     let audioWasInterrupted = false;
     const sessionActive = () => !!sessionIdRef.current || ["starting","connected"].includes(voiceStatusRef.current);
+    // Llamada telefónica: si el audio sigue tomado pasado el mínimo que cuenta como llamada, la conversación se corta y suelta el
+    // micrófono; al volver el audio, attemptResume la reconecta. Un aviso breve (que vuelve antes) no corta nada.
+    const scheduleDrop = () => {
+      if (dropTimer !== null || !sessionActive() || voiceStatusRef.current === "closing") return;
+      markCallAudioInterrupted();
+      dropTimer = window.setTimeout(() => {
+        dropTimer = null;
+        const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
+        const tracks = streamRef.current?.getAudioTracks() ?? [];
+        if (sessionActive() && callStillInterrupted({ audioSessionState: audioSession?.state, tracks, peerState: peerRef.current?.connectionState })) dropSession();
+      }, CALL_DROP_AFTER_MS);
+    };
+    scheduleCallDropRef.current = scheduleDrop;
     const inspectInterruptedState = () => {
       if (!sessionActive()) return;
       const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
       const tracks = streamRef.current?.getAudioTracks() ?? [];
-      if (audioSession?.state === "interrupted" || tracks.some(track => track.muted || track.readyState === "ended") || ["disconnected","failed"].includes(peerRef.current?.connectionState ?? "")) markCallAudioInterrupted();
+      if (audioSession?.state === "interrupted" || tracks.some(track => track.muted || track.readyState === "ended") || ["disconnected","failed"].includes(peerRef.current?.connectionState ?? "")) { markCallAudioInterrupted(); scheduleDrop(); }
     };
     const attemptResume = () => {
       const audioState = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession?.state;
@@ -1735,7 +1682,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
       if (audioSession?.state === "interrupted") {
         audioWasInterrupted = true;
-        if (sessionActive()) markCallAudioInterrupted();
+        if (sessionActive()) { markCallAudioInterrupted(); scheduleDrop(); }
       } else if (audioWasInterrupted && audioSession?.state === "active") {
         audioWasInterrupted = false;
         markCallAudioResumed();
@@ -1753,6 +1700,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (document.visibilityState === "visible") onVisible();
     return () => {
       if (resumeTimer !== null) window.clearTimeout(resumeTimer);
+      if (dropTimer !== null) window.clearTimeout(dropTimer);
+      scheduleCallDropRef.current = () => undefined;
       callResumeCheckRef.current = () => undefined;
       document.removeEventListener("visibilitychange", onHidden);
       document.removeEventListener("visibilitychange", onVisible);
@@ -1760,7 +1709,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       window.removeEventListener("pagehide", onPageHide);
       audioSession?.removeEventListener?.("statechange", onAudioSessionState);
     };
-  }, []);
+  }, [dropSession]);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
   useKeepAwake(sessionOpen);
@@ -1837,6 +1786,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       onAudioInterrupted: () => {
         const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
         if (isMobilePhoneBrowser() && ["starting","connected"].includes(voiceStatusRef.current) && (document.visibilityState === "hidden" || audioSession?.state === "interrupted")) markCallAudioInterrupted();
+        if (isMobilePhoneBrowser()) scheduleCallDropRef.current();
       },
       onAudioResumed: () => {
         if (!isMobilePhoneBrowser()) return;
@@ -1846,7 +1796,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         callResumeReadyRef.current = true;
         callResumeCheckRef.current();
       },
-      onFailed: what => setError(what === "mic" ? "Se perdió el micrófono al cambiar el audio (auto o audífonos). Corta y vuelve a hablar con Niza." : "El teléfono pausó la voz de Niza. Toca la pantalla para seguir escuchándola."),
+      // Sin mensajes de micrófono: si no se pudo recuperar el predeterminado, la conversación se corta sola y queda lista para volver a abrirla.
+      onFailed: what => { if (what === "mic") dropSession(); else setError("El teléfono pausó la voz de Niza. Toca la pantalla para seguir escuchándola."); },
     });
     audioRouteRef.current = watch;
     return () => { audioRouteRef.current = null; watch.stop(); setCallAudioSession(false); showNizaInMediaSession(false); };
@@ -1925,7 +1876,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
-        {micLevelLine}{micPicker}
+        
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
@@ -2004,7 +1955,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           ? <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="rounded-lg bg-[#b42332] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Finalizar conversación</button>
           : <button type="button" onClick={() => void startSession()} disabled={voiceStatus === "starting"} className="rounded-lg bg-[#473a6d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Iniciar asistente de voz</button>}
         <span className="text-sm text-[#4f4e62]" role="status" aria-live="polite">{statusLabel[voiceStatus]}</span>
-        {micLevelLine}{micPicker}
+        
         {usage && <span className="text-sm font-medium text-[#473a6d]">{duration(usage.seconds)} · estimado {money(liveEstimate)}</span>}
       </div>
 
