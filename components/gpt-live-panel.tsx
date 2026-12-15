@@ -1,3 +1,4 @@
+import { ClinicalVisit } from "@/lib/live-clinical-visit";
 "use client";
 
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
@@ -736,6 +737,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     clinicalContext.current.focus(screenRef.current?.patientId);
     const patientTasks = new PatientTasks();
+    const clinicalVisit = new ClinicalVisit();
     efficiencyRef.current=emptyEfficiency();
     heartbeatBusyRef.current=false;
     motorTriedRef.current.clear();
@@ -851,7 +853,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
-              const taskStop=retryReasoning||engineCall?undefined:patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
+              const taskStop=retryReasoning||engineCall?undefined:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && !liveNavigationNames.has(item.name) && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               if(taskStop)output=JSON.stringify(taskStop);
@@ -878,7 +880,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(item.name==="consult_specialty_record"){
+                if(item.name==="coordinate_clinical_visit"){
+                  output=JSON.stringify(callArgs.action==="skip"&&!voiceApproved
+                    ?askVoiceConfirmation(item.name,callArgs,"¿Omito el paso actual sin realizarlo ni deshacer nada?")
+                    :clinicalVisit.control(callArgs,screenRef.current?.patientId));
+                } else if(item.name==="complete_budget_treatment"){
+                  const result=await budgetActionRef.current?.(item.name,withoutVoiceConfirmation(callArgs),undefined,voiceApproved)??{saved:false,message:"Presupuestos no disponible."};
+                  output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
+                } else if(item.name==="consult_specialty_record"){
                   const validFocus=clinicalContext.current.checkpoint();
                   const active=()=>validFocus()&&samePatient();
                   const result=await specialtyRef.current?.(callArgs,active);
@@ -1406,7 +1415,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 else if (update?.action === "clear") setTask(null);
               } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
               // Estado común, sin sustituir el resultado específico de cada motor ni afirmar verificación inexistente.
-              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, taskProgress: taskStop?.taskProgress ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
+              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
               const failure = liveFailureMessage(output);
               if (failure) {
                 const current = screenRef.current;
