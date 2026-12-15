@@ -844,10 +844,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
               const taskStop=retryReasoning||engineCall?undefined:patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
-              if(taskStop)output=JSON.stringify(taskStop);
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && !liveNavigationNames.has(item.name) && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
-              if (!taskStop && !retryReasoning && !engineCall) try {
+              if(taskStop)output=JSON.stringify(taskStop);
+              else if (!retryReasoning && !engineCall) try {
                 const { dialogs } = await withVoiceDialogs(voiceApproved && !liveNavigationNames.has(item.name) && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
