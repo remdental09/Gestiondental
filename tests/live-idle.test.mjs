@@ -101,7 +101,9 @@ test('pregunta pendiente al anular o mover una cita: espera 45 s la respuesta, n
   assert.deepEqual(asked(54), { close: false });
   assert.deepEqual(asked(55), { close: true, reason: 'unanswered' });
   assert.match(ANSWER_IDLE_NOTICE, /45 segundos/);
-  assert.match(ANSWER_IDLE_NOTICE, /No hizo el cambio/);
+  // No afirma que no se hizo nada: la pregunta pudo venir después de terminar (Codex).
+  assert.doesNotMatch(ANSWER_IDLE_NOTICE, /No hizo/);
+  assert.match(ANSWER_IDLE_NOTICE, /Revisa la pantalla/);
   // Sin pregunta pendiente siguen los 15 s.
   assert.deepEqual(silenceVerdict(clock({ now: 25 * S, lastActivityAt: 10 * S, awaitingAnswer: false })), { close: true, reason: 'idle' });
   // Trabajando nunca corta, haya o no pregunta.
@@ -116,6 +118,7 @@ test('qué cuenta como pregunta de Niza al profesional', async () => {
   assert.equal(endsWithQuestion('¿Algo más? Listo, quedó anulada.'), false);
   assert.equal(endsWithQuestion('Listo, la hora quedó movida al martes a las 11.'), false);
   assert.equal(endsWithQuestion(undefined), false);
+  for (const closer of ['Listo, la cita quedó anulada. ¿Algo más?', 'Quedó movida. ¿Te ayudo con algo más?', '¿Necesitas otra cosa?', '¿Algo más en que te ayude?']) assert.equal(endsWithQuestion(closer), false, closer);
   assert.equal(outputAwaitsAnswer(JSON.stringify({ needsVoiceConfirmation: true, confirmationId: 'x', question: '¿Anulo la cita?' })), true);
   assert.equal(outputAwaitsAnswer(JSON.stringify({ needsOverlapConfirmation: true })), true);
   assert.equal(outputAwaitsAnswer(JSON.stringify({ inProgress: true, nextQuestion: '¿Qué hora?' })), true);

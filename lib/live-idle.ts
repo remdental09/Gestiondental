@@ -50,7 +50,7 @@ export type SilenceVerdict = { close: false } | { close: true; reason: "no_speec
 // operación. Mientras Niza espera la respuesta a su pregunta el silencio tolerado sube a 45 s; cualquier voz del
 // profesional lo devuelve a 15 s.
 export const LIVE_ANSWER_IDLE_SECONDS = 45;
-export const ANSWER_IDLE_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos tu respuesta. No hizo el cambio; púlsala para activarla de nuevo.";
+export const ANSWER_IDLE_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos tu respuesta. Revisa la pantalla antes de pedirlo de nuevo; púlsala para activarla.";
 
 /** ¿Lo último que dijo Niza termina en una pregunta al profesional? (mira solo la última oración). */
 export function endsWithQuestion(text: unknown): boolean {
@@ -58,7 +58,10 @@ export function endsWithQuestion(text: unknown): boolean {
   const trimmed = text.replace(/[\s»"')\]]+$/u, "");
   if (!trimmed) return false;
   const sentences = trimmed.split(/(?<=[.!?])\s+/u);
-  return /\?$/.test(sentences[sentences.length - 1] ?? "");
+  const last = sentences[sentences.length - 1] ?? "";
+  // «¿Algo más?» tras terminar no deja nada pendiente: sigue el límite normal de 15 s.
+  if (/\b(?:algo\s+m[aá]s|otra\s+cosa)\b/iu.test(last) && last.split(/\s+/).length <= 8) return false;
+  return /\?$/.test(last);
 }
 
 /** ¿La respuesta de una función deja a Niza esperando una decisión del profesional? */
