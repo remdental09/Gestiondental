@@ -7,6 +7,11 @@
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
 
+## Motor universal de migración — núcleo v1 (15-dic-2026)
+- Decisión: empezar por infraestructura y adaptadores, no publicidad ni interfaz. El futuro acceso será discreto en Configuración → Exportar / Importar → Migrar a SpeakDent. No incorporar la rama anterior de guía promocional.
+- `lib/migration/core.mjs`: sobre v1, IDs de origen opacos, procedencia por archivo/fila, validación estructural y dependencias, sin escrituras; bloquea duplicados y vínculos ambiguos o cruzados de pacientes/presupuestos. Contrato: `docs/MIGRATION_CORE.md`. Los importadores actuales y producción permanecen intactos.
+- `tests/migration-core.test.mjs`: 9 casos ejecutados en arnés JS V8 (con sustituto de TextEncoder y aserciones, no runner Node), todos satisfactorios; uno de 12.000 registros ficticios. Gate completo pendiente: el entorno local no resuelve github.com. No abrir PR ni fusionar hasta superar controles. Próximo bloque: descubrimiento de archivos y adaptación al formato común, luego identidad persistente y validadores de dominio. Ningún resultado de revisión autoriza escribir en D1/R2.
+
 ## Niza administrativo y jornada de voz (15 de diciembre de 2026)
 - `lib/live-admin.ts`: `get_cash_status` (caja de hoy) y `list_call_lists` («a quién llamar»), solo lectura, en el motor de gestión. No abren ni cierran la caja, no anotan movimientos, no envían mensajes ni marcan contactos; no leen teléfonos.
 - Aranceles ya estaba cubierto por `search_budget_tariffs`. Siguen sin herramienta propia Inventario y Dashboard (solo se abren). Endodoncia, implantología, ortodoncia y CAD/CAM se leen por voz pero se llenan a mano, por decisión del cirujano dentista (endograma a mano).
