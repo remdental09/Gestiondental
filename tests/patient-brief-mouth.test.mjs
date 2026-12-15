@@ -15,7 +15,7 @@ test("boca completa se resume con su concepto", () => {
     { label: "Fluoración boca completa", amount: 100, zone: "perm:boca", teeth: zoneTeeth("perm:boca") },
     { label: "Plano de relajación", amount: 100, teeth: zoneTeeth("perm:boca") },
     { label: "Fluoración", amount: 100, zone: "temp:boca", teeth: zoneTeeth("temp:boca") },
-  ]), ["Fluoración boca completa", "Plano de relajación (boca completa)", "Fluoración (boca completa)"]);
+  ]), ["Fluoración boca completa", "Plano de relajación (boca completa)", "Fluoración (Boca completa (temporal))"]);
 });
 
 test("las piezas individuales se siguen mostrando", () => {
