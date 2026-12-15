@@ -7,6 +7,7 @@ import { freeSlots, type AgendaBlock } from "@/lib/agenda-box";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { loadAgendaSignals, type AgendaSignals } from "@/app/agenda-signals";
 import { agendaRefOf } from "@/lib/agenda-ref";
+import { principalProfessionalName } from "@/app/professionals-db";
 
 // Lectura de la agenda completa para la voz y el conector: citas de la app Y eventos de Google Calendar, en un rango de
 // días. `list_app_appointments` solo ve un día y solo las citas nativas, por lo que negaba citas que sí están en la agenda.
@@ -36,13 +37,14 @@ export const todayInChile = (now = new Date()) => new Intl.DateTimeFormat("en-CA
 export const agendaReadTool = {
   name: "list_agenda",
   title: "Recorrer la agenda",
-  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó), confirmedVia (correo, whatsapp o a_mano) si confirmó, mailSentAt si se le mandó el correo, whatsappSent si se le mandó WhatsApp, y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Mover por voz: cualquier cita (move_app_appointment si tiene ficha; move_agenda_event con agendaRef si es de Google o sin ficha). Estado (llegó, en box, atendida, no asistió, confirmada a mano) y estrella de prioritaria: set_appointment_status con agendaRef. Cancelar o eliminar por voz: cualquier cita, con la función que diga voiceCancelTool (cancel_app_appointment para citas con ficha; cancel_agenda_event con agendaRef para citas de Google o de pacientes aún sin ficha).",
+  description: "Cruza citas de SpeakDent y los calendarios Google habilitados; identifica si Google se consultó directamente o se usó la copia importada, en un rango de hasta 366 días (hora de Chile), cargado internamente en tramos. Sin fechas muestra los próximos 7 días. Con professional (nombre o apellido) trae solo las citas de ese profesional; úsalo cuando pidan «las citas de la doctora X». Filtra por patientId (citas vinculadas) o query (nombre o motivo, incluidos eventos de Google sin ficha vinculada). Con ambos filtros incluye coincidencias de cualquiera de ellos. Sigue nextOffset si truncated es true para leer toda la agenda del rango. Cada cita trae confirmation (confirmada = el paciente respondió que viene, por correo, enlace de WhatsApp o marcada a mano; correo_sin_respuesta = se le mandó el correo y aún no contesta; notificada_sin_respuesta; sin_confirmar; no_asistira = avisó que no viene; no_aplica = ya llegó o ya pasó), confirmedVia (correo, whatsapp o a_mano) si confirmó, mailSentAt si se le mandó el correo, whatsappSent si se le mandó WhatsApp, y priority si tiene estrella de prioritaria (ready = ya está listo). summary cuenta todo el rango filtrado; si signalsCheck es partial, alguna fuente de confirmación o prioridad no se pudo leer. Para «¿quién confirmó?», «¿quién falta por confirmar?» o «¿qué prioritarias hay?» usa confirmation o priorityOnly. Mover por voz: cualquier cita (move_app_appointment si tiene ficha; move_agenda_event con agendaRef si es de Google o sin ficha). Estado (llegó, en box, atendida, no asistió, confirmada a mano) y estrella de prioritaria: set_appointment_status con agendaRef. Cancelar o eliminar por voz: cualquier cita, con la función que diga voiceCancelTool (cancel_app_appointment para citas con ficha; cancel_agenda_event con agendaRef para citas de Google o de pacientes aún sin ficha).",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD; por defecto hoy" },
     to: { type: "string", description: "Hasta AAAA-MM-DD (máximo 366 días desde from); por defecto from + 6 días" },
     patientId: { type: "integer", description: "Solo las citas de esa ficha" },
     query: { type: "string", description: "Texto del nombre del paciente o del motivo" },
     offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si la respuesta está truncada" },
+    professional: { type: "string", description: "Solo las citas de este profesional: su nombre o apellido (por ejemplo «Zúñiga»). Sin esto, las de todos." },
     includeCancelled: { type: "boolean", description: "Incluir canceladas y reagendadas (por defecto no)" },
     confirmation: { type: "string", enum: ["confirmadas", "por_confirmar", "no_asistiran"], description: "Solo las confirmadas, las que faltan por confirmar (sin respuesta, con o sin correo enviado) o las que avisaron que no vienen" },
     priorityOnly: { type: "boolean", description: "Solo las citas prioritarias (con estrella)" },
@@ -210,6 +212,19 @@ async function loadAgendaRange(ownerId: string, from: string, to: string, includ
   }
   return { rows, googleChecked };
 }
+/** Palabras del nombre del profesional pedido (sin «Dr./Dra.»), o error si no hay ninguna. */
+function professionalFilter(input: Record<string, unknown>): { words: string[] } | { error: string } {
+  if (input.professional === undefined) return { words: [] };
+  const words = typeof input.professional === "string"
+    ? normalizePatientName(input.professional.slice(0, 80)).split(/\s+/).filter(word => word && word !== "dr" && word !== "dra" && word !== "doctor" && word !== "doctora") : [];
+  return words.length ? { words } : { error: "Indica el nombre o apellido del profesional." };
+}
+/** Solo las citas de ese profesional. Las que no indican profesional (antiguas, de Google) son del principal, igual que en la agenda del día. */
+async function onlyProfessional(ownerId: string, rows: BoxAppointment[], words: string[]): Promise<BoxAppointment[]> {
+  if (!words.length) return rows;
+  const principal = rows.some(row => !row.professional) ? (await principalProfessionalName(ownerId).catch(() => "")) : "";
+  return rows.filter(row => { const own = normalizePatientName(row.professional || principal); return own !== "" && words.every(word => own.includes(word)); });
+}
 const PENDING = new Set<Confirmation>(["correo_sin_respuesta", "notificada_sin_respuesta", "sin_confirmar"]);
 
 export async function listAgenda(ownerId: string, input: Record<string, unknown>) {
@@ -229,7 +244,10 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
   const query = typeof input.query === "string" ? normalizePatientName(input.query.slice(0, 80)) : "";
   const parts = query.split(/\s+/).filter(Boolean);
   const released = new Set(["cancelada", "reagendada"]);
-  const { rows, googleChecked } = await loadAgendaRange(ownerId, from, to, input.includeCancelled === true);
+  const byProfessional = professionalFilter(input);
+  if ("error" in byProfessional) return byProfessional;
+  const loaded = await loadAgendaRange(ownerId, from, to, input.includeCancelled === true);
+  const rows = await onlyProfessional(ownerId, loaded.rows, byProfessional.words), googleChecked = loaded.googleChecked;
   const signals = await loadAgendaSignals(ownerId, todayInChile());
   const inRange = rows.filter(row => (input.includeCancelled === true || !released.has(row.status))
     && (patientId === null && !parts.length || patientId !== null && row.patientId === patientId || parts.length > 0 && parts.every(part => normalizePatientName(row.patientName + " " + row.reason).includes(part))))
@@ -297,6 +315,7 @@ export const agendaConfirmationsTool = {
     day: { type: "string", description: "hoy, manana o AAAA-MM-DD (un solo día)" },
     from: { type: "string", description: "Desde AAAA-MM-DD (en vez de day)" },
     to: { type: "string", description: "Hasta AAAA-MM-DD, máximo 31 días desde from" },
+    professional: { type: "string", description: "Solo las citas de este profesional: su nombre o apellido (por ejemplo «Zúñiga»). Sin esto, las de todos." },
     offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si truncated es true" },
   }, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -329,7 +348,10 @@ export async function listAgendaConfirmations(ownerId: string, input: Record<str
   const { from, to } = range;
   const offset = input.offset === undefined ? 0 : input.offset;
   if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) return { error: "Continuación inválida." };
-  const [{ rows, googleChecked }, signals] = await Promise.all([loadAgendaRange(ownerId, from, to), loadAgendaSignals(ownerId, today)]);
+  const byProfessional = professionalFilter(input);
+  if ("error" in byProfessional) return byProfessional;
+  const [loaded, signals] = await Promise.all([loadAgendaRange(ownerId, from, to), loadAgendaSignals(ownerId, today)]);
+  const rows = await onlyProfessional(ownerId, loaded.rows, byProfessional.words), googleChecked = loaded.googleChecked;
   const checkedAt = now.toISOString();
   const multiDay = from !== to;
   const all = rows.filter(row => !isReleased(row.status))

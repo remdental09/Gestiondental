@@ -7,6 +7,7 @@ import { isIsoDay, addDays } from "@/lib/agenda-box";
 import { isAttendanceStatus } from "@/lib/dashboard";
 import { ownerSeedOf } from "@/app/professional-owner";
 import { listProfessionals } from "@/app/professionals-db";
+import { professionalForEmail } from "@/lib/professionals";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
   const { db } = await import("@/app/box-db");
   const patients = (await db()?.prepare("SELECT id, name, rut, phone FROM patients WHERE owner_id = ? ORDER BY name LIMIT 3000").bind(user.userId).all<{ id: number; name: string; rut: string | null; phone: string }>())?.results ?? [];
   const owner = professionals.find(p => p.isOwner && p.active) ?? professionals.find(p => p.active);
-  return Response.json({ boxes, schedules, blocks, appointments, patients, professionals, professional: owner?.name ?? seed.name, defaultProfessionalId: owner?.id ?? null }, { headers });
+  return Response.json({ boxes, schedules, blocks, appointments, patients, professionals, professional: owner?.name ?? seed.name, defaultProfessionalId: owner?.id ?? null, myProfessionalId: professionalForEmail(professionals, user.email) }, { headers });
 }
 
 const idOf = (value: unknown) => { const n = Number(value); return Number.isSafeInteger(n) && n > 0 ? n : null; };

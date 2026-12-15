@@ -27,7 +27,7 @@ test('validación: nombre, duplicado, RUT y color', () => {
   assert.equal(checkProfessional({ name: 'Luis Rodríguez', specialty: 'Rehabilitación' }, list, 1).ok, true, 'el mismo al editarse');
   assert.equal(checkProfessional({ name: 'Camila Soto', rut: 'abc' }, list).ok, false);
   const ok = checkProfessional({ name: ' Camila   Soto ', rut: '12.345.678-k', color: '#1e88e5', specialty: 'Endodoncia' }, list);
-  assert.deepEqual(ok, { ok: true, name: 'Camila Soto', specialty: 'Endodoncia', rut: '12.345.678-K', color: '#1e88e5' });
+  assert.deepEqual(ok, { ok: true, name: 'Camila Soto', specialty: 'Endodoncia', rut: '12.345.678-K', color: '#1e88e5', email: '' });
   assert.equal(checkProfessional({ name: 'Camila Soto', color: 'rojo' }, list).color, null);
   assert.equal(nextColor([PROFESSIONAL_COLORS[0]]), PROFESSIONAL_COLORS[1]);
 });

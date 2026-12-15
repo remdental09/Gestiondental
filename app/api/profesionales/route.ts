@@ -14,7 +14,7 @@ export async function GET() {
   return Response.json({ professionals: await listProfessionals(user.userId, await ownerSeedOf(user)) }, { headers });
 }
 
-/** POST {action:"crear", name, specialty?, rut?, color?} · {action:"guardar", id, name?, specialty?, rut?, color?, active?} · {action:"borrar", id} (solo si nunca se usó). */
+/** POST {action:"crear", name, specialty?, rut?, color?, email?} · {action:"guardar", id, name?, specialty?, rut?, color?, email?, active?} · {action:"borrar", id} (solo si nunca se usó). */
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
@@ -25,9 +25,9 @@ export async function POST(request: Request) {
   const id = Number(body.id);
   const validId = Number.isSafeInteger(id) && id > 0;
   const result = body.action === "crear"
-    ? await saveProfessional(user.userId, seed, { name: body.name, specialty: body.specialty, rut: body.rut, color: body.color })
+    ? await saveProfessional(user.userId, seed, { name: body.name, specialty: body.specialty, rut: body.rut, color: body.color, email: body.email })
     : body.action === "guardar" && validId
-      ? await saveProfessional(user.userId, seed, { id, name: body.name, specialty: body.specialty, rut: body.rut, color: body.color, active: body.active })
+      ? await saveProfessional(user.userId, seed, { id, name: body.name, specialty: body.specialty, rut: body.rut, color: body.color, active: body.active, email: body.email })
       : body.action === "borrar" && validId
         ? await deleteProfessional(user.userId, seed, id)
         : null;
