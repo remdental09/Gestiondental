@@ -125,6 +125,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   report_inbox: "informes recibidos por correo aún sin asignar a un paciente; al guardarlos en una ficha pasan a sus imágenes, que sí se copian",
   patient_intake_public_links: SETTINGS,
   dictation_feedback: "registro para mejorar el dictado; la nota confirmada va en la evolución",
+  personal_glossary: "palabras que cada usuario enseñó a su dictado; sin datos de pacientes", personal_glossary_settings: SETTINGS,
   audit_note_claims: "cálculo derivado de las evoluciones",
   audit_decisions: SETTINGS, agenda_blocks: SETTINGS, box_schedules: SETTINGS, treatment_boxes: SETTINGS, treatment_boxes_seeded: SETTINGS,
   professionals: SETTINGS, professionals_seeded: SETTINGS, professional_document_settings: SETTINGS, professional_payment_links: SETTINGS, professional_registrations: SETTINGS,

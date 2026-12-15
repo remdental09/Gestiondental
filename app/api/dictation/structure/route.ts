@@ -1,6 +1,7 @@
 import { parseSensitivity } from "@/lib/dictation/sensitivity";
 import { env } from "cloudflare:workers";
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
+import { activeTerms, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { usageCollector } from "@/lib/ai-usage";
 import { focusedToothReview, proposeFromTranscript, sanitizeChart } from "@/lib/dictation/proposal";
@@ -47,10 +48,12 @@ export async function POST(request: Request) {
     // Aprendizaje de este profesional (sus correcciones previas): si falla, se sigue sin él.
     const db = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> } } } }).DB;
     const learned = db ? await db.prepare("SELECT entries FROM dictation_feedback WHERE owner_id = ? ORDER BY id DESC LIMIT 400").bind(user.userId).all<{ entries: string }>().then((r) => learnFromFeedback(r.results)).catch(() => NOTHING_LEARNED) : NOTHING_LEARNED;
+    // Glosario personal: lo que ESTE usuario corrigió a mano antes (su cuenta, no la clínica). Si falla, se sigue sin él.
+    const personalTerms = db ? await activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => []) : [];
     const chart = sanitizeChart(record.chart);
     const target = chart[0];
     const review = record.focused === true && chart.length === 1 && target ? focusedToothReview(transcript, target.tooth) : undefined;
-    const outcome = await proposeFromTranscript({ transcript, chart, ...sanitizePatient(record.patient), ...(typeof record.sessionContext === "string" && record.sessionContext.trim() ? { sessionContext: record.sessionContext.slice(0, 6000) } : {}) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, sensitivity: parseSensitivity(record.sensitivity) });
+    const outcome = await proposeFromTranscript({ transcript, chart, ...sanitizePatient(record.patient), ...(typeof record.sessionContext === "string" && record.sessionContext.trim() ? { sessionContext: record.sessionContext.slice(0, 6000) } : {}) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, personalTerms, sensitivity: parseSensitivity(record.sensitivity) });
     await trackAi(account, { calls: Math.max(1, usage.total.calls), inputTokens: usage.total.inputTokens, outputTokens: usage.total.outputTokens });
     return Response.json({ ...outcome, review }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {

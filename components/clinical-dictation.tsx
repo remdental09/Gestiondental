@@ -82,6 +82,7 @@ import { sameDiagnosisTags, sanitizeDiagnosisTags, type EvolutionDiagnosisTag } 
 import { evolutionNotices, type EvolutionNoticeKey } from "@/lib/dictation/evolution-notices";
 import { FIDELITY_LABEL, noteFidelity } from "@/lib/dictation/note-fidelity";
 import { buildFeedback, type ReviewGroup } from "@/lib/dictation/feedback";
+import { teachPersonalGlossary } from "@/lib/dictation/personal-glossary-client";
 import { spokenAlerts } from "@/lib/dictation/spoken-alerts";
 import { toothMismatch } from "@/lib/dictation/tooth-mismatch";
 import { speakPhrases, unlockSpeech } from "@/lib/dictation/speech";
@@ -360,6 +361,8 @@ export function ClinicalDictation({
   const heard = useRef({ text: "", interim: "" });
   const transcriptBoxRef = useRef<HTMLTextAreaElement | null>(null);
   const [lastStructured, setLastStructured] = useState("");
+  /** Un dictado = una cuenta para el glosario personal; se renueva al empezar uno nuevo. */
+  const glossaryScope = useRef(crypto.randomUUID());
   const [literalFallback, setLiteralFallback] = useState(false);
   const literalWarning = "El motor de corrección no estuvo disponible. Se conserva el dictado visible revisado por el profesional, sin validación de IA ni cambios estructurados.";
   const stopFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -403,6 +406,7 @@ export function ClinicalDictation({
     setFichaItems([]);
     setNotRecorded([]);
     setWorkingText("");
+    glossaryScope.current = crypto.randomUUID();
     setCorrections([]);
     setPerioItems([]);
     setMobilityItems([]);
@@ -524,6 +528,11 @@ export function ClinicalDictation({
     setFormError("");
     setResult(null);
     if (answering) { answerEngine.current.stop(); setAnswering(null); }
+    // Glosario personal: si el usuario corrigió a mano lo que la app le mostró (transcripción o texto corregido), su dictado lo aprende.
+    {
+      const shown = outcome?.proposal.corrected?.text && text === workingText ? outcome.proposal.corrected.text : lastStructured;
+      if (shown && shown !== text) teachPersonalGlossary(shown, text, patientName, glossaryScope.current);
+    }
     setLastStructured(text);
     setLiteralFallback(false);
     setStructuring(true);
@@ -1072,6 +1081,7 @@ export function ClinicalDictation({
       savedSinceOpen.current = true;
       setResult(check);
       void logFeedback();
+      { const shown = originalProposal.current?.proposal.corrected?.text; if (shown && workingText && shown !== workingText) teachPersonalGlossary(shown, workingText, patientName, glossaryScope.current); }
       // Solo lo que de verdad quedó sin guardar. Lo que el profesional rechazó a propósito y las preguntas que ya
       // se mostraron antes de guardar no se repiten aquí: demasiadas alertas le suman carga (principio de diseño 1).
       const pendingReviewItems = [
@@ -1630,7 +1640,7 @@ export function ClinicalDictation({
               {corrections.length > 0 ? <ul className="mt-2 flex flex-wrap gap-2 text-xs" aria-label="Correcciones">
                 {corrections.map((item, index) => <li key={`${item.original}-${index}`} className={`rounded-lg px-2 py-1 ${item.applied ? "bg-white" : "bg-amber-50 text-amber-950"}`} title={item.reason}>
                   <span className="text-rose-800 line-through">{item.original}</span> → {item.corrected ? <span className={item.applied ? "font-medium text-emerald-900" : "text-amber-900"}>{item.corrected}</span> : <span className="italic text-[#646072]">omitido</span>}
-                  <span className="ml-1 text-[10px] uppercase text-[#6e6b7b]">{item.origin === "ia" ? "IA" : "diccionario"}{item.applied ? "" : " · no aplicado"}</span>
+                  <span className="ml-1 text-[10px] uppercase text-[#6e6b7b]">{item.origin === "ia" ? "IA" : item.origin === "aprendido" ? "tu glosario" : "diccionario"}{item.applied ? "" : " · no aplicado"}</span>
                   {!item.applied && item.reason && <span className="block text-[11px]">{item.reason}</span>}
                 </li>)}
               </ul> : null}

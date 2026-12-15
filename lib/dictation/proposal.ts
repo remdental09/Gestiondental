@@ -2,6 +2,7 @@ import { isPmmaCrown, isProvisionalCrown } from "../../app/crown-evidence.ts";
 import { normalizeShades } from "./shade.ts";
 import { clinicalDiagnosisText, withoutIcdCodes } from "../clinical-procedure-text.ts";
 import { asksKnownAbbreviation, expandClinicShorthand } from "./clinic-shorthand.ts";
+import { applyPersonalGlossary, type LearnedPair } from "./personal-glossary.ts";
 import { dentalDictionaryHints } from "./dental-lexicon.ts";
 import { ALL_TOOTH_STATUSES, APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES, hasNoSurfaces, isLesionStatus } from "../tooth-status.ts";
 import { calmClarifications, type Sensitivity } from "./sensitivity.ts";
@@ -5085,7 +5086,7 @@ export async function proposeFromTranscript(
   input: StructureInput,
   model: ClinicalModel | null,
   log: DictationLog = defaultDictationLog,
-  options: { timeoutMs?: number; today?: string; learned?: Learned; sensitivity?: Sensitivity } = {},
+  options: { timeoutMs?: number; today?: string; learned?: Learned; sensitivity?: Sensitivity; /** Glosario personal del usuario (pares activos). */ personalTerms?: readonly LearnedPair[] } = {},
 ): Promise<StructureOutcome> {
   // La biblioteca conserva la revisión completa si nadie dice otra cosa; la aplicación (API y pantalla) manda «basic» por defecto.
   const sensitivity = options.sensitivity ?? "full";
@@ -5099,10 +5100,12 @@ export async function proposeFromTranscript(
   const frame = stripDictationFrame(transcript);
   // Siglas de la clínica (Rc, Pza, OBC, Cdto, A2%, PFP…) antes del diccionario de voz.
   const shorthand = expandClinicShorthand(frame.text);
-  const dictionary = applyLexicon(normalizeShades(shorthand.text));
+  // Lo que este usuario ya corrigió a mano antes (su glosario personal), antes del diccionario común.
+  const personal = applyPersonalGlossary(shorthand.text, options.personalTerms ?? []);
+  const dictionary = applyLexicon(normalizeShades(personal.text));
   const selfFix = applySelfCorrections(dictionary.text);
   const stutter = collapseRepeatedPhrases(selfFix.text);
-  const lexicon = { text: stutter.text, corrections: [...frame.corrections, ...shorthand.corrections, ...dictionary.corrections, ...selfFix.corrections, ...stutter.corrections] };
+  const lexicon = { text: stutter.text, corrections: [...frame.corrections, ...shorthand.corrections, ...personal.corrections, ...dictionary.corrections, ...selfFix.corrections, ...stutter.corrections] };
   const fixed = hyphenFdiLists(lexicon.text);
   const localOnly = structureTranscript(fixed, { today });
   // Lista clínica (diagnóstico · plan · realizado): reconcilia odontograma, arancel y CIE-11, y pule la nota.

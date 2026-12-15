@@ -4,7 +4,7 @@ import { dentalProtectedWords } from "./dental-lexicon.ts";
 // fechas y horas relativas en America/Santiago, y la verificación de la corrección
 // del texto mal oído. Sin dependencias: lo importan el servidor, el cliente y los tests.
 
-export type CorrectionOrigin = "diccionario" | "ia";
+export type CorrectionOrigin = "diccionario" | "ia" | "aprendido";
 export type TranscriptCorrection = {
   original: string;
   corrected: string;
