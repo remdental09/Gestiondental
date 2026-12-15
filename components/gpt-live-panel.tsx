@@ -1,5 +1,7 @@
 "use client";
 
+import { navigationBlocked, routeLiveContext } from "@/lib/live-context-route";
+
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -840,6 +842,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               if (!retryReasoning && !engineCall) try {
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
+                const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
+                  Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
+                const routeProblem = imageAlreadySelected ? null : await routeLiveContext(item.name,callArgs,{
+                  screen:()=>screenRef.current,
+                  active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
+                  blocked:()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||navigationBlocked(document),
+                  navigate:target=>navigateRef.current?.(target),
+                  wait:()=>new Promise<void>(resolve=>setTimeout(resolve,100)),
+                });
+                if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel||channel.readyState!=="open")return;
+                if(routeProblem){
+                  output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
+                  return;
+                }
                 if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
@@ -1098,6 +1114,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       ? {motor:item.name,prepared:true,shown:true,saved:false,doubtful:result.doubtful ?? [],warning:result.warning ?? null,message:"Propuesta abierta directamente en Anamnesis para revisión. Los campos en ámbar requieren confirmación. Todavía no se guardó."}
                       : {motor:item.name,prepared:true,shown:false,saved:false,message:"Primero abre la ficha del paciente identificado y vuelve a pedir la propuesta; el formulario no estaba disponible o ya tenía cambios en edición."});
                   } else if (item.name === "structure_document_dictation" && response.ok && result.content && typeof result.content === "object") {
+                    if(specialistArgs.patientId!==undefined && specialistArgs.patientId!==screenRef.current?.patientId)throw new Error("Cambió la ficha. Conservé el documento sin aplicar.");
                     const opened = openDocumentsRef.current?.() ?? {opened:false,message:"Abre primero la ficha del paciente."};
                     const registered = opened.opened && opened.patientId ? await waitLiveDocumentHandler(opened.patientId, 8000) : null;
                   const handler = registered && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && screenRef.current?.patientId === registered.patientId ? registered : null;

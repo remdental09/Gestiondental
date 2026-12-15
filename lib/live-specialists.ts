@@ -32,6 +32,6 @@ export const liveSpecialistFunctions = [
   {
     type: "function" as const, name: "structure_document_dictation", strict: false,
     description: "Ordena con el motor especializado de documentos una receta o certificado dictado y coloca los campos directamente en el formulario de la ficha abierta para revisión, sin guardar. Si el motor falla, usa fill_clinical_document solo con datos literales dictados.",
-    parameters: { type: "object", properties: { kind: { type: "string", enum: ["receta", "certificado"] }, transcript: { type: "string", description: "Texto literal dictado" } }, required: ["kind", "transcript"], additionalProperties: false },
+    parameters: { type: "object", properties: { patientId: { type: "integer", minimum: 1, description: "ID único resuelto por find_patient. Desde otra sección abre automáticamente la ficha para preparar o consultar. Para guardar, emitir o enviar debe estar abierta." }, kind: { type: "string", enum: ["receta", "certificado"] }, transcript: { type: "string", description: "Texto literal dictado" } }, required: ["kind", "transcript"], additionalProperties: false },
   },
 ];
