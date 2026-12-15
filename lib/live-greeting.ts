@@ -72,3 +72,10 @@ export function shouldGreetOnStart(trigger: LiveStartTrigger, historyAvailable: 
   if (trigger === "wake") return true;
   return historyAvailable && shouldGreetAfterIdle(lastActivity, now);
 }
+
+/** Saludo breve al conectar de nuevo, con el nombre del profesional. */
+export function resumeGreeting(fullName: string | null | undefined): string {
+  const name = greetingName(fullName);
+  const phrase = `Hola${name ? ", " + name : ""}, qué gusto saludarte. ¿En qué puedo ayudarte?`;
+  return "La sesión acaba de conectarse. Saluda en voz alta con amabilidad diciendo «" + phrase + "». Si hay una tarea pendiente, ofrece retomarla. Después escucha.";
+}

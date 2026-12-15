@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ASSISTANT_NAME, greetingInstructions, greetingName, OPENER_COUNT, openingPhrase, timeOfDayGreeting, shouldGreetAfterIdle, GREETING_IDLE_MS, RESUME_WITHOUT_GREETING, shouldGreetOnStart, liveStartTrigger } from '../lib/live-greeting.ts';
+import { ASSISTANT_NAME, greetingInstructions, greetingName, OPENER_COUNT, openingPhrase, timeOfDayGreeting, shouldGreetAfterIdle, GREETING_IDLE_MS, RESUME_WITHOUT_GREETING, resumeGreeting, shouldGreetOnStart, liveStartTrigger } from '../lib/live-greeting.ts';
 
 // Chile en diciembre es UTC-3.
 const at = (utcHour) => new Date(Date.UTC(2026, 11, 9, utcHour, 0, 0));
@@ -77,7 +77,7 @@ test('historial de sesiones personal y previo al registro nuevo', () => {
   assert.match(route, /SELECT MAX\(updated_at\) AS last_activity FROM live_session_usage WHERE owner_id = \?/);
   assert.match(route, /\.bind\(voiceOwner\)\.first/);
   assert.ok(route.indexOf('SELECT MAX(updated_at)') < route.indexOf('INSERT INTO live_session_usage'));
-  assert.match(route, /: RESUME_WITHOUT_GREETING/);
+  assert.match(route, /: resumeGreeting\(user\.fullName\)/);
 });
 
 test('«Niza, despierta» saluda siempre con el nombre, aunque haya hablado hace poco', () => {
@@ -106,4 +106,9 @@ test('la frase de activación abre la sesión marcada como «wake» y el saludo 
   // Un solo envío del saludo por sesión: se vacía antes de mandarlo.
   assert.equal(panel.match(/event_id: "speakdent_greeting"/g).length, 1);
   assert.match(panel, /const greeting = greetingRef\.current;\s*greetingRef\.current = "";/);
+});
+
+test("la reconexión saluda con el nombre del usuario", () => {
+  assert.match(resumeGreeting("Dr. Luis Rodríguez"), /Hola, Luis, qué gusto saludarte/);
+  assert.doesNotMatch(resumeGreeting(null), /undefined|null/);
 });
