@@ -1,5 +1,5 @@
 "use client";
-import { selectTreatment } from "@/lib/live-clinical-visit";
+import { selectTreatment, treatmentRefs, treatmentIndex } from "@/lib/live-clinical-visit";
 
 import { TramoFields } from "@/components/tramo-fields";
 import { changedMinutes, endOf, tramoMinutes } from "@/lib/tramo";
@@ -1367,10 +1367,10 @@ export default function Home(){
     if(!patient||section!=="Ficha clínica"||args.patientId!==selectedId||!tabAllowed(spaceRole,"presupuestos"))return {ok:false,message:"Abre la ficha exacta y comprueba el paciente."};
     if(name==="complete_budget_treatment"){
       const patientId=selectedId,scope=budgetScopeRef.current;
-      const {budgetId,index,doneOn}=args;
+      const {budgetId,treatmentRef,doneOn}=args;
       const fail=(message:string,uncertain=false)=>({saved:false,verified:false,message,uncertain});
-      if(!tabAllowed(spaceRole,"presupuestos")||!/^[a-f0-9]{64}$/.test(scope)||typeof budgetId!=="number"||!Number.isSafeInteger(budgetId)||budgetId<1||typeof index!=="number"||!Number.isSafeInteger(index)||index<0||typeof doneOn!=="string"||!validIsoDate(doneOn)||doneOn>chileTodayIso())return fail("Indica el folio, la fila y una fecha válida no futura.");
-      const key=JSON.stringify([scope,patientId,budgetId,index,doneOn]);
+      if(!tabAllowed(spaceRole,"presupuestos")||!/^[a-f0-9]{64}$/.test(scope)||typeof budgetId!=="number"||!Number.isSafeInteger(budgetId)||budgetId<1||typeof treatmentRef!=="string"||!treatmentRef||typeof doneOn!=="string"||!validIsoDate(doneOn)||doneOn>chileTodayIso())return fail("Indica el folio, la fila y una fecha válida no futura.");
+      const key=JSON.stringify([scope,patientId,budgetId,treatmentRef,doneOn]);
       const current=()=>selectedIdRef.current===patientId&&budgetScopeRef.current===scope;
       if(visitTreatmentBusy.current||visitTreatmentUncertain.current.has(key))return fail("Hay un guardado en curso o sin verificar. Revisa el presupuesto antes de repetir.",true);
       const fresh=async()=>{
@@ -1383,21 +1383,25 @@ export default function Home(){
       visitTreatmentBusy.current=true;
       let sent=false;
       try{
-        const budget=await fresh(),item=budget?.items[index];
+        const budget=await fresh();
+        if(!budget)return fail("Folio no disponible.");
+        const version=budgetVersionData(budget);
+        const index=treatmentIndex(await treatmentRefs(budget.items,version),treatmentRef);
+        const item=budget.items[index];
         if(!selectTreatment(budget?[budget]:[],patientId,budgetId,index))return fail("La prestación ya está realizada o no es válida.");
         if(!budget||budget.isAlternative||/anul|rechaz/i.test(budget.status)||!item)return fail("La prestación no pertenece a un plan principal vigente.");
         if(item.doneOn)return fail("La prestación ya está realizada. No se repitió el cambio.");
-        const version=budgetVersionData(budget);
         if(!approved){
           visitTreatmentReview.current={key,version,scope,expires:Date.now()+120000};
-          return {saved:false,question:"¿Marco como realizada "+item.label+" del folio "+budgetId+" con fecha "+doneOn+"?"};
+          return {saved:false,question:"¿Marco como realizada "+item.label+" ("+(item.teeth?.length?"pieza FDI "+item.teeth.map(formatFdi).join(", "):item.zone||"sin pieza registrada")+", fila "+(index+1)+") del folio "+budgetId+" con fecha "+doneOn+"?"};
         }
         const review=visitTreatmentReview.current;visitTreatmentReview.current=null;
         if(!review||review.key!==key||review.scope!==scope||review.expires<Date.now()||review.version!==version)return fail("Cambió la prestación o venció la revisión. Solicita una nueva confirmación.");
         const data=await persist({action:"setBudgetItemDone",patientId,budgetId,index,done:true,doneOn,expectedBudgetVersion:version,expectedBudgetScope:scope},()=>{if(!current())throw new Error("Cambió la ficha.");sent=true;});
         if(current()&&data.budget)setBudgets(previous=>previous.map(b=>b.id===budgetId?data.budget:b));
         const check=await fresh();
-        if(check?.items[index]?.doneOn!==doneOn||check.items[index].label!==item.label)throw new Error("No se pudo verificar el resultado.");
+        const checkedIndex=check&&item.itemId?treatmentIndex(await treatmentRefs(check.items,budgetVersionData(check)),treatmentRef):index;
+        if(!check||!data.budget||(!item.itemId&&budgetVersionData(check)!==budgetVersionData(data.budget))||check.items[checkedIndex]?.doneOn!==doneOn||check.items[checkedIndex].label!==item.label)throw new Error("No se pudo verificar el resultado.");
         return {saved:true,verified:true,patientId,budgetId,index,doneOn};
       }catch{
         if(sent)visitTreatmentUncertain.current.add(key);
@@ -1495,8 +1499,9 @@ export default function Home(){
     }
     if(name==="list_patient_budgets"){
       const list=patientBudgets.filter(b=>args.budgetId===undefined||b.id===args.budgetId);
+      const refs=args.budgetId!==undefined&&list.length?await treatmentRefs(list[0].items,budgetVersionData(list[0])):[];
       if(args.budgetId!==undefined&&!list.length)return {ok:false,message:"No encontré ese presupuesto en esta ficha."};
-      return {ok:true,patientId:selectedId,patientName:patient.name,budgets:list.slice(0,30).map(b=>({id:b.id,title:b.title,status:b.status,editable:b.editable!==false,alternative:b.isAlternative,totals:budgetTotals(b.items),paid:patientPayments.filter(p=>p.budgetId===b.id).reduce((sum,p)=>sum+p.amount,0),balance:Math.max(0,budgetTotals(b.items).total-patientPayments.filter(p=>p.budgetId===b.id).reduce((sum,p)=>sum+p.amount,0)),...(args.budgetId!==undefined?{items:b.items}: {})})),count:list.length,more:list.length>30};
+      return {ok:true,patientId:selectedId,patientName:patient.name,budgets:list.slice(0,30).map(b=>({id:b.id,title:b.title,status:b.status,editable:b.editable!==false,alternative:b.isAlternative,totals:budgetTotals(b.items),paid:patientPayments.filter(p=>p.budgetId===b.id).reduce((sum,p)=>sum+p.amount,0),balance:Math.max(0,budgetTotals(b.items).total-patientPayments.filter(p=>p.budgetId===b.id).reduce((sum,p)=>sum+p.amount,0)),...(args.budgetId!==undefined?{items:b.items.map((item,index)=>({...item,treatmentRef:refs[index]}))}: {})})),count:list.length,more:list.length>30};
     }
     if(name==="preview_budget_pdf"){
       const existing=patientBudgets.find(b=>b.id===args.budgetId);

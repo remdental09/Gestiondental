@@ -25,17 +25,18 @@ export class ClinicalVisit {
  private states=new Map<Step,State>();
  private until=0;
  private reset(){this.patient=undefined;this.states.clear();this.until=0}
- private sync(patient:unknown,now:number){if(now>=this.until||id(patient)&&patient!==this.patient)this.reset()}
+ private sync(patient:unknown){if(id(patient)&&patient!==this.patient)this.reset()}
  private summary(){
   const rows=Array.from(this.states);const next=rows.find(([,s])=>s!=="verificado"&&s!=="omitido");
   return {steps:Object.fromEntries(rows),next:next?.[0]??null,finished:!!rows.length&&!next,
    allVerified:!!rows.length&&rows.every(([,s])=>s==="verificado")};
  }
  control(args:Data,patient:unknown,now=Date.now()){
-  this.sync(patient,now);
+  this.sync(patient);
   if(!id(patient)||args.patientId!==patient)return {error:"Comprueba la ficha abierta."};
   if(args.action==="finish"){const summary=this.summary();this.reset();return {...summary,closed:true}}
   if(args.action==="start"){
+   if(this.states.size&&now>=this.until)return {error:"Relee los comprobantes y cierra la atención vencida.",...this.summary()};
    if(!Array.isArray(args.steps)||args.steps.length<2||args.steps.length>5||!args.steps.every(isStep)||new Set(args.steps).size!==args.steps.length)return {error:"Indica pasos distintos y en orden."};
    if(this.states.size&&!this.summary().finished)return {error:"Hay una atención pendiente. Consulta su estado antes de cerrarla.",...this.summary()};
    this.reset();this.patient=patient;this.until=now+600000;
@@ -44,23 +45,25 @@ export class ClinicalVisit {
    const next=this.summary().next;if(!next)return {error:"No hay pasos pendientes."};
    this.states.set(next,"omitido");
   }else if(args.action!=="status")return {error:"Acción desconocida."};
-  return {active:!!this.states.size,...this.summary()};
+  return {active:!!this.states.size&&now<this.until,expired:!!this.states.size&&now>=this.until,...this.summary()};
  }
  before(name:string,args:Data,patient:unknown,now=Date.now()){
-  this.sync(patient,now);
+  this.sync(patient);
   const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
   if(!step)return;
   const stop=(message:string)=>({blocked:true,done:false,message,...this.summary()});
+  if(now>=this.until)return stop("La atención venció. Consulta el estado, relee los comprobantes y cierra el seguimiento antes de iniciar otra orden.");
   if(patient!==this.patient||args.patientId!==undefined&&args.patientId!==this.patient)return stop("Comprueba la ficha original.");
   if(this.states.get(step)==="verificado"||this.states.get(step)==="omitido")return stop("Este paso ya se cerró. No lo repitas.");
   if(this.summary().next!==step)return stop("Resuelve primero el paso pendiente de la atención.");
-  if(this.states.get(step)==="revisar")return stop("Relee el registro antes de repetir una escritura. Revisa o cierra el seguimiento.");
+  if(this.states.get(step)==="revisar"&&step!=="disponibilidad"&&step!=="especialidad")return stop("Relee el registro antes de repetir una escritura. Revisa o cierra el seguimiento.");
  }
  observe(name:string,value:Data,patient:unknown,now=Date.now()){
-  this.sync(patient,now);
+  this.sync(patient);
   if(patient!==this.patient||!id(patient))return;
   const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
   if(!step||this.summary().next!==step)return;
+  if([value.patientId,record(value.patient)?.id,record(value.evolution)?.patientId].some(owner=>owner!==undefined&&owner!==patient)){this.states.set(step,"revisar");return this.summary()}
   if(value.needsVoiceConfirmation||value.needsConfirmation){this.states.set(step,"confirmar");return this.summary()}
   if(value.inProgress||value.nextQuestion||value.askTarget||value.ready)return;
   const failed=!!(value.error||value.blocked||value.verificationFailed||value.uncertain||value.partial);
@@ -80,16 +83,28 @@ export type TreatmentRow={budgetId:number;index:number;label:string;doneOn?:stri
 export function selectTreatment(budgets:unknown,patientId:number,budgetId:number,index:number):TreatmentRow|null{
  if(!Array.isArray(budgets)||!id(patientId)||!id(budgetId)||!Number.isSafeInteger(index)||index<0)return null;
  const b=budgets.map(record).find(x=>x?.id===budgetId&&x.patientId===patientId);
- if(!b||b.isAlternative||/anul|rechaz/i.test(String(b.status))||!Array.isArray(b.items))return null;
+ if(!b||b.status==="Alta"||b.isAlternative||/anul|rechaz/i.test(String(b.status))||!Array.isArray(b.items))return null;
  const item=record(b.items[index]);
  if(!item||typeof item.label!=="string"||!item.label.trim()||item.doneOn||item.status==="desevolucion")return null;
  return {budgetId,index,label:item.label};
 }
 export const treatmentTool={
  type:"function" as const,name:"complete_budget_treatment",strict:false,
- description:"Marca como realizada una prestación expresamente indicada. Identifica primero folio e índice con list_patient_budgets. La primera llamada pregunta por voz y no guarda. Tras el sí repite los mismos datos con confirmationId.",
- parameters:{type:"object",additionalProperties:false,required:["patientId","budgetId","index","doneOn"],properties:{
- patientId:{type:"integer",minimum:1},budgetId:{type:"integer",minimum:1},index:{type:"integer",minimum:0},
+ description:"Marca como realizada una prestación expresamente indicada. Identifica primero folio e identificador treatmentRef con list_patient_budgets. La primera llamada pregunta por voz y no guarda. Tras el sí repite los mismos datos con confirmationId.",
+ parameters:{type:"object",additionalProperties:false,required:["patientId","budgetId","treatmentRef","doneOn"],properties:{
+ patientId:{type:"integer",minimum:1},budgetId:{type:"integer",minimum:1},treatmentRef:{type:"string"},
  doneOn:{type:"string",description:"Fecha de realización AAAA-MM-DD"}
  }}};
 
+
+/** Las filas antiguas quedan vinculadas a la versión completa consultada. */
+export async function treatmentRefs(items:readonly {itemId?:string}[],version:string){
+ const digest=items.some(item=>!item.itemId)
+   ?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(version))),byte=>byte.toString(16).padStart(2,"0")).join("")
+   :"";
+ return items.map((item,index)=>item.itemId?"id/"+item.itemId:"version/"+digest+"/"+index);
+}
+export function treatmentIndex(refs:string[],ref:string){
+ const index=refs.indexOf(ref);
+ return index>=0&&refs.lastIndexOf(ref)===index?index:-1;
+}

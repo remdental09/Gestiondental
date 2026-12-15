@@ -40,3 +40,29 @@ test("la búsqueda de controles distingue cobertura completa y parcial",()=>{
  v.observe("search_agenda_availability",{from:"2027-01-10",to:"2027-01-11",slots:[],sources:{googleCheck:"imported_only"}},7,102);
  assert.equal(v.control({patientId:7,action:"status"},7,103).steps.disponibilidad,"revisar");
 });
+test("un comprobante de otra ficha no completa una escritura",()=>{
+ const v=new ClinicalVisit();start(v);
+ assert.equal(v.observe("save_clinical_review",{patientId:2,saved:true,verified:true},7,101).steps.evolucion,"revisar");
+ assert.ok(v.before("mark_teeth",{patientId:7},7,102).blocked);
+});
+test("se puede repetir la consulta de disponibilidad parcial",()=>{
+ const v=new ClinicalVisit();start(v,["disponibilidad","evolucion"]);
+ v.observe("search_agenda_availability",{slots:[],sources:{googleCheck:"imported_only"}},7,102);
+ assert.equal(v.before("search_agenda_availability",{},7,103),undefined);
+ assert.equal(v.observe("search_agenda_availability",{from:"2027-01-10",to:"2027-01-11",slots:[],sources:{googleCheck:"live_enabled_calendars"}},7,104).next,"evolucion");
+});
+test("una orden vencida conserva el comprobante y bloquea repetir el guardado",()=>{
+ const v=new ClinicalVisit();start(v);v.observe("save_clinical_review",{saved:true,verified:true,patientId:7},7,104);
+ assert.ok(v.before("save_clinical_review",{patientId:7},7,600101).blocked);
+ const status=v.control({patientId:7,action:"status"},7,600102);
+ assert.equal(status.expired,true);assert.equal(status.steps.evolucion,"verificado");
+});
+test("dos coronas reordenadas se distinguen por ID o invalidan la referencia antigua",async()=>{
+ const {treatmentRefs,treatmentIndex}=await import("../lib/live-clinical-visit.ts");
+ const a={itemId:"a"},b={itemId:"b"};
+ const [ref]=await treatmentRefs([a,b],"v1");
+ assert.equal(treatmentIndex(await treatmentRefs([b,a],"v2"),ref),1);
+ assert.equal(treatmentIndex(await treatmentRefs([a,a],"v2"),ref),-1);
+ const [legacy]=await treatmentRefs([{},{}],"v1");
+ assert.equal(treatmentIndex(await treatmentRefs([{},{}],"v2"),legacy),-1);
+});
