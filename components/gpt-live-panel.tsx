@@ -891,7 +891,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(item.name==="coordinate_clinical_visit"){
+                if(item.name==="clinical_preferences"){
+                  const response=await fetch("/api/niza-preferences",callArgs.action==="list"
+                    ? {cache:"no-store",credentials:"same-origin"}
+                    : {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+                       body:JSON.stringify({action:callArgs.action,entry:{kind:callArgs.kind,phrase:callArgs.phrase,replacement:callArgs.replacement}})});
+                  output=JSON.stringify(response.ok?await response.json():{error:"No se pudieron consultar o guardar las preferencias."});
+                } else if(item.name==="coordinate_clinical_visit"){
                   output=JSON.stringify(callArgs.action==="skip"&&!voiceApproved
                     ?askVoiceConfirmation(item.name,callArgs,"¿Omito el paso actual sin realizarlo ni deshacer nada?")
                     :clinicalVisit.control(callArgs,screenRef.current?.patientId));
