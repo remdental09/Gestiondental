@@ -32,6 +32,7 @@ const imports = {
     loadBoxAppointments: async (owner, from, to) => { calls.push([owner, from, to]); return agenda.filter(r => r.day >= from && r.day <= to); },
   },
   '@/app/box-db': { listBoxes: async () => boxes },
+  '@/app/professionals-db': { principalProfessionalName: async () => 'Luis' },
   '@/app/agenda-signals': { loadAgendaSignals: async () => signals },
   '@/lib/agenda-ref': { agendaRefOf: row => row.source === 'app' ? `app:${row.id}` : `cal:${row.id}` },
   '@/lib/agenda-box': { freeSlots: (items, boxId, day, busy, blocks, durationOverride) => {
@@ -401,6 +402,42 @@ test('Niza: para «qué pacientes tengo» se usa list_agenda, no agenda_confirma
   assert.match(text, /qué pacientes o citas tengo hoy[^"]*usa list_agenda/);
   assert.match(text, /nunca digas que no hay pacientes ni que no encuentras la agenda sin haber leído list_agenda/);
   assert.doesNotMatch(text, /usa primero agenda_confirmations/);
+});
+
+test('Niza: list_agenda y agenda_confirmations filtran por profesional (nombre o apellido); sin indicarlo traen a todos', async () => {
+  const day = '2026-12-16';
+  const extra = [
+    row({ id: 1300, patientId: 1300, patientName: 'Paciente Ficticio Seis', day, start: '09:00', professional: 'Dra. Camila Soto', professionalId: 2 }),
+    row({ id: 1301, patientId: 1301, patientName: 'Paciente Ficticio Siete', day, start: '10:00', professional: 'Dr. Luis Rodríguez', professionalId: 1 }),
+    row({ source: 'cal', id: 9300, patientId: null, patientName: 'Evento Google sin profesional', day, start: '11:00', professional: '', professionalId: null }),
+  ];
+  agenda.push(...extra);
+  try {
+    const todos = await exported.listAgenda('owner', { from: day, to: day });
+    assert.equal(todos.appointments.length, 3);
+    const camila = await exported.listAgenda('owner', { from: day, to: day, professional: 'Dra. Soto' });
+    assert.deepEqual(plain(camila.appointments.map(a => a.patientName)), ['Paciente Ficticio Seis']);
+    assert.equal(camila.summary !== undefined, true);
+    const sinTilde = await exported.listAgenda('owner', { from: day, to: day, professional: 'rodriguez' });
+    assert.deepEqual(plain(sinTilde.appointments.map(a => a.patientName)), ['Paciente Ficticio Siete'], 'sin tildes ni «Dr.»');
+    // Lo que no indica profesional es del principal (aquí «Luis»): no se pierde al filtrar por él.
+    const principal = await exported.listAgenda('owner', { from: day, to: day, professional: 'Luis' });
+    assert.deepEqual(plain(principal.appointments.map(a => a.patientName)), ['Paciente Ficticio Siete', 'Evento Google sin profesional']);
+    const ninguno = await exported.listAgenda('owner', { from: day, to: day, professional: 'Nadie' });
+    assert.equal(ninguno.appointments.length, 0);
+    assert.equal((await exported.listAgenda('owner', { from: day, to: day, professional: 123 })).error, 'Indica el nombre o apellido del profesional.');
+    assert.equal((await exported.listAgenda('owner', { from: day, to: day, professional: 'Dra.' })).error, 'Indica el nombre o apellido del profesional.');
+
+    const now = new Date('2026-12-15T18:00:00Z');
+    const confCamila = await exported.listAgendaConfirmations('owner', { day, professional: 'Soto' }, now);
+    assert.equal(confCamila.totals.citas, 1);
+    assert.deepEqual(plain(confCamila.porConfirmar.map(c => c.paciente)), ['Paciente Ficticio Seis']);
+    assert.equal((await exported.listAgendaConfirmations('owner', { day }, now)).totals.citas, 3);
+    assert.equal((await exported.listAgendaConfirmations('owner', { day, professional: '' }, now)).error, 'Indica el nombre o apellido del profesional.');
+    assert.match(exported.agendaReadTool.description, /professional/);
+    assert.ok('professional' in exported.agendaReadTool.inputSchema.properties);
+    assert.ok('professional' in exported.agendaConfirmationsTool.inputSchema.properties);
+  } finally { agenda.splice(-extra.length); }
 });
 
 test('agenda_confirmations: sin fechas lee hoy y mañana; valida y limita el rango; avisa si una fuente falla', async () => {

@@ -21,11 +21,12 @@ import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { canMarkConfirmed, confirmationLink, confirmationSummary, statusAfterAsking } from "@/lib/confirmacion-whatsapp";
 import { answerLink, answerTokenFor, LINK_FAILED, registerAnswerLink } from "@/lib/enlace-confirmacion";
 import { useAgendaRefresh } from "@/components/use-agenda-refresh";
+import { initialAgendaFilter } from "@/lib/professionals";
 
 type Box = { id: number; name: string; enabled: boolean; color?: string | null };
 type Appt = { key: string; source: "app" | "cal"; id: number; patientId: number | null; patientName: string; phone: string; day: string; start: string; minutes: number; reason: string; boxId: number | null; professional: string; professionalId: number | null; professionalColor: string | null; status: AttendanceStatus; google: boolean; needsPatient: boolean; declined?: boolean; arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null };
 type PatientLite = { id: number; name: string; rut: string | null; phone: string };
-type Data = { boxes: Box[]; schedules: BoxSchedule[]; blocks: AgendaBlock[]; appointments: Appt[]; patients: PatientLite[]; professional: string; professionals: Professional[]; defaultProfessionalId: number | null };
+type Data = { boxes: Box[]; schedules: BoxSchedule[]; blocks: AgendaBlock[]; appointments: Appt[]; patients: PatientLite[]; professional: string; professionals: Professional[]; myProfessionalId?: number | null; defaultProfessionalId: number | null };
 type Draft = { boxId: number | null; day: string; time: string; minutes: number; professionalId: number | null };
 
 const chileToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -33,6 +34,8 @@ const chileNowMinutes = () => { const [h, m] = new Intl.DateTimeFormat("en-GB", 
 const chileNowTime = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const longDay = (day: string) => new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
+/** Último profesional elegido en el selector de la agenda del día ("all" = todos). */
+const PRO_FILTER_KEY = "speakdent-agenda-profesional";
 const fieldCls = "h-11 w-full rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm";
 const BLOCKED = "bloqueado";
 
@@ -83,6 +86,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [freed, setFreed] = useState<Appt | null>(null);
   const [proFilter, setProFilter] = useState<number | "">("");
+  const filterStarted = useRef(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   const [reloadKey, setReloadKey] = useState(0);
@@ -121,6 +125,18 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   const todays = useMemo(() => (data?.appointments ?? []).filter(a => a.day === day), [data, day]);
   const professionals = useMemo(() => data?.professionals ?? [], [data]);
   const ownerPro = data?.defaultProfessionalId ?? null;
+  // Con varios profesionales activos la agenda abre en el profesional de quien la usa (o en el último que eligió); una sola vez por visita.
+  useEffect(() => {
+    if (!data || filterStarted.current) return;
+    filterStarted.current = true;
+    let remembered: string | null = null;
+    try { remembered = window.localStorage.getItem(PRO_FILTER_KEY); } catch { /* sin almacenamiento: se usa el profesional propio */ }
+    setProFilter(initialAgendaFilter(data.professionals, data.myProfessionalId ?? null, remembered));
+  }, [data]);
+  const chooseProFilter = (value: number | "") => {
+    setProFilter(value);
+    try { window.localStorage.setItem(PRO_FILTER_KEY, value === "" ? "all" : String(value)); } catch { /* solo es una comodidad */ }
+  };
   /** Citas sin profesional (antiguas, controles, de Google) son del profesional principal. */
   const proOf = useCallback((a: Appt) => a.professionalId ?? ownerPro, [ownerPro]);
   const chipOf = (a: Appt) => { const pro = professionals.find(p => p.id === proOf(a)); return pro ? { name: pro.name, color: pro.color } : a.professional ? { name: a.professional, color: a.professionalColor ?? "#594775" } : null; };
@@ -202,7 +218,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
         {confirmation.unnotified > 0 && <span className="font-normal text-[#646072]">· {confirmation.unnotified} sin avisar</span>}
       </p>}
       <div className="ml-auto flex flex-wrap gap-2">
-        {professionals.filter(p => p.active).length > 1 && <select aria-label="Filtrar por profesional" className="h-11 rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm" value={proFilter} onChange={event => setProFilter(event.target.value ? Number(event.target.value) : "")} data-testid="professional-filter">
+        {professionals.filter(p => p.active).length > 1 && <select aria-label="Filtrar por profesional" className="h-11 rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm" value={proFilter} onChange={event => chooseProFilter(event.target.value ? Number(event.target.value) : "")} data-testid="professional-filter">
           <option value="">Todos los profesionales</option>{professionals.filter(p => p.active || p.id === proFilter).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>}
         <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setWaitlistOpen(true)} data-testid="open-waitlist"><ListOrdered className="mr-1 size-4" />Lista de espera</Button>
