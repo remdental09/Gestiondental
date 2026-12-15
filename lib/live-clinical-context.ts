@@ -40,6 +40,7 @@ export class ClinicalContext{
   private tooth?:{fdi:number;faces:string[];source:string;until:number};
   private budget?:{id:number;until:number};
   private revision=0;
+  checkpoint(){const initial=this.revision;return ()=>initial===this.revision}
   reset(){this.patient=undefined;this.tooth=undefined;this.budget=undefined;this.revision++}
   focus(patient:unknown){
     if(this.patient!==patient){this.reset();if(valid(patient))this.patient=patient}

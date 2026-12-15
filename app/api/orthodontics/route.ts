@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const [patient] = await getDb().select({ id: patients.id }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
     if (!patient) return fail("Paciente no encontrado.", 404);
     const found = await loadOrtho(ownerId, patientId);
-    return Response.json({ data: found?.data ?? emptyOrtho(), finished: found?.finished ?? false }, { headers });
+    return Response.json({ patientId, data: found?.data ?? emptyOrtho(), finished: found?.finished ?? false }, { headers });
   } catch { return fail("No se pudo leer el plan de ortodoncia.", 500); }
 }
 

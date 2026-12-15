@@ -34,7 +34,7 @@ export async function GET(request: Request) {
       return Response.json({ data: (await loadEndoAt(ownerId, patientId, at)) ?? emptyEndo() }, { headers });
     }
     const found = await loadEndo(ownerId, patientId);
-    return Response.json({ data: found?.data ?? emptyEndo() }, { headers });
+    return Response.json({ patientId, data: found?.data ?? emptyEndo() }, { headers });
   } catch { return fail("No se pudo leer el endograma.", 500); }
 }
 
