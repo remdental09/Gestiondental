@@ -65,10 +65,12 @@ export class ClinicalVisit {
   if(value.inProgress||value.nextQuestion||value.askTarget||value.ready)return;
   const failed=!!(value.error||value.blocked||value.verificationFailed||value.uncertain||value.partial);
   const ok=!failed&&(step==="especialidad"?value.found===true&&value.patientId===patient:
-   step==="disponibilidad"?typeof value.day==="string"&&(typeof value.available==="boolean"||value.available===null)&&value.calendarRefresh!=="failed":
+   step==="disponibilidad"?(name==="search_agenda_availability"
+    ?typeof value.from==="string"&&typeof value.to==="string"&&Array.isArray(value.slots)&&record(value.sources)?.googleCheck==="live_enabled_calendars"
+    :typeof value.day==="string"&&(typeof value.available==="boolean"||value.available===null)&&value.calendarRefresh==="completed"):
    value.verified===true&&(value.saved===true||value.updated===true||value.marked===true));
   if(ok)this.states.set(step,"verificado");
-  else if(value.uncertain||value.verificationFailed||value.partial||value.saved===true||typeof value.applied==="number"&&value.applied>0||step==="disponibilidad"&&failed)this.states.set(step,"revisar");
+  else if(value.uncertain||value.verificationFailed||value.partial||value.saved===true||typeof value.applied==="number"&&value.applied>0||step==="disponibilidad")this.states.set(step,"revisar");
   return this.summary();
  }
 }

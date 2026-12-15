@@ -34,3 +34,9 @@ test("no acepta folios ajenos, alternativas, terminados o anulados",()=>{
  for(const bad of [{...b,patientId:8},{...b,isAlternative:true},{...b,status:"Anulado"},{...b,items:[{label:"Corona",doneOn:"2026-12-10"}]}])
   assert.equal(selectTreatment([bad],7,3,0),null);
 });
+test("la búsqueda de controles distingue cobertura completa y parcial",()=>{
+ const v=new ClinicalVisit();start(v,["especialidad","disponibilidad"]);
+ v.observe("consult_specialty_record",{found:true,patientId:7},7,101);
+ v.observe("search_agenda_availability",{from:"2027-01-10",to:"2027-01-11",slots:[],sources:{googleCheck:"imported_only"}},7,102);
+ assert.equal(v.control({patientId:7,action:"status"},7,103).steps.disponibilidad,"revisar");
+});
