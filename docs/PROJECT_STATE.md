@@ -6,6 +6,12 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+
+## Niza administrativo y jornada de voz (15 de diciembre de 2026)
+- `lib/live-admin.ts`: `get_cash_status` (caja de hoy) y `list_call_lists` («a quién llamar»), solo lectura, en el motor de gestión. No abren ni cierran la caja, no anotan movimientos, no envían mensajes ni marcan contactos; no leen teléfonos.
+- Aranceles ya estaba cubierto por `search_budget_tariffs`. Siguen sin herramienta propia Inventario y Dashboard (solo se abren). Endodoncia, implantología, ortodoncia y CAD/CAM se leen por voz pero se llenan a mano, por decisión del cirujano dentista (endograma a mano).
+- Guion de validación con voz real: `docs/NIZA-JORNADA.md`. Pendiente que lo recorra el cirujano dentista; la prueba automática no la reemplaza.
+
 ## Memoria que aprende de cada usuario, etapa 1: glosario personal del dictado (15 de diciembre de 2026)
 - Decisión: SpeakDent es para cualquier usuario. Cada cuenta personal (dentista, asistente, cualquier clínica) tiene su propio glosario: al corregir a mano la misma palabra mal oída 2 veces, su dictado la corrige solo («tu glosario» en «Texto corregido») y el transcriptor la recibe primero en sus pistas. Lo de uno no cambia el dictado de otro.
 - Privacidad: solo pares cortos «se oyó → se escribe» (1–3 palabras) cuyo lado escrito es vocabulario odontológico conocido (así un nombre en minúscula no se aprende); sin frases, cifras, montos, correos, nombres propios ni el nombre del paciente en pantalla; nunca un término clínico válido por otro (mesial → distal). Extracción en el equipo (`lib/dictation/personal-glossary.ts`) y nuevo filtro en el servidor (`personal-glossary-store.ts`). Tablas `personal_glossary` y `personal_glossary_settings` (migración 0069).

@@ -60,6 +60,7 @@ import { santiagoToday } from "@/lib/dictation/spoken";
 import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
+import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
@@ -1092,6 +1093,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     if (typeof result.message === "string" && result.message) setNavigationMessage(result.message);
                     output = JSON.stringify(result);
                   }
+                } else if (liveAdminNames.has(item.name)) {
+                  // Caja y «a quién llamar»: solo lectura, sin ventanas ni confirmación.
+                  const read = async (url: string) => {
+                    const response = await trace.run("http", () => fetch(url, { cache: "no-store", credentials: "same-origin" }), r => traceHttp(r.status));
+                    const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+                    return { ok: response.ok, data };
+                  };
+                  output = JSON.stringify(await runLiveAdmin(item.name, callArgs, read));
                 } else if (liveChartNames.has(item.name)) {
                   // Odontograma por piezas: solo las que nombró, todo junto y con un solo «sí» hablado.
                   const missingId = callArgs.patientId === undefined || callArgs.patientId === null || callArgs.patientId === "";
