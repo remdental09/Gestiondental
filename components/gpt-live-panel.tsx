@@ -919,7 +919,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const handler=await waitBudgetDelivery(patientId,budgetId,current);
                       if(!handler||!current())output=JSON.stringify({ok:false,message:"La vista previa no está disponible. No se envió nada. Prepara de nuevo ese folio y solicita una nueva autorización antes de enviar."});
                       else{
-                        const result=await handler.run(item.name,args,voiceApproved);
+                        let result=await handler.run(item.name,args,voiceApproved);
+                        // Solo esperar si el PDF aún se está dibujando, sin reintentar ningún envío.
+                        for(let n=0;item.name==="prepare_budget_email" && result.pending===true && n<12 && current();n++){
+                          await new Promise(resolve=>setTimeout(resolve,250));
+                          const ready=await waitBudgetDelivery(patientId,budgetId,current,300);
+                          if(!ready||!current())break;
+                          result=await ready.run("prepare_budget_email",args,false);
+                        }
+                        if(!current())result={ok:false,message:"Cambió la ficha o la sesión. Verifica el estado antes de continuar."};
                         output=JSON.stringify(item.name==="send_budget_email"&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
                       }
                     }

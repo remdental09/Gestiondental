@@ -44,3 +44,18 @@ test('preparar correo abre PDF sin reconstruir el envío y el abono solo reinten
  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
  assert.match(page,/const after=await readFresh\(\).catch[\s\S]{0,160}return readFresh\(\)/);
 });
+
+test('dos acciones solapadas no heredan aprobaciones al terminar fuera de orden',async()=>{
+ const {withVoiceDialogs}=await import('../lib/live-voice-confirm.ts?overlap');
+ globalThis.window={confirm:()=>true,alert:()=>{},prompt:()=>null};
+ try{
+  let finishFirst,finishSecond;
+  const first=withVoiceDialogs(true,()=>new Promise(r=>{finishFirst=r}));
+  const second=withVoiceDialogs(true,()=>new Promise(r=>{finishSecond=r}));
+  assert.equal(window.confirm('Cruce'),false);
+  finishFirst();await first;
+  assert.equal(window.confirm('Segunda'),false);
+  finishSecond();await second;
+  assert.equal(window.confirm('Tardía'),false);
+ }finally{delete globalThis.window;}
+});
