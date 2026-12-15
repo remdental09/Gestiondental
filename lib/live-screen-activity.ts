@@ -1,0 +1,168 @@
+import type { LiveNavigation } from "./live-navigation.ts";
+import { patientTabLabel } from "./speakdent-map.ts";
+import type { LiveScreen } from "./live-screen.ts";
+import type { PointResult } from "./live-focus.ts";
+
+type Args = Record<string, unknown>;
+type Activity = { label: string; target?: LiveNavigation };
+
+const patientActions: Record<string, [string, string]> = {
+  get_patient_record: ["Consultar ficha clínica", "evoluciones"],
+  list_patient_evolutions: ["Consultar evoluciones", "evoluciones"],
+  get_evolution: ["Consultar evolución", "evoluciones"],
+  find_evolutions_by_date: ["Buscar evoluciones por fecha", "evoluciones"],
+  structure_clinical_evolution: ["Preparar evolución clínica", "evoluciones"],
+  get_clinical_review_plan: ["Revisar propuesta clínica", "evoluciones"],
+  save_clinical_review: ["Guardar evolución clínica", "evoluciones"],
+  revise_existing_evolution: ["Corregir evolución", "evoluciones"],
+  append_clinical_evolution: ["Preparar borrador de evolución", "evoluciones"],
+  structure_patient_anamnesis: ["Preparar antecedentes clínicos", "evoluciones"],
+  structure_document_dictation: ["Preparar documento clínico", "evoluciones"],
+  fill_clinical_document: ["Completar documento clínico", "evoluciones"],
+  list_patient_images: ["Consultar imágenes de la ficha", "imagenes"],
+  review_patient_image: ["Revisar imagen de la ficha", "imagenes"],
+  mark_teeth: ["Actualizar odontograma", "odontograma"],
+  set_tooth_status: ["Actualizar pieza dental", "odontograma"],
+  set_tooth_surface: ["Actualizar superficie dental", "odontograma"],
+  save_periodontal_exam: ["Guardar examen periodontal", "periodontograma"],
+  list_patient_budgets: ["Consultar presupuestos del paciente", "presupuestos"],
+  open_budget_draft: ["Preparar presupuesto", "presupuestos"],
+  edit_budget_draft: ["Editar presupuesto", "presupuestos"],
+  save_budget_draft: ["Guardar presupuesto", "presupuestos"],
+  preview_budget_pdf: ["Mostrar presupuesto", "presupuestos"],
+  prepare_budget_email: ["Preparar envío de presupuesto", "presupuestos"],
+  send_budget_email: ["Enviar presupuesto", "presupuestos"],
+  complete_budget_treatment: ["Actualizar tratamiento presupuestado", "presupuestos"],
+  list_budget_treatments: ["Consultar tratamientos presupuestados", "presupuestos"],
+  list_patient_payments: ["Consultar pagos del paciente", "pagos"],
+  prepare_budget_payment: ["Preparar pago", "pagos"],
+  register_budget_payment: ["Registrar pago", "pagos"],
+  open_payment_receipt_scanner: ["Abrir comprobante de pago", "pagos"],
+};
+
+const sectionActions: Record<string, [string, string]> = {
+  find_patient: ["Buscar paciente", "Pacientes"],
+  list_received_imaging: ["Consultar imagenología recibida", "Imagenología recibida"],
+  list_received_medical: ["Consultar exámenes y pases", "Exámenes y pases"],
+  get_cash_status: ["Consultar caja", "Caja"],
+  list_call_lists: ["Consultar listas de seguimiento", "Controles"],
+  search_budget_tariffs: ["Buscar aranceles", "Aranceles"],
+};
+
+const agendaActions = new Map([
+  ["list_agenda", "Consultar agenda"], ["agenda_confirmations", "Consultar confirmaciones de citas"],
+  ["get_appointment_availability", "Consultar disponibilidad"], ["search_agenda_availability", "Buscar disponibilidad"],
+  ["list_app_appointments", "Consultar citas"], ["create_appointment", "Agendar cita"],
+  ["move_app_appointment", "Mover cita"], ["cancel_app_appointment", "Cancelar cita"],
+  ["move_agenda_event", "Mover evento de agenda"], ["cancel_agenda_event", "Cancelar evento de agenda"],
+  ["set_appointment_status", "Actualizar estado de cita"],
+]);
+
+const activityLabels: Record<string, string> = {
+  fill_form: "Completar formulario", fill_field: "Completar campo",
+  click: "Interactuar con la pantalla", type_text: "Escribir en el formulario",
+  choose_option: "Seleccionar opción", press_button: "Pulsar botón",
+  open_patient_record: "Abrir ficha clínica", open_section: "Abrir sección",
+  open_agenda_date: "Mostrar fecha en agenda", shift_agenda: "Desplazar agenda",
+  open_received_file: "Mostrar archivo recibido",
+  consult_dental_knowledge: "Consultar conocimiento odontológico",
+  consult_clinical_catalog: "Consultar catálogo clínico",
+};
+
+const specialtyTabs: Record<string, string> = {
+  implantologia: "implantologia", endodoncia: "endodoncia", periodoncia: "periodontograma",
+  rehabilitacion: "odontograma", ortodoncia: "ortodoncia", cadcam: "cadcam", operatoria: "odontograma",
+};
+
+function validDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T12:00:00Z");
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function todayInChile(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+/** Destino de las acciones visibles. Las herramientas de control y las consultas internas no cambian la vista. */
+export function screenActivity(name: string, args: Args, current?: LiveScreen): Activity | null {
+  const section = Object.hasOwn(sectionActions, name) ? sectionActions[name] : undefined;
+  if (section) {
+    const search = name === "find_patient" && typeof args.query === "string" ? args.query.trim().slice(0, 180) : "";
+    return { label: section[0], target: { kind: "section", section: section[1], ...(search ? { search } : {}) } };
+  }
+  const agenda = agendaActions.get(name);
+  if (agenda) {
+    const day = args.day === "hoy" ? todayInChile() : args.day ?? args.date ?? args.from;
+    const week = validDay(args.from) && (validDay(args.to) ? args.to > args.from : name === "list_agenda");
+    return { label: agenda, target: validDay(day) ? { kind: "agenda", day, view: week ? "week" : "day" } : { kind: "section", section: "Agenda" } };
+  }
+  const specialty = name === "consult_specialty_record" && typeof args.specialty === "string" && Object.hasOwn(specialtyTabs, args.specialty)
+    ? specialtyTabs[args.specialty] : undefined;
+  const entry = specialty ? ["Consultar especialidad clínica", specialty] : Object.hasOwn(patientActions, name) ? patientActions[name] : undefined;
+  const chart = name === "get_dental_chart";
+  if (!entry && !chart) return Object.hasOwn(activityLabels, name) ? { label: activityLabels[name] } : null;
+  const label = chart ? "Consultar odontograma y periodontograma" : entry![0];
+  const id = args.patientId ?? current?.patientId;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) return { label };
+  const tab = chart ? (current?.patientId === id && current.tab === "Periodontograma" ? "periodontograma" : "odontograma") : entry![1];
+  const evolutionId = args.evolutionId;
+  const exactEvolution = (name === "get_evolution" || name === "revise_existing_evolution") &&
+    typeof evolutionId === "number" && Number.isSafeInteger(evolutionId) && evolutionId > 0;
+  return { label, target: { kind: "patient", patientId: id, tab, ...(exactEvolution ? { evolutionIds: [evolutionId] } : {}) } };
+}
+
+/** Solo campos de catálogo conocidos, sin volcar respuestas internas ni datos de fichas. */
+export function screenReferenceLines(name: string, output: string): string[] | undefined {
+  if (name !== "consult_dental_knowledge" && name !== "consult_clinical_catalog") return undefined;
+  try {
+    const data = JSON.parse(output) as { matches?: unknown; result?: { resultados?: unknown } };
+    const rows = name === "consult_dental_knowledge" ? data.matches : data.result?.resultados;
+    if (!Array.isArray(rows)) return undefined;
+    return rows.slice(0, 6).flatMap(row => {
+      if (!row || typeof row !== "object") return [];
+      const title = [row.termino, row.nombre, row.titulo, row.marca].find(value => typeof value === "string" && value.trim());
+      if (!title) return [];
+      const detail = [row.codigo, row.especialidad ?? row.grupo ?? row.tipo].filter(value => typeof value === "string" && value.trim());
+      return [[title, ...detail].join(" · ").slice(0, 240)];
+    });
+  } catch { return undefined; }
+}
+
+type Bridge = {
+  screen: () => LiveScreen | undefined;
+  active: () => boolean;
+  blocked: () => boolean;
+  navigate: (target: LiveNavigation) => { shown: boolean; message: string } | undefined;
+  settle: () => Promise<unknown>;
+  focus: (target: LiveNavigation) => Promise<PointResult | null>;
+};
+
+/** Presenta la vista antes de la operación. Conserva formularios activos y evita cambiar de paciente implícitamente. */
+export async function presentScreenActivity(activity: Activity, bridge: Bridge): Promise<string | undefined> {
+  const target = activity.target;
+  if (!target || !bridge.active()) return;
+  const current = bridge.screen();
+  if (!current) return "No pude identificar la pantalla actual.";
+  if (target.kind === "patient" && current.patientId !== undefined && current.patientId !== target.patientId) return "Hay otra ficha abierta. Confirma el paciente antes de cambiarla.";
+  const same = target.kind === "patient"
+    ? current.patientId === target.patientId && current.tab === patientTabLabel(target.tab) && !target.evolutionIds?.length
+    : target.kind === "section" && current.section === target.section && !target.search;
+  if (bridge.blocked()) return same ? undefined : "Conservé el formulario abierto con cambios pendientes.";
+  if (!same) {
+    const result = bridge.navigate(target);
+    if (!result?.shown) return result?.message ?? "No pude abrir la vista solicitada.";
+    await bridge.settle();
+    if (!bridge.active()) return;
+    const next = bridge.screen();
+    if (target.kind === "patient" && (next?.patientId !== target.patientId || next.tab !== patientTabLabel(target.tab))) return "La ficha solicitada aún no está a la vista.";
+    if (target.kind === "section" && next?.section !== target.section) return "La sección solicitada aún no está a la vista.";
+    if (target.kind === "agenda" && next?.section !== "Agenda") return "La agenda aún no está a la vista.";
+  }
+  if (bridge.active()) {
+    const point = await bridge.focus(target).catch(() => undefined);
+    if (point && !point.inView) return point.message;
+  }
+}

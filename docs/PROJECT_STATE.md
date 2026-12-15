@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Niza con pantalla y actividad visible (15 de diciembre de 2026)
+- En modo con pantalla, las consultas y acciones muestran el objetivo y llevan la vista a la sección o pestaña relacionada antes de ejecutarse. Las búsquedas de pacientes muestran el filtro y las consultas de catálogo muestran coincidencias en el panel de Niza.
+- Se conservan los formularios con cambios pendientes y se avisa si no se pudo mostrar la vista. El modo manos libres conserva su comportamiento por voz.
+- Pruebas de presentación con navegación simulada en `tests/niza-screen-activity.test.mjs`. Queda pendiente verificar la interacción con voz real en un computador.
+
 ## Fuentes de verdad
 - Código y procesos: este repositorio.
 - Pacientes, evoluciones, odontograma y presupuestos: base D1 del sitio privado.
