@@ -674,8 +674,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession("wake"); }, releaseMicHold);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
   const wakeControl = (compact = false) => desktopWake && (
-    <div className="flex max-w-52 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
-      <div className="flex items-center gap-1">
+    <div className="flex max-w-56 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
+      <div className={`flex items-center justify-end gap-1 ${compact ? "" : "flex-wrap"}`}>
         <button type="button" aria-pressed={wake.armed} data-testid="niza-wake-toggle"
           title={wake.armed ? "Dormir a Niza: desactiva la escucha de la frase; puedes seguir iniciando conversaciones manualmente." : "Despertar a Niza: activa la escucha local para que responda cuando digas «Niza, despierta»."}
           className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[#ded8e6] bg-white/95 px-2.5 text-xs font-medium shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] disabled:opacity-50"
@@ -687,8 +687,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${!wake.armed ? "bg-slate-400" : !wakeReady ? "bg-slate-400" : wake.audioState === "sound" ? "bg-sky-500 motion-safe:animate-pulse" : wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />
           {wake.armed ? "Dormir a Niza" : "Despertar a Niza"}
         </button>
-        {(wake.armed || wake.notice) && <details className="relative">
-          <summary aria-label="Estado y prueba de despertar a Niza" title="Estado del micrófono y prueba de la frase de activación" className="flex size-7 cursor-pointer list-none items-center justify-center rounded-full border border-[#ded8e6] bg-white text-xs font-semibold shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] [&::-webkit-details-marker]:hidden">i</summary>
+        {(wake.armed || wake.notice) && <details className={compact ? "relative" : "relative open:basis-full"}>
+          <summary aria-label="Estado y prueba de despertar a Niza" title="Estado del micrófono y prueba de la frase de activación" className="flex size-7 cursor-pointer ml-auto list-none items-center justify-center rounded-full border border-[#ded8e6] bg-white text-xs font-semibold shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] [&::-webkit-details-marker]:hidden">i</summary>
           <div className={`${compact ? "absolute bottom-full right-0 z-40 mb-2" : "mt-1"} w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-[#ded8e6] bg-white p-3 text-left text-xs shadow-lg`}>
             {wake.notice && <p role="status" className="mb-2">{wake.armed && !wakeReady ? "Detector en pausa" : wake.notice}</p>}
             {wake.armed && wakeReady && (wakeListening || wake.diagnostic) && <div>
@@ -707,7 +707,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       </div>
       {wake.armed && wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-phrase">Di «Niza, despierta».</p>}
       {wake.armed && !wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status">{wakeReady ? "Preparando escucha…" : "Escucha en pausa"}</p>}
-      {!wake.armed && wake.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status" title={wake.notice}>{"Revisar estado (i)"}</p>}
+      {!wake.armed && wake.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status" title={wake.notice}>Revisar estado (i)</p>}
     </div>
   );
 
