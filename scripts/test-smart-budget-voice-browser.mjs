@@ -78,7 +78,7 @@ try{
   console.log(name+": PDF visible, ficha exacta, autorización de un solo uso, cambio de modo, envío simulado e incertidumbre comprobados");
   const report=await page.evaluate(async()=>{
    const {cases}=await import("/tests/browser/niza-context-cases.mjs");
-   const {navigationBlocked,routeLiveContext}=await import("/lib/live-context-route.ts");
+   const {navigationBlocked,routeLiveContext,watchLiveEdits}=await import("/lib/live-context-route.ts");
    const failed=[];
    for(const scenario of cases)if(!await scenario.run())failed.push(scenario.label);
    const root=document.implementation.createHTMLDocument("Datos ficticios");
@@ -92,6 +92,14 @@ try{
    document.body.append(form);
    form.querySelector("textarea").value="cambio pendiente";
    if(!navigationBlocked(document))failed.push("edición en curso");
+   form.innerHTML='<input value="original">';
+   const stop=watchLiveEdits(document);
+   const input=form.querySelector("input");
+   input.value="nuevo";
+   input.dispatchEvent(new Event("input",{bubbles:true}));
+   input.defaultValue=input.value;
+   if(!navigationBlocked(document))failed.push("campo controlado fuera del formulario");
+   stop();
    form.remove();
    const view={section:"Agenda"};
    let navigations=0;
@@ -104,7 +112,7 @@ try{
    return {count:cases.length,failed};
   });
   assert.deepEqual(report,{count:100,failed:[]});
-  console.log(name+": 100 casos de contexto y cuatro pruebas de DOM y transición aprobados");
+  console.log(name+": 100 casos de contexto y cinco pruebas de DOM y transición aprobados");
   await context.close();
  }
 }finally{await browser?.close();await server.close();}

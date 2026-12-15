@@ -45,6 +45,22 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
   return "La pantalla cambió o no terminó de cargar. Verifica la ficha antes de continuar. No se ejecutó la operación.";
 }
 
+const edits=new WeakMap<Element,string>();
+const editable='main textarea,main input:not([type="search"]):not([type="hidden"]),main [contenteditable="true"],main form select';
+export function watchLiveEdits(root:Document){
+  const remember=(event:Event)=>{
+    const field=event.target;
+    if(!(field instanceof Element)||!field.matches(editable)||edits.has(field))return;
+    if(/buscar|filtrar|búsqueda/i.test([field.getAttribute("placeholder"),field.getAttribute("aria-label")].join(" ")))return;
+    if(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement){
+      edits.set(field,field instanceof HTMLInputElement&&["checkbox","radio"].includes(field.type)?String(field.defaultChecked):field.defaultValue);
+    }else edits.set(field,field.textContent||"");
+  };
+  root.addEventListener("beforeinput",remember,true);
+  root.addEventListener("input",remember,true);
+  return ()=>{root.removeEventListener("beforeinput",remember,true);root.removeEventListener("input",remember,true);};
+}
+
 export function navigationBlocked(root:Document):boolean {
   // Cerrar solamente el comprobante de correo ya enviado. No descartar borradores ni alertas.
   const sent=root.querySelector('[data-testid="appointment-mail-dialog"]');
@@ -53,14 +69,27 @@ export function navigationBlocked(root:Document):boolean {
     sent.querySelector<HTMLElement>('[data-slot="dialog-close"]')?.click();
   }
   if(root.querySelector('[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"]),dialog[open],[aria-busy="true"][data-clinical-form]'))return true;
-  return Array.from(root.querySelectorAll<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>("main form input,main form textarea,main form select")).some(field=>{
-    if(field.disabled||field.type==="hidden"||!field.getClientRects().length)return false;
-    if("options" in field){
+  return Array.from(root.querySelectorAll(editable)).some(node=>{
+    if(!node.getClientRects().length)return false;
+    const original=edits.get(node);
+    if(node instanceof HTMLSelectElement){
+      const field=node;
+      if(field.disabled)return false;
       const options=Array.from(field.options);
       if(!field.multiple&&!options.some(o=>o.defaultSelected))return field.selectedIndex>0;
       return options.some(o=>o.selected!==o.defaultSelected);
     }
-    if("checked" in field && (field.type==="checkbox"||field.type==="radio"))return field.checked!==field.defaultChecked;
-    return field.defaultValue!==field.value;
+    if(!(node instanceof HTMLInputElement||node instanceof HTMLTextAreaElement))return original!==undefined&&original!==node.textContent;
+    const field=node;
+    if(field.disabled||field.readOnly||(!field.form&&original===undefined))return false;
+    if("checked" in field && (field.type==="checkbox"||field.type==="radio"))return String(field.checked)!==(original??String(field.defaultChecked));
+    return (original??field.defaultValue)!==field.value;
   });
+}
+
+// El destinatario se fija al recibir la orden, incluso si no se volvió a dictar el ID.
+export function patientGuard(requested:unknown,initial:number|undefined,screen:()=>number|undefined,active:()=>boolean){
+  const id=requested===undefined?initial:requested;
+  return (handlerId:unknown=id)=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0&&
+    (initial===undefined||initial===id)&&active()&&screen()===id&&handlerId===id;
 }
