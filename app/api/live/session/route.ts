@@ -1,3 +1,5 @@
+import { readNizaPreferences } from "@/app/niza-preferences-db";
+import { preferenceInstruction } from "@/lib/niza-preferences";
 import { env } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
@@ -13,7 +15,7 @@ import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
 import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import { engineTools, enginesEnabled, selectEngineFunction } from "@/lib/niza-engines";
-import { nizaInstructions } from "@/lib/niza-instructions";
+import { nizaInstructions as baseNizaInstructions } from "@/lib/niza-instructions";
 import { EVOLUTION_VOICE_INSTRUCTION } from "@/lib/live-evolution-guide";
 
 export const runtime = "edge";
@@ -120,6 +122,9 @@ export async function POST(request: Request) {
     const catalog = await clinicalFunctions(user.userId, { vademecum: vademecumOn });
     // Tres motores (lib/niza-engines.ts): la sesión parte con el motor directo y el panel carga los demás con select_engine.
     const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
+    const personalPreferences = await readNizaPreferences(user.userId, personalIdOf(user)).catch(()=>[]);
+    const nizaInstructions = (...args: Parameters<typeof baseNizaInstructions>) =>
+      baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences);
     const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
     const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(new Date());
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
