@@ -22,7 +22,7 @@ function d1() {
 }
 
 test('aprende el error de oído que el usuario corrigió a mano', () => {
-  assert.deepEqual(extractLearnablePairs('Se obtura con vidrio y nómero la pieza 3.6', 'Se obtura con vidrionómero la pieza 3.6'), [{ heard: 'vidrio y nómero', written: 'vidrionómero' }]);
+  assert.deepEqual(extractLearnablePairs('Se obtura con vidrio y nómero la pieza 3.6', 'Se obtura con vidrio ionómero la pieza 3.6'), [{ heard: 'y nómero', written: 'ionómero' }]);
   assert.deepEqual(extractLearnablePairs('anestesia con artí caína, dos tubos', 'anestesia con articaína, dos tubos'), [{ heard: 'artí caína', written: 'articaína' }]);
   assert.deepEqual(extractLearnablePairs('implante estrauman de 4,1', 'implante Straumann de 4,1'), [{ heard: 'estrauman', written: 'Straumann' }]);
 });
@@ -36,18 +36,21 @@ test('nunca aprende datos del paciente ni cambios clínicos', () => {
   none('pago de veinte mil', 'pago de treinta mil'); // montos
   none('pieza 3.6', 'pieza 4.6'); // cifras
   none('correo juan@x.cl', 'correo juana@x.cl');
+  none('Su hija mariela acompaña al paciente', 'Su hija mariana acompaña al paciente'); // nombre en minúscula (Codex)
+  none('vive en calle lastarria', 'vive en calle las tarria');
   none('Se obtura con vidrio y nómero la pieza 3.6', 'Paciente acude a control de ortodoncia sin molestias'); // otro dictado, no una corrección
-  assert.equal(learnableReason({ heard: 'mesial', written: 'mesio' }), 'cambia el sentido clínico');
+  assert.equal(learnableReason({ heard: 'mesial', written: 'mesio' }), 'no es vocabulario odontológico conocido');
+  assert.equal(learnableReason({ heard: 'mesial', written: 'distal' }), 'cambia el sentido clínico');
   assert.ok(learnableReason({ heard: 'a b c d', written: 'abcd' }));
 });
 
 test('aplica lo aprendido y lo deja visible como «tu glosario»', async () => {
-  const applied = applyPersonalGlossary('Vidrio y nomero en 3.6 y luego vidrio y nómero.', [{ heard: 'vidrio y nómero', written: 'vidrionómero' }]);
-  assert.equal(applied.text, 'Vidrionómero en 3.6 y luego vidrionómero.');
+  const applied = applyPersonalGlossary('Vidrio y nomero en 3.6 y luego vidrio y nómero.', [{ heard: 'vidrio y nómero', written: 'vidrio ionómero' }]);
+  assert.equal(applied.text, 'Vidrio ionómero en 3.6 y luego vidrio ionómero.');
   assert.equal(applied.corrections.length, 2);
   assert.ok(applied.corrections.every((c) => c.origin === 'aprendido' && c.applied));
-  const outcome = await proposeFromTranscript({ transcript: 'Se obtura pieza 3.6 oclusal con vidrio y nómero.' }, null, () => {}, { personalTerms: [{ heard: 'vidrio y nómero', written: 'vidrionómero' }] });
-  assert.match(outcome.proposal.corrected.text, /vidrionómero/i);
+  const outcome = await proposeFromTranscript({ transcript: 'Se obtura pieza 3.6 oclusal con vidrio y nómero.' }, null, () => {}, { personalTerms: [{ heard: 'vidrio y nómero', written: 'vidrio ionómero' }] });
+  assert.match(outcome.proposal.corrected.text, /vidrio ionómero/i);
   assert.ok(outcome.proposal.corrected.corrections.some((c) => c.origin === 'aprendido'));
   assert.match(read('components/clinical-dictation.tsx'), /item\.origin === "aprendido" \? "tu glosario"/);
 });
@@ -55,7 +58,7 @@ test('aplica lo aprendido y lo deja visible como «tu glosario»', async () => {
 test('cada usuario tiene su glosario: se activa a la segunda corrección y solo para él', async () => {
   const db = d1();
   await ensureGlossaryTables(db);
-  const pair = { heard: 'vidrio y nómero', written: 'vidrionómero' };
+  const pair = { heard: 'vidrio y nómero', written: 'vidrio ionómero' };
   assert.deepEqual((await learnPairs(db, 'dentista-a', [pair])).activated, []);
   assert.deepEqual(await activeTerms(db, 'dentista-a'), []);
   assert.equal(ACTIVATE_AT, 2);
@@ -92,7 +95,7 @@ test('aporte al sistema general: cuenta cuántas cuentas corrigieron igual, sin 
 });
 
 test('el transcriptor recibe primero las palabras del usuario', async () => {
-  assert.deepEqual(withPersonalKeywords(['mesial', 'distal'], ['vidrionómero', 'Mesial']).slice(0, 3), ['vidrionómero', 'mesial', 'distal']);
+  assert.deepEqual(withPersonalKeywords(['mesial', 'distal'], ['vidrio ionómero', 'Mesial']).slice(0, 3), ['vidrio ionómero', 'mesial', 'distal']);
   let sent;
   await transcribeDentalAudio(new Blob([new Uint8Array(500)], { type: 'audio/webm' }), 'k', { personalKeywords: ['palabrapropia'], fetcher: async (_url, init) => { sent = init.body.getAll('keywords[]'); return Response.json({ text: 'hola' }); } });
   assert.equal(sent[0], 'palabrapropia');
@@ -107,5 +110,17 @@ test('el glosario es por cuenta personal y se puede ver, borrar y apagar en Mi p
   const panel = read('components/personal-glossary-panel.tsx');
   for (const testid of ['personal-glossary-enabled', 'personal-glossary-forget-all']) assert.ok(panel.includes(testid));
   assert.match(read('lib/dictation/personal-glossary-client.ts'), /extractLearnablePairs\(shown, final, exclude\)/);
+  assert.match(read('components/clinical-dictation.tsx'), /teachPersonalGlossary\(shown, workingText, patientName, glossaryScope\.current\)/);
   assert.match(read('drizzle/0069_personal_glossary.sql'), /CREATE TABLE IF NOT EXISTS personal_glossary /);
+});
+
+test('la misma corrección cuenta una vez por dictado, pero sí en el dictado siguiente', async () => {
+  const posts = [];
+  globalThis.fetch = async (_url, init) => { posts.push(JSON.parse(init.body)); return Response.json({}); };
+  const { teachPersonalGlossary } = await import('../lib/dictation/personal-glossary-client.ts');
+  const before = 'Se obtura con vidrio y nómero la pieza 3.6', after = 'Se obtura con vidrio ionómero la pieza 3.6';
+  teachPersonalGlossary(before, after, '', 'dictado-1');
+  teachPersonalGlossary(before, after, '', 'dictado-1');
+  teachPersonalGlossary(before, after, '', 'dictado-2');
+  assert.equal(posts.length, 2);
 });

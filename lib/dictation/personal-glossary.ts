@@ -1,9 +1,11 @@
 /**
  * Glosario personal del dictado: cada usuario (dentista, asistente, cualquier clínica) enseña a SU dictado las palabras
- * que el transcriptor le oye mal. Cuando corrige a mano lo mismo dos veces («vidrio y nómero» → «vidrionómero»),
+ * que el transcriptor le oye mal. Cuando corrige a mano lo mismo dos veces («vidrio y nómero» → «vidrio ionómero»),
  * la próxima vez se corrige solo y queda marcado en «Texto corregido» como «tu glosario».
  *
- * Privacidad: solo se guardan pares cortos «se oyó → se escribe» (1 a 3 palabras por lado). Nunca frases, cifras,
+ * Privacidad: solo se guardan pares cortos «se oyó → se escribe» (1 a 3 palabras por lado), y lo escrito debe ser
+ * vocabulario odontológico conocido (diccionario clínico, marcas y fármacos): así un nombre de persona, aunque vaya
+ * en minúscula («mariela → mariana»), nunca se aprende. Nunca frases, cifras,
  * piezas, montos, fechas, correos ni nombres propios; tampoco cambios de un término clínico válido por otro
  * (mesial → distal es una corrección clínica, no un error de oído). La extracción corre en el equipo del usuario
  * y el servidor vuelve a filtrar cada par antes de guardarlo.
@@ -75,6 +77,8 @@ export function learnableReason(pair: LearnedPair, exclude: readonly string[] = 
   // Nombres propios: una palabra con mayúscula que no es del vocabulario odontológico no se guarda.
   if (ww.some((word) => /^\p{Lu}/u.test(word) && !knownWord(word))) return "parece un nombre propio";
   if (hw.some((word) => /^\p{Lu}\p{Ll}/u.test(word) && !knownWord(word) && hw.indexOf(word) > 0)) return "parece un nombre propio";
+  // Lo escrito debe ser vocabulario odontológico conocido: la mayúscula sola no basta para descartar nombres de personas.
+  if (ww.some((word) => { const key = heardKey(word); return !SHORT_OK.has(key) && !knownWord(word); })) return "no es vocabulario odontológico conocido";
   const foldedHeard = hw.map((word) => heardKey(word));
   const foldedWritten = ww.map((word) => heardKey(word));
   if ([...foldedHeard, ...foldedWritten].some((word) => MEANING_WORDS.has(word))) return "cambia el sentido clínico";

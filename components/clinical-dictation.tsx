@@ -361,6 +361,8 @@ export function ClinicalDictation({
   const heard = useRef({ text: "", interim: "" });
   const transcriptBoxRef = useRef<HTMLTextAreaElement | null>(null);
   const [lastStructured, setLastStructured] = useState("");
+  /** Un dictado = una cuenta para el glosario personal; se renueva al empezar uno nuevo. */
+  const glossaryScope = useRef(crypto.randomUUID());
   const [literalFallback, setLiteralFallback] = useState(false);
   const literalWarning = "El motor de corrección no estuvo disponible. Se conserva el dictado visible revisado por el profesional, sin validación de IA ni cambios estructurados.";
   const stopFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -404,6 +406,7 @@ export function ClinicalDictation({
     setFichaItems([]);
     setNotRecorded([]);
     setWorkingText("");
+    glossaryScope.current = crypto.randomUUID();
     setCorrections([]);
     setPerioItems([]);
     setMobilityItems([]);
@@ -528,7 +531,7 @@ export function ClinicalDictation({
     // Glosario personal: si el usuario corrigió a mano lo que la app le mostró (transcripción o texto corregido), su dictado lo aprende.
     {
       const shown = outcome?.proposal.corrected?.text && text === workingText ? outcome.proposal.corrected.text : lastStructured;
-      if (shown && shown !== text) teachPersonalGlossary(shown, text, patientName);
+      if (shown && shown !== text) teachPersonalGlossary(shown, text, patientName, glossaryScope.current);
     }
     setLastStructured(text);
     setLiteralFallback(false);
@@ -1078,7 +1081,7 @@ export function ClinicalDictation({
       savedSinceOpen.current = true;
       setResult(check);
       void logFeedback();
-      { const shown = originalProposal.current?.proposal.corrected?.text; if (shown && workingText && shown !== workingText) teachPersonalGlossary(shown, workingText, patientName); }
+      { const shown = originalProposal.current?.proposal.corrected?.text; if (shown && workingText && shown !== workingText) teachPersonalGlossary(shown, workingText, patientName, glossaryScope.current); }
       // Solo lo que de verdad quedó sin guardar. Lo que el profesional rechazó a propósito y las preguntas que ya
       // se mostraron antes de guardar no se repiten aquí: demasiadas alertas le suman carga (principio de diseño 1).
       const pendingReviewItems = [
