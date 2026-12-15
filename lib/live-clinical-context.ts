@@ -69,13 +69,19 @@ export class ClinicalContext{
     }
     if(intent==="saldo"){
       if(args.budgetId!==undefined&&!valid(args.budgetId))return ask("¿Qué folio consulto?");
+      if(args.budgetId!==undefined)this.budget=undefined;
       const id=args.budgetId??(this.budget&&now<this.budget.until?this.budget.id:undefined);
       const result=obj(await src.budgets(id));
       if(!active()||result.patientId!==patientId)return changed;
       if(result.ok!==true||!Array.isArray(result.budgets))return ask("No pude consultar el presupuesto. ¿Qué folio revisamos?");
-      const rows=result.budgets.map(obj).filter(b=>id?b.id===id:!b.alternative&&!/anul|rechaz/i.test(String(b.status)));
+      const activeBudget=(b:Data)=>!b.alternative&&!/anul|rechaz/i.test(String(b.status));
+      const rows=result.budgets.map(obj).filter(b=>id?b.id===id:activeBudget(b));
       if(rows.length!==1||(!id&&result.more))return ask("¿Qué folio de presupuesto quieres consultar?");
       const b=rows[0];
+      if(!activeBudget(b)){
+        this.budget=undefined;
+        return {found:false,budgetId:b.id,nextQuestion:"Este folio es alternativo, anulado o rechazado. No corresponde a deuda vigente. ¿Qué folio activo revisamos?"};
+      }
       if(!valid(b.id)||!Number.isFinite(b.balance)||!Number.isFinite(b.paid))return {found:false,message:"No pude comprobar el saldo."};
       this.rememberBudget(patientId,b.id,now);
       return {found:true,budgetId:b.id,paid:b.paid,balance:b.balance,source:"presupuesto de la ficha"};
@@ -90,7 +96,17 @@ export class ClinicalContext{
         if(!Array.isArray(list.evolutions)||list.nextAfterId!=null||list.evolutions.length!==1)return ask("No hay una única evolución de ayer. ¿Qué pieza indicas?");
         const note=obj(list.evolutions[0]);
         if(note.patientId!==patientId||note.clinicalDate!==clinicalDate||!valid(note.evolutionId))return changed;
-        return {found:true,clinicalDate,evolutionId:note.evolutionId,message:"Relee get_evolution de este ID. Si hay una pieza inequívoca, confirma con el profesional antes de aplicarla. Si hay varias, pregunta cuál."};
+        // Solo candidatos rotulados. Un torque, una dosis o una longitud no son piezas.
+        const mentions=new Set<number>();
+        const body=typeof note.body==="string"?note.body:"";
+        for(const match of body.matchAll(/\b(?:pieza|diente)\s+(?:n[°º]\s*)?(FDI\s+)?([1-8][.,][1-8]|[1-9][0-9]?|[A-T])\b(?![.,]\d|\s*(?:mm|mg|ncm|ml|%|días)\b)/gi)){
+          const rest=body.slice(match.index+match[0].length);
+          if(/^\s*(?:,|y|e|\/)\s*\d/i.test(rest))return ask("La numeración de ayer puede incluir varias piezas. ¿Cuál necesitas?");
+          const fdi=spokenTooth(match[2],match[1]||/^\s*\(?FDI\b/i.test(rest)?"fdi":undefined);
+          if(fdi)mentions.add(fdi);
+        }
+        if(mentions.size>1)return {...ask("Se mencionan varias piezas en la evolución de ayer. ¿Cuál necesitas?"),candidates:[...mentions].map(label)};
+        return {found:true,clinicalDate,evolutionId:note.evolutionId,candidates:[...mentions].map(label),message:"Relee get_evolution de este ID. Si hay una pieza inequívoca, confirma con el profesional antes de aplicarla. Si hay varias, pregunta cuál."};
       }
       const list=obj(await readWhole(read,"list_patient_evolutions",{patientId}));
       if(!active()||obj(list.patient).id!==patientId)return changed;
@@ -105,6 +121,10 @@ export class ClinicalContext{
         this.tooth=undefined;
         return ask("¿Usas numeración chilena o FDI?");
       }
+      if(args.numbering==="chile"&&/[.,]|punto/i.test(String(args.tooth))){
+        this.tooth=undefined;
+        return ask("El número con punto parece FDI. ¿Qué pieza y numeración indicas?");
+      }
       const fdi=spokenTooth(args.tooth,args.numbering);
       if(!fdi){this.tooth=undefined;return ask("¿Qué pieza y numeración quieres usar?")}
       this.remember(patientId,[{toothFDI:fdi}],"dictada",now);
@@ -113,7 +133,7 @@ export class ClinicalContext{
     const opposite=intent==="contralateral";
     const fdi=opposite?mirror(this.tooth.fdi):this.tooth.fdi;
     const surfaces=args.surfaces===undefined?[]:Array.isArray(args.surfaces)&&args.surfaces.every(x=>typeof x==="string")?spokenSurfaces(args.surfaces):null;
-    if(!surfaces)return ask("¿Qué caras quieres indicar?");
+    if(!surfaces){if(intent==="pieza")this.tooth=undefined;return ask("¿Qué caras quieres indicar?")}
     return {found:true,...label(fdi),source:this.tooth.source,surfaces,previousSurfaces:opposite?[]:this.tooth.faces,
       proposal:true,message:opposite?"Confirma la pieza contralateral y el procedimiento. No copies el tratamiento anterior.":"Referencia para revisión. Para registrar usa la herramienta clínica y confirma pieza y caras."};
   }

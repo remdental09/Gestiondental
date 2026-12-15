@@ -73,3 +73,35 @@ test("saldo se consulta cada vez, sin mezclar folios ni pacientes",async()=>{
  balance=300;assert.equal((await get(c,"saldo",{},{budgets})).balance,300);
  assert.ok((await get(c,"saldo",{},{budgets:async()=>{c.focus(8);c.focus(7);return budgets(1)}})).blocked);
 });
+
+test("un folio alternativo o rechazado nunca se comunica como deuda vigente",async()=>{
+ for(const change of [{alternative:true},{status:"Rechazado"},{status:"Anulado"}]){
+  const c=ctx();
+  const budgets=async()=>({ok:true,patientId:7,budgets:[{id:3,balance:300,paid:0,...change}]});
+  c.rememberBudget(7,3,10);
+  for(const args of [{},{budgetId:3}]){
+   const r=await get(c,"saldo",args,{budgets});
+   assert.equal(r.found,false);assert.equal(r.balance,undefined);assert.match(r.nextQuestion,/deuda vigente/);
+  }
+ }
+});
+test("la numeración incompatible invalida también la pieza previamente recordada",async()=>{
+ const c=ctx();
+ await get(c,"pieza",{tooth:"14"});
+ for(const tooth of ["2.6","2,6","2 punto 6"]){
+  assert.ok((await get(c,"pieza",{tooth,numbering:"chile"})).nextQuestion);
+  assert.ok((await get(c,"misma_pieza")).nextQuestion);
+ }
+});
+
+test("ayer permite proponer menciones rotuladas sin confundir medidas ni guardar un foco",async()=>{
+ const c=ctx();
+ const lookup=body=>get(c,"pieza_ayer",{},{read:async()=>({evolutions:[{clinicalDate:"2026-12-31",patientId:7,evolutionId:45,body}]})});
+ const note=await lookup("Pieza 13, implante de 3.8 x 9 mm. Control en 50 días.");
+ assert.deepEqual(note.candidates.map(t=>t.fdi),["2.5"]);
+ assert.ok((await get(c,"misma_pieza")).nextQuestion);
+ assert.ok((await lookup("Pieza 14 y diente 3.6")).nextQuestion);
+ assert.ok((await lookup("Pieza 14 y 15")).nextQuestion);
+ assert.equal((await lookup("Pieza FDI 26")).candidates[0].fdi,"2.6");
+ assert.deepEqual((await lookup("Pieza 3.8 mm, 45 Ncm")).candidates,[]);
+});
