@@ -891,7 +891,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(item.name==="review_clinical_alerts"){
+                if(item.name==="review_patient_admin"){
+                  const pid=callArgs.patientId;
+                  if(typeof pid!=="number"||screenRef.current?.patientId!==pid)output=JSON.stringify({error:"Abre la ficha correcta."});
+                  else {
+                    const res=await fetch("/api/niza-admin-summary",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId:pid,day:callArgs.day})});
+                    output=JSON.stringify(res.ok?await res.json():{error:"No se pudo consultar el resumen administrativo."});
+                  }
+                } else if(item.name==="review_clinical_alerts"){
                   const pid=callArgs.patientId;
                   if(typeof pid!=="number"||screenRef.current?.patientId!==pid)output=JSON.stringify({error:"Abre la ficha correcta."});
                   else {
