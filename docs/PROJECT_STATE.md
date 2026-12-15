@@ -6,6 +6,13 @@
 - Imágenes: R2 del sitio.
 - Drive: respaldo independiente que debe verificarse por documento antes de declararlo completo.
 
+## Memoria que aprende de cada usuario, etapa 1: glosario personal del dictado (15 de diciembre de 2026)
+- Decisión: SpeakDent es para cualquier usuario. Cada cuenta personal (dentista, asistente, cualquier clínica) tiene su propio glosario: al corregir a mano la misma palabra mal oída 2 veces, su dictado la corrige solo («tu glosario» en «Texto corregido») y el transcriptor la recibe primero en sus pistas. Lo de uno no cambia el dictado de otro.
+- Privacidad: solo pares cortos «se oyó → se escribe» (1–3 palabras); sin frases, cifras, montos, correos, nombres propios ni el nombre del paciente en pantalla; nunca un término clínico válido por otro (mesial → distal). Extracción en el equipo (`lib/dictation/personal-glossary.ts`) y nuevo filtro en el servidor (`personal-glossary-store.ts`). Tablas `personal_glossary` y `personal_glossary_settings` (migración 0069).
+- Control del usuario: Mi perfil → Mi glosario (ver, borrar una, olvidar todo, apagar; apagado no aprende ni aplica).
+- Aporte al sistema general: el panel «Mejora continua» (administrador de la plataforma, `CLINIC_OWNER_ID`) lista las correcciones que 2 o más cuentas hicieron igual, solo con cuántas cuentas. Pasarlas al diccionario común con aprobación es una etapa posterior.
+- Próximas etapas propuestas: preferencias de Niza por voz («recuerda» / «olvida»), nivel clínica, nivel global con aprobación, estilo de evolución.
+
 ## Evolución sin códigos y según el presupuesto (12 de diciembre de 2026)
 - Decisión de Luis: el texto guardado de la evolución va en lenguaje clínico, sin códigos de arancel ni CIE. Secciones «Prestaciones realizadas» («Restauración de resina compuesta en pieza 2.1.») y «Diagnósticos registrados» («Pieza 4.1: Caries dental»); el registro del odontograma tampoco lleva el CIE. Los códigos siguen en las etiquetas de diagnóstico y en los ítems del presupuesto. Las notas antiguas con «Prestaciones (arancel)» / «Diagnósticos (CIE-11)» se reconocen y se reemplazan al volver a guardarlas; no se reescriben solas. Fuente: `lib/clinical-procedure-text.ts`.
 - Niza puede escribir la evolución «según el presupuesto»: `list_budget_treatments` (MCP, solo lectura, sin valores; `lib/budget-treatments.ts`) da cada tratamiento con su frase clínica; lo hecho hoy (onDate) o lo que el profesional elija pasa a `structure_clinical_evolution`. Sigue prohibido leer valores, calcular, editar o enviar presupuestos por voz.

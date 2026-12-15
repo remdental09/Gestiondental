@@ -4,6 +4,7 @@ import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { AUDIO_BODY_TIMEOUT_MS, recordingSeconds } from "@/lib/dictation/audio-policy";
 import { acquireAudioLease, releaseAudioLease } from "@/lib/dictation/audio-lease";
 import { parseTranscriptionVocabulary } from "@/lib/dictation/dental-lexicon";
+import { activeTerms, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
 import { AUDIO_TRANSCRIPTION_MODEL, AUDIO_COMPATIBILITY_MODEL, MAX_AUDIO_BYTES, MAX_RECORDING_MS, transcribeDentalAudio } from "@/lib/dictation/openai-transcription";
 
 export const runtime = "edge";
@@ -79,7 +80,9 @@ export async function POST(request: Request) {
     const limitedAfterLease = await aiLimitResponse(user.userId, "audio");
     if (limitedAfterLease) return limitedAfterLease;
     const purpose = form.get("purpose");
-    const result = await transcribeDentalAudio(audio, env.OPENAI_API_KEY.trim(), { model: env.OPENAI_TRANSCRIPTION_MODEL, signal: request.signal, purpose: purpose === "perio" || purpose === "tooth_command" ? purpose : undefined, vocabulary: parseTranscriptionVocabulary(env.DICTATION_VOCABULARY?.trim()) });
+    // Palabras que este usuario enseñó a su dictado (solo el dictado general; si falla, se sigue sin ellas).
+    const personalKeywords = purpose === "perio" || purpose === "tooth_command" ? [] : (await activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => [])).map((term) => term.written);
+    const result = await transcribeDentalAudio(audio, env.OPENAI_API_KEY.trim(), { model: env.OPENAI_TRANSCRIPTION_MODEL, signal: request.signal, purpose: purpose === "perio" || purpose === "tooth_command" ? purpose : undefined, vocabulary: parseTranscriptionVocabulary(env.DICTATION_VOCABULARY?.trim()), personalKeywords });
     await trackAi(user.userId, { calls: 1, audioSeconds: seconds });
     return json({ ...result, provider: "openai" });
   } catch (cause) {

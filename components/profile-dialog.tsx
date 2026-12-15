@@ -2,7 +2,8 @@
 
 import { TitleSelect } from "@/components/professional-title";
 import { useEffect, useRef, useState } from "react";
-import { CreditCard, PenLine, ShieldCheck, Stamp, UserRound, X } from "lucide-react";
+import { BookA, CreditCard, PenLine, ShieldCheck, Stamp, UserRound, X } from "lucide-react";
+import { PersonalGlossaryPanel } from "@/components/personal-glossary-panel";
 import { SignatureEditor } from "@/components/signature-editor";
 import { PrestadorPanel } from "@/components/prestador-card";
 import { PaymentLinksSettings, usePaymentLinks } from "@/components/payment-links-settings";
@@ -15,6 +16,7 @@ const PROFILE_SHORTCUTS = [
   { id: "perfil-timbre", label: "Timbre", icon: Stamp },
   { id: "perfil-habilitacion", label: "Habilitación", icon: ShieldCheck },
   { id: "perfil-pagos", label: "Pagos", icon: CreditCard },
+  { id: "perfil-glosario", label: "Mi glosario", icon: BookA },
 ] as const;
 
 const field = "mt-1 block min-h-11 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 text-base text-[#37353e] focus-visible:outline-2 focus-visible:outline-[#594775]";
@@ -94,7 +96,7 @@ export function ProfileDialog({ email, onClose, onSaved }: { email: string; onCl
       </div>
       {loading ? <p className="mt-5 text-sm text-[#646072]" role="status">Cargando tu perfil…</p> : <>
         <nav aria-label="Qué puedes configurar aquí" data-testid="profile-shortcuts" className="z-10 -mx-4 mt-4 md:sticky md:top-0 border-y border-[#efe9e3] bg-white/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 sm:py-3">
-          <p className="hidden text-xs font-semibold text-[#646072] sm:block">Aquí configuras tus datos, firma, timbre, habilitación y pagos. Toca para ir directo:</p>
+          <p className="hidden text-xs font-semibold text-[#646072] sm:block">Aquí configuras tus datos, firma, timbre, habilitación, pagos y tu glosario del dictado. Toca para ir directo:</p>
           <div className="flex flex-wrap gap-2 sm:mt-2">
             {PROFILE_SHORTCUTS.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => goTo(id)} data-testid={`profile-go-${id.replace("perfil-", "")}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#dfd8d2] bg-[#fbf8f5] px-3 text-sm font-medium text-[#594775] hover:bg-[#f4ece5]"><Icon className="size-4" aria-hidden="true" />{label}</button>)}
           </div>
@@ -138,6 +140,7 @@ export function ProfileDialog({ email, onClose, onSaved }: { email: string; onCl
         <div id="perfil-timbre" className="mt-5 scroll-mt-4 md:scroll-mt-28 border-t border-[#efe9e3] pt-4"><SignatureEditor kind="timbre" compact/></div>
         <div id="perfil-habilitacion" className="mt-5 scroll-mt-4 md:scroll-mt-28 border-t border-[#efe9e3] pt-4"><PrestadorPanel/></div>
         <div id="perfil-pagos" className="mt-5 scroll-mt-4 md:scroll-mt-28 border-t border-[#efe9e3] pt-4" data-testid="profile-payments"><PaymentLinksSettings links={paymentLinks} className="space-y-4"/></div>
+        <div id="perfil-glosario" className="mt-5 scroll-mt-4 md:scroll-mt-28 border-t border-[#efe9e3] pt-4"><PersonalGlossaryPanel/></div>
         <p className="mt-3 text-xs text-[#6e6b7b]">Se mostrará como {form.firstName.trim() && form.lastName.trim() ? displayName(form) : `${form.title} Nombre Apellido`}.</p>
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {done && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{done}</p>}
