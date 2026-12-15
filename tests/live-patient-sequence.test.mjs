@@ -89,3 +89,17 @@ test("no conserva textos clínicos, ni confirma una emisión con solo guardar bo
  assert.ok(!JSON.stringify(t).includes("privado"));
  assert.equal(t.observe("save_clinical_review",{patientId:5},{saved:true,verified:true},7),undefined);
 });
+
+test("otro abono no hereda la confirmación de una orden terminada",()=>{
+ const t=new PatientTasks();
+ t.control(start,7);
+ const receipt={saved:true,verified:true,patientId:7};
+ const payment=flags=>t.observe("register_budget_payment",{patientId:7},{...receipt,...flags},7);
+ for(const flags of [{uncertain:true},{done:false},{ok:false},{verificationUnavailable:true},{patientId:8}]){
+  assert.equal(payment(flags).steps.register_budget_payment,"revisar");
+ }
+ payment({});
+ assert.ok(t.observe("create_appointment",{patientId:7},receipt,7).allVerified);
+ assert.equal(payment({saved:false,uncertain:true}),undefined);
+ assert.equal(payment({ok:false}),undefined);
+});

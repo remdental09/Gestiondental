@@ -131,13 +131,12 @@ export class PatientTasks {
     this.sync(patient,now);
     if(!task(name)||!this.states.has(name)||!id(patient)||args.patientId!==undefined&&args.patientId!==patient)return;
     if(name==="fill_clinical_document"&&!args.save&&!args.emit)return;
-    if(this.states.get(name)!=="verificado"){
-      const mismatch=value.patientId!==undefined&&value.patientId!==patient;
-      const verified=!mismatch&&!value.error&&!value.verificationFailed&&!value.verificationUnavailable&&!value.partial&&!value.blocked&&
-        !value.needsVoiceConfirmation&&!value.needsConfirmation&&value.verified===true&&
-        (value.saved===true||value.emitted===true)&&(!args.emit||value.emitted===true)&&(!args.email||value.emailed===true);
-      this.states.set(name,verified?"verificado":value.needsVoiceConfirmation||value.needsConfirmation?"confirmar":"revisar");
-    }
+    if(this.states.get(name)==="verificado")return;
+    const mismatch=value.patientId!==undefined&&value.patientId!==patient;
+    const verified=!mismatch&&!value.uncertain&&value.ok!==false&&value.done!==false&&!value.error&&!value.verificationFailed&&!value.verificationUnavailable&&!value.partial&&!value.blocked&&
+      !value.needsVoiceConfirmation&&!value.needsConfirmation&&value.verified===true&&
+      (value.saved===true||value.emitted===true)&&(!args.emit||value.emitted===true)&&(!args.email||value.emailed===true);
+    this.states.set(name,verified?"verificado":value.needsVoiceConfirmation||value.needsConfirmation?"confirmar":"revisar");
     return this.summary();
   }
 }
