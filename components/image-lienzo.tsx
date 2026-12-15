@@ -44,7 +44,6 @@ function FullImageView({ image, onClose, onStep }: { image: ClinicalImage; onClo
   </dialog>, document.body);
 }
 
- de la misma pantalla: árbol ordenado a un lado y la imagen elegida al otro, sin ventana emergente. */
 export function ImageLienzo({ images, initialSelectedId, onRemove, onClose }: { images: ClinicalImage[]; initialSelectedId?: number; onRemove: (id: number) => Promise<void>; onClose: () => void }) {
   const tree = useMemo(() => buildImageTree(images), [images]);
   const flat = useMemo(() => flattenImageTree(tree), [tree]);
