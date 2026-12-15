@@ -22,3 +22,15 @@ test("las piezas individuales se siguen mostrando", () => {
   assert.deepEqual(pending([{ label: "Obturación", amount: 100, teeth: [25, 36] }]),
     ["Obturación (2.5, 3.6)"]);
 });
+
+test("grupos, sextantes, cuadrantes y arcadas se muestran por su nombre", () => {
+  const zones = ["perm:molares", "perm:sext-2", "perm:cuad-1"];
+  const result = pending(zones.map(zone => ({
+    label: "Fluoración", amount: 100, zone, teeth: zoneTeeth(zone),
+  })));
+  assert.equal(result.length, 3);
+  for (const label of result) assert.doesNotMatch(label, /\d\.\d/);
+  assert.match(result[0], /Molares/);
+  assert.match(result[1], /Sextante 2/);
+  assert.match(result[2], /Cuadrante 1/);
+});
