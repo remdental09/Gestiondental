@@ -91,3 +91,15 @@ test("sin conexión no se informa que no existan registros",async()=>{
 test("numeración contradictoria se aclara antes de consultar",async()=>{
  assert.ok((await call("implantologia",{tooth:"2.6",numbering:"chile"})).nextQuestion);
 });
+
+test("la pieza consultada sirve como referencia y una consulta general descarta el foco",async()=>{
+ const ctx=new ClinicalContext();ctx.focus(patientId);
+ const same=()=>ctx.resolve({patientId,intent:"misma_pieza"},{current:()=>true});
+ const src=reply({implants:[implant]});
+ ctx.specialtyFocus(patientId,await call("implantologia",{tooth:"13"},src));
+ assert.equal((await same()).fdi,"2.5");
+ ctx.specialtyFocus(patientId,await call("implantologia",{},src));
+ assert.ok((await same()).nextQuestion);
+ ctx.specialtyFocus(patientId,{found:true,patientId:8,toothFDI:27});
+ assert.ok((await same()).nextQuestion);
+});

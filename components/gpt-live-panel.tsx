@@ -882,6 +882,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const validFocus=clinicalContext.current.checkpoint();
                   const active=()=>validFocus()&&samePatient();
                   const result=await specialtyRef.current?.(callArgs,active);
+                  if(active())clinicalContext.current.specialtyFocus(callArgs.patientId,result);
                   output=JSON.stringify(active()&&result?result:{found:false,error:"No pude verificar la ficha activa. Se descartó la consulta."});
                 } else if(item.name==="resolve_clinical_context"){
                   output=JSON.stringify(await clinicalContext.current.resolve(callArgs,{
