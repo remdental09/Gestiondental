@@ -92,8 +92,8 @@ export function PatientImportPanel() {
   }, [sheets, existingSet]);
 
   async function onFiles(list: FileList | null) {
-    if (!list?.length) return;
-    setReading(true); setError(""); setSummary(null); setConfirming(false);
+    if (!list?.length || reading || progress !== null) return;
+    setReading(true); setSheets([]); setError(""); setSummary(null); setConfirming(false);
     const next: Sheet[] = [];
     try {
       for (const file of Array.from(list)) {
@@ -114,6 +114,7 @@ export function PatientImportPanel() {
   const cellsOf = (s: Sheet, line: number): Array<[string, Cell]> => s.header.map((h, i) => [String(h ?? `Columna ${i + 1}`), s.rows[line - s.firstLine]?.[i] ?? ""]);
 
   async function runImport() {
+    if (reading || progress !== null || existing === null) return;
     setConfirming(false);
     const result: Summary = { pacientes: zero(), evoluciones: zero(), citas: zero(), noImportado: [], rejected: [], failedBatches: 0 };
     const reject = (s: Sheet, line: number, reason: string) => result.rejected.push({ file: s.file, sheet: s.sheet, line, reason, cells: cellsOf(s, line) });
