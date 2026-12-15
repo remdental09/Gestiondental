@@ -10,6 +10,7 @@ type Bridge = {
   wait:()=>Promise<void>;
 };
 const tabs = new Map([
+  ["coordinate_clinical_visit","evoluciones"],["complete_budget_treatment","presupuestos"],
   ["consult_patient_sequence","evoluciones"],["consult_specialty_record","evoluciones"],
   ["list_patient_budgets","presupuestos"],["preview_budget_pdf","presupuestos"],
   ["prepare_budget_email","presupuestos"],["prepare_budget_payment","pagos"],

@@ -1,0 +1,93 @@
+
+type Data=Record<string,unknown>;
+const steps=["evolucion","odontograma","especialidad","tratamiento","disponibilidad"] as const;
+type Step=typeof steps[number];
+type State="pendiente"|"confirmar"|"revisar"|"verificado"|"omitido";
+const record=(v:unknown):Data|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Data:null;
+const id=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0;
+const isStep=(v:unknown):v is Step=>steps.some(s=>s===v);
+const names:Record<Step,readonly string[]>={
+ evolucion:["save_clinical_review","save_reviewed_evolution","revise_existing_evolution"],
+ odontograma:["mark_teeth","set_tooth_status","set_tooth_surface"],
+ especialidad:["consult_specialty_record"],
+ tratamiento:["complete_budget_treatment"],
+ disponibilidad:["get_appointment_availability","search_agenda_availability"],
+};
+export const visitTool={
+ type:"function" as const,name:"coordinate_clinical_visit",strict:false,
+ description:"Coordina una orden de varios módulos de una misma atención. start indica solo los pasos solicitados, en orden. status informa el resultado, skip omite el paso actual sin deshacer nada, finish cierra el seguimiento. Ejecuta cada paso con su herramienta habitual y las autorizaciones correspondientes. No inventa datos clínicos.",
+ parameters:{type:"object",additionalProperties:false,required:["patientId","action"],properties:{
+ patientId:{type:"integer",minimum:1},action:{type:"string",enum:["start","status","skip","finish"]},
+ steps:{type:"array",minItems:2,maxItems:5,items:{type:"string",enum:[...steps]}}
+ }}};
+export class ClinicalVisit {
+ private patient?:number;
+ private states=new Map<Step,State>();
+ private until=0;
+ private reset(){this.patient=undefined;this.states.clear();this.until=0}
+ private sync(patient:unknown,now:number){if(now>=this.until||id(patient)&&patient!==this.patient)this.reset()}
+ private summary(){
+  const rows=Array.from(this.states);const next=rows.find(([,s])=>s!=="verificado"&&s!=="omitido");
+  return {steps:Object.fromEntries(rows),next:next?.[0]??null,finished:!!rows.length&&!next,
+   allVerified:!!rows.length&&rows.every(([,s])=>s==="verificado")};
+ }
+ control(args:Data,patient:unknown,now=Date.now()){
+  this.sync(patient,now);
+  if(!id(patient)||args.patientId!==patient)return {error:"Comprueba la ficha abierta."};
+  if(args.action==="finish"){const summary=this.summary();this.reset();return {...summary,closed:true}}
+  if(args.action==="start"){
+   if(!Array.isArray(args.steps)||args.steps.length<2||args.steps.length>5||!args.steps.every(isStep)||new Set(args.steps).size!==args.steps.length)return {error:"Indica pasos distintos y en orden."};
+   if(this.states.size&&!this.summary().finished)return {error:"Hay una atención pendiente. Consulta su estado antes de cerrarla.",...this.summary()};
+   this.reset();this.patient=patient;this.until=now+600000;
+   for(const s of args.steps as Step[])this.states.set(s,"pendiente");
+  }else if(args.action==="skip"){
+   const next=this.summary().next;if(!next)return {error:"No hay pasos pendientes."};
+   this.states.set(next,"omitido");
+  }else if(args.action!=="status")return {error:"Acción desconocida."};
+  return {active:!!this.states.size,...this.summary()};
+ }
+ before(name:string,args:Data,patient:unknown,now=Date.now()){
+  this.sync(patient,now);
+  const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
+  if(!step)return;
+  const stop=(message:string)=>({blocked:true,done:false,message,...this.summary()});
+  if(patient!==this.patient||args.patientId!==undefined&&args.patientId!==this.patient)return stop("Comprueba la ficha original.");
+  if(this.states.get(step)==="verificado"||this.states.get(step)==="omitido")return stop("Este paso ya se cerró. No lo repitas.");
+  if(this.summary().next!==step)return stop("Resuelve primero el paso pendiente de la atención.");
+  if(this.states.get(step)==="revisar")return stop("Relee el registro antes de repetir una escritura. Revisa o cierra el seguimiento.");
+ }
+ observe(name:string,value:Data,patient:unknown,now=Date.now()){
+  this.sync(patient,now);
+  if(patient!==this.patient||!id(patient))return;
+  const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
+  if(!step||this.summary().next!==step)return;
+  if(value.needsVoiceConfirmation||value.needsConfirmation){this.states.set(step,"confirmar");return this.summary()}
+  if(value.inProgress||value.nextQuestion||value.askTarget||value.ready)return;
+  const failed=!!(value.error||value.blocked||value.verificationFailed||value.uncertain||value.partial);
+  const ok=!failed&&(step==="especialidad"?value.found===true&&value.patientId===patient:
+   step==="disponibilidad"?typeof value.day==="string"&&(typeof value.available==="boolean"||value.available===null)&&value.calendarRefresh!=="failed":
+   value.verified===true&&(value.saved===true||value.updated===true||value.marked===true));
+  if(ok)this.states.set(step,"verificado");
+  else if(value.uncertain||value.verificationFailed||value.partial||value.saved===true||typeof value.applied==="number"&&value.applied>0||step==="disponibilidad"&&failed)this.states.set(step,"revisar");
+  return this.summary();
+ }
+}
+
+// Relectura exclusiva del folio y la fila elegidos. La escritura usa la versión del servidor.
+export type TreatmentRow={budgetId:number;index:number;label:string;doneOn?:string};
+export function selectTreatment(budgets:unknown,patientId:number,budgetId:number,index:number):TreatmentRow|null{
+ if(!Array.isArray(budgets)||!id(patientId)||!id(budgetId)||!Number.isSafeInteger(index)||index<0)return null;
+ const b=budgets.map(record).find(x=>x?.id===budgetId&&x.patientId===patientId);
+ if(!b||b.isAlternative||/anul|rechaz/i.test(String(b.status))||!Array.isArray(b.items))return null;
+ const item=record(b.items[index]);
+ if(!item||typeof item.label!=="string"||!item.label.trim()||item.doneOn||item.status==="desevolucion")return null;
+ return {budgetId,index,label:item.label};
+}
+export const treatmentTool={
+ type:"function" as const,name:"complete_budget_treatment",strict:false,
+ description:"Marca como realizada una prestación expresamente indicada. Identifica primero folio e índice con list_patient_budgets. La primera llamada pregunta por voz y no guarda. Tras el sí repite los mismos datos con confirmationId.",
+ parameters:{type:"object",additionalProperties:false,required:["patientId","budgetId","index","doneOn"],properties:{
+ patientId:{type:"integer",minimum:1},budgetId:{type:"integer",minimum:1},index:{type:"integer",minimum:0},
+ doneOn:{type:"string",description:"Fecha de realización AAAA-MM-DD"}
+ }}};
+

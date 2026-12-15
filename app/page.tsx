@@ -1,4 +1,5 @@
 "use client";
+import { selectTreatment } from "@/lib/live-clinical-visit";
 
 import { TramoFields } from "@/components/tramo-fields";
 import { changedMinutes, endOf, tramoMinutes } from "@/lib/tramo";
@@ -75,7 +76,7 @@ import { PatientPaymentsTab } from "@/components/patient-payments-tab";
 import type { PaymentSchedule, PaymentScheduleAllocation } from "@/lib/payment-schedule";
 import { PatientFinanceSummary } from "@/components/patient-finance-summary";
 import { beginBudgetCreation, readPendingBudgetCreation, clearBudgetCreation, beginToothDictation, clearToothDictation } from "@/lib/budget-creation-client";
-import { budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
+import { validIsoDate, budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
 import { cartola, splitAcross, type Allocation } from "@/lib/payment-allocation";
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { buildAppUrl, parseAppUrl, resolveAppUrl, type ParsedAppUrl } from "@/lib/app-url";
@@ -1359,8 +1360,50 @@ export default function Home(){
     });
     return current()?result:{found:false,error:"La ficha cambió durante la consulta."};
   };
+  const visitTreatmentReview=useRef<{key:string;version:string;scope:string;expires:number}|null>(null);
+  const visitTreatmentBusy=useRef(false);
+  const visitTreatmentUncertain=useRef(new Set<string>());
   const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     if(!patient||section!=="Ficha clínica"||args.patientId!==selectedId||!tabAllowed(spaceRole,"presupuestos"))return {ok:false,message:"Abre la ficha exacta y comprueba el paciente."};
+    if(name==="complete_budget_treatment"){
+      const patientId=selectedId,scope=budgetScopeRef.current;
+      const {budgetId,index,doneOn}=args;
+      const fail=(message:string,uncertain=false)=>({saved:false,verified:false,message,uncertain});
+      if(!tabAllowed(spaceRole,"presupuestos")||!/^[a-f0-9]{64}$/.test(scope)||typeof budgetId!=="number"||!Number.isSafeInteger(budgetId)||budgetId<1||typeof index!=="number"||!Number.isSafeInteger(index)||index<0||typeof doneOn!=="string"||!validIsoDate(doneOn)||doneOn>chileTodayIso())return fail("Indica el folio, la fila y una fecha válida no futura.");
+      const key=JSON.stringify([scope,patientId,budgetId,index,doneOn]);
+      const current=()=>selectedIdRef.current===patientId&&budgetScopeRef.current===scope;
+      if(visitTreatmentBusy.current||visitTreatmentUncertain.current.has(key))return fail("Hay un guardado en curso o sin verificar. Revisa el presupuesto antes de repetir.",true);
+      const fresh=async()=>{
+        const r=await fetch("/api/clinical",{cache:"no-store",credentials:"same-origin"});
+        if(!r.ok)throw new Error("No pude releer el presupuesto.");
+        const d=await r.json() as ClinicalLoadResponse;
+        if(!current()||d.viewer?.budgetCreationScope!==scope)throw new Error("Cambió la ficha o la clínica.");
+        return d.budgets.find(b=>b.id===budgetId&&b.patientId===patientId);
+      };
+      visitTreatmentBusy.current=true;
+      let sent=false;
+      try{
+        const budget=await fresh(),item=budget?.items[index];
+        if(!selectTreatment(budget?[budget]:[],patientId,budgetId,index))return fail("La prestación ya está realizada o no es válida.");
+        if(!budget||budget.isAlternative||/anul|rechaz/i.test(budget.status)||!item)return fail("La prestación no pertenece a un plan principal vigente.");
+        if(item.doneOn)return fail("La prestación ya está realizada. No se repitió el cambio.");
+        const version=budgetVersionData(budget);
+        if(!approved){
+          visitTreatmentReview.current={key,version,scope,expires:Date.now()+120000};
+          return {saved:false,question:"¿Marco como realizada "+item.label+" del folio "+budgetId+" con fecha "+doneOn+"?"};
+        }
+        const review=visitTreatmentReview.current;visitTreatmentReview.current=null;
+        if(!review||review.key!==key||review.scope!==scope||review.expires<Date.now()||review.version!==version)return fail("Cambió la prestación o venció la revisión. Solicita una nueva confirmación.");
+        const data=await persist({action:"setBudgetItemDone",patientId,budgetId,index,done:true,doneOn,expectedBudgetVersion:version,expectedBudgetScope:scope},()=>{if(!current())throw new Error("Cambió la ficha.");sent=true;});
+        if(current()&&data.budget)setBudgets(previous=>previous.map(b=>b.id===budgetId?data.budget:b));
+        const check=await fresh();
+        if(check?.items[index]?.doneOn!==doneOn||check.items[index].label!==item.label)throw new Error("No se pudo verificar el resultado.");
+        return {saved:true,verified:true,patientId,budgetId,index,doneOn};
+      }catch{
+        if(sent)visitTreatmentUncertain.current.add(key);
+        return fail(sent?"El resultado quedó sin verificar. Revisa el folio antes de repetir.":"No se pudo comprobar la prestación.",sent);
+      }finally{visitTreatmentBusy.current=false;}
+    }
     if(name==="open_payment_receipt_scanner"){
       if(!tabAllowed(spaceRole,"pagos")||savingRef.current||voicePaymentReview.current?.stage==="saving"||voicePaymentReview.current?.stage==="uncertain")return {ok:false,opened:false,message:"No se puede abrir el escáner mientras hay otro guardado pendiente o sin permisos de pago."};
       const target=patientBudgets.find(b=>b.id===args.budgetId&&b.patientId===selectedId&&!b.isAlternative&&!/anul|rechaz/i.test(b.status));
