@@ -20,3 +20,15 @@ test("dictado sin ID fija el paciente inicial y rechaza un cambio mientras esper
  assert.equal(patientGuard(undefined,undefined,()=>7,()=>true)(),false);
  assert.equal(patientGuard(7,undefined,()=>7,()=>true)(7),true);
 });
+
+import {askVoiceConfirmation,takeVoiceConfirmation} from "../lib/live-voice-confirm.ts";
+test("salida solo con la misma revisión, paciente, destino y sesión",()=>{
+ const route={sourcePatient:7,section:"Agenda",epoch:1,editRevision:2};
+ for(const key of Object.keys(route)){
+  const {confirmationId}=askVoiceConfirmation("open_section",route,"¿Salir?");
+  assert.equal(takeVoiceConfirmation("open_section",{...route,confirmationId,[key]:"otro"}),false);
+ }
+ const {confirmationId}=askVoiceConfirmation("open_section",route,"¿Salir?");
+ assert.equal(takeVoiceConfirmation("open_section",{...route,confirmationId}),true);
+ assert.equal(takeVoiceConfirmation("open_section",{...route,confirmationId}),false);
+});

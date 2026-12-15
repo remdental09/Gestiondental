@@ -45,12 +45,16 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
   return "La pantalla cambió o no terminó de cargar. Verifica la ficha antes de continuar. No se ejecutó la operación.";
 }
 
+let revision=0;
+export const navigationRevision=()=>revision;
 const edits=new WeakMap<Element,string>();
 const editable='main textarea,main input:not([type="search"]):not([type="hidden"]),main [contenteditable="true"],main form select';
 export function watchLiveEdits(root:Document){
   const remember=(event:Event)=>{
     const field=event.target;
-    if(!(field instanceof Element)||!field.matches(editable)||edits.has(field))return;
+    if(!(field instanceof Element)||!field.matches(editable))return;
+    revision++;
+    if(edits.has(field))return;
     if(/buscar|filtrar|búsqueda/i.test([field.getAttribute("placeholder"),field.getAttribute("aria-label")].join(" ")))return;
     if(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement){
       edits.set(field,field instanceof HTMLInputElement&&["checkbox","radio"].includes(field.type)?String(field.defaultChecked):field.defaultValue);
@@ -61,7 +65,7 @@ export function watchLiveEdits(root:Document){
   return ()=>{root.removeEventListener("beforeinput",remember,true);root.removeEventListener("input",remember,true);};
 }
 
-export function navigationBlocked(root:Document):boolean {
+export function blockingDialog(root:Document):boolean {
   // Cerrar solamente el comprobante de correo ya enviado. No descartar borradores ni alertas.
   const sent=root.querySelector('[data-testid="appointment-mail-dialog"]');
   if(sent?.querySelector('[data-testid="appointment-mail-sent"]')?.textContent?.trim() &&
@@ -69,6 +73,10 @@ export function navigationBlocked(root:Document):boolean {
     sent.querySelector<HTMLElement>('[data-slot="dialog-close"]')?.click();
   }
   if(root.querySelector('[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"]),dialog[open],[aria-busy="true"][data-clinical-form]'))return true;
+  return false;
+}
+export function navigationBlocked(root:Document):boolean {
+  if(blockingDialog(root))return true;
   return Array.from(root.querySelectorAll(editable)).some(node=>{
     if(!node.getClientRects().length)return false;
     const original=edits.get(node);

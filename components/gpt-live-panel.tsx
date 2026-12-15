@@ -1,6 +1,6 @@
 "use client";
 
-import { navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
+import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { useKeepAwake } from "@/components/use-keep-awake";
@@ -840,17 +840,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." });
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
-              const voiceApproved = !retryReasoning && !engineCall && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
+              const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
+              const voiceApproved = !retryReasoning && !engineCall && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : !liveNavigationNames.has(item.name) && takeVoiceConfirmation(item.name, callArgs));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               if (!retryReasoning && !engineCall) try {
-                const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
+                const { dialogs } = await withVoiceDialogs(voiceApproved && !liveNavigationNames.has(item.name) && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
                 const requiresPatient=["structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
                 if(requiresPatient && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
-                const hasPendingWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||navigationBlocked(document);
+                const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
+                const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
                 const routeProblem = imageAlreadySelected ? null : await routeLiveContext(item.name,callArgs,{
                   screen:()=>screenRef.current,
                   active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
@@ -1078,9 +1080,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const navigate = navigateRef.current;
                   trace.add("context",target&&navigate?"ok":"blocked");
                   // Destino fuera del mapa: se rechaza con la lista válida para que Niza se corrija sola.
+                  const exitApproved=takeVoiceConfirmation(item.name,scopeNavigation());
+                  if(target && navigate && !exitApproved && !protectedWork() && navigationBlocked(document)){
+                    output=JSON.stringify(askVoiceConfirmation(item.name,scopeNavigation(),"Hay campos editados y no puedo comprobar si se guardaron. Si cambias de pantalla podrías perder los cambios. ¿Quieres salir de todos modos?"));
+                    return;
+                  }
                   const result: NavigationResult & { validDestinations?: string[] } = !target
                     ? { shown: false, ...liveNavigationProblem(item.name, navArgs) }
-                    : hasPendingWork() ? {shown:false,message:"Hay una edición o ventana abierta. Conservé su contenido. Revisa el estado y ofrece terminarla por voz."}
+                    : protectedWork() ? {shown:false,message:"Hay una edición o ventana abierta. Conservé su contenido. Revisa el estado y ofrece terminarla por voz."}
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
                   trace.add("navigation",result.shown?"ok":"failed");
                   setNavigationMessage(result.message);
