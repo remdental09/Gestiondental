@@ -18,9 +18,11 @@ test('el control de despertar queda debajo del asistente y el diagnóstico se de
   assert.match(detail, /onClick=\{wake\.clearDiagnostic\}/);
 });
 test('ayuda es un botón circular sin texto persistente', () => {
-  const button = help.match(/<button[^>]*data-testid="help-open"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  const button = help.match(/<button\b[^\n]*data-testid="help-open"[^>]*>[\s\S]*?<\/button>/)?.[0];
   assert.ok(button);
   assert.match(button, /size-9/);
+  assert.match(button, /rounded-full/);
+  assert.match(button, /<CircleHelp\b/);
   assert.match(button, /aria-label="Abrir Ayuda"/);
   assert.doesNotMatch(button, /<span/);
 });
