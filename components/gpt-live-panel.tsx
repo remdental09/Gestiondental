@@ -891,7 +891,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(item.name==="clinical_preferences"){
+                if(item.name==="review_clinical_alerts"){
+                  const pid=callArgs.patientId;
+                  if(typeof pid!=="number"||screenRef.current?.patientId!==pid)output=JSON.stringify({error:"Abre la ficha correcta."});
+                  else {
+                    const res=await fetch("/api/niza-clinical-alerts",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId:pid,proposed:callArgs})});
+                    output=JSON.stringify(res.ok?await res.json():{error:"No se pudieron revisar los avisos."});
+                  }
+                } else if(item.name==="clinical_preferences"){
                   const response=await fetch("/api/niza-preferences",callArgs.action==="list"
                     ? {cache:"no-store",credentials:"same-origin"}
                     : {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
@@ -1431,6 +1438,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (update?.action === "start" && update.kind) setTask({ kind: update.kind, at: Date.now() });
                 else if (update?.action === "clear") setTask(null);
               } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
+              // Los avisos son de lectura y nunca interrumpen el resultado de la operación.
+              if(!taskStop&&!retryReasoning&&["get_clinical_review_plan","save_clinical_review","mark_teeth","complete_budget_treatment"].includes(item.name)){
+                const pid=callArgs.patientId;
+                if(typeof pid==="number"&&screenRef.current?.patientId===pid){
+                  try{
+                    const value=JSON.parse(output) as Record<string,unknown>;
+                    const review=item.name==="get_clinical_review_plan"?value:undefined;
+                    const res=await fetch("/api/niza-clinical-alerts",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
+                      body:JSON.stringify({patientId:pid,proposed:review?{body:review.body,clinicalDate:review.clinicalDate}:undefined}),signal:AbortSignal.timeout(8000)});
+                    if(res.ok&&screenRef.current?.patientId===pid&&orchestratorRef.current.isCurrent(operationEpoch)){
+                      const result=await res.json() as {alerts?:unknown[]};
+                      if(result.alerts?.length)output=JSON.stringify({...value,clinicalAlerts:result.alerts,alertInstruction:"Menciona brevemente los avisos relevantes y continúa la tarea solicitada."});
+                    }
+                  }catch{/* La revisión de avisos no impide continuar. */}
+                }
+              }
               // Estado común, sin sustituir el resultado específico de cada motor ni afirmar verificación inexistente.
               try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
               const failure = liveFailureMessage(output);
