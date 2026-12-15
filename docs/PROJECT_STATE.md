@@ -10,6 +10,7 @@
 ## Niza administrativo y jornada de voz (15 de diciembre de 2026)
 - `lib/live-admin.ts`: `get_cash_status` (caja de hoy) y `list_call_lists` («a quién llamar»), solo lectura, en el motor de gestión. No abren ni cierran la caja, no anotan movimientos, no envían mensajes ni marcan contactos; no leen teléfonos.
 - Aranceles ya estaba cubierto por `search_budget_tariffs`. Siguen sin herramienta propia Inventario y Dashboard (solo se abren). Endodoncia, implantología, ortodoncia y CAD/CAM se leen por voz pero se llenan a mano, por decisión del cirujano dentista (endograma a mano).
+- Recuperación autónoma (`lib/niza-recovery.ts`), segunda parte: toda falla trae `cause`/`causeText` (sin conexión, tiempo agotado, servicio caído, permisos…) para que Niza diga qué falló; una cita nueva con respuesta perdida se cuenta antes y después y no se crea dos veces; la agenda de hasta 7 días cae a las citas internas por día (alcance parcial, Google sin comprobar). Las demás escrituras siguen sin reintentarse.
 - Guion de validación con voz real: `docs/NIZA-JORNADA.md`. Pendiente que lo recorra el cirujano dentista; la prueba automática no la reemplaza.
 
 ## Memoria que aprende de cada usuario, etapa 1: glosario personal del dictado (15 de diciembre de 2026)
