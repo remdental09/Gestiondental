@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SCROLL_KEYS, isEditingElement, reviewScrollOptions, shouldScrollToReview } from "@/lib/dictation/review-scroll";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } from "@/app/clinical-data";
@@ -1422,6 +1423,23 @@ export function ClinicalDictation({
   const contradictions = useMemo(() => (proposal ? clinicalContradictions(proposal, teeth) : []), [proposal, teeth]);
   const updateDx = (id: string, patch: Partial<ReviewDiagnosis>) => setDxItems((current) => current.map((entry) => entry.id === id ? { ...entry, ...patch } : entry));
 
+  // Al llegar la corrección (botón o Niza), la ventana baja sola al marco verde de la nota redactada.
+  const evolutionSectionRef = useRef<HTMLElement | null>(null);
+  const userScrollAt = useRef<number | null>(null);
+  const markUserScroll = () => { userScrollAt.current = Date.now(); };
+  useEffect(() => {
+    if (!open || !outcome?.proposal.evolution) return;
+    const frame = requestAnimationFrame(() => {
+      const target = evolutionSectionRef.current;
+      if (!target) return;
+      const sinceUserScrollMs = userScrollAt.current === null ? null : Date.now() - userScrollAt.current;
+      if (!shouldScrollToReview({ hasEvolution: true, editing: isEditingElement(document.activeElement as HTMLInputElement | null), sinceUserScrollMs })) return;
+      const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView(reviewScrollOptions(reduceMotion));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, outcome]);
+
   useEffect(() => {
     if (!listening || !transcriptBoxRef.current) return;
     transcriptBoxRef.current.scrollTop = transcriptBoxRef.current.scrollHeight;
@@ -1432,7 +1450,7 @@ export function ClinicalDictation({
       ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#6c5883] via-[#594775] to-[#4b3b62] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(89,71,117,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#725f89] hover:via-[#614e7c] hover:to-[#524167] hover:shadow-[0_18px_38px_-18px_rgba(89,71,117,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6 max-sm:mr-0 max-sm:size-5" /><span className="max-sm:hidden">Dictar nueva evolución</span></Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
-      <DialogContent data-live-saved={result?.ok ? "true" : undefined} data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
+      <DialogContent data-live-saved={result?.ok ? "true" : undefined} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={(event) => { if (SCROLL_KEYS.has(event.key) && !isEditingElement(event.target as HTMLInputElement)) markUserScroll(); }} data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{amend ? "Sumar a esta sesión" : "Dictado de una sesión nueva"}</DialogTitle>
           <DialogDescription>Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>
@@ -1506,7 +1524,7 @@ export function ClinicalDictation({
                 <span>Confirmo que este dictado corresponde a {patientName}. Si no, cierra y abre la ficha correcta.</span>
               </label>
             </section>}
-            <section className="rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-evolution">
+            <section ref={evolutionSectionRef} className="scroll-mt-4 rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-evolution">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-semibold">Evolución clínica de hoy{proposal.evolutionKind ? <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">{proposal.evolutionKind.label}</span> : null}</h3>
               </div>
