@@ -673,7 +673,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
   const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession("wake"); }, releaseMicHold);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
-  const wakeControl = desktopWake && (
+  const wakeControl = (compact = false) => desktopWake && (
     <div className="flex max-w-52 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
       <div className="flex items-center gap-1">
         <button type="button" aria-pressed={wake.armed} data-testid="niza-wake-toggle"
@@ -689,7 +689,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </button>
         {(wake.armed || wake.notice) && <details className="relative">
           <summary aria-label="Estado y prueba de despertar a Niza" title="Estado del micrófono y prueba de la frase de activación" className="flex size-7 cursor-pointer list-none items-center justify-center rounded-full border border-[#ded8e6] bg-white text-xs font-semibold shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] [&::-webkit-details-marker]:hidden">i</summary>
-          <div className="absolute bottom-full right-0 z-40 mb-2 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-[#ded8e6] bg-white p-3 text-left text-xs shadow-lg">
+          <div className={`${compact ? "absolute bottom-full right-0 z-40 mb-2" : "mt-1"} w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-[#ded8e6] bg-white p-3 text-left text-xs shadow-lg`}>
             {wake.notice && <p role="status" className="mb-2">{wake.armed && !wakeReady ? "Detector en pausa" : wake.notice}</p>}
             {wake.armed && wakeReady && (wakeListening || wake.diagnostic) && <div>
           <button type="button" className="underline" onClick={wake.testPhrase} disabled={wake.diagnostic?.phase === "waiting" || wake.audioState === "starting"}>Probar frase de activación</button>
@@ -707,7 +707,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       </div>
       {wake.armed && wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-phrase">Di «Niza, despierta».</p>}
       {wake.armed && !wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status">{wakeReady ? "Preparando escucha…" : "Escucha en pausa"}</p>}
-      {!wake.armed && wake.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status" title={wake.notice}>{wake.notice === "Escucha desactivada." ? "Niza dormida" : "Ver estado (i)"}</p>}
+      {!wake.armed && wake.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status" title={wake.notice}>{"Revisar estado (i)"}</p>}
     </div>
   );
 
@@ -1800,7 +1800,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const busyState = voiceStatus === "starting" || voiceStatus === "closing";
     return (
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center-safe gap-4 overflow-y-auto bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden" role="region" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
-        {wakeControl}
+        {wakeControl()}
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
           <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? "Niza te escucha. Pregunta con calma." : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
@@ -1831,7 +1831,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   if (compactView) {
     return (
       <div className="fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+4px)] left-3 right-24 z-30 flex items-center gap-2 rounded-full border border-[#e2dfea] bg-white/95 py-1.5 pl-4 pr-1.5 shadow-lg backdrop-blur print:hidden" role="status" aria-live="polite" data-testid="niza-compact">
-        {wakeControl}
+        {wakeControl()}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
         <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]"><p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="min-h-11 shrink-0 rounded-full bg-[#b42332] px-4 text-sm font-semibold text-white disabled:opacity-60" data-testid="niza-compact-finish">Terminar</button>
@@ -1844,25 +1844,25 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
         {handoffStatus}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
-        <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
+        <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm sm:flex-row" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
           <button type="button" onClick={() => { changeZoom("in"); void zoomScreenWithImage("in"); }} aria-label="Agrandar la pantalla y la imagen abierta" title="Agrandar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>
           <button type="button" onClick={() => { changeZoom("reset"); void zoomScreenWithImage("reset"); }} aria-label={"Tamaño normal. Ahora " + zoomPercent + " por ciento"} title="Volver al tamaño normal" className="min-w-7 rounded-full px-0.5 text-[10px] font-medium leading-4 text-[#473a6d] hover:bg-[#f3eef9]" data-testid="niza-zoom-reset">{zoomPercent}%</button>
           <button type="button" onClick={() => { changeZoom("out"); void zoomScreenWithImage("out"); }} aria-label="Achicar la pantalla y la imagen abierta" title="Achicar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-out">−</button>
         </div>
-        <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Ahora Niza abre en la pantalla lo que le pides. Toca para que solo te hable." : "Ahora Niza solo te habla y muestra algo únicamente si se lo pides. Toca para que abra pantallas."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm hover:bg-white">Niza manos libres</button>
+        <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Activar Niza manos libres: conversa sin abrir pantallas automáticamente." : "Niza manos libres está activa: conversa sin abrir pantallas automáticamente. Toca para volver al modo con pantalla."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm hover:bg-white">Niza manos libres</button>
         <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Conversa con Niza e interactúa con SpeakDent mediante la voz." className="flex size-10 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-1.5 sm:px-3 sm:text-xs sm:font-semibold" data-testid="gpt-live-floating-start">
           <Mic className="size-5 sm:size-4" aria-hidden="true" />
           <span className="hidden sm:inline">Niza · asistente de voz</span>
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
-        {wakeControl}
+        {wakeControl(true)}
       </div>
     );
   }
 
   return (
     <section className={floating ? "fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+52px)] right-3 z-30 max-h-[min(46dvh,420px)] w-[min(calc(100vw-5.5rem),300px)] space-y-2.5 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-3 shadow-xl print:hidden sm:bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] sm:right-4 sm:max-h-[70vh] sm:w-[min(calc(100vw-2rem),380px)] sm:space-y-3 sm:p-4" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
-      {wakeControl}
+      {wakeControl()}
       {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">Asistente de voz</h2>{sessionOpen && !launcher && launcherUsedRef.current && <p role="status" className="rounded-lg bg-[#f3eae0] px-3 py-2 text-sm font-medium text-[#473a6d]" data-testid="niza-return-hint">{VIEW_RETURN_HINT}</p>}{creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">Niza · mi consumo</h2>
