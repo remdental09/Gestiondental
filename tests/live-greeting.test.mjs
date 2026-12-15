@@ -67,7 +67,8 @@ test('saludo personal solo al primer acceso o tras dos horas completas', () => {
   assert.equal(shouldGreetAfterIdle(previous(GREETING_IDLE_MS + 1), now), true);
   assert.equal(shouldGreetAfterIdle(previous(-1), now), false);
   assert.equal(shouldGreetAfterIdle('invalid', now), false);
-  assert.match(RESUME_WITHOUT_GREETING, /No saludes/);
+  assert.match(RESUME_WITHOUT_GREETING, /Saluda en voz alta/);
+  assert.match(RESUME_WITHOUT_GREETING, /Evita responder únicamente «Te escucho»/);
   assert.match(RESUME_WITHOUT_GREETING, /tarea pendiente/);
 });
 
