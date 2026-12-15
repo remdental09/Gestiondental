@@ -30,6 +30,7 @@ export function ConfiguracionPanel() {
   const [tables, setTables] = useState<Partial<Record<CsvKind, Row[]>>>({});
   const [ignored, setIgnored] = useState<string[]>([]);
   const [readError, setReadError] = useState("");
+  const [reading, setReading] = useState(false);
   const [numbering, setNumbering] = useState<Numbering | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -40,10 +41,11 @@ export function ConfiguracionPanel() {
   // Las piezas 1–16 se leen igual en ambas numeraciones; el ejemplo usa una inferior (17–32) para que la diferencia se vea.
   const zoneNumber = useMemo(() => commonZoneNumber(tables.tratamientos ?? [], 17) ?? commonZoneNumber(tables.tratamientos ?? []), [tables]);
   const result = useMemo(() => (loaded && (!askNumbering || numbering) ? buildImport(tables, numbering) : null), [tables, numbering, loaded, askNumbering]);
-  const busy = progress !== null;
+  const busy = reading || progress !== null;
 
   async function onFiles(files: FileList | null) {
-    if (!files?.length) return;
+    if (!files?.length || busy) return;
+    setReading(true); setTables({}); setIgnored([]);
     setReadError(""); setReport(null); setConfirming(false); setNumbering(null);
     try {
       const sources: Array<{ name: string; data: Uint8Array }> = [];
@@ -66,11 +68,11 @@ export function ConfiguracionPanel() {
     } catch (error) {
       setTables({}); setIgnored([]);
       setReadError(error instanceof Error ? error.message : "No se pudo leer el archivo.");
-    }
+    } finally { setReading(false); }
   }
 
   async function runImport() {
-    if (!result) return;
+    if (!result || busy) return;
     setConfirming(false); setReport(null);
     const groups = chunkBundles(result.bundles);
     const totals: Counts = {};
@@ -103,17 +105,28 @@ export function ConfiguracionPanel() {
         <p className="text-sm text-[#6e6b7b]">Ajustes de tu cuenta y de la plataforma.</p>
       </div>
 
+      <section className="space-y-3 rounded-xl border border-[#ddd4cd] bg-[#fdfaf8] p-4 sm:p-5" aria-labelledby="migracion-titulo" data-testid="migracion-guia">
+        <h3 id="migracion-titulo" className="text-lg font-semibold text-[#39304a]">Trae tu clínica a SpeakDent</h3>
+        <p className="text-sm text-[#534f61]">Conserva una copia de tus archivos originales. Exporta los datos desde tu sistema anterior y elige el importador según el formato disponible.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <a href="#importar-pacientes-titulo" className="block rounded-lg border border-[#ddd4cd] bg-white p-3 text-sm text-[#39304a]"><span className="block font-semibold text-[#594775]">Excel o CSV con columnas variadas</span><span className="mt-1 block">Pacientes, evoluciones y citas. Revisa la correspondencia de columnas y descarga las filas rechazadas.</span></a>
+          <a href="#importar-titulo" className="block rounded-lg border border-[#ddd4cd] bg-white p-3 text-sm text-[#39304a]"><span className="block font-semibold text-[#594775]">ZIP o CSV de exportación estructurada</span><span className="mt-1 block">Pacientes, planes, evoluciones, pagos y aranceles cuando se reconozcan sus columnas.</span></a>
+        </div>
+        <p className="text-sm text-[#534f61]"><strong>Antes de confirmar:</strong> comprueba la identidad, las fechas y la numeración dental. Después compara los resultados con tu sistema anterior, especialmente los pagos y saldos.</p>
+        <p className="text-xs text-[#6e6b7b]">Las radiografías, los documentos adjuntos, el odontograma y el periodontograma históricos no se transfieren automáticamente con estos importadores. No elimines el respaldo original.</p>
+      </section>
+
       <PatientImportPanel />
 
       <section className="space-y-4 rounded-xl border border-[#ece4dd] bg-white p-5" aria-labelledby="importar-titulo">
         <div>
           <h3 id="importar-titulo" className="text-base font-semibold text-[#39304a]">Importar desde otra plataforma</h3>
-          <p className="mt-1 text-sm text-[#6e6b7b]">Sube la exportación completa (.zip) o los archivos .csv: pacientes, planes de tratamiento, evoluciones, pagos y aranceles. Se leen aquí en tu navegador y nada se guarda hasta que confirmes. Puedes repetirlo sin duplicar fichas.</p>
+          <p className="mt-1 text-sm text-[#6e6b7b]">Sube la exportación completa (.zip) o los archivos .csv: pacientes, planes de tratamiento, evoluciones, pagos y aranceles. Se leen aquí en tu navegador y nada se guarda hasta que confirmes. Revisa las coincidencias de identidad antes de repetir una importación.</p>
         </div>
 
         <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-[#bfb9ca] bg-[#fdfaf8] p-4 text-sm font-medium text-[#594775] hover:bg-[#f9f3ee]">
           <FileUp className="size-5" aria-hidden />
-          <span>Elegir archivo .zip o .csv</span>
+          <span>{reading ? "Leyendo archivos…" : "Elegir archivo .zip o .csv"}</span>
           <input type="file" multiple accept=".zip,.csv,application/zip,text/csv" className="sr-only" disabled={busy} data-testid="importar-archivos" onChange={event => { void onFiles(event.target.files); event.target.value = ""; }} />
         </label>
         {readError && <p role="alert" className="text-sm text-[#a23b4a]">{readError}</p>}
@@ -160,7 +173,7 @@ export function ConfiguracionPanel() {
                 {!confirming && !busy && <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" onClick={() => setConfirming(true)} data-testid="importar-iniciar">Importar</Button>}
                 {confirming && (
                   <div className="space-y-2 rounded-lg border border-[#ece4dd] p-3" role="alertdialog" aria-label="Confirmar importación">
-                    <p className="text-sm text-[#39304a]">Se crearán las fichas, planes, evoluciones y pagos de arriba en tu cuenta. Si una ficha ya existe (mismo documento) se completa sin duplicar.</p>
+                    <p className="text-sm text-[#39304a]">Se crearán las fichas, planes, evoluciones y pagos de arriba en tu cuenta. Si una ficha coincide por documento, se completan datos faltantes. Los registros sin documento requieren especial revisión.</p>
                     <div className="flex gap-2">
                       <Button type="button" size="sm" className="bg-[#594775] hover:bg-[#4b3b62]" onClick={() => void runImport()} data-testid="importar-confirmar">Confirmar e importar</Button>
                       <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(false)}>Cancelar</Button>
@@ -190,7 +203,7 @@ export function ConfiguracionPanel() {
             </ul>
             {report.verified && <p className="pt-1">Comprobado en tu cuenta: {report.verified.pacientes} fichas importadas, {report.verified.planes} planes, {report.verified.evoluciones} evoluciones y {report.verified.pagos} pagos.</p>}
             {report.verifyError && <p className="pt-1 text-[#6b4e12]">No pude comprobar lo guardado; revisa las fichas antes de dar la importación por buena.</p>}
-            {(report.failedGroups > 0 || (report.totals.failed ?? 0) > 0) && <p className="pt-1 text-[#8a2f3c]">{report.failedGroups + (report.totals.failed ?? 0)} grupos o fichas no se pudieron importar. Vuelve a subir los archivos: lo que ya está guardado no se duplica.</p>}
+            {(report.failedGroups > 0 || (report.totals.failed ?? 0) > 0) && <p className="pt-1 text-[#8a2f3c]">{report.failedGroups + (report.totals.failed ?? 0)} grupos o fichas no se pudieron importar. Conserva los archivos y revisa qué registros se guardaron antes de reintentar.</p>}
           </div>
         )}
       </section>
