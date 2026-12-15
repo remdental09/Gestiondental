@@ -1243,7 +1243,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     const result = await response.json() as {error?:string;note?:{id:number}};
                     if (!response.ok || result.note?.id !== evolutionId) throw new Error(result.error || "No se pudo confirmar la corrección.");
                     const verified = await trace.run("post_read",async()=>{try{return await read();}catch{return read();}},v=>v.found&&v.evolution?.id===evolutionId&&v.evolution.status!=="anulada"&&v.evolution.body===args.body&&v.evolution?.title===title?"ok":"failed");
-                    if (!verified.found || verified.evolution?.id !== evolutionId || verified.evolution.status === "anulada" || verified.evolution.body !== args.body || verified.evolution?.title !== title) throw new Error("La corrección no pudo verificarse en la ficha.");
+                    if (!verified.found || verified.evolution?.id !== evolutionId || verified.evolution.status === "anulada" || verified.evolution?.body !== args.body || verified.evolution?.title !== title) throw new Error("La corrección no pudo verificarse en la ficha.");
                     window.dispatchEvent(new Event("gd-clinical-updated"));
                     void fetch("/api/drive/sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId}),keepalive:true}).catch(() => undefined);
                     setReviewMessage("Evolución corregida en el mismo registro. Revisa el odontograma si cambiaste piezas o procedimientos.");
