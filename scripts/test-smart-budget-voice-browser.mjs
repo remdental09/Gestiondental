@@ -76,6 +76,43 @@ try{
   const stillBlocked=await voice("prepare_budget_email");assert.equal(stillBlocked.uncertain,true);assert.equal(sent,2);
   await page.screenshot({path:resolve(out,name+"-voz-pdf.png"),fullPage:true});
   console.log(name+": PDF visible, ficha exacta, autorización de un solo uso, cambio de modo, envío simulado e incertidumbre comprobados");
+  const report=await page.evaluate(async()=>{
+   const {cases}=await import("/tests/browser/niza-context-cases.mjs");
+   const {navigationBlocked,routeLiveContext,watchLiveEdits}=await import("/lib/live-context-route.ts");
+   const failed=[];
+   for(const scenario of cases)if(!await scenario.run())failed.push(scenario.label);
+   const root=document.implementation.createHTMLDocument("Datos ficticios");
+   root.body.innerHTML='<div role="dialog" data-testid="appointment-mail-dialog"><span data-testid="appointment-mail-sent">Enviado</span><button data-slot="dialog-close">Cerrar</button></div>';
+   root.querySelector("button").onclick=()=>root.body.replaceChildren();
+   if(navigationBlocked(root)||root.body.children.length)failed.push("comprobante abierto");
+   root.body.innerHTML='<div role="dialog"><textarea>pendiente</textarea></div>';
+   if(!navigationBlocked(root)||!root.querySelector("textarea"))failed.push("proteger borrador");
+   const form=document.createElement("main");
+   form.innerHTML='<form><textarea>original</textarea></form>';
+   document.body.append(form);
+   form.querySelector("textarea").value="cambio pendiente";
+   if(!navigationBlocked(document))failed.push("edición en curso");
+   form.innerHTML='<input value="original">';
+   const stop=watchLiveEdits(document);
+   const input=form.querySelector("input");
+   input.value="nuevo";
+   input.dispatchEvent(new Event("input",{bubbles:true}));
+   input.defaultValue=input.value;
+   if(!navigationBlocked(document))failed.push("campo controlado fuera del formulario");
+   stop();
+   form.remove();
+   const view={section:"Agenda"};
+   let navigations=0;
+   const problem=await routeLiveContext("list_patient_budgets",{patientId:7},{
+     screen:()=>view,active:()=>true,blocked:()=>false,
+     navigate:t=>{navigations++;requestAnimationFrame(()=>Object.assign(view,{section:"Ficha clínica",patientId:t.patientId}));return {shown:true}},
+     wait:()=>new Promise(r=>requestAnimationFrame(r))
+   });
+   if(problem||navigations!==1||view.patientId!==7)failed.push("transición de ficha");
+   return {count:cases.length,failed};
+  });
+  assert.deepEqual(report,{count:100,failed:[]});
+  console.log(name+": 100 casos de contexto y cinco pruebas de DOM y transición aprobados");
   await context.close();
  }
 }finally{await browser?.close();await server.close();}

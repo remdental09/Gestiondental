@@ -331,6 +331,7 @@ export const liveDocumentFunctions = [{
   parameters: {
     type: "object",
     properties: {
+      patientId: { type: "integer", minimum: 1, description: "ID único resuelto por find_patient. Desde otra sección abre automáticamente la ficha para preparar o consultar. Para guardar, emitir o enviar debe estar abierta." },
       list: { type: "boolean", description: "Consulta los documentos existentes de este tipo en la ficha abierta, con folio, fecha, estado y resumen (medicamentos, motivo del certificado, exámenes de la orden o procedimiento del consentimiento); no crea, emite ni envía nada." },
       kind: { type: "string", enum: [...LIVE_DOCUMENT_KINDS], description: "receta (receta médica), receta_magistral, orden (orden de exámenes o procedimientos), certificado (certificado médico) o consentimiento (consentimiento informado)" },
       medications: { type: "array", maxItems: MEDICATION_MAX, items: { type: "object", properties: {
