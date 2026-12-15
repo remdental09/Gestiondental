@@ -47,14 +47,18 @@ test("clinicalContradictions reúne contradicciones de aclaraciones y de coheren
   );
 });
 
-test("clinical-dictation.tsx muestra el aviso rojo de contradicción fuera de detail y exige confirmación antes de guardar", () => {
+test("clinical-dictation.tsx muestra la contradicción discreta fuera de detail y no frena Guardar (Luis, 15-dic)", () => {
   const src = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
   const alertIdx = src.indexOf('data-testid="dictation-clinical-contradictions"');
   const detailIdx = src.indexOf("{detail && <>");
   assert.ok(alertIdx > 0, "falta el bloque dictation-clinical-contradictions");
   assert.ok(detailIdx > alertIdx, "el aviso de contradicción debe mostrarse fuera de {detail && <>");
-  assert.match(src, /data-testid="dictation-contradiction-ack"/);
-  assert.match(src, /contradictions\.length > 0 && !contradictionAck/);
+  assert.match(src, /no impide guardar/);
+  assert.doesNotMatch(src, /dictation-contradiction-ack/, "ya no hay casilla obligatoria");
+  assert.doesNotMatch(src, /contradictionAck/);
+  const confirm = src.split("const confirm = async")[1].split("const reviewWarnings")[0];
+  assert.doesNotMatch(confirm, /contradictions\.length/, "Guardar no se detiene por una contradicción");
+  assert.doesNotMatch(src, /Guardar igualmente con advertencias/);
 });
 
 test("tooth-evolve.tsx incluye combinaciones rápidas O, O-M, O-D, M-O-D y Todas, y odontogram.tsx lo muestra arriba", () => {

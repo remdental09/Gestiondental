@@ -20,7 +20,7 @@ import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
-import { waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
+import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
@@ -1316,7 +1316,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                         // La propuesta y la pregunta de guardar van ya en esta respuesta: Niza no gasta otra vuelta en get_clinical_review_plan.
                         const reviewId=typeof result.reviewId==="string"?result.reviewId:"";
                         const plan=result.prepared===true&&reviewId?await waitForReadyPlan(()=>liveDictationBridge.inspect(patientId,reviewId),{isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}):null;
-                        output = JSON.stringify(plan?.revision ? withReadyPlan(result,plan,askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan))) : result);
+                        output = JSON.stringify(quietEvolutionForVoice(plan?.revision ? withReadyPlan(result,plan,askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan))) : result));
                       }
                     }
                   }
@@ -1348,9 +1348,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output=JSON.stringify({saved:false,message:"Abre la ficha y usa el ID exacto de revisión."});
                   } else {
                     const plan=liveDictationBridge.inspect(patientId,reviewId);
-                    // Lista para guardar: la pregunta de guardado ya va en el plan (con los avisos), así el «sí» guarda de una vez.
-                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan);
-                    else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."});
+                    // Lista para guardar: la pregunta de guardado ya va en el plan, así el «sí» guarda de una vez. Sin avisos para leer:
+                    // quedan en la ventana de la ficha (Luis, 15-dic-2026: «que no las hable, solo que transcriba bien y deje guardar»).
+                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
+                    else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."}));
                     else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
@@ -1501,16 +1502,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 else if (update?.action === "clear") setTask(null);
               } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
               // Los avisos son de lectura y nunca interrumpen el resultado de la operación.
-              // Tras guardar una evolución no se repiten: ya se dijeron al ofrecer guardarla (y así «guardada» llega antes).
-              const offersEvolution=item.name==="structure_clinical_evolution"&&output.includes('"saveOffer"');
-              if(!taskStop&&!retryReasoning&&(offersEvolution||["get_clinical_review_plan","mark_teeth","complete_budget_treatment"].includes(item.name))){
+              // En las evoluciones por voz no se piden ni se dicen avisos clínicos (Luis, 15-dic-2026: «que no las hable, solo que
+              // transcriba bien y deje guardar»); además ahorra una consulta de hasta 8 s antes de preguntar si guarda.
+              if(!taskStop&&!retryReasoning&&["mark_teeth","complete_budget_treatment"].includes(item.name)){
                 const pid=Number(callArgs.patientId);
                 if(Number.isSafeInteger(pid)&&screenRef.current?.patientId===pid){
                   try{
                     const value=JSON.parse(output) as Record<string,unknown>;
-                    const review=item.name==="get_clinical_review_plan"||offersEvolution?value:undefined;
                     const res=await fetch("/api/niza-clinical-alerts",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-                      body:JSON.stringify({patientId:pid,proposed:review?{body:review.body,clinicalDate:review.clinicalDate}:undefined}),signal:AbortSignal.timeout(8000)});
+                      body:JSON.stringify({patientId:pid}),signal:AbortSignal.timeout(8000)});
                     if(res.ok&&screenRef.current?.patientId===pid&&orchestratorRef.current.isCurrent(operationEpoch)){
                       const result=await res.json() as {alerts?:unknown[]};
                       if(result.alerts?.length)output=JSON.stringify({...value,clinicalAlerts:result.alerts,alertInstruction:"Menciona brevemente los avisos relevantes y continúa la tarea solicitada."});

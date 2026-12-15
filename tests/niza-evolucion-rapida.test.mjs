@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createWorkersAiModel } from "../lib/dictation/workers-ai.ts";
-import { EVOLUTION_MOTOR_TOOLS, EVOLUTION_READY_MESSAGE, dictationAgentWanted, waitForReadyPlan, withReadyPlan } from "../lib/live-evolution-fast.ts";
+import { EVOLUTION_MOTOR_TOOLS, EVOLUTION_READY_MESSAGE, dictationAgentWanted, quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "../lib/live-evolution-fast.ts";
 import { AdaptiveReasoning, nextReasoning } from "../lib/live-adaptive-reasoning.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -75,12 +75,25 @@ test("si la propuesta no queda lista a tiempo, o cambia la ficha, Niza la lee co
   assert.equal(await waitForReadyPlan(() => ({ found: true, ready: true, reviewId: "r", message: "" }), { timeoutMs: 0 }), null, "sin revision no hay qué confirmar");
 });
 
-test("el panel arma saveOffer con la misma revisión y no repite avisos tras guardar", () => {
+test("el panel arma saveOffer con la misma revisión, sin avisos para leer ni consulta de avisos clínicos", () => {
   const panel = read("../components/gpt-live-panel.tsx");
   assert.match(panel, /waitForReadyPlan\(\(\)=>liveDictationBridge\.inspect\(patientId,reviewId\)/);
-  assert.match(panel, /withReadyPlan\(result,plan,askVoiceConfirmation\("save_clinical_review",\{patientId,reviewId,revision:plan\.revision\},evolutionSaveQuestion\(plan\)\)\)/);
-  assert.match(panel, /offersEvolution\|\|\["get_clinical_review_plan","mark_teeth","complete_budget_treatment"\]/);
-  assert.doesNotMatch(panel, /\["get_clinical_review_plan","save_clinical_review","mark_teeth"/);
+  assert.match(panel, /quietEvolutionForVoice\(plan\?\.revision \? withReadyPlan\(result,plan,askVoiceConfirmation\("save_clinical_review",\{patientId,reviewId,revision:plan\.revision\},evolutionSaveQuestion\(plan\)\)\) : result\)/);
+  assert.match(panel, /if \(item\.name==="get_clinical_review_plan"\) output=JSON\.stringify\(quietEvolutionForVoice\(/);
+  assert.match(panel, /\["mark_teeth","complete_budget_treatment"\]\.includes\(item\.name\)/);
+  assert.doesNotMatch(panel, /offersEvolution/, "las evoluciones ya no piden avisos clínicos a /api/niza-clinical-alerts");
+});
+
+test("quietEvolutionForVoice quita avisos, dudas y sugerencias; conserva los bloqueos reales si no está lista", () => {
+  const ready = quietEvolutionForVoice({ ready: true, revision: "v", body: "Texto", warnings: ["Hay contradicciones clínicas con el odontograma."], clarifications: ["¿Qué cara?"], blockedReasons: [], clinicalAlerts: [{ x: 1 }], alertInstruction: "Menciona", saveOffer: { question: "¿Guardo la evolución?" } });
+  for (const key of ["warnings", "clarifications", "blockedReasons", "clinicalAlerts", "alertInstruction"]) assert.ok(!(key in ready), key);
+  assert.equal(ready.body, "Texto");
+  assert.deepEqual(ready.saveOffer, { question: "¿Guardo la evolución?" });
+  assert.match(ready.screenNotes, /no los leas/);
+  const blocked = quietEvolutionForVoice({ ready: false, blockedReasons: ["Confirma la identidad del paciente."], warnings: [] });
+  assert.deepEqual(blocked.blockedReasons, ["Confirma la identidad del paciente."]);
+  assert.ok(!("screenNotes" in blocked), "sin avisos ocultos no agrega nada");
+  assert.ok(!JSON.stringify(ready).includes("contradicciones"));
 });
 
 test("las funciones del motor de evolución no suben a alto: la voz responde con el nivel base", () => {
@@ -100,7 +113,7 @@ test("si el nivel ya rige, no se espera la confirmación de OpenAI", async () =>
 
 test("guardar solo la nota por voz relee la ficha una vez antes de escribir, no dos", () => {
   const dictation = read("../components/clinical-dictation.tsx");
-  assert.match(dictation, /saveNoteWithWarnings\(latest\.warnings \?\? \[\], request\.isCurrent, fresh\)/);
+  assert.match(dictation, /saveNoteWithWarnings\(request\.isCurrent, fresh\)/);
   assert.match(dictation, /const fresh = justRead \?\? await reload\(\)/);
   assert.match(dictation, /voiceAmendNowRef\.current \? 50 : 900/);
 });

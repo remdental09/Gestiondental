@@ -47,7 +47,8 @@ test("la ruta de solo nota no llama a escritores de campos estructurados",()=>{
  const source=readFileSync(new URL("../components/clinical-dictation.tsx",import.meta.url),"utf8");
  const block=source.split("const saveNoteWithWarnings = async")[1].split("const voicePlanRef")[0];
  assert.match(block,/action:"addNote"/);
- assert.match(block,/Constancia de revisión profesional/);
+ assert.doesNotMatch(block,/Constancia de revisión profesional/,"la evolución se guarda tal cual, sin lista de avisos pegada");
+ assert.match(block,/const body = reviewedBody;/);
  assert.match(block,/exactReviewNote/);
  assert.match(block,/noteOnlyAttempt.current/);
  assert.doesNotMatch(block,/action:"(?:updatePatient|savePerio|setEvolutionDiagnoses|addAppointment|addPayment)"/);

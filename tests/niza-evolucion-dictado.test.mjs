@@ -36,7 +36,8 @@ test("explica cuándo usar el motor, qué agrega Niza, qué pone SpeakDent y qu�
   assert.match(text, /no agregues material, anestesia, indicaciones, próximo control ni diagnóstico que no dijo/);
   assert.match(text, /profesional autor/);
   assert.match(text, /no la rellenes ni la preguntes una por una/);
-  assert.match(text, /no le des trámite a las dudas ni sugerencias del motor/);
+  assert.match(text, /no le des trámite a las dudas, sugerencias ni avisos del motor/);
+  assert.match(text, /nunca los leas en voz alta/);
 });
 
 test("el orden es dictar → estructurar → leer el plan → corregir en la misma revisión → guardar con su sí", () => {
@@ -114,27 +115,25 @@ test("mientras graba el micrófono de la evolución, Niza no escucha", () => {
   assert.doesNotMatch(panel, /createHalfDuplex\(enabled =>/);
 });
 
-test("sin trámite: con el plan listo, una sola pregunta de guardar con los avisos dentro (pedido de Luis, 14-dic)", () => {
-  assert.equal(evolutionSaveQuestion({ patientName: "Ana Prueba", clinicalDate: "2026-12-14" }), "¿Guardo la evolución de Ana Prueba, fecha 2026-12-14?");
-  const withWarnings = evolutionSaveQuestion({ patientName: "Ana Prueba", clinicalDate: "2026-12-14", noteOnly: true, warnings: ["Aclaración pendiente: ¿la caries de la 3.6 es profunda?", "Hay contradicciones clínicas por resolver.", "x".repeat(300), "cuarto aviso"] });
-  assert.match(withWarnings, /^Ojo: Aclaración pendiente: ¿la caries de la 3\.6 es profunda\?; Hay contradicciones/);
-  assert.match(withWarnings, / y 1 más\. ¿Guardo la evolución de Ana Prueba, fecha 2026-12-14, solo la nota/);
-  assert.ok(withWarnings.endsWith("?"), "la pregunta va al final: el sí es a guardar");
-  assert.ok(withWarnings.length <= 400, "cabe entera en la pregunta hablada");
-  const long = "Aclaración pendiente: " + "la superficie de la pieza no quedó clara en el relato dictado ".repeat(4);
-  const fullName = "María Fernanda de los Ángeles González Pérez";
-  const crowded = evolutionSaveQuestion({ patientName: fullName, clinicalDate: "2026-12-14", noteOnly: true, warnings: [long, long, long, long] });
-  assert.ok(crowded.length <= 400, `cabe en 400 (${crowded.length})`);
-  assert.ok(crowded.endsWith(`¿Guardo la evolución de ${fullName}, fecha 2026-12-14, solo la nota, sin aplicar el odontograma ni los diagnósticos propuestos?`), "nunca se recorta lo que se guarda ni la pregunta");
-  assert.match(crowded, /^Ojo: .+ y \d más\. ¿Guardo/);
-  const spoken = askVoiceConfirmation("save_clinical_review", { patientId: 1, reviewId: "r", revision: "v" }, crowded).question;
-  assert.equal(spoken, crowded, "askVoiceConfirmation no la corta");
+test("sin advertencias habladas: la pregunta de guardar es solo «¿Guardo la evolución…?» (Luis, 15-dic)", () => {
+  assert.equal(evolutionSaveQuestion({ patientName: "Ana Prueba" }), "¿Guardo la evolución de Ana Prueba?");
+  assert.equal(evolutionSaveQuestion({}), "¿Guardo la evolución?");
+  const withWarnings = evolutionSaveQuestion({ patientName: "Ana  Prueba", clinicalDate: "2026-12-14", noteOnly: true, warnings: ["Aclaración pendiente: ¿la caries de la 3.6 es profunda?", "Hay contradicciones clínicas con el odontograma."] });
+  assert.equal(withWarnings, "¿Guardo la evolución de Ana Prueba?", "ni avisos, ni fecha, ni alcance: solo la pregunta");
+  assert.doesNotMatch(withWarnings, /Ojo|aviso|contradic|odontograma/i);
+  const spoken = askVoiceConfirmation("save_clinical_review", { patientId: 1, reviewId: "r", revision: "v" }, withWarnings).question;
+  assert.equal(spoken, withWarnings);
   for (const text of [EVOLUTION_ENGINE_INSTRUCTION, EVOLUTION_VOICE_INSTRUCTION, EVOLUTION_SAVE_OFFER_MESSAGE]) {
     assert.match(text, /Así quedó tu evolución/);
+    assert.doesNotMatch(text, /con los avisos|trae los avisos|nombra los avisos|nombrando los avisos/, "ya no se leen avisos al ofrecer guardar");
     assert.doesNotMatch(text, /pregunta (solo )?las dudas/);
   }
+  assert.match(EVOLUTION_VOICE_INSTRUCTION, /Nunca leas en voz alta avisos/);
+  assert.match(EVOLUTION_ENGINE_INSTRUCTION, /Los avisos del motor nunca bloquean ni se dicen/);
+  assert.doesNotMatch(EVOLUTION_ENGINE_INSTRUCTION, /explica el bloqueo \(identidad, odontograma, contradicción\)/);
   assert.match(EVOLUTION_SAVE_OFFER_MESSAGE, /sin volver a preguntar/);
   assert.match(evolutionGuide().flow.join(" "), /saveOffer\.confirmationId/);
+  assert.doesNotMatch(evolutionGuide().ask, /con los avisos/);
 });
 
 test("el «sí» a la pregunta del plan guarda de una vez, solo esa revisión exacta", () => {

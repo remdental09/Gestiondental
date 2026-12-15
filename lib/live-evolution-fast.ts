@@ -45,3 +45,21 @@ export function withReadyPlan(result: Record<string, unknown>, plan: VoiceReview
   const { next: _next, message: _message, ...motor } = result;
   return { ...motor, ...plan, saveOffer, message: EVOLUTION_READY_MESSAGE };
 }
+
+/** Campos con avisos, dudas y sugerencias del motor que Niza no debe leer en voz alta (15-dic-2026, Luis: «eliminemos tantas
+ * advertencias de las evoluciones, que no las hable, solo que transcriba bien y deje guardar»). Siguen en la ventana de la ficha. */
+const QUIET_KEYS = ["warnings", "clarifications", "itemWarnings", "diagnosisPrompts", "clinicalAlerts", "alertInstruction", "contradictions"] as const;
+
+/** Lo que Niza recibe de una evolución por voz: sin avisos que leer. Si la revisión está lista, tampoco los motivos blandos;
+ * con ready=false se conservan los bloqueos reales (identidad, revisión ocupada) para que pueda decirlos en corto. */
+export function quietEvolutionForVoice<T extends Record<string, unknown>>(value: T): T {
+  const out: Record<string, unknown> = { ...value };
+  let hidden = false;
+  for (const key of QUIET_KEYS) {
+    if (key in out) { if (Array.isArray(out[key]) ? (out[key] as unknown[]).length > 0 : out[key] != null) hidden = true; delete out[key]; }
+  }
+  if (out.ready === true && "blockedReasons" in out) delete out.blockedReasons;
+  if (hidden) out.screenNotes = "Los avisos del motor quedan a la vista en la ficha; no los leas ni preguntes por ellos.";
+  return out as T;
+}
+

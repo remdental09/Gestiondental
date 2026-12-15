@@ -20,7 +20,7 @@ export function completeReviewReceipt(reviewId: string, evolutionId: number | un
 /** A deliberate note-only save is verified for its authorized scope; no structured write was attempted. */
 export function completeNoteOnlyReceipt(reviewId: string, evolutionId: number | undefined): ReviewReceipt {
   if (!evolutionId) return completeReviewReceipt(reviewId,undefined,false,0);
-  return {reviewId,stage:"verified",saved:true,verified:true,noteOnly:true,evolutionId,pendingCount:0,message:"Evolución y constancia guardadas y releídas. Por decisión profesional no se aplicaron cambios estructurados."};
+  return {reviewId,stage:"verified",saved:true,verified:true,noteOnly:true,evolutionId,pendingCount:0,message:"Evolución guardada y releída (solo la nota; sin cambios en el odontograma ni campos estructurados)."};
 }
 export function reviewStatusOutput(receipt: ReviewReceipt): Record<string,unknown> {
   const {stage,...rest}=receipt;
