@@ -1,6 +1,12 @@
 const STORE_KEY = "speakdent-niza-audio-interruption-v1";
 export const CALL_RESUME_MIN_INTERRUPTION_MS = 3_500;
 export const CALL_RESUME_MAX_INTERRUPTION_MS = 60 * 60 * 1000;
+/**
+ * Con una llamada telefónica (o cualquier otra app que toma el audio) la conversación se corta sola, suelta el micrófono y
+ * al volver se reconecta (15-dic-2026, pedido de Luis). Se corta recién pasado el mínimo que cuenta como llamada: un aviso
+ * breve no corta, y todo corte deja una reanudación válida.
+ */
+export const CALL_DROP_AFTER_MS = CALL_RESUME_MIN_INTERRUPTION_MS + 500;
 type Marker = { hiddenAt: number | null; interruptedAt: number | null; resumedAt: number | null };
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const storage = (): Store | null => { try { return typeof sessionStorage === "undefined" ? null : sessionStorage; } catch { return null; } };
@@ -53,6 +59,14 @@ export function takeCallInterruptionResume(now = Date.now(), store = storage()):
     && duration <= CALL_RESUME_MAX_INTERRUPTION_MS
     && now >= resumedAt
     && now - resumedAt <= CALL_RESUME_MAX_INTERRUPTION_MS;
+}
+
+export type CallAudioState = { audioSessionState?: string; tracks: ReadonlyArray<{ muted?: boolean; readyState?: string }>; peerState?: string };
+/** ¿El audio sigue tomado por el sistema? Todas las pistas mudas o terminadas (no solo una), la sesión de audio interrumpida o la conexión caída. */
+export function callStillInterrupted(state: CallAudioState): boolean {
+  return state.audioSessionState === "interrupted"
+    || (state.tracks.length > 0 && state.tracks.every(track => track.muted === true || track.readyState === "ended"))
+    || ["disconnected", "failed"].includes(state.peerState ?? "");
 }
 
 export function clearCallInterruptionMarker(store = storage()) {
