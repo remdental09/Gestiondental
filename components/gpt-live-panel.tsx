@@ -239,7 +239,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = open; });
   };
   // Cambia la pista del micrófono en la llamada sin cortarla (ruta de audio nueva, micrófono elegido o micrófono mudo).
-  const swapMic = async (deviceId?: string): Promise<boolean> => {
+  // Los cambios se hacen de a uno (elección manual, cambio automático y recuperación de ruta pueden coincidir).
+  const swapChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const swapMic = (deviceId?: string): Promise<boolean> => {
+    const run = swapChainRef.current.then(() => swapMicNow(deviceId));
+    swapChainRef.current = run.catch(() => undefined);
+    return run;
+  };
+  const swapMicNow = async (deviceId?: string): Promise<boolean> => {
     const sender = micSenderRef.current, old = streamRef.current;
     const canRecover = () => sessionOpenRef.current && voiceStatusRef.current !== "closing";
     if (!sender || !peerRef.current || !canRecover()) return false;
@@ -1524,7 +1531,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       let on = false;
       // Micrófono cerrado a propósito (Niza hablando, dictado) o medidor aún suspendido: no cuenta como «sin sonido».
       const measurable = context.state === "running" && !!track?.enabled && document.visibilityState === "visible";
-      if (!measurable) startedAt = Date.now();
+      if (!measurable) { startedAt = Date.now(); lastSignalAt = 0; }
       if (analyser && measurable) {
         analyser.getFloatTimeDomainData(buffer);
         on = rms(buffer) >= MIC_SILENCE_RMS;
