@@ -1400,8 +1400,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const data=reply.body;
                   output=JSON.stringify(scoped.fromScreen && data && typeof data==="object" && !Array.isArray(data) ? { ...data, patientIdFrom:"ficha abierta" } : data??{error:"No se pudo completar la operación."});
                   // Una escritura se relee cuando hay un recibo; nunca se envía de nuevo para recuperarla.
-                  if(reply.status>=200&&reply.status<300&&approved&&verifiedWriteNames.has(item.name))
-                    output=await trace.run("post_read",()=>verifyWrite(item.name,writeArgs,output,async(name,readArgs)=>{
+                  if(reply.status>=200&&reply.status<300&&approved&&verifiedWriteNames.has(item.name)) output = await trace.run("post_read",()=>verifyWrite(item.name,writeArgs,output,async(name,readArgs)=>{
                       const read=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
                       return read.ok?await read.json() as unknown:null;
                     }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verified===true?"ok":"failed";}catch{return "failed";}});
