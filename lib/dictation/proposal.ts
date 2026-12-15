@@ -5662,11 +5662,10 @@ export function buildDictatedPerio(
 export function missingData(proposal: DictationProposal): string[] {
   const body = proposal.evolution?.body ?? "";
   const plan = (proposal.procedures?.length ?? 0) > 0 || /^(?:Plan de tratamiento|Procedimientos realizados|Indicaciones)$/m.test(body);
-  const findings = proposal.odontogram.length > 0 || (proposal.incomplete?.length ?? 0) > 0 || (proposal.diagnoses?.length ?? 0) > 0 || proposal.perio.length > 0 || /^(?:Otros hallazgos del examen|Diagnóstico|Sondaje)$/m.test(body);
   const next = (proposal.appointments?.length ?? 0) > 0 || /^Próxima cita$/m.test(body);
   const missing: string[] = [];
   if (!plan) missing.push("Plan: ¿qué se hará y en qué pieza?");
-  if (!findings) missing.push("Hallazgos: ¿alguna pieza con hallazgo (fracturada, caries y su profundidad, etc.)?");
+  // Sin «Hallazgos: ¿alguna pieza…?»: el odontograma es opcional al evolucionar (Luis, 15-dic-2026: «no obligues a llenar todo el odontograma»).
   if (!next) missing.push("Próxima cita: ¿cuándo vuelve?");
   return missing;
 }

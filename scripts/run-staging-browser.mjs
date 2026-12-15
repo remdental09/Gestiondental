@@ -136,7 +136,7 @@ try{
  const current=await inspectClinical(prepared.reviewId);assert.equal(current.ready,true);assert.equal(current.body,corrected);assert.notEqual(current.revision,plan.revision);
  const stale=await saveClinical(prepared.reviewId,plan.revision);assert.equal(stale.saved,false);assert.equal(syntheticNotes.length,0);
  const savedNote=await saveClinical(prepared.reviewId,current.revision);assert.equal(savedNote.saved,true);assert.equal(savedNote.verified,true);assert.equal(savedNote.noteOnly,true);
- assert.equal(syntheticNotes.length,1);assert.ok(syntheticNotes[0].body.startsWith(corrected+"\n\n"));assert.ok(!syntheticNotes[0].body.includes("Pieza 2.4."));
+ assert.equal(syntheticNotes.length,1);assert.equal(syntheticNotes[0].body,corrected,"se guarda el texto tal cual, sin avisos pegados");assert.ok(!syntheticNotes[0].body.includes("Pieza 2.4."));
  assert.equal(syntheticNotes[0].clinicalDate,"2026-12-01");
  const duplicate=await saveClinical(prepared.reviewId,current.revision);assert.equal(duplicate.saved,false);assert.equal(syntheticNotes.length,1);
  pass("Fallo HTTP: texto editado confirmado, revisión anterior rechazada, relectura exacta y sin duplicados");
@@ -150,7 +150,7 @@ try{
  await page.getByTestId("dictation-transcript").fill(corrected);
  await page.getByTestId("dictation-save-literal").click();
  await page.getByText("Guardado y releído.",{exact:true}).waitFor();
- assert.equal(syntheticNotes.length,2);assert.ok(syntheticNotes[1].body.startsWith(corrected+"\n\n"));
+ assert.equal(syntheticNotes.length,2);assert.equal(syntheticNotes[1].body,corrected);
  const clinicalWrites=requests.filter(r=>r.path==="/api/clinical"&&r.body);
  assert.equal(clinicalWrites.length,2);assert.ok(clinicalWrites.every(r=>r.body.action==="addNote"));
  pass("Fallo IA con propuesta local: una sola caja editable y dos guardados de nota sin cambios estructurados");
@@ -186,7 +186,7 @@ try{
   const before=syntheticNotes.length;
   const {validateLiveClinicalFlow}=await import("./staging/live-clinical-flow.mjs");
   await validateLiveClinicalFlow({page,reviewId:livePrepared.reviewId,notesCount:()=>syntheticNotes.length,expectedBody:corrected});
-  assert.equal(syntheticNotes.length,before+1);assert.ok(syntheticNotes.at(-1).body.startsWith(corrected+"\n\n"));assert.equal(syntheticNotes.at(-1).patientId,1);
+  assert.equal(syntheticNotes.length,before+1);assert.equal(syntheticNotes.at(-1).body,corrected);assert.equal(syntheticNotes.at(-1).patientId,1);
   pass("GPT-Live real: autorización explícita, guardado en componente clínico, relectura y rechazo de repetición");
  }
  await page.goto(origin+"/continuity.html?documents=1");await page.waitForFunction(()=>window.stagingDocumentReady?.());

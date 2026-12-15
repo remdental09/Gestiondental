@@ -343,7 +343,6 @@ export function ClinicalDictation({
   const [formError, setFormError] = useState("");
   const [result, setResult] = useState<{ ok: boolean; messages: string[] } | null>(null);
   const [patientConfirmed, setPatientConfirmed] = useState(false);
-  const [contradictionAck, setContradictionAck] = useState(false);
   const [dxItems, setDxItems] = useState<ReviewDiagnosis[]>([]);
   // Líneas por pieza al pie de la evolución (qué se presupuesta y en qué presupuesto).
   const [lines, setLines] = useState<EvolutionLine[]>([]);
@@ -538,7 +537,6 @@ export function ClinicalDictation({
     setLiteralFallback(false);
     setStructuring(true);
     setPatientConfirmed(false);
-    setContradictionAck(false);
     try {
       const pendingResponse = fetch("/api/dictation/structure", {
         method: "POST",
@@ -709,11 +707,8 @@ export function ClinicalDictation({
       setFormError(`El dictado nombra a otra persona o a otro RUT. Confirma que corresponde a ${patientName} antes de guardar.`);
       return;
     }
-    if (contradictions.length > 0 && !contradictionAck) {
-      updateVoiceReceipt("awaiting_review","Hay contradicciones clínicas pendientes; no se guardó.");
-      setFormError("Hay una contradicción clínica con el odontograma (revisa el aviso rojo arriba). Corrige la pieza o marca la confirmación para guardar igual.");
-      return;
-    }
+    // Una contradicción con el odontograma ya no frena Guardar (Luis, 15-dic-2026: «eliminemos tantas advertencias de las
+    // evoluciones… solo que transcriba bien y deje guardar»): queda a la vista y la hoja de cambios de abajo decide el odontograma.
     // La misma hoja que al escribir la evolución: antes de tocar el odontograma siempre se pregunta, también con el detalle abierto
     // (allí se ofrece solo lo que quedó aceptado, con la pieza que se haya corregido a mano).
     if (!approvedIds) {
@@ -1174,7 +1169,10 @@ export function ClinicalDictation({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, transcript, outcome, structuring, listening, transcribing, answering, saving]);
   // La decisión de guardar solo la nota queda en el mismo registro clínico, sin escrituras estructuradas.
-  const saveNoteWithWarnings = async (warnings: string[], isCurrent: () => boolean = () => true, justRead?: Reload) => {
+  // Guarda solo la nota (sin odontograma ni campos estructurados). Desde el 15-dic-2026 el texto guardado es la evolución tal cual:
+  // ya no se le agrega la «Constancia de revisión profesional» con la lista de avisos (Luis: «eliminemos tantas advertencias de las
+  // evoluciones»). Los avisos se ven en la ventana antes de guardar; no quedan escritos en la evolución.
+  const saveNoteWithWarnings = async (isCurrent: () => boolean = () => true, justRead?: Reload) => {
     const reviewedBody = literalFallback ? transcript.trim() : evolutionBody.trim();
     if (!open || (!outcome && !literalFallback) || patientBlocked || amend || !reviewedBody ||
         saving || structuring || listening || transcribing || answering || changesAsk ||
@@ -1184,8 +1182,7 @@ export function ClinicalDictation({
     setFormError("");
     const date = attentionDate || chileTodayIso();
     const title = literalFallback ? "Evolución dictada" : evolutionTitle.trim() || "Evolución dictada";
-    const body = reviewedBody + "\n\nConstancia de revisión profesional: se autorizó guardar solo la evolución, sin aplicar cambios estructurados.\n" +
-      [...new Set([...(literalFallback ? [literalWarning] : []), ...warnings])].map(warning => "• " + warning).join("\n");
+    const body = reviewedBody;
     const reviewId = voiceOriginRef.current ? voiceReceiptRef.current?.reviewId : undefined;
     let attempted = false;
     try {
@@ -1195,7 +1192,7 @@ export function ClinicalDictation({
       requestId.current ||= crypto.randomUUID();
       noteOnlyAttempt.current = true;
       attempted = true;
-      updateVoiceReceipt("saving", "Guardando únicamente la evolución y su constancia de revisión.");
+      updateVoiceReceipt("saving", "Guardando únicamente la evolución.");
       const saved = await persist({action:"addNote",patientId,title,body,clinicalDate:date,requestId:requestId.current});
       const reread = await reload();
       onApplied(reread);
@@ -1233,7 +1230,7 @@ export function ClinicalDictation({
     if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
     if (outcome.aiError || !evolutionBody.trim() || amend || noteOnlyAttempt.current || savedSinceOpen.current) blockedReasons.push("No hay una evolución nueva válida para guardar.");
     const hardBlockCount = blockedReasons.length;
-    if (contradictions.length && !contradictionAck) blockedReasons.push("Hay contradicciones clínicas por resolver.");
+    if (contradictions.length) blockedReasons.push("Hay contradicciones clínicas con el odontograma.");
     // Avisos de la nota: se leen y se confirman, no son fallos técnicos ni autorización de receta.
     const warnings = [
       ...outcome.proposal.clarifications.map(question => "Aclaración pendiente: " + question),
@@ -1260,7 +1257,7 @@ export function ClinicalDictation({
     const changes={odontogram:cards,diagnoses:"error" in diagnoses?[]:diagnoses.tags,periodontal:perioItems.filter(item=>item.decision==="accepted"),mobility:mobilityItems.filter(item=>item.decision==="accepted"),recessions:recessionItems.filter(item=>item.decision==="accepted"),classification:classItem?.decision==="accepted"?classItem:null,ficha:fichaItems.filter(item=>item.decision==="accepted"),priorEndo:priorEndoItems.filter(item=>item.decision==="accepted"),prestaciones:prestItems.filter(item=>item.decision==="accepted"),excludedChart:teeth.filter(item=>item.decision!=="accepted").length};
     const clinicalDate=attentionDate||chileTodayIso();
     const title=evolutionTitle.trim()||"Evolución dictada";
-    const snapshot={reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,contradictionAck,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
+    const snapshot={reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
     const noteOnly = hardBlockCount === 0 && (warnings.length > 0 || blockedReasons.length > 0);
     const allWarnings = noteOnly ? [...new Set([...warnings,...blockedReasons])] : warnings;
     const revision=voiceRevisionRef.current.issue({...snapshot,noteOnly,allWarnings});
@@ -1291,7 +1288,7 @@ export function ClinicalDictation({
     if (!request.isCurrent()||!latest.ready||latest.reviewId!==request.reviewId||latest.revision!==request.revision||!freshPatient||chartReviewState(fresh.toothStatuses[patientId])!==before||freshPatient.history!==(patient?.history??"")||freshPatient.allergies!==(patient?.allergies??"")) return {saved:false,message:"La ficha o la revisión cambió. Actualiza y vuelve a confirmar antes de guardar."};
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
-    if (latest.noteOnly) await saveNoteWithWarnings(latest.warnings ?? [], request.isCurrent, fresh);
+    if (latest.noteOnly) await saveNoteWithWarnings(request.isCurrent, fresh);
     else await confirm(false,approvedIds);
     const receipt=voiceReceiptRef.current;
     if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
@@ -1557,16 +1554,11 @@ export function ClinicalDictation({
                 </section>}
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#646072]"><span>Una vez guardada, la evolución queda cerrada: solo puede anularse y registrarse otra.</span>{proposal.evolution && (evolutionBody !== proposal.evolution.body || evolutionTitle !== proposal.evolution.title) && <button type="button" className="font-semibold text-[#594775] underline" onClick={() => { if (window.confirm("¿Descartar tus cambios y volver al texto propuesto?")) { setEvolutionTitle(proposal.evolution?.title ?? ""); setEvolutionBody(proposal.evolution?.body ?? ""); } }}>Volver al texto propuesto</button>}</div>
               </> : <p className="mt-3 text-[#6e6b7b]">El dictado no produjo una evolución.</p>}
-              {contradictions.length > 0 && <section role="alert" className="mt-3 rounded-xl border-2 border-rose-400 bg-rose-50 p-4 text-sm text-rose-950" data-testid="dictation-clinical-contradictions">
-                <h4 className="font-semibold text-rose-900">Contradicción clínica con el odontograma</h4>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
+              {contradictions.length > 0 && <section role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-xs text-amber-950" data-testid="dictation-clinical-contradictions">
+                <p className="font-medium">Revisa con el odontograma (no impide guardar):</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 leading-5">
                   {contradictions.map((item) => <li key={item}>{item}</li>)}
                 </ul>
-                <p className="mt-2 text-xs text-rose-900">El odontograma no registrará cambios en piezas que figuran fuera de boca o con un estado incompatible. Corrige la pieza en la nota/dictado o actualiza primero su estado en el odontograma.</p>
-                <label className="mt-3 flex items-start gap-2 rounded-lg border border-rose-300 bg-white p-2.5 text-xs font-medium text-rose-950">
-                  <input type="checkbox" className="mt-0.5 size-4 shrink-0" data-testid="dictation-contradiction-ack" checked={contradictionAck} onChange={(event) => { setContradictionAck(event.target.checked); if (event.target.checked) setFormError(""); }} />
-                  <span>Revisé esta contradicción clínica y deseo guardar la evolución de todas formas</span>
-                </label>
               </section>}
             </section>
             {detail && <>
@@ -1932,8 +1924,8 @@ export function ClinicalDictation({
         <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 border-t border-[#efe9e3] bg-white px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Button type="button" variant="outline" onClick={close}>Cerrar</Button>
           {budgetableSelected > 0 && <Button type="button" variant="outline" disabled={!outcome || literalFallback || saving || patientBlocked || !!result?.ok} onClick={() => void confirm(false)} data-testid="dictation-confirm-only">Solo guardar</Button>}
-          {literalFallback && !amend && <Button type="button" variant="outline" className="border-amber-400 bg-amber-50 text-amber-950" disabled={saving || structuring || listening || transcribing || !!answering || patientBlocked || noteOnlyAttempt.current || savedSinceOpen.current || !transcript.trim()} onClick={() => void saveNoteWithWarnings([literalWarning])} data-testid="dictation-save-literal">Guardar dictado literal</Button>}
-          {outcome && !amend && !outcome.aiError && <Button type="button" variant="outline" className="border-amber-400 bg-amber-50 text-amber-950" disabled={saving || structuring || patientBlocked || noteOnlyAttempt.current || savedSinceOpen.current || !evolutionBody.trim()} onClick={() => void saveNoteWithWarnings([...outcome.proposal.clarifications,...fidelity.map(flag=>flag.kind+": "+flag.found),...contradictions,...(outcome.proposal.itemWarnings ?? []),...(outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id))?["Diagnósticos pendientes de aclaración."]:[])])} data-testid="dictation-save-with-warnings">{fidelity.length || outcome.proposal.clarifications.length || contradictions.length || (outcome.proposal.itemWarnings ?? []).length || outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id)) ? "Guardar igualmente con advertencias (solo evolución)" : "Guardar solo evolución"}</Button>}
+          {literalFallback && !amend && <Button type="button" variant="outline" className="border-amber-400 bg-amber-50 text-amber-950" disabled={saving || structuring || listening || transcribing || !!answering || patientBlocked || noteOnlyAttempt.current || savedSinceOpen.current || !transcript.trim()} onClick={() => void saveNoteWithWarnings()} data-testid="dictation-save-literal">Guardar dictado literal</Button>}
+          {outcome && !amend && !outcome.aiError && <Button type="button" variant="outline" className="border-amber-400 bg-amber-50 text-amber-950" disabled={saving || structuring || patientBlocked || noteOnlyAttempt.current || savedSinceOpen.current || !evolutionBody.trim()} onClick={() => void saveNoteWithWarnings()} data-testid="dictation-save-with-warnings">Guardar solo evolución</Button>}
           <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={!outcome || literalFallback || saving || structuring || patientBlocked || !!result?.ok || noteOnlyAttempt.current || savedSinceOpen.current} title={patientBlocked ? "Confirma el paciente antes de guardar" : undefined} onClick={() => void confirm(true)} data-testid="dictation-confirm">{saving ? "Guardando y verificando…" : budgetableSelected > 0 ? `Guardar y presupuestar (${budgetableSelected})` : "Guardar"}</Button>
         </DialogFooter>
       </DialogContent>
