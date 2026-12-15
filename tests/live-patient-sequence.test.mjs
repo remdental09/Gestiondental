@@ -103,3 +103,74 @@ test("otro abono no hereda la confirmación de una orden terminada",()=>{
  assert.equal(payment({saved:false,uncertain:true}),undefined);
  assert.equal(payment({ok:false}),undefined);
 });
+
+const skip={action:"skip",patientId};
+const paid={saved:true,verified:true,patientId};
+test("cola de una orden: no adelanta la cita ni duplica el pago",async()=>{
+ const plan=new PatientTasks(),queue=new LiveOrchestrator(),session=queue.beginSession();
+ plan.control(start,patientId);
+ const writes=[];
+ const execute=(name,result)=>queue.enqueue(session,active,async()=>{
+  const input={patientId};
+  if(plan.before(name,input,patientId))return;
+  await Promise.resolve();
+  writes.push(name);
+  plan.observe(name,input,result,patientId);
+ });
+ const [pay,book]=start.tasks;
+ await Promise.all([execute(book,paid),execute(pay,paid),execute(pay,paid),execute(book,paid),execute(book,paid)]);
+ assert.deepEqual(writes,[pay,book]);
+ assert.ok(plan.control({action:"status",patientId},patientId).allVerified);
+});
+test("la incertidumbre permite consultar pero no repetir ni adelantar",()=>{
+ const plan=new PatientTasks(),[pay,book]=start.tasks;
+ plan.control(start,patientId);
+ plan.observe(pay,{patientId},{uncertain:true},patientId);
+ for(const name of [pay,book])assert.ok(plan.before(name,{patientId},patientId).blocked);
+ assert.equal(plan.before("list_patient_payments",{patientId},patientId),undefined);
+ const ask=plan.control(skip,patientId);
+ assert.equal(ask.needsVoiceConfirmation,true);
+ assert.equal(plan.control({action:"status",patientId},patientId).next,pay);
+ const omitted=plan.control({...skip,confirmationId:ask.confirmationId},patientId);
+ assert.deepEqual(omitted.omitted,[pay]);
+ assert.equal(omitted.next,book);
+ assert.equal(plan.control({...skip,confirmationId:ask.confirmationId},patientId).needsVoiceConfirmation,true);
+ assert.ok(plan.before(pay,{patientId},patientId).blocked);
+ const end=plan.observe(book,{patientId},paid,patientId);
+ assert.ok(end.finished);assert.equal(end.allVerified,false);
+});
+test("una respuesta tardía no omite el siguiente paso",()=>{
+ const t=new PatientTasks();
+ t.control(start,7,100);
+ const token=t.control(skip,7,101).confirmationId;
+ assert.ok(t.control({...skip,confirmationId:token},7,120101).needsVoiceConfirmation);
+ const current=t.control(skip,7,120102);
+ t.observe(start.tasks[0],{patientId},paid,7,120103);
+ const late=t.control({...skip,confirmationId:current.confirmationId},7,120104);
+ assert.equal(late.next,"create_appointment");
+ assert.ok(late.needsVoiceConfirmation);
+});
+test("el plan protege la identidad sin afectar órdenes individuales",()=>{
+ const t=new PatientTasks();
+ assert.equal(t.before("create_appointment",{},undefined),undefined);
+ t.control(start,7);
+ assert.ok(t.before("register_budget_payment",{patientId:8},7).blocked);
+ assert.ok(t.before("create_appointment",{newPatient:true},7).blocked);
+ assert.ok(t.before("register_budget_payment",{patientId},8).blocked);
+ assert.equal(t.control({action:"status",patientId:8},8).found,false);
+});
+test("solicitar confirmación no es verificar, un resultado contradictorio exige revisión",()=>{
+ const t=new PatientTasks();
+ t.control(start,7);
+ t.observe(start.tasks[0],{patientId},{needsVoiceConfirmation:true},7);
+ assert.ok(t.awaitingConfirmation(start.tasks[0]));
+ assert.ok(t.before(start.tasks[1],{patientId},7).blocked);
+ const progress=t.observe(start.tasks[0],{patientId},{needsVoiceConfirmation:true,uncertain:true},7);
+ assert.equal(progress.steps.register_budget_payment,"revisar");
+});
+test("la preparación de documentos sigue disponible sin emitir otro paso",()=>{
+ const t=new PatientTasks();
+ t.control({...start,tasks:["save_clinical_review","fill_clinical_document"]},7);
+ assert.equal(t.before("fill_clinical_document",{patientId,list:true},7),undefined);
+ for(const flag of ["emit","save","email","print"])assert.ok(t.before("fill_clinical_document",{patientId,[flag]:true},7).blocked);
+});
