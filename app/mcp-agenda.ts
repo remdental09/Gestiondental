@@ -287,10 +287,12 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
 // filtros y terminaba mandando al profesional a mirar la pantalla.
 const CONFIRMATION_MAX_DAYS = 31;
 const CONFIRMATION_PAGE = 80;
+/** Máximo de pacientes ya llegados que se nombran en una respuesta de confirmaciones (cabe bajo MAX_CHARS). */
+const ARRIVED_LISTED = 25;
 export const agendaConfirmationsTool = {
   name: "agenda_confirmations",
   title: "Quién confirmó y quién no",
-  description: "Estado de confirmación de las citas, leído en vivo en este momento (base de SpeakDent y Google): quién confirmó y por dónde (correo, whatsapp o a_mano) y cuándo, quién falta por confirmar y qué aviso se le mandó (correo y/o WhatsApp sin respuesta, o ninguno), y quién avisó que no viene y por dónde. Una sola llamada trae todo el día agrupado. day: hoy, manana o AAAA-MM-DD; o from/to (máximo 31 días). Sin fechas: hoy y mañana. checkedAtChile es la hora de la lectura: las respuestas de los pacientes llegan en cualquier momento, así que vuelve a llamarla cada vez que pregunten, en vez de repetir una respuesta anterior. ref, dia y hora sirven para set_appointment_status (por ejemplo marcarla confirmada a mano).",
+  description: "Estado de confirmación de las citas, leído en vivo en este momento (base de SpeakDent y Google): quién confirmó y por dónde (correo, whatsapp o a_mano) y cuándo, quién falta por confirmar y qué aviso se le mandó (correo y/o WhatsApp sin respuesta, o ninguno), y quién avisó que no viene y por dónde. Una sola llamada trae todo el día agrupado. OJO: solo informa confirmaciones, por eso confirmadas, porConfirmar y noVienen NO incluyen a quienes ya llegaron o ya pasaron (van en yaLlegaron, con totals.citas y totals.yaLlegaronOPasaron): una respuesta con esas tres listas vacías no significa que no haya pacientes. Para «¿qué pacientes o citas tengo?» usa list_agenda. day: hoy, manana o AAAA-MM-DD; o from/to (máximo 31 días). Sin fechas: hoy y mañana. checkedAtChile es la hora de la lectura: las respuestas de los pacientes llegan en cualquier momento, así que vuelve a llamarla cada vez que pregunten, en vez de repetir una respuesta anterior. ref, dia y hora sirven para set_appointment_status (por ejemplo marcarla confirmada a mano).",
   inputSchema: { type: "object", properties: {
     day: { type: "string", description: "hoy, manana o AAAA-MM-DD (un solo día)" },
     from: { type: "string", description: "Desde AAAA-MM-DD (en vez de day)" },
@@ -347,6 +349,10 @@ export async function listAgendaConfirmations(ownerId: string, input: Record<str
     a_mano: confirmed.filter(({ signal }) => signal.confirmedVia === "a_mano").length,
   };
   const base = ({ row }: (typeof listed)[number]) => ({ paciente: row.patientName.slice(0, 80), ...(multiDay ? { dia: row.day } : {}), hora: row.start, ref: agendaRefOf(row) });
+  // Quienes ya llegaron o ya pasaron no tienen confirmación que informar, pero SÍ están en la agenda: se nombran aparte para que
+  // un día con todos atendidos nunca se lea como «no hay pacientes» (15-dic-2026, Niza dijo que no había pacientes y sí había).
+  const arrived = all.filter(({ signal }) => signal.confirmation === "no_aplica");
+  const arrivedList = arrived.slice(0, ARRIVED_LISTED).map(({ row }) => ({ paciente: row.patientName.slice(0, 60), ...(multiDay ? { dia: row.day } : {}), hora: row.start, estado: row.status }));
   const build = (size: number) => {
     const page = listed.slice(offset, offset + size), more = offset + size < listed.length;
     return {
@@ -360,11 +366,15 @@ export async function listAgendaConfirmations(ownerId: string, input: Record<str
         return { ...base(item), avisos: avisos.length ? avisos : ["ninguno"], ...(item.signal.mailSentAt ? { correoEnviado: chileClock(item.signal.mailSentAt, true) } : {}) };
       }),
       noVienen: page.filter(({ signal }) => signal.confirmation === "no_asistira").map(item => ({ ...base(item), ...(item.signal.declinedVia ? { via: item.signal.declinedVia } : {}) })),
+      ...(arrivedList.length ? { yaLlegaron: arrivedList, ...(arrived.length > arrivedList.length ? { yaLlegaronOmitidos: arrived.length - arrivedList.length } : {}) } : {}),
       truncated: more, nextOffset: more ? offset + size : null,
       sources: { googleCheck: googleChecked ? "live_enabled_calendars" : "imported_only" },
       ...(signals.unavailable.length ? { signalsCheck: "partial", unavailableSignals: signals.unavailable,
         signalsNote: "No se pudo leer " + signals.unavailable.join(", ") + " en este momento: di cuáles confirmaron y que el resto puede no estar al día; no afirmes que no confirmaron. Puedes volver a intentar en unos segundos." } : { signalsCheck: "complete" }),
-      note: more ? "Hay más citas: continúa con nextOffset antes de decir quién falta." : !all.length ? "No hay citas en ese rango." : undefined,
+      note: more ? "Hay más citas: continúa con nextOffset antes de decir quién falta."
+        : !all.length ? "No hay citas en ese rango."
+        : !listed.length ? `Hay ${all.length} ${all.length === 1 ? "cita" : "citas"} en ese rango y todas ya llegaron o pasaron (están en yaLlegaron): NO digas que no hay pacientes; solo no queda nadie por confirmar.`
+        : arrived.length ? `Además hay ${arrived.length} que ya llegaron o pasaron (yaLlegaron). Para la lista completa del día usa list_agenda.` : undefined,
     };
   };
   let size = CONFIRMATION_PAGE, result = build(size);
