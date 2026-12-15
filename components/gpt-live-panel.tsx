@@ -673,7 +673,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
   // Queda en «Fallos recientes de Niza» (Configuración) qué estaba pasando cuando cortó por silencio, sin datos de pacientes.
   const recordSilenceCut = (reason: string, now: number) => {
-    try { recordLiveFailure({ tool: "corte_silencio", screen: describeScreen(screenRef.current), message: silenceSummary({ now, reason, userVoiceAt: userVoiceAtRef.current, nizaVoiceAt: Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null, lastWorkAt: lastWorkAtRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, entries: silenceTraceRef.current.recent() }), names: screenRef.current?.patient ? [screenRef.current.patient] : [] }); } catch { /* el diagnóstico nunca impide cerrar */ }
+    try { recordLiveFailure({ tool: "corte_silencio", screen: describeScreen(screenRef.current), message: silenceSummary({ now, reason, userVoiceAt: userVoiceAtRef.current, nizaVoiceAt: Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null, lastWorkAt: lastWorkAtRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, entries: silenceTraceRef.current.recent() }), names: screenRef.current?.patient ? [screenRef.current.patient] : [], technical: true }); } catch { /* el diagnóstico nunca impide cerrar */ }
   };
   // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s en todas las vistas.
   const startSilenceClock = () => {

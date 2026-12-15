@@ -85,3 +85,20 @@ test('el panel: el error no borra respuestas en curso, medidor de voz en todas l
   assert.match(panel, /tool: "corte_silencio"/);
   assert.match(panel, /silenceTraceRef\.current\.push\(traceLabel\(message\)\)/);
 });
+
+test('la línea guardada conserva los segundos (Codex) y sigue sin nombres de pacientes', async () => {
+  const { recordLiveFailure } = await import('../lib/live-failures.ts');
+  const memory = new Map();
+  const storage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v), removeItem: k => memory.delete(k) };
+  const t0 = 2_000_000;
+  const trace = new SilenceTrace();
+  trace.push(traceLabel({ type: 'response.event', event: { type: 'response.output_item.done', item: { type: 'function_call', name: 'cancel_appointment' } } }), t0);
+  trace.push(traceLabel({ type: 'error', error: { code: 'conversation_already_has_active_response' } }), t0 + 3000);
+  const message = silenceSummary({ now: t0 + 90000, reason: 'idle', userVoiceAt: t0 - 2000, nizaVoiceAt: t0 + 1000, lastWorkAt: t0 + 45000, pendingCalls: 0, responseBusy: false, entries: trace.recent() });
+  const [entry] = recordLiveFailure({ tool: 'corte_silencio', screen: 'Agenda', message, names: ['Juan Pérez'], technical: true }, storage);
+  assert.match(entry.reason, /prof 92s, Niza 89s, trabajo 45s/);
+  assert.match(entry.reason, /pide cancel_appointment -90/);
+  // Un texto libre marcado como técnico igual pasa por el filtro de datos de pacientes.
+  const [, free] = recordLiveFailure({ tool: 'corte_silencio', screen: 'Agenda', message: 'Juan Pérez 12.345.678-9 «hola»', names: ['Juan Pérez'], technical: true }, storage);
+  assert.doesNotMatch(free.reason, /Juan|Pérez|345/);
+});
