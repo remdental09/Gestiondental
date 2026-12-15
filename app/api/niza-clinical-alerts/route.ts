@@ -29,7 +29,7 @@ export async function POST(request:Request){
    db.select({exam:patientDocuments.title,requestedAt:patientDocuments.issuedAt}).from(patientDocuments).where(and(eq(patientDocuments.ownerId,owner),eq(patientDocuments.patientId,id),eq(patientDocuments.kind,"orden"),eq(patientDocuments.status,"emitido"))).limit(100)
   ]);
   const proposed=body?.proposed&&typeof body.proposed==="object"&&!Array.isArray(body.proposed)?body.proposed as Record<string,unknown>:undefined;
-  const alerts=clinicalAlerts({chart:chart.found?chart.odontogram:null,proposed,treatments:plans.found?plans.open:[],controls,notes,images,orders,today});
+  const alerts=clinicalAlerts({chart:chart.found?chart.odontogram:null,proposed,treatments:plans.found&&"open" in plans?plans.open:[],controls,notes,images,orders,today});
   return json({patientId:id,alerts,partial:!chart.found||!plans.found,advisory:true});
  }catch{return json({error:"No se pudieron comprobar las alertas.",advisory:true},500);}
 }
