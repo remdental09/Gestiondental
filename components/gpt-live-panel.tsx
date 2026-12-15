@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
-import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
+import { acquireMicStream, listMicDevices, nextMicDevice, preferredMicId, releaseMicHold, releaseMicStream, setMicEchoCancellation, setPreferredMicId, type MicDevice } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
@@ -238,6 +238,27 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const open = nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = open; });
   };
+  // Cambia la pista del micrófono en la llamada sin cortarla (ruta de audio nueva, micrófono elegido o micrófono mudo).
+  const swapMic = async (deviceId?: string): Promise<boolean> => {
+    const sender = micSenderRef.current, old = streamRef.current;
+    const canRecover = () => sessionOpenRef.current && voiceStatusRef.current !== "closing";
+    if (!sender || !peerRef.current || !canRecover()) return false;
+    releaseMicHold();
+    const fresh = await acquireMicStream(deviceId);
+    if (micSenderRef.current !== sender || !canRecover()) { releaseMicStream(fresh); return false; }
+    const track = fresh.getAudioTracks()[0];
+    if (!track) { releaseMicStream(fresh); return false; }
+    try { await sender.replaceTrack(track); } catch { releaseMicStream(fresh); return false; }
+    // La conversación pudo cerrarse mientras se cambiaba la pista: entonces el micrófono nuevo se suelta.
+    if (micSenderRef.current !== sender || !canRecover() || streamRef.current !== old) { releaseMicStream(fresh); return false; }
+    streamRef.current = fresh;
+    halfDuplexRef.current?.apply();
+    applyMicGate();
+    releaseMicStream(old);
+    return true;
+  };
+  const swapMicRef = useRef(swapMic);
+  swapMicRef.current = swapMic;
   useEffect(() => {
     const onEvolutionMic = (event: Event) => { evolutionMicRef.current = evolutionMicActive(event); applyMicGate(); };
     window.addEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
@@ -1451,6 +1472,30 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   startSessionRef.current = startSession;
   // Medidor del micrófono en la conversación: qué micrófono usa el navegador y si le llega sonido.
   const [micLevel, setMicLevel] = useState<{ verdict: MicLevelVerdict; label: string; on: boolean } | null>(null);
+  // Selector de micrófono del panel: lista del equipo y el elegido (se recuerda en este equipo).
+  const [micDevices, setMicDevices] = useState<MicDevice[]>([]);
+  const [micChoice, setMicChoice] = useState("");
+  useEffect(() => {
+    if (voiceStatus !== "connected") return;
+    let alive = true;
+    const refresh = async () => {
+      const list = await listMicDevices();
+      if (!alive) return;
+      setMicDevices(list);
+      const current = streamRef.current?.getAudioTracks()[0]?.getSettings?.().deviceId ?? preferredMicId();
+      setMicChoice(list.some(d => d.id === current) ? current : "");
+    };
+    void refresh();
+    const devices = navigator.mediaDevices;
+    devices?.addEventListener?.("devicechange", refresh);
+    return () => { alive = false; devices?.removeEventListener?.("devicechange", refresh); };
+  }, [voiceStatus]);
+  const chooseMic = async (id: string) => {
+    setMicChoice(id);
+    setPreferredMicId(id);
+    if (!(await swapMicRef.current(id || undefined))) setError("No se pudo cambiar el micrófono. Corta y vuelve a hablar con Niza.");
+  };
+  const micPicker = voiceStatus === "connected" && micDevices.length > 1 && <label className="flex max-w-xs items-center gap-1.5 text-xs text-[#4f4e62]">Micrófono<select data-testid="niza-mic-select" value={micChoice} onChange={event => { void chooseMic(event.target.value); }} className="min-w-0 flex-1 truncate rounded border border-[#e2dfea] bg-white px-1.5 py-1 text-xs"><option value="">Predeterminado</option>{micDevices.map(device => <option key={device.id} value={device.id}>{device.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "")}</option>)}</select></label>;
   useEffect(() => {
     if (voiceStatus !== "connected") { setMicLevel(null); return; }
     let context: AudioContext | null = null;
@@ -1458,9 +1503,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     let analyser: AnalyserNode | null = null;
     let watched: MediaStream | null = null;
     let lastSignalAt = 0;
-    const startedAt = Date.now();
+    let startedAt = Date.now();
+    let fellBack = false;
+    const triedIds: string[] = [];
     const buffer = new Float32Array(1024);
     try { context = new AudioContext(); } catch { return; }
+    // iPhone/Android dejan el AudioContext suspendido hasta un toque: el primer toque lo reanuda (sin él el medidor creía que no había sonido).
+    const wake = () => { if (context?.state === "suspended") void context.resume().catch(() => undefined); };
+    for (const type of ["pointerdown", "touchend", "keydown"]) document.addEventListener(type, wake, { passive: true });
     const tick = () => {
       const stream = streamRef.current;
       if (!context || !stream) return;
@@ -1472,18 +1522,32 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (context.state === "suspended") void context.resume().catch(() => undefined);
       const track = stream.getAudioTracks()[0];
       let on = false;
-      if (analyser) {
+      // Micrófono cerrado a propósito (Niza hablando, dictado) o medidor aún suspendido: no cuenta como «sin sonido».
+      const measurable = context.state === "running" && !!track?.enabled && document.visibilityState === "visible";
+      if (!measurable) startedAt = Date.now();
+      if (analyser && measurable) {
         analyser.getFloatTimeDomainData(buffer);
         on = rms(buffer) >= MIC_SILENCE_RMS;
         if (on) lastSignalAt = Date.now();
       }
-      const verdict = micLevelVerdict(lastSignalAt, startedAt, Date.now());
+      const verdict = measurable ? micLevelVerdict(lastSignalAt, startedAt, Date.now()) : "quiet";
+      // Micrófono mudo: se prueba una vez con otro del equipo (el que no sea el actual) sin cortar la conversación.
+      if (verdict === "silent" && !fellBack) {
+        fellBack = true;
+        void (async () => {
+          const settings = track?.getSettings?.() ?? {};
+          const current = { id: settings.deviceId ?? "", groupId: settings.groupId };
+          triedIds.push(current.id);
+          const other = nextMicDevice(await listMicDevices(), current, triedIds);
+          if (other && await swapMicRef.current(other.id)) { lastSignalAt = 0; startedAt = Date.now(); fellBack = false; triedIds.push(other.id); setMicChoice(other.id); }
+        })();
+      }
       const label = track?.label ?? "";
       setMicLevel(prev => prev && prev.verdict === verdict && prev.label === label && prev.on === on ? prev : { verdict, label, on });
     };
     const timer = window.setInterval(tick, 250);
     tick();
-    return () => { window.clearInterval(timer); try { source?.disconnect(); } catch { /* nada */ } void context?.close().catch(() => undefined); };
+    return () => { window.clearInterval(timer); for (const type of ["pointerdown", "touchend", "keydown"]) document.removeEventListener(type, wake); try { source?.disconnect(); } catch { /* nada */ } void context?.close().catch(() => undefined); };
   }, [voiceStatus]);
   const micLevelLine = micLevel && <p role="status" data-testid="niza-mic-level" className={"flex max-w-xs items-center gap-1.5 text-xs " + (micLevel.verdict === "silent" ? "text-[#b42332]" : "text-[#4f4e62]")}><span aria-hidden="true" className={"inline-block size-2 shrink-0 rounded-full " + (micLevel.on ? "bg-emerald-500" : micLevel.verdict === "silent" ? "bg-[#b42332]" : "bg-[#c9c4d6]")} />{micLevelText(micLevel.verdict, micLevel.label)}</p>;
   useEffect(() => {
@@ -1641,24 +1705,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       refreshMutedMic: isMobilePhoneBrowser(),
       onVisibility: listener => { document.addEventListener("visibilitychange", listener); return () => document.removeEventListener("visibilitychange", listener); },
       onDeviceChange: listener => { if (!devices?.addEventListener) return () => {}; devices.addEventListener("devicechange", listener); return () => devices.removeEventListener("devicechange", listener); },
-      replaceMic: async () => {
-        const sender = micSenderRef.current, old = streamRef.current;
-        const canRecover = () => sessionOpenRef.current && voiceStatusRef.current !== "closing";
-        if (!sender || !peerRef.current || !canRecover()) return false;
-        releaseMicHold();
-        const fresh = await acquireMicStream();
-        if (micSenderRef.current !== sender || !canRecover()) { releaseMicStream(fresh); return false; }
-        const track = fresh.getAudioTracks()[0];
-        if (!track) { releaseMicStream(fresh); return false; }
-        try { await sender.replaceTrack(track); } catch { releaseMicStream(fresh); return false; }
-        // La conversación pudo cerrarse mientras se cambiaba la pista: entonces el micrófono nuevo se suelta.
-        if (micSenderRef.current !== sender || !canRecover() || streamRef.current !== old) { releaseMicStream(fresh); return false; }
-        streamRef.current = fresh;
-        halfDuplexRef.current?.apply();
-        applyMicGate();
-        releaseMicStream(old);
-        return true;
-      },
+      replaceMic: () => swapMicRef.current(),
       onRecovered: () => setError(""),
       onAudioInterrupted: () => {
         const audioSession = (navigator as Navigator & { audioSession?: { state?: string } }).audioSession;
@@ -1751,7 +1798,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
-        {micLevelLine}
+        {micLevelLine}{micPicker}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
@@ -1830,7 +1877,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           ? <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="rounded-lg bg-[#b42332] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Finalizar conversación</button>
           : <button type="button" onClick={() => void startSession()} disabled={voiceStatus === "starting"} className="rounded-lg bg-[#473a6d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Iniciar asistente de voz</button>}
         <span className="text-sm text-[#4f4e62]" role="status" aria-live="polite">{statusLabel[voiceStatus]}</span>
-        {micLevelLine}
+        {micLevelLine}{micPicker}
         {usage && <span className="text-sm font-medium text-[#473a6d]">{duration(usage.seconds)} · estimado {money(liveEstimate)}</span>}
       </div>
 
