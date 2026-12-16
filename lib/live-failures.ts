@@ -75,12 +75,19 @@ export function readLiveFailures(storage: Store | null = store()): NizaFailure[]
 }
 
 /** Anota un fallo ya limpio. Devuelve la lista nueva (la más reciente al final). */
-export function recordLiveFailure(input: { tool: string; screen: string; message: string; names?: string[]; at?: Date }, storage: Store | null = store()): NizaFailure[] {
+/**
+ * Diagnóstico técnico armado solo con textos fijos, nombres de funciones, códigos de error y segundos (lib/live-silence-trace.ts):
+ * se guarda tal cual para no perder las cifras, pero solo si no trae nada que pueda ser texto libre (comillas, correos, tildes).
+ */
+const TECHNICAL_REASON = /^[A-Za-z0-9_ .,:;+-]{1,200}$/;
+
+export function recordLiveFailure(input: { tool: string; screen: string; message: string; names?: string[]; at?: Date; technical?: boolean }, storage: Store | null = store()): NizaFailure[] {
+  const technical = input.technical === true && TECHNICAL_REASON.test(input.message) && !(input.names ?? []).some(name => name.split(/\s+/).some(part => part.length > 2 && input.message.toLowerCase().includes(part.toLowerCase())));
   const entry: NizaFailure = {
     at: (input.at ?? new Date()).toISOString(),
     tool: input.tool.replace(/[^a-z_]/gi, "").slice(0, 40) || "desconocida",
     screen: scrubFailureText(input.screen, input.names).slice(0, 60),
-    reason: scrubFailureText(input.message, input.names),
+    reason: technical ? input.message : scrubFailureText(input.message, input.names),
   };
   const next = [...readLiveFailures(storage), entry].slice(-MAX_FAILURES);
   try { storage?.setItem(NIZA_FAILURES_KEY, JSON.stringify(next)); } catch { /* sin espacio: se pierde esta línea */ }

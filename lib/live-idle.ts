@@ -41,8 +41,20 @@ export type SilenceClock = {
   holdSeconds: number;
   /** Niza hizo una pregunta (¿confirmas?, ¿a qué hora la muevo?) y el profesional aún no contesta. */
   awaitingAnswer?: boolean;
+  /** Niza terminó un trabajo y todavía no ha hablado desde entonces: el profesional espera que le avise. */
+  owesReport?: boolean;
 };
-export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" | "unanswered" };
+export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" | "unanswered" | "no_report" };
+
+// Aviso pendiente (15-dic-2026, segundo reporte de Luis: «me quedo callado esperando que termine y que me avise cuando
+// terminó, pero corta»). Si Niza trabajó después de lo último que dijo, todavía le debe al profesional el resultado: el
+// silencio tolerado también sube a 45 s hasta que se oiga su voz.
+export const REPORT_IDLE_NOTICE = "Niza se desactivó: terminó de trabajar pero no alcanzó a avisarte. Revisa la pantalla para ver el resultado; púlsala para activarla.";
+
+/** ¿Hubo trabajo después de la última voz de Niza? (le debe el aviso al profesional). */
+export function nizaOwesReport(lastWorkAt: number | null, nizaVoiceAt: number | null): boolean {
+  return lastWorkAt !== null && (nizaVoiceAt === null || nizaVoiceAt < lastWorkAt);
+}
 
 // Pregunta pendiente (15-dic-2026, Luis: «se desconecta a los 15 segundos mientras está cancelando una hora o
 // reagendando un paciente»). Al anular o mover una cita Niza pregunta «¿confirmas?» o «¿a qué hora la dejo?» y
@@ -86,6 +98,7 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
   if (lastActivityAt === null) return now - Math.max(startedAt, lastWorkAt ?? startedAt) >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
   const quietSince = Math.max(lastActivityAt, lastWorkAt ?? 0);
   if (clock.awaitingAnswer) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "unanswered" } : { close: false };
+  if (clock.owesReport) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "no_report" } : { close: false };
   return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
 }
 
