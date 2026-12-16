@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { POSTIT_DURATION_MS, POSTIT_MAX_VISIBLE, POSTIT_MAX_VISIBLE_MOBILE, postItColumns, postItDelay, postItPalette, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
-import { BellRing, Check, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
+import { BellRing, Check, Info, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { parseSpokenReminder } from "@/lib/reminder-dictation";
@@ -14,6 +14,25 @@ import {
   addDays, chileParts, countdown, dayLabel, DEFAULT_REMINDER_TIME, dueReminders, MAX_REMINDER_DAYS, MAX_REMINDER_REPEAT_DAYS, MAX_REMINDER_REPEAT_HOURS,
   quietOnOpen, reminderAlertKey, MAX_REMINDER_TEXT, REMINDER_DAY_CHOICES, REMINDER_REPEAT_CHOICES, REMINDER_SNOOZE_CHOICES, reminderSpeech, reminderState, reminderSummary, repeatLabel, type Reminder,
 } from "@/lib/reminders";
+
+/** Lo que explica «Solo nota»: es verdad mientras la nota se cierre solo con «Hecho» o «Eliminar» (lib/reminders.ts, estado «nota»). */
+export const NOTE_ONLY_HINT = "La nota no se borra sola ni vence: queda en tus recordatorios hasta que cumplas lo que dice y la marques como «Hecho».";
+
+/** Casilla «Solo nota» con su explicación: aparece al pasar el mouse, al llegar con el teclado o al tocar la «i» en el celular. */
+function NoteOnlyOption({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  // open: abierta con la «i» (celular). dismissed: cerrada a mano con Esc o la «i»; manda sobre mouse y foco hasta salir de la fila.
+  const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const shown = dismissed ? "invisible opacity-0" : open ? "visible opacity-100" : "invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100";
+  return <div className="group relative flex min-h-11 items-center gap-1"
+    onKeyDown={event => { if (event.key === "Escape" && !dismissed) { event.stopPropagation(); setOpen(false); setDismissed(true); } }}
+    onMouseLeave={() => { if (!open) setDismissed(false); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setOpen(false); setDismissed(false); } }}>
+    <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[#594775]" checked={checked} onChange={event => onChange(event.target.checked)} aria-describedby="reminder-note-hint" data-testid="reminder-note" />Solo nota, sin fecha ni aviso</label>
+    <button type="button" aria-label="¿Qué pasa con una nota?" aria-expanded={open && !dismissed} aria-controls="reminder-note-hint" onClick={() => { const next = !(open && !dismissed); setOpen(next); setDismissed(!next); }} data-testid="reminder-note-info" className="grid size-9 place-items-center rounded-full text-[#6e6b7b] hover:bg-[#f1ebe5] hover:text-[#594775] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"><Info className="size-4" aria-hidden="true" /></button>
+    <p id="reminder-note-hint" role="tooltip" data-testid="reminder-note-hint" className={"absolute left-0 top-full z-20 mt-1 w-max max-w-[min(20rem,100%)] rounded-lg border border-[#d9cfe6] bg-white px-3 py-2 text-xs leading-snug text-[#473a6d] shadow-lg transition-opacity " + shown}>{NOTE_ONLY_HINT}</p>
+  </div>;
+}
 
 /** Voz de la ventana amarilla: encendida por defecto; se puede silenciar en este equipo. */
 export const REMINDER_VOICE_KEY = "gd-recordatorio-voz";
@@ -331,7 +350,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
         {!dictated && <p className="text-xs text-[#6e6b7b]">Puedes decirlo todo junto: «recuérdame 3 días antes que revise los insumos de la cirugía de Ana el 18 de diciembre, cada día».</p>}
       </div>
       {draft.patientName && <p className="text-xs text-[#6e6b7b]">Paciente: {draft.patientName} <button type="button" className="underline" onClick={() => setDraft({ ...draft, patientId: null, patientName: "" })}>quitar</button></p>}
-      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[#594775]" checked={!draft.eventDay} onChange={event => setDraft({ ...draft, eventDay: event.target.checked ? "" : today })} data-testid="reminder-note" />Solo nota, sin fecha ni aviso</label>
+      <NoteOnlyOption checked={!draft.eventDay} onChange={checked => setDraft({ ...draft, eventDay: checked ? "" : today })} />
       {draft.eventDay !== "" && <><div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
         <label className="block space-y-1 text-sm font-medium">Día del evento
           <Input type="date" min={today} value={draft.eventDay} onChange={event => setDraft({ ...draft, eventDay: event.target.value })} data-testid="reminder-day" />
