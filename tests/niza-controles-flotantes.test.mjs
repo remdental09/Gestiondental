@@ -5,7 +5,7 @@ const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.me
 const help = readFileSync(new URL('../components/help-panel.tsx', import.meta.url), 'utf8');
 test('despertar y dormir invierten el estado del detector sin cambiar su motor', () => {
   assert.match(panel, /wake\.armed \? "Dormir a Niza" : "Despertar a Niza"/);
-  assert.match(panel, /if \(wake\.armed\) wake\.stop\(\);\s*else \{ unlockSpeech\(\); void wake\.enable\(\); \}/);
+  assert.match(panel, /if \(wake\.armed\) \{ wake\.stop\(\); rememberPhoneWake\(false\); \}\s*else \{ unlockSpeech\(\); rememberPhoneWake\(true\); void wake\.enable\(\); \}/);
   assert.match(panel, /wake\.armed && wakeListening && <p[^>]*>Di «Niza, despierta»\./);
   assert.doesNotMatch(panel, /Apagar escucha por frase/);
 });

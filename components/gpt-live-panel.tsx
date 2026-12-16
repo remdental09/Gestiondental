@@ -4,6 +4,7 @@ import { ClinicalVisit } from "@/lib/live-clinical-visit";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
+import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
@@ -723,15 +724,41 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     }, 1000);
   };
 
-  const [desktopWake, setDesktopWake] = useState(false);
+  // «Niza, despierta»: en el computador siempre; en el teléfono solo en la pantalla del micrófono de
+  // Niza manos libres y con la app al frente (lib/niza-wake-phone.ts, Luis 16-dic-2026).
+  const [wakeDevice, setWakeDevice] = useState<"none" | "desktop" | "phone">("none");
+  const [handsFreeScreen, setHandsFreeScreen] = useState(false);
+  const [pageVisible, setPageVisible] = useState(true);
   useEffect(() => {
-    setDesktopWake(!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+    setWakeDevice(isPhoneUserAgent(navigator.userAgent) ? "phone" : "desktop");
+    const onVisibility = () => setPageVisible(document.visibilityState === "visible");
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
+  const phoneWake = wakeDevice === "phone";
+  const wakePlace = { phone: phoneWake, handsFreeScreen, visible: pageVisible };
+  const wakeShown = wakeDevice !== "none" && wakeControlHere(wakePlace);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
   const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
-  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
+  const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
-  const wakeControl = (compact = false) => desktopWake && (
+  // En el teléfono se recuerda si la persona dejó la escucha encendida: al desbloquear y volver la app
+  // al frente se reactiva sola, una vez por vuelta (si el navegador la rechaza no se insiste).
+  const phoneWakeTried = useRef(false);
+  const rememberPhoneWake = (on: boolean) => {
+    if (!phoneWake) return;
+    try { window.localStorage.setItem(PHONE_WAKE_KEY, on ? "1" : "0"); } catch { /* sin almacenamiento */ }
+  };
+  useEffect(() => { if (!pageVisible || !handsFreeScreen) phoneWakeTried.current = false; }, [pageVisible, handsFreeScreen]);
+  useEffect(() => {
+    let remembered = false;
+    try { remembered = rememberedPhoneWake(window.localStorage.getItem(PHONE_WAKE_KEY)); } catch { /* sin almacenamiento */ }
+    if (!shouldAutoArmPhoneWake({ ...wakePlace, remembered, armed: wake.armed, ready: wakeReady, triedThisVisit: phoneWakeTried.current })) return;
+    phoneWakeTried.current = true;
+    void wake.enable();
+  });
+  const wakeControl = (compact = false) => wakeShown && (
     <div className="flex max-w-56 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
       <div className={`flex items-center justify-end gap-1 ${compact ? "" : "flex-wrap"}`}>
         <button type="button" aria-pressed={wake.armed} data-testid="niza-wake-toggle"
@@ -739,8 +766,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[#ded8e6] bg-white/95 px-2.5 text-xs font-medium shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] disabled:opacity-50"
           disabled={!wakeReady && !wake.armed}
           onClick={() => {
-            if (wake.armed) wake.stop();
-            else { unlockSpeech(); void wake.enable(); }
+            if (wake.armed) { wake.stop(); rememberPhoneWake(false); }
+            else { unlockSpeech(); rememberPhoneWake(true); void wake.enable(); }
           }}>
           <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${!wake.armed ? "bg-slate-400" : !wakeReady ? "bg-slate-400" : wake.audioState === "sound" ? "bg-sky-500 motion-safe:animate-pulse" : wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />
           {wake.armed ? "Dormir a Niza" : "Despertar a Niza"}
@@ -1922,7 +1949,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [dropSession]);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
-  useKeepAwake(sessionOpen);
+  // También mientras el teléfono espera «Niza, despierta» en manos libres: con la pantalla apagada el
+  // navegador corta el micrófono y no la oiría.
+  useKeepAwake(sessionOpen || (phoneWake && wake.armed && handsFreeScreen && pageVisible));
   // Una sola voz: el aviso del dictado es solo texto en pantalla; la voz del navegador nunca habla por Niza.
   const handoffStatus=handoffNotice&&<div role="status" aria-live="polite" data-testid="niza-dictation-handoff" className="rounded-lg border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d]"><p>{HANDOFF_TEXT[handoffNotice.phase]}</p>{handoffNotice.phase!=="processing"&&<button type="button" className="mt-1 underline" onClick={()=>setHandoffNotice(null)}>Cerrar aviso</button>}</div>;
   // Si el <audio> se reemplaza (otra pantalla del panel), se le vuelve a conectar la voz de Niza.
@@ -1972,6 +2001,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const sessionOpenRef = useRef(false);
   useEffect(() => { launcherRef.current = launcher; if (launcher) launcherUsedRef.current = true; }, [launcher]);
+  // «Niza, despierta» en el teléfono solo escucha en esta pantalla del micrófono (manos libres).
+  useEffect(() => { setHandsFreeScreen(floating && launcher && !draft); }, [floating, launcher, draft]);
   // Franja delgada mientras Niza muestra un resultado. Un aviso de Niza (p. ej. «no tiene correo») se ve en la franja unos segundos, para no perder fallos.
   const compactView = floating && sessionOpen && !launcher && launcherUsedRef.current && !draft && !error;
   useEffect(() => {
@@ -2108,7 +2139,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
-        <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
+        <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-screen-note">{phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
+        {phoneWake && !sessionOpen && <PhoneLockedGuide />}
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
         {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
         {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla", false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
@@ -2214,5 +2246,33 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
+  );
+}
+
+// Con el teléfono bloqueado ninguna página puede escuchar: se abre Niza con el asistente del teléfono.
+function PhoneLockedGuide() {
+  // Solo se monta en el cliente (tras detectar el teléfono): se puede leer el navegador al iniciar.
+  const [kind] = useState(() => phoneKind(navigator.userAgent));
+  const [url] = useState(() => nizaShortcutUrl(window.location.origin));
+  return (
+    <details className="w-full max-w-xs rounded-lg bg-white/70 px-3 py-2 text-left text-xs text-[#473a6d]" data-testid="niza-locked-guide">
+      <summary className="cursor-pointer font-medium">¿Teléfono bloqueado o en el bolsillo?</summary>
+      <div className="mt-2 space-y-2">
+        {kind !== "android" && <div>
+          <p className="font-semibold">iPhone · «Oye Siri, Niza»</p>
+          <ol className="ml-4 list-decimal space-y-0.5">
+            <li>Abre la app Atajos y toca «+».</li>
+            <li>Agrega la acción «Abrir URL» con <span className="break-all font-mono">{url}</span></li>
+            <li>Nombra el atajo «Niza».</li>
+          </ol>
+          <p className="mt-1">Di «Oye Siri, Niza»: desbloquea con la cara y se abre Niza en Safari (inicia sesión ahí una vez).</p>
+        </div>}
+        {kind !== "iphone" && <div>
+          <p className="font-semibold">Android · «Hey Google, abre SpeakDent»</p>
+          <p>Con la app instalada en el teléfono, el asistente la abre y aparece esta pantalla escuchando «Niza, despierta».</p>
+        </div>}
+        <p>Manejando: solo voz, con el teléfono fijo en un soporte; no mires ni toques la pantalla.</p>
+      </div>
+    </details>
   );
 }
