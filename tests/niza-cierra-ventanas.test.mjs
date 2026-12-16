@@ -35,8 +35,8 @@ test('tras enviar el correo, al volver al micrófono y al terminar la conversaci
   const ui = readFileSync(new URL('../lib/live-ui.ts', import.meta.url), 'utf8');
   assert.match(ui, /if \(sent\) \{[\s\S]*?DIALOG_CLOSE[\s\S]*?closer\?\.click\(\)/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
-  assert.match(panel, /if \(ended && launcherUsedRef\.current && !handoffInProgress\.current && !handoffNotice\) closeFinishedDialogs\(\)/);
-  assert.match(panel, /closeFinishedDialogs\(\); setLauncher\(true\)/);
+  assert.match(panel, /if \(ended && launcherUsedRef\.current && !handoffInProgress\.current && !handoffNotice\) void tidyPopups\(\)/);
+  assert.match(panel, /await tidyPopups\(\)/);
 });
 
 // «Niza no sabe cerrar ventanas emergentes después de guardar» (Luis, 14-dic-2026).

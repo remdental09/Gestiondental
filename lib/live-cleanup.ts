@@ -57,3 +57,99 @@ export function hasUnsavedTyping(dialog: TypedDialog): boolean {
 /** Botón que cierra una ventana sin guardar: «Cerrar», la X, «Cancelar» o «Volver» (nunca «Cancelar cita» ni similares). */
 export const isCloseLabel = (label: string): boolean =>
   /^(cerrar|cerrar ventana|cerrar dialogo|cerrar ficha de la pieza|cancelar|volver|x|×|✕)$/.test(label.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim());
+
+// Al volver a manos libres no queda ninguna ventana emergente (Luis, 16-dic-2026: «cuando se inicie el manos libres en
+// teléfonos, pase a SpeakDent y vuelva a manos libres, que no quede ninguna ventana emergente abierta»).
+// Antes solo se cerraban las ventanas sin ningún campo y solo si el micrófono estaba retirado: una ventana con campos
+// vacíos, un menú desplegado, o una ventana abierta mientras ya se estaba en el micrófono quedaban tapando la pantalla.
+// Nunca se cierra sola una confirmación (eliminar, anular, cobrar…) ni una ventana con algo escrito: se le avisa a Niza
+// para que lo pregunte en voz alta.
+
+export const ALERT_CONTENT = '[data-slot="alert-dialog-content"]';
+export const OPEN_POPPER = '[data-radix-popper-content-wrapper] [data-state="open"]';
+const TITLE = '[data-slot="dialog-title"], [data-slot="alert-dialog-title"]';
+const SELECT = "select:not(:disabled)";
+
+export type LeftOpen = { kind: "confirmacion" | "sin-guardar" | "sigue-abierta"; title: string };
+export type TidyResult = { closed: number; left: LeftOpen[] };
+type PopupLike = DialogLike & { querySelectorAll?(selector: string): ArrayLike<TypedField>; textContent?: string | null };
+type PopupRoot = { querySelectorAll(selector: string): ArrayLike<PopupLike>; querySelector?(selector: string): unknown };
+
+const titleOf = (popup: PopupLike): string => {
+  const node = popup.querySelector(TITLE) as { textContent?: string | null } | null;
+  return (node?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+};
+
+/** Ventana con campos pero sin nada escrito ni listas elegidas: cerrarla no pierde nada. */
+export function isEmptyFormDialog(dialog: PopupLike): boolean {
+  if (dialog.getAttribute("data-state") === "closed") return false;
+  if (typeof dialog.querySelectorAll !== "function") return false;
+  if (dialog.querySelectorAll(SELECT).length) return false;
+  return !hasUnsavedTyping(dialog as TypedDialog) && !!dialog.querySelector(DIALOG_CLOSE);
+}
+
+/** Menús y listas desplegadas (Radix): se cierran con Escape, que solo afecta a la capa de más arriba. */
+export function closeTransientPopups(root: PopupRoot | null = typeof document === "undefined" ? null : document, press: () => void = pressEscape): number {
+  if (!root || typeof root.querySelector !== "function" || !root.querySelector(OPEN_POPPER)) return 0;
+  press();
+  return 1;
+}
+function pressEscape() {
+  if (typeof document !== "undefined") document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+}
+
+/** Ventanas que siguen abiertas y por qué: una confirmación pendiente o algo escrito sin guardar. */
+export function popupsLeftOpen(root: PopupRoot | null = typeof document === "undefined" ? null : document): LeftOpen[] {
+  if (!root) return [];
+  const left: LeftOpen[] = [];
+  for (const alert of Array.from(root.querySelectorAll(ALERT_CONTENT))) {
+    if (alert.getAttribute("data-state") !== "closed") left.push({ kind: "confirmacion", title: titleOf(alert) });
+  }
+  for (const dialog of Array.from(root.querySelectorAll(DIALOG_CONTENT))) {
+    if (dialog.getAttribute("data-state") === "closed") continue;
+    left.push({ kind: typeof dialog.querySelectorAll === "function" && !hasUnsavedTyping(dialog as TypedDialog) && !dialog.querySelectorAll(SELECT).length ? "sigue-abierta" : "sin-guardar", title: titleOf(dialog) });
+  }
+  return left;
+}
+
+/** Cierra con su botón las ventanas vacías (con o sin campos) y los menús desplegados; devuelve cuántas cerró. */
+export function closeEmptyDialogs(root: PopupRoot | null = typeof document === "undefined" ? null : document): number {
+  if (!root) return 0;
+  let closed = 0;
+  for (const dialog of Array.from(root.querySelectorAll(DIALOG_CONTENT)).reverse()) {
+    if (!isEmptyFormDialog(dialog)) continue;
+    const close = dialog.querySelector(DIALOG_CLOSE) as { click?: () => void } | null;
+    if (typeof close?.click !== "function") continue;
+    close.click();
+    closed += 1;
+  }
+  return closed;
+}
+
+/**
+ * Deja la pantalla despejada al volver al micrófono: ventanas terminadas, ventanas vacías y menús. Si cerró algo espera a que
+ * termine la animación y repasa una vez (la ventana de debajo, o un resultado que llegó tarde). Sin nada que cerrar vuelve al instante.
+ */
+export async function tidyPopups(root: (PopupRoot & { querySelectorAll(selector: string): ArrayLike<PopupLike> }) | null = typeof document === "undefined" ? null : document as unknown as PopupRoot, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)), press: () => void = pressEscape): Promise<TidyResult> {
+  if (!root) return { closed: 0, left: [] };
+  const pass = () => closeTransientPopups(root, press) + closeFinishedDialogs(root as never) + closeEmptyDialogs(root);
+  let closed = pass();
+  if (closed) {
+    await wait(280);
+    closed += pass();
+    await wait(280);
+  }
+  return { closed, left: popupsLeftOpen(root) };
+}
+
+/** Frase para Niza con lo que quedó abierto: que lo diga en voz alta y no lo cierre ella sola. */
+export function leftOpenMessage(left: LeftOpen[]): string {
+  if (!left.length) return "";
+  const parts = left.map(item => {
+    const name = item.title ? "«" + item.title + "»" : "una ventana";
+    return item.kind === "confirmacion" ? "la confirmación " + name + " espera una respuesta (léela en voz alta y pregunta; no la aceptes ni la canceles sin su sí o no)"
+      : item.kind === "sin-guardar" ? name + " tiene datos sin guardar (pregunta si la cierras sin guardar y, con su sí, usa close_window)"
+      : name + " sigue abierta (ciérrala con close_window)";
+  });
+  return "Quedó pendiente en pantalla: " + parts.join("; ") + ".";
+}
