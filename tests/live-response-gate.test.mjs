@@ -47,5 +47,7 @@ test("panel routes both tool output paths through session-scoped gate", () => {
   const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
   assert.equal((panel.match(/continuation\.request\(\)/g)??[]).length,2);
   assert.doesNotMatch(panel,/channel\.send\(JSON\.stringify\(\{\s*type:\s*"response\.create"/);
-  assert.match(panel,/pendingCallsRef\.current = Math\.max\(0, pendingCallsRef\.current - 1\);\s*flushContinuation\(\)/);
+  assert.match(panel,/continuation\.flush\(activeResponseIdsRef\.current\.size, pendingOutputs\)/);
+  assert.match(panel,/pendingOutputs = Math\.max\(0, pendingOutputs - 1\);\s*flushContinuation\(\)/);
+  assert.match(panel,/releaseOutput\(\);\s*\/\/ La vista de una lectura/);
 });

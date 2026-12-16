@@ -849,9 +849,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         channel.send(JSON.stringify(event));
         return true;
       });
+      // Distinguish pending tool outputs from deferred screen rendering.
+      let pendingOutputs = 0;
       const flushContinuation = () => {
         if (channelRef.current !== channel || !orchestratorRef.current.isCurrent(operationEpoch)) return;
-        continuation.flush(activeResponseIdsRef.current.size, pendingCallsRef.current);
+        continuation.flush(activeResponseIdsRef.current.size, pendingOutputs);
         awaitingToolReplyRef.current = continuation.waiting;
         responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
       };
@@ -882,6 +884,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
+            pendingOutputs += 1;
+            let outputReleased = false;
+            const releaseOutput = () => {
+              if (outputReleased) return;
+              outputReleased = true;
+              pendingOutputs = Math.max(0, pendingOutputs - 1);
+              flushContinuation();
+            };
             const decidedWith = responseFloorRef.current;
             const patientAtCall = screenRef.current?.patientId;
             const resumeGateAtCall = callResumeConfirmationPendingRef.current;
@@ -904,6 +914,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   responseBusyRef.current = true;
                   continuation.request();
                 }
+                releaseOutput();
                 return;
               }
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
@@ -1609,6 +1620,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 responseBusyRef.current = true; // esperando la respuesta final tras la función
                 continuation.request();
               }
+              releaseOutput();
               // La vista de una lectura se abre mientras Niza ya arma la respuesta; la siguiente función espera a que termine (cola).
               if (presentLater && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) await presentLater().catch(() => undefined);
             }).catch(() => { if (orchestratorRef.current.isCurrent(operationEpoch)) setError("Se interrumpió la respuesta clínica."); }).finally(() => {
@@ -1619,8 +1631,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 }, referenceShown ? 20000 : 4000);
               }
               if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
+              releaseOutput();
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
-              flushContinuation();
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
               silenceTraceRef.current.push("fin " + item.name);
             });
