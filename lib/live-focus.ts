@@ -43,6 +43,18 @@ async function activePanel(timeoutMs: number): Promise<HTMLElement | null> {
   }
 }
 
+/**
+ * ¿Ya se ve parte de la pestaña abierta (aunque no su inicio)? Al «mostrar lo que estás viendo» no se mueve la vista:
+ * puede estar justo en la evolución o el punto que se comentaba.
+ */
+export function activePanelVisible(): boolean {
+  if (typeof document === "undefined") return false;
+  const panel = document.querySelector<HTMLElement>('[data-slot="tabs-content"][data-state="active"]');
+  if (!panel) return false;
+  const rect = panel.getBoundingClientRect();
+  return rect.height > 40 && rect.bottom > stickyBottom() + 40 && rect.top < window.innerHeight - 96;
+}
+
 function highlight(element: HTMLElement) {
   element.classList.add("niza-point");
   window.setTimeout(() => element.classList.remove("niza-point"), 2200);
