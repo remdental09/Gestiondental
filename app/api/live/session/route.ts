@@ -18,6 +18,10 @@ import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-respon
 import { engineTools, enginesEnabled, selectEngineFunction } from "@/lib/niza-engines";
 import { nizaInstructions as baseNizaInstructions } from "@/lib/niza-instructions";
 import { EVOLUTION_VOICE_INSTRUCTION } from "@/lib/live-evolution-guide";
+import { loadProfile } from "@/app/clinician-profile-db";
+import { loadClinic } from "@/app/clinic-profile-db";
+import { clinicDisplayName } from "@/lib/clinic-team";
+import { speakerFrom, speakerInstruction } from "@/lib/niza-speaker";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -124,8 +128,19 @@ export async function POST(request: Request) {
     // Tres motores (lib/niza-engines.ts): la sesión parte con el motor directo y el panel carga los demás con select_engine.
     const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
     const personalPreferences = await readNizaPreferences(user.userId, personalIdOf(user)).catch(()=>[]);
+    // Quién habla: nombre de «Mi perfil» (o del inicio de sesión), rol y clínica (lib/niza-speaker.ts).
+    const [ownProfile, clinic, titularProfile] = await Promise.all([
+      loadProfile(personalIdOf(user)).catch(() => null),
+      loadClinic(user.userId).catch(() => null),
+      personalIdOf(user) !== user.userId ? loadProfile(user.userId).catch(() => null) : Promise.resolve(null),
+    ]);
+    const clinicName = personalIdOf(user) !== user.userId
+      ? clinicDisplayName(clinic?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
+      : (clinic?.clinicName?.trim() || ownProfile?.clinicName?.trim() || "");
+    const speaker = speakerFrom(ownProfile, user.fullName, spaceRoleOf(user), clinicName);
+    const speakerLine = speakerInstruction(speaker);
     const nizaInstructions = (...args: Parameters<typeof baseNizaInstructions>) =>
-      baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences);
+      baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences) + "\n" + speakerLine;
     const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
     const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(new Date());
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
@@ -141,7 +156,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         session: {
           model: "gpt-live-1.1",
-          instructions: LIVE_INSTRUCTIONS,
+          instructions: LIVE_INSTRUCTIONS + speakerLine,
           audio: { output: { voice: "marin" } },
           wake_policy: { type: "speech" },
           // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
@@ -261,9 +276,9 @@ export async function POST(request: Request) {
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
       // Saludo personal al primer acceso, después de dos horas sin una sesión registrada o siempre que se abre con «Niza, despierta».
       greeting: shouldGreetOnStart(liveStartTrigger((body as Record<string, unknown>).trigger), historyAvailable, lastActivity, now)
-        ? greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
-        : resumeGreeting(user.fullName),
-      interruptionGreeting: callInterruptionGreeting(user.fullName),
+        ? greetingInstructions(speaker.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
+        : resumeGreeting(speaker.fullName),
+      interruptionGreeting: callInterruptionGreeting(speaker.fullName),
     }, 201);
   } catch (cause) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));

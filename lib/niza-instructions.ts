@@ -11,6 +11,7 @@ import { LIVE_IMAGE_VIEW_INSTRUCTION } from "./live-image-view.ts";
 import { LIVE_SCREEN_MODE_INSTRUCTION, LIVE_VIEW_INSTRUCTION } from "./live-view.ts";
 import { LIVE_REMINDER_INSTRUCTION } from "./live-reminders.ts";
 import { LIVE_ADMIN_INSTRUCTION } from "./live-admin.ts";
+import { LIVE_TEAM_INSTRUCTION } from "./live-team.ts";
 import { LIVE_SPECIALIST_INSTRUCTION } from "./live-specialists.ts";
 import { LIVE_BUDGET_INSTRUCTION } from "./live-budget.ts";
 import { ADAPTIVE_REASONING_INSTRUCTION } from "./live-adaptive-reasoning.ts";
@@ -80,6 +81,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     part("clinico", EVOLUTION_ENGINE_INSTRUCTION),
     ...DOCUMENT_AND_FORM_RULES,
     part("gestion", " " + LIVE_ADMIN_INSTRUCTION),
+    part("base", " " + LIVE_TEAM_INSTRUCTION),
   ];
 }
 
