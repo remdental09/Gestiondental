@@ -145,7 +145,7 @@ test("al agregar o editar otro recordatorio, un canvas anterior no puede ocultar
 });
 
 
-import { POSTIT_COLORS, POSTIT_DURATION_MS, postItDelay, postItPreview, visiblePostIts } from "../lib/postit-display.ts";
+import { POSTIT_COLORS, POSTIT_DURATION_MS, POSTIT_MAX_VISIBLE, POSTIT_MAX_VISIBLE_MOBILE, postItColumns, postItDelay, postItPalette, postItPreview, visiblePostIts } from "../lib/postit-display.ts";
 
 test("dos y tres recordatorios usan tarjetas separadas y colores distintos desde el segundo", () => {
   const one = [{ id: 1, text: "Llamar al laboratorio" }];
@@ -162,15 +162,60 @@ test("dos y tres recordatorios usan tarjetas separadas y colores distintos desde
 });
 
 test("cerrar una tarjeta no borra el recordatorio ni oculta las otras; aparecen los siguientes pendientes", () => {
-  const pending = Array.from({ length: 5 }, (_, index) => ({ id: index + 1 }));
-  const before = visiblePostIts(pending, new Set());
+  const pending = Array.from({ length: 5 }, (_, index) => ({ id: index + 1, eventDay: "2026-12-20" }));
+  const before = visiblePostIts(pending, new Set(), 3);
   assert.deepEqual(before.shown.map(i => i.id), [1, 2, 3]);
   assert.equal(before.more, 2);
-  const after = visiblePostIts(pending, new Set([2]));
+  const after = visiblePostIts(pending, new Set([2]), 3);
   assert.deepEqual(after.shown.map(i => i.id), [1, 3, 4]);
   assert.equal(after.more, 1);
   assert.equal(pending.length, 5);
   assert.equal(visiblePostIts(pending, new Set([1,2,3,4,5])).shown.length, 0);
+});
+
+test("Inicio muestra hasta 10 post-it en escritorio y 6 en celular (Luis, 16-dic: «me salen solo 3»)", () => {
+  assert.equal(POSTIT_MAX_VISIBLE, 10);
+  assert.equal(POSTIT_MAX_VISIBLE_MOBILE, 6);
+  const pending = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, eventDay: "2026-12-2" + index }));
+  const all = visiblePostIts(pending, new Set());
+  assert.equal(all.shown.length, 8);
+  assert.equal(all.more, 0);
+  const many = Array.from({ length: 14 }, (_, index) => ({ id: index + 1, eventDay: "2026-12-1" + (index % 10) }));
+  assert.deepEqual(visiblePostIts(many, new Set()).shown.length, 10);
+  assert.equal(visiblePostIts(many, new Set()).more, 4);
+  assert.equal(visiblePostIts(many, new Set(), POSTIT_MAX_VISIBLE_MOBILE).shown.length, 6);
+  assert.equal(visiblePostIts(many, new Set(), POSTIT_MAX_VISIBLE_MOBILE).more, 8);
+  // Rejilla: 5 columnas en escritorio, 3 en celular; nunca más columnas que papeles.
+  assert.deepEqual([1, 3, 5, 8, 10].map(n => postItColumns(n)), [1, 3, 5, 5, 5]);
+  assert.deepEqual([1, 2, 6].map(n => postItColumns(n, true)), [1, 2, 3]);
+  // Colores: ningún papel repite el color del de al lado ni del de arriba.
+  for (const columns of [5, 3, 2]) {
+    for (let slot = 1; slot < 10; slot++) {
+      const color = postItPalette(slot, columns).light;
+      if (slot % columns) assert.notEqual(color, postItPalette(slot - 1, columns).light, `al lado, ${columns} columnas, papel ${slot}`);
+      if (slot >= columns) assert.notEqual(color, postItPalette(slot - columns, columns).light, `arriba, ${columns} columnas, papel ${slot}`);
+    }
+  }
+  // Con 10 papeles el último sale en menos de ~3 s, no en 10 × 280 ms.
+  assert.ok(POSTIT_DURATION_MS + postItDelay(9, 10) <= 3100);
+  assert.equal(postItDelay(2, 3), postItDelay(2));
+});
+
+test("las «Solo nota» sin fecha también salen arriba aunque haya muchos recordatorios con fecha", () => {
+  const dated = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, eventDay: "2026-12-" + String(17 + index) }));
+  const notes = [{ id: 100, eventDay: "" }, { id: 101, eventDay: "" }];
+  const { shown, more } = visiblePostIts([...dated, ...notes], new Set());
+  assert.equal(shown.length, 10);
+  assert.ok(shown.some(item => item.id === 100) && shown.some(item => item.id === 101), "las dos notas quedan visibles");
+  assert.equal(more, 4);
+  const manyNotes = Array.from({ length: 9 }, (_, index) => ({ id: 200 + index, eventDay: "" }));
+  const mixed = visiblePostIts([...dated.slice(0, 9), ...manyNotes], new Set());
+  assert.equal(mixed.shown.filter(item => !item.eventDay).length, 5, "notas: hasta la mitad de los lugares");
+  assert.equal(mixed.shown.filter(item => item.eventDay).length, 5);
+  // Si hay pocos fechados, las notas ocupan el resto.
+  const fewDated = visiblePostIts([...dated.slice(0, 2), ...manyNotes], new Set());
+  assert.equal(fewDated.shown.length, 10);
+  assert.equal(fewDated.shown.filter(item => item.eventDay).length, 2);
 });
 
 test("la vista compacta no altera el recordatorio completo y limita el texto largo", () => {

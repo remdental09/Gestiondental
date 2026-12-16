@@ -359,7 +359,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .postit-board { width: fit-content; margin-inline-start: auto; }
 .postit-board-grid {
   display: grid; grid-template-columns: repeat(var(--paper-count), minmax(0, 144px));
-  gap: 12px; align-items: start; padding: 7px 6px 8px;
+  gap: 18px 12px; align-items: start; padding: 7px 6px 8px;
 }
 .postit-card { width: 100%; min-height: 114px; }
 .postit-card-canvas { right: -20px; top: -110px; width: min(420px, calc(100vw - 24px)); }
@@ -402,7 +402,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .postit-more { display: block; margin: 5px 0 0 auto; padding: 4px 7px; color: #594775; font-size: 11px; font-weight: 600; text-decoration: underline; }
 @media (max-width: 767px) {
   .postit-board { width: 100%; margin-inline-start: 0; }
-  .postit-board-grid { grid-template-columns: repeat(var(--paper-count), minmax(0, 1fr)); max-width: 468px; gap: 10px; }
+  .postit-board-grid { grid-template-columns: repeat(var(--paper-count), minmax(0, 1fr)); max-width: 468px; gap: 16px 10px; }
   .postit-board-grid:has(> :only-child) { max-width: 158px; }
   .postit-board-grid:has(> :nth-child(2):last-child) { max-width: 316px; }
   .postit-card { min-height: 101px; }
