@@ -1,3 +1,4 @@
+import type { LiveSessionUpdates } from "./live-session-updates.ts";
 /** Razonamiento según la tarea (mejora 3, 12-dic-2026).
  * La voz no cambia: solo el «cerebro» de la delegación (gpt-6-luna) piensa más o menos según lo que
  * acaba de hacer con datos estructurados de SpeakDent (qué función usó y qué devolvió), nunca según
@@ -114,7 +115,11 @@ export class AdaptiveReasoning {
   private readonly send: Send;
   readonly baseline: ReasoningProfile;
   private readonly timeoutMs: number;
-  constructor(send: Send, baseline: ReasoningProfile, enabled: boolean, timeoutMs = 1500) {
+  private readonly updates?: LiveSessionUpdates;
+  private sharedPending: ReasoningProfile | null = null;
+  private sharedUnknown = false;
+  constructor(send: Send, baseline: ReasoningProfile, enabled: boolean, timeoutMs = 1500, updates?: LiveSessionUpdates) {
+    this.updates = updates;
     this.send = send;
     this.baseline = baseline;
     this.timeoutMs = timeoutMs;
@@ -125,14 +130,27 @@ export class AdaptiveReasoning {
   /** ¿Se siguen pidiendo niveles distintos del base? */
   get enabled() { return this.adapting; }
   /** ¿Hay que seguir vigilando el nivel (adaptación activa o vuelta al base sin confirmar)? */
-  get active() { return this.adapting || (this.guard && (this.confirmed !== this.baseline || !!this.pending)); }
+  get active() { return this.adapting || (this.guard && (this.confirmed !== this.baseline || !!this.pending || !!this.sharedPending || this.sharedUnknown)); }
   /** ¿Pedir este nivel exige un cambio (y esperar a OpenAI)? Si ya rige, no hay nada que esperar. */
-  needsChange(effort: ReasoningProfile): boolean { return !!this.pending || effort !== this.confirmed; }
-  floor(): ReasoningProfile { return this.pending ? lowest(this.confirmed, this.pending.effort) : this.confirmed; }
+  needsChange(effort: ReasoningProfile): boolean { return !!this.pending || !!this.sharedPending || this.sharedUnknown || effort !== this.confirmed; }
+  floor(): ReasoningProfile {
+    if (this.sharedUnknown) return "low";
+    const pending = this.sharedPending ?? this.pending?.effort;
+    return pending ? lowest(this.confirmed, pending) : this.confirmed;
+  }
   /** ¿Esta llamada se decidió con menos nivel del que exige para ejecutarse? El freno no se apaga con la adaptación. */
   mustRetry(name: string, decidedWith: ReasoningProfile): boolean { return this.guard && below(decidedWith, requiredReasoning(name, this.baseline)); }
   private request(effort: ReasoningProfile): Promise<boolean> {
     const id = "speakdent_reasoning_" + (++this.seq);
+    if (this.updates) {
+      this.sharedPending = effort;
+      return this.updates.request(reasoningUpdate(effort, id), message => confirmedReasoning(message, id, effort), this.timeoutMs).then(outcome => {
+        if (outcome === "unknown") this.sharedUnknown = true;
+        if (outcome === "confirmed") { this.confirmed = effort; this.sharedUnknown = false; }
+        this.sharedPending = null;
+        return outcome === "confirmed";
+      });
+    }
     return new Promise<boolean>(resolve => {
       const timer = setTimeout(() => finish(false), this.timeoutMs);
       const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
@@ -145,8 +163,8 @@ export class AdaptiveReasoning {
   /** Pide un nivel y espera la confirmación. Sin adaptación solo se admite volver al base. Si falla, se apaga la adaptación. */
   set(effort: ReasoningProfile): Promise<boolean> {
     const run = async () => {
-      if (!this.guard || (!this.adapting && effort !== this.baseline)) return false;
-      if (effort === this.confirmed && !this.pending) return true;
+      if (!this.guard || this.sharedUnknown || (!this.adapting && effort !== this.baseline)) return false;
+      if (effort === this.confirmed && !this.pending && !this.sharedPending) return true;
       if (await this.request(effort)) { this.confirmed = effort; return true; }
       this.disable();
       return false;
@@ -169,7 +187,9 @@ export class AdaptiveReasoning {
   disable(): void {
     if (!this.adapting) return;
     this.adapting = false;
-    if (this.pending || this.confirmed === this.baseline) return;
+    if (this.pending || this.sharedPending || this.sharedUnknown || this.confirmed === this.baseline) return;
+    // Shared mode queues recovery behind any other update; no duplicate baseline request.
+    if (this.updates) { void this.set(this.baseline); return; }
     void this.request(this.baseline).then(ok => { if (ok) this.confirmed = this.baseline; });
   }
 }
