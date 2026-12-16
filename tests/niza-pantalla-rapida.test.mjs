@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { watchScreen, scrollSettled, QUIET_MS, SETTLE_MIN_MS, SETTLE_MAX_MS } from '../lib/live-settle.ts';
+import { watchScreen, scrollSettled, screenBusy, LOADING_TEXT, QUIET_MS, SETTLE_MIN_MS, SETTLE_MAX_MS } from '../lib/live-settle.ts';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -109,4 +109,15 @@ test('pantalla rápida: Niza reutiliza la pantalla que devuelve cada acción', a
   const { LIVE_COMPUTER_INSTRUCTION, liveComputerFunctions } = await import('../lib/live-computer-tools.ts');
   assert.match(LIVE_COMPUTER_INSTRUCTION, /vuelve a mirar con look_at_screen solo si/);
   assert.match(liveComputerFunctions.find(f => f.name === 'look_at_screen').description, /ya traen la pantalla nueva/);
+});
+
+test('pantalla rápida: «Cargando odontograma…» de una pestaña cuenta como cargando (Codex)', () => {
+  const status = text => ({ textContent: text, closest: () => null, getClientRects: () => [1] });
+  const root = items => ({ querySelector: () => null, querySelectorAll: selector => (selector === '[role="status"]' ? items : []) });
+  assert.equal(screenBusy(root([status('Cargando odontograma…')])), true);
+  assert.equal(screenBusy(root([status('Buscando la ficha del paciente…')])), true);
+  assert.equal(screenBusy(root([status('✓ Correo enviado')])), false);
+  const inNiza = { textContent: 'Cargando…', closest: () => ({}), getClientRects: () => [1] };
+  assert.equal(screenBusy(root([inNiza])), false, 'los avisos del propio panel de Niza no cuentan');
+  assert.ok(LOADING_TEXT.test('Cargando documentación…'));
 });

@@ -23,13 +23,21 @@ const WATCH_LIFETIME_MS = 10_000;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Lo que todavía se está moviendo: ventanas o menús cerrándose y ruedas de «cargando» a la vista. */
+/** Avisos de carga de la app: «Cargando…», «Buscando la ficha…», «Revisando…». */
+export const LOADING_TEXT = /^(cargando|buscando|revisando)\b/i;
+
+/** Lo que todavía se está moviendo: ventanas o menús cerrándose, ruedas y avisos de «cargando» a la vista. */
 export function screenBusy(root: ParentNode = document): boolean {
   if (root.querySelector('[data-state="closed"]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])')) return true;
   if (root.querySelector('[aria-busy="true"]')) return true;
   for (const spinner of Array.from(root.querySelectorAll<HTMLElement>(".animate-spin")).slice(0, 20)) {
     if (spinner.closest(OWN)) continue;
     if (spinner.getClientRects().length) return true;
+  }
+  // Los «Cargando odontograma…» de las pestañas (Suspense) son role="status" sin aria-busy ni rueda (Codex, PR 976).
+  for (const status of Array.from(root.querySelectorAll<HTMLElement>('[role="status"]')).slice(0, 60)) {
+    if (status.closest(OWN) || !status.getClientRects().length) continue;
+    if (LOADING_TEXT.test((status.textContent ?? "").trim())) return true;
   }
   return false;
 }
