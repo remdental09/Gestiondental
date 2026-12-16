@@ -85,7 +85,7 @@ export const enginesEnabled = (flag?: string) => flag?.trim() !== "0";
 
 /** Cambia las funciones y, si se entrega, el instructivo del motor (lib/niza-instructions.ts) en un solo evento. */
 export function engineUpdate(tools: readonly unknown[], eventId: string, instructions?: string) {
-  return { type: "session.update", event_id: eventId, session: { delegation: { type: "responses", responses: { tools, ...(instructions ? { instructions } : {}) } } } };
+  return { type: "session.update" as const, event_id: eventId, session: { delegation: { type: "responses", responses: { tools, ...(instructions ? { instructions } : {}) } } } };
 }
 export function confirmedEngine(event: unknown, eventId: string): boolean {
   if (!event || typeof event !== "object") return false;

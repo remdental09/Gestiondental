@@ -8,7 +8,7 @@ export function candidateReasoning(task:ReasoningTask):ReasoningProfile{
 }
 /** Session updates affect later backend responses; only send while the delegation is idle. */
 export function reasoningUpdate(effort:ReasoningProfile,eventId:string){
- return {type:"session.update",event_id:eventId,session:{delegation:{type:"responses",responses:{reasoning:{effort}}}}};
+ return {type:"session.update" as const,event_id:eventId,session:{delegation:{type:"responses",responses:{reasoning:{effort}}}}};
 }
 export function confirmedReasoning(event:unknown,eventId:string,effort:ReasoningProfile):boolean{
  if(!event||typeof event!=="object")return false;
