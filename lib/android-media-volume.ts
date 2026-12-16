@@ -11,7 +11,15 @@ export class MediaVolumeController {
   private queued: number | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
-  constructor(private bridge: MediaVolumeBridge, private update: (percent: number) => void, private failed: () => void, private timeoutMs = 1500) {
+  private bridge: MediaVolumeBridge;
+  private update: (percent: number) => void;
+  private failed: () => void;
+  private timeoutMs: number;
+  constructor(bridge: MediaVolumeBridge, update: (percent: number) => void, failed: () => void, timeoutMs = 1500) {
+    this.bridge = bridge;
+    this.update = update;
+    this.failed = failed;
+    this.timeoutMs = timeoutMs;
     bridge.onmessage = event => {
       let value: {id?: number; percent?: number; ok?: boolean};
       try { value = JSON.parse(event.data); } catch { return; }
