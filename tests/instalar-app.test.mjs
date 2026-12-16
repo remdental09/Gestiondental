@@ -91,14 +91,14 @@ test("la pantalla del micrófono no se cierra al empezar a hablar: solo «Ir a S
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(panel, /if \(sessionOpen\) setLauncher\(false\)/, "empezar a hablar no debe sacar de la pantalla");
   assert.match(panel, /if \(floating && launcher && !draft\) \{/, "la pantalla sigue visible con la conversación abierta");
-  assert.match(panel, /\{!sessionOpen && <button[^>]*niza-launcher-skip|\{!sessionOpen && <button type="button" onClick=\{\(\) => chooseNizaMode\("pantalla"\)\}/, "el enlace a la app solo sale con la conversación terminada");
+  assert.match(panel, /\{!sessionOpen && <button[^>]*niza-launcher-skip|\{!sessionOpen && <button type="button" onClick=\{\(\) => chooseNizaMode\("pantalla", false\)\}/, "el enlace a la app solo sale con la conversación terminada");
 });
 
 test("la pantalla del micrófono tiene un solo camino a la app: «Ir a SpeakDent» (sin «Usar con pantalla»), y deja el modo con pantalla", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(panel, /Usar con pantalla/);
   assert.doesNotMatch(panel, /niza-mode-screen/);
-  assert.match(panel, /chooseNizaMode\("pantalla"\)\} className="rounded-lg px-4 py-2 text-base[^>]*niza-launcher-skip[^>]*>Ir a SpeakDent/);
+  assert.match(panel, /chooseNizaMode\("pantalla", false\)\} className="rounded-lg px-4 py-2 text-base[^>]*niza-launcher-skip[^>]*>Ir a SpeakDent/);
 });
 
 test("la pantalla del micrófono no es un diálogo (no encierra a las herramientas de voz) y el audio de Niza se reconecta al cambiar de pantalla", () => {
