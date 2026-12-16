@@ -78,6 +78,7 @@ import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
+import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -626,6 +627,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const hangUpByVoiceRef = useRef(hangUpByVoice);
   hangUpByVoiceRef.current = hangUpByVoice;
+  // «Vuelve al micrófono» / «vuelve a manos libres» mientras se muestra la app: la app lo hace ella misma, sin depender de que
+  // el modelo llame show_microphone (Luis, 16-dic-2026). Con un borrador o una revisión de evolución abierta no se mueve nada:
+  // ahí sigue valiendo la respuesta de Niza (pregunta qué hacer con lo pendiente).
+  const returnToMicByVoice = () => {
+    if (!floating || !launcherUsedRef.current || launcherRef.current || draftRef.current) return;
+    if (liveDictationBridge.isReviewOpen() || saving.current || liveDictationBridge.isSaving(screenRef.current?.patientId)) return;
+    viewingRef.current = false; returnToMicRef.current = false;
+    closeFinishedDialogs();
+    setLauncher(true);
+  };
+  const returnToMicByVoiceRef = useRef(returnToMicByVoice);
+  returnToMicByVoiceRef.current = returnToMicByVoice;
   /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
   const listenForHangUp = (message: Record<string, unknown>) => {
     if (voiceStatusRef.current !== "connected") return;
@@ -671,6 +684,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         hangUpSettleTimerRef.current = null;
         const phrase = hangUpRef.current.settled(Date.now());
         if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
+        else if (phrase && endsWithReturnToMic(phrase)) returnToMicByVoiceRef.current();
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -682,6 +696,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       hangUpSettleTimerRef.current = null;
       hangUpRef.current.reset();
       if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
+      else if (endsWithReturnToMic(text)) returnToMicByVoiceRef.current();
     }
   };
 
