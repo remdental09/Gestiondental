@@ -60,10 +60,10 @@ export const isCloseLabel = (label: string): boolean =>
 
 // Al volver a manos libres no queda ninguna ventana emergente (Luis, 16-dic-2026: «cuando se inicie el manos libres en
 // teléfonos, pase a SpeakDent y vuelva a manos libres, que no quede ninguna ventana emergente abierta»).
-// Antes solo se cerraban las ventanas sin ningún campo y solo si el micrófono estaba retirado: una ventana con campos
-// vacíos, un menú desplegado, o una ventana abierta mientras ya se estaba en el micrófono quedaban tapando la pantalla.
-// Nunca se cierra sola una confirmación (eliminar, anular, cobrar…) ni una ventana con algo escrito: se le avisa a Niza
-// para que lo pregunte en voz alta.
+// Antes solo se cerraban las ventanas sin ningún campo y solo si el micrófono estaba retirado: un menú desplegado, una ventana
+// ya guardada con campos, o una ventana abierta mientras ya se estaba en el micrófono quedaban tapando la pantalla.
+// Nunca se cierra sola una confirmación (eliminar, anular, cobrar…) ni una ventana con campos sin marca de guardada, aunque estén
+// vacías (puede haber trabajo pendiente fuera de las cajas): se le avisa a Niza para que lo pregunte en voz alta.
 
 export const ALERT_CONTENT = '[data-slot="alert-dialog-content"]';
 export const OPEN_POPPER = '[data-radix-popper-content-wrapper] [data-state="open"]';
@@ -80,12 +80,14 @@ const titleOf = (popup: PopupLike): string => {
   return (node?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
 };
 
-/** Ventana con campos pero sin nada escrito ni listas elegidas: cerrarla no pierde nada. */
+/**
+ * Ventana con campos que ya guardó lo suyo (data-live-saved): cerrarla no pierde nada. Una ventana con campos vacíos NO basta:
+ * puede tener trabajo pendiente fuera de sus cajas (p. ej. el diagnóstico ya confirmado del dictado de una pieza, Codex PR 984).
+ */
 export function isEmptyFormDialog(dialog: PopupLike): boolean {
   if (dialog.getAttribute("data-state") === "closed") return false;
-  if (typeof dialog.querySelectorAll !== "function") return false;
-  if (dialog.querySelectorAll(SELECT).length) return false;
-  return !hasUnsavedTyping(dialog as TypedDialog) && !!dialog.querySelector(DIALOG_CLOSE);
+  if (dialog.getAttribute(LIVE_SAVED_ATTR) !== "true") return false;
+  return !!dialog.querySelector(DIALOG_CLOSE);
 }
 
 /** Menús y listas desplegadas (Radix): se cierran con Escape, que solo afecta a la capa de más arriba. */
@@ -107,12 +109,14 @@ export function popupsLeftOpen(root: PopupRoot | null = typeof document === "und
   }
   for (const dialog of Array.from(root.querySelectorAll(DIALOG_CONTENT))) {
     if (dialog.getAttribute("data-state") === "closed") continue;
-    left.push({ kind: typeof dialog.querySelectorAll === "function" && !hasUnsavedTyping(dialog as TypedDialog) && !dialog.querySelectorAll(SELECT).length ? "sigue-abierta" : "sin-guardar", title: titleOf(dialog) });
+    // Con campos puede haber trabajo pendiente aunque estén vacíos: se pregunta antes. Sin campos, solo no se logró cerrar.
+    const hasFields = !!dialog.querySelector(EDITABLE) || (typeof dialog.querySelectorAll === "function" && dialog.querySelectorAll(SELECT).length > 0);
+    left.push({ kind: hasFields || (typeof dialog.querySelectorAll === "function" && hasUnsavedTyping(dialog as TypedDialog)) ? "sin-guardar" : "sigue-abierta", title: titleOf(dialog) });
   }
   return left;
 }
 
-/** Cierra con su botón las ventanas vacías (con o sin campos) y los menús desplegados; devuelve cuántas cerró. */
+/** Cierra con su botón las ventanas con campos que ya guardaron lo suyo; devuelve cuántas cerró. */
 export function closeEmptyDialogs(root: PopupRoot | null = typeof document === "undefined" ? null : document): number {
   if (!root) return 0;
   let closed = 0;
@@ -127,7 +131,7 @@ export function closeEmptyDialogs(root: PopupRoot | null = typeof document === "
 }
 
 /**
- * Deja la pantalla despejada al volver al micrófono: ventanas terminadas, ventanas vacías y menús. Si cerró algo espera a que
+ * Deja la pantalla despejada al volver al micrófono: ventanas terminadas, ventanas ya guardadas y menús. Si cerró algo espera a que
  * termine la animación y repasa una vez (la ventana de debajo, o un resultado que llegó tarde). Sin nada que cerrar vuelve al instante.
  */
 export async function tidyPopups(root: (PopupRoot & { querySelectorAll(selector: string): ArrayLike<PopupLike> }) | null = typeof document === "undefined" ? null : document as unknown as PopupRoot, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)), press: () => void = pressEscape): Promise<TidyResult> {
@@ -148,7 +152,7 @@ export function leftOpenMessage(left: LeftOpen[]): string {
   const parts = left.map(item => {
     const name = item.title ? "«" + item.title + "»" : "una ventana";
     return item.kind === "confirmacion" ? "la confirmación " + name + " espera una respuesta (léela en voz alta y pregunta; no la aceptes ni la canceles sin su sí o no)"
-      : item.kind === "sin-guardar" ? name + " tiene datos sin guardar (pregunta si la cierras sin guardar y, con su sí, usa close_window)"
+      : item.kind === "sin-guardar" ? name + " puede tener trabajo sin guardar (pregunta si la cierras y, con su sí, usa close_window)"
       : name + " sigue abierta (ciérrala con close_window)";
   });
   return "Quedó pendiente en pantalla: " + parts.join("; ") + ".";

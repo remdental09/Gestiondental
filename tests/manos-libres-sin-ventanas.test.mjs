@@ -30,16 +30,26 @@ function page({ dialogs = [], alerts = [], popper = false } = {}) {
 }
 const noWait = async () => {};
 
-test("al volver a manos libres se cierra la ventana terminada y también la vacía que tiene campos", async () => {
+test("al volver a manos libres se cierra la ventana terminada y la que ya guardó lo suyo aunque tenga campos", async () => {
   const sent = dialog({ title: "Correo enviado" });
-  const emptyForm = dialog({ title: "Nueva cita", values: ["", "  "] });
-  const root = page({ dialogs: [emptyForm, sent] });
+  const savedForm = dialog({ title: "Evolución", values: ["Texto ya guardado"], saved: true });
+  const root = page({ dialogs: [savedForm, sent] });
   const out = await tidyPopups(root, noWait, () => {});
   assert.equal(out.closed, 2);
   assert.equal(sent.clicks, 1);
-  assert.equal(emptyForm.clicks, 1);
+  assert.equal(savedForm.clicks, 1);
   assert.deepEqual(out.left, []);
   assert.equal(leftOpenMessage(out.left), "");
+});
+
+test("una ventana con campos vacíos NO se cierra sola: puede tener trabajo pendiente fuera de las cajas (Codex, PR 984)", async () => {
+  // Dictado de una pieza: con el diagnóstico ya confirmado se ve como texto y la caja del plan está vacía.
+  const toothDictation = dialog({ title: "Dictado de la pieza 3.6", values: ["", ""] });
+  assert.equal(isEmptyFormDialog(toothDictation), false);
+  const out = await tidyPopups(page({ dialogs: [toothDictation] }), noWait, () => {});
+  assert.equal(toothDictation.clicks, 0);
+  assert.deepEqual(out.left, [{ kind: "sin-guardar", title: "Dictado de la pieza 3.6" }]);
+  assert.match(leftOpenMessage(out.left), /puede tener trabajo sin guardar/);
 });
 
 test("una ventana con algo escrito no se cierra sola y Niza queda avisada para preguntarlo", async () => {
@@ -47,7 +57,7 @@ test("una ventana con algo escrito no se cierra sola y Niza queda avisada para p
   const out = await tidyPopups(page({ dialogs: [typed] }), noWait, () => {});
   assert.equal(typed.clicks, 0);
   assert.deepEqual(out.left, [{ kind: "sin-guardar", title: "Nueva cita" }]);
-  assert.match(leftOpenMessage(out.left), /«Nueva cita» tiene datos sin guardar.*close_window/);
+  assert.match(leftOpenMessage(out.left), /«Nueva cita» puede tener trabajo sin guardar.*close_window/);
 });
 
 test("una ventana con lista elegida tampoco se cierra sola (se perdería lo elegido)", async () => {
@@ -69,13 +79,11 @@ test("una confirmación pendiente (eliminar, anular, cobrar) nunca se cierra ni 
   assert.match(message, /no la aceptes ni la canceles sin su sí o no/);
 });
 
-test("una ventana ya guardada con texto se cierra; una sin botón «Cerrar» queda avisada, no se da por cerrada", async () => {
-  const saved = dialog({ title: "Evolución", values: ["Texto ya guardado"], saved: true });
+test("una ventana sin campos y sin botón «Cerrar» queda avisada, no se da por cerrada", async () => {
   const stuck = dialog({ title: "Sin cierre", closeButton: false });
-  const out = await tidyPopups(page({ dialogs: [saved, stuck] }), noWait, () => {});
-  assert.equal(saved.clicks, 1);
+  const out = await tidyPopups(page({ dialogs: [stuck] }), noWait, () => {});
   assert.equal(out.left.length, 1);
-  assert.equal(out.left[0].title, "Sin cierre");
+  assert.equal(out.left[0].kind, "sigue-abierta");
   assert.match(leftOpenMessage(out.left), /sigue abierta/);
 });
 
