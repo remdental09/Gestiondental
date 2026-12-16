@@ -101,5 +101,5 @@ test("la ruta parte con el instructivo del motor directo y entrega los demás al
   assert.match(route, /instructions: nizaInstructions\(engines \? "directo" : "todos"/);
   assert.match(route, /instructions: Object\.fromEntries/);
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
-  assert.match(panel, /new EngineSwitch\(sendEvent, data\.engines\.tools, undefined, data\.engines\.instructions\)/);
+  assert.match(panel, /new EngineSwitch\(sendEvent, data\.engines\.tools, undefined, data\.engines\.instructions, updates\)/);
 });
