@@ -13,6 +13,7 @@ import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { VoiceVolumeBar } from "@/components/voice-volume-bar";
+import { MediaVolumeController, nativeMediaVolumeBridge } from "@/lib/android-media-volume";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isAndroidDevice, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
@@ -1996,6 +1997,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, []);
   // Volumen propio de la voz de Niza: en Android, con el micrófono abierto, los botones del teléfono mueven el de llamada.
   const [voicePercent, setVoicePercent] = useState(100);
+  const [mediaPercent, setMediaPercent] = useState<number | null>(null);
+  const mediaController = useRef<MediaVolumeController | null>(null);
+  useEffect(() => {
+    if (!launcher || voiceStatus !== "connected") return;
+    const bridge = nativeMediaVolumeBridge();
+    if (!bridge) return;
+    const controller = new MediaVolumeController(bridge, setMediaPercent, () => setError("Android no confirmó el cambio de volumen multimedia. Ajusta el volumen desde el teléfono."));
+    mediaController.current = controller;
+    controller.refresh();
+    const timer = window.setInterval(() => controller.refresh(), 1000);
+    const visible = () => { if (document.visibilityState === "visible") controller.refresh(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); controller.close(); mediaController.current = null; setMediaPercent(null); };
+  }, [launcher, voiceStatus]);
   useEffect(() => {
     const sync = (event: Event) => setVoicePercent(typeof (event as CustomEvent).detail === "number" ? (event as CustomEvent<number>).detail : voiceVolume());
     window.addEventListener(VOICE_VOLUME_EVENT, sync);
@@ -2164,7 +2179,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
-          {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
+          {listening && <VoiceVolumeBar percent={mediaPercent ?? voicePercent} media={mediaPercent !== null} onChange={(value, dragging) => { if (mediaPercent !== null && mediaController.current) { mediaController.current.set(value); return; } void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         
