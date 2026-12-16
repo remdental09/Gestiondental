@@ -23,5 +23,5 @@ test("el panel la ejecuta solo, sin esperar al modelo, y no mueve nada con un bo
   const fn = panel.slice(panel.indexOf("const returnToMicByVoice = () =>"), panel.indexOf("const returnToMicByVoiceRef"));
   assert.match(fn, /if \(!floating \|\| !launcherUsedRef\.current \|\| launcherRef\.current \|\| draftRef\.current\) return;/);
   assert.match(fn, /liveDictationBridge\.isReviewOpen\(\) \|\| saving\.current \|\| liveDictationBridge\.isSaving/);
-  assert.match(fn, /closeFinishedDialogs\(\);\s*setLauncher\(true\);/);
+  assert.match(fn, /setLauncher\(true\);\s*void tidyPopups\(\);/);
 });

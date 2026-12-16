@@ -68,7 +68,7 @@ import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, cle
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { liveTeamNames, runLiveTeam } from "@/lib/live-team";
-import { closeFinishedDialogs } from "@/lib/live-cleanup";
+import { leftOpenMessage, tidyPopups } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 // En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
@@ -636,8 +636,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (!floating || !launcherUsedRef.current || launcherRef.current || draftRef.current) return;
     if (liveDictationBridge.isReviewOpen() || saving.current || liveDictationBridge.isSaving(screenRef.current?.patientId)) return;
     viewingRef.current = false; returnToMicRef.current = false;
-    closeFinishedDialogs();
     setLauncher(true);
+    void tidyPopups();
   };
   const returnToMicByVoiceRef = useRef(returnToMicByVoice);
   returnToMicByVoiceRef.current = returnToMicByVoice;
@@ -1318,7 +1318,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
                   if (toHandsFree) {
                     viewingRef.current = false; returnToMicRef.current = false;
-                    closeFinishedDialogs();
                     chooseNizaMode("manos");
                     // Los instructivos guardados de cada motor también pasan a manos libres: el próximo select_engine no los revierte.
                     enginesRef.current?.mapInstructions(text => instructionsForMode(text, "manos"));
@@ -1329,12 +1328,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   if (result.changed) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
-                    else { viewingRef.current = false; returnToMicRef.current = false; closeFinishedDialogs(); setLauncher(true); }
+                    else { viewingRef.current = false; returnToMicRef.current = false; setLauncher(true); }
                     await settle();
                   }
                   // El texto de result va para Niza (lleva instrucciones); al profesional solo se le muestra cuando algo no se pudo.
+                  // De vuelta en manos libres no queda ninguna ventana emergente (también si ya se estaba en el micrófono y se abrió una encima).
+                  // Una confirmación pendiente o algo escrito sin guardar no se cierra sola: se le dice a Niza para que lo pregunte.
+                  const tidy = item.name === "show_microphone" && result.shown && !draftRef.current ? await tidyPopups() : null;
+                  const pending = tidy ? leftOpenMessage(tidy.left) : "";
                   setNavigationMessage(result.shown ? "" : result.message);
-                  output = JSON.stringify({ ...result, state: screenState() });
+                  output = JSON.stringify({ ...result, ...(pending ? { message: result.message + " " + pending, leftOpen: tidy?.left } : {}), state: screenState() });
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
                   let navArgs: unknown = {};
@@ -2056,6 +2059,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const sessionOpenRef = useRef(false);
   useEffect(() => { launcherRef.current = launcher; if (launcher) launcherUsedRef.current = true; }, [launcher]);
+  // Cada vez que vuelve la pantalla del micrófono (colgar, «Ir a SpeakDent» y volver, reabrir la app) se despejan las ventanas emergentes.
+  useEffect(() => {
+    if (!launcher) return;
+    const id = window.setTimeout(() => { if (!handoffInProgress.current) void tidyPopups(); }, 350);
+    return () => window.clearTimeout(id);
+  }, [launcher]);
   // «Niza, despierta» en el teléfono solo escucha en esta pantalla del micrófono (manos libres).
   useEffect(() => { setHandsFreeScreen(floating && launcher && !draft); }, [floating, launcher, draft]);
   // Franja delgada mientras Niza muestra un resultado. Un aviso de Niza (p. ej. «no tiene correo») se ve en la franja unos segundos, para no perder fallos.
@@ -2112,7 +2121,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const ended = wasOpenRef.current && !sessionOpen;
     wasOpenRef.current = sessionOpen;
     if (!sessionOpen && returnToMicRef.current && launcherUsedRef.current) { returnToMicRef.current = false; setLauncher(true); }
-    if (ended && launcherUsedRef.current && !handoffInProgress.current && !handoffNotice) closeFinishedDialogs();
+    if (ended && launcherUsedRef.current && !handoffInProgress.current && !handoffNotice) void tidyPopups();
   }, [sessionOpen]);
   useEffect(() => {
     if (!floating) return;
