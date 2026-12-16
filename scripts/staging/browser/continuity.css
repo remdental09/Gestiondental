@@ -5,3 +5,6 @@
 @source "../../../components/ui/button.tsx";
 @source "./continuity.tsx";
 body { margin:0; font-family:Arial,sans-serif; }
+
+@source "../../../components/voice-volume-bar.tsx";
+@source "../../../components/gpt-live-panel.tsx";

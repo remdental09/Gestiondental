@@ -121,6 +121,24 @@ try{
  assert.equal(count("/revision-emision"),0);
  assert.equal(count("/emitir"),0);pass("Voz: la preparación nunca emite ni envía");
 
+ // Barra real y layout compartido: distintos anchos de Android/iPhone, sin sesión de IA.
+ await page.goto(origin+"/continuity.html?volume=1");
+ const slider=page.getByRole("slider",{name:"Volumen de la voz de Niza"});
+ for(const width of [320,360,375,390,412,430,768]){
+  await page.setViewportSize({width,height:844});
+  await slider.waitFor({state:"visible"});
+  const box=await slider.boundingBox(), mic=await page.getByTestId("niza-launcher-start").boundingBox();
+  assert.ok(box&&mic&&box.x>=0&&box.x+box.width<=width&&box.y>=0&&box.y+box.height<=844,"barra dentro de pantalla "+width);
+  assert.ok(mic.x+mic.width<=box.x,"barra no tapa el botón "+width);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,"sin desbordamiento horizontal "+width);
+  await page.mouse.move(box.x+box.width/2,box.y+box.height*0.5);
+  await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y+2,{steps:4});await page.mouse.up();
+  assert.ok(Number(await slider.getAttribute("aria-valuenow"))>=290,"arrastre aumenta el volumen "+width);
+  await slider.focus();await page.keyboard.press("Home");assert.equal(await slider.getAttribute("aria-valuenow"),"50");
+  await page.keyboard.press("0");assert.equal(await slider.getAttribute("aria-valuenow"),"100");
+  pass("Niza: barra visible antes de conectar y ajustable a "+width+" px");
+ }
+ await page.setViewportSize({width:390,height:844});
  // Continuidad: componentes reales de SpeakDent, API exclusivamente sintética.
  continuityMode=true;await page.goto(origin+"/continuity.html");
  await page.getByTestId("dictation-open").waitFor();

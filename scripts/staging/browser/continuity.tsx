@@ -1,4 +1,5 @@
-import React, {type ComponentProps} from "react";
+import React, {type ComponentProps, useState} from "react";
+import {NizaHandsFreeControls, VoiceVolumeBar} from "../../../components/voice-volume-bar";
 import {createRoot} from "react-dom/client";
 import type {ClinicalDictation} from "../../../components/clinical-dictation";
 import {emptyOdontogram} from "../../../app/clinical-data";
@@ -46,9 +47,19 @@ const persist:ComponentProps<typeof ClinicalDictation>["persist"]=async input=>{
 // Valores sintéticos únicamente en este fixture, nunca variables del entorno del runner.
 if (typeof globalThis.process === "undefined") Object.defineProperty(globalThis,"process",{value:{env:{NODE_ENV:"development"},browser:true},configurable:true});
 const documentMode=new URLSearchParams(location.search).has("documents");
+const volumeMode=new URLSearchParams(location.search).has("volume");
+function VolumeFixture(){
+ const [percent,setPercent]=useState(100);
+ return <main className="fixed inset-0 flex flex-col items-center justify-center px-6">
+  <NizaHandsFreeControls volume={<VoiceVolumeBar percent={percent} onChange={setPercent}/>}>
+   <div className="relative isolate flex aspect-square w-full max-w-60 min-w-0 items-center justify-center justify-self-center" data-testid="niza-halo-stage"><button className="aspect-square w-[73.333%] max-w-44 rounded-full border" data-testid="niza-launcher-start">Hablar</button></div>
+  </NizaHandsFreeControls>
+ </main>;
+}
 async function mount(){
  const root=createRoot(document.getElementById("root")!);
- if(documentMode){
+ if(volumeMode){root.render(<VolumeFixture/>);}
+ else if(documentMode){
   const {DocumentationPanel}=await import("../../../components/documentation-panel");
   root.render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p><DocumentationPanel patients={[patient]} embeddedPatientId={1} budgetCounts={{}} onOpenBudgets={()=>{}}/></main>);
  }else{
