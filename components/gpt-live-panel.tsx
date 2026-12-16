@@ -66,6 +66,7 @@ import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
+// En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
@@ -98,7 +99,6 @@ type EvolutionDraft = { args: Record<string,unknown>; body: string; title: strin
 type NavigationResult = { shown: boolean; message: string };
 // Tras una acción de pantalla, React necesita un momento para dibujar la sección nueva antes de leer su estado.
 const settle = () => new Promise(resolve => setTimeout(resolve, 300));
-// En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar (lib/live-settle.ts).
 
 /**
  * Asistente de voz GPT-Live. Vive montado en toda la aplicación (solo titular y administradores):
