@@ -64,6 +64,7 @@ import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type Li
 import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
+import { liveTeamNames, runLiveTeam } from "@/lib/live-team";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
@@ -1211,6 +1212,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     return { ok: response.ok, data };
                   };
                   output = JSON.stringify(await runLiveAdmin(item.name, callArgs, read));
+                } else if (liveTeamNames.has(item.name)) {
+                  // Perfil propio y equipo de la clínica: solo lectura.
+                  const read = async (url: string) => {
+                    const response = await trace.run("http", () => fetch(url, { cache: "no-store", credentials: "same-origin" }), r => traceHttp(r.status));
+                    const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+                    return { ok: response.ok, data };
+                  };
+                  output = JSON.stringify(await runLiveTeam(item.name, callArgs, read));
                 } else if (liveChartNames.has(item.name)) {
                   // Odontograma por piezas: solo las que nombró, todo junto y con un solo «sí» hablado.
                   const missingId = callArgs.patientId === undefined || callArgs.patientId === null || callArgs.patientId === "";

@@ -45,6 +45,7 @@ const sectionActions: Record<string, [string, string]> = {
   list_received_imaging: ["Consultar imagenología recibida", "Imagenología recibida"],
   list_received_medical: ["Consultar exámenes y pases", "Exámenes y pases"],
   get_cash_status: ["Consultar caja", "Caja"],
+  list_team: ["Consultar equipo", "Equipo"],
   list_call_lists: ["Consultar listas de seguimiento", "Controles"],
   search_budget_tariffs: ["Buscar aranceles", "Aranceles"],
 };
