@@ -917,10 +917,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
                 const activity = screenActivity(item.name, callArgs, screenRef.current);
                 if (activity) {
-                  const present = async () => {
-                  activityToken = ++activitySequence.current;
-                  if (activityTimer.current) clearTimeout(activityTimer.current);
-                  setVisibleActivity({ label: activity.label, phase: "working" });
+                  // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
+                  const present = async (deferred = false) => {
+                  if (!deferred) {
+                    activityToken = ++activitySequence.current;
+                    if (activityTimer.current) clearTimeout(activityTimer.current);
+                    setVisibleActivity({ label: activity.label, phase: "working" });
+                  }
                   const notice = await presentScreenActivity(activity, {
                     screen: () => screenRef.current,
                     active: () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla",
@@ -942,7 +945,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     activityToken = ++activitySequence.current;
                     if (activityTimer.current) clearTimeout(activityTimer.current);
                     setVisibleActivity({ label: activity.label, phase: "working" });
-                    presentLater = present;
+                    presentLater = () => present(true);
                   } else await present();
                 }
               }
