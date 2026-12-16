@@ -1,6 +1,6 @@
 import { LIVE_PROFILE_KEYS, PROFILE_OPTIONS, normalizeLiveProfileValue, type LiveProfileFields } from "./live-patient-profile.ts";
 import { emailFromInput, spokenEmail } from "./spoken-email.ts";
-import { fold } from "./dictation/spoken.ts";
+import { fold, numberRuns } from "./dictation/spoken.ts";
 import { normalizeIdentityNumbers } from "./dictation/identity-numbers.ts";
 import { normalizePatientName, storedNameMatchScore } from "../app/patient-identity.ts";
 import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut, isValidForeignDocument, type DocumentType } from "./patient-document.ts";
@@ -22,6 +22,48 @@ export type SpokenRut =
 
 const formatRutParts = (body: string, dv: string) => `${body.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".")}-${dv}`;
 
+const RUT_DIGITS: Record<string, string> = { cero: "0", un: "1", uno: "1", una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9", k: "K", ka: "K" };
+function spokenVerifier(value: string): string | null {
+  const v = value.trim().replace(/^(?:la\s+)?letra\s+/u, "");
+  return /^[0-9]$/.test(v) ? v : RUT_DIGITS[v] ?? null;
+}
+/** Parse explicitly grouped digits without changing any spoken digit. */
+function groupedRutBody(value: string): string | null {
+  const body = value.trim().replace(/[.,;:]+$/u, "").trim();
+  if (/^[\d.\s,;:]+$/u.test(body)) return body.replace(/\D/g, "");
+  const tokens = body.split(/[\s.,;:]+/u);
+  if (tokens.every(t => /^\d+$/.test(t) || /^[0-9]$/.test(RUT_DIGITS[t] ?? ""))) return tokens.map(t => RUT_DIGITS[t] ?? t).join("");
+  const magnitude = /^(.*?)\s+millones?(?:\s+(.*))?$/u.exec(body);
+  const cardinal = (part: string, max: number): number | null => {
+    if (!part.trim()) return null;
+    const runs = numberRuns(part.trim());
+    const run = runs[0];
+    return runs.length === 1 && run.start === 0 && run.end === part.trim().length && Number.isInteger(run.value) && run.value >= 0 && run.value <= max ? run.value : null;
+  };
+  if (magnitude) {
+    const millions = cardinal(magnitude[1], 99);
+    if (millions === null || millions === 0) return null;
+    const tail = magnitude[2] ?? "";
+    const thousands = /^(.*?)\s+mil(?:\s+(.*))?$/u.exec(tail);
+    if (thousands) {
+      const high = cardinal(thousands[1], 999), low = thousands[2] ? cardinal(thousands[2], 999) : 0;
+      if (high === null || low === null) return null;
+      return String(millions * 1_000_000 + high * 1000 + low);
+    }
+    const rest = tail ? cardinal(tail, 999999) : 0;
+    return rest === null ? null : String(millions * 1_000_000 + rest);
+  }
+  const groups = body.split(/\s*[,;:.]\s*/u);
+  if (groups.length === 3) {
+    const vals = groups.map(g => cardinal(g, 999));
+    if (vals.every(v => v !== null)) {
+      const digits = vals.map(String);
+      if (/^\d{1,2}$/.test(digits[0]) && digits[1].length === 3 && digits[2].length === 3) return digits.join("");
+    }
+  }
+  return null;
+}
+
 /**
  * RUN/RUT dictado: «8.111.466 raya 8», «8111466-8», «ocho millones ciento once mil cuatrocientos sesenta y seis guion ocho»,
  * «… guion ka», «… dígito verificador 8». Conserva las cifras oídas; el dígito verificador se comprueba (módulo 11),
@@ -31,11 +73,11 @@ export function spokenRut(value: string): SpokenRut {
   let text = fold(value.normalize("NFC")).replace(/\s+/g, " ").trim();
   // El reconocimiento de voz puede transcribir «RUT» como «root». Corrige solo
   // cuando abre el campo y antes de una cifra, para no tocar el número dictado.
-  text = text.replace(/^(el\s+)?root(?=\s*(?:(?:es|numero)\s*)?[:,.-]?\s*\d)/u, "$1rut");
-  text = text.replace(/^(?:el\s+)?(?:r\.?\s*u\.?\s*[tn]\.?)(?:\s+(?:es|numero))?\s*[:,]?\s*/u, "");
+  text = text.replace(/^(?:(?:el|su)\s+)?root(?=\s|[:,.-])/u, "rut");
+  text = text.replace(/^(?:(?:el|su)\s+)?(?:r\.?\s*u\.?\s*[tn]\.?)(?:\s+(?:es|numero|nro))*\s*[:,]?\s*/u, "");
   if (!text) return { status: "unclear" };
   text = text
-    .replace(/\bdigito(?:\s+verificador)?\b|\bverificador\b/gu, " guion ")
+    .replace(/\b(?:digito(?:\s+verificador)?|verificador)\b(?:\s+(?:es|numero))?/gu, " guion ")
     .replace(/\b(?:raya|guion|menos)\b/gu, " guion ")
     .replace(/[‐-―−]/gu, "-")
     .replace(/\bpuntos?\b/gu, " ")
@@ -43,6 +85,22 @@ export function spokenRut(value: string): SpokenRut {
     .replace(/[.,;:!?]+$/u, "")
     .replace(/\s+/g, " ")
     .trim();
+
+  // Split only on an explicit verifier separator. ASR may mix numeric and spoken forms.
+  const explicit = /^(.+?)\s*(?:-|\bguion\b)\s*[,;:]?\s*(.+)$/u.exec(text);
+  if (explicit) {
+    const dv = spokenVerifier(explicit[2]);
+    const body = groupedRutBody(explicit[1]);
+    if (dv && body !== null) return rutResult(body, dv);
+  }
+  // Three complete conventional groups without a verifier are incomplete.
+  const groups = /^\d{1,2}(?:[. ,;]+\d{3}){2}$/u;
+  if (groups.test(text)) return { status: "missing_dv", heard: formatRutParts(text.replace(/\D/g, ""), "?").slice(0, -2) };
+  const grouped = /^(\d{1,2}(?:[. ,;]+\d{3}){2})\s+([0-9]|[a-z]+)$/u.exec(text);
+  if (grouped) {
+    const dv = spokenVerifier(grouped[2]);
+    if (dv) return rutResult(grouped[1].replace(/\D/g, ""), dv);
+  }
 
   // Cifras escritas: 8.111.466-8, 8111466-8, 8 111 466 - k.
   const written = /^((?:\d[\d.\s]*\d)|\d)\s*(?:-|guion)\s*([0-9k]|ka)$/u.exec(text);
@@ -209,7 +267,7 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
       const rut = spokenRut(rawRut);
       if (rut.status === "ok") { fields.rut = rut.rut; fields.docType = "rut"; }
       else if (rut.status === "invalid") problems.push({ field: "RUN / RUT", heard: rut.heard, message: `El dígito verificador no calza con ${rut.heard}. Repite el RUT en voz alta como lo entendiste y pide que lo confirme o corrija; no lo cambies tú.` });
-      else if (rut.status === "missing_dv") problems.push({ field: "RUN / RUT", heard: rut.heard, message: `Entendí ${rut.heard} pero falta el dígito verificador (lo que va después del guion). Pregúntalo.` });
+      else if (rut.status === "missing_dv") problems.push({ field: "RUN / RUT", heard: rut.heard, message: `Entendí ${rut.heard}. ¿Qué dígito va después del guion? En la próxima llamada envía rut con ese mismo cuerpo y el dígito que responda, no solo el dígito.` });
       else if (rut.status === "confirm") problems.push({ field: "RUN / RUT", heard: rawRut, candidate: rut.candidate, message: `No escuché el guion y, leído como ${rut.candidate}, el dígito verificador no calza. Pregunta cuál es el dígito verificador (lo que va después del guion) o pide repetir el RUT.` });
       else problems.push({ field: "RUN / RUT", heard: rawRut, message: "No entendí el RUT. Pide que lo repita cifra por cifra, con el dígito verificador al final." });
     }
@@ -251,7 +309,7 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
 export type NewPatientStepKey = "name" | "rut" | "phone" | "birthDate" | "email" | "reason" | keyof LiveProfileFields;
 export const NEW_PATIENT_STEPS: Array<{ key: NewPatientStepKey; label: string; ask: string }> = [
   { key: "name", label: "nombre y apellido", ask: "¿Nombre y apellido del paciente?" },
-  { key: "rut", label: "RUT o pasaporte", ask: "¿Cuál es su RUT? Si es extranjero sin RUT, pregunta por el pasaporte; si no lleva, el profesional dice «siguiente»." },
+  { key: "rut", label: "RUT o pasaporte", ask: "¿Cuál es su RUT, con el dígito verificador?" },
   { key: "phone", label: "teléfono", ask: "¿Cuál es su teléfono celular?" },
   { key: "birthDate", label: "fecha de nacimiento", ask: "¿Cuál es su fecha de nacimiento?" },
   { key: "gender", label: "género", ask: "¿Cuál es su género? Femenino, masculino, otro o prefiere no decir." },
@@ -350,7 +408,7 @@ export const livePatientFunctions = [{
   type: "function" as const,
   name: "fill_new_patient_form",
   strict: false,
-  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Es un ingreso GUIADO caja por caja: la respuesta trae nextQuestion (la siguiente caja vacía, incluyendo género, estado civil, profesión, nacionalidad y nivel educacional); pregunta solo esa, en voz alta, y vuelve a llamar con lo que responda. Si dice «siguiente», «no lleva» o «no tiene», llama con skip de esa caja. En género, estado civil y nivel educacional pasa la respuesta tal como la dijo («es soltera», «enseñanza media completa»): la app la lleva a la opción; si dos veces no calza, la deja en blanco y trae la pregunta siguiente. Si en una frase dicta varios datos, escríbelos todos y pregunta lo que siga. Basta con nombre y un apellido para guardar: cuando diga «está bien», «ok», «con eso basta», «listo» o «guárdalo», llama con save=true sin preguntar más. No inventes datos que no dio. Envía el RUT tal como se dijo (p. ej. «8.111.466 raya 8» o en palabras): la app lo convierte y comprueba el dígito verificador. Si el paciente es extranjero sin RUT y da su pasaporte, usa documentType=pasaporte, pon el número en rut tal como se deletreó y, si lo dijo, el país en documentCountry: el pasaporte no tiene dígito verificador ni se valida como RUT. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
+  description: "Nuevo ingreso de paciente: abre el formulario «Nuevo paciente» (si no está abierto) y escribe los datos dictados. Es un ingreso GUIADO caja por caja: la respuesta trae nextQuestion (la siguiente caja vacía, incluyendo género, estado civil, profesión, nacionalidad y nivel educacional); pregunta solo esa, en voz alta, y vuelve a llamar con lo que responda. Si dice «siguiente», «no lleva» o «no tiene», llama con skip de esa caja. En género, estado civil y nivel educacional pasa la respuesta tal como la dijo («es soltera», «enseñanza media completa»): la app la lleva a la opción; si dos veces no calza, la deja en blanco y trae la pregunta siguiente. Si en una frase dicta varios datos, escríbelos todos y pregunta lo que siga. Basta con nombre y un apellido para guardar: cuando diga «está bien», «ok», «con eso basta», «listo» o «guárdalo», llama con save=true sin preguntar más. No inventes datos que no dio. Envía el RUT tal como se dijo, sin reinterpretar cifras: la app lo convierte y comprueba el dígito verificador. Si falta solamente el verificador, pregunta solo ese dígito y en la siguiente llamada envía el cuerpo devuelto por la app más el dígito dictado. Con RUT válido, pasa a nextQuestion sin otra vuelta de validación. Si la app devuelve un error de RUT, no avances hasta corregirlo o hasta que el profesional pida saltarlo. Si el paciente es extranjero sin RUT y da su pasaporte, usa documentType=pasaporte, pon el número en rut tal como se deletreó y, si lo dijo, el país en documentCountry: el pasaporte no tiene dígito verificador ni se valida como RUT. Si la respuesta trae problems, pregunta solo ese dato con su message, sin adivinar, y vuelve a llamar con el dato corregido. Usa save=true cuando el profesional diga guardar/crear/ingresar la ficha, o cuando dicte los datos básicos y pida ingresarlo; la ficha queda creada solo si created=true. Si responde alreadyRegistered=true, el paciente YA está ingresado: dilo, abre su ficha con open_patient_record y no crees otra; solo si el profesional dice que es otra persona con el mismo nombre, repite con differentPerson=true (con el mismo RUT nunca se crea otra).",
   parameters: {
     type: "object",
     properties: {
