@@ -10,6 +10,7 @@ import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isO
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
+import { scrollSettled, settleScreen } from "./live-settle.ts";
 import { changeZoom } from "./live-zoom.ts";
 import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
 
@@ -363,10 +364,11 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
       element.scrollTo({ top: want, behavior: smooth ? "smooth" : "auto" });
       return true;
     };
-    const settled = () => new Promise<void>(resolve => setTimeout(resolve, smooth ? 380 : 0));
-    if (move(target)) { await settled(); return { done: true, message: "Moví la pantalla." }; }
+    // Se sigue en cuanto el desplazamiento suave termina (antes: 380 ms fijos).
+    const settled = (element: Element) => smooth ? scrollSettled(element, 700) : Promise.resolve();
+    if (move(target)) { await settled(target); return { done: true, message: "Moví la pantalla." }; }
     // La página ya no se mueve, pero puede haber otro panel que sí (la grilla de la agenda, una lista larga): se prueba ese.
-    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) { await settled(); return { done: true, message: "Moví el panel con desplazamiento de la pantalla." }; }
+    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) { await settled(other); return { done: true, message: "Moví el panel con desplazamiento de la pantalla." }; }
     const edge = direction === "up" || direction === "top" ? "inicio" : "final";
     return { done: false, atEdge: edge, message: `Ya está al ${edge}: no hay más ${edge === "inicio" ? "arriba" : "abajo"}. Díselo al profesional en una frase («ya estás al ${edge}») y no vuelvas a mover hacia allá.` };
   }
@@ -443,7 +445,9 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     const outcome = saveOutcome(screen);
     return { pressed: true, ...outcome };
   }
-  await new Promise(resolve => setTimeout(resolve, likelyAsks(target.label) && !warning ? 1500 : 200));
+  // Lo que suele preguntar algo conserva su espera larga; lo demás sigue en cuanto la pantalla queda quieta (antes: 200 ms fijos).
+  if (likelyAsks(target.label) && !warning) await new Promise(resolve => setTimeout(resolve, 1500));
+  else await settleScreen({ minMs: 60, quietMs: 100 });
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
 }
