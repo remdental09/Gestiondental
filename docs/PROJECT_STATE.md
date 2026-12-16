@@ -1,7 +1,14 @@
 # Estado del proyecto
 
+## Velocidad de Niza (16 de diciembre de 2026)
+- Pedido de Luis: «que no dé tantas vueltas». Tres recortes, sin tocar confirmaciones, relecturas ni la regla de nunca anular pagos:
+  1. Si la última frase del profesional pide escribir (agendar, anular, mover, recetar, marcar…; `hasWriteIntent`), tras buscar o navegar el razonamiento no baja a bajo; así la escritura no se rechaza por haberse decidido en bajo y no hace falta otra vuelta del modelo. La frase solo impide bajar: nunca sube el nivel ni autoriza nada.
+  2. Recetas, certificados, anamnesis y odontograma (`CLINICAL_REPORT_TOOLS`) responden con el nivel base, no en alto: SpeakDent ya hizo el trabajo y Niza solo lee la pregunta o el resumen. Ambigüedad, farmacología e imágenes siguen en alto.
+  3. `select_engine` acepta `patient` y busca al paciente (misma lectura de `find_patient`) mientras carga el motor (`patientSearchAlongside`).
+  En modo con pantalla, la vista de una lectura se abre después de mandarle el resultado a Niza (en paralelo con su respuesta); las escrituras siguen mostrando la vista antes. Pruebas: `tests/niza-velocidad.test.mjs`. Tiempos medidos solo en simulación; sin probar con voz real.
+
 ## Niza con pantalla y actividad visible (15 de diciembre de 2026)
-- En modo con pantalla, las consultas y acciones muestran el objetivo y llevan la vista a la sección o pestaña relacionada antes de ejecutarse. Las búsquedas de pacientes muestran el filtro y las consultas de catálogo muestran coincidencias en el panel de Niza.
+- En modo con pantalla, las acciones muestran el objetivo y llevan la vista a la sección o pestaña relacionada antes de ejecutarse; las consultas (solo lectura) la abren justo después de entregar el resultado, mientras Niza responde. Las búsquedas de pacientes muestran el filtro y las consultas de catálogo muestran coincidencias en el panel de Niza.
 - Se conservan los formularios con cambios pendientes y se avisa si no se pudo mostrar la vista. El modo manos libres conserva su comportamiento por voz.
 - Pruebas de presentación con navegación simulada en `tests/niza-screen-activity.test.mjs`. Queda pendiente verificar la interacción con voz real en un computador.
 

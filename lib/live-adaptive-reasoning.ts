@@ -41,13 +41,32 @@ export function isAmbiguous(value: Record<string, unknown> | null): boolean {
     || (Array.isArray(value.matches) && value.matches.length > 1);
 }
 
-/** Nivel para la respuesta que sigue a una función, según qué función fue y qué devolvió. Nunca sube por encima de alto. */
-export function nextReasoning(name: string, output: string, baseline: ReasoningProfile): ReasoningProfile {
+/** Funciones clínicas donde SpeakDent ya hizo el trabajo (armar la receta, preparar el grupo de piezas, guardar el examen) y a Niza
+ * solo le queda leer summary, nextQuestion o la pregunta del «sí». Pensar en alto ahí solo agregaba segundos (16-dic-2026, Luis:
+ * «que no dé tantas vueltas»). Una ambigüedad igual sube a alto. Farmacología e imágenes siguen en alto. */
+export const CLINICAL_REPORT_TOOLS: ReadonlySet<string> = new Set(["fill_clinical_document", "structure_document_dictation", "structure_patient_anamnesis", "mark_teeth", "set_tooth_status", "set_tooth_surface", "save_periodontal_exam"]);
+
+/** ¿La última frase del profesional pide escribir, agendar, mover, anular, recetar…? Solo sirve para NO bajar el nivel tras una
+ * lectura que es un paso previo (buscar al paciente o la cita antes de escribir): así la escritura no se rechaza por haberse
+ * decidido en bajo y no hace falta otra vuelta del modelo. Nunca sube el nivel ni autoriza nada. */
+const WRITE_INTENT = /\b(agend(ar|alo|ala|ame|e)\b|agenda (a|al|para|una)\b|reagend|cital[ao]\b|citar\b|cancel|anul|elimin|borr|quit|muev|mov(er|e|ela|elo)\b|cambi|pasal[ao]\b|corr(ige|egir|ijo)|recet|certific|emit|imprim|envi|mand|guard|anot|apunt|registr|marc|recuerd|evolucion(a|ar|ale|alo)\b|agreg|anad|pon(e|le|lo|la|er)?\b|dej(a|ala|alo)\b|cre(a|ar)\b|ingres|actualiz|abon|pagar|pago\b|escrib|llen|complet|firm|descart|lleg(o|ue)\b|no vino|en box|atendid)/i;
+export function hasWriteIntent(utterance: string | null | undefined): boolean {
+  return typeof utterance === "string" && WRITE_INTENT.test(utterance.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+}
+
+/** Nivel para la respuesta que sigue a una función, según qué función fue y qué devolvió. Nunca sube por encima de alto.
+ * writeIntent: la orden en curso pide escribir; tras leer o navegar se queda en el nivel base para que la escritura salga a la primera. */
+export function nextReasoning(name: string, output: string, baseline: ReasoningProfile, writeIntent = false): ReasoningProfile {
   // Cargar un motor no es la tarea: lo que sigue (usar sus funciones) parte del nivel base.
-  if (name === "select_engine") return baseline;
+  // Si select_engine trajo además la búsqueda del paciente (patientSearch), una búsqueda ambigua sube a alto como find_patient.
+  if (name === "select_engine") {
+    const search = parse(output)?.patientSearch;
+    if (!search || typeof search !== "object" || Array.isArray(search)) return baseline;
+    return nextReasoning("find_patient", JSON.stringify(search), baseline, writeIntent);
+  }
   // Evolución dictada: lo clínico ya lo hizo el motor de SpeakDent; a Niza le queda resumir y preguntar (Luis: fluida, no lenta).
   // Una ambigüedad igual sube a alto.
-  if (EVOLUTION_MOTOR_TOOLS.has(name)) return isAmbiguous(parse(output)) ? "high" : baseline;
+  if (EVOLUTION_MOTOR_TOOLS.has(name) || CLINICAL_REPORT_TOOLS.has(name)) return isAmbiguous(parse(output)) ? "high" : baseline;
   const kind = toolKind(name);
   const value = parse(output);
   const phase = value ? operationPhase(value) : "unknown";
@@ -60,6 +79,7 @@ export function nextReasoning(name: string, output: string, baseline: ReasoningP
     clinicalReview: kind === "clinical",
   };
   const profile = candidateReasoning(task);
+  if (profile === "low" && writeIntent) return baseline;
   // «medium» de la política significa «el nivel base configurado» (p. ej. si Luis lo deja en high, no se rebaja a medium).
   return profile === "medium" ? baseline : profile === "low" ? lowest("low", baseline) : profile;
 }

@@ -98,7 +98,7 @@ test("quietEvolutionForVoice quita avisos, dudas y sugerencias; conserva los blo
 
 test("las funciones del motor de evolución no suben a alto: la voz responde con el nivel base", () => {
   for (const name of EVOLUTION_MOTOR_TOOLS) assert.equal(nextReasoning(name, JSON.stringify({ saved: true, verified: true }), "medium"), "medium", name);
-  assert.equal(nextReasoning("set_tooth_status", JSON.stringify({ saved: true }), "medium"), "high", "lo demás clínico sigue igual");
+  assert.equal(nextReasoning("review_patient_image", JSON.stringify({ saved: true }), "medium"), "high", "imágenes y farmacología siguen en alto");
 });
 
 test("si el nivel ya rige, no se espera la confirmación de OpenAI", async () => {
