@@ -45,8 +45,9 @@ export async function sendChatWithPolicy(
   const retry = "reasoning_effort" in body && rejectsReasoningParameter(failure);
   logProviderFailure(engine, failure, retry);
   if (retry) {
-    delete body.reasoning_effort;
-    response = await send(body);
+    const corrected = { ...body };
+    delete corrected.reasoning_effort;
+    response = await send(corrected);
     if (response.ok) {
       if (incompatible.size >= 128) incompatible.delete(incompatible.keys().next().value!);
       incompatible.set(key, Date.now() + TTL_MS);
