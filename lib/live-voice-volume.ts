@@ -50,6 +50,9 @@ type AudioLike = { muted: boolean; srcObject: unknown };
 type Graph = { ctx: VoiceAudioContext; source: SourceLike; gain: GainLike; stream: MediaStream };
 let percent: number = VOICE_VOLUME_NORMAL;
 let graph: Graph | null = null;
+let graphEpoch = 0;
+let creating: Promise<boolean> | null = null;
+let volumeRevision = 0;
 let audio: AudioLike | null = null;
 let stream: MediaStream | null = null;
 let makeContext: () => VoiceAudioContext | null = () => {
@@ -62,6 +65,8 @@ export const voiceVolume = () => percent;
 const boosted = () => graph !== null;
 
 function teardown() {
+  graphEpoch++;
+  creating = null;
   const old = graph;
   graph = null;
   if (!old) return;
@@ -72,24 +77,31 @@ function teardown() {
 /** Arma (o reutiliza) la cadena voz → ganancia → parlante. Devuelve false si el navegador no la deja sonar. */
 async function ensureGraph(): Promise<boolean> {
   if (!stream) return false;
-  if (graph && graph.stream === stream && graph.ctx.state !== "closed") return true;
+  if (graph && graph.stream === stream && graph.ctx.state === "running") return true;
+  if (creating) return creating;
   teardown();
+  const target = stream, epoch = graphEpoch;
+  const build = async () => {
   let ctx: VoiceAudioContext | null = null;
   try {
     ctx = makeContext();
     if (!ctx) return false;
-    const source = ctx.createMediaStreamSource(stream);
+    const source = ctx.createMediaStreamSource(target);
     const gain = ctx.createGain();
     source.connect(gain);
     gain.connect(ctx.destination);
     if (ctx.state !== "running") await ctx.resume().catch(() => undefined);
-    if (ctx.state !== "running") { void ctx.close().catch(() => undefined); return false; }
-    graph = { ctx, source, gain, stream };
+    if (ctx.state !== "running" || epoch !== graphEpoch || target !== stream) { void ctx.close().catch(() => undefined); return false; }
+    graph = { ctx, source, gain, stream: target };
     return true;
   } catch {
     if (ctx) void ctx.close().catch(() => undefined);
     return false;
   }
+  };
+  const job = build();
+  creating = job;
+  try { return await job; } finally { if (creating === job) creating = null; }
 }
 
 function syncElement() {
@@ -115,9 +127,9 @@ function announce() {
 export function bindVoiceOutput(element: AudioLike | null, voice: MediaStream | null) {
   audio = element;
   if (voice !== stream) {
+    teardown();
     stream = voice;
-    if (!voice) teardown();
-    else if (percent !== VOICE_VOLUME_NORMAL) { void apply(); return; }
+    if (voice && percent !== VOICE_VOLUME_NORMAL) { syncElement(); void apply(); return; }
   }
   syncElement();
 }
@@ -130,8 +142,10 @@ export async function changeVoiceVolume(action: unknown, wanted?: unknown, optio
   const next = mapped === "reset" ? { percent: VOICE_VOLUME_NORMAL } : stepZoom(VOICE_VOLUME_STEPS, percent, mapped, wanted);
   if ("error" in next) return { done: false, percent, message: next.error.replace("in, out", "up, down") };
   const before = percent;
+  const revision = ++volumeRevision;
   percent = next.percent;
   const ok = await apply(options.dragging === true);
+  if (revision !== volumeRevision) return { done: true, percent, message: "Volumen de Niza al " + percent + " %." };
   if (!ok) {
     percent = before;
     await apply();
@@ -146,6 +160,7 @@ export async function changeVoiceVolume(action: unknown, wanted?: unknown, optio
 /** Solo para pruebas. */
 export function resetVoiceVolumeForTests(factory?: () => VoiceAudioContext | null) {
   teardown();
+  volumeRevision++;
   percent = VOICE_VOLUME_NORMAL;
   audio = null;
   stream = null;

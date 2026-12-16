@@ -124,3 +124,15 @@ test('el panel usa la barra vertical en la pantalla del micrófono', async () =>
   assert.match(bar, /aria-orientation="vertical"/);
   assert.match(bar, /role="slider"/);
 });
+
+test("rapid drag shares a single pending graph; last change wins",async()=>{
+  const {made,factory}=fakeContext({running:false});
+  let resume;
+  resetVoiceVolumeForTests(()=>{const ctx=factory();ctx.resume=()=>new Promise(resolve=>{resume=()=>{ctx.state="running";resolve();};});return ctx;});
+  const audio={muted:false};bindVoiceOutput(audio,{});
+  const first=changeVoiceVolume("set",150,{dragging:true});
+  const last=changeVoiceVolume("set",250,{dragging:true});
+  assert.equal(made.length,1);resume();await Promise.all([first,last]);
+  assert.equal(made[0].gain.gain.value,2.5);assert.equal(audio.muted,true);
+  resetVoiceVolumeForTests();
+});

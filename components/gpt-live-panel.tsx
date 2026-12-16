@@ -13,6 +13,7 @@ import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { VoiceVolumeBar } from "@/components/voice-volume-bar";
+import { MediaVolumeController, nativeMediaVolumeBridge } from "@/lib/android-media-volume";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isAndroidDevice, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
@@ -69,7 +70,7 @@ import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { liveTeamNames, runLiveTeam } from "@/lib/live-team";
 import { leftOpenMessage, tidyPopups } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
-import { bringPointIntoView } from "@/lib/live-focus";
+import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 // En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
@@ -78,6 +79,8 @@ import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
+import { endsWithReturnToMic } from "@/lib/live-return-phrase";
+import { endsWithShowScreen } from "@/lib/live-show-phrase";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -626,6 +629,31 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const hangUpByVoiceRef = useRef(hangUpByVoice);
   hangUpByVoiceRef.current = hangUpByVoice;
+  // «Vuelve al micrófono» / «vuelve a manos libres» mientras se muestra la app: la app lo hace ella misma, sin depender de que
+  // el modelo llame show_microphone (Luis, 16-dic-2026). Con un borrador o una revisión de evolución abierta no se mueve nada:
+  // ahí sigue valiendo la respuesta de Niza (pregunta qué hacer con lo pendiente).
+  const returnToMicByVoice = () => {
+    if (!floating || !launcherUsedRef.current || launcherRef.current || draftRef.current) return;
+    if (liveDictationBridge.isReviewOpen() || saving.current || liveDictationBridge.isSaving(screenRef.current?.patientId)) return;
+    viewingRef.current = false; returnToMicRef.current = false;
+    setLauncher(true);
+    void tidyPopups();
+  };
+  const returnToMicByVoiceRef = useRef(returnToMicByVoice);
+  returnToMicByVoiceRef.current = returnToMicByVoice;
+  // «Muéstrame lo que estás viendo / la pantalla» con la pantalla del micrófono a la vista: la app la retira ella misma y deja
+  // centrado lo abierto (lib/live-show-phrase.ts). Lo que nombra otra cosa («muéstrame la radiografía») lo sigue abriendo Niza.
+  const showScreenByVoice = async () => {
+    if (!floating || !launcherRef.current || draftRef.current || voiceStatusRef.current !== "connected") return;
+    viewingRef.current = true; returnToMicRef.current = true;
+    setLauncher(false);
+    await settle();
+    const current = screenRef.current;
+    // Solo si lo abierto no se ve: si ya se ve parte de la pestaña, la vista se queda donde está (puede ser el punto comentado).
+    if (current?.patientId && !activePanelVisible()) await bringPointIntoView({ kind: "patient", patientId: current.patientId, tab: current.tab ?? "" }).catch(() => null);
+  };
+  const showScreenByVoiceRef = useRef(showScreenByVoice);
+  showScreenByVoiceRef.current = showScreenByVoice;
   /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
   const listenForHangUp = (message: Record<string, unknown>) => {
     if (voiceStatusRef.current !== "connected") return;
@@ -671,6 +699,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         hangUpSettleTimerRef.current = null;
         const phrase = hangUpRef.current.settled(Date.now());
         if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
+        else if (phrase && endsWithReturnToMic(phrase)) returnToMicByVoiceRef.current();
+        else if (phrase && endsWithShowScreen(phrase)) void showScreenByVoiceRef.current();
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -682,6 +712,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       hangUpSettleTimerRef.current = null;
       hangUpRef.current.reset();
       if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
+      else if (endsWithReturnToMic(text)) returnToMicByVoiceRef.current();
+      else if (endsWithShowScreen(text)) void showScreenByVoiceRef.current();
     }
   };
 
@@ -1984,6 +2016,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, []);
   // Volumen propio de la voz de Niza: en Android, con el micrófono abierto, los botones del teléfono mueven el de llamada.
   const [voicePercent, setVoicePercent] = useState(100);
+  const [mediaPercent, setMediaPercent] = useState<number | null>(null);
+  const mediaController = useRef<MediaVolumeController | null>(null);
+  useEffect(() => {
+    if (!launcher || voiceStatus !== "connected") return;
+    const bridge = nativeMediaVolumeBridge();
+    if (!bridge) return;
+    const controller = new MediaVolumeController(bridge, setMediaPercent, () => setError("Android no confirmó el cambio de volumen multimedia. Ajusta el volumen desde el teléfono."));
+    mediaController.current = controller;
+    controller.refresh();
+    const timer = window.setInterval(() => controller.refresh(), 1000);
+    const visible = () => { if (document.visibilityState === "visible") controller.refresh(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); controller.close(); mediaController.current = null; setMediaPercent(null); };
+  }, [launcher, voiceStatus]);
   useEffect(() => {
     const sync = (event: Event) => setVoicePercent(typeof (event as CustomEvent).detail === "number" ? (event as CustomEvent<number>).detail : voiceVolume());
     window.addEventListener(VOICE_VOLUME_EVENT, sync);
@@ -2158,7 +2204,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
-          {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
+          {listening && <VoiceVolumeBar percent={mediaPercent ?? voicePercent} media={mediaPercent !== null} onChange={(value, dragging) => { if (mediaPercent !== null && mediaController.current) { mediaController.current.set(value); return; } void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         

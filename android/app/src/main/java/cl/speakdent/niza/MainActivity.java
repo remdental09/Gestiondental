@@ -18,6 +18,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.util.Collections;
+import org.json.JSONObject;
 
 /**
  * Cápsula Android de Niza manos libres: una WebView que carga SpeakDent y hace una sola cosa que el navegador no
@@ -51,6 +55,7 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         // La página reconoce la cápsula como «app instalada» (pantalla del micrófono, sesión de la app).
         settings.setUserAgentString(settings.getUserAgentString() + " SpeakDentApp/1");
+        installMediaVolumeBridge();
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
@@ -101,6 +106,41 @@ public class MainActivity extends Activity {
 
         if (state != null) web.restoreState(state);
         else web.loadUrl(START_URL);
+    }
+
+    // Only the HTTPS main frame of SpeakDent can read or change STREAM_MUSIC.
+    private void installMediaVolumeBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        WebViewCompat.addWebMessageListener(web, "SpeakDentMediaVolume",
+            Collections.singleton("https://" + HOST), (view, message, origin, isMainFrame, reply) -> {
+                if (!isMainFrame || !("https://" + HOST).equals(origin.toString())) return;
+                JSONObject out = new JSONObject();
+                try {
+                    JSONObject request = new JSONObject(message.getData());
+                    out.put("id", request.getInt("id"));
+                    AudioManager manager = (AudioManager) getSystemService(AUDIO_SERVICE);
+                    int max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    int min = android.os.Build.VERSION.SDK_INT >= 28
+                        ? manager.getStreamMinVolume(AudioManager.STREAM_MUSIC) : 0;
+                    if (max <= min) throw new IllegalStateException("Unavailable volume range");
+                    String action = request.getString("action");
+                    if ("set".equals(action)) {
+                        int percent = request.getInt("percent");
+                        if (percent < 0 || percent > 100 || manager.isVolumeFixed())
+                            throw new IllegalArgumentException("Volume unavailable");
+                        int index = min + Math.round((max - min) * percent / 100f);
+                        manager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0);
+                    } else if (!"get".equals(action)) {
+                        throw new IllegalArgumentException("Unknown action");
+                    }
+                    int actual = manager.getStreamVolume(AudioManager.STREAM_MUSIC);
+                    out.put("percent", Math.max(0, Math.min(100, Math.round(100f * (actual - min) / (max - min)))));
+                    out.put("ok", true);
+                } catch (Exception ignored) {
+                    try { out.put("ok", false); } catch (Exception ignoredAgain) { }
+                }
+                reply.postMessage(out.toString());
+            });
     }
 
     @Override
