@@ -111,13 +111,13 @@ try{
  const prepare=(args)=>page.evaluate(({args,doc,patient})=>window.stagingPrepareDelivery(args,doc,patient),{args,doc:voiceDoc,patient:voicePatient});
  for(const width of [390,1280]){
   await page.setViewportSize({width,height:844});
-  const first=await prepare(voiceArgs);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,undefined);assert.match(first.result.question,/00007.*fiction@example.invalid/);
+  const first=await prepare(voiceArgs);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,undefined);assert.equal(first.result.question,"Receta completa. ¿La envío?");
   const approved=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(approved.ok,true);assert.equal(approved.rxReview,undefined);assert.equal(approved.confirmedTo,"fiction@example.invalid");
   const replay=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(replay.ok,false);pass("Voz: una confirmación y token no reutilizable, ancho "+width);
  }
  const direct=await prepare({kind:"receta",documentId:7,emit:true,print:true});assert.equal(direct.ok,true);pass("Voz: emitir e imprimir la receta va directo, sin cribado ni fundamento");
  const first=await prepare(voiceArgs);voiceRecipient="other@example.invalid";
- const changed=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(changed.ok,false);assert.match(changed.result.question,/other@example.invalid/);pass("Voz: cambio de destinatario obliga a confirmar de nuevo");
+ const changed=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(changed.ok,false);assert.equal(changed.result.question,"Receta completa. ¿La envío?");assert.notEqual(changed.result.confirmationId,first.result.confirmationId);const newApproval=await prepare({...voiceArgs,confirmationId:changed.result.confirmationId});assert.equal(newApproval.ok,true);assert.equal(newApproval.confirmedTo,"other@example.invalid");pass("Voz: cambio de destinatario obliga a confirmar de nuevo");
  assert.equal(count("/revision-emision"),0);
  assert.equal(count("/emitir"),0);pass("Voz: la preparación nunca emite ni envía");
 
