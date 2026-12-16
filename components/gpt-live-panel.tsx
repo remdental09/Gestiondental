@@ -49,7 +49,8 @@ import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
 import { ageYearsFromBirthDate } from "@/lib/drug-safety";
 import { countEfficiency, emptyEfficiency, LIVE_HEARTBEAT_MS } from "@/lib/live-efficiency";
-import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, NO_SPEECH_NOTICE, outputAwaitsAnswer, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
+import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
+import { SilenceTrace, silenceSummary, traceLabel } from "@/lib/live-silence-trace";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
@@ -302,7 +303,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const active = voiceStatusRef.current === "connected" && speaking;
     // Mientras se oye la voz de Niza no corre el silencio: el texto llega antes que el audio y una respuesta larga
     // (leer la agenda, varias citas) seguía sonando cuando el reloj ya contaba.
-    if (active) lastActivityAtRef.current = Date.now();
+    if (active) { const now = Date.now(); lastActivityAtRef.current = now; nizaAudioAtRef.current = now; }
     if (haloSpeakingRef.current !== active) {
       haloSpeakingRef.current = active;
       setHaloSpeaking(active);
@@ -346,6 +347,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const lastWorkAtRef = useRef<number | null>(null);
   // Niza preguntó algo (¿confirmas?, ¿a qué hora?) y espera la respuesta: el silencio tolerado sube a 45 s.
   const awaitingAnswerRef = useRef(false);
+  // Diagnóstico del corte por silencio: últimos eventos técnicos (sin contenido) y cuándo habló cada uno.
+  const silenceTraceRef = useRef(new SilenceTrace());
+  const userVoiceAtRef = useRef<number | null>(null);
+  const nizaAudioAtRef = useRef(0);
   const [idleNotice, setIdleNotice] = useState("");
   const efficiencyRef=useRef(emptyEfficiency());
   const efficiencyTickRef=useRef(0);
@@ -671,6 +676,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const workingNow = () => liveDictationBridge.isSaving(screenRef.current?.patientId) || isLiveWorking({ pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, delegating: delegatingRef.current });
   const markWork = () => { lastWorkAtRef.current = Date.now(); callResumeCheckRef.current(); };
 
+  // Queda en «Fallos recientes de Niza» (Configuración) qué estaba pasando cuando cortó por silencio, sin datos de pacientes.
+  const recordSilenceCut = (reason: string, now: number) => {
+    try { recordLiveFailure({ tool: "corte_silencio", screen: describeScreen(screenRef.current), message: silenceSummary({ now, reason, userVoiceAt: userVoiceAtRef.current, nizaVoiceAt: Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null, lastWorkAt: lastWorkAtRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, entries: silenceTraceRef.current.recent() }), names: screenRef.current?.patient ? [screenRef.current.patient] : [], technical: true }); } catch { /* el diagnóstico nunca impide cerrar */ }
+  };
   // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s en todas las vistas.
   const startSilenceClock = () => {
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
@@ -693,9 +702,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           .catch(()=>undefined).finally(()=>{if(sessionIdRef.current===id)heartbeatBusyRef.current=false;});
       }
       if (working) lastWorkAtRef.current = now;
-      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current });
+      // Niza trabajó después de lo último que dijo: el profesional espera su aviso (45 s).
+      const owesReport = nizaOwesReport(lastWorkAtRef.current, Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null);
+      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport });
       if (!verdict.close) return;
-      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : IDLE_NOTICE);
+      recordSilenceCut(verdict.reason, now);
+      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : IDLE_NOTICE);
       finishSession();
     }, 1000);
   };
@@ -755,7 +767,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     unlockSpeech(); // permiso local de audio dentro del toque del profesional.
     // Preparar solo el medidor visual durante el gesto; no cambia la reproducción.
     voiceHaloRef.current?.close();
-    voiceHaloRef.current = floating ? new NizaVoiceHalo() : null;
+    // El medidor también corre en la pantalla grande del micrófono: con él, el silencio no cuenta mientras se oye a Niza.
+    voiceHaloRef.current = new NizaVoiceHalo();
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
     clinicalContext.current.reset();
@@ -781,6 +794,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     lastActivityAtRef.current = null;
     lastWorkAtRef.current = null;
     awaitingAnswerRef.current = false;
+    silenceTraceRef.current.reset();
+    userVoiceAtRef.current = null;
     setIdleNotice("");
     viewingRef.current = false;
     returnToMicRef.current = false;
@@ -827,6 +842,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         } catch { return; }
         reasoningRef.current?.handle(message);
         enginesRef.current?.handle(message);
+        silenceTraceRef.current.push(traceLabel(message));
 
         if (message.type === "response.event") {
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
@@ -1560,6 +1576,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
+              silenceTraceRef.current.push("fin " + item.name);
             });
           }
           if (inner?.type === "response.completed" || inner?.type === "response.done" || inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") {
@@ -1578,15 +1595,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Voz de cualquiera de los dos o la conversación delegada: reinicia el silencio.
         if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
         // Pregunta pendiente: si lo último que dijo Niza fue una pregunta, espera la respuesta; la voz del profesional la resuelve.
-        if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) awaitingAnswerRef.current = false;
+        if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) { awaitingAnswerRef.current = false; userVoiceAtRef.current = Date.now(); }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; markWork(); }
+        // Un error (por ejemplo, rechazar un response.create porque ya hay una respuesta en curso) NO termina las respuestas
+        // que ya empezaron: esas terminan con su propio response.done/failed. Antes se borraban todas y el reloj contaba
+        // silencio mientras Niza seguía trabajando (segundo reporte de Luis, 15-dic-2026). El tope de 3 min cubre lo colgado.
         if (message.type === "error") {
           delegatingRef.current = false;
           awaitingToolReplyRef.current = false;
-          activeResponseIdsRef.current.clear();
-          responseBusyRef.current = false;
+          responseBusyRef.current = activeResponseIdsRef.current.size > 0;
           markWork();
         }
         // session.paused ya no debería llegar (la sesión se crea sin idle_timeout_s); si llega, no se cierra: decide el reloj de silencio.
