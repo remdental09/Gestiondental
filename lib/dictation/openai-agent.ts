@@ -1,3 +1,4 @@
+import { sendChatWithPolicy } from "./openai-request-policy.ts";
 import { aiSystemPrompt, buildModelUserPrompt, AI_JSON_SCHEMA, type StructureInput } from "./proposal.ts";
 import { OPENAI_CHAT_URL, OPENAI_STRUCTURE_MODEL, isReasoningModel, type OpenAiUsage } from "./openai-structure.ts";
 import { AGENT_TOOLS, runAgentTool } from "./agent-tools.ts";
@@ -69,38 +70,19 @@ export async function runOpenAiAgent(
     { role: "system", content: aiSystemPrompt() + AGENT_PROMPT_ADDENDUM },
     { role: "user", content: buildModelUserPrompt(input) },
   ];
-  let dropReasoning = false;
   try {
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const left = deadline - Date.now();
       if (left < 3_000) throw new Error("agente sin tiempo");
       trace.turns = turn;
       const request = buildAgentRequest(messages, model, turn === maxTurns);
-      if (dropReasoning) delete request.reasoning_effort;
-      let response = await fetcher(OPENAI_CHAT_URL, {
+      const signal = AbortSignal.timeout(left);
+      const response = await sendChatWithPolicy("agent", apiKey, request, body => fetcher(OPENAI_CHAT_URL, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(left),
-        body: JSON.stringify(request),
-      });
-      if (response.status === 400 && "reasoning_effort" in request) {
-        dropReasoning = true;
-        delete request.reasoning_effort;
-        response = await fetcher(OPENAI_CHAT_URL, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(Math.max(1_000, deadline - Date.now())),
-          body: JSON.stringify(request),
-        });
-      }
-      if (!response.ok) {
-        // Solo el código del error; nunca el texto, que podría repetir parte de la clave.
-        const detail = await response.json().then((raw: unknown) => {
-          const body = raw as { error?: { code?: unknown; type?: unknown } };
-          return String(body?.error?.code ?? body?.error?.type ?? "").replace(/[^\w.-]/g, "").slice(0, 40);
-        }).catch(() => "");
-        throw new Error(`OpenAI (agente) respondió HTTP ${response.status}${detail ? ` (${detail})` : ""}`);
-      }
+        signal,
+        body: JSON.stringify(body),
+      }));
       const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown; tool_calls?: ToolCall[] } }>; usage?: OpenAiUsage };
       if (payload.usage && options.onUsage) options.onUsage(payload.usage);
       const message = payload.choices?.[0]?.message;

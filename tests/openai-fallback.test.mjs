@@ -129,7 +129,7 @@ test("si OpenAI rechaza reasoning_effort (400), se reintenta una vez sin ese par
   const fetcher = async (_url, init) => {
     const body = JSON.parse(init.body);
     bodies.push(body);
-    if ("reasoning_effort" in body) return new Response("{}", { status: 400 });
+    if ("reasoning_effort" in body) return Response.json({ error: { code: "unsupported_parameter", param: "reasoning_effort" } }, { status: 400 });
     return Response.json({ choices: [{ message: { content: "{\"ok\":true}" } }] });
   };
   const text = await runOpenAiStructure({ transcript: "hola", chart: [] }, "k", { fetcher, model: "gpt-5.6-luna" });
