@@ -415,7 +415,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       let doc = saved;
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
-        if (args.emit !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
+        // Enviar implica emitir: el «sí» a «¿Emito y envío…?» ya cubre las dos cosas; no se vuelve a preguntar.
+        if (args.emit !== true && args.email !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
         try {
           const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };

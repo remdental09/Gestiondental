@@ -249,7 +249,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
         if (id !== epoch.current) return;
         if (state !== "available") {
           if (!["downloadable", "downloading"].includes(state)) continue;
-          setNotice("Instalando español para escuchar en este PC…");
+          setNotice("Instalando español para escuchar en este equipo…");
           try { if (!await Engine.install(options)) continue; } catch { continue; }
           if (id !== epoch.current) return;
         }

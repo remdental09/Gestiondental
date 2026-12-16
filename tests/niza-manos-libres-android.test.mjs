@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isAndroidDevice, LEGACY_NIZA_MODE_KEY, NIZA_MODE_KEY, NIZA_RELAUNCH_HIDDEN_MS, NIZA_VISIT_MODE_KEY, shouldRelaunchNiza, shouldShowNizaLauncher, startupNizaMode, storedNizaMode } from "../lib/install-app.ts";
+import { ANDROID_NIZA_RELAUNCH_HIDDEN_MS, isAndroidDevice, LEGACY_NIZA_MODE_KEY, NIZA_MODE_KEY, NIZA_RELAUNCH_HIDDEN_MS, NIZA_VISIT_MODE_KEY, shouldRelaunchNiza, shouldShowNizaLauncher, startupNizaMode, storedNizaMode } from "../lib/install-app.ts";
 
 const ANDROID_CHROME = "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
 const CAPSULA = ANDROID_CHROME + " SpeakDentApp/1";
@@ -29,9 +29,11 @@ test("«Ir a SpeakDent» deja con pantalla solo esta visita; la próxima apertur
   assert.equal(NIZA_VISIT_MODE_KEY, "gd-niza-modo-visita");
 });
 
-test("el interruptor manual sí se recuerda", () => {
-  assert.equal(startupNizaMode({ visit: null, stored: "pantalla", installed: true, android: true }), "pantalla");
+test("Android abre en manos libres aunque hubiera guardado pantalla; el interruptor vale solo esta visita", () => {
+  assert.equal(startupNizaMode({ visit: null, stored: "pantalla", installed: true, android: true }), "manos");
+  assert.equal(startupNizaMode({ visit: "pantalla", stored: "pantalla", installed: true, android: true }), "pantalla");
   assert.equal(startupNizaMode({ visit: null, stored: "manos", installed: false, android: false }), "manos");
+  assert.equal(startupNizaMode({ visit: null, stored: "pantalla", installed: true, android: false }), "pantalla");
 });
 
 test("la «pantalla» guardada por la versión anterior no deja al teléfono pegado; su «manos» se respeta", () => {
@@ -48,4 +50,25 @@ test("en Android la pantalla de Niza sale al abrir y al volver de segundo plano"
   assert.equal(shouldRelaunchNiza({ installed: handsFreeHome, hiddenMs: NIZA_RELAUNCH_HIDDEN_MS, nizaOpen: false }), true);
   assert.match(panel, /const handsFreeHome = installed \|\| android;/);
   assert.match(panel, /shouldRelaunchNiza\(\{ installed: handsFreeHome && homeMode === "manos"/, "al volver vale lo guardado, no el «Ir a SpeakDent» de la visita");
+});
+
+test("Android no hereda la marca de launcher ni el modo de una sesión restaurada", () => {
+  assert.match(panel, /visit = android \? androidVisitModeRef\.current/);
+  assert.match(panel, /if \(!android\) shown = sessionStorage\.getItem\(NIZA_LAUNCHER_KEY\)/);
+  assert.match(panel, /androidVisitModeRef\.current = next/);
+  assert.match(panel, /const mode = explicitLaunch \? "manos"/);
+  for (const stored of [null, "pantalla", "manos"]) {
+    const mode = startupNizaMode({visit:null,stored,installed:true,android:true});
+    assert.equal(mode,"manos");
+    assert.equal(shouldShowNizaLauncher({search:"",installed:mode==="manos",shownThisVisit:false}),true);
+  }
+});
+test("Android reabre al volver tras 15 segundos, nunca durante una conversación o trabajo protegido", () => {
+  const base={installed:true,android:true,hiddenMs:ANDROID_NIZA_RELAUNCH_HIDDEN_MS,nizaOpen:false};
+  assert.equal(shouldRelaunchNiza(base),true);
+  assert.equal(shouldRelaunchNiza({...base,hiddenMs:ANDROID_NIZA_RELAUNCH_HIDDEN_MS-1}),false);
+  assert.equal(shouldRelaunchNiza({...base,nizaOpen:true}),false);
+  assert.equal(shouldRelaunchNiza({...base,protectedWork:true}),false);
+  assert.equal(shouldRelaunchNiza({...base,android:false}),false);
+  assert.match(panel,/if \(android\) androidVisitModeRef\.current = null/);
 });
