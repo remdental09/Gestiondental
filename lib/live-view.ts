@@ -28,7 +28,7 @@ export const liveViewFunctions = [{
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }, {
   type: "function" as const, name: "show_microphone", strict: false,
-  description: "Vuelve a la pantalla grande del micrófono (sin cambiar lo que quedó abierto en la app). Úsala cuando el profesional diga «vuelve al micrófono», «vuelve a manos libres», «listo» o dé por terminado lo que miraba. Si estaba en modo con pantalla, pasa a manos libres. Cierra la ventana o ficha de pieza que tape el micrófono.",
+  description: "Vuelve a la pantalla grande del micrófono (sin cambiar lo que quedó abierto en la app). Úsala cuando el profesional diga «vuelve al micrófono», «vuelve a manos libres», «listo», «vuelve al dictado» después de mirar una evolución ya guardada, o dé por terminado lo que miraba. Si estaba en modo con pantalla, pasa a manos libres. Cierra la ventana o ficha de pieza que tape el micrófono.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }];
 
