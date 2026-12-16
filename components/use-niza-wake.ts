@@ -160,7 +160,11 @@ export function clippedStart(audioStartedAt: number, soundStartedAt: number, now
     && now - audioStartedAt <= CLIPPED_TEXT_WINDOW_MS;
 }
 
-export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: () => void = () => undefined) {
+// Edge (y otros) no traen el reconocimiento dentro del PC: se usa el del navegador, que envía el audio
+// de escucha a su servicio mientras el interruptor esté activo. Solo si no hay modo local.
+export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: () => void = () => undefined, allowCloud = false) {
+  const [cloud, setCloud] = useState(false);
+  const cloudRef = useRef(false);
   const [armed, setArmed] = useState(false);
   const [notice, setNotice] = useState("");
   const [audioState, setAudioState] = useState<"off" | "starting" | "listening" | "sound">("off");
@@ -234,7 +238,10 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
     setNotice("Preparando escucha local…");
     try {
       const Engine = engine();
-      if (!Engine?.available || !("processLocally" in new Engine())) throw Error();
+      if (!Engine) throw Error();
+      cloudRef.current = false;
+      setCloud(false);
+      if (!Engine.available || !("processLocally" in new Engine())) throw Error();
       for (const lang of ["es-CL", "es-ES", "es-US", "es-MX", "es"]) {
         const options: Options = { langs: [lang], processLocally: true };
         let state: string;
@@ -253,7 +260,15 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       }
       throw Error();
     } catch {
-      if (id === epoch.current) stop("El navegador no pudo habilitar el reconocimiento local en español.");
+      if (id !== epoch.current) return;
+      if (allowCloud && engine()) {
+        cloudRef.current = true;
+        setCloud(true);
+        language.current = "es-CL";
+        setLanguage("es-CL");
+        return;
+      }
+      stop("El navegador no pudo habilitar el reconocimiento local en español.");
     }
   }
   const [lang, setLanguage] = useState("");
@@ -291,7 +306,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       const r = new Engine();
       active.current = r;
       r.lang = lang;
-      r.processLocally = true;
+      if (!cloudRef.current) r.processLocally = true;
       r.continuous = !singleUtterance;
       r.interimResults = true;
       r.maxAlternatives = 5;
@@ -458,5 +473,5 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
     window.addEventListener("pagehide", leave);
     return () => { epoch.current++; clearDiagnostic(); pause(); window.removeEventListener("pagehide", leave); };
   }, []);
-  return { armed, notice, audioState, lang, diagnostic, testPhrase, clearDiagnostic, enable, stop, pause };
+  return { armed, notice, audioState, lang, cloud, diagnostic, testPhrase, clearDiagnostic, enable, stop, pause };
 }
