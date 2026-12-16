@@ -155,5 +155,5 @@ test("la ruta y el panel usan el razonamiento según la tarea", () => {
   assert.match(panel, /reasoningRef\.current\?\.handle\(message\)/);
   assert.match(panel, /mustRetry\(item\.name, decidedWith\)/);
   assert.match(panel, /if \(!retryReasoning( && !engineCall)?\) try \{/);
-  assert.match(panel, /nextReasoning\(item\.name, output, reasoning\.baseline\)/);
+  assert.match(panel, /nextReasoning\(item\.name, output, reasoning\.baseline, hasWriteIntent\(utteranceRef\.current\)\)/);
 });

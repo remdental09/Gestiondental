@@ -45,11 +45,39 @@ export const isEngine = (value: unknown): value is NizaEngine => typeof value ==
 
 export const selectEngineFunction = {
   type: "function" as const, name: SELECT_ENGINE, strict: false,
-  description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios, nuevo ingreso y datos de contacto. Llámalo antes de usar funciones de otro motor; espera loaded=true. No cambia nada en la ficha.",
-  parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] } }, required: ["engine"], additionalProperties: false },
+  description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios, nuevo ingreso y datos de contacto. Llámalo antes de usar funciones de otro motor; espera loaded=true. Si la orden nombra a un paciente, pásalo en patient (nombre, apellido o RUT tal como lo dijo): se busca al mismo tiempo y patientSearch trae lo mismo que find_patient, así no llamas find_patient aparte. No cambia nada en la ficha.",
+  parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] }, patient: { type: "string", description: "Opcional: paciente nombrado en la orden, tal como lo dijo. Se busca junto con la carga del motor (resultado en patientSearch)." } }, required: ["engine"], additionalProperties: false },
 };
 
-export const NIZA_ENGINE_INSTRUCTION = "Trabajas con tres motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Antes de agenda, citas, horas libres, presupuestos, pagos, recordatorios, nuevo ingreso o datos de contacto llama select_engine con gestion. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis, recetas, certificados o farmacología llama select_engine con clinico. El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
+export const NIZA_ENGINE_INSTRUCTION = "Trabajas con tres motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Antes de agenda, citas, horas libres, presupuestos, pagos, recordatorios, nuevo ingreso o datos de contacto llama select_engine con gestion. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis, recetas, certificados o farmacología llama select_engine con clinico. Si la orden nombra a un paciente, pásalo en patient de select_engine y usa patientSearch como el resultado de find_patient (no lo busques otra vez salvo para reintentar con el apellido o el RUT). El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
+
+type Read = (name: string, args: Record<string, unknown>) => Promise<unknown>;
+/** Búsqueda del paciente que corre junto con select_engine (16-dic-2026, «que no dé tantas vueltas»): es la misma lectura de find_patient,
+ * armada entera si llega en fragmentos. Nunca escribe; si falla, dice que se use find_patient. Sin paciente: null (no se busca nada). */
+export function patientSearchAlongside(patient: unknown, read: Read): Promise<Record<string, unknown>> | null {
+  const query = typeof patient === "string" ? patient.replace(/\s+/g, " ").trim().slice(0, 180) : "";
+  if (query.length < 2) return null;
+  const failed = { error: "No se pudo buscar al paciente junto con el motor.", message: "Búscalo con find_patient." };
+  return (async () => {
+    try {
+      let value = await read("find_patient", { query });
+      let text = "";
+      for (let i = 0; i < 8; i++) {
+        const part = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+        if (!part || part.readChanged === true) return failed;
+        if (typeof part.fragment !== "string") return text ? failed : part;
+        text += part.fragment;
+        if (part.nextResponseOffset === null || part.nextResponseOffset === undefined) {
+          const whole: unknown = JSON.parse(text);
+          return whole && typeof whole === "object" && !Array.isArray(whole) ? whole as Record<string, unknown> : failed;
+        }
+        if (typeof part.nextResponseOffset !== "number" || typeof part.responseVersion !== "string") return failed;
+        value = await read("find_patient", { query, responseOffset: part.nextResponseOffset, responseVersion: part.responseVersion });
+      }
+      return failed;
+    } catch { return failed; }
+  })();
+}
 
 /** Configuración de la sesión: activado salvo NIZA_ENGINES=0. */
 export const enginesEnabled = (flag?: string) => flag?.trim() !== "0";

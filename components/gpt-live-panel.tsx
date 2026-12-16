@@ -21,9 +21,9 @@ import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
-import { AdaptiveReasoning, nextReasoning, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
+import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
-import { EngineSwitch, isEngine, SELECT_ENGINE } from "@/lib/niza-engines";
+import { EngineSwitch, isEngine, patientSearchAlongside, SELECT_ENGINE } from "@/lib/niza-engines";
 import { verifiedWriteNames, verifyWrite } from "@/lib/live-write-verify";
 import { verifyDocumentWrite } from "@/lib/live-document-verify";
 import { evolutionGuide, evolutionSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE } from "@/lib/live-evolution-guide";
@@ -97,6 +97,11 @@ type EvolutionDraft = { args: Record<string,unknown>; body: string; title: strin
 type NavigationResult = { shown: boolean; message: string };
 // Tras una acción de pantalla, React necesita un momento para dibujar la sección nueva antes de leer su estado.
 const settle = () => new Promise(resolve => setTimeout(resolve, 300));
+/** Lectura directa de SpeakDent (sin pantalla): la usa select_engine para buscar al paciente mientras carga el motor. */
+const liveRead = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+  const response = await fetch("/api/live/action", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, args }) });
+  return response.ok ? await response.json() as unknown : null;
+};
 
 /**
  * Asistente de voz GPT-Live. Vive montado en toda la aplicación (solo titular y administradores):
@@ -160,6 +165,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Razonamiento según la tarea: nivel de la delegación por sesión y el nivel con que se decidió la respuesta en curso.
   const reasoningRef = useRef<AdaptiveReasoning | null>(null);
   const responseFloorRef = useRef<ReasoningProfile>("medium");
+  // Última frase del profesional: si pide escribir (agendar, anular, recetar…), tras buscar no se baja el razonamiento (lib/live-adaptive-reasoning.ts).
+  const utteranceRef = useRef("");
   // Tres motores: el orquestador (select_engine) carga las funciones del motor que pide Niza.
   const enginesRef = useRef<EngineSwitch | null>(null);
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
@@ -796,6 +803,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     awaitingAnswerRef.current = false;
     silenceTraceRef.current.reset();
     userVoiceAtRef.current = null;
+    utteranceRef.current = "";
     setIdleNotice("");
     viewingRef.current = false;
     returnToMicRef.current = false;
@@ -891,17 +899,25 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if (engineCall) {
                 const requested = (callArgs as { engine?: unknown }).engine;
                 const engines = enginesRef.current;
-                output = JSON.stringify(!isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
-                  : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." });
+                // Cargar el motor y buscar al paciente van juntos (una vuelta menos del modelo): la búsqueda es solo lectura.
+                const search = isEngine(requested) ? patientSearchAlongside(callArgs.patient, (name, readArgs) => liveRead(name, readArgs)) : null;
+                const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
+                  : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
+                const patientSearch = search ? await search : undefined;
+                output = JSON.stringify(patientSearch ? { ...loaded, patientSearch } : loaded);
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
               const taskStop=retryReasoning||engineCall?undefined:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
               let presentedSection: string | undefined;
+              // Lecturas en modo con pantalla: la vista se abre después de mandarle el resultado a Niza, mientras ella ya
+              // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
+              let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
               if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
                 const activity = screenActivity(item.name, callArgs, screenRef.current);
                 if (activity) {
+                  const present = async () => {
                   activityToken = ++activitySequence.current;
                   if (activityTimer.current) clearTimeout(activityTimer.current);
                   setVisibleActivity({ label: activity.label, phase: "working" });
@@ -921,6 +937,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const destination = activity.target?.kind === "section" ? activity.target.section
                     : activity.target?.kind === "agenda" ? "Agenda" : undefined;
                   if (destination && screenRef.current?.section === destination) presentedSection = destination;
+                  };
+                  if (toolKind(item.name) === "read") {
+                    activityToken = ++activitySequence.current;
+                    if (activityTimer.current) clearTimeout(activityTimer.current);
+                    setVisibleActivity({ label: activity.label, phase: "working" });
+                    presentLater = present;
+                  } else await present();
                 }
               }
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && !liveNavigationNames.has(item.name) && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
@@ -1543,7 +1566,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               // La respuesta que sigue piensa según lo que se hizo (leer = rápido; clínico o ambiguo = con calma).
               if (reasoning && (reasoning.enabled || retryReasoning) && reasoning === reasoningRef.current) {
-                const wanted = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline);
+                const wanted = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline, hasWriteIntent(utteranceRef.current));
                 // Si el nivel ya rige no hay session.update que esperar: la respuesta sale de inmediato.
                 const change = reasoning.needsChange(wanted);
                 for (let waited = 0; change && activeResponseIdsRef.current.size > 0 && waited < 1000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
@@ -1566,6 +1589,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 responseBusyRef.current = true; // esperando la respuesta final tras la función
                 channel.send(JSON.stringify({type:"response.create"}));
               }
+              // La vista de una lectura se abre mientras Niza ya arma la respuesta; la siguiente función espera a que termine (cola).
+              if (presentLater && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) await presentLater().catch(() => undefined);
             }).catch(() => { if (orchestratorRef.current.isCurrent(operationEpoch)) setError("Se interrumpió la respuesta clínica."); }).finally(() => {
               if (activityToken && activityToken === activitySequence.current && panelMounted.current) {
                 setVisibleActivity(previous => previous ? { ...previous, phase: "finished" } : null);
@@ -1596,6 +1621,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
         // Pregunta pendiente: si lo último que dijo Niza fue una pregunta, espera la respuesta; la voz del profesional la resuelve.
         if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) { awaitingAnswerRef.current = false; userVoiceAtRef.current = Date.now(); }
+        if (message.type === "input_audio_buffer.speech_started") utteranceRef.current = "";
+        else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") utteranceRef.current = (utteranceRef.current + message.delta).slice(-600);
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) utteranceRef.current = said.slice(-600); }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; markWork(); }
