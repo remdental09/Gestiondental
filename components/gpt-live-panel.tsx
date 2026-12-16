@@ -21,6 +21,7 @@ import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
+import { LiveSessionUpdates } from "@/lib/live-session-updates";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -851,11 +852,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       });
       // Distinguish pending tool outputs from deferred screen rendering.
       let pendingOutputs = 0;
+      const updates = new LiveSessionUpdates(event => {
+        if (channelRef.current !== channel || channel.readyState !== "open" || !orchestratorRef.current.isCurrent(operationEpoch)) return false;
+        channel.send(JSON.stringify(event));
+        return true;
+      }, () => channelRef.current === channel && channel.readyState === "open" &&
+        orchestratorRef.current.isCurrent(operationEpoch) && activeResponseIdsRef.current.size === 0 && !continuation.creating,
+      () => flushContinuation());
+      channel.addEventListener("close", () => updates.close());
       const flushContinuation = () => {
         if (channelRef.current !== channel || !orchestratorRef.current.isCurrent(operationEpoch)) return;
-        continuation.flush(activeResponseIdsRef.current.size, pendingOutputs);
+        updates.pump();
+        if (!updates.busy) continuation.flush(activeResponseIdsRef.current.size, pendingOutputs);
         awaitingToolReplyRef.current = continuation.waiting;
-        responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
+        responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting || updates.busy;
       };
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
@@ -867,6 +877,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         } catch { return; }
         reasoningRef.current?.handle(message);
         enginesRef.current?.handle(message);
+        updates.handle(message);
         silenceTraceRef.current.push(traceLabel(message));
 
         if (message.type === "response.event") {
@@ -1600,8 +1611,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const wanted = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline, hasWriteIntent(utteranceRef.current));
                 // Si el nivel ya rige no hay session.update que esperar: la respuesta sale de inmediato.
                 const change = reasoning.needsChange(wanted);
-                for (let waited = 0; change && activeResponseIdsRef.current.size > 0 && waited < 1000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
-                const applied = !change || (activeResponseIdsRef.current.size === 0 && await reasoning.set(wanted));
+                const applied = !change || await reasoning.set(wanted);
                 if (!applied && retryReasoning) { reasoning.disable(); output = reasoningUnavailableOutput(); }
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
@@ -1668,7 +1678,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           delegatingRef.current = false;
           recoveredContinuation = continuation.reject(message, activeResponseIdsRef.current.size);
           awaitingToolReplyRef.current = continuation.waiting;
-          responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
+          responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting || updates.busy;
           markWork();
         }
         // session.paused ya no debería llegar (la sesión se crea sin idle_timeout_s); si llega, no se cierra: decide el reloj de silencio.
@@ -1771,9 +1781,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       // Atado al canal de esta sesión: un aviso tardío de una sesión anterior nunca llega a la siguiente.
       const boundChannel = channelRef.current;
       const sendEvent = (event: unknown) => { if (!boundChannel || channelRef.current !== boundChannel || boundChannel.readyState !== "open") return false; boundChannel.send(JSON.stringify(event)); return true; };
-      reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive) : null;
+      reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive, undefined, updates) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
-      enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
+      enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions, updates) : null;
       callResumeGreetingRef.current = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : callResumeGreetingRef.current;
       if (resumesMobileCall) {
         const resumeGreeting = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : typeof data.greeting === "string" ? data.greeting : callResumeGreetingRef.current;

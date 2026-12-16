@@ -11,6 +11,7 @@ export class LiveResponseGate {
   private readonly send: Send;
   constructor(send: Send) { this.send = send; }
   get waiting() { return this.queued || this.inFlight !== null; }
+  get creating() { return this.inFlight !== null; }
   request(): void { this.queued = true; }
   flush(active: number, pendingTools: number): boolean {
     if (!this.queued || this.inFlight || active > 0 || pendingTools > 0) return false;

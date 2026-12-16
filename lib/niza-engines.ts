@@ -1,3 +1,4 @@
+import type { LiveSessionUpdates } from "./live-session-updates.ts";
 /** Los tres motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
  * En vez de entregar ~85 funciones juntas al modelo de delegación, Niza trabaja con un motor a la vez:
  * - directo: navegar, buscar y operar la pantalla (siempre cargado; es el núcleo de los otros dos),
@@ -84,7 +85,7 @@ export const enginesEnabled = (flag?: string) => flag?.trim() !== "0";
 
 /** Cambia las funciones y, si se entrega, el instructivo del motor (lib/niza-instructions.ts) en un solo evento. */
 export function engineUpdate(tools: readonly unknown[], eventId: string, instructions?: string) {
-  return { type: "session.update", event_id: eventId, session: { delegation: { type: "responses", responses: { tools, ...(instructions ? { instructions } : {}) } } } };
+  return { type: "session.update" as const, event_id: eventId, session: { delegation: { type: "responses", responses: { tools, ...(instructions ? { instructions } : {}) } } } };
 }
 export function confirmedEngine(event: unknown, eventId: string): boolean {
   if (!event || typeof event !== "object") return false;
@@ -106,7 +107,10 @@ export class EngineSwitch {
   private readonly all: readonly Named[];
   private readonly timeoutMs: number;
   private instructions: Partial<Record<NizaEngine | "todos", string>>;
-  constructor(send: Send, all: readonly Named[], timeoutMs = ENGINE_CONFIRM_MS, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
+  private readonly updates?: LiveSessionUpdates;
+  private selectChain: Promise<unknown> = Promise.resolve();
+  constructor(send: Send, all: readonly Named[], timeoutMs = ENGINE_CONFIRM_MS, instructions: Partial<Record<NizaEngine | "todos", string>> = {}, updates?: LiveSessionUpdates) {
+    this.updates = updates;
     this.send = send;
     this.all = all;
     this.timeoutMs = timeoutMs;
@@ -140,9 +144,23 @@ export class EngineSwitch {
     });
   }
   /** Carga un motor y devuelve el resultado para el modelo. */
-  async select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+  select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+    if (!this.updates) return this.selectNow(engine);
+    const next = this.selectChain.then(() => this.selectNow(engine));
+    this.selectChain = next.catch(() => undefined);
+    return next;
+  }
+  private async selectNow(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
     if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
+    if (this.updates) {
+      const id = "speakdent_engine_" + (++this.seq);
+      const result = await this.updates.request(engineUpdate(engineTools(this.all, engine), id, this.instructions[engine]), message => confirmedEngine(message, id), this.timeoutMs);
+      if (result === "confirmed") { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
+      if (result === "unknown") this.current = "desconocido";
+      // No enviar el catálogo completo a ciegas: podría repetir el mismo parámetro inválido.
+      return { loaded: false, engine, message: "No se pudo confirmar la carga del motor. No repitas la actualización; dile al profesional que cierre y vuelva a abrir Niza." };
+    }
     if (await this.request(engineTools(this.all, engine), engine)) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
     // Sin confirmación no se sabe qué funciones quedaron: se piden todas.
     if (await this.request(this.all, "todos")) { this.on = false; this.current = "todos"; return { loaded: true, engine: "todos", message: "Se cargaron todas las funciones de SpeakDent." }; }
