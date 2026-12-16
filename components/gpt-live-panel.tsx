@@ -20,6 +20,7 @@ import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -843,6 +844,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const handledCalls = new Set<string>();
       const channel = peer.createDataChannel("oai-events");
       channelRef.current = channel;
+      const continuation = new LiveResponseGate(event => {
+        if (channelRef.current !== channel || channel.readyState !== "open" || !orchestratorRef.current.isCurrent(operationEpoch)) return false;
+        channel.send(JSON.stringify(event));
+        return true;
+      });
+      const flushContinuation = () => {
+        if (channelRef.current !== channel || !orchestratorRef.current.isCurrent(operationEpoch)) return;
+        continuation.flush(activeResponseIdsRef.current.size, pendingCallsRef.current);
+        awaitingToolReplyRef.current = continuation.waiting;
+        responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
+      };
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
         let message: Record<string, unknown>;
@@ -859,8 +871,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
           if (inner?.type === "response.created") {
             activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
+            continuation.started();
             responseFloorRef.current = reasoningRef.current?.floor() ?? "medium";
-            awaitingToolReplyRef.current = false;
+            awaitingToolReplyRef.current = continuation.waiting;
             responseBusyRef.current = true;
             delegatingRef.current = false; // la delegación ya tiene respuesta en curso: la cubre responseBusy
             markWork();
@@ -889,7 +902,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   channel.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: item.call_id, output } }));
                   awaitingToolReplyRef.current = true;
                   responseBusyRef.current = true;
-                  channel.send(JSON.stringify({ type: "response.create" }));
+                  continuation.request();
                 }
                 return;
               }
@@ -1594,7 +1607,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                 awaitingToolReplyRef.current = true;
                 responseBusyRef.current = true; // esperando la respuesta final tras la función
-                channel.send(JSON.stringify({type:"response.create"}));
+                continuation.request();
               }
               // La vista de una lectura se abre mientras Niza ya arma la respuesta; la siguiente función espera a que termine (cola).
               if (presentLater && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) await presentLater().catch(() => undefined);
@@ -1607,6 +1620,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
+              flushContinuation();
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
               silenceTraceRef.current.push("fin " + item.name);
             });
@@ -1615,7 +1629,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             if (inner.response?.id) activeResponseIdsRef.current.delete(inner.response.id);
             else activeResponseIdsRef.current.clear();
             if (inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") awaitingToolReplyRef.current = false;
-            responseBusyRef.current = activeResponseIdsRef.current.size > 0 || awaitingToolReplyRef.current;
+            flushContinuation();
             // Terminó la tarea delegada: la siguiente orden parte del nivel base.
             const reasoning = reasoningRef.current;
             if (reasoning?.active && !responseBusyRef.current && pendingCallsRef.current === 0) void reasoning.set(reasoning.baseline);
@@ -1637,10 +1651,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Un error (por ejemplo, rechazar un response.create porque ya hay una respuesta en curso) NO termina las respuestas
         // que ya empezaron: esas terminan con su propio response.done/failed. Antes se borraban todas y el reloj contaba
         // silencio mientras Niza seguía trabajando (segundo reporte de Luis, 15-dic-2026). El tope de 3 min cubre lo colgado.
+        let recoveredContinuation = false;
         if (message.type === "error") {
           delegatingRef.current = false;
-          awaitingToolReplyRef.current = false;
-          responseBusyRef.current = activeResponseIdsRef.current.size > 0;
+          recoveredContinuation = continuation.reject(message, activeResponseIdsRef.current.size);
+          awaitingToolReplyRef.current = continuation.waiting;
+          responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
           markWork();
         }
         // session.paused ya no debería llegar (la sesión se crea sin idle_timeout_s); si llega, no se cierra: decide el reloj de silencio.
@@ -1657,8 +1673,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           }
         }
         if (message.type === "error") {
-          const detail = message.error && typeof message.error === "object" ? (message.error as Record<string, unknown>).message : null;
-          setError(typeof detail === "string" ? detail : "GPT-Live informó un error.");
+          const detail = message.error && typeof message.error === "object" ? message.error as Record<string, unknown> : {};
+          const code = liveProviderErrorCode(detail.code);
+          const param = liveProviderErrorField(detail.param);
+          console.warn("[niza-live-event]", { code, param, recoveredContinuation });
+          if (!recoveredContinuation) setError("GPT-Live informó un error." + (code ? " (" + code + ")" : ""));
         }
         if (message.type === "session.usage.updated" || message.type === "session.closed") {
           const normalized = normalizeLiveUsage(message.usage);
@@ -1718,11 +1737,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           checkGathering();
         });
       }
+      if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || channelRef.current !== channel) return;
+      const localSdp = peer.localDescription?.sdp;
+      if (!localSdp || !localSdp.startsWith("v=")) throw new Error("No se pudo preparar una oferta WebRTC válida.");
       const response = await fetch("/api/live/session", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
