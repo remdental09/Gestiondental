@@ -69,7 +69,7 @@ import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { liveTeamNames, runLiveTeam } from "@/lib/live-team";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
-import { bringPointIntoView } from "@/lib/live-focus";
+import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 // En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
@@ -648,7 +648,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     setLauncher(false);
     await settle();
     const current = screenRef.current;
-    if (current?.patientId) await bringPointIntoView({ kind: "patient", patientId: current.patientId, tab: current.tab ?? "" }).catch(() => null);
+    // Solo si lo abierto no se ve: si ya se ve parte de la pestaña, la vista se queda donde está (puede ser el punto comentado).
+    if (current?.patientId && !activePanelVisible()) await bringPointIntoView({ kind: "patient", patientId: current.patientId, tab: current.tab ?? "" }).catch(() => null);
   };
   const showScreenByVoiceRef = useRef(showScreenByVoice);
   showScreenByVoiceRef.current = showScreenByVoice;

@@ -24,6 +24,7 @@ test("el panel la ejecuta solo: retira la pantalla del micrófono y centra lo ab
   const fn = panel.slice(panel.indexOf("const showScreenByVoice = async () =>"), panel.indexOf("const showScreenByVoiceRef"));
   assert.match(fn, /if \(!floating \|\| !launcherRef\.current \|\| draftRef\.current/);
   assert.match(fn, /setLauncher\(false\);\s*await settle\(\);/);
+  assert.match(fn, /current\?\.patientId && !activePanelVisible\(\)/);
   assert.match(fn, /bringPointIntoView\(\{ kind: "patient", patientId: current\.patientId, tab: current\.tab \?\? "" \}\)/);
 });
 
