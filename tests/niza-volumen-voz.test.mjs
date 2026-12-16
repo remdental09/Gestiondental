@@ -166,3 +166,23 @@ test("a failed rapid drag restores the last confirmed gain, not a speculative sl
   assert.equal(results[1].done,false);assert.equal(voiceVolume(),100);assert.equal(audio.muted,false);
   resetVoiceVolumeForTests();
 });
+
+test("la barra está presente antes de conectar, en Android y iPhone, dentro de una columna reservada", async () => {
+ const {readFileSync}=await import("node:fs");
+ const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+ const bar=readFileSync(new URL("../components/voice-volume-bar.tsx",import.meta.url),"utf8");
+ assert.match(panel, /<NizaHandsFreeControls volume=\{<VoiceVolumeBar/);
+ assert.doesNotMatch(panel, /listening\s*&&\s*<VoiceVolumeBar/);
+ assert.match(bar, /grid-cols-\[40px_minmax\(0,1fr\)_40px\]/);
+ assert.doesNotMatch(bar, /50vw|translate-y-1\/2|left:.*calc/);
+ assert.match(bar, /pointer\.current === event\.pointerId/);
+ const {made,factory}=fakeContext();
+ resetVoiceVolumeForTests(factory);
+ await changeVoiceVolume("set",200);
+ assert.equal(voiceVolume(),200);
+ assert.equal(made.length,0,"no se activa micrófono ni audio antes de conectar");
+ const audio={muted:false};bindVoiceOutput(audio,{});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(made[0].gain.gain.value,2);
+ resetVoiceVolumeForTests();
+});
