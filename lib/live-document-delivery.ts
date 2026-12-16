@@ -20,8 +20,11 @@ export async function prepareLiveDocumentDelivery(args:Record<string,unknown>,sa
    confirmedTo=data.preview.to;recipientName=data.preview.patientName;
   }
   const deliveryMode=consentDeliveryMode(saved);
-  const confirmArgs={...args,deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content};
-  const question=`¿Confirmas ${saved.status==="borrador"?"emitir":args.email===true?"enviar":"imprimir"}${saved.status==="borrador"&&args.email===true?" y enviar":saved.status==="borrador"&&args.print===true?" e imprimir":""} ${saved.title}, folio ${documentFolio(saved.id)},${args.email===true&&deliveryMode==="signature"?" para firma remota":""} de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?`;
+  // La autorización queda atada solo a lo que importa: este folio, su contenido, su estado y el correo de destino.
+  // No a los detalles de cómo Niza repite la llamada (si agrega o quita documentId, emit, print o kind), porque una
+  // diferencia así volvía a preguntar «¿confirmas enviar…?» una y otra vez (Luis, 16-dic-2026: «pregunta una vez nomás»).
+  const confirmArgs={action:"email",deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,confirmationId:args.confirmationId};
+  const question=`¿${saved.status==="borrador"?"Emito y envío":"Envío"} ${saved.title}, folio ${documentFolio(saved.id)},${args.email===true&&deliveryMode==="signature"?" para firma remota":""} de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?`;
   // Consume incluso una confirmación incompleta; no conserva autorizaciones anteriores reutilizables.
   const authorized=takeVoiceConfirmation("fill_clinical_document",confirmArgs);
   if(!authorized)return {ok:false,result:{...askVoiceConfirmation("fill_clinical_document",confirmArgs,question),documentId:saved.id,candidates:[describeDocumentFolio(saved)],emitted:false,emailed:false}};
