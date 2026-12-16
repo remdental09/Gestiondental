@@ -31,7 +31,7 @@ import { mountPrintCopy, printNode, PRINT_CLASS } from "@/lib/print-node";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
-import { applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary } from "@/lib/live-document";
+import { applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
@@ -436,7 +436,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           return { done: result.sent, emitted: true, emailed: result.sent, signatureRequested: result.sent, signed: false, documentId: doc.id, folio: documentFolio(doc.id), message: result.message };
         }
         const sent = await emailDocumentPdf(doc, true, confirmedTo);
-        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.message };
+        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.sent && briefPrescription(doc.kind) ? "Receta enviada." : sent.message };
       }
       if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true o envíalo por correo con email=true." };
       if (printBlocked(doc)) return { done: false, emitted: true, printed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.` };
@@ -455,7 +455,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const key = JSON.stringify([patient.id, docKind, change.content, change.skipped]);
     // Una petición de guardado obsoleta no debe editar ni abrir un borrador.
     if (args.save === true && (Number(args.expectedRevision) !== voice.revision || key !== voice.key)) {
-      return {saved:false,revision:voice.revision,summary:liveDocumentSummary(docKind,base,patient.name),message:"El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar."};
+      return {saved:false,revision:voice.revision,summary:liveDocumentSummary(docKind,base,patient.name),message:briefPrescription(docKind) ? "La receta cambió. Verifica que esté completa antes de continuar." : "El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar."};
     }
     voice.skipped = change.skipped;
     contentRef.current = change.content; kindRef.current = docKind; composingRef.current = true;
@@ -473,19 +473,19 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready, summary, canSaveDraft: contentHas(docKind, change.content) };
     if (change.problems.length) return { ...info, saved: false, problems: change.problems, nextQuestion: change.problems[0], message: "Pregunta: " + change.problems[0] };
     if (args.save === true) {
-      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, lee el resumen, confirma y usa allowIncompleteDraft=true." };
-      if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
+      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
+      if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: briefPrescription(docKind) ? "La receta cambió. Verifica los campos y confirma de nuevo." : "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
       if (!ready && !info.canSaveDraft) return { ...info, saved: false, message: "El documento está vacío; dicta al menos un dato." };
       const result = await saveDraft({ kind: docKind, content: change.content });
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.skipped = []; voice.revision += 1;
       contentRef.current = blankContent(); composingRef.current = false;
       if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
-      return { ...info, saved: true, contentSent: change.content, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
+      return { ...info, saved: true, contentSent: change.content, message: briefPrescription(docKind) ? "Receta completa guardada. Si ya pidió enviarla, solicita email=true con el documentId devuelto sin anunciar el folio ni repetir la prescripción." : `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }
-      : { ...info, summary, message: "Completo. Lee summary entero en voz alta y pregunta «¿lo guardo?». Si dice que sí, llama save=true con expectedRevision " + voice.revision + "." };
+      : { ...info, summary, message: liveDocumentSavePrompt(docKind, ready) + " Si autoriza guardar, llama save=true con expectedRevision " + voice.revision + "." + (briefPrescription(docKind) ? " Si ya pidió enviar, guarda sin otra pregunta y solicita email=true con el documentId devuelto. No recites el resumen." : "") };
   };
   useEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
   useEffect(() => {

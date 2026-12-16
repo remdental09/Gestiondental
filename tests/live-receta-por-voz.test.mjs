@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DOCUMENT_FLOW, applyLiveDocument, digitsFromWords, editableRows, liveDocumentFunctions, liveDocumentNames, liveDocumentNext, liveDocumentReady, liveDocumentSummary, parseSpokenMedication } from '../lib/live-document.ts';
+import { DOCUMENT_FLOW, applyLiveDocument, digitsFromWords, editableRows, liveDocumentFunctions, liveDocumentNames, liveDocumentNext, liveDocumentReady, liveDocumentSummary, liveDocumentSavePrompt, parseSpokenMedication } from '../lib/live-document.ts';
 import { NIZA_EXAMPLES } from '../lib/niza-manual.ts';
 
 // Receta y certificado guiados por Niza, 100 % por voz (el dentista tiene guantes). Datos inventados.
@@ -149,4 +149,14 @@ test('emitir o enviar por voz reconoce una receta guardada antes o desde la pant
   assert.match(voice, /selectDocumentByFolio\(known, patient\.id, docKind/);
   assert.match(voice, /params\.set\("id", String\(args\.documentId\)\)/);
   assert.match(voice, /anulado o reemplazado/);
+});
+
+test("receta completa: confirma brevemente sin repetir folio ni prescripción; conserva el resumen para revisión",()=>{
+ assert.equal(liveDocumentSavePrompt("receta",true),"Receta completa. ¿La guardo?");
+ assert.equal(liveDocumentSavePrompt("receta_magistral",true),"Receta completa. ¿La guardo?");
+ assert.match(liveDocumentSavePrompt("receta",false),/incompleta/);
+ assert.match(liveDocumentSavePrompt("certificado",true),/summary completo/);
+ const panel=readFileSync(new URL("../components/documentation-panel.tsx",import.meta.url),"utf8");
+ assert.match(panel,/liveDocumentSavePrompt\(docKind, ready\)/);
+ assert.match(panel,/sent.sent && briefPrescription\(doc.kind\) \? "Receta enviada\."/);
 });
