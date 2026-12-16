@@ -1,3 +1,4 @@
+import { sendChatWithPolicy } from "./openai-request-policy.ts";
 import { isReasoningModel, OPENAI_CORRECTION_MODEL } from "./openai-structure.ts";
 import { TOOTH_NUMBERING_PROMPT } from "./clinical-writing.ts";
 import { reconcileCorrection, type TranscriptCorrection } from "./spoken.ts";
@@ -19,14 +20,8 @@ export async function correctWithOpenAi(
   const specialtyContext = buildSpecialtyContext(identitySource.text);
   // Prefijo fijo primero (vocabulario + reglas) y el contexto que cambia por dictado al final:
   // así OpenAI reutiliza el prefijo en caché (más barato y rápido).
-  const response = await fetcher("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(isReasoningModel(model) ? 40_000 : 20_000),
-    body: JSON.stringify({
+  const signal = AbortSignal.timeout(isReasoningModel(model) ? 40_000 : 20_000);
+  const response = await sendChatWithPolicy("correction", apiKey, {
       model,
       ...(isReasoningModel(model) ? { max_completion_tokens: 8000, reasoning_effort: "low" } : { temperature: 0, max_tokens: 5000 }),
       response_format: { type: "json_object" },
@@ -37,9 +32,12 @@ export async function correctWithOpenAi(
         },
         { role: "user", content: identitySource.text },
       ],
-    }),
-  });
-  if (!response.ok) throw new Error(`OpenAI respondió HTTP ${response.status}.`);
+  }, body => fetcher("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify(body),
+  }));
 
   const payload = await response.json() as {
     choices?: Array<{ message?: { content?: unknown } }>;
