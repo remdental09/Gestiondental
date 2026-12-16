@@ -31,6 +31,7 @@ import { verifyDocumentWrite } from "@/lib/live-document-verify";
 import { evolutionGuide, evolutionSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE } from "@/lib/live-evolution-guide";
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
+import { evolutionSavedView } from "@/lib/live-evolution-return";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { NizaTrace, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
@@ -1462,7 +1463,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     else {
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
-                      output=JSON.stringify(result);
+                      // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).
+                      const view=evolutionSavedView({saved:result.saved===true,windowClosed:result.windowClosed===true,handsFree:floating&&nizaModeRef.current==="manos"&&launcherUsedRef.current,micVisible:launcherRef.current,pendingDraft:!!draftRef.current});
+                      if(view.returnToMic){viewingRef.current=false;returnToMicRef.current=false;setLauncher(true);await settle();}
+                      output=JSON.stringify(view.note?{...result,backToMicrophone:view.returnToMic,viewNote:view.note}:result);
                     }
                   }
                 } else if (item.name === "get_evolution_guide") {
