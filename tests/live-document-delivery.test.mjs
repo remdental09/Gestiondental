@@ -29,3 +29,9 @@ for(const change of ["recipient","content"]){
 test("folio ajeno se bloquea",async()=>{
  assert.equal((await prepareLiveDocumentDelivery(args,doc,{id:2,name:"Otro ficticio"})).ok,false);
 });
+test("receta emitida: el sí vale aunque Niza repita la llamada con otros detalles (una sola pregunta)",async()=>{
+ const f=fixture(),emitted={...doc,status:"emitido"},prep=a=>prepareLiveDocumentDelivery(a,emitted,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
+ const first=await prep({kind:"receta",email:true});assert.equal(first.ok,false);assert.match(first.result.question,/^¿Envío .*00007.*fiction@example.invalid\?$/);
+ const approved=await prep({kind:"receta",email:true,emit:true,print:true,documentId:7,confirmationId:first.result.confirmationId});
+ assert.equal(approved.ok,true);assert.equal(approved.confirmedTo,"fiction@example.invalid");
+});

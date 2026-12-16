@@ -363,7 +363,7 @@ export const liveDocumentFunctions = [{
       expectedRevision: { type: "integer", minimum: 1, description: "revision devuelta junto al summary que leíste" },
       emit: { type: "boolean", description: "true solo con el sí hablado del profesional: emite con QR el borrador recién guardado (queda bloqueado)" },
       print: { type: "boolean", description: "true con su sí hablado: abre el diálogo de impresión (si aún es borrador, va con emit=true)" },
-      email: { type: "boolean", description: "true con su sí hablado: envía el documento por correo al paciente desde el correo conectado, sin ventanas; consentimiento sin firma: enlace para revisar y firmar; firmado: PDF (si aún es borrador, va con emit=true). Dilo «enviado» solo si emailed=true" },
+      email: { type: "boolean", description: "true en cuanto pida enviarlo, SIN preguntar tú antes: la herramienta devuelve la única pregunta (folio y correo); con su sí repite con confirmationId y no vuelvas a preguntar. Envía el documento por correo al paciente desde el correo conectado, sin ventanas; consentimiento sin firma: enlace para revisar y firmar; firmado: PDF (si aún es borrador, va con emit=true). Dilo «enviado» solo si emailed=true" },
       documentId: { type: "integer", minimum: 1, description: "ID numérico del folio elegido de esta ficha y tipo. Usa el devuelto al guardar; si hay varios, pide cuál." },
       ...VOICE_CONFIRM_PROPERTY,
     },
