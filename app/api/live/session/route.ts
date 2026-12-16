@@ -14,6 +14,7 @@ import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
 import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
+import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { engineTools, enginesEnabled, selectEngineFunction } from "@/lib/niza-engines";
 import { nizaInstructions as baseNizaInstructions } from "@/lib/niza-instructions";
 import { EVOLUTION_VOICE_INSTRUCTION } from "@/lib/live-evolution-guide";
@@ -158,7 +159,7 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(20_000),
     });
 
-    // Niza razona en el nivel configurado (high por defecto). Si el proyecto de OpenAI no acepta ese
+    // Niza razona en el nivel configurado (medium por defecto). Si el proyecto de OpenAI no acepta ese
     // modelo o el razonamiento, se reintenta una vez con la configuración anterior para no dejarla sin voz.
     upstreamUncertain=true;
     let intelligence = liveIntelligence(env);
@@ -169,7 +170,10 @@ export async function POST(request: Request) {
         const parsed = await upstream.clone().json() as { error?: unknown };
         if (parsed.error && typeof parsed.error === "object") rejection = parsed.error as Record<string, unknown>;
       } catch { /* non-JSON provider response */ }
-      if (isDelegationConfigRejection(upstream.status, String(rejection.code ?? ""), String(rejection.param ?? ""))) {
+      const retry = isDelegationConfigRejection(upstream.status, String(rejection.code ?? ""), String(rejection.param ?? ""))
+        && (intelligence.model !== fallbackIntelligence().model || intelligence.reasoning !== null);
+      console.warn("[niza-live-start]", JSON.stringify({ status: upstream.status, code: liveProviderErrorCode(rejection.code), param: liveProviderErrorField(rejection.param), retry }));
+      if (retry) {
         intelligence = fallbackIntelligence();
         upstream = await openSession(intelligence);
       }
@@ -188,9 +192,10 @@ export async function POST(request: Request) {
         : {};
       const safeToken = (value: unknown, max = 100) =>
         typeof value === "string" && value.length <= max && /^[A-Za-z0-9_.:-]+$/.test(value) ? value : "";
-      const code = safeToken(details.code);
-      const param = safeToken(details.param);
+      const code = liveProviderErrorCode(details.code);
+      const param = liveProviderErrorField(details.param);
       const requestId = safeToken(upstream.headers.get("x-request-id"));
+      console.warn("[niza-live-start-final]", JSON.stringify({ status: upstream.status, code, param, requestId: /^req_[A-Za-z0-9]+$/.test(requestId) ? requestId : "", retry: false }));
       const explanation = upstream.status === 401
         ? "OpenAI no aceptó la API key configurada en el Worker."
         : upstream.status === 403

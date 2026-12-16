@@ -81,6 +81,6 @@ test("el panel: carga y búsqueda en paralelo, intención según la última fras
   assert.match(panel, /presentLater = \(\) => present\(true\)/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");
   assert.match(panel, /if \(!deferred\) \{\s*activityToken = \+\+activitySequence\.current;/);
   assert.match(panel, /presentLater = \(\) => present\(true\)/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");
-  const sendAt = panel.indexOf('channel.send(JSON.stringify({type:"response.create"}));\n              }\n              // La vista de una lectura');
+  const sendAt = panel.indexOf('continuation.request();\n              }\n              releaseOutput();\n              // La vista de una lectura');
   assert.ok(sendAt > 0 && panel.indexOf("await presentLater()") > sendAt, "la vista de la lectura se abre tras mandar el resultado");
 });

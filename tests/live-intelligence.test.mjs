@@ -20,6 +20,10 @@ test('si OpenAI rechaza el modelo, se reintenta con la configuración anterior',
   assert.ok(isDelegationConfigRejection(403, 'model_not_found', ''));
   assert.ok(!isDelegationConfigRejection(401, 'invalid_api_key', ''));
   assert.ok(!isDelegationConfigRejection(400, '', 'session.idle_timeout_s'));
+  assert.ok(!isDelegationConfigRejection(400, 'invalid_request_error', 'session.delegation.responses.tools[0].parameters'));
+  assert.ok(!isDelegationConfigRejection(400, 'model_not_found', 'session.model'));
+  assert.ok(!isDelegationConfigRejection(400, 'invalid_request_error', 'transport.sdp'));
+  assert.ok(isDelegationConfigRejection(400, 'unsupported_value', 'session.delegation.responses.reasoning.effort'));
 });
 
 test('la ruta de sesión usa el ajuste de inteligencia', () => {
