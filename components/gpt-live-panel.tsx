@@ -79,6 +79,7 @@ import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
+import { endsWithShowScreen } from "@/lib/live-show-phrase";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -639,6 +640,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const returnToMicByVoiceRef = useRef(returnToMicByVoice);
   returnToMicByVoiceRef.current = returnToMicByVoice;
+  // «Muéstrame lo que estás viendo / la pantalla» con la pantalla del micrófono a la vista: la app la retira ella misma y deja
+  // centrado lo abierto (lib/live-show-phrase.ts). Lo que nombra otra cosa («muéstrame la radiografía») lo sigue abriendo Niza.
+  const showScreenByVoice = async () => {
+    if (!floating || !launcherRef.current || draftRef.current || voiceStatusRef.current !== "connected") return;
+    viewingRef.current = true; returnToMicRef.current = true;
+    setLauncher(false);
+    await settle();
+    const current = screenRef.current;
+    if (current?.patientId) await bringPointIntoView({ kind: "patient", patientId: current.patientId, tab: current.tab ?? "" }).catch(() => null);
+  };
+  const showScreenByVoiceRef = useRef(showScreenByVoice);
+  showScreenByVoiceRef.current = showScreenByVoice;
   /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
   const listenForHangUp = (message: Record<string, unknown>) => {
     if (voiceStatusRef.current !== "connected") return;
@@ -685,6 +698,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         const phrase = hangUpRef.current.settled(Date.now());
         if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
         else if (phrase && endsWithReturnToMic(phrase)) returnToMicByVoiceRef.current();
+        else if (phrase && endsWithShowScreen(phrase)) void showScreenByVoiceRef.current();
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -697,6 +711,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       hangUpRef.current.reset();
       if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
       else if (endsWithReturnToMic(text)) returnToMicByVoiceRef.current();
+      else if (endsWithShowScreen(text)) void showScreenByVoiceRef.current();
     }
   };
 
