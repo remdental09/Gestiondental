@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { POSTIT_COLORS, POSTIT_DURATION_MS, postItDelay, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
+import { POSTIT_DURATION_MS, POSTIT_MAX_VISIBLE, POSTIT_MAX_VISIBLE_MOBILE, postItColumns, postItDelay, postItPalette, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
 import { BellRing, Check, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
@@ -353,7 +353,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
 /** Un papel por recordatorio: la X solo oculta este papel durante la carga actual. */
 const postItPlayed = new Set<number>();
 const postItDismissed = new Set<number>();
-function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Reminder; palette: PostItPalette; slot: number; onClose: () => void; onOpen: () => void }) {
+function IndividualPostIt({ item, palette, slot, count, onClose, onOpen }: { item: Reminder; palette: PostItPalette; slot: number; count: number; onClose: () => void; onOpen: () => void }) {
   const meta = item.eventDay ? `${item.patientName ? item.patientName + " · " : ""}${dayLabel(item.eventDay)}` : "Nota";
   const signature = JSON.stringify([item.text, meta, palette.light]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -362,7 +362,7 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [settled, setSettled] = useState(() => postItPlayed.has(item.id));
   const [glFrame, setGlFrame] = useState<{ signature: string; height: number; phase: 'flight' | 'frozen' } | null>(null);
-  const delay = postItDelay(slot);
+  const delay = postItDelay(slot, count);
   // Si cambia el ancho o el alto (rotación, fuente, texto), regeneramos la imagen 3D fija.
   useEffect(() => {
     const note = noteRef.current;
@@ -467,11 +467,26 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
   </article>;
 }
 
+/** Celular (< 768 px, el mismo corte que el CSS): menos papeles para no empujar el resto de Inicio. */
+function useNarrowScreen() {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && (window.matchMedia?.("(max-width: 767px)").matches ?? false));
+  useEffect(() => {
+    const query = window.matchMedia?.("(max-width: 767px)");
+    if (!query) return;
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return narrow;
+}
+
 export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date }) {
   const pending = items.filter(item => reminderState(item, now) !== "terminado")
     .sort((a, b) => (a.eventDay || "9999").localeCompare(b.eventDay || "9999") || a.time.localeCompare(b.time));
   const [dismissed, setDismissed] = useState(() => new Set(postItDismissed));
-  const { shown, more } = visiblePostIts(pending, dismissed);
+  const mobile = useNarrowScreen();
+  const { shown, more } = visiblePostIts(pending, dismissed, mobile ? POSTIT_MAX_VISIBLE_MOBILE : POSTIT_MAX_VISIBLE);
   if (!shown.length) return null;
   const open = (id?: number) => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -479,8 +494,8 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
     target?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
   };
   return <div className="postit-board min-w-0 max-w-full self-start max-md:order-2 md:order-last" data-testid="reminder-postit" aria-label="Recordatorios pendientes">
-    <div className="postit-board-grid" style={{ "--paper-count": shown.length } as CSSProperties}>
-      {shown.map((item, slot) => <IndividualPostIt key={item.id} item={item} slot={slot} palette={POSTIT_COLORS[slot]} onOpen={() => open(item.id)} onClose={() => {
+    <div className="postit-board-grid" data-columns={postItColumns(shown.length, mobile)} style={{ "--paper-count": postItColumns(shown.length, mobile) } as CSSProperties}>
+      {shown.map((item, slot) => <IndividualPostIt key={item.id} item={item} slot={slot} count={shown.length} palette={postItPalette(slot, postItColumns(shown.length, mobile))} onOpen={() => open(item.id)} onClose={() => {
         postItDismissed.add(item.id);
         setDismissed(previous => new Set([...previous, item.id]));
       }} />)}
