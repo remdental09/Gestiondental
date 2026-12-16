@@ -17,8 +17,8 @@ test("receta dictada: emitir o imprimir va directo, sin cribado farmacológico n
  }
  assert.equal(f.calls.length,0);
 });
-test("receta por correo: una sola autorización con folio y destinatario, sin alertas ni fundamento",async()=>{
- const f=fixture(),first=await f.prepare(args);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,undefined);assert.equal(first.result.clinicalAlerts,undefined);assert.match(first.result.question,/00007.*fiction@example.invalid/);assert.doesNotMatch(first.result.question,/fundamento|alerta/i);
+test("receta por correo: una sola autorización breve, sin recitar folio ni destinatario",async()=>{
+ const f=fixture(),first=await f.prepare(args);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,undefined);assert.equal(first.result.clinicalAlerts,undefined);assert.equal(first.result.question,"Receta completa. ¿La envío?");assert.doesNotMatch(first.result.question,/fundamento|alerta/i);
  assert.ok(f.calls.every(u=>u.startsWith("/api/documentos/enviar")));
  const approved=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(approved.ok,true);assert.equal(approved.confirmedTo,"fiction@example.invalid");
  const replay=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(replay.ok,false);
@@ -31,7 +31,17 @@ test("folio ajeno se bloquea",async()=>{
 });
 test("receta emitida: el sí vale aunque Niza repita la llamada con otros detalles (una sola pregunta)",async()=>{
  const f=fixture(),emitted={...doc,status:"emitido"},prep=a=>prepareLiveDocumentDelivery(a,emitted,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
- const first=await prep({kind:"receta",email:true});assert.equal(first.ok,false);assert.match(first.result.question,/^¿Envío .*00007.*fiction@example.invalid\?$/);
+ const first=await prep({kind:"receta",email:true});assert.equal(first.ok,false);assert.equal(first.result.question,"Receta completa. ¿La envío?");
  const approved=await prep({kind:"receta",email:true,emit:true,print:true,documentId:7,confirmationId:first.result.confirmationId});
  assert.equal(approved.ok,true);assert.equal(approved.confirmedTo,"fiction@example.invalid");
+});
+
+test("receta incompleta no afirma que está completa ni solicita autorización de envío",async()=>{
+ const incomplete={...doc,content:JSON.stringify({medicamentos:JSON.stringify([{nombre:"Medicamento de prueba"}])})};
+ const r=await prepareLiveDocumentDelivery(args,incomplete,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
+ assert.equal(r.ok,false);assert.equal(r.result.emailed,false);assert.equal(r.result.needsVoiceConfirmation,undefined);assert.match(r.result.message,/incompleta/);
+});
+test("otros documentos mantienen confirmación con folio y destinatario",async()=>{
+ const r=await prepareLiveDocumentDelivery({...args,kind:"certificado"},{...doc,kind:"certificado",title:"Certificado ficticio"},patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
+ assert.equal(r.ok,false);assert.match(r.result.question,/00007.*fiction@example.invalid/);
 });
