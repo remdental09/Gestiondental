@@ -28,13 +28,13 @@ export function wantsNizaLaunch(search: string): boolean {
   return value === "1" || value === "";
 }
 
-/** Al cargar: con el atajo siempre; en la app instalada, la primera vez de esta visita. En el navegador normal, nunca. */
+/** Al cargar: con el atajo siempre; en manos libres (app instalada o Android), la primera vez de esta visita. En el navegador del PC, nunca. */
 export function shouldShowNizaLauncher(input: { search: string; installed: boolean; shownThisVisit: boolean }): boolean {
   if (wantsNizaLaunch(input.search)) return true;
   return input.installed && !input.shownThisVisit;
 }
 
-/** Al volver a primer plano: solo en la app instalada, tras un rato en segundo plano y sin Niza ya hablando. */
+/** Al volver a primer plano: solo donde Niza parte en manos libres (app instalada o Android), tras un rato en segundo plano y sin Niza ya hablando. */
 export function shouldRelaunchNiza(input: { installed: boolean; hiddenMs: number; nizaOpen: boolean }): boolean {
   return input.installed && !input.nizaOpen && input.hiddenMs >= NIZA_RELAUNCH_HIDDEN_MS;
 }
@@ -77,11 +77,17 @@ export function cameFromLogin(referrer: string, origin: string): boolean {
 
 /** Modos de Niza: «manos» = voz sola (app instalada en el teléfono, conduciendo); «pantalla» = el profesional mira la pantalla (PC o navegador). */
 export type NizaMode = "manos" | "pantalla";
-/** Elección manual del interruptor, guardada por aparato. */
-export const NIZA_MODE_KEY = "gd-niza-modo";
+/**
+ * Elección manual del interruptor «Niza manos libres», guardada por aparato.
+ * Clave nueva (16-dic-2026): la anterior (`gd-niza-modo`) guardaba también el «Ir a SpeakDent» de la pantalla del micrófono,
+ * y desde ese toque el teléfono ya nunca volvía a partir en manos libres. De la clave vieja solo se respeta «manos».
+ */
+export const NIZA_MODE_KEY = "gd-niza-modo-2";
+export const LEGACY_NIZA_MODE_KEY = "gd-niza-modo";
+/** «Ir a SpeakDent»: con pantalla solo durante esta visita (sessionStorage); la próxima vez Niza vuelve a partir en manos libres. */
+export const NIZA_VISIT_MODE_KEY = "gd-niza-modo-visita";
 /** Android: «Volumen con los botones del teléfono» (micrófono sin cancelación de eco; conviene usar audífonos o el auto). */
 export const NIZA_BUTTON_VOLUME_KEY = "gd-niza-botones-volumen";
-/** Sin elección manual: la app instalada es manos libres; el navegador (PC o teléfono) es con pantalla. */
 /** El panel de Niza deja aquí el modo vigente para quien lo necesite (p. ej. los recordatorios, que no deben sonar en manos libres). */
 export const NIZA_MODE_EVENT = "gd-niza-mode";
 export function publishNizaMode(mode: NizaMode) {
@@ -94,10 +100,33 @@ export function currentNizaMode(): NizaMode | null {
   if (typeof document === "undefined") return null;
   const published = document.documentElement.dataset.nizaMode;
   if (published === "manos" || published === "pantalla") return published;
-  try { const stored = window.localStorage.getItem(NIZA_MODE_KEY); return stored === "manos" || stored === "pantalla" ? stored : null; } catch { return null; }
+  try { return storedNizaMode(window.localStorage.getItem(NIZA_MODE_KEY), window.localStorage.getItem(LEGACY_NIZA_MODE_KEY)); } catch { return null; }
 }
 
-export function resolveNizaMode(stored: string | null, installed: boolean): NizaMode {
-  if (stored === "manos" || stored === "pantalla") return stored;
-  return installed ? "manos" : "pantalla";
+/** Teléfono o tableta Android (Chrome, app instalada o cápsula SpeakDentApp). */
+export function isAndroidDevice(userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent): boolean {
+  return /Android/i.test(userAgent);
+}
+
+const isMode = (value: string | null | undefined): value is NizaMode => value === "manos" || value === "pantalla";
+
+/** Elección guardada: la clave nueva manda; de la vieja solo «manos» (su «pantalla» pudo venir de «Ir a SpeakDent»). */
+export function storedNizaMode(current: string | null, legacy: string | null): NizaMode | null {
+  if (isMode(current)) return current;
+  return legacy === "manos" ? "manos" : null;
+}
+
+/**
+ * Sin elección manual: Android (navegador, app instalada o cápsula) y la app instalada del iPhone parten en manos libres
+ * (Luis, 16-dic-2026: «desde Android debe partir en manos libres»); el navegador del computador o del iPhone, con pantalla.
+ */
+export function resolveNizaMode(stored: string | null, installed: boolean, android = false): NizaMode {
+  if (isMode(stored)) return stored;
+  return installed || android ? "manos" : "pantalla";
+}
+
+/** Modo al abrir: lo elegido en esta visita («Ir a SpeakDent»), si no lo guardado a mano, si no lo que corresponde al aparato. */
+export function startupNizaMode(input: { visit: string | null; stored: string | null; installed: boolean; android: boolean }): NizaMode {
+  if (isMode(input.visit)) return input.visit;
+  return resolveNizaMode(input.stored, input.installed, input.android);
 }
