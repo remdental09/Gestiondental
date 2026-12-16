@@ -20,11 +20,17 @@ export const NOTE_ONLY_HINT = "La nota no se borra sola ni vence: queda en tus r
 
 /** Casilla «Solo nota» con su explicación: aparece al pasar el mouse, al llegar con el teclado o al tocar la «i» en el celular. */
 function NoteOnlyOption({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  // open: abierta con la «i» (celular). dismissed: cerrada a mano con Esc o la «i»; manda sobre mouse y foco hasta salir de la fila.
   const [open, setOpen] = useState(false);
-  return <div className="group relative flex min-h-11 items-center gap-1" onKeyDown={event => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+  const [dismissed, setDismissed] = useState(false);
+  const shown = dismissed ? "invisible opacity-0" : open ? "visible opacity-100" : "invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100";
+  return <div className="group relative flex min-h-11 items-center gap-1"
+    onKeyDown={event => { if (event.key === "Escape" && !dismissed) { event.stopPropagation(); setOpen(false); setDismissed(true); } }}
+    onMouseLeave={() => { if (!open) setDismissed(false); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setOpen(false); setDismissed(false); } }}>
     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[#594775]" checked={checked} onChange={event => onChange(event.target.checked)} aria-describedby="reminder-note-hint" data-testid="reminder-note" />Solo nota, sin fecha ni aviso</label>
-    <button type="button" aria-label="¿Qué pasa con una nota?" aria-expanded={open} aria-controls="reminder-note-hint" onClick={() => setOpen(value => !value)} data-testid="reminder-note-info" className="grid size-9 place-items-center rounded-full text-[#6e6b7b] hover:bg-[#f1ebe5] hover:text-[#594775] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"><Info className="size-4" aria-hidden="true" /></button>
-    <p id="reminder-note-hint" role="tooltip" data-testid="reminder-note-hint" className={"absolute left-0 top-full z-20 mt-1 w-max max-w-[min(20rem,100%)] rounded-lg border border-[#d9cfe6] bg-white px-3 py-2 text-xs leading-snug text-[#473a6d] shadow-lg transition-opacity " + (open ? "visible opacity-100" : "invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100")}>{NOTE_ONLY_HINT}</p>
+    <button type="button" aria-label="¿Qué pasa con una nota?" aria-expanded={open && !dismissed} aria-controls="reminder-note-hint" onClick={() => { const next = !(open && !dismissed); setOpen(next); setDismissed(!next); }} data-testid="reminder-note-info" className="grid size-9 place-items-center rounded-full text-[#6e6b7b] hover:bg-[#f1ebe5] hover:text-[#594775] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"><Info className="size-4" aria-hidden="true" /></button>
+    <p id="reminder-note-hint" role="tooltip" data-testid="reminder-note-hint" className={"absolute left-0 top-full z-20 mt-1 w-max max-w-[min(20rem,100%)] rounded-lg border border-[#d9cfe6] bg-white px-3 py-2 text-xs leading-snug text-[#473a6d] shadow-lg transition-opacity " + shown}>{NOTE_ONLY_HINT}</p>
   </div>;
 }
 
