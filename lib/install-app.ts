@@ -9,6 +9,8 @@ export const NIZA_LAUNCH_PARAM = "niza";
 export const NIZA_LAUNCHER_KEY = "gd-niza-launcher";
 /** Si la app instalada quedó en segundo plano al menos este tiempo, al volver se ofrece Niza otra vez (como abrirla desde el ícono). */
 export const NIZA_RELAUNCH_HIDDEN_MS = 5 * 60_000;
+// Android conserva la misma pestaña/WebView al volver desde el icono. No esperar cinco minutos.
+export const ANDROID_NIZA_RELAUNCH_HIDDEN_MS = 15_000;
 
 /** Abierta desde la pantalla de inicio (Android: display-mode standalone; iPhone: navigator.standalone). */
 export function isInstalledDisplay(matches: (query: string) => boolean, iosStandalone?: boolean, userAgent = ""): boolean {
@@ -35,8 +37,8 @@ export function shouldShowNizaLauncher(input: { search: string; installed: boole
 }
 
 /** Al volver a primer plano: solo donde Niza parte en manos libres (app instalada o Android), tras un rato en segundo plano y sin Niza ya hablando. */
-export function shouldRelaunchNiza(input: { installed: boolean; hiddenMs: number; nizaOpen: boolean }): boolean {
-  return input.installed && !input.nizaOpen && input.hiddenMs >= NIZA_RELAUNCH_HIDDEN_MS;
+export function shouldRelaunchNiza(input: { installed: boolean; hiddenMs: number; nizaOpen: boolean; android?: boolean; protectedWork?: boolean }): boolean {
+  return input.installed && !input.nizaOpen && !input.protectedWork && input.hiddenMs >= (input.android ? ANDROID_NIZA_RELAUNCH_HIDDEN_MS : NIZA_RELAUNCH_HIDDEN_MS);
 }
 
 /** Quita `niza` de la URL (sin crear historial) para que Atrás o recargar no vuelva a abrir la pantalla. */
@@ -121,11 +123,13 @@ export function storedNizaMode(current: string | null, legacy: string | null): N
  * (Luis, 16-dic-2026: «desde Android debe partir en manos libres»); el navegador del computador o del iPhone, con pantalla.
  */
 export function resolveNizaMode(stored: string | null, installed: boolean, android = false): NizaMode {
+  // Android siempre abre en manos libres. La pantalla se elige solo durante la visita actual.
+  if (android) return "manos";
   if (isMode(stored)) return stored;
-  return installed || android ? "manos" : "pantalla";
+  return installed ? "manos" : "pantalla";
 }
 
-/** Modo al abrir: lo elegido en esta visita («Ir a SpeakDent»), si no lo guardado a mano, si no lo que corresponde al aparato. */
+/** Modo al abrir: lo elegido en esta visita; en Android esta elección vive solo en memoria, no en sessionStorage, que puede sobrevivir a un cierre. */
 export function startupNizaMode(input: { visit: string | null; stored: string | null; installed: boolean; android: boolean }): NizaMode {
   if (isMode(input.visit)) return input.visit;
   return resolveNizaMode(input.stored, input.installed, input.android);
