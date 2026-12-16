@@ -1466,7 +1466,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).
                       const view=evolutionSavedView({saved:result.saved===true,windowClosed:result.windowClosed===true,handsFree:floating&&nizaModeRef.current==="manos"&&launcherUsedRef.current,micVisible:launcherRef.current,pendingDraft:!!draftRef.current});
                       if(view.returnToMic){viewingRef.current=false;returnToMicRef.current=false;setLauncher(true);await settle();}
-                      output=JSON.stringify(view.note?{...result,backToMicrophone:view.returnToMic,viewNote:view.note}:result);
+                      output=JSON.stringify({...result,...view.fields});
                     }
                   }
                 } else if (item.name === "get_evolution_guide") {
