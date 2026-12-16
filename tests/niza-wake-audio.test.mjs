@@ -191,3 +191,9 @@ test('no repite tras cada conversación la prueba que se comía la primera frase
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /matchesNizaWake\(value\) \? "✓ despertaría a Niza" : "✗ no la despierta"/);
 });
+
+test('sin reconocimiento local (Edge) usa el del navegador solo si el panel lo permite', () => {
+  const src = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
+  assert.match(src, /allowCloud && engine\(\)/);
+  assert.match(src, /if \(!cloudRef\.current\) r\.processLocally = true/);
+});

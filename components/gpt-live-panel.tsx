@@ -727,7 +727,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, []);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
   const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
-  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession("wake"); }, releaseMicHold);
+  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
   const wakeControl = (compact = false) => desktopWake && (
     <div className="flex max-w-56 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
@@ -752,7 +752,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {wake.diagnostic && <div className="mt-1" role="status">
             {wake.diagnostic.phase === "waiting" ? "Di solo «Niza, despierta». Evita hablar de pacientes durante la prueba." :
               wake.diagnostic.phase === "empty" ? "No se obtuvo texto durante la prueba." : <>
-                <p>Reconocido localmente ({wake.lang}):</p>
+                <p>{wake.cloud ? `Reconocido por el navegador (${wake.lang}):` : `Reconocido localmente (${wake.lang}):`}</p>
                 {wake.diagnostic.alternatives.map((value, index) => <p key={index} className="break-words">«{value}» · {matchesNizaWake(value) ? "✓ despertaría a Niza" : "✗ no la despierta"}</p>)}
               </>}
             <button type="button" className="mt-1 underline" onClick={wake.clearDiagnostic}>Borrar prueba</button>
@@ -762,6 +762,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </details>}
       </div>
       {wake.armed && wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-phrase">Di «Niza, despierta».</p>}
+      {wake.armed && wake.cloud && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-cloud" title="Este navegador no escucha dentro del PC: el audio de espera pasa por el servicio de reconocimiento del navegador mientras esté activado.">Escucha del navegador (en línea)</p>}
       {wake.armed && !wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status">{wakeReady ? "Preparando escucha…" : "Escucha en pausa"}</p>}
       {!wake.armed && wake.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status" title={wake.notice}>Revisar estado (i)</p>}
     </div>
