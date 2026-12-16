@@ -136,3 +136,33 @@ test("rapid drag shares a single pending graph; last change wins",async()=>{
   assert.equal(made[0].gain.gain.value,2.5);assert.equal(audio.muted,true);
   resetVoiceVolumeForTests();
 });
+
+test("adjusting Niza output never changes unrelated audio, mic or native system volume",async()=>{
+  const {made,factory}=fakeContext();
+  resetVoiceVolumeForTests(factory);
+  const microphone={enabled:true,volume:0.8,applyConstraints:()=>{throw Error("microphone touched");}};
+  const music={volume:0.65,muted:false};
+  const remote={getAudioTracks:()=>[{id:"remote-niza"}]};
+  const audio={muted:false,srcObject:remote};
+  bindVoiceOutput(audio,remote);
+  await changeVoiceVolume("set",250);
+  assert.equal(made[0].source.stream,remote);
+  assert.equal(made[0].gain.gain.value,2.5);
+  assert.equal(microphone.enabled,true);
+  assert.equal(microphone.volume,0.8);
+  assert.deepEqual(music,{volume:0.65,muted:false});
+  await changeVoiceVolume("reset");
+  assert.equal(audio.muted,false);
+  resetVoiceVolumeForTests();
+});
+test("a failed rapid drag restores the last confirmed gain, not a speculative slider value",async()=>{
+  const {factory}=fakeContext({running:false});
+  let resume;
+  resetVoiceVolumeForTests(()=>{const ctx=factory();ctx.resume=()=>new Promise(resolve=>{resume=resolve;});return ctx;});
+  const audio={muted:false};bindVoiceOutput(audio,{});
+  const first=changeVoiceVolume("set",150,{dragging:true});
+  const last=changeVoiceVolume("set",250,{dragging:true});
+  resume();const results=await Promise.all([first,last]);
+  assert.equal(results[1].done,false);assert.equal(voiceVolume(),100);assert.equal(audio.muted,false);
+  resetVoiceVolumeForTests();
+});
