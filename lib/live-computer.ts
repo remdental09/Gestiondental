@@ -7,6 +7,7 @@ import {
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
+import { watchScreen, type ScreenWatch } from "./live-settle.ts";
 
 export { liveComputerFunctions, liveComputerNames, LIVE_COMPUTER_INSTRUCTION } from "./live-computer-tools.ts";
 
@@ -23,7 +24,16 @@ export type ComputerResult = {
 // ——— Qué es interactivo ———
 const EXTRA = '[contenteditable="true"], [contenteditable=""], [role="combobox"], [role="textbox"], [role="slider"], [role="spinbutton"], [role="treeitem"], [role="gridcell"][tabindex], [data-tooth-cell]';
 const INTERACTIVE = SELECTOR + ", " + CONTROL + ", " + EXTRA;
-const pointer = (el: Element) => { try { return getComputedStyle(el).cursor === "pointer"; } catch { return false; } };
+// Durante una lectura de pantalla cada elemento se consulta dos veces (él y como padre de sus hijos): se recuerda la respuesta.
+let pointerCache: WeakMap<Element, boolean> | null = null;
+const pointer = (el: Element) => {
+  const known = pointerCache?.get(el);
+  if (known !== undefined) return known;
+  let result = false;
+  try { result = getComputedStyle(el).cursor === "pointer"; } catch { result = false; }
+  pointerCache?.set(el, result);
+  return result;
+};
 
 const NATIVE = 'button, a[href], select, textarea, input, summary, [role="tab"], [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="textbox"], [role="slider"], [contenteditable="true"]';
 
@@ -145,15 +155,16 @@ function inView(el: Element): -1 | 0 | 1 {
 
 type Snapshot = { lines: string[]; elements: HTMLElement[]; above: number; below: number; truncated: boolean };
 
-export function snapshot(options: { all?: boolean; query?: string; maxLines?: number } = {}): Snapshot {
+export function snapshot(options: { all?: boolean; query?: string; maxLines?: number; maxChars?: number } = {}): Snapshot {
   const lines: string[] = [];
   const elements: HTMLElement[] = [];
   const max = options.maxLines ?? 160;
+  const maxChars = options.maxChars ?? 9000;
   let above = 0, below = 0, chars = 0, truncated = false, budgetNoted = false;
   const filter = options.query ? normalizeLabel(options.query.slice(0, 120)) : "";
   const push = (line: string, el?: HTMLElement) => {
     if (filter && !normalizeLabel(line).includes(filter)) return;
-    if (lines.length >= max || chars > 9000) { truncated = true; return; }
+    if (lines.length >= max || chars > maxChars) { truncated = true; return; }
     if (!el && lines.at(-1) === line) return;
     lines.push(line); chars += line.length;
     if (el) elements.push(el);
@@ -210,7 +221,8 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
     }
     for (const child of Array.from(el.children)) walk(child as HTMLElement, textAllowed);
   };
-  for (const scope of scopes()) walk(scope, true);
+  pointerCache = new WeakMap();
+  try { for (const scope of scopes()) walk(scope, true); } finally { pointerCache = null; }
   return { lines, elements, above, below, truncated };
 }
 
@@ -245,7 +257,9 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (!wanted) return { error: { done: false, message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
   if (isHumanBudgetControl(wanted)) return { error: { done: false, message: HUMAN_MESSAGE } };
-  const shot = snapshot({ all: true, maxLines: 600 });
+  // Buscar por texto recorre toda la pantalla: el tope de caracteres es para lo que se le muestra a Niza, no para buscar
+  // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
+  const shot = snapshot({ all: true, maxLines: 600, maxChars: 60_000 });
   const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el) + " " + elementLabel(el)).includes(normalizeLabel(args.context))));
   const { match, ambiguous } = pickButton(wanted, candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index })));
   if (ambiguous) return { error: { done: false, candidates: ambiguous, message: "Hay varios parecidos: " + ambiguous.join(", ") + ". Usa look_at_screen y elige por referencia, o pregunta cuál." } };
@@ -255,11 +269,16 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
 
 // ——— Lo que cambió tras actuar ———
 type Fingerprint = { url: string; dialog: string; text: number; refs: Set<string>; focus: string };
-function fingerprint(): Fingerprint {
-  const shot = snapshot({ maxLines: 400 });
+type Before = Fingerprint & { watch: ScreenWatch };
+function fingerprintOf(shot: Snapshot): Fingerprint {
   const dialog = activeDialog();
   const focused = document.activeElement as HTMLElement | null;
   return { url: location.pathname + location.search, dialog: dialog ? screenTitle() : "", text: (document.body.innerText ?? "").length, refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "" };
+}
+/** Foto de la pantalla antes de actuar; desde aquí se vigila cuándo vuelve a quedar quieta (lib/live-settle.ts). */
+function fingerprint(): Before {
+  const watch = watchScreen();
+  return { ...fingerprintOf(snapshot({ maxLines: AFTER_LINES })), watch };
 }
 function changes(before: Fingerprint, after: Fingerprint): string[] {
   const out: string[] = [];
@@ -274,21 +293,19 @@ function changes(before: Fingerprint, after: Fingerprint): string[] {
   return out.length ? out : ["no se ve ningún cambio"];
 }
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** Cuántas líneas se comparan para «qué cambió» y cuántas se le muestran a Niza en view. */
+const AFTER_LINES = 400;
+const VIEW_LINES = 70;
 
-async function afterAction(before: Fingerprint, message: string, extra: Partial<ComputerResult> = {}): Promise<ComputerResult> {
-  // Espera a que la pantalla se asiente (animaciones, datos que llegan) antes de contar lo que cambió.
-  await wait(150);
-  let after = fingerprint();
-  for (let i = 0; i < 10; i++) {
-    await wait(120);
-    const next = fingerprint();
-    const closing = document.querySelector('[data-state="closed"]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])');
-    const stable = !closing && next.text === after.text && next.dialog === after.dialog && next.url === after.url && next.refs.size === after.refs.size;
-    after = next;
-    if (stable) break;
-  }
-  const shot = snapshot({ maxLines: 70 });
-  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...shot.lines], ...(moreHint(shot) ? { more: moreHint(shot) } : {}) };
+async function afterAction(before: Before, message: string, extra: Partial<ComputerResult> = {}): Promise<ComputerResult> {
+  // Espera a que la pantalla se asiente (animaciones, datos que llegan): sin pausas fijas, en cuanto deja de cambiar.
+  // La vigilancia empezó antes de actuar, así que la ventana de aviso (settleAlertDialog) ya cuenta como espera.
+  try { await before.watch.quiet(); } finally { before.watch.stop(); }
+  // Una sola lectura sirve para comparar y para mostrar (antes se recorría la página 3 o más veces).
+  const shot = snapshot({ maxLines: AFTER_LINES });
+  const after = fingerprintOf(shot);
+  const view = { ...shot, lines: shot.lines.slice(0, VIEW_LINES), truncated: shot.truncated || shot.lines.length > VIEW_LINES };
+  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...view.lines], ...(moreHint(view) ? { more: moreHint(view) } : {}) };
 }
 
 // ——— Mouse como persona ———

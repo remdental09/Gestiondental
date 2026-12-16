@@ -66,6 +66,8 @@ import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { closeFinishedDialogs } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
 import { bringPointIntoView } from "@/lib/live-focus";
+// En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
+import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
@@ -1025,7 +1027,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
                   setNavigationMessage(result.message);
-                  if (item.name !== "list_buttons" && item.name !== "look_at_screen") await settle();
+                  // Las acciones «como persona» ya esperaron a que la pantalla se asentara (afterAction): no se suma otra pausa.
+                  if (!liveComputerNames.has(item.name) && item.name !== "list_buttons") await settleScreen({ minMs: QUIET_MS });
                   output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveScreenNames.has(item.name)) {
                   output = JSON.stringify(screenState());
@@ -1256,7 +1259,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
                   trace.add("navigation",result.shown?"ok":"failed");
                   setNavigationMessage(result.message);
-                  if (result.shown) await settle();
+                  if (result.shown) await settleScreen({ minMs: 200 });
                   if(result.shown&&target?.kind==="patient"&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel){
                     clinicalContext.current.remember(target.patientId,target.tooth?[{toothFDI:target.tooth}]:[],"pieza solicitada al navegar");
                   }

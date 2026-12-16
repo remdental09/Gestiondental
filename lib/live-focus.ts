@@ -3,6 +3,7 @@
 // Sirve igual en manos libres (antes de retirar la pantalla del micrófono) y con pantalla. No lee ni cambia datos.
 import { patientTabLabel } from "./speakdent-map.ts";
 import type { LiveNavigation } from "./live-navigation.ts";
+import { scrollSettled } from "./live-settle.ts";
 
 export type PointResult = { inView: boolean; point: string; message: string };
 
@@ -69,7 +70,8 @@ export async function bringPointIntoView(target: LiveNavigation): Promise<PointR
       const top = panel.getBoundingClientRect().top;
       if (startsInView(top, sticky, window.innerHeight)) break;
       window.scrollTo({ top: window.scrollY + top - sticky - 8, behavior: reduceMotion() ? "auto" : "smooth" });
-      await wait(attempt === 0 ? 450 : 250);
+      // Se sigue en cuanto el desplazamiento suave termina (antes: 450 ms y 250 ms fijos).
+      await scrollSettled(window, attempt === 0 ? 700 : 450);
     }
   } else await wait(500);
   const rect = panel.getBoundingClientRect();
