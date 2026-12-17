@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import * as nodeModule from 'node:module';
 import {
-  STATUS_COLOR, LEGEND, QUICK_STATUS, BLOCK_COLOR, freeSlots, blockOccursOn, blocksOn, checkBlock, checkSchedule, columnsFor, columnOf, cardBox, clockAt,
+  STATUS_COLOR, LEGEND, QUICK_STATUS, BLOCK_COLOR, freeSlots, appointmentBlockingBlock, blockOccursOn, blocksOn, checkBlock, checkSchedule, columnsFor, columnOf, cardBox, clockAt,
   dayRange, weekOf, weekdayOf, whatsappNumber, textOn, BOX_SCHEMA_DDL, BOX_COLUMNS_DDL, statusOf,
 } from '../lib/agenda-box.ts';
 import { ATTENDANCE_STATUSES, ATTENDANCE_LABEL, baseAttendance, appointmentStats, isAttendanceStatus } from '../lib/dashboard.ts';
@@ -208,8 +208,30 @@ test('con base real: horarios, bloqueos, cita en box (paciente nuevo), mover de 
   assert.equal((await ab.listBlocks('A', '2099-11-19', '2099-11-21')).length, 1);
   assert.equal((await ab.listBlocks('A', '2100-01-04', '2100-01-10')).length, 0);
   assert.equal((await ab.listBlocks('B', '2099-11-16', '2099-11-22')).length, 0);
+  const blockedCandidate = { patientId: 1, day: '2099-11-20', time: '13:15', minutes: 30, reason: 'Control', boxId: boxes[0].id, allowOverlap: true };
+  assert.match(await ab.validateAppointmentBooking('A', blockedCandidate), /horario está bloqueado.*Almuerzo/i);
+  assert.equal(await ab.validateAppointmentBooking('A', { ...blockedCandidate, boxId: boxes[1].id }), null);
+  assert.equal((await ab.createBoxAppointment('A', { patientId: 1, day: '2099-11-20', time: '13:15', minutes: 30, boxId: boxes[0].id }, { name: 'Dr. Luis Rodríguez' })).ok, false);
+  assert.equal((await ab.updateBoxAppointment('A', old, { day: '2099-11-20', time: '13:15', boxId: boxes[0].id }, { allowOverlap: true })).ok, false);
   assert.equal(await ab.removeBlock('B', block.block.id), false);
   assert.equal(await ab.removeBlock('A', block.block.id), true);
   assert.equal((await ab.listBlocks('A', '2099-11-16', '2099-11-22')).length, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agenda_blocks').get().n, 1);
+  assert.equal(await ab.validateAppointmentBooking('A', blockedCandidate), null);
+});
+
+
+test('bloqueos explícitos: alcance, recurrencia, bordes y cruce de medianoche', () => {
+  const block = { id: 1, boxId: 7, day: '2099-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2099-12-31', reason: 'Almuerzo', note: '' };
+  const candidate = { day: '2099-11-27', time: '13:15', minutes: 30, boxId: 7 };
+  assert.equal(appointmentBlockingBlock([block], candidate), block);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, boxId: 8 }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, time: '12:30' }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, time: '14:00' }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, day: '2099-11-26' }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, day: '2100-01-01' }), undefined);
+  const global = { ...block, boxId: null };
+  assert.equal(appointmentBlockingBlock([global], { ...candidate, boxId: null }), global);
+  const midnight = { ...global, day: '2099-11-28', start: '00:00', end: '01:00', repeat: 'none', until: null };
+  assert.equal(appointmentBlockingBlock([midnight], { ...candidate, time: '23:45' }), midnight);
 });
