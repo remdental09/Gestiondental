@@ -32,6 +32,7 @@ import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
 import { applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
+import { DIRECT_DOCUMENT_EVENT } from "@/lib/live-document-direct";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
@@ -268,6 +269,12 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (response.ok && data.documents) setDocumentsState({ patientId, documents: data.documents, error: "" });
     }).catch(() => undefined);
   }, [patientId]);
+  // Niza preparó, emitió o envió un documento de este paciente sin pantalla: la lista abierta se actualiza sola.
+  useEffect(() => {
+    const listen = (event: Event) => { if ((event as CustomEvent<{ patientId?: number }>).detail?.patientId === patientId) refreshDocuments(); };
+    window.addEventListener(DIRECT_DOCUMENT_EVENT, listen);
+    return () => window.removeEventListener(DIRECT_DOCUMENT_EVENT, listen);
+  }, [patientId, refreshDocuments]);
   const act = async (path: string, doc: SavedDocument, done: string) => {
     if (busy) return false;
     setBusy(true); setError(""); setNotice("");
