@@ -368,6 +368,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
   const [repeat, setRepeat] = useState<"none" | "weekly" | "daily">("none");
   const [until, setUntil] = useState(addDays(draft.day, 28));
   const [blockReason, setBlockReason] = useState("");
+  const [blockAllDay, setBlockAllDay] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -389,7 +390,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         if (priority.on) starred = await sendPriority("PUT", { eventId: -(result.appointment as { id: number }).id, note: reason.trim(), remindDays: priority.remindDays, repeatEvery: priority.repeatEvery }).then(() => true, () => false);
         await onSaved("Cita agendada" + (calendar === "ok" ? " y escrita en Google Calendar." : calendar === "solo-lectura" ? ". Google Calendar está en solo lectura: reconéctalo para escribir citas." : ".") + (starred ? "" : " No se pudo marcar como prioritaria: tócala y márcala con la estrella."));
       } else {
-        await post({ action: "bloquear", boxId, day: draft.day, start: time, end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
+        await post({ action: "bloquear", boxId, day: draft.day, start: blockAllDay ? "00:00" : time, end: blockAllDay ? "24:00" : end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
         await onSaved("Bloqueo guardado.");
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar."); }
@@ -429,18 +430,19 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       <PriorityField value={priority} day={draft.day} onChange={setPriority} />
     </div> : <div className="mt-3 grid grid-cols-2 gap-2">
       <div className="col-span-2">{boxSelect(true)}</div>
-      <label className="space-y-1 text-sm font-medium">Desde<input type="time" step={900} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
-      <label className="space-y-1 text-sm font-medium">Hasta<input type="time" step={900} className={fieldCls} value={end} onChange={event => setEnd(event.target.value)} /></label>
+      <label className="col-span-2 flex min-h-10 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={blockAllDay} onChange={e=>setBlockAllDay(e.target.checked)}/> Día completo</label>
+      <label className="space-y-1 text-sm font-medium">Desde<input type="time" step={900} disabled={blockAllDay} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
+      <label className="space-y-1 text-sm font-medium">Hasta<input type="time" step={900} disabled={blockAllDay} className={fieldCls} value={end} onChange={event => setEnd(event.target.value)} /></label>
       <label className="col-span-2 space-y-1 text-sm font-medium">Repetir
         <select className={fieldCls} value={repeat} onChange={event => setRepeat(event.target.value as typeof repeat)}><option value="none">Solo ese día</option><option value="weekly">Cada {WEEKDAY_SHORT[weekdayOf(draft.day)].toLowerCase()}</option><option value="daily">Todos los días</option></select>
       </label>
       {repeat !== "none" && <label className="col-span-2 space-y-1 text-sm font-medium">Hasta la fecha<input type="date" className={fieldCls} value={until} min={draft.day} onChange={event => setUntil(event.target.value)} /></label>}
-      <label className="col-span-2 space-y-1 text-sm font-medium">Motivo<input className={fieldCls} value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
+      <label className="col-span-2 space-y-1 text-sm font-medium">Motivo (obligatorio)<input className={fieldCls} required value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
       <label className="col-span-2 space-y-1 text-sm font-medium">Observación<textarea className="min-h-20 w-full rounded-md border border-[#e6dcd3] p-2 text-base sm:text-sm" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     <div className="mt-4 flex gap-2">
-      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "cita" && !(isNew ? newName.trim().length >= 3 : patient))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
+      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "bloqueo" && !blockReason.trim()) || (tab === "cita" && !(isNew ? newName.trim().length >= 3 : patient))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
       <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Cancelar</Button>
     </div>
   </Sheet>;
