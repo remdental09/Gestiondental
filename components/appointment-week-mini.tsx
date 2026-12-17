@@ -1,11 +1,13 @@
 "use client";
 import { useMemo, useState } from "react";
+import { agendaBlockLabel, useAgendaBlocks } from "@/components/use-agenda-blocks";
+import { blocksOn, toMinutes } from "@/lib/agenda-box";
 import { addDays, blocksByDay, conflictsWith, formatSpan, formatTime, freeSummary, gridHours, proposedBlock, timeAtOffset, weekMonday, type WeekEvent } from "@/lib/appointment-week";
 
 const DAY_NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
 /** Semana en miniatura para «Agendar cita»: muestra cómo está cubierta la semana mientras se elige día, hora y duración. */
-export function AppointmentWeekMini({ events, day, time, minutes, onPick, expanded: expandedProp, onExpandedChange }: { events: WeekEvent[]; day: string; time: string; minutes: number; onPick: (day: string, time: string) => void; expanded?: boolean; onExpandedChange?: (value: boolean) => void }) {
+export function AppointmentWeekMini({ events, day, time, minutes, onPick, expanded: expandedProp, onExpandedChange, selectedBox, onBlockDay }: { events: WeekEvent[]; day: string; time: string; minutes: number; onPick: (day: string, time: string) => void; expanded?: boolean; onExpandedChange?: (value: boolean) => void; selectedBox?: string; onBlockDay?: (day: string) => void }) {
   // «Ampliar» puede controlarlo el diálogo (que entonces se ensancha casi a pantalla completa) o quedar interno.
   const [expandedOwn, setExpandedOwn] = useState(false);
   const expanded = expandedProp ?? expandedOwn;
@@ -16,6 +18,11 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
   const setOffset = (value: number) => setNav({ anchor: day, offset: value });
   const weekStart = addDays(weekMonday(day || new Date().toISOString().slice(0, 10)), offset * 7);
   const days = useMemo(() => blocksByDay(events, weekStart), [events, weekStart]);
+  const blocked = useAgendaBlocks(weekStart, addDays(weekStart, 6));
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const selectedBoxId = blocked.boxes.find(b => b.name === selectedBox)?.id;
+  const relevant = blocked.blocks.filter(b => b.boxId === null || b.boxId === selectedBoxId);
+  const busy = (key: string) => [...(days[key] ?? []), ...blocksOn(relevant,key).map(b => ({ id: -b.id, title: "Bloqueado: " + b.reason, start: toMinutes(b.start), end: toMinutes(b.end) }))].sort((a,b)=>a.start-b.start);
   const proposed = proposedBlock(day, time, minutes);
   const { startHour, endHour } = gridHours(days, proposed);
   const hourHeight = expanded ? 84 : 52;
@@ -23,9 +30,9 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
   const top = (minute: number) => ((minute - startHour * 60) / 60) * hourHeight;
   const dayKeys = Object.keys(days);
   // Ampliada se ve la semana completa (también el domingo).
-  const visibleKeys = dayKeys.filter((key, index) => expanded || index < 6 || days[key]!.length > 0 || key === day);
-  const conflicts = proposed ? conflictsWith(days[proposed.day] ?? [], proposed) : [];
-  const summary = freeSummary(days[day] ?? []);
+  const visibleKeys = dayKeys.filter((key, index) => expanded || index < 6 || days[key]!.length > 0 || blocksOn(blocked.blocks,key).length > 0 || key === day);
+  const conflicts = proposed ? conflictsWith(busy(proposed.day), proposed) : [];
+  const summary = freeSummary(busy(day));
   const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
   const rangeLabel = `${Number(weekStart.slice(8))}–${Number(addDays(weekStart, 6).slice(8))} ${new Date(`${weekStart}T12:00:00Z`).toLocaleDateString("es-CL", { month: "short", timeZone: "UTC" })}`;
 
@@ -39,6 +46,8 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
         </div>
         <button type="button" className="min-h-8 px-2 font-medium text-[#594775] underline" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Reducir" : "Ampliar"}</button>
       </div>
+      {onBlockDay && day >= today && <button type="button" className="min-h-9 w-full rounded-md border border-red-200 text-sm font-semibold text-red-800 hover:bg-red-50" onClick={()=>onBlockDay(day)}>Bloquear / desbloquear día seleccionado</button>}
+      {blocked.error && <p role="alert" className="text-sm text-red-800">No se pudieron consultar los bloqueos.</p>}
       <div className="flex" style={{ height: height + (expanded ? 26 : 22) }}>
         <div className={`${expanded ? "w-12 pt-[26px] text-sm" : "w-10 pt-[22px] text-xs"} shrink-0 leading-none text-[#6e6b7b]`} aria-hidden="true">
           {hours.map(hour => <div key={hour} style={{ height: hourHeight }}>{`${hour}:00`}</div>)}
@@ -60,6 +69,11 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
                     onPick(key, timeAtOffset(event.clientY - rect.top, hourHeight, startHour, endHour));
                   }}
                 >
+                  {blocksOn(blocked.blocks,key).map(b => {
+                    const start = Math.max(startHour * 60,toMinutes(b.start)), end = Math.min(endHour * 60,toMinutes(b.end));
+                    if(end <= start) return null;
+                    return <span key={"block-"+b.id} title={b.reason+" · "+agendaBlockLabel(b,blocked.boxes)} data-testid="appt-week-block" className="absolute inset-x-0 overflow-hidden break-words border-y border-red-300 bg-red-100 px-1 text-[11px] font-semibold text-red-900" style={{top:top(start),height:Math.max(12,top(end)-top(start))}}>Bloqueado · {b.reason}<br/>{agendaBlockLabel(b,blocked.boxes)}</span>;
+                  })}
                   {days[key]!.map(block => (
                     <span key={block.id} className={`absolute inset-x-0 overflow-hidden break-words border-y border-white bg-[#cfd8e8] ${expanded ? "px-1.5 py-1 text-sm" : "px-1 py-0.5 text-xs"} font-medium leading-[1.15] text-[#1f2a44]`} style={{ top: top(block.start), height: Math.max(12, top(block.end) - top(block.start)) }}>{expanded ? `${formatTime(block.start)} ` : ""}{block.title}</span>
                   ))}
@@ -80,7 +94,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
       <p className="text-sm text-[#4e4b5e]" aria-live="polite">
         {conflicts.length ? <span role="alert" className="font-medium text-[#a43542]">Se cruza con {conflicts.map(block => `${block.title} (${formatTime(block.start)})`).join(", ")}.</span> : null}
         {conflicts.length ? " " : ""}
-        {summary.freeMinutes > 0 ? `Ese día quedan ${formatSpan(summary.freeMinutes)} libres${summary.largest ? `; el mayor hueco es de ${formatTime(summary.largest.start)} a ${formatTime(summary.largest.end)}` : ""}.` : "Ese día no quedan horas libres."}
+        {!blocked.loaded ? "Disponibilidad de bloqueos aún no verificada." : summary.freeMinutes > 0 ? `Ese día quedan ${formatSpan(summary.freeMinutes)} libres${summary.largest ? `; el mayor hueco es de ${formatTime(summary.largest.start)} a ${formatTime(summary.largest.end)}` : ""}.` : "Ese día no quedan horas libres."}
       </p>
     </section>
   );
