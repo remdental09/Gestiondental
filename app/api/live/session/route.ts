@@ -101,6 +101,7 @@ export async function POST(request: Request) {
   try { body = JSON.parse(rawBody); }
   catch { return json({ error: "Solicitud JSON inválida." }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Solicitud inválida." }, 400);
+  if ((body as Record<string, unknown>).chat === true) return json({ error: "Actualiza SpeakDent: el chat escrito usa un canal independiente, no una sesión de voz." }, 400);
   const sdp = (body as Record<string, unknown>).sdp;
   if (typeof sdp !== "string" || !sdp.trim() || sdp.length > MAX_BODY_BYTES || !sdp.startsWith("v=")) {
     return json({ error: "Falta una oferta SDP WebRTC válida." }, 400);
@@ -160,8 +161,7 @@ export async function POST(request: Request) {
           model: "gpt-live-1.1",
           instructions: LIVE_INSTRUCTIONS + speakerLine,
           audio: { output: { voice: "marin" } },
-          // Chat: se conecta sin esperar una frase del micrófono; la voz mantiene su política anterior.
-          ...((body as Record<string, unknown>).chat === true ? {} : { wake_policy: { type: "speech" } }),
+          wake_policy: { type: "speech" },
           // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
           delegation: { type: "responses", responses: {
             model: intelligence.model, parallel_tool_calls: false,
