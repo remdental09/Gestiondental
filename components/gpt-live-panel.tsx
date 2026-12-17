@@ -7,7 +7,7 @@ import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic } from "lucide-react";
+import { Mic, Volume2 } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
@@ -286,6 +286,26 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     chatConnectTimerRef.current=null; chatResponseTimerRef.current=null;
   };
   const [chatHistory, setChatHistory] = useState<{role:"user"|"assistant";text:string;source:"voice"|"text"}[]>([]);
+  const chatHistoryElement = useRef<HTMLDivElement>(null);
+  const chatFollowLatest = useRef(true);
+  const [chatViewport, setChatViewport] = useState<{height:number;top:number} | null>(null);
+  useEffect(() => {
+    if (!chatOpen) { chatFollowLatest.current = true; return; }
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const sync = () => setChatViewport({height:viewport.height,top:viewport.offsetTop});
+    sync();
+    viewport.addEventListener("resize",sync);
+    viewport.addEventListener("scroll",sync);
+    return () => {
+      viewport.removeEventListener("resize",sync);
+      viewport.removeEventListener("scroll",sync);
+    };
+  },[chatOpen]);
+  useEffect(() => {
+    const history = chatHistoryElement.current;
+    if (chatOpen && history && chatFollowLatest.current) history.scrollTop = history.scrollHeight;
+  },[chatOpen,chatHistory,chatBusy,chatConnecting,chatViewport]);
   const requestChatResponseRef = useRef<(() => void) | null>(null);
   const chatReplyRef = useRef("");
   const chatSpeechRef = useRef("");
@@ -322,6 +342,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       channel.send(JSON.stringify({type:"response.item.create",event_id:crypto.randomUUID(),item:{type:"message",role:"user",content:[{type:"input_text",text}]}}));
       chatBusyRef.current=true; setChatBusy(true);
       chatReplyRef.current=""; chatSpeechRef.current="";
+      chatFollowLatest.current=true;
       appendChat("user",text,"text"); setChatText(""); setError("");
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
@@ -2434,18 +2455,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     <div className="flex items-center gap-2"><span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + (mobileProgress.phase === "working" || mobileProgress.phase === "thinking" ? "bg-[#594775] motion-safe:animate-pulse" : mobileProgress.phase === "error" ? "bg-[#b42332]" : "bg-[#777777]")}/><p className="break-words text-sm font-semibold">{mobileProgress.label}</p></div>
     <p className="mt-1 break-words text-xs">{mobileProgress.status}</p>
   </div>;
-  const chatPanel = <div className="w-full max-w-sm space-y-2 text-left" data-testid="niza-chat">
-    <button type="button" disabled={chatBusy || chatConnecting || voiceStatus==="starting" || voiceStatus==="closing" || (!chatOpen && voiceStatus==="connected")} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Cerrar chat escrito" : "Escribir a Niza"}</button>
-    {chatOpen && <div className="space-y-2 rounded-xl border border-[#d9d5e4] bg-white p-3">
-      <p className="text-xs text-[#6b6a7c]">Canal escrito independiente · no activa el micrófono ni consume minutos de voz. El historial visible se borra al cerrar.</p>
-      <div role="log" aria-live="polite" className="max-h-44 space-y-2 overflow-y-auto" data-testid="niza-chat-history">{chatHistory.map((item,index)=><p key={index} className={"whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm "+(item.role==="user"?"ml-5 bg-[#eee9f6] text-[#2b2540]":"mr-5 bg-[#f5f3f1] text-[#2b2540]")}><strong className="block text-xs">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p>)}</div>
-      {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
-      {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
-      <form className="flex items-end gap-2" onSubmit={event=>{event.preventDefault();submitChat();}}>
-        <textarea rows={2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className="min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base" />
-        <button type="submit" disabled={chatBusy || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-lg bg-[#473a6d] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+  const expandedChat = floating && launcher && !draft && chatOpen;
+  const chatPanel = <div className={expandedChat ? "flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden text-left" : "w-full max-w-sm space-y-2 text-left"} data-testid="niza-chat">
+    {!expandedChat && <button type="button" disabled={chatBusy || chatConnecting || voiceStatus==="starting" || voiceStatus==="closing" || (!chatOpen && voiceStatus==="connected")} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Cerrar chat escrito" : "Escribir a Niza"}</button>}
+    {chatOpen && <div className={expandedChat ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e2dfea] bg-[#f1eae4]" : "space-y-2 rounded-xl border border-[#d9d5e4] bg-white p-3"}>
+      {!expandedChat && <p className="text-xs text-[#6b6a7c]">Canal escrito independiente · no activa el micrófono ni consume minutos de voz. El historial visible se borra al cerrar.</p>}
+      <div ref={chatHistoryElement} onScroll={event=>{const el=event.currentTarget;chatFollowLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}} role="log" aria-live="polite" className={expandedChat ? "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-4" : "max-h-44 space-y-2 overflow-y-auto"} data-testid="niza-chat-history">
+        {expandedChat && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe a Niza. El chat no activa el micrófono ni consume minutos de voz. El historial se borra al cerrar.</p>}
+        {chatHistory.map((item,index)=><div key={index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p></div>)}
+        {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
+        {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
+      </div>
+      {expandedChat && error && <p role="alert" className="shrink-0 bg-white px-3 py-2 text-sm text-[#b42332]">{error}</p>}
+      <form className={expandedChat ? "flex shrink-0 items-end gap-2 border-t border-[#e2dfea] bg-white p-2" : "flex items-end gap-2"} onSubmit={event=>{event.preventDefault();submitChat();}}>
+        <textarea rows={expandedChat ? 1 : 2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
+        <button type="submit" disabled={chatBusy || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
       </form>
-      {!sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}
+      {!expandedChat && !sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}
     </div>}
   </div>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
@@ -2455,7 +2481,21 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const listening = voiceStatus === "connected" && !chatOpen;
     const busyState = voiceStatus === "starting" || voiceStatus === "closing";
     return (
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center-safe gap-4 overflow-y-auto bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden" role="region" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
+      <div className={expandedChat ? "fixed inset-x-0 top-0 z-50 flex h-dvh min-h-0 flex-col items-center gap-2 overflow-hidden bg-[#f8f2ed] px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-[max(8px,env(safe-area-inset-top))] print:hidden" : "fixed inset-0 z-50 flex flex-col items-center justify-center-safe gap-4 overflow-y-auto bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden"} style={expandedChat && chatViewport ? {height:chatViewport.height,top:chatViewport.top} : undefined} role="region" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
+        {expandedChat ? <header className="flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-1" data-testid="niza-chat-compact-header">
+          <div className="min-w-0 flex-1">
+            <h2 id="niza-launcher-title" className="text-lg font-semibold text-[#2b2540]">Niza</h2>
+            <p className="text-xs text-[#5d5a6e]" role="status" data-testid="niza-launcher-status">Chat escrito · voz apagada</p>
+          </div>
+          <button type="button" disabled={chatBusy || chatConnecting || busyState} onClick={()=>setChatMode(false)} className="flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-[#d6c5b3] bg-white px-3 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-label="Cerrar chat escrito y volver al modo de voz" title="Volver al modo de voz (sin activar el micrófono)">
+            <Mic className="size-4" aria-hidden="true"/> Hablar
+          </button>
+          <label className="flex min-h-8 w-full items-center gap-2 text-xs text-[#473a6d]">
+            <Volume2 className="size-4 shrink-0" aria-hidden="true"/>
+            <input type="range" min={50} max={300} step={5} value={voicePercent} onChange={event=>{void changeVoiceVolume("set",Number(event.currentTarget.value)).then(result=>{if(!result.done)setError(result.message);});}} aria-label="Volumen de la voz de Niza" title="Solo voz de Niza" className="min-w-0 flex-1 accent-[#473a6d]" data-testid="niza-chat-voice-volume"/>
+            <span className="w-10 text-right tabular-nums">{voicePercent}%</span>
+          </label>
+        </header> : <>
         {wakeControl()}
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
@@ -2473,7 +2513,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </div>
         </NizaHandsFreeControls>
         {mobileActivity}
+        </>}
         {chatPanel}
+        {!expandedChat && <>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
@@ -2484,6 +2526,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
         {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
         {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla", false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
+        </>}
       </div>
     );
   }
