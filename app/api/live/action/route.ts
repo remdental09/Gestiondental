@@ -33,6 +33,7 @@ export async function POST(request: Request) {
     if (!choice.ok) return Response.json(choice.response,{headers:{"Cache-Control":"no-store"}});
     args.box = choice.box.name;
     selectedBoxId = choice.box.id;
+    args.deferGoogleSync = true; // decisión del servidor: no esperar servicios de Google al agendar por voz
   }
   const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:args});
   let value = result.structuredContent ?? result.content;

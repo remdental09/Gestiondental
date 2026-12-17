@@ -1048,7 +1048,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
               if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
-                const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current);
+                const bookingAction = item.name === "create_appointment";
+                const activity = bookingAction ? { label: "Agendar cita" } : directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current);
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
                   const present = async (deferred = false) => {
@@ -1671,7 +1672,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     if(response.ok&&body===null)throw new Error("Respuesta incompleta");
                     return {status:response.status,body};
                   },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
-                    (patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
+                    (item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
                   const data=reply.body;
                   output=JSON.stringify(scoped.fromScreen && data && typeof data==="object" && !Array.isArray(data) ? { ...data, patientIdFrom:"ficha abierta" } : data??{error:"No se pudo completar la operación."});

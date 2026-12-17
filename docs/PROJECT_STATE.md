@@ -1,5 +1,8 @@
 # Estado del proyecto
 
+## Agendamiento directo por voz (17-dic-2026)
+- Niza guarda por API sin navegar ni esperar Google. La disponibilidad usa citas y bloqueos del día en SpeakDent (incluye eventos importados; no equivale a una lectura en vivo de Google). Se conservan los avisos de cruce, identidad, box, controles de duplicidad y relectura exacta. La cola persistente se procesa fuera de la conversación, por el cron de agenda cada 15 minutos o al abrir la agenda. Se informa error si no se logró encolar. Las preguntas siguen siendo las mismas; pendiente medición con voz real.
+
 ## SpeakDent Print · prototipo Windows (17 de diciembre de 2026)
 - Módulo local en `desktop/print/`, enlazado por clave temporal en Configuración. Solo escucha en loopback, valida origen y clave, limita tamaño y copias, selecciona impresora exacta de Windows y envía PDF con SumatraPDF local. Niza dispone de herramientas para listar impresoras y solicitar impresión de documentos clínicos emitidos. Sin confirmación de salida de papel, sin reintento de trabajos inciertos. Pendiente prueba física, distribución/instalador, persistencia de configuración e integración de selección nativa en presupuestos. No cambia la impresión estándar del navegador.
 

@@ -17,7 +17,8 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
   const writes = [];
   const sqls = [];
   const cancellations = [];
-  let agendaReads = 0;
+  let agendaReads = 0, refreshCalls = 0, pushCalls = 0;
+  const queued = [];
   const db = { select: fields => ({ from: () => ({ where: conditions => ({ limit: async () => {
     if (conditions.some(({ column, value }) => patient[column] !== value)) return [];
     return [Object.fromEntries(Object.entries(fields).map(([key, column]) => [key, patient[column]]))];
@@ -28,7 +29,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
       if (sql.startsWith('INSERT INTO patients')) { writes.push(['patient', ...values]); return { id: 99 }; }
       if (sql.startsWith('INSERT')) { writes.push(values); sqls.push(sql); return { id: 41 }; }
       if (sql.startsWith('SELECT status FROM appointment_attendance')) return { status: 'cancelada' };
-      return { id: 41, patient_id: 17, day: when.day, time: when.time, minutes: when.minutes, reason: 'Control', status: 'agendada' };
+      return { id: 41, patient_id: 17, day: when.day, time: when.time, minutes: when.minutes, reason: 'Control', status: 'agendada', box_id: 1, professional_id: null };
     },
   }) }) };
   const imports = {
@@ -56,7 +57,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
     '@/app/professionals-db': { database: async () => ({ prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ id: 5, name: 'Profesional Ficticia Uno' }, { id: 6, name: 'Profesional Ficticio Dos' }] }) }) }) }) },
     '@/lib/agenda-voice-pick': pickModule,
     '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
-    '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => refresh, pushAppointmentToGoogle: async () => calendarStatus, appointmentGoogleSyncState: async () => googleSync, cancelLinkedAppointmentInGoogle: async (owner, id) => { cancellations.push([owner, id]); return googleSync; } },
+    '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => { refreshCalls++; return refresh; }, pushAppointmentToGoogle: async () => { pushCalls++; return calendarStatus; }, queueAppointmentForGoogle: async (owner,id) => { queued.push([owner,id]); return "pending"; }, appointmentGoogleSyncState: async () => googleSync, cancelLinkedAppointmentInGoogle: async (owner, id) => { cancellations.push([owner, id]); return googleSync; } },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
     '@/lib/agenda-box': { blocksOn: items => items, isAppointmentMinutes },
     '@/lib/rich-text': { cleanStoredNoteBody: body => body },
@@ -66,7 +67,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
   const exported = {};
   runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name in imports, name); return imports[name]; }, Request, Response, URL, TextEncoder, crypto, Intl, Date });
   return {
-    writes, cancellations, sqls, get agendaReads() { return agendaReads; },
+    writes, cancellations, sqls, queued, get agendaReads() { return agendaReads; }, get refreshCalls() { return refreshCalls; }, get pushCalls() { return pushCalls; },
     async call(name, args, owner = 'owner-a') {
       const response = await exported.POST(new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': owner }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }));
       return (await response.json()).result.structuredContent;
@@ -203,4 +204,17 @@ test("crear cita solo carga una vez la agenda para disponibilidad y carga orient
   assert.equal(result.created,true);
   assert.equal(h.agendaReads,1);
   assert.equal(h.writes.length,1);
+});
+
+test("Niza agenda directo, verifica D1 y deja Google en cola sin esperar la red", async () => {
+ const h=setup({refresh:[{ok:false,detail:"Google caído"}]});
+ const result=await h.call("create_appointment",{...when,patientId:17,fullName:patient.name,reason:"Control",box:"Box 1",confirmed:true,deferGoogleSync:true});
+ assert.equal(result.created,true);assert.equal(result.verified,true);assert.equal(result.verifiedBy,"booking_readback");
+ assert.equal(result.calendar,"pending");assert.equal(result.googleCheck,"imported_only");assert.equal(result.syncedToGoogle,false);
+ assert.equal(h.refreshCalls,0);assert.equal(h.pushCalls,0);assert.equal(h.agendaReads,1);assert.deepEqual(h.queued,[["owner-a",41]]);
+});
+test("la ruta rápida conserva el aviso de cruce local y no encola si no guardó",async()=>{
+ const h=setup({busy:[{start:"11:00",minutes:30,source:"cal",status:"agendada",boxId:null}]});
+ const result=await h.call("create_appointment",{...when,patientId:17,fullName:patient.name,reason:"Control",box:"Box 1",confirmed:true,deferGoogleSync:true});
+ assert.equal(result.needsOverlapConfirmation,true);assert.equal(h.writes.length,0);assert.equal(h.queued.length,0);assert.equal(h.refreshCalls,0);
 });

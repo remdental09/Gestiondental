@@ -1521,6 +1521,17 @@ export async function sendMailWithSender(sender: MailSender, raw: string): Promi
 
 export type CalendarPushStatus = "ok" | "sin-conexion" | "solo-lectura" | "error";
 type AppointmentForGoogle = { id: number; day: string; time: string; reason: string; box?: string; minutes?: number | null; professional?: string | null };
+
+/** Agendamiento por voz: no refresca token ni llama a Google. La cola sobrevive al cierre de Niza. */
+export async function queueAppointmentForGoogle(ownerId: string, appointmentId: number): Promise<"pending" | "sin-conexion"> {
+  if (!configuration().configured) return "sin-conexion";
+  await ensureCalendarTable();
+  const connected = await database().prepare("SELECT 1 AS connected FROM google_calendar_connections WHERE owner_id = ? LIMIT 1").bind(ownerId).first<{ connected: number }>();
+  if (!connected) return "sin-conexion";
+  const twoWay = await import("@/app/calendar-two-way");
+  await twoWay.enqueuePending(ownerId, appointmentId, "upsert", "agendamiento por voz: pendiente de sincronizar");
+  return "pending";
+}
 /** El box va en «location» y en la descripción del evento (no en el título, para que el título siga siendo «Paciente · motivo»). */
 /** El profesional que atiende también va en la descripción («Profesional: …»). */
 const boxFields = (box: string | null | undefined, professional?: string | null) => {
