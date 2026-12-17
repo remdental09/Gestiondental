@@ -105,6 +105,7 @@ const AGENDA = "gestión de la agenda y avisos, con enlaces de un solo uso; la a
 
 export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   budget_creation_requests: "registro interno de idempotencia de creación de presupuestos; conserva únicamente identificadores",
+  budget_verifications: "índice interno de verificación de presupuestos con tokens de acceso público; no se exportan las llaves ni se altera el respaldo clínico",
   budget_mail_deliveries: "registro interno de idempotencia de correo de presupuestos, no es contenido clínico ni credenciales",
   budget_protocols: SETTINGS, // plantillas personales genéricas, no son parte de una ficha
   tariff_preferences: SETTINGS, // favoritos y unidades personales; no forman parte de la ficha de un paciente
