@@ -1345,17 +1345,20 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       // Duración elegida al agendar (10 min a 4 h, en pasos de 5); sin ella la cita queda en 30 min.
       const rawMinutes = Number(input.minutes);
       const minutes = isAppointmentMinutes(rawMinutes) ? rawMinutes : null;
-      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
+      const selectedProfessional = input.professionalId == null || input.professionalId === "" ? null : Number(input.professionalId);
+      const professional = selectedProfessional === null ? null : Number.isSafeInteger(selectedProfessional) && selectedProfessional > 0 ? await (await import("@/app/professionals-db")).getProfessional(ownerId, selectedProfessional) : null;
+      if (selectedProfessional !== null && !professional?.active) return error("Elige un profesional activo de la clínica.");
+      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null, professionalId: professional?.id ?? null });
       if (conflict) return error(conflict, 409);
       const raw = (await import("@/app/box-db")).db();
       if (!raw) return error("La agenda no está disponible.", 503);
-      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
-      const a = await raw.prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
-        .bind(ownerId, patientId, day, time, reason, now(), minutes, boxRow?.id ?? null, ...guard.params).first<{ id: number }>();
+      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? 30, boxId: boxRow?.id ?? null, professionalId: professional?.id ?? null });
+      const a = await raw.prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional_id, professional) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
+        .bind(ownerId, patientId, day, time, reason, now(), minutes, boxRow?.id ?? null, professional?.id ?? null, professional?.name ?? null, ...guard.params).first<{ id: number }>();
       if (!a) return error(AGENDA_BLOCK_RACE_ERROR, 409);
       const [who] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
       const { pushAppointmentToGoogle } = await import("@/app/drive-oauth");
-      const calendar = await pushAppointmentToGoogle(ownerId, { id: a.id, day, time, reason, ...(minutes ? { minutes } : {}), ...(box ? { box } : {}) }, who?.name || "", patientId).catch(() => "error" as const);
+      const calendar = await pushAppointmentToGoogle(ownerId, { id: a.id, day, time, reason, ...(minutes ? { minutes } : {}), ...(box ? { box } : {}), ...(professional ? { professional: professional.name } : {}) }, who?.name || "", patientId).catch(() => "error" as const);
       return Response.json({ appointment: { id: a.id, patientId, day: day.split("-").reverse().join("-"), time, reason, ...(minutes ? { minutes } : {}) }, calendar }, { status: 201 });
     }
     if (action === "savePaymentSchedule") {
