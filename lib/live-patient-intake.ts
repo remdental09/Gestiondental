@@ -11,7 +11,7 @@ import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut,
 
 export type LivePatientFields = LiveProfileFields & { name?: string; rut?: string; docType?: DocumentType; documentCountry?: string; birthDate?: string; phone?: string; email?: string; reason?: string; occupation?: string };
 export type LivePatientProblem = { field: string; heard: string; message: string; candidate?: string };
-export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; resume?: boolean; skip?: NewPatientStepKey[] };
+export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; resume?: boolean; skip?: NewPatientStepKey[]; rename?: { patientId: number; expectedName: string } };
 
 export type SpokenRut =
   | { status: "ok"; rut: string }
@@ -402,7 +402,20 @@ export function livePatientPending(fields: { name: string; rut: string; birthDat
   ];
 }
 
-export const livePatientNames = new Set(["fill_new_patient_form"]);
+/** Corrección explícita de una ficha ya seleccionada, nunca un nuevo ingreso. */
+export function prepareLivePatientRename(args: Record<string, unknown>): LivePatientIntake {
+  const patientId = typeof args.patientId === "number" ? args.patientId : 0;
+  const expectedName = typeof args.expectedName === "string" ? args.expectedName : "";
+  const rawName = typeof args.name === "string" ? args.name.trim() : "";
+  const name = cleanSpokenName(rawName);
+  const problems: LivePatientProblem[] = [];
+  if (!rawName || rawName.length > 180 || !/^[\p{L}\p{M}'’\- ]+$/u.test(rawName) || name.split(/\s+/).length < 2) {
+    problems.push({ field: "Nombre y apellidos", heard: rawName, message: "Indica el nombre corregido y al menos un apellido, tal como debe quedar." });
+  }
+  return { fields: problems.length ? {} : { name }, problems, rename: { patientId, expectedName } };
+}
+
+export const livePatientNames = new Set(["fill_new_patient_form", "rename_patient"]);
 
 export const livePatientFunctions = [{
   type: "function" as const,
@@ -430,6 +443,21 @@ export const livePatientFunctions = [{
       resume: { type: "boolean", description: "Solo retomar un ingreso activo en pantalla tras un corte; sin crear otra ficha ni introducir datos en esta llamada." },
       differentPerson: { type: "boolean", description: "true solo si la app avisó que ya hay una ficha con ese nombre y el profesional confirmó que es otra persona" },
     },
+    additionalProperties: false,
+  },
+}, {
+  type: "function" as const,
+  name: "rename_patient",
+  strict: false,
+  description: "Corrige exclusivamente el nombre de una ficha YA existente, incluso recién creada o incompleta. Identifica y abre la ficha exacta; usa su patientId y nombre registrado literal (expectedName), no el nombre nuevo como identidad. Si ya está abierta y es la indicada, no busques otra. Si hay ambigüedad, pregunta solo cuál ficha; no exijas RUT, fecha, teléfono ni correo para corregir. La orden explícita de corregir autoriza guardar. No uses fill_new_patient_form ni crees otra ficha. Si no entiendes el nombre nuevo, pide deletrearlo. No continúes el ingreso guiado después de corregir. Solo anuncia verificado si verified=true.",
+  parameters: {
+    type: "object",
+    properties: {
+      patientId: { type: "integer", minimum: 1, description: "ID de la ficha abierta e identificada por el profesional" },
+      expectedName: { type: "string", description: "Nombre registrado exacto antes de corregir, leído de la ficha" },
+      name: { type: "string", description: "Nombre completo corregido, exactamente como lo dicta el profesional" },
+    },
+    required: ["patientId", "expectedName", "name"],
     additionalProperties: false,
   },
 }];
