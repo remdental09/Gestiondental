@@ -18,12 +18,12 @@ const inactive = (status: unknown) => status === "cancelada" || status === "reag
 export const verifiedWriteNames = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "fill_new_patient_form"]);
 
 /** ¿La cita releída coincide con lo guardado? */
-function appointmentMatches(list: unknown, id: number, day: string, time: string, minutes?: number, patientId?: number): boolean {
+function appointmentMatches(list: unknown, id: number, day: string, time: string, minutes?: number, patientId?: number, boxId?: number): boolean {
   const rows = record(list)?.appointments;
   if (!Array.isArray(rows)) return false;
   return rows.some(row => {
     const r = record(row);
-    return !!r && r.appointmentId === id && (patientId === undefined || r.patientId === patientId) && r.day === day && r.time === time && (minutes === undefined || r.minutes === minutes) && !inactive(r.status);
+    return !!r && r.appointmentId === id && (patientId === undefined || r.patientId === patientId) && r.day === day && r.time === time && (minutes === undefined || r.minutes === minutes) && (boxId === undefined || r.boxId === boxId) && !inactive(r.status);
   });
 }
 
@@ -80,7 +80,8 @@ async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promi
     const minutes = typeof appointment?.minutes === "number" ? appointment.minutes : undefined;
     const list = await readWhole(read, "list_app_appointments", { day, ...(Number.isSafeInteger(patientId) && patientId > 0 ? { patientId } : {}) });
     if (!record(list) || typeof record(list)?.error === "string") return null;
-    return { verified: appointmentMatches(list, id, day, time, minutes, Number.isSafeInteger(patientId) ? patientId : undefined) };
+    const boxId = name === "create_appointment" && typeof value.selectedBoxId === "number" ? value.selectedBoxId : undefined;
+    return { verified: appointmentMatches(list, id, day, time, minutes, Number.isSafeInteger(patientId) ? patientId : undefined, boxId) };
   }
   if (name === "fill_new_patient_form") {
     const record_ = await readWhole(read, "get_patient_record", { patientId: value.patientId });

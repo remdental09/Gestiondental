@@ -23,3 +23,16 @@ export function pickByName<T extends { name: string }>(list: readonly T[], spoke
   if (partial.length === 1) return { item: partial[0] };
   return { item: null, options: list.map(item => item.name), ambiguous: partial.length > 1 || exact.length > 1 };
 }
+
+/** Selección de box para Niza: incluso con uno solo se pide que el profesional lo elija.
+ * No confundir la ausencia de box con autorización para guardar sin box. */
+export function voiceBoxChoice<T extends { id: number; name: string; enabled: boolean }>(boxes: readonly T[], spoken: unknown) {
+  const active = boxes.filter(box => box.enabled);
+  const options = active.map(box => box.name);
+  if (!active.length) return { ok: false as const, response: { created: false, error: "No hay boxes habilitados en la configuración de esta clínica. No se guardó la cita.", options } };
+  const said = typeof spoken === "string" ? spoken.trim() : "";
+  const picked = said ? pickByName(active, said) : null;
+  if (picked?.item) return { ok: true as const, box: picked.item };
+  const nextQuestion = options.length === 1 ? "¿Agendo en " + options[0] + "?" : "¿En qué box agendo? Disponibles en la configuración: " + options.join(", ") + ".";
+  return { ok: false as const, response: { created: false, needsBoxSelection: true, options, nextQuestion, message: said ? "El box indicado no identifica un box habilitado. Pregunta cuál sin guardar." : "Falta elegir el box; pregunta sin guardar." } };
+}

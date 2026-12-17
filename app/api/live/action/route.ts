@@ -1,6 +1,8 @@
 import { getChatGPTUser, managesSpace, spaceRoleOf } from "@/app/chatgpt-auth";
 import { pageLiveRead, splitLiveReadArgs, validResponseOffset } from "@/lib/live-read-pagination";
 import { clinicalRpc, liveNames, liveWrites } from "@/lib/live-clinical";
+import { listBoxes } from "@/app/box-db";
+import { voiceBoxChoice } from "@/lib/agenda-voice-pick";
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user || !["titular","admin","dentista"].includes(spaceRoleOf(user)) || request.headers.get("origin") !== new URL(request.url).origin) return new Response(null,{status:403});
@@ -18,8 +20,23 @@ export async function POST(request: Request) {
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
   }
+  // Niza no puede agendar sin elegir un box real del espacio actual, ni siquiera con aprobación o sobrecupo.
+  let selectedBoxId: number | undefined;
+  if (data.name === "create_appointment") {
+    const choice = voiceBoxChoice(await listBoxes(user.userId), args.box);
+    if (!choice.ok) return Response.json(choice.response,{headers:{"Cache-Control":"no-store"}});
+    args.box = choice.box.name;
+    selectedBoxId = choice.box.id;
+  }
   const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:args});
-  const value = result.structuredContent ?? result.content;
+  let value = result.structuredContent ?? result.content;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    if (data.name === "get_appointment_availability") {
+      const boxes = (await listBoxes(user.userId)).filter(box => box.enabled).map(({id,name}) => ({id,name}));
+      value = {...value, boxes};
+    }
+    if (data.name === "create_appointment" && selectedBoxId !== undefined) value = {...value, selectedBoxId};
+  }
   // El motor periodontal ya releyó la instantánea exacta. Conserva el ID aunque el examen sea extenso.
   if (data.name === "save_periodontal_exam" && value && typeof value === "object" && !Array.isArray(value)) {
     const examResult = value as Record<string,unknown>;
