@@ -19,8 +19,8 @@ test("lo que nombra otra cosa o es ambiguo lo sigue resolviendo Niza", () => {
 
 test("el panel la ejecuta solo: retira la pantalla del micrófono y centra lo abierto", () => {
   const panel = read("../components/gpt-live-panel.tsx");
-  assert.match(panel, /else if \(phrase && endsWithShowScreen\(phrase\)\) void showScreenByVoiceRef\.current\(\)/);
-  assert.match(panel, /else if \(endsWithShowScreen\(text\)\) void showScreenByVoiceRef\.current\(\)/);
+  assert.match(panel, /else if \(phrase\) \{ mobileDisplayRequestRef\.current=explicitMobileDisplay\(phrase\); if \(endsWithShowScreen\(phrase\)\) void showScreenByVoiceRef\.current\(\)/);
+  assert.match(panel, /else \{ mobileDisplayRequestRef\.current=explicitMobileDisplay\(text\); if \(endsWithShowScreen\(text\)\) void showScreenByVoiceRef\.current\(\)/);
   const fn = panel.slice(panel.indexOf("const showScreenByVoice = async () =>"), panel.indexOf("const showScreenByVoiceRef"));
   assert.match(fn, /if \(!floating \|\| !launcherRef\.current \|\| draftRef\.current/);
   assert.match(fn, /setLauncher\(false\);\s*await settle\(\);/);
