@@ -266,6 +266,62 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const audioRef = useRef<HTMLAudioElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<RTCDataChannel | null>(null);
+  // Conversación efímera: mismo canal, motor y permisos; sin guardar un segundo historial clínico.
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+  const [chatText, setChatText] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const chatBusyRef = useRef(false);
+  const [chatHistory, setChatHistory] = useState<{role:"user"|"assistant";text:string;source:"voice"|"text"}[]>([]);
+  const requestChatResponseRef = useRef<(() => void) | null>(null);
+  const chatReplyRef = useRef("");
+  const chatSpeechRef = useRef("");
+  const appendChat = (role:"user"|"assistant", text:string, source:"voice"|"text", delta=false) => {
+    if (!text.trim() && !delta) return;
+    setChatHistory(previous => {
+      const last = previous[previous.length-1];
+      if (delta && last?.role===role && last.source===source) return [...previous.slice(0,-1), {...last,text:(last.text+text).slice(-12000)}];
+      return [...previous,{role,text:text.slice(0,12000),source}].slice(-60);
+    });
+  };
+  const setChatMode = (open:boolean) => {
+    if (!open && chatBusyRef.current) return;
+    chatOpenRef.current = open;
+    setChatOpen(open);
+    applyMicGate();
+    remoteStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !open; });
+    if (open) lastActivityAtRef.current = Date.now();
+  };
+  const submitChat = () => {
+    const text=chatText.trim(), channel=channelRef.current;
+    if (!text || !chatOpenRef.current || chatBusyRef.current || !channel || channel.readyState!=="open" || voiceStatusRef.current!=="connected" || callResumeConfirmationPendingRef.current || !requestChatResponseRef.current) return;
+    if (workingNow()) { setError("Niza todavía está trabajando. Espera a que termine antes de enviar otra instrucción."); return; }
+    try {
+      // El mensaje tiene rol user, nunca developer: conserva la jerarquía de instrucciones.
+      channel.send(JSON.stringify({type:"response.item.create",event_id:crypto.randomUUID(),item:{type:"message",role:"user",content:[{type:"input_text",text}]}}));
+      chatBusyRef.current=true; setChatBusy(true);
+      chatReplyRef.current=""; chatSpeechRef.current="";
+      appendChat("user",text,"text"); setChatText(""); setError("");
+      utteranceRef.current=text.slice(-600);
+      resumeJournal.current.heard(text);
+      awaitingAnswerRef.current=false; activityRef.current=true;
+      lastActivityAtRef.current=Date.now(); userSaidAtRef.current=Date.now(); markWork();
+      requestChatResponseRef.current();
+    } catch {
+      chatBusyRef.current=false;setChatBusy(false);
+      setError("No se pudo confirmar el envío del mensaje. Revisa el resultado antes de volver a enviarlo.");
+    }
+  };
+  const completeChat = (failed:boolean) => {
+    if (!chatBusyRef.current) return;
+    const reply=chatReplyRef.current.trim() || chatSpeechRef.current.trim();
+    if (reply) appendChat("assistant",reply,"text");
+    else if (failed) setError("Niza no pudo completar el mensaje. Revisa el estado de la tarea antes de reintentar.");
+    else setError("La tarea terminó sin una respuesta escrita. Revisa su resultado en SpeakDent.");
+    chatBusyRef.current=false;setChatBusy(false);
+    chatReplyRef.current="";chatSpeechRef.current="";
+    lastActivityAtRef.current=Date.now();
+  };
   const streamRef = useRef<MediaStream | null>(null);
   // Pista del micrófono en la llamada: se reemplaza sin cortar al cambiar la ruta de audio (auto, audífonos).
   const micSenderRef = useRef<RTCRtpSender | null>(null);
@@ -275,7 +331,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Mientras el profesional graba con el botón «Dictar» de la ficha, el micrófono de Niza se silencia (lib/live-evolution-mic.ts).
   const evolutionMicRef = useRef(false);
   const applyMicGate = () => {
-    const open = nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
+    const open = !chatOpenRef.current && nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = open; });
   };
   // Cambia la pista del micrófono en la llamada sin cortarla cuando cambia la ruta de audio (auto, audífonos). Siempre toma el
@@ -450,6 +506,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
     nizaFarewellTimerRef.current = null;
     nizaSaidRef.current = "";
+    chatBusyRef.current=false; setChatBusy(false); chatReplyRef.current=""; chatSpeechRef.current=""; setChatHistory([]); setChatText("");
+    requestChatResponseRef.current=null;
     channelRef.current?.close();
     channelRef.current = null;
     peerRef.current?.close();
@@ -778,6 +836,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       // Receta, ingreso o formulario a medias en ESTA conversación (una tarea de otra vez no alarga nada).
       const task = taskRef.current;
       const taskOpen = taskIsActive(task, now) && task.at >= connectedAtRef.current;
+      // El chat permite leer y escribir durante 60 s, sin anular los límites de trabajo y crédito.
+      if (chatOpenRef.current && !working && now-Math.max(connectedAtRef.current,lastActivityAtRef.current??0,lastWorkAtRef.current??0)<60000) return;
       const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport, owesReply, taskOpen });
       if (!verdict.close) return;
       recordSilenceCut(verdict.reason, now);
@@ -802,7 +862,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const wakePlace = { phone: phoneWake, handsFreeScreen, visible: pageVisible };
   const wakeShown = wakeDevice !== "none" && wakeControlHere(wakePlace);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
-  const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
+  const wakeReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current));
   const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
   // En el teléfono se recuerda si la persona dejó la escucha encendida: al desbloquear y volver la app
@@ -873,6 +933,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     voiceHaloRef.current = new NizaVoiceHalo();
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
+    setChatHistory([]); chatBusyRef.current=false; setChatBusy(false);
     const mobileSession = isMobilePhoneBrowser();
     setMobileProgress(null);
     clinicalContext.current.reset();
@@ -930,6 +991,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       peer.ontrack = event => {
         if (peerRef.current !== peer) return;
         remoteStreamRef.current = event.streams[0];
+        event.streams[0]?.getAudioTracks().forEach(track => { track.enabled = !chatOpenRef.current; });
         if (event.streams[0] && event.track.kind === "audio") voiceHaloRef.current?.attach(event.streams[0], paintVoiceHalo);
         if (!audioRef.current) return;
         audioRef.current.srcObject = event.streams[0];
@@ -953,6 +1015,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         awaitingToolReplyRef.current = continuation.waiting;
         responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
       };
+      requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
         let message: Record<string, unknown>;
@@ -967,6 +1030,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
         if (message.type === "response.event") {
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
+          const output = message.event as {type?:string;delta?:unknown;text?:unknown} | undefined;
+          if (chatBusyRef.current && output?.type==="response.output_text.delta" && typeof output.delta==="string") chatReplyRef.current=(chatReplyRef.current+output.delta).slice(0,12000);
+          if (chatBusyRef.current && output?.type==="response.output_text.done" && typeof output.text==="string" && !chatReplyRef.current) chatReplyRef.current=output.text.slice(0,12000);
           if (inner?.type === "response.created") {
             activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
             continuation.started();
@@ -1803,6 +1869,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             if (inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") awaitingToolReplyRef.current = false;
             flushContinuation();
             if (mobileSession && pendingCallsRef.current === 0 && !responseBusyRef.current) setMobileProgress(previous => mobileResponseFinished(previous, !["response.completed", "response.done"].includes(inner.type!)));
+            if (!responseBusyRef.current && pendingOutputs===0) completeChat(!["response.completed","response.done"].includes(inner.type!));
             // Terminó la tarea delegada: la siguiente orden parte del nivel base.
             const reasoning = reasoningRef.current;
             if (reasoning?.active && !responseBusyRef.current && pendingCallsRef.current === 0) void reasoning.set(reasoning.baseline);
@@ -1810,7 +1877,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           }
         }
         const wasResumeQuestion = callResumeConfirmationPendingRef.current;
-        listenForHangUp(message);
+        if (!chatOpenRef.current) listenForHangUp(message);
+        if (message.type==="session.input_transcript.delta" && typeof message.delta==="string" && !chatOpenRef.current) appendChat("user",message.delta,"voice",true);
+        if (message.type==="session.output_transcript.delta" && typeof message.delta==="string") {
+          if (chatBusyRef.current) chatSpeechRef.current=(chatSpeechRef.current+message.delta).slice(0,12000);
+          else if (!chatOpenRef.current) appendChat("assistant",message.delta,"voice",true);
+        }
         if (isConversationActivity(message.type)) activityRef.current = true;
         // Voz de cualquiera de los dos o la conversación delegada: reinicia el silencio.
         if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
@@ -1854,7 +1926,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const code = liveProviderErrorCode(detail.code);
           const param = liveProviderErrorField(detail.param);
           console.warn("[niza-live-event]", { code, param, recoveredContinuation });
-          if (!recoveredContinuation) setError("GPT-Live informó un error." + (code ? " (" + code + ")" : ""));
+          if (!recoveredContinuation) { completeChat(true); setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "")); }
         }
         if (message.type === "session.usage.updated" || message.type === "session.closed") {
           const normalized = normalizeLiveUsage(message.usage);
@@ -1923,7 +1995,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger, chat: chatOpenRef.current }),
       });
       let response = await openSession();
       // 409 en reserva de sesión: no se abrió una voz nueva. Solo reintentar ese conflicto explícito,
@@ -2278,6 +2350,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     <div className="flex items-center gap-2"><span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + (mobileProgress.phase === "working" || mobileProgress.phase === "thinking" ? "bg-[#594775] motion-safe:animate-pulse" : mobileProgress.phase === "error" ? "bg-[#b42332]" : "bg-[#777777]")}/><p className="break-words text-sm font-semibold">{mobileProgress.label}</p></div>
     <p className="mt-1 break-words text-xs">{mobileProgress.status}</p>
   </div>;
+  const chatPanel = <div className="w-full max-w-sm space-y-2 text-left" data-testid="niza-chat">
+    <button type="button" disabled={chatBusy || voiceStatus==="starting" || voiceStatus==="closing"} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Volver a voz" : "Escribir a Niza"}</button>
+    {chatOpen && <div className="space-y-2 rounded-xl border border-[#d9d5e4] bg-white p-3">
+      <p className="text-xs text-[#6b6a7c]">Modo silencioso · misma conversación y crédito de Niza. El historial visible se borra al cerrar.</p>
+      <div role="log" aria-live="polite" className="max-h-44 space-y-2 overflow-y-auto" data-testid="niza-chat-history">{chatHistory.map((item,index)=><p key={index} className={"whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm "+(item.role==="user"?"ml-5 bg-[#eee9f6] text-[#2b2540]":"mr-5 bg-[#f5f3f1] text-[#2b2540]")}><strong className="block text-xs">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p>)}</div>
+      {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
+      <form className="flex items-end gap-2" onSubmit={event=>{event.preventDefault();submitChat();}}>
+        <textarea rows={2} maxLength={4000} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" placeholder="Escribe tu consulta…" className="min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-sm" />
+        <button type="submit" disabled={voiceStatus!=="connected" || chatBusy || !chatText.trim()} className="rounded-lg bg-[#473a6d] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+      </form>
+      {!sessionOpen && <button type="button" disabled={creditView?.level==="agotado"} onClick={()=>void startSession()} className="w-full rounded-lg bg-[#473a6d] p-2 text-sm font-semibold text-white disabled:opacity-50">Conectar chat</button>}
+    </div>}
+  </div>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
   // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.
   if (floating && launcher && !draft) {
@@ -2289,20 +2374,21 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {wakeControl()}
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
-          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
+          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? (chatOpen ? "Chat activo. Escribe tu consulta." : phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
         </div>
         <NizaHandsFreeControls volume={<VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}>
         <div className="relative isolate flex aspect-square w-full max-w-60 min-w-0 items-center justify-center justify-self-center" data-testid="niza-halo-stage">
           {listening && <canvas ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" width={240} height={240} className="pointer-events-none absolute inset-0 size-full" />}
         <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? (!haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (chatOpen ? "Chat activo" : !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         </div>
         </NizaHandsFreeControls>
         {mobileActivity}
+        {chatPanel}
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
@@ -2344,6 +2430,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <span className="hidden sm:inline">Niza · asistente de voz</span>
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
+        <button type="button" onClick={()=>{chooseNizaMode("manos");setChatMode(true);}} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm">Escribir a Niza</button>
         {wakeControl(true)}
       </div>
     );
@@ -2401,6 +2488,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
+      {floating && chatPanel}
       {mobileActivity}
       {nizaMode === "pantalla" && visibleActivity && <div role="status" aria-live="polite" data-testid="niza-screen-activity" className="rounded-lg border border-[#d9d5e4] bg-[#f7f6fa] px-3 py-2 text-sm text-[#473a6d]">
         <p className="text-xs font-semibold">{visibleActivity.phase === "working" ? "Niza está trabajando" : "Actividad reciente"}</p>
