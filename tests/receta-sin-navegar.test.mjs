@@ -112,7 +112,7 @@ test("cuándo va sin pantalla y cuándo no", async () => {
   // Con OTRA ficha abierta: flujo de siempre (confirmar identidad), nunca se cambia de paciente a escondidas.
   assert.deepEqual(directDocumentTarget({ kind: "receta", patientId: 7 }, 8, undefined), { mode: "screen" });
   // Imprimir con la ficha abierta usa la pantalla.
-  assert.deepEqual(directDocumentTarget({ kind: "receta", print: true, documentId: 3 }, 7, undefined), { mode: "screen" });
+  assert.deepEqual(directDocumentTarget({ kind: "receta", print: true, documentId: 3 }, 7, undefined), { mode: "screen", patientId: 7 });
   // Sin paciente: flujo de siempre (pide identificarlo).
   assert.deepEqual(directDocumentTarget({ kind: "receta" }, undefined, undefined), { mode: "screen" });
   // Borrador a medias de un paciente y en pantalla quedó otra ficha: no se continúa en la otra.
@@ -152,4 +152,18 @@ test("tras guardar sin pantalla, enviar sin repetir patientId sigue directo", as
   assert.deepEqual(directDocumentTarget({ kind: "receta", documentId: saved.documentId, email: true }, undefined, undefined, conversation), { mode: "direct", patientId: patient.id });
   assert.deepEqual(directDocumentTarget({ kind: "receta", documentId: saved.documentId, email: true }, undefined, undefined, {}), { mode: "screen" });
   resetDirectDocument();
+});
+
+test("la impresión de un documento recién guardado supera el motor sin pantalla; PDF no necesita navegar",async()=>{
+ resetDirectDocument();const s=server(),conversation={};
+ const first=await runDirectDocument({kind:"certificado",patientId:patient.id,motivo:"Control ficticio",skip:["observaciones","vigencia"]},patient,{request:s.request,conversation});
+ const saved=await runDirectDocument({kind:"certificado",save:true,expectedRevision:first.revision},patient,{request:s.request,conversation});
+ assert.deepEqual(directDocumentTarget({kind:"certificado",documentId:saved.documentId,print:true},undefined,undefined,conversation),{mode:"screen",patientId:patient.id});
+ assert.deepEqual(directDocumentTarget({kind:"certificado",documentId:saved.documentId,print:true},patient.id,undefined,conversation),{mode:"screen",patientId:patient.id});
+ assert.deepEqual(directDocumentTarget({kind:"certificado",documentId:saved.documentId,downloadPdf:true},undefined,undefined,conversation),{mode:"direct",patientId:patient.id});
+ let downloaded=0;
+ const result=await runDirectDocument({kind:"certificado",documentId:saved.documentId,downloadPdf:true},patient,{request:s.request,conversation,downloadPdf:async(id,kind)=>{assert.equal(id,saved.documentId);assert.equal(kind,"certificado");downloaded++;}});
+ assert.equal(result.downloadRequested,true);assert.equal(downloaded,1);assert.equal(s.docs.get(saved.documentId).status,"emitido");
+ assert.ok(!s.calls.some(c=>c.includes("/enviar")));
+ resetDirectDocument();
 });
