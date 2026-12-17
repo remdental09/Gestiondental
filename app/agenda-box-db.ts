@@ -67,7 +67,13 @@ export async function listBlocks(ownerId: string, from: string, to: string): Pro
   return results.map(blockOf);
 }
 
-export async function addBlock(ownerId: string, input: Record<string, unknown>): Promise<{ ok: true; block: AgendaBlock } | { ok: false; error: string }> {
+export async function getActiveBlock(ownerId: string, id: number): Promise<AgendaBlock | null> {
+  const db = await database();
+  const row = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note FROM agenda_blocks WHERE owner_id = ? AND id = ? AND removed_at IS NULL").bind(ownerId, id).first<BlockRow>();
+  return row ? blockOf(row) : null;
+}
+
+export async function addBlock(ownerId: string, input: Record<string, unknown>, deduplicate = false): Promise<{ ok: true; block: AgendaBlock } | { ok: false; error: string }> {
   const db = await database();
   const checked = checkBlock(input as { day: unknown; start: unknown; end: unknown; repeat?: unknown; until?: unknown });
   if (!checked.ok) return checked;
@@ -75,6 +81,14 @@ export async function addBlock(ownerId: string, input: Record<string, unknown>):
   if (boxId !== null && !(await listBoxes(ownerId)).some(b => b.id === boxId)) return { ok: false, error: "Box no encontrado." };
   const reason = text(input.reason, 120) || "Bloqueado";
   const note = text(input.note, 500);
+  if (deduplicate) {
+    // SQLite serializa las escrituras: repetir exactamente un bloqueo activo no crea otro.
+    const match = [ownerId, boxId, checked.day, checked.start, checked.end, checked.repeat, checked.until, reason, note];
+    const inserted = await db.prepare("INSERT INTO agenda_blocks (owner_id, box_id, day, start_time, end_time, repeat, until, reason, note, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM agenda_blocks WHERE owner_id = ? AND box_id IS ? AND day = ? AND start_time = ? AND end_time = ? AND repeat = ? AND until IS ? AND reason = ? AND note = ? AND removed_at IS NULL) RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note")
+      .bind(...match, now(), ...match).first<BlockRow>();
+    const row = inserted ?? await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note FROM agenda_blocks WHERE owner_id = ? AND box_id IS ? AND day = ? AND start_time = ? AND end_time = ? AND repeat = ? AND until IS ? AND reason = ? AND note = ? AND removed_at IS NULL ORDER BY id LIMIT 1").bind(...match).first<BlockRow>();
+    return row ? { ok: true, block: blockOf(row) } : { ok: false, error: "No se pudo verificar el bloqueo." };
+  }
   const row = await db.prepare("INSERT INTO agenda_blocks (owner_id, box_id, day, start_time, end_time, repeat, until, reason, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note")
     .bind(ownerId, boxId, checked.day, checked.start, checked.end, checked.repeat, checked.until, reason, note, now()).first<BlockRow>();
   return row ? { ok: true, block: blockOf(row) } : { ok: false, error: "No se pudo guardar el bloqueo." };
