@@ -97,6 +97,6 @@ test("en los correos descarta logos e imágenes de la firma, sin perder radiogra
   // Lo que se sube desde el equipo no se filtra: lo eligió el profesional.
   assert.equal(pickInboxFiles([{ filename: "logo.png", content: png(90, 90) }]).length, 1);
   const inbound = readFileSync("app/inbound-mail.ts", "utf8");
-  assert.match(inbound, /pickInboxFiles\(await wordAttachmentsAsPdf\(parsed\.attachments\), \{ skipSignatureImages: true \}\)/);
+  assert.match(inbound, /pickInboxFiles\(parsed\.attachments, \{ skipSignatureImages: true \}\)/);
   assert.match(readFileSync("app/api/inbox/route.ts", "utf8"), /isSignatureImage\(/);
 });

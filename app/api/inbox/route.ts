@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { INBOX_KEEP_DAYS, INBOX_MAX_BYTES, INBOX_MAX_PENDING, INBOX_UPLOAD_SUBJECT, SIGNATURE_CHECK_MAX_BYTES, isSignatureImage, pickInboxFiles } from "@/lib/inbound-mail";
-import { wordAttachmentsAsPdf } from "@/lib/word-report";
 import { checkUploadQuota, type QuotaDb } from "@/lib/space-quota";
 import { chileDay } from "@/lib/chile-day";
 
@@ -58,9 +57,8 @@ export async function POST(request: Request) {
     const file = data.get("file"), kind = String(data.get("kind") ?? "");
     if (!(file instanceof Blob) || !["", "examen", "pase"].includes(kind)) return fail("Archivo no válido.");
     if (!file.size || file.size > INBOX_MAX_BYTES) return fail("Usa un archivo de hasta 10 MB.", 413);
-    // Se mira el contenido real, no solo la extensión: la misma regla que para los adjuntos del correo.
-    // Word, LibreOffice, RTF o texto se pasan a PDF con su texto.
-    const [picked] = pickInboxFiles(await wordAttachmentsAsPdf([{ filename: String(data.get("name") ?? ""), content: await file.arrayBuffer() }]));
+    // Se mira el contenido real, no solo la extensión: la misma regla que para los adjuntos del correo. Un Word queda como Word.
+    const [picked] = pickInboxFiles([{ filename: String(data.get("name") ?? ""), content: await file.arrayBuffer() }]);
     if (!picked) return fail("Usa un archivo PDF, Word, LibreOffice, RTF, texto, JPG, PNG o WebP.");
     const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM report_inbox WHERE owner_id = ?").bind(ownerId).first<{ n: number }>();
     if ((pending?.n ?? 0) >= INBOX_MAX_PENDING) return fail("Tienes muchos archivos sin asignar. Asigna o descarta algunos.", 409);

@@ -1,83 +1,66 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PDFDocument } from "pdf-lib";
-import { wordKind, wordToPdf, docText, docxContent, docxParagraphs, odtParagraphs, rtfText, wordAttachmentsAsPdf, pdfNameFor } from "../lib/word-report.ts";
+import { wordKind, docText, docxContent, docxParagraphs, odtParagraphs, rtfText, documentLines, documentTypeOf, documentExtension, documentLabel, fileDisposition, isDocumentType, DOCUMENT_MIME } from "../lib/word-report.ts";
 import { pickInboxFiles } from "../lib/inbound-mail.ts";
 
-// Informes ficticios hechos con LibreOffice (Word 97-2003 y Word 2007+), sin datos de pacientes reales.
-const doc = new Uint8Array(readFileSync(new URL("./fixtures/informe-ficticio.doc", import.meta.url)));
-const docx = new Uint8Array(readFileSync(new URL("./fixtures/informe-ficticio.docx", import.meta.url)));
+// Informes ficticios hechos con LibreOffice, sin datos de pacientes reales. Se guardan tal como llegan; solo se lee su texto.
+const read = name => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
+const doc = read("informe-ficticio.doc"), docx = read("informe-ficticio.docx"), odt = read("informe-ficticio.odt"), rtf = read("informe-ficticio.rtf");
+const pdf = new TextEncoder().encode("%PDF-1.4 contenido");
 
-test("reconoce el Word por su contenido, no por el nombre", () => {
+test("reconoce el documento por su contenido, no por el nombre", () => {
   assert.equal(wordKind(doc), "doc");
   assert.equal(wordKind(docx), "docx");
-  assert.equal(wordKind(new TextEncoder().encode("%PDF-1.4 x")), null);
+  assert.equal(wordKind(odt), "odt");
+  assert.equal(wordKind(rtf), "rtf");
+  assert.equal(wordKind(pdf), null);
   assert.equal(wordKind(new Uint8Array([0x50, 0x4b, 3, 4, ...new Array(40).fill(0)])), null);
+  const latin = new Uint8Array([0x52, 0x61, 0x64, 0x69, 0x6f, 0x67, 0x72, 0x61, 0x66, 0xed, 0x61]);
+  assert.equal(wordKind(latin), null, "un .txt solo se acepta por el nombre");
+  assert.equal(wordKind(latin, "informe.txt"), "txt");
 });
 
 test("saca el texto de un .doc con tildes, eñes y comillas", () => {
   const text = docText(doc);
+  for (const piece of ["INFORME RADIOLÓGICO", "Paciente Ficticio Prueba", "Ñúñez", "Radiografía panorámica", "“sin otros hallazgos”"]) assert.ok(text.includes(piece), piece);
   assert.match(text, /Pieza 3\.6 · Lesión periapical[ ·]*\n/);
-  for (const piece of ["INFORME RADIOLÓGICO", "Paciente Ficticio Prueba", "Ñúñez", "Radiografía panorámica", "Pieza 3.6", "Lesión periapical", "“sin otros hallazgos”"]) assert.match(text, new RegExp(piece.replace(/[.*?()]/g, "\\$&")), piece);
 });
 
-test("saca el texto de un .docx, con las celdas de tabla en una línea", async () => {
-  const result = await wordToPdf(docx, "informe.docx");
-  assert.ok(result);
-  assert.equal(result.name, "informe.pdf");
-  assert.equal(String.fromCharCode(...result.bytes.subarray(0, 5)), "%PDF-");
-  const lines = docxParagraphs('<w:body><w:p><w:r><w:t>Hola &amp; chao</w:t><w:tab/><w:t xml:space="preserve"> mundo</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body>');
-  assert.equal(lines[0], "Hola & chao     mundo");
-  assert.equal(lines[1], "A · B");
-  // Una fila de tabla de un .docx real queda en una sola línea.
-  assert.ok((await docxContent(docx)).lines.includes("Pieza 3.6 · Lesión periapical"));
-});
-
-test("el PDF de un .doc se abre y tiene páginas", async () => {
-  const result = await wordToPdf(doc, "Informe Tonino.doc");
-  assert.ok(result);
-  assert.equal(result.name, "Informe Tonino.pdf");
-  const pdf = await PDFDocument.load(result.bytes);
-  assert.ok(pdf.getPageCount() >= 1);
-});
-
-test("un Word dañado no rompe: queda fuera, igual que un archivo no aceptado", async () => {
-  const broken = doc.slice(0, 600);
-  assert.equal(await wordToPdf(broken, "roto.doc"), null);
-});
-
-test("la bandeja recibe el Word como PDF y deja pasar lo demás igual", async () => {
-  const pdf = new TextEncoder().encode("%PDF-1.4 contenido");
-  const attachments = await wordAttachmentsAsPdf([
-    { filename: "informe.doc", mimeType: "application/msword", content: doc },
-    { filename: "informe.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", content: docx.buffer.slice(docx.byteOffset, docx.byteOffset + docx.byteLength) },
-    { filename: "otro.pdf", mimeType: "application/pdf", content: pdf },
-    { filename: "nota.txt", mimeType: "text/plain", content: "hola" },
-  ]);
-  const files = pickInboxFiles(attachments);
-  assert.deepEqual(files.map(file => [file.name, file.contentType]), [["informe.pdf", "application/pdf"], ["informe.pdf", "application/pdf"], ["otro.pdf", "application/pdf"]]);
-  assert.equal(pdfNameFor("x.DOCX"), "x.pdf");
-});
-
-test("también LibreOffice (.odt), RTF y texto plano pasan a PDF con su texto", async () => {
-  const read = name => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
-  const odt = read("informe-ficticio.odt"), rtf = read("informe-ficticio.rtf");
-  assert.equal(wordKind(odt), "odt");
-  assert.equal(wordKind(rtf), "rtf");
-  assert.deepEqual(odtParagraphs('<office:body><text:p>Hola<text:s text:c="2"/>mundo</text:p><table:table><table:table-row><table:table-cell><text:p>A</text:p></table:table-cell><table:table-cell><text:p>B</text:p></table:table-cell></table:table-row></table:table></office:body>'), ["Hola  mundo", "A · B"]);
-  const text = rtfText(Array.from(rtf, b => String.fromCharCode(b)).join(""));
-  for (const piece of ["INFORME RADIOLÓGICO", "Ñúñez", "Pieza 3.6 · Lesión periapical", "“sin otros hallazgos”"]) assert.ok(text.includes(piece), piece);
-  assert.ok(!text.includes("Times New Roman"), "la tabla de fuentes no se cuela al texto");
-  // Un .txt no tiene firma: se acepta solo por el nombre; en Latin-1 (Windows) también se lee bien.
-  const latin = new Uint8Array([0x52, 0x61, 0x64, 0x69, 0x6f, 0x67, 0x72, 0x61, 0x66, 0xed, 0x61]);
-  assert.equal(wordKind(latin), null);
-  assert.equal(wordKind(latin, "informe.txt"), "txt");
-  for (const [bytes, name] of [[odt, "a.odt"], [rtf, "b.rtf"], [latin, "c.txt"]]) {
-    const result = await wordToPdf(bytes, name);
-    assert.ok(result, name);
-    assert.ok((await PDFDocument.load(result.bytes)).getPageCount() >= 1);
+test("saca el texto de .docx, .odt y .rtf con las celdas de tabla en una línea", async () => {
+  for (const [bytes, type] of [[docx, DOCUMENT_MIME.docx], [odt, DOCUMENT_MIME.odt], [rtf, DOCUMENT_MIME.rtf], [doc, DOCUMENT_MIME.doc]]) {
+    const lines = await documentLines(bytes, type);
+    assert.ok(lines, type);
+    for (const piece of ["INFORME RADIOLÓGICO", "Ñúñez", "Pieza 3.6 · Lesión periapical", "“sin otros hallazgos”"]) assert.ok(lines.join("\n").includes(piece), `${type}: ${piece}`);
+    assert.ok(!lines.join("\n").includes("Times New Roman"), "la tabla de fuentes no se cuela al texto");
   }
+  assert.ok((await docxContent(docx)).lines.includes("Pieza 3.6 · Lesión periapical"));
+  assert.equal(docxParagraphs('<w:body><w:p><w:r><w:t>Hola &amp; chao</w:t><w:tab/><w:t xml:space="preserve"> mundo</w:t></w:r></w:p></w:body>')[0], "Hola & chao     mundo");
+  assert.deepEqual(odtParagraphs('<office:body><text:p>Hola<text:s text:c="2"/>mundo</text:p></office:body>'), ["Hola  mundo"]);
+  assert.ok(rtfText("{\\rtf1{\\fonttbl{\\f0 Arial;}}Hola\\par chao}").includes("chao"));
+});
+
+test("un documento dañado o de otro tipo no se lee y no rompe", async () => {
+  assert.equal(await documentLines(doc.slice(0, 600), DOCUMENT_MIME.doc), null);
+  assert.equal(await documentLines(pdf, "application/pdf"), null);
+});
+
+test("la bandeja guarda el Word tal como llega (con su tipo y su extensión) y deja pasar lo demás", () => {
+  const files = pickInboxFiles([
+    { filename: "informe.doc", mimeType: "application/msword", content: doc },
+    { filename: "", mimeType: "", content: docx.buffer.slice(docx.byteOffset, docx.byteOffset + docx.byteLength) },
+    { filename: "informe.odt", content: odt },
+    { filename: "otro.pdf", mimeType: "application/pdf", content: pdf },
+    { filename: "falso.doc", mimeType: "application/msword", content: new TextEncoder().encode("<html>no soy word</html>") },
+  ]);
+  assert.deepEqual(files.map(file => [file.name, file.contentType]), [
+    ["informe.doc", DOCUMENT_MIME.doc], ["informe-2.docx", DOCUMENT_MIME.docx], ["informe.odt", DOCUMENT_MIME.odt], ["otro.pdf", "application/pdf"],
+  ]);
+  assert.deepEqual(files[0].bytes, doc, "los bytes no se tocan");
+  // Por correo un .txt suelto no es un informe; subido a mano sí.
+  const txt = new TextEncoder().encode("Informe en texto");
+  assert.equal(pickInboxFiles([{ filename: "a.txt", content: txt }], { skipSignatureImages: true }).length, 0);
+  assert.equal(pickInboxFiles([{ filename: "a.txt", content: txt }])[0].contentType, "text/plain");
 });
 
 test("la bandeja acepta fotos WebP", () => {
@@ -85,4 +68,22 @@ test("la bandeja acepta fotos WebP", () => {
   const [file] = pickInboxFiles([{ filename: "", content: webp }]);
   assert.equal(file.contentType, "image/webp");
   assert.equal(file.name, "informe-1.webp");
+});
+
+test("un documento se descarga con su nombre y extensión; PDF e imágenes se ven dentro de la app", () => {
+  assert.ok(isDocumentType(DOCUMENT_MIME.docx) && !isDocumentType("application/pdf"));
+  assert.equal(documentExtension(DOCUMENT_MIME.doc), ".doc");
+  assert.equal(documentLabel(DOCUMENT_MIME.docx), "Word");
+  assert.equal(fileDisposition("application/pdf", "x.pdf"), "inline");
+  assert.equal(fileDisposition("image/png", "x.png"), "inline");
+  assert.match(fileDisposition(DOCUMENT_MIME.doc, "Informe Ñúñez"), /^attachment; filename="Informe Nunez\.doc"; filename\*=UTF-8''Informe%20%C3%91%C3%BA%C3%B1ez\.doc$/);
+  assert.equal(documentTypeOf(doc, "x"), DOCUMENT_MIME.doc);
+});
+
+test("el servidor guarda y lee el archivo original y la IA recibe solo su texto", () => {
+  const src = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  assert.match(src("app/api/inbox/route.ts"), /pickInboxFiles\(\[\{ filename: String\(data\.get\("name"\)/);
+  assert.match(src("app/api/images/route.ts"), /documentTypeOf\(/);
+  assert.match(src("app/api/inbox/[id]/route.ts"), /fileDisposition\(row\.content_type, row\.name\)/);
+  assert.match(src("app/report-ai.ts"), /isDocumentType\(contentType\)[\s\S]*documentLines\(bytes, contentType\)/);
 });

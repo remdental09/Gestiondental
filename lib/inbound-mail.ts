@@ -1,6 +1,9 @@
 /** Reglas puras de la bandeja de informes por correo (informes@speakdent.cl). */
+import { DOCUMENT_TYPES, documentExtension, documentTypeOf } from "./word-report.ts";
 export const INBOX_ADDRESS = "informes@speakdent.cl";
 export const INBOX_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
+/** Además de PDF e imágenes, documentos de texto que se guardan tal como llegan (Word, LibreOffice, RTF, .txt). */
+export const INBOX_DOCUMENT_TYPES = DOCUMENT_TYPES;
 export const INBOX_MAX_BYTES = 10 * 1024 * 1024;
 export const INBOX_MAX_RAW_BYTES = 25 * 1024 * 1024;
 export const INBOX_MAX_ATTACHMENTS = 5;
@@ -30,7 +33,7 @@ export type MailAttachment = {
   contentId?: string | null;
   related?: boolean | null;
 };
-export type InboxFile = { name: string; contentType: typeof INBOX_TYPES[number]; bytes: Uint8Array };
+export type InboxFile = { name: string; contentType: string; bytes: Uint8Array };
 
 const sniff = (bytes: Uint8Array): typeof INBOX_TYPES[number] | null => {
   if (bytes.length > 5 && String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-") return "application/pdf";
@@ -41,7 +44,7 @@ const sniff = (bytes: Uint8Array): typeof INBOX_TYPES[number] | null => {
 };
 const cleanName = (raw: string | null | undefined, index: number, type: string) => {
   const base = (raw ?? "").replace(/[\\/\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
-  return base || `informe-${index + 1}.${type === "application/pdf" ? "pdf" : type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg"}`;
+  return base || `informe-${index + 1}${documentExtension(type) || `.${type === "application/pdf" ? "pdf" : type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg"}`}`;
 };
 
 /** Ancho y alto de un PNG o JPG leídos de su cabecera, sin decodificar la imagen; null si no se pueden leer. */
@@ -94,7 +97,7 @@ export function isSignatureImage(bytes: Uint8Array, attachment: Pick<MailAttachm
 }
 
 /**
- * Adjuntos aceptables: PDF, JPG, PNG o WebP (según su contenido real, no solo su tipo declarado), de hasta 10 MB; como máximo 5.
+ * Adjuntos aceptables: PDF, JPG, PNG, WebP, Word, LibreOffice, RTF o .txt (según su contenido real, no solo su tipo declarado), de hasta 10 MB; como máximo 5.
  * En los correos (`skipSignatureImages`) se descartan antes los logos y las imágenes de la firma, que no cuentan para el máximo.
  */
 export function pickInboxFiles(attachments: readonly MailAttachment[], options: { skipSignatureImages?: boolean } = {}): InboxFile[] {
@@ -104,8 +107,10 @@ export function pickInboxFiles(attachments: readonly MailAttachment[], options: 
     if (typeof attachment.content === "string") continue;
     const bytes = attachment.content instanceof Uint8Array ? attachment.content : new Uint8Array(attachment.content);
     if (!bytes.length || bytes.length > INBOX_MAX_BYTES) continue;
-    const contentType = sniff(bytes);
+    const contentType = sniff(bytes) ?? documentTypeOf(bytes, attachment.filename ?? "");
     if (contentType && options.skipSignatureImages && isSignatureImage(bytes, attachment)) continue;
+    // Un .txt suelto en un correo casi nunca es el informe: por correo solo se aceptan los que se suben a mano.
+    if (contentType === "text/plain" && options.skipSignatureImages) continue;
     if (contentType) files.push({ name: cleanName(attachment.filename, files.length, contentType), contentType, bytes });
   }
   return files;

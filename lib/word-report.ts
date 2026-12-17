@@ -1,15 +1,14 @@
 /**
  * Informes que los centros radiológicos y médicos mandan en Word (.doc, .docx), LibreOffice (.odt), RTF o texto (.txt).
- * La bandeja y la ficha guardan PDF o imágenes, así que el documento se pasa a un PDF con su texto (y, en .docx y .odt,
- * las imágenes que trae) antes de guardarlo o leerlo con IA.
+ * Se guardan tal como llegan (17-dic-2026, pedido del usuario: «que los deje en lo que vengan»). Aquí se reconocen por
+ * su contenido y se saca su texto, que es lo que lee la IA (OpenAI solo lee PDF e imágenes como archivo).
  * Funciona igual en el navegador y en el Worker: no usa nada de Node ni programas externos.
  */
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 
 export type WordKind = "docx" | "doc" | "odt" | "rtf" | "txt";
 /** Lo que el selector de archivos debe ofrecer además de PDF e imágenes. */
 export const WORD_ACCEPT = ".doc,.docx,.odt,.rtf,.txt,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text,application/rtf,text/rtf,text/plain";
-/** ¿El nombre parece un documento de texto que se pasa a PDF? (para el navegador, antes de leer el contenido). */
+/** ¿El nombre parece un documento de texto (Word, LibreOffice, RTF, .txt)? Para el navegador, antes de leer el contenido. */
 export const looksLikeTextDocument = (name: string) => /\.(docx?|odt|rtf|txt)$/i.test(name);
 
 /**
@@ -33,8 +32,6 @@ export function wordKind(bytes: Uint8Array, name = ""): WordKind | null {
   return null;
 }
 
-/** Nombre del PDF que reemplaza al documento: «informe.docx» → «informe.pdf». */
-export const pdfNameFor = (name: string) => (name.replace(/\.(docx?|odt|rtf|txt)$/i, "").trim() || "informe") + ".pdf";
 
 // ───────────────────────────── .docx (ZIP + XML) ─────────────────────────────
 
@@ -93,7 +90,7 @@ export function docxParagraphs(xml: string): string[] {
   return tidy(lines);
 }
 
-export async function docxContent(bytes: Uint8Array): Promise<{ lines: string[]; images: Uint8Array[] }> {
+export async function docxContent(bytes: Uint8Array): Promise<{ lines: string[] }> {
   const entries = zipEntries(bytes);
   const main = entries.get("word/document.xml");
   if (!main) throw new Error("sin documento");
@@ -102,13 +99,7 @@ export async function docxContent(bytes: Uint8Array): Promise<{ lines: string[];
   const header: string[] = [];
   for (const name of parts.filter(name => name.includes("header"))) header.push(...docxParagraphs(new TextDecoder().decode(await unzip(bytes, entries.get(name)!))));
   const lines = [...new Set(header)].concat(docxParagraphs(xml));
-  const images: Uint8Array[] = [];
-  for (const [name, entry] of entries) {
-    if (!/^word\/media\/[^/]+\.(png|jpe?g)$/i.test(name) || images.length >= 12) continue;
-    const image = await unzip(bytes, entry).catch(() => null);
-    if (image && image.length > 8 * 1024) images.push(image);
-  }
-  return { lines, images };
+  return { lines };
 }
 
 // ─────────────────────────── .doc (Word 97-2003, OLE) ───────────────────────────
@@ -225,16 +216,10 @@ function insideCell(xml: string, at: number): boolean {
   return open > close;
 }
 
-async function odtContent(bytes: Uint8Array): Promise<{ lines: string[]; images: Uint8Array[] }> {
+async function odtContent(bytes: Uint8Array): Promise<{ lines: string[] }> {
   const entries = zipEntries(bytes);
   const lines = odtParagraphs(new TextDecoder().decode(await unzip(bytes, entries.get("content.xml")!)));
-  const images: Uint8Array[] = [];
-  for (const [name, entry] of entries) {
-    if (!/^Pictures\/[^/]+\.(png|jpe?g)$/i.test(name) || images.length >= 12) continue;
-    const image = await unzip(bytes, entry).catch(() => null);
-    if (image && image.length > 8 * 1024) images.push(image);
-  }
-  return { lines, images };
+  return { lines };
 }
 
 // ─────────────────────────────── .rtf ───────────────────────────────
@@ -280,7 +265,7 @@ export function rtfText(source: string): string {
 
 const decodeText = (bytes: Uint8Array) => { try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return Array.from(bytes, cp1252).join(""); } };
 
-// ─────────────────────────────── PDF ───────────────────────────────
+// ─────────────────────────────── Texto ───────────────────────────────
 
 function tidy(lines: string[]): string[] {
   const out: string[] = [];
@@ -293,81 +278,46 @@ function tidy(lines: string[]): string[] {
   return out;
 }
 
-const WIN_ANSI_EXTRA = new Set("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ");
-/** La letra estándar del PDF solo trae Latin-1 y algunos signos: lo demás se cambia por algo legible. */
-const printable = (text: string) => text.replace(/[\u2010\u2011\u2212]/g, "-").replace(/[\u2022\u25cf\u25aa\uf0b7]/g, "•").replace(/[^\u0020-\u007e\u00a0-\u00ff]/g, ch => WIN_ANSI_EXTRA.has(ch) ? ch : "");
+/** Tipo con que se guarda cada documento (lo que el navegador usa para abrirlo con Word, Pages o LibreOffice). */
+export const DOCUMENT_MIME: Record<WordKind, string> = {
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  odt: "application/vnd.oasis.opendocument.text",
+  rtf: "application/rtf",
+  txt: "text/plain",
+};
+export const DOCUMENT_TYPES = Object.values(DOCUMENT_MIME);
+export const isDocumentType = (contentType: string) => DOCUMENT_TYPES.includes(contentType);
+const kindOfType = (contentType: string) => (Object.keys(DOCUMENT_MIME) as WordKind[]).find(kind => DOCUMENT_MIME[kind] === contentType) ?? null;
+/** Extensión del archivo según su tipo guardado («.docx»), o "" si no es un documento de texto. */
+export const documentExtension = (contentType: string) => { const kind = kindOfType(contentType); return kind ? "." + kind : ""; };
+/** Nombre corto para mostrar: «Word», «LibreOffice», «RTF», «texto». */
+export const documentLabel = (contentType: string) => { const kind = kindOfType(contentType); return kind === "doc" || kind === "docx" ? "Word" : kind === "odt" ? "LibreOffice" : kind === "rtf" ? "RTF" : "texto"; };
 
-function wrap(line: string, font: PDFFont, size: number, width: number): string[] {
-  const words = line.split(/(\s+)/), out: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const next = current + word;
-    if (font.widthOfTextAtSize(next, size) <= width || !current.trim()) { current = next; continue; }
-    out.push(current.trimEnd()); current = word.trimStart();
-  }
-  // Una palabra más larga que la línea (una URL) se corta a la fuerza.
-  for (const piece of [current]) {
-    let rest = piece;
-    while (font.widthOfTextAtSize(rest, size) > width && rest.length > 1) {
-      let cut = rest.length - 1;
-      while (cut > 1 && font.widthOfTextAtSize(rest.slice(0, cut), size) > width) cut--;
-      out.push(rest.slice(0, cut)); rest = rest.slice(cut);
-    }
-    out.push(rest);
-  }
-  return out;
-}
+/** Tipo real del documento según su contenido (y el nombre, para .txt); null si no es uno de estos documentos. */
+export const documentTypeOf = (bytes: Uint8Array, name = "") => { const kind = wordKind(bytes, name); return kind ? DOCUMENT_MIME[kind] : null; };
 
-/** Arma el PDF con el texto del informe y, al final, sus imágenes. Lleva una nota de que viene de un Word. */
-export async function textToPdf(lines: string[], images: Uint8Array[], originalName: string): Promise<Uint8Array> {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle(pdfNameFor(originalName)); pdf.setProducer("SpeakDent"); pdf.setCreator("SpeakDent · informe recibido en Word");
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const [pageW, pageH, margin, size, lead] = [595.28, 841.89, 56, 10.5, 14.5];
-  let page = pdf.addPage([pageW, pageH]), y = pageH - margin;
-  const note = printable(`Convertido a PDF por SpeakDent desde «${originalName}». Se conserva el texto; el diseño original puede verse distinto.`);
-  for (const part of wrap(note, font, 8, pageW - margin * 2)) { page.drawText(part, { x: margin, y, size: 8, font, color: rgb(0.45, 0.43, 0.5) }); y -= 11; }
-  y -= 10;
-  for (const line of lines) {
-    for (const part of line.trim() ? wrap(printable(line), font, size, pageW - margin * 2) : [""]) {
-      if (y < margin) { page = pdf.addPage([pageW, pageH]); y = pageH - margin; }
-      if (part) page.drawText(part, { x: margin, y, size, font, color: rgb(0.1, 0.1, 0.12) });
-      y -= lead;
-    }
-  }
-  for (const bytes of images) {
-    const image = await (bytes[0] === 0x89 ? pdf.embedPng(bytes) : pdf.embedJpg(bytes)).catch(() => null);
-    if (!image) continue;
-    const scale = Math.min((pageW - margin * 2) / image.width, (pageH - margin * 2) / image.height, 1);
-    const w = image.width * scale, h = image.height * scale;
-    if (y - h < margin) { page = pdf.addPage([pageW, pageH]); y = pageH - margin; }
-    page.drawImage(image, { x: margin, y: y - h, width: w, height: h });
-    y -= h + 16;
-  }
-  return pdf.save();
-}
-
-/** Convierte un .doc, .docx, .odt, .rtf o .txt en PDF. Devuelve null si no es un Word o no se pudo leer (cifrado, dañado, vacío). */
-export async function wordToPdf(bytes: Uint8Array, name: string): Promise<{ bytes: Uint8Array; name: string } | null> {
-  const kind = wordKind(bytes, name);
+/** Líneas de texto del documento, sin formato. null si no se pudo leer (cifrado, dañado o vacío). */
+export async function documentLines(bytes: Uint8Array, contentType: string): Promise<string[] | null> {
+  const kind = kindOfType(contentType);
   if (!kind) return null;
   try {
-    const { lines, images } = kind === "docx" ? await docxContent(bytes)
-      : kind === "odt" ? await odtContent(bytes)
-      : { lines: tidy((kind === "doc" ? docText(bytes) : kind === "rtf" ? rtfText(Array.from(bytes, b => String.fromCharCode(b)).join("")) : decodeText(bytes)).replace(/\r\n?/g, "\n").split("\n")), images: [] };
-    if (!lines.some(line => line.trim()) && !images.length) return null;
-    return { bytes: await textToPdf(lines, images, name || `informe.${kind}`), name: pdfNameFor(name || "informe") };
+    const lines = kind === "docx" ? (await docxContent(bytes)).lines
+      : kind === "odt" ? (await odtContent(bytes)).lines
+      : tidy((kind === "doc" ? docText(bytes) : kind === "rtf" ? rtfText(Array.from(bytes, b => String.fromCharCode(b)).join("")) : decodeText(bytes)).replace(/\r\n?/g, "\n").split("\n"));
+    return lines.some(line => line.trim()) ? lines : null;
   } catch { return null; }
 }
 
-/** Para la bandeja: cada adjunto Word, LibreOffice, RTF o texto se cambia por su PDF; el resto pasa igual. */
-export async function wordAttachmentsAsPdf<T extends { filename?: string | null; mimeType?: string | null; content: ArrayBuffer | Uint8Array | string }>(attachments: readonly T[]): Promise<T[]> {
-  const out: T[] = [];
-  for (const attachment of attachments) {
-    if (typeof attachment.content === "string") { out.push(attachment); continue; }
-    const bytes = attachment.content instanceof Uint8Array ? attachment.content : new Uint8Array(attachment.content);
-    const converted = wordKind(bytes, attachment.filename ?? "") ? await wordToPdf(bytes, attachment.filename ?? "") : null;
-    out.push(converted ? { ...attachment, filename: converted.name, mimeType: "application/pdf", content: converted.bytes } : attachment);
-  }
-  return out;
+/**
+ * Cómo se entrega el archivo al abrirlo: PDF e imágenes se ven dentro de la app; un documento se descarga con su nombre
+ * (y su extensión), para que el teléfono o el computador lo abra con Word, Pages o LibreOffice.
+ */
+export function fileDisposition(contentType: string, name: string): string {
+  if (!isDocumentType(contentType)) return "inline";
+  const extension = documentExtension(contentType);
+  const base = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").trim() || "informe";
+  const full = base.toLowerCase().endsWith(extension) ? base : base + extension;
+  const ascii = full.normalize("NFD").replace(/[^\x20-\x7e]/g, "").replace(/"/g, "") || "informe" + extension;
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(full)}`;
 }

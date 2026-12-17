@@ -105,7 +105,7 @@ export function PatientImages({ active, patientName, patientId, images, voiceFoc
   const save = useCallback(async (files: File[], as: ClinicalImage["kind"], description: string, tooth: ImageTooth | null = selectedTooth) => {
     if (!files.length) return;
     if (!patientImageHasCapacity(images.length, files.length, MAX_IMAGES)) throw new Error(`Máximo ${MAX_IMAGES} imágenes por paciente.`);
-    if (files.some(file => !formats.includes(file.type))) throw new Error("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten.");
+    if (files.some(file => !formats.includes(file.type) && !looksLikeTextDocument(file.name))) throw new Error("Selecciona archivos JPG, PNG, WebP, PDF, Word, LibreOffice o RTF. Las series DICOM no se admiten.");
     if (files.some(file => file.size > MAX_SIZE)) throw new Error("Cada archivo debe pesar menos de 12 MB.");
     await onAdd(files, as, description.trim(), tooth);
   }, [images.length, onAdd, selectedTooth]);
@@ -211,16 +211,9 @@ export function PatientImages({ active, patientName, patientId, images, voiceFoc
       if (!photo) { setError("No pude abrir esa foto HEIC. Compártela como JPG y súbela de nuevo."); return; }
       file = photo;
     }
-    // Hay centros que mandan el informe en Word, LibreOffice, RTF o texto: se pasa a PDF aquí mismo, con su texto, y sigue el camino de siempre.
-    if (!(REPORT_TYPES as readonly string[]).includes(file.type) && looksLikeTextDocument(file.name) && file.size <= REPORT_MAX_BYTES) {
-      setChecked("Pasando el documento a PDF…");
-      const { wordToPdf } = await import("@/lib/word-report");
-      const converted = await wordToPdf(new Uint8Array(await file.arrayBuffer()), file.name).catch(() => null);
-      setChecked("");
-      if (!converted) { setError("No pude leer ese documento. Ábrelo y guárdalo como PDF («Archivo» → «Guardar como» → PDF), y súbelo de nuevo."); return; }
-      file = new File([converted.bytes as BlobPart], converted.name, { type: "application/pdf" });
-    }
-    if (!(REPORT_TYPES as readonly string[]).includes(file.type)) { setError("El informe debe ser PDF, Word, LibreOffice, RTF, texto, o una foto JPG, PNG, WebP o HEIC."); return; }
+    // Word, LibreOffice, RTF o texto: se guardan tal como llegan (el navegador a veces no informa su tipo).
+    const isText = !(REPORT_TYPES as readonly string[]).includes(file.type) && looksLikeTextDocument(file.name);
+    if (!isText && !(REPORT_TYPES as readonly string[]).includes(file.type)) { setError("El informe debe ser PDF, Word, LibreOffice, RTF, texto, o una foto JPG, PNG, WebP o HEIC."); return; }
     if (file.size > Math.min(MAX_SIZE, REPORT_MAX_BYTES)) { setError("El informe debe pesar menos de 10 MB."); return; }
     if (!patientImageHasCapacity(images.length, 1, MAX_IMAGES)) { setError(`Máximo ${MAX_IMAGES} imágenes por paciente.`); return; }
     setError(""); busyRef.current = true; setBusy(true); setChecked("Leyendo el informe…");
