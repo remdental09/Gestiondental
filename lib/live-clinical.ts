@@ -1,4 +1,4 @@
-import { APPOINTMENT_WHATSAPP, appointmentWhatsAppFunction } from "@/lib/niza-appointment-message";
+import { appointmentWhatsAppFunction } from "@/lib/niza-appointment-message";
 import { alertsTool } from "@/lib/niza-alerts-tool";
 import { preferenceTool } from "@/lib/niza-preference-tool";
 import { visitTool, treatmentTool } from "@/lib/live-clinical-visit";
@@ -25,7 +25,7 @@ import { liveBudgetFunctions } from "@/lib/live-budget";
 import { amendClinicalReviewFunction, evolutionGuideFunction } from "@/lib/live-evolution-guide";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "set_appointment_status", "save_periodontal_exam", "create_agenda_block", "remove_agenda_block"];
-const liveReads = [APPOINTMENT_WHATSAPP, "list_agenda", "agenda_confirmations", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "list_budget_treatments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments", "list_agenda_blocks", "preview_agenda_block"];
+const liveReads = ["list_agenda", "agenda_confirmations", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "list_budget_treatments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments", "list_agenda_blocks", "preview_agenda_block"];
 export const liveNames = new Set([...liveReads, ...liveWrites]);
 
 export async function clinicalRpc(ownerId: string, method: string, params: unknown) {
