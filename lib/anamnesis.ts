@@ -131,7 +131,7 @@ export function anamnesisAlerts(a: Anamnesis): string[] {
 
 const PREGNANCY: Record<string, string> = { no: "No", embarazada: "Embarazada", lactancia: "En lactancia", "no-aplica": "No aplica" };
 
-/** Líneas legibles «etiqueta → valor» solo de lo registrado, para la vista rápida al pasar el mouse. */
+/** Líneas legibles «etiqueta → valor» solo de lo registrado y afirmativo (sin los «No»), para la vista rápida al pasar el mouse. */
 export function anamnesisSummary(a: Anamnesis): Array<[string, string]> {
   const yes = (v: YesNo) => v === "si" ? "Sí" : v === "no" ? "No" : "";
   const rows: Array<[string, string]> = [
@@ -142,7 +142,8 @@ export function anamnesisSummary(a: Anamnesis): Array<[string, string]> {
     ["Bruxismo", yes(a.bruxism)], ["Sangrado de encías", yes(a.gumBleeding)], ["Última visita dental", a.lastDentalVisit],
     ["Antecedentes odontológicos", a.dentalHistory], ["Observaciones", splitDenied(a.observations).rest],
   ];
-  return rows.filter(([, v]) => v);
+  // Los «No» (y «No aplica») no aportan: se ve solo lo que el paciente sí tiene o declaró.
+  return rows.filter(([, v]) => v && !/^(no|no aplica|niega)\.?$/i.test(v.trim()));
 }
 
 /** Separa de las observaciones la lista «Niega: a, b, c.» (declaración del preingreso): lo negado no es relevante a primera vista. */

@@ -111,3 +111,9 @@ test("la vista de antecedentes no muestra lo negado, pero la declaración lo con
   assert.doesNotMatch(obs, /Niega|diabetes/);
   assert.match(obs, /Bruxismo: De noche/);
 });
+
+test("el resumen de antecedentes omite los «No» y deja lo afirmativo", async () => {
+  const { anamnesisSummary, emptyAnamnesis } = await import("../lib/anamnesis.ts");
+  const a = { ...emptyAnamnesis(), anticoagulants: "no", bruxism: "no", gumBleeding: "no", smoking: "No", pregnancy: "no-aplica", surgeries: "Apendicitis", medications: "Eutirox 75 mg" };
+  assert.deepEqual(anamnesisSummary(a), [["Medicamentos", "Eutirox 75 mg"], ["Cirugías", "Apendicitis"]]);
+});
