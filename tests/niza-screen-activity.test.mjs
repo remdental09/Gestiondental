@@ -30,8 +30,9 @@ test("los resultados de catálogo se muestran con campos permitidos", () => {
 });
 
 test("agenda muestra el día o la semana solicitada y rechaza fechas inválidas", () => {
-  assert.deepEqual(screenActivity("create_appointment", { day: "2026-12-15" }).target,
-    { kind: "agenda", day: "2026-12-15", view: "day" });
+  assert.deepEqual(screenActivity("create_appointment", { day: "2026-12-15" }), {label:"Agendar cita"});
+  assert.equal(screenActivity("find_patient", {query:"Persona de prueba"}, undefined, true).target,undefined);
+  assert.equal(screenActivity("get_appointment_availability", {day:"2026-12-15"}, undefined, true).target,undefined);
   assert.deepEqual(screenActivity("list_agenda", { from: "2026-12-14", to: "2026-12-20" }).target,
     { kind: "agenda", day: "2026-12-14", view: "week" });
   assert.deepEqual(screenActivity("get_appointment_availability", { day: "2026-02-30" }).target,

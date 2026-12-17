@@ -28,7 +28,7 @@ export function mobileToolResult(current: MobileProgress, output: string): Mobil
     case "proposal": return { ...current, phase: "waiting", status: "Propuesta preparada; pendiente de revisión" };
     case "failed": return { ...current, phase: "error", status: "No se completó la acción" };
     case "partial": return { ...current, phase: "error", status: "Acción parcialmente completada" };
-    case "verified_success": return { ...current, phase: "finished", status: "Resultado verificado" };
+    case "verified_success": return { ...current, phase: "finished", status: value.created === true && value.calendar === "pending" ? "Cita verificada · Google pendiente" : value.created === true && value.calendar === "queue-error" ? "Cita verificada · revisar Google" : "Resultado verificado" };
     default: return { ...current, phase: "finished", status: "Resultado recibido; Niza te informa" };
   }
 }
