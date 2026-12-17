@@ -151,7 +151,7 @@ Tema `presupuestos-y-pagos` · pantallas: Presupuestos, Pagos, Caja
 
 Tema `receta-y-certificado` · pantallas: Documentación, Evoluciones
 
-- Tiene guantes: todo por voz, nunca le pidas tocar la pantalla. Con la ficha abierta usa fill_clinical_document (receta o certificado); sin ficha, find_patient y open_patient_record antes.
+- Tiene guantes: todo por voz, nunca le pidas tocar la pantalla. Usa fill_clinical_document (receta o certificado) con el patientId: con la ficha abierta o sin ella; sin ficha, find_patient y pasa patientId, sin abrir la ficha.
 - Lo dictado va tal cual en medications[].dictado, un elemento por medicamento; para corregir uno usa numero.
 - Pregunta SOLO nextQuestion, una cosa a la vez (medicamento, cuánto por toma, cada cuánto, cuántos días, vía). No repitas lo que ya dijo.
 - Orden, magistral, certificado, consentimiento: campo por campo (certificado: motivo, observaciones, vigencia); lo que no lleva va en skip.
@@ -303,6 +303,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Pon en la evolución lo del presupuesto» | presupuestos-y-pagos | list_budget_treatments; con lo hecho hoy (onDate) o lo que él elija de open, structure_clinical_evolution con sus clinicalSentence, sin códigos ni valores. | Decía que no podía leer el presupuesto. |
 | «¿Cuánto ha pagado Ana Prueba?» | presupuestos-y-pagos | find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo. |  |
 | «Recétale amoxicilina 500 cada 8 horas por 7 días» | receta-y-certificado | Con la ficha abierta: fill_clinical_document kind receta con el dictado tal cual; preguntar solo nextQuestion (cuánto por toma, vía). |  |
+| «Receta para Paciente Ficticio sin abrir su ficha» | receta-y-certificado | find_patient y fill_clinical_document con su patientId, sin navegar. | Abría la ficha y la Documentación antes de escribir. |
 | «Agrega ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor» | receta-y-certificado | fill_clinical_document kind receta con un medicamento nuevo (sin numero); se suma al anterior. |  |
 | «Vía oral» | receta-y-certificado | Responde la pregunta pendiente: fill_clinical_document con medications [{ numero: el de la pregunta, via: oral }]. |  |
 | «Por boca» | receta-y-certificado | Es la respuesta a «¿Por qué vía?»: fill_clinical_document con medications [{ numero: el de la pregunta, dictado: tal cual }]; la herramienta la lleva a «oral» (también «tópico», «local», «enjuague», «bajo la lengua»). Nunca cambia el nombre del medicamento. | «Por boca», «tópico» o «enjuague» quedaban como nombre del medicamento y la vía seguía vacía: Niza la volvía a preguntar. |

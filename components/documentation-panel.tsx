@@ -32,6 +32,7 @@ import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
 import { applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
+import { DIRECT_DOCUMENT_EVENT } from "@/lib/live-document-direct";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
@@ -268,6 +269,12 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (response.ok && data.documents) setDocumentsState({ patientId, documents: data.documents, error: "" });
     }).catch(() => undefined);
   }, [patientId]);
+  // Niza preparó, emitió o envió un documento de este paciente sin pantalla: la lista abierta se actualiza sola.
+  useEffect(() => {
+    const listen = (event: Event) => { if ((event as CustomEvent<{ patientId?: number }>).detail?.patientId === patientId) refreshDocuments(); };
+    window.addEventListener(DIRECT_DOCUMENT_EVENT, listen);
+    return () => window.removeEventListener(DIRECT_DOCUMENT_EVENT, listen);
+  }, [patientId, refreshDocuments]);
   const act = async (path: string, doc: SavedDocument, done: string) => {
     if (busy) return false;
     setBusy(true); setError(""); setNotice("");
@@ -415,14 +422,14 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       let doc = saved;
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
-        // Enviar implica emitir: la orden expresa de enviar receta o la autorización de otros documentos cubre ambas acciones.
+        // Enviar implica emitir: el «sí» a «¿Emito y envío…?» ya cubre las dos cosas; no se vuelve a preguntar.
         if (args.emit !== true && args.email !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
         try {
           const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
           if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
           doc = data.document;
-          if (args.email === true && briefPrescription(doc.kind) && (doc.patientId !== saved.patientId || doc.kind !== saved.kind || doc.content !== saved.content)) return { done: false, emitted: true, emailed: false, documentId: doc.id, message: "La receta cambió durante la emisión. No se envió; revisa el documento antes de dar otra orden." };
+          if (args.email === true && briefPrescription(doc.kind) && (doc.patientId !== saved.patientId || doc.kind !== saved.kind || doc.content !== saved.content)) return { done:false, emitted:true, emailed:false, documentId:doc.id, message:"La receta cambió durante la emisión. No se envió; revisa el documento." };
           patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
         } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
       }
