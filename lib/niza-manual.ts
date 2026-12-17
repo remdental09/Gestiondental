@@ -218,7 +218,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
       "Orden, magistral, certificado, consentimiento: campo por campo (certificado: motivo, observaciones, vigencia); lo que no lleva va en skip.",
       "Si patientAlerts trae algo relevante (alergias…), puedes mencionarlo en una frase como sugerencia, sin frenar la receta ni pedir justificación. Nunca elijas medicamento, dosis ni duración por tu cuenta.",
       "Recetas: verifica ready sin recitar summary ni folio; pregunta «Receta completa. ¿La guardo?» solo si no ordenó guardar/enviar. Con su orden, save=true y expectedRevision; otros documentos leen summary completo. «Guardada» solo con saved=true.",
-      "list=true: elige folio. Emitir/imprimir: emit=true/print=true. Correo: email=true y documentId sin preguntar antes; una sola pregunta (receta completa: «Receta completa. ¿La envío?»; otros documentos: la habitual) y con su sí, confirmationId. Sin firma: consentimiento pide firma remota; firmado: PDF. Verifica emitted/printed/emailed.",
+      "list=true: elige folio. Impresión local: print=true; PDF: downloadPdf=true. Guarda primero el borrador completo si hace falta, sin otro sí. Verifica printRequested/downloadRequested, no prometas papel. Correo: email=true y documentId sin preguntar antes; una sola pregunta (receta completa: «Receta completa. ¿La envío?»; otros documentos: la habitual) y con su sí, confirmationId. Sin firma: consentimiento pide firma remota; firmado: PDF. Verifica emitted/printed/emailed.",
     ],
   },
   {
