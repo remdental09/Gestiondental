@@ -105,6 +105,7 @@ test("la pantalla del micrófono no es un diálogo (no encierra a las herramient
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   const launcher = panel.slice(panel.indexOf('data-testid="niza-launcher"') - 600, panel.indexOf('data-testid="niza-launcher"') + 40);
   assert.doesNotMatch(launcher, /role="dialog"|aria-modal|alertdialog/);
-  assert.match(panel, /remoteStreamRef\.current = event\.streams\[0\]/);
+  assert.match(panel, /const remote = event\.streams\[0\] \?\? new MediaStream\(\[event\.track\]\);/);
+  assert.match(panel, /remoteStreamRef\.current = remote/);
   assert.match(panel, /audio\.srcObject !== stream\) \{ audio\.srcObject = stream/);
 });

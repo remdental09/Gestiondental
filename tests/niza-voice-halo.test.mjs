@@ -96,8 +96,8 @@ test('unsupported Web Audio never blocks a session', () => {
 
 test('launcher attaches only remote audio and keeps the existing playback and stop button', () => {
   const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
-  assert.match(panel,/voiceHaloRef\.current\?\.attach\(event\.streams\[0\], paintVoiceHalo\)/);
-  assert.match(panel,/audioRef\.current\.srcObject = event\.streams\[0\]/);
+  assert.match(panel,/voiceHaloRef\.current\?\.attach\(remote, paintVoiceHalo\)/);
+  assert.match(panel,/audioRef\.current\.srcObject = remote/);
   assert.match(panel,/voiceHaloRef\.current\?\.close\(\)/);
   assert.match(panel,/data-testid="niza-voice-halo"/);
   assert.match(panel,/drawNizaHalo\(halo,/);
