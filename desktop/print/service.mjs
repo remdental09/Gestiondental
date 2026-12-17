@@ -3,8 +3,11 @@ import {randomBytes,timingSafeEqual} from "node:crypto";
 const ORIGIN="https://speakdent.cl",HOST="127.0.0.1:18763",MAX=15*1024*1024;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const physicalPrinter=name=>typeof name==="string"&&name.length>0&&name.length<=200&&!/[\r\n\0]/.test(name)&&!name.startsWith("-")&&!/print to pdf|pdf|xps|onenote|fax/i.test(name);
-export function createPrintService({printers,submit,token=randomBytes(32).toString("hex")}){
+export function createPrintService({printers,submit,allowedPrinters,token=randomBytes(32).toString("hex")}){
  if(!/^[a-f0-9]{64}$/.test(token))throw Error("Invalid pairing key");
+ const allowed=new Set(allowedPrinters??[]);
+ if(!allowed.size||[...allowed].some(name=>!physicalPrinter(name)))throw Error("Autoriza impresoras físicas concretas antes de iniciar.");
+ const available=async()=>(await printers()).filter(p=>physicalPrinter(p.name)&&allowed.has(p.name));
  let busy=false;const jobs=new Map();
  const server=createServer(async(req,res)=>{
   const send=(status,data)=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(data));};
@@ -14,7 +17,7 @@ export function createPrintService({printers,submit,token=randomBytes(32).toStri
   const auth=req.headers.authorization;
   if(typeof auth!=="string"||!/^Bearer [a-f0-9]{64}$/.test(auth)||!timingSafeEqual(Buffer.from(auth),Buffer.from("Bearer "+token)))return send(401,{ok:false,message:"Empareja SpeakDent Print."});
   try{
-   if(req.method==="GET"&&req.url==="/printers"){const list=(await printers()).filter(p=>physicalPrinter(p.name));return send(200,{ok:true,printers:list.map(p=>({name:p.name,default:!!p.default}))});}
+   if(req.method==="GET"&&req.url==="/printers"){const list=await available();return send(200,{ok:true,printers:list.map(p=>({name:p.name,default:!!p.default}))});}
    if(req.method==="GET"&&req.url?.startsWith("/jobs/")){const id=req.url.slice(6);return send(200,jobs.get(id)??{ok:false,state:"unknown"});}
    if(req.method!=="POST"||req.url!=="/print")return send(404,{ok:false});
    const id=req.headers["x-print-job"],name=decodeURIComponent(String(req.headers["x-printer"]||"")),copies=Number(req.headers["x-copies"]);
@@ -23,7 +26,7 @@ export function createPrintService({printers,submit,token=randomBytes(32).toStri
    if(busy||jobs.size>=1000)return send(409,{ok:false,state:"rejected",message:"Servicio ocupado o límite de trabajos de esta sesión."});
    busy=true;
    try{
-    const list=await printers();if(!list.some(p=>p.name===name&&physicalPrinter(p.name)))return send(409,{ok:false,state:"rejected",message:"La impresora no está disponible."});
+    const list=await available();if(!list.some(p=>p.name===name))return send(409,{ok:false,state:"rejected",message:"La impresora no está disponible."});
     const length=Number(req.headers["content-length"]);if(Number.isFinite(length)&&length>MAX)return send(413,{ok:false,state:"rejected"});
     const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>MAX){send(413,{ok:false,state:"rejected"});req.destroy();return;}chunks.push(chunk);}
     const bytes=Buffer.concat(chunks);if(bytes.subarray(0,5).toString()!=="%PDF-")return send(400,{ok:false,state:"rejected",message:"PDF inválido."});
