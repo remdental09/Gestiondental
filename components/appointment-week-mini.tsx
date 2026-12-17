@@ -73,7 +73,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
                   {blocksOn(blocked.blocks,key).map(b => {
                     const start = Math.max(startHour * 60,toMinutes(b.start)), end = Math.min(endHour * 60,toMinutes(b.end));
                     if(end <= start) return null;
-                    return <span key={"block-"+b.id} title={b.reason+" · "+agendaBlockLabel(b,blocked.boxes)} data-testid="appt-week-block" className="absolute inset-x-0 overflow-hidden break-words border-y border-red-300 bg-red-100 px-1 text-[11px] font-semibold text-red-900" style={{top:top(start),height:Math.max(12,top(end)-top(start))}}>Bloqueado · {b.reason}<br/>{agendaBlockLabel(b,blocked.boxes)}</span>;
+                    return <span key={"block-"+b.id} title={b.reason+" · "+agendaBlockLabel(b,blocked.boxes,blocked.professionals)} data-testid="appt-week-block" className="absolute inset-x-0 overflow-hidden break-words border-y border-red-300 bg-red-100 px-1 text-[11px] font-semibold text-red-900" style={{top:top(start),height:Math.max(12,top(end)-top(start))}}>Bloqueado · {b.reason}<br/>{agendaBlockLabel(b,blocked.boxes,blocked.professionals)}</span>;
                   })}
                   {days[key]!.map(block => (
                     <span key={block.id} className={`absolute inset-x-0 overflow-hidden break-words border-y border-white bg-[#cfd8e8] ${expanded ? "px-1.5 py-1 text-sm" : "px-1 py-0.5 text-xs"} font-medium leading-[1.15] text-[#1f2a44]`} style={{ top: top(block.start), height: Math.max(12, top(block.end) - top(block.start)) }}>{expanded ? `${formatTime(block.start)} ` : ""}{block.title}</span>
