@@ -26,7 +26,7 @@ export async function ensureBoxSchema(database: Db): Promise<void> {
   if (boxSchemaReady) return;
   for (const sql of BOX_SCHEMA_DDL) await database.prepare(sql).run();
   for (const sql of BOX_COLUMNS_DDL) { try { await database.prepare(sql).run(); } catch (cause) {
-    if (!/duplicate column name/i.test(String(cause)) && !(/no such table: appointments/i.test(String(cause)) && sql.startsWith("ALTER TABLE appointments "))) throw cause;
+    if (!/duplicate column name/i.test(String(cause)) && !(/no such table: appointments/i.test(String(cause)) && /^ALTER TABLE appointments\s/i.test(sql))) throw cause;
   } }
   boxSchemaReady = true;
 }
