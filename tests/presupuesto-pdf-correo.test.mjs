@@ -80,3 +80,16 @@ test("PDF con cantidades, precios decimales y descuento fijo", async () => {
     assert.ok(await pageCount(bytes) >= 1);
   }
 });
+
+test('QR de presupuesto y habilitación en los tres formatos; mismos bytes con la misma emisión', async () => {
+  const verification = { url: 'https://speakdent.cl/api/verificar?b=12345678901234567890123456789012', code: 'ABCD-1234-EF56' };
+  const habilitacion = { url: 'https://www.superdesalud.gob.cl/', regSis: '12345' };
+  for (const mode of ['detailed', 'total', 'no-prices']) {
+    const input = { ...base, mode, issuedAt: new Date('2026-12-17T16:00:00Z'), budget: { id: 123, title: 'Plan ficticio', date: '17 dic 2026', items: sample(30) } };
+    const bytes = await buildBudgetPdf({ ...input, verification, habilitacion });
+    const repeated = await buildBudgetPdf({ ...input, verification, habilitacion });
+    assert.deepEqual(bytes, repeated);
+    assert.ok(await pageCount(bytes) >= 2);
+    assert.ok(bytes.length > (await buildBudgetPdf(input)).length);
+  }
+});

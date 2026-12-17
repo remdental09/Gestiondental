@@ -1,4 +1,6 @@
 import { loadProfile } from "@/app/clinician-profile-db";
+import { loadApprovedRegistrations } from "@/app/prestador-db";
+import { registerBudgetVerification } from "@/app/budget-verification-db";
 import { loadClinic } from "@/app/clinic-profile-db";
 import { loadBudgetFormat } from "@/app/budget-format-db";
 import { loadDocumentMark, loadPrintableStamp, loadStampLayout } from "@/app/document-mark-db";
@@ -43,17 +45,20 @@ export async function renderBudgetPdf(ownerId: string, budgetId: number, mode: B
   const author = authorDb ? await budgetAuthorOf(authorDb as unknown as TeamDb, ownerId, budgetId).catch(() => { throw new Error("No pude confirmar qué profesional armó este presupuesto. Intenta de nuevo en un momento."); }) : null;
   const professionalId = author || ownerId;
   const data = decodeBudgetData(budget.items);
-  const [profile, sender, space, format, clinic, documentMark, stampMark, stampLayout] = await Promise.all([
+  const [profile, sender, space, format, clinic, documentMark, stampMark, stampLayout, regs, verification] = await Promise.all([
     loadProfile(professionalId).catch(() => null), getSender(ownerId).catch(() => null),
     professionalId === ownerId ? Promise.resolve(null) : loadProfile(ownerId).catch(() => null),
     // Formato de quien armó el presupuesto; logo de la clínica (el espacio), no de la consulta personal del colega.
     loadBudgetFormat(professionalId).catch(() => ({ ...DEFAULT_FORMAT })), loadClinic(ownerId).catch(() => null), loadDocumentMark(professionalId).catch(() => ""), loadPrintableStamp(professionalId).catch(() => ""), loadStampLayout(professionalId).catch(() => null),
+    loadApprovedRegistrations([professionalId]).catch(() => new Map()), registerBudgetVerification(ownerId, professionalId, budget, mode),
   ]);
   // El nombre de la clínica es el del espacio (cuyo correo envía), no el de la consulta personal del profesional.
   const clinicName = (professionalId === ownerId ? profile?.clinicName : space?.clinicName) || undefined;
   // Un diseño en borrador (vista previa antes de guardar) solo vale para quien armó el presupuesto: nadie ve el PDF «de otro» con su propio diseño.
   const { format: pdfFormat, editable } = formatForPdf(format, draft, professionalId);
+  const reg = regs.get(professionalId);
   const pdfInput:BudgetPdfInput = {
+    verification, habilitacion: reg?.qrUrl ? { url: reg.qrUrl, regSis: reg.regSis } : undefined,
     budget: { id: budget.id, title: budget.title, date: displayDate(budget.createdAt), isAlternative: data.isAlternative, items: data.items },
     patientName: patient.name, patientDocument: patient.rut?.trim() || undefined,
     professionalName: profile ? displayName(profile) : undefined, professionalSpecialty: profile?.specialty || undefined, professionalDocument: profile?.rut || undefined,

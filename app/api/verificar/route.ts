@@ -1,6 +1,7 @@
 // Verificación PÚBLICA de un documento emitido (QR de la receta, certificado o consentimiento). No usa sesión: solo un código secreto largo.
 // Muestra tipo, profesional, clínica, fecha y estado. Nunca datos clínicos ni del paciente.
 import { and, eq } from "drizzle-orm";
+import { lookupBudgetVerification } from "@/app/budget-verification-db";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { getDb } from "@/db";
 import { consentSignatures, patientDocuments } from "@/db/schema";
@@ -14,10 +15,10 @@ export const runtime = "edge";
 export const dynamic = "force-dynamic";
 
 const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const page = (title: string, body: string, status = 200) => new Response(
+const page = (title: string, body: string, status = 200, budget = false) => new Response(
   `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title></head>` +
   `<body style="margin:0;background:#f9f4ef;font-family:Arial,Helvetica,sans-serif;color:#37353e"><div style="max-width:480px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #efe9e3">${body}</div>` +
-  `<p style="font-size:12px;line-height:1.5;color:#6e6b7b;margin:16px 4px 0">Esta verificación confirma que el documento fue emitido desde Gestión Dental y que su registro no fue modificado. No es una firma electrónica avanzada ni reemplaza una receta electrónica retenida.</p></div></body></html>`,
+  `<p style="font-size:12px;line-height:1.5;color:#6e6b7b;margin:16px 4px 0">${budget ? "Este QR permite comparar el registro del presupuesto en SpeakDent. No comprueba que una copia impresa o PDF no haya sido alterada, ni acredita aceptación, pago o vigencia comercial." : "Esta verificación confirma que el documento fue emitido desde Gestión Dental y que su registro no fue modificado. No es una firma electrónica avanzada ni reemplaza una receta electrónica retenida."}</p></div></body></html>`,
   { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" } });
 
 const notFound = () => page("Documento no encontrado", `<h1 style="font-size:20px;margin:0 0 8px">No encontramos este documento</h1><p style="margin:0">El código no corresponde a un documento emitido. Si lo recibiste impreso, desconfía y consulta directamente con el profesional.</p>`, 404);
@@ -30,7 +31,19 @@ const BADGE: Record<VerificationState, { color: string; bg: string; title: strin
   "no-emitido": { color: "#7f1d1d", bg: "#fee2e2", title: "Documento no emitido", text: "Este código no corresponde a un documento emitido." },
 };
 
+async function verifyBudget(token: string) {
+  try {
+    const record = await lookupBudgetVerification(token);
+    if (!record) return page("Presupuesto no encontrado", "<h1>No encontramos este presupuesto</h1>", 404, true);
+    const title = record.state === "current" ? "Registro de presupuesto confirmado" : record.state === "changed" ? "El registro del presupuesto cambió" : "El presupuesto ya no está disponible";
+    const description = record.state === "current" ? "El registro coincide con la versión asociada al código." : "Solicite al profesional una copia actualizada.";
+    return page("Verificación · Presupuesto", `<h1 style="font-size:20px">${esc(title)}</h1><p>${esc(description)}</p><p>Folio N° ${record.folio}</p><p>Código de verificación: ${esc(record.code)}</p>`, 200, true);
+  } catch { return page("Verificación no disponible", "<h1>No pudimos verificar ahora</h1><p>Intente de nuevo en unos minutos.</p>", 503, true); }
+}
+
 export async function GET(request: Request) {
+  const budgetToken = new URL(request.url).searchParams.get("b");
+  if (budgetToken !== null) return verifyBudget(budgetToken);
   await ensureDocumentIssuanceColumns();
   const token = new URL(request.url).searchParams.get("t") ?? "";
   if (!isVerifyToken(token)) return notFound();
