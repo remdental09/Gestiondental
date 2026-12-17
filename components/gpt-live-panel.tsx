@@ -1928,8 +1928,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       // no errores ambiguos de red ni crédito agotado; el guard de servidor sigue siendo obligatorio.
       for (const delay of [1000, 2000, 4000]) {
         if (!resumesMobileCall || response.status !== 409 || !orchestratorRef.current.isCurrent(operationEpoch)) break;
-        const failure = await response.clone().json().catch(() => null);
-        if (failure?.error !== "No se pudo reservar esta conexión de voz. Vuelve a intentarlo.") break;
+        const failure: unknown = await response.clone().json().catch(() => null);
+        if (!failure || typeof failure !== "object" || !("error" in failure) || failure.error !== "No se pudo reservar esta conexión de voz. Vuelve a intentarlo.") break;
         await new Promise(resolve => window.setTimeout(resolve, delay));
         if (!orchestratorRef.current.isCurrent(operationEpoch) || document.visibilityState !== "visible") break;
         response = await openSession();

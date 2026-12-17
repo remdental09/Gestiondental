@@ -31,6 +31,6 @@ test("el bloqueo anterior a confirmar no autoriza llamadas encoladas; se reinten
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  assert.match(panel,/if \(resumeGateAtCall \|\| callResumeConfirmationPendingRef.current\)/);
  assert.match(panel,/response.status !== 409/);
- assert.match(panel,/failure\?\.error !== "No se pudo reservar esta conexión de voz. Vuelve a intentarlo."/);
+ assert.match(panel,/failure\.error !== "No se pudo reservar esta conexión de voz. Vuelve a intentarlo."/);
  assert.match(panel,/response = await openSession\(\)/);
 });
