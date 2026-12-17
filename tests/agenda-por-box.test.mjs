@@ -45,12 +45,12 @@ test('estados de Dentalsoft con su color, y equivalencia con los del Dashboard',
   assert.equal(textOn('#a5bbc7'), '#1f2430'); assert.equal(textOn('#473a6d'), '#ffffff');
 });
 
-test('semana, días y grilla de 15 minutos', () => {
+test('semana, días y grilla de 10 minutos', () => {
   assert.deepEqual(weekOf('2026-11-20'), ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22']);
   assert.equal(weekOf('2026-11-22')[0], '2026-11-16', 'domingo cae en la semana que empezó el lunes');
   assert.equal(weekdayOf('2026-11-21'), 6);
-  assert.deepEqual(cardBox('09:30', 45, 8 * 60, 26), { top: 6 * 26, height: 3 * 26 }, 'alto proporcional a la duración');
-  assert.equal(clockAt(26 * 5 + 3, 8 * 60, 26), '09:15');
+  assert.deepEqual(cardBox('09:30', 45, 8 * 60, 20), { top: 9 * 20, height: 4.5 * 20 }, 'alto proporcional a la duración');
+  assert.equal(clockAt(20 * 7 + 3, 8 * 60, 20), '09:10');
   assert.deepEqual(dayRange([], '2026-11-20', []), { from: 480, to: 1200 });
   assert.deepEqual(dayRange([], '2026-11-20', [{ start: '07:15', minutes: 30 }, { start: '20:30', minutes: 60 }]), { from: 420, to: 1320 });
 });

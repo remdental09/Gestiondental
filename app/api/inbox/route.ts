@@ -57,9 +57,9 @@ export async function POST(request: Request) {
     const file = data.get("file"), kind = String(data.get("kind") ?? "");
     if (!(file instanceof Blob) || !["", "examen", "pase"].includes(kind)) return fail("Archivo no válido.");
     if (!file.size || file.size > INBOX_MAX_BYTES) return fail("Usa un archivo de hasta 10 MB.", 413);
-    // Se mira el contenido real, no solo la extensión: la misma regla que para los adjuntos del correo.
+    // Se mira el contenido real, no solo la extensión: la misma regla que para los adjuntos del correo. Un Word queda como Word.
     const [picked] = pickInboxFiles([{ filename: String(data.get("name") ?? ""), content: await file.arrayBuffer() }]);
-    if (!picked) return fail("Usa un archivo PDF, JPG o PNG.");
+    if (!picked) return fail("Usa un archivo PDF, Word, LibreOffice, RTF, texto, JPG, PNG o WebP.");
     const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM report_inbox WHERE owner_id = ?").bind(ownerId).first<{ n: number }>();
     if ((pending?.n ?? 0) >= INBOX_MAX_PENDING) return fail("Tienes muchos archivos sin asignar. Asigna o descarta algunos.", 409);
     const quota = await checkUploadQuota(env.DB as unknown as QuotaDb, ownerId, picked.bytes.length);

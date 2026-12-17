@@ -1,4 +1,5 @@
 import type { ClinicalImage } from "../app/clinical-data.ts";
+import { isDocumentType } from "./word-report.ts";
 import { RADIOGRAPH_TYPES } from "./patient-image-view.ts";
 import { isReportNote } from "./report-reading.ts";
 
@@ -7,6 +8,8 @@ export type ImageLeaf = { id: string; label: string; images: ClinicalImage[] };
 export type ImageBranch = { id: "radiografias" | "tomografia" | "medicos" | "documentos" | "otras"; label: string; count: number; leaves: ImageLeaf[] };
 
 const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+/** Word, LibreOffice, RTF o texto guardados tal como llegaron. */
+export const isDocumentImage = (image: Pick<ClinicalImage, "contentType">) => isDocumentType(image.contentType);
 export const isPdfImage = (image: Pick<ClinicalImage, "contentType" | "name">) => image.contentType === "application/pdf" || image.name.toLowerCase().endsWith(".pdf");
 
 /** Orden importa: «serie periapical» contiene «periapical» y «telerradiografía lateral» no debe caer en otra hoja. */
@@ -34,6 +37,7 @@ const branchOf = (image: ClinicalImage): { branch: ImageBranch["id"]; leaf: stri
   if (image.kind === "Pase médico") return { branch: "medicos", leaf: "Pases médicos" };
   if (isReportNote(image.note)) return { branch: "documentos", leaf: "Informes" };
   if (isPdfImage(image)) return { branch: "documentos", leaf: "PDF" };
+  if (isDocumentImage(image)) return { branch: "documentos", leaf: "Word y otros" };
   if (image.kind === "Radiografía") return { branch: "radiografias", leaf: radiographLeaf(`${image.note} ${image.name}`) };
   if (image.kind === "Captura CBCT") return { branch: "tomografia", leaf: cutLeaf(image.note) };
   return { branch: "otras", leaf: String(image.kind) };

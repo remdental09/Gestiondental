@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { chileToFdi, universalToFdi } from "@/lib/dictation/proposal";
 import { buildImport, chunkBundles, commonZoneNumber, detectKind, needsNumbering, parseCsv, toRecords, type CsvKind, type Numbering, type Row } from "@/lib/platform-import";
 import { readZip } from "@/lib/zip-reader";
+import { SpeakDentPrintSettings } from "@/components/speakdent-print-settings";
 import { PatientImportPanel } from "@/components/patient-import-panel";
 
 const KIND_LABEL: Record<CsvKind, string> = { pacientes: "Pacientes", planes: "Planes de tratamiento", tratamientos: "Tratamientos de los planes", evoluciones: "Evoluciones", pagos: "Pagos", aranceles: "Aranceles" };
@@ -103,6 +104,7 @@ export function ConfiguracionPanel() {
         <p className="text-sm text-[#6e6b7b]">Ajustes de tu cuenta y de la plataforma.</p>
       </div>
 
+      <SpeakDentPrintSettings />
       <PatientImportPanel />
 
       <section className="space-y-4 rounded-xl border border-[#ece4dd] bg-white p-5" aria-labelledby="importar-titulo">

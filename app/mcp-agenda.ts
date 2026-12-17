@@ -3,7 +3,7 @@ import { readLiveGoogleAgenda, type LiveGoogleAgendaRow } from "@/app/drive-oaut
 import { chileDayTime } from "@/lib/calendar-two-way";
 import { normalizePatientName } from "@/app/patient-identity";
 import { listBoxes } from "@/app/box-db";
-import { freeSlots, type AgendaBlock } from "@/lib/agenda-box";
+import { freeSlots, isAppointmentMinutes, type AgendaBlock } from "@/lib/agenda-box";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { loadAgendaSignals, type AgendaSignals } from "@/app/agenda-signals";
 import { agendaRefOf } from "@/lib/agenda-ref";
@@ -59,7 +59,7 @@ export const agendaAvailabilityTool = {
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD, hoy o una fecha futura" },
     to: { type: "string", description: "Hasta AAAA-MM-DD, máximo 366 días desde from" },
-    minutes: { type: "integer", minimum: 15, maximum: 240, description: "Duración deseada en minutos, múltiplo de 15; si se omite usa la duración configurada" },
+    minutes: { type: "integer", minimum: 10, maximum: 240, description: "Duración deseada en minutos, de 10 a 240 en pasos de 5; si se omite usa la duración configurada" },
     boxId: { type: "integer", description: "Limita la búsqueda a este box, si lo especifica el profesional" },
     professionalId: { type: "integer", description: "Limita la búsqueda a este profesional, si lo especifica el profesional" },
     offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si hay más horarios" },
@@ -111,7 +111,7 @@ export async function searchAgendaAvailability(ownerId: string, input: Record<st
   const span = Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000) + 1;
   if (span > MAX_DAYS) return { error: `El rango máximo es de ${MAX_DAYS} días.` };
   const requestedMinutes = input.minutes === undefined ? null : Number(input.minutes);
-  if (requestedMinutes !== null && (!Number.isSafeInteger(requestedMinutes) || requestedMinutes < 15 || requestedMinutes > 240 || requestedMinutes % 15 !== 0)) return { error: "La duración debe ser de 15 a 240 minutos, en módulos de 15." };
+  if (requestedMinutes !== null && !isAppointmentMinutes(requestedMinutes)) return { error: "La duración debe ser de 10 a 240 minutos, en pasos de 5." };
   const boxId = input.boxId === undefined ? null : Number(input.boxId);
   const professionalId = input.professionalId === undefined ? null : Number(input.professionalId);
   if (boxId !== null && (!Number.isSafeInteger(boxId) || boxId <= 0)) return { error: "Box inválido." };

@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { DOC_KINDS } from "@/lib/report-reading";
+import { fileDisposition } from "@/lib/word-report";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export async function GET(_request: Request, context: Context) {
   if (!row) return fail("Informe no encontrado.", 404);
   const object = await env.BUCKET.get(row.object_key);
   if (!object) return fail("Informe no disponible.", 404);
-  return new Response(object.body, { headers: { "Content-Type": row.content_type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" } });
+  return new Response(object.body, { headers: { "Content-Type": row.content_type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": fileDisposition(row.content_type, row.name) } });
 }
 
 /** Cambia el tipo de un archivo: así pasa de «Imagenología recibida» a «Exámenes y pases», o al revés. */

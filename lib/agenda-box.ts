@@ -1,7 +1,7 @@
 /**
  * Agenda «Día por box» (como Dentalsoft): lógica pura, sin red ni base de datos.
  * Estados con su color, box con tipo y color, horarios por box que generan los cupos libres,
- * bloqueos con repetición y la ubicación de cada tarjeta en la grilla de 15 minutos.
+ * bloqueos con repetición y la ubicación de cada tarjeta en la grilla de 10 minutos.
  */
 import { ATTENDANCE_LABEL, ATTENDANCE_STATUSES, type AttendanceStatus } from "./dashboard.ts";
 import { chileMobile } from "./celular.ts";
@@ -57,7 +57,11 @@ export function textOn(hex: string): string {
   return (0.299 * r + 0.587 * g + 0.114 * b) > 165 ? "#1f2430" : "#ffffff";
 }
 
-export const SLOT_MINUTES = 15;
+/** Módulo estándar de la agenda: 10 minutos para todos (17-dic-2026, pedido del usuario; antes era 15). */
+export const SLOT_MINUTES = 10;
+/** Duración válida de una cita: de 10 min a 4 h, en pasos de 5 (así las citas antiguas de 15, 45 o 75 min siguen siendo válidas). */
+export const MIN_APPOINTMENT_MINUTES = 10, MAX_APPOINTMENT_MINUTES = 240;
+export const isAppointmentMinutes = (value: unknown): boolean => { const n = Number(value); return Number.isInteger(n) && n >= MIN_APPOINTMENT_MINUTES && n <= MAX_APPOINTMENT_MINUTES && n % 5 === 0; };
 export const isClock = (value: unknown): value is string => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 export const isIsoDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T12:00:00Z"));
 export const toMinutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
@@ -71,8 +75,12 @@ export function weekOf(day: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 }
 export const WEEKDAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-/** Duraciones en módulos de 15 minutos (15 min a 4 h). */
-export const DURATIONS = Array.from({ length: 16 }, (_, i) => (i + 1) * SLOT_MINUTES);
+/** Duraciones que se ofrecen: módulos de 10 min (10 min a 4 h), más 15 y 45, que se usan mucho. */
+export const DURATIONS = [...Array.from({ length: 24 }, (_, i) => (i + 1) * SLOT_MINUTES), 15, 45].sort((a, b) => a - b);
+/** Las de la lista y, si la cita ya tiene otra válida (p. ej. 75 min), también esa, para no cambiarla sin querer. */
+export const durationOptions = (current?: number) => current && isAppointmentMinutes(current) && !DURATIONS.includes(current) ? [...DURATIONS, current].sort((a, b) => a - b) : DURATIONS;
+/** «10 min», «1 h», «1 h 15 min». */
+export const durationLabel = (m: number) => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 
 export type BoxSchedule = { id: number; boxId: number; professional: string; professionalId: number | null; weekdays: number[]; start: string; end: string; validFrom: string | null; validTo: string | null; blockMinutes: number };
 export type AgendaBlock = { id: number; boxId: number | null; day: string; start: string; end: string; repeat: "none" | "weekly" | "daily"; until: string | null; reason: string; note: string };
@@ -89,7 +97,7 @@ export function checkSchedule(input: { weekdays: unknown; start: unknown; end: u
   const validTo = isIsoDay(input.validTo) ? input.validTo : null;
   if (validFrom && validTo && validTo < validFrom) return { ok: false, error: "La fecha «hasta» es anterior a «desde»." };
   const block = Number(input.blockMinutes ?? 30);
-  const blockMinutes = DURATIONS.includes(block) ? block : 30;
+  const blockMinutes = isAppointmentMinutes(block) ? block : 30;
   return { ok: true, weekdays, start: input.start, end: input.end, validFrom, validTo, blockMinutes };
 }
 
@@ -145,7 +153,7 @@ export function dayRange(schedules: BoxSchedule[], day: string, items: { start: 
 export function cardBox(start: string, minutes: number, from: number, rowPx: number): { top: number; height: number } {
   return { top: ((toMinutes(start) - from) / SLOT_MINUTES) * rowPx, height: Math.max(1, minutes / SLOT_MINUTES) * rowPx };
 }
-/** Hora (múltiplo de 15) que corresponde a un toque en la columna. */
+/** Hora (múltiplo del módulo, 10 min) que corresponde a un toque en la columna. */
 export const clockAt = (offsetPx: number, from: number, rowPx: number) => toClock(from + Math.max(0, Math.floor(offsetPx / rowPx)) * SLOT_MINUTES);
 
 /** Columnas de la vista: box habilitados y, si hay citas sin box, la columna «Sin box» (id null) al final. */

@@ -1,3 +1,4 @@
+import { isAppointmentMinutes } from "@/lib/agenda-box";
 import { loadBoxAppointments, setBoxStatus, updateBoxAppointment, type BoxAppointment } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
 import { cancelLinkedAppointmentInGoogle, deleteAgendaEvent, importGoogleEvent, updateAgendaEvent } from "@/app/drive-oauth";
@@ -101,7 +102,7 @@ export const agendaMoveTool = {
     time: { type: "string", description: "Hora actual HH:MM" },
     newDay: { type: "string", description: "Nueva fecha AAAA-MM-DD" },
     newTime: { type: "string", description: "Nueva hora HH:MM" },
-    minutes: { type: "integer", description: "Duración opcional, 15 a 240 en módulos de 15" },
+    minutes: { type: "integer", description: "Duración opcional, 10 a 240 minutos en pasos de 5" },
     confirmed: { type: "boolean", description: "true solo tras el «sí» del profesional" },
   }, required: ["agendaRef", "day", "time", "newDay", "newTime", "confirmed"], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -113,7 +114,7 @@ export async function moveAgendaEvent(ownerId: string, input: Input) {
   if (!isDay(input.day) || !isTime(input.time) || !isDay(input.newDay) || !isTime(input.newTime)) return { changed: false, error: "Indica día y hora actuales y la nueva fecha y hora (AAAA-MM-DD y HH:MM)." };
   const day = input.day, time = input.time, newDay = input.newDay, newTime = input.newTime;
   const minutesGiven = input.minutes === undefined ? null : Number(input.minutes);
-  if (minutesGiven !== null && (!Number.isSafeInteger(minutesGiven) || minutesGiven < 15 || minutesGiven > 240 || minutesGiven % 15 !== 0)) return { changed: false, error: "La duración debe ser de 15 a 240 minutos, en módulos de 15." };
+  if (minutesGiven !== null && !isAppointmentMinutes(minutesGiven)) return { changed: false, error: "La duración debe ser de 10 a 240 minutos, en pasos de 5." };
   if (!isFutureChileAppointment(newDay, newTime)) return { changed: false, error: "La nueva fecha y hora deben ser futuras." };
   if (!calendarDatabase()) return { changed: false, error: "La agenda no está disponible." };
 

@@ -1,5 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Las rutas de la bandeja son autenticadas y cargan con la sesión del navegador. */
+import { documentLabel, isDocumentType } from "@/lib/word-report";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ExternalLink, FileText, RefreshCw, Trash2 } from "lucide-react";
 import type { ClinicalImage } from "@/app/clinical-data";
@@ -19,8 +20,10 @@ type SortKey = "id" | "kind" | "patient" | "center" | "radiologist" | "date";
 
 const KIND_LABEL: Record<Kind, string> = { informe: "Informe", radiografia: "Radiografía", tomografia: "Tomografía", examen: "Examen médico", pase: "Pase médico" };
 const isPdf = (item: InboxItem) => item.contentType === "application/pdf";
+/** Word, LibreOffice, RTF o texto: se guardan tal como llegaron y se descargan para abrirlos. */
+const isDocument = (item: InboxItem) => isDocumentType(item.contentType);
 /** Lo que la IA dijo que es; si no lo sabe, un PDF se trata como informe y una imagen como radiografía. */
-const guessKind = (item: InboxItem): Kind => item.docKind in KIND_LABEL ? item.docKind as Kind : isPdf(item) ? "informe" : "radiografia";
+const guessKind = (item: InboxItem): Kind => item.docKind in KIND_LABEL ? item.docKind as Kind : isPdf(item) || isDocument(item) ? "informe" : "radiografia";
 const cell = "w-full min-w-0 rounded-md border border-[#e6dbd2] bg-white px-2 py-2 text-sm hover:border-[#a29cbb] focus:border-[#594775] focus:outline-none";
 const head = "border-b border-[#e9e0d8] bg-[#f9f4ef] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#594775]";
 const button = "inline-flex min-h-9 items-center justify-center gap-1 rounded-lg px-3 text-sm font-semibold disabled:opacity-50";
@@ -30,12 +33,12 @@ const MODES = {
   imagen: {
     title: "Imagenología recibida", what: "Informes, radiografías y tomografías", reads: "La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.",
     center: "Centro radiológico", signer: "Radiólogo que firma", signerShort: "Radiólogo", exam: "Examen", testId: "received-imaging",
-    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, JPG o PNG), y aparecerá aquí.",
+    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, Word, LibreOffice, RTF, JPG, PNG o WebP), y aparecerá aquí.",
   },
   medico: {
     title: "Exámenes y pases", what: "Exámenes médicos y pases médicos", reads: "La IA lee de quién es, quién lo emite y la fecha, y copia la conclusión o las indicaciones. Revisa contra el archivo y confirma a qué ficha va.",
     center: "Laboratorio o centro", signer: "Profesional que firma", signerShort: "Profesional", exam: "Examen o motivo", testId: "received-medical",
-    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el examen o el pase adjunto (PDF, JPG o PNG), y aparecerá aquí. Si algo no se reconoció solo, está en «Imagenología recibida»: cámbiale el tipo y pasará aquí.",
+    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el examen o el pase adjunto (PDF, Word, LibreOffice, RTF, JPG, PNG o WebP), y aparecerá aquí. Si algo no se reconoció solo, está en «Imagenología recibida»: cámbiale el tipo y pasará aquí.",
   },
 } as const;
 const inMode = (mode: InboxMode, item: InboxItem) => isMedicalKind(item.docKind) === (mode === "medico");
@@ -222,7 +225,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {previewId !== null && items.find(item => item.id === previewId) && <div ref={previewRef} className="space-y-2 rounded-xl border-2 border-[#594775] bg-white p-3" data-testid="received-file-preview" data-voice-image-id={previewId}>
       {(() => { const item = items.find(candidate => candidate.id === previewId)!; return <><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Archivo abierto · {KIND_LABEL[guessKind(item)]}</h3><p className="break-all text-sm text-[#646072]">{item.name}{item.exam ? ` · ${item.exam}` : ""}</p></div><button type="button" className={button + " border border-[#d8cec6] bg-white text-[#594775]"} onClick={() => setPreviewId(null)}>Cerrar vista</button></div>
-      {isPdf(item) ? <iframe src={"/api/inbox/" + item.id} title={item.name} className="h-[70vh] min-h-[420px] w-full rounded-lg border bg-white"/> : <img src={"/api/inbox/" + item.id} alt={item.exam || item.name} className="max-h-[75vh] w-full rounded-lg bg-black object-contain"/>}</>; })()}
+      {isDocument(item) ? <p className="rounded-lg border bg-[#fbf8f5] p-4 text-sm"><FileText className="mb-2 size-7 text-[#594775]" aria-hidden="true"/>Este archivo es de {documentLabel(item.contentType)}: se abre con tu programa. <a href={"/api/inbox/" + item.id} className="font-semibold text-[#594775] underline">Descargar {item.name}</a></p> : isPdf(item) ? <iframe src={"/api/inbox/" + item.id} title={item.name} className="h-[70vh] min-h-[420px] w-full rounded-lg border bg-white"/> : <img src={"/api/inbox/" + item.id} alt={item.exam || item.name} className="max-h-[75vh] w-full rounded-lg bg-black object-contain"/>}</>; })()}
     </div>}
     {!loaded ? <p className="rounded-xl border border-dashed border-[#e9e0d8] p-5 text-center text-sm text-[#6e6b7b]" role="status">Cargando la bandeja…</p>
       : !items.some(item => inMode(mode, item)) ? <p className="rounded-xl border border-dashed border-[#e9e0d8] p-6 text-center text-sm text-[#6e6b7b]">{text.empty}</p>
@@ -233,7 +236,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
             return <article key={item.id} className="min-w-0 rounded-xl border border-[#e9e0d8] bg-white p-3 shadow-sm sm:p-4">
               <div className="flex min-w-0 items-start gap-3">
                 <a href={"/api/inbox/" + item.id} target="_blank" rel="noreferrer" className="flex w-16 shrink-0 flex-col items-center gap-1 text-xs text-[#594775]" aria-label={"Ver " + item.name}>
-                  {isPdf(item) ? <span className="flex size-16 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-7"/></span> : <img src={"/api/inbox/" + item.id} alt="" loading="lazy" className="size-16 rounded-lg bg-black/5 object-cover"/>}
+                  {isPdf(item) || isDocument(item) ? <span className="flex size-16 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-7"/></span> : <img src={"/api/inbox/" + item.id} alt="" loading="lazy" className="size-16 rounded-lg bg-black/5 object-cover"/>}
                   <span className="line-clamp-2 w-full break-all text-center">{item.name}</span>
                 </a>
                 <div className="min-w-0 flex-1 pt-1">
@@ -280,7 +283,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
           <colgroup><col className="w-[9%]"/><col className="w-[11%]"/><col className="w-[10%]"/><col className="w-[16%]"/><col className="w-[12%]"/><col className="w-[12%]"/><col className="w-[10%]"/><col className="w-[10%]"/><col className="w-[10%]"/></colgroup>
         <thead><tr><th className={head}>Archivo</th>{header("id", "Recibido")}{header("kind", "Tipo")}{header("patient", "Paciente")}{header("center", text.center)}{header("radiologist", text.signer)}{header("date", "Fecha")}<th className={head}>{text.exam}</th><th className={head}>Acciones</th></tr></thead>
         <tbody>{rows.map(item => { const current = value(item), found = suggestions.get(item.id)?.matches ?? [], chosen = chosenPatient(item), busy = busyId === item.id; return <tr key={item.id} className="border-b border-[#f6ede6] align-top odd:bg-white even:bg-[#fdfaf8]">
-          <td className="break-words px-1 py-2"><a href={"/api/inbox/" + item.id} target="_blank" rel="noreferrer" className="flex w-full flex-col items-center gap-1 text-xs text-[#594775]" aria-label={"Ver " + item.name}>{isPdf(item) ? <span className="flex size-12 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-6"/></span> : <img src={"/api/inbox/" + item.id} alt="" loading="lazy" className="size-12 rounded-lg bg-black/5 object-cover"/>}<span className="line-clamp-2 break-all text-center">{item.name}</span></a></td>
+          <td className="break-words px-1 py-2"><a href={"/api/inbox/" + item.id} target="_blank" rel="noreferrer" className="flex w-full flex-col items-center gap-1 text-xs text-[#594775]" aria-label={"Ver " + item.name}>{isPdf(item) || isDocument(item) ? <span className="flex size-12 items-center justify-center rounded-lg bg-[#edf3f3]"><FileText className="size-6"/></span> : <img src={"/api/inbox/" + item.id} alt="" loading="lazy" className="size-12 rounded-lg bg-black/5 object-cover"/>}<span className="line-clamp-2 break-all text-center">{item.name}</span></a></td>
           <td className="break-words px-1 py-2 text-xs text-[#646072]">{item.receivedOn}{item.subject && <span className="block max-w-full break-words">{item.subject}</span>}{item.readStatus === "pendiente" && <span className="block font-semibold text-[#594775]" role="status">Leyendo…</span>}{item.readStatus === "fallido" && <button type="button" className="mt-1 font-semibold text-[#a43542] underline" disabled={busy} onClick={() => void reread(item)}>Leer con IA</button>}</td>
           <td className="px-1 py-2"><select aria-label="Tipo de archivo" className={cell} value={current.kind} disabled={busy} onChange={event => void changeKind(item, event.target.value as Kind)}>{(Object.keys(KIND_LABEL) as Kind[]).map(kind => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}</select></td>
           <td className="px-1 py-2"><select aria-label="Paciente" className={cell} value={String(chosen)} onChange={event => edit(item.id, { patientId: event.target.value ? Number(event.target.value) : "" })}><option value="">Elegir paciente…</option>{found.length > 0 && <optgroup label="Coincidencias con lo leído">{found.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup>}<optgroup label="Todos los pacientes">{sortedPatients.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}</optgroup></select>

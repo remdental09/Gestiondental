@@ -67,7 +67,7 @@ export function ordersAppointmentDirectly(name: string, args: Record<string, unk
   const patient = (typeof args.fullName === "string" && args.fullName.trim().length > 1) || Number.isInteger(args.patientId);
   const day = typeof args.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.day);
   const time = typeof args.time === "string" && /^\d{1,2}:\d{2}$/.test(args.time.trim());
-  const minutes = Number.isInteger(args.minutes) && Number(args.minutes) >= 15;
+  const minutes = Number.isInteger(args.minutes) && Number(args.minutes) >= 10;
   const reason = typeof args.reason === "string" && args.reason.trim().length > 0;
   return patient && day && time && minutes && reason;
 }

@@ -55,6 +55,7 @@ import { countEfficiency, emptyEfficiency, LIVE_HEARTBEAT_MS } from "@/lib/live-
 import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, heardWords, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReply, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, TASK_OPEN_NOTICE, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { SilenceTrace, silenceSummary, traceLabel } from "@/lib/live-silence-trace";
 import { liveDocumentNames } from "@/lib/live-document";
+import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/live-local-print";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
@@ -1079,7 +1080,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&directDoc===undefined&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(item.name==="review_clinical_alerts"){
+                if(localPrintNames.has(item.name)){
+                  if(item.name==="list_local_printers"){
+                    try{output=JSON.stringify({ok:true,printers:await listLocalPrinters()});}catch(e){output=JSON.stringify({ok:false,message:e instanceof Error?e.message:"No se pudo conectar a SpeakDent Print."});}
+                  }else{
+                    const id=callArgs.patientId;
+                    const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(screenRef.current?.patientId===undefined||screenRef.current.patientId===id);
+                    const found=typeof id==="number"?documentPatientRef.current?.(id):undefined;
+                    if(!found?.ok||!current())output=JSON.stringify({ok:false,message:"Identifica al paciente correcto antes de imprimir. No se solicitó impresión."});
+                    else output=JSON.stringify(await printLocalDocument(callArgs,{conversation:channel,active:current}));
+                  }
+                } else if(item.name==="review_clinical_alerts"){
                   const pid=callArgs.patientId;
                   if(typeof pid!=="number"||screenRef.current?.patientId!==pid)output=JSON.stringify({error:"Abre la ficha correcta."});
                   else {
