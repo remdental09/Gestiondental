@@ -25,8 +25,8 @@ export function useAgendaBlocks(from: string, to: string, enabled = true) {
     void (async () => {
       try {
         const res = await fetch("/api/agenda-box/blocks?" + new URLSearchParams({ from, to }), { cache: "no-store", signal: controller.signal });
-        const data = await res.json();
-        if (!res.ok || !Array.isArray(data.blocks) || !Array.isArray(data.boxes)) throw new Error(data.error || "No se pudieron leer los bloqueos.");
+        const data = await res.json() as { blocks?: AgendaBlock[]; boxes?: AgendaBlockBox[]; error?: string } | null;
+        if (!res.ok || !data || !Array.isArray(data.blocks) || !Array.isArray(data.boxes)) throw new Error(data?.error || "No se pudieron leer los bloqueos.");
         if (!controller.signal.aborted) setSnapshot({ from, to, blocks: data.blocks, boxes: data.boxes });
       } catch (cause) {
         if (!controller.signal.aborted) setFailure({ from, to, message: cause instanceof Error ? cause.message : "No se pudieron leer los bloqueos." });
