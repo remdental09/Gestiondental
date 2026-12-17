@@ -1,45 +1,97 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
-const route=readFileSync(new URL('../app/api/live/session/route.ts',import.meta.url),'utf8');
-test('el chat está en la pantalla manos libres existente y reutiliza su canal',()=>{
+import {NizaTextChannel} from '../lib/niza-text-channel.ts';
+import {LiveResponseGate} from '../lib/live-response-gate.ts';
+const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
+const panel=read('../components/gpt-live-panel.tsx');
+const voice=read('../app/api/live/session/route.ts');
+const route=read('../app/api/niza/chat/route.ts');
+const transport=read('../lib/niza-text-channel.ts');
+const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
+const item=(type,more)=>({type,...more});
+const message=text=>item('message',{role:'assistant',content:[item('output_text',{text})]});
+const sendUser=(channel,text)=>channel.send(JSON.stringify({type:'response.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text}]}}));
+const create=channel=>channel.send(JSON.stringify({type:'response.create',event_id:'turn'}));
+test('el chat sigue en la pantalla manos libres pero nunca abre la sesión de voz',()=>{
   assert.match(panel,/data-testid="niza-chat"/);
   assert.match(panel,/data-testid="niza-launcher"[\s\S]*?\{chatPanel\}/);
-  assert.match(panel,/const text=queuedChatRef\.current, channel=channelRef\.current/);
-  assert.match(panel,/type:"response\.item\.create"[\s\S]*?role:"user"[\s\S]*?type:"input_text",text/);
-  assert.match(panel,/requestChatResponseRef\.current\(\)/);
-  assert.match(panel,/requestChatResponseRef\.current = \(\) => \{ continuation\.request\(\); flushContinuation\(\); \}/);
-});
-test('chat silencioso no cambia el volumen general ni deja el micrófono abierto',()=>{
-  assert.match(panel,/!chatOpenRef\.current && nizaMicOpen/);
-  assert.match(panel,/remoteStreamRef\.current\?\.getAudioTracks\(\)\.forEach\(track => \{ track\.enabled = !open/);
-  assert.match(panel,/track\.enabled = !chatOpenRef\.current/);
+  assert.match(panel,/startSession\("button","text"\)/);
+  assert.match(panel,/if \(startsInChat\) \{\s*channel = new NizaTextChannel[\s\S]*?\} else \{[\s\S]*?await acquireMicStream\(\)/);
+  assert.match(panel,/if \(channel instanceof NizaTextChannel\) \{ channel.start\(\); return; \}/);
+  assert.match(voice,/\.chat === true\) return json/);
+  assert.doesNotMatch(transport,/RTCPeerConnection|getUserMedia|\/api\/live\/session/);
+  assert.match(transport,/\/api\/niza\/chat/);
+  assert.match(route,/api.openai.com\/v1\/responses/);
+  assert.doesNotMatch(route,/\/v1\/live\/sessions|reserveLive\(|readLiveCredit\(/);
+  assert.match(route,/aiLimitResponse\(owner, "text"/);
+  assert.match(route,/store: false/);
+  assert.match(route,/spaceRoleOf\(user\)/);
   assert.match(panel,/const wakeReady = !chatOpen &&/);
-  assert.match(panel,/useNizaWake\(wakeDevice !== "none" && wakeListensHere\(wakePlace\) && wakeReady/);
+  assert.match(panel,/!sessionOpen \|\| chatOpen\) return;\s*setCallAudioSession\(true\)/);
+  assert.match(panel,/sessionOpen && !chatOpen \? Math.max\(elapsed/);
+  assert.match(panel,/if \(!startsInChat\) startSilenceClock\(\)/);
+  assert.match(panel,/Cerrar chat escrito/);
+  assert.match(panel,/if \(floating && !sessionOpen && !draft && !error && !chatOpen\)/);
 });
-test('el modo escrito no necesita el despertar por voz para conectar y conserva la protección de sesión',()=>{
-  assert.match(panel,/chat: chatOpenRef\.current/);
-  assert.match(route,/\.chat === true \? \{\} : \{ wake_policy: \{ type: "speech" \} \}/);
-  assert.match(route,/reserveLive\(/);
-  assert.match(panel,/if \(workingNow\(\)\)/);
-  assert.match(panel,/if \(!responseBusyRef\.current && pendingOutputs===0\) completeChat/);
+test('chat usa el catálogo y ejecutor comunes, con el mismo mecanismo de confirmación',()=>{
+  assert.match(route,/clinicalFunctions\(user.userId/);
+  assert.match(route,/confirmationId/);
+  assert.match(panel,/const handledCalls = new Set<string>\(\);\s*channelRef.current = channel/);
+  assert.match(panel,/orchestratorRef.current.enqueue\(operationEpoch/);
+  assert.match(panel,/requestChatResponseRef.current = \(\) => \{ continuation.request\(\); flushContinuation\(\); \}/);
+  assert.match(panel,/utteranceRef.current=text.slice\(-600\)/);
 });
-
-test('un primer mensaje se encola y conecta sin hablar ni pulsar conectar',()=>{
-  assert.match(panel,/queuedChatRef\.current=text;setChatConnecting\(true\)/);
-  assert.match(panel,/else if \(voiceStatusRef\.current!=="starting"\) void startSession\(\)/);
-  assert.match(panel,/const stream = startsInChat \? null : await acquireMicStream\(\)/);
-  assert.match(panel,/peer\.addTransceiver\("audio",\{direction:"sendrecv"\}\)/);
-  assert.match(panel,/liveStartedRef\.current=true;[\s\S]{0,1000}sendQueuedChat\(\)/);
-  assert.match(panel,/channel\.addEventListener\("open",[\s\S]{0,300}sendQueuedChat\(\)/);
-  assert.match(panel,/disabled=\{chatBusy \|\| chatConnecting \|\| voiceStatus==="closing" \|\| creditView\?\.level==="agotado" \|\| !chatText\.trim\(\)\}/);
+test('canal escrito conserva turnos y ejecuta una sola continuación por resultado de herramienta',async()=>{
+  const inputs=[];
+  const channel=new NizaTextChannel('pantalla',async input=>{
+    inputs.push(structuredClone(input));
+    if(inputs.length===1)return {output:[item('function_call',{call_id:'c1',name:'list_agenda',arguments:'{}'})]};
+    return {output:[message('Agenda consultada')]};
+  });
+  let active=0,pending=0,calls=0,reply='';
+  const gate=new LiveResponseGate(event=>{channel.send(JSON.stringify(event));return true;});
+  const flush=()=>gate.flush(active,pending);
+  channel.addEventListener('message',event=>{
+    const e=JSON.parse(event.data).event;
+    if(!e)return;
+    if(e.type==='response.created'){active++;gate.started();}
+    if(e.type==='response.output_item.done'){
+      calls++;pending++;
+      queueMicrotask(()=>{
+        const result=JSON.stringify({type:'response.item.create',item:{type:'function_call_output',call_id:e.item.call_id,output:'{"count":0}'}});
+        channel.send(result);channel.send(result); // el resultado repetido no se añade
+        pending--;gate.request();flush();
+      });
+    }
+    if(e.type==='response.output_text.done')reply=e.text;
+    if(e.type==='response.completed'){active--;flush();}
+  });
+  channel.start();sendUser(channel,'¿Qué tengo mañana?');gate.request();flush();
+  await wait();await wait();
+  assert.equal(calls,1);assert.equal(inputs.length,2);
+  assert.deepEqual(inputs[1].map(x=>x.type),['message','function_call','function_call_output']);
+  assert.equal(reply,'Agenda consultada');
+  sendUser(channel,'Gracias');gate.request();flush();await wait();
+  assert.equal(inputs.length,3);assert.equal(inputs[2].at(-1).role,'user');
+  channel.close();
 });
-test('la pérdida de audio del teléfono no bloquea el chat ni reenvía acciones',()=>{
-  assert.match(panel,/if \(!sessionOpen \|\| chatOpen\) return;\s*setCallAudioSession\(true\)/);
-  assert.match(panel,/if \(chatOpenRef\.current \|\| dropTimer !== null/);
-  assert.match(panel,/queuedChatRef\.current=null; setChatConnecting\(false\);[\s\S]{0,600}channel\.send\(/);
-  assert.match(panel,/Tu mensaje se conserva/);
-  assert.match(panel,/channel\.addEventListener\("close"/);
-  assert.match(panel,/sender\.replaceTrack\(track\)/);
+test('una falla no reenvía instrucciones ni continúa una cadena incierta',async()=>{
+  let attempts=0;const events=[];
+  const channel=new NizaTextChannel('manos',async()=>{attempts++;throw Error('network');});
+  channel.addEventListener('message',event=>events.push(JSON.parse(event.data)));
+  channel.start();sendUser(channel,'Agendar');create(channel);await wait();
+  assert.equal(attempts,1);
+  assert.equal(channel.readyState,'closed');
+  assert.ok(events.some(e=>e.event?.type==='response.failed'));
+  assert.throws(()=>create(channel));
+});
+test('cerrar durante una consulta cancela la solicitud y descarta la respuesta tardía',async()=>{
+  let resolve,signal;const events=[];
+  const channel=new NizaTextChannel('manos',(_input,_mode,s)=>{signal=s;return new Promise(r=>resolve=r);});
+  channel.addEventListener('message',event=>events.push(JSON.parse(event.data)));
+  channel.start();sendUser(channel,'Consulta');create(channel);await wait();
+  channel.close();assert.equal(signal.aborted,true);
+  resolve({output:[item('function_call',{call_id:'late',name:'create_appointment',arguments:'{}'})]});await wait();
+  assert.ok(!events.some(e=>e.event?.type==='response.output_item.done'));
 });

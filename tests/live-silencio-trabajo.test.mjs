@@ -79,7 +79,7 @@ test('el panel: el error no borra respuestas en curso, medidor de voz en todas l
   assert.ok(errorBlock, 'bloque de error');
   assert.doesNotMatch(errorBlock, /activeResponseIdsRef\.current\.clear\(\)/);
   assert.match(errorBlock, /responseBusyRef\.current = activeResponseIdsRef\.current\.size > 0/);
-  assert.match(panel, /voiceHaloRef\.current = new NizaVoiceHalo\(\)/);
+  assert.match(panel, /voiceHaloRef\.current = startsInChat \? null : new NizaVoiceHalo\(\)/);
   assert.match(panel, /const owesReport = nizaOwesReport\(/);
   assert.match(panel, /REPORT_IDLE_NOTICE/);
   assert.match(panel, /tool: "corte_silencio"/);
