@@ -140,7 +140,7 @@ export function anamnesisSummary(a: Anamnesis): Array<[string, string]> {
     ["Cirugías", a.surgeries], ["Hospitalizaciones", a.hospitalizations], ["Reacciones a anestesia", a.anesthesiaReactions],
     ["Embarazo / lactancia", PREGNANCY[a.pregnancy] ?? ""], ["Tabaco", a.smoking], ["Alcohol", a.alcohol],
     ["Bruxismo", yes(a.bruxism)], ["Sangrado de encías", yes(a.gumBleeding)], ["Última visita dental", a.lastDentalVisit],
-    ["Antecedentes odontológicos", a.dentalHistory], ["Observaciones", a.observations],
+    ["Antecedentes odontológicos", a.dentalHistory], ["Observaciones", splitDenied(a.observations).rest],
   ];
   return rows.filter(([, v]) => v);
 }
