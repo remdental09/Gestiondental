@@ -41,7 +41,8 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user || !["titular", "admin", "dentista"].includes(spaceRoleOf(user)) || request.headers.get("origin") !== new URL(request.url).origin) return json({ error: "Acceso no permitido." }, 403);
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return json({ error: "Solicitud inválida." }, 415);
-  if (!env.OPENAI_API_KEY?.trim()) return json({ error: "El chat de Niza no está configurado." }, 503);
+  const apiKey = env.OPENAI_API_KEY?.trim();
+  if (!apiKey) return json({ error: "El chat de Niza no está configurado." }, 503);
   const owner = personalIdOf(user);
   const limited = await aiLimitResponse(owner, "text", user.email);
   if (limited) return limited;
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
     const send = async (intelligence: ReturnType<typeof liveIntelligence>) => {
       await trackAi(owner, { calls: 1 });
       return fetch("https://api.openai.com/v1/responses", {
-        method: "POST", headers: { Authorization: "Bearer " + env.OPENAI_API_KEY.trim(), "Content-Type": "application/json" },
+        method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({ model: intelligence.model, ...(intelligence.reasoning ? { reasoning: intelligence.reasoning, include: ["reasoning.encrypted_content"] } : {}), instructions, input, tools, parallel_tool_calls: false, store: false, max_output_tokens: 8192 }),
         signal: AbortSignal.timeout(40_000),
       });
