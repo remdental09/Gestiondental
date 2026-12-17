@@ -92,3 +92,16 @@ test('newtons (fuerza) no se convierten en Ncm (torque) si no se dictó centíme
   assert.doesNotMatch(ncm[0], /(^|\/ )newtons( \/|$)/);
   assert.match(spokenFormsPrompt(), /«Newtons» solos \(fuerza\) no son «Ncm» \(torque\)/);
 });
+
+test('«cone beam» en inglés: dictado y Niza lo reconocen y lo escriben igual (Luis, 17-dic-2026)', async () => {
+  const { NIZA_VOCABULARY_INSTRUCTION } = await import('../lib/dictation/clinical-glossary.ts');
+  const { nizaInstructions } = await import('../lib/niza-instructions.ts');
+  const keywords = transcriptionKeywords('amplio');
+  for (const term of ['cone beam', 'tomografía cone beam', 'CBCT']) assert.ok(keywords.includes(term), term);
+  let form;
+  await transcribeDentalAudio(audio(), 'secret', { fetcher: async (_url, init) => { form = init.body; return Response.json({ text: 'Se toma cone beam.' }); } });
+  assert.ok(form.getAll('keywords[]').includes('cone beam'));
+  assert.match(form.get('prompt'), /«con bim[^»]*» = «cone beam»/);
+  assert.match(dentalDictionaryHints(), /cone beam/);
+  for (const engine of ['directo', 'clinico', 'gestion', 'todos']) assert.ok(nizaInstructions(engine, { engines: true }, '').includes(NIZA_VOCABULARY_INSTRUCTION), engine);
+});

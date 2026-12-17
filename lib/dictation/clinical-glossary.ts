@@ -46,6 +46,9 @@ export const CLINICAL_GLOSSARY = {
     "cono maestro", "conos accesorios", "condensación lateral", "onda continua", "AH Plus", "cemento sellador biocerámico",
     "conducto mesiovestibular", "conducto distovestibular", "conducto palatino", "conducto mesiolingual", "conducto distal",
   ],
+  imagenologia: [
+    "cone beam", "tomografía cone beam", "scanner cone beam", "CBCT", "tomografía computarizada de haz cónico",
+  ],
   farmacos_odontologicos: [
     "amoxicilina", "amoxicilina con ácido clavulánico", "clindamicina", "azitromicina", "metronidazol",
     "ibuprofeno", "ketoprofeno", "paracetamol", "naproxeno", "ketorolaco", "diclofenaco", "nimesulida",
@@ -70,7 +73,15 @@ export const SPOKEN_FORMS: ReadonlyArray<readonly [heard: string, written: strin
   ["wave one", "WaveOne Gold"],
   ["eimax / emax / e max", "e.max"],
   ["newton centímetro / newtons centímetro", "Ncm (Newton centímetro)"],
+  ["con bim / cone bim / cono bim / con beam / cono beam / conbim / com bim / kon bim", "cone beam"],
+  ["ce be ce te / se be se te / cebecete / ce be te ce", "CBCT"],
 ];
+
+/**
+ * Términos en inglés que se dictan tal cual y Niza debe escribir igual (dic-2026: Luis pidió «cone beam»).
+ * Va en las instrucciones de la voz y de la delegación de Niza (app/api/live/session/route.ts, lib/niza-instructions.ts).
+ */
+export const NIZA_VOCABULARY_INSTRUCTION = "Vocabulario: «cone beam» (tomografía de haz cónico, CBCT) se dice en inglés y se escribe así, «cone beam», aunque suene «con bim», «cono bim» o «con beam»; no lo traduzcas ni lo cambies por «cono». «CBCT» se escribe en mayúsculas aunque suene «ce be ce te».";
 
 export function spokenFormsPrompt(): string {
   return `Formas habladas frecuentes (se escuchan pegadas o deformadas): ${SPOKEN_FORMS.map(([heard, written]) => `«${heard}» = «${written}»`).join("; ")}. Escribe la forma correcta solo cuando el contexto sea odontológico. «Newtons» solos (fuerza) no son «Ncm» (torque): no agregues la unidad de torque si no se dictó «centímetro».`;
