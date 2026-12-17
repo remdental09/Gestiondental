@@ -8,7 +8,16 @@ export const LIVE_TASK_IDLE_SECONDS = 15;
 export const LIVE_TASK_TTL_MS = 10 * 60 * 1000;
 export const TASK_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_TASK_IDLE_SECONDS + " segundos de silencio. Al activarla de nuevo, retoma donde quedaron.";
 
-export type LiveTaskKind = "ingreso" | "formulario" | "documento";
+export type LiveTaskKind = "ingreso" | "formulario" | "documento" | "agenda";
+
+export const AGENDA_WRITE_TOOLS = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "move_agenda_event", "cancel_agenda_event", "create_agenda_block", "remove_agenda_block", "set_appointment_status"]);
+
+/** Solo una intención de modificar la agenda, no consultar fechas o abrir la vista. */
+export function agendaWriteIntent(text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  const s = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /\b(?:agendar|agendame|agendala|agendalo|reagendar|reagenda|reagendame|citala|citalo|citame)\b|\bagenda\s+(?:a|al|una|un|para)\b|\b(?:mueve|mover|cambia|cambiar|cancela|cancelar|anula|anular|elimina|eliminar|bloquea|bloquear|desbloquea|desbloquear)\b[^.!?]{0,100}\b(?:cita|hora|agenda|box|bloqueo)\b/.test(s);
+}
 export type LiveTask = { kind: LiveTaskKind; at: number };
 
 export const LIVE_TASK_KEY = "speakdent-niza-tarea";
@@ -23,6 +32,12 @@ const END_BUTTON = /\b(guardar|crear|cancelar|cerrar|descartar|aceptar|listo)\b/
 export function liveTaskUpdate(name: string, output: string, args: Record<string, unknown> = {}): { kind: LiveTaskKind; action: "start" | "clear" } | { action: "clear"; kind?: undefined } | null {
   let value: Record<string, unknown> = {};
   try { const parsed = JSON.parse(output); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) value = parsed as Record<string, unknown>; } catch { return null; }
+  if (AGENDA_WRITE_TOOLS.has(name)) {
+    // Un recibo verificado cierra la tarea; un error, una pregunta o un resultado incierto no.
+    if (value.verified === true && (value.created === true || value.changed === true || value.saved === true || value.updated === true || value.cancelled === true || value.deleted === true || value.removed === true)) return { action: "clear" };
+    return { kind: "agenda", action: "start" };
+  }
+  if (name === "get_appointment_availability" && value.bookingSetup === true) return { kind: "agenda", action: "start" };
   if (name === "fill_new_patient_form") {
     if (value.alreadyRegistered === true || value.resumeUnavailable === true) return { action: "clear" };
     // Una ficha puede estar creada y guardada, pero aún tener preguntas pendientes.
@@ -53,6 +68,7 @@ export const taskIsActive = (task: LiveTask | null | undefined, now = Date.now()
 /** Qué le dice Niza al retomar tras un corte: la tarea sigue abierta en pantalla; se lee de ahí, no de memoria. */
 export function resumeInstruction(task: LiveTask | null | undefined, now = Date.now()): string {
   if (!taskIsActive(task, now)) return "";
+  if (task.kind === "agenda") return "RETOMAR: había una gestión de agenda pendiente. Si el profesional pide retomarla, revisa primero la agenda y el contexto disponible. Si existe la cita o el cambio solicitado, informa el resultado; no lo repitas. Si falta contexto, pide únicamente lo necesario. Nunca crees, muevas ni canceles una cita automáticamente al saludar ni repitas una escritura incierta sin verificarla y contar con autorización.";
   if (task.kind === "documento") return "RETOMAR: la llamada anterior se cortó mientras preparabas por voz un documento clínico (receta, certificado, orden o consentimiento) de la ficha abierta. Después de saludar en una frase, comprueba con get_screen_state que el documento sigue en pantalla (si no, no lo retomes); si está, di que retomas donde quedaron y llama fill_clinical_document con el mismo tipo y sin datos: te devuelve lo ya escrito y la siguiente pregunta (nextQuestion) o el summary. Continúa desde ahí, sin repetir lo ya escrito.";
   return task.kind === "ingreso"
     ? "RETOMAR: había un ingreso por voz en curso; la ficha puede estar ya creada y el formulario cerrado. Comprueba get_screen_state y llama fill_new_patient_form sin datos con resume=true: solo recupera un ingreso activo de esta pantalla, jamás crea otro. Si resumeUnavailable, pide identificar la ficha y no repitas el ingreso. Continúa únicamente desde nextQuestion."
@@ -65,7 +81,7 @@ const store = (): Store | null => { try { return typeof sessionStorage === "unde
 export function readLiveTask(storage: Store | null = store()): LiveTask | null {
   try {
     const parsed = JSON.parse(storage?.getItem(LIVE_TASK_KEY) || "null") as Partial<LiveTask> | null;
-    return parsed && (parsed.kind === "ingreso" || parsed.kind === "formulario" || parsed.kind === "documento") && typeof parsed.at === "number" ? { kind: parsed.kind, at: parsed.at } : null;
+    return parsed && (parsed.kind === "ingreso" || parsed.kind === "formulario" || parsed.kind === "documento" || parsed.kind === "agenda") && typeof parsed.at === "number" ? { kind: parsed.kind, at: parsed.at } : null;
   } catch { return null; }
 }
 export function writeLiveTask(task: LiveTask | null, storage: Store | null = store()) {

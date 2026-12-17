@@ -75,7 +75,7 @@ test('el diagnóstico guarda solo eventos técnicos y cabe en una línea de fall
 
 test('el panel: el error no borra respuestas en curso, medidor de voz en todas las vistas y registro del corte', () => {
   const panel = read('../components/gpt-live-panel.tsx');
-  const errorBlock = panel.match(/if \(message\.type === "error"\) \{\n\s*delegatingRef[\s\S]*?\n\s*\}/)?.[0] ?? '';
+  const errorBlock = panel.match(/if \(message\.type === "error"\) \{\n\s*\/\/ Los rechazos[\s\S]*?\n\s*\}/)?.[0] ?? '';
   assert.ok(errorBlock, 'bloque de error');
   assert.doesNotMatch(errorBlock, /activeResponseIdsRef\.current\.clear\(\)/);
   assert.match(errorBlock, /responseBusyRef\.current = activeResponseIdsRef\.current\.size > 0/);
