@@ -293,3 +293,20 @@ test('guarda SQL: mismo resultado que la regla de bloques y evita reservas despu
   assert.equal(readGuard('A',slot),1);
   assert.equal(readGuard('B',slot),0);
 });
+
+test('bloqueo profesional en todos los boxes, sin afectar a otros profesionales, incluso en SQL', {skip:!canRun && 'node:sqlite no disponible'}, async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const db=new DatabaseSync(':memory:');for(const sql of BOX_SCHEMA_DDL)db.exec(sql);
+ const block={id:1,boxId:null,professionalId:11,day:'2099-11-20',start:'00:00',end:'24:00',repeat:'daily',until:'2099-12-03',reason:'Vacaciones',note:''};
+ db.prepare("INSERT INTO agenda_blocks (owner_id,professional_id,day,start_time,end_time,repeat,until,reason,created_at) VALUES (?,?,?,?,?,?,?,?,?)").run('A',11,block.day,block.start,block.end,block.repeat,block.until,block.reason,'x');
+ const candidates=[{day:'2099-11-20',time:'10:00',minutes:30,boxId:1,professionalId:11},{day:'2099-12-03',time:'10:00',minutes:30,boxId:2,professionalId:11},{day:'2099-12-04',time:'10:00',minutes:30,boxId:2,professionalId:11},{day:'2099-11-25',time:'10:00',minutes:30,boxId:1,professionalId:12},{day:'2099-11-25',time:'10:00',minutes:30,boxId:1,professionalId:null}];
+ const expected=[0,0,1,1,0];
+ for(let i=0;i<candidates.length;i++){const c=candidates[i],g=agendaBlockWriteGuard('A',c);assert.equal(Number(db.prepare("SELECT "+g.sql+" AS allowed").get(...g.params).allowed),expected[i]);assert.equal(appointmentBlockingBlock([block],c)?0:1,expected[i]);}
+ const schedule={id:1,boxId:1,professional:'Dra. A',professionalId:11,weekdays:[weekdayOf(block.day)],start:'09:00',end:'13:00',validFrom:null,validTo:null,blockMinutes:30};
+ assert.equal(freeSlots([schedule],1,block.day,[],[block]).length,0);
+ assert.equal(freeSlots([{...schedule,professionalId:12}],1,block.day,[],[block]).length,8);
+ const g=agendaBlockWriteGuard('B',candidates[0]);assert.equal(Number(db.prepare("SELECT "+g.sql+" AS allowed").get(...g.params).allowed),1);
+ db.prepare("UPDATE agenda_blocks SET excluded_days=? WHERE id=1").run('2099-11-20');
+ const a=agendaBlockWriteGuard('A',candidates[0]);assert.equal(Number(db.prepare("SELECT "+a.sql+" AS allowed").get(...a.params).allowed),1);
+ db.close();
+});
