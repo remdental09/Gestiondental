@@ -148,3 +148,7 @@ test('alertas médicas: «Niega alergias, …» no apaga cláusulas afirmativas'
   assert.ok(deriveMedicalAlerts({ history: 'Niega alergias, diabético en tratamiento' }).some(x => x.key === 'diabetes'));
   assert.deepEqual(deriveMedicalAlerts({ history: 'Niega: hipertensión, pero tiene diabetes' }).map(x => x.key), ['diabetes']);
 });
+
+test('alertas médicas: «sí» corta la lista negada', () => {
+  assert.deepEqual(deriveMedicalAlerts({ history: 'Niega: hipertensión, sí diabetes' }).map(x => x.key), ['diabetes']);
+});

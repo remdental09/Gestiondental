@@ -41,7 +41,7 @@ function negated(sentence: string, index: number): boolean {
   const before = sentence.slice(Math.max(0, index - 30), index);
   if (/\b(niega|no|sin|nunca|descarta|descartado|tampoco|ni)\b[^,;]*$/.test(before)) return true;
   // Solo la lista con dos puntos que genera la declaración («Niega: a, b, c»), sin cláusulas afirmativas.
-  return /\bniega: (?![^;]*\b(pero|salvo|excepto|aunque|sin embargo|refiere|presenta|tiene|padece|toma|usa|en tratamiento)\b)[^;]*$/.test(sentence.slice(0, index));
+  return /\bniega: (?![^;]*\b(pero|salvo|excepto|aunque|sin embargo|refiere|presenta|tiene|padece|toma|usa|en tratamiento|si|sí)\b)[^;]*$/.test(sentence.slice(0, index));
 }
 
 /** Alertas médicas automáticas, sin duplicados. */

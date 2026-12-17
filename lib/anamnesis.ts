@@ -148,6 +148,6 @@ export function anamnesisSummary(a: Anamnesis): Array<[string, string]> {
 /** Separa de las observaciones la lista «Niega: a, b, c.» (declaración del preingreso): lo negado no es relevante a primera vista. */
 export function splitDenied(observations: string): { rest: string; denied: string[] } {
   const m = /\s*Niega: ([^.]*)\./.exec(observations);
-  if (!m || /\b(pero|salvo|excepto|aunque|sin embargo|refiere|presenta|tiene|padece|toma|usa|en tratamiento)\b/i.test(m[1])) return { rest: observations, denied: [] };
+  if (!m || /\b(pero|salvo|excepto|aunque|sin embargo|refiere|presenta|tiene|padece|toma|usa|en tratamiento|si)\b|(^|[\s,])sí(?![a-záéíóúñ])/i.test(m[1])) return { rest: observations, denied: [] };
   return { rest: (observations.slice(0, m.index) + " " + observations.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim(), denied: m[1].split(/,\s*/).map(x => x.trim()).filter(Boolean) };
 }
