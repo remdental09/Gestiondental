@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { webcrypto } from 'node:crypto';
+import ts from 'typescript';
+import * as rules from '../lib/agenda-box.ts';
+import { describeLiveWrite, askVoiceConfirmation, takeVoiceConfirmation } from '../lib/live-voice-confirm.ts';
+import { toolKind } from '../lib/live-adaptive-reasoning.ts';
+
+const source = readFileSync(new URL('../app/mcp-agenda-blocks.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const setup = () => {
+  const blocks = [], rows = [{ key:'app:1', day:'2099-11-20', start:'13:30', minutes:30, boxId:7, status:'agendada', patientName:'Paciente ficticio' }];
+  let googleChecked = false, seq=0;
+  const stored = (owner,id) => blocks.find(b=>b.owner===owner&&b.block.id===id&&!b.removed)?.block ?? null;
+  const imports = {
+    '@/app/agenda-box-db': {
+      listBlocks:async owner=>blocks.filter(b=>b.owner===owner&&!b.removed).map(b=>b.block),
+      getActiveBlock:async(owner,id)=>stored(owner,id),
+      addBlock:async(owner,input,deduplicate)=>{ const b={id:0,boxId:input.boxId,day:input.day,start:input.start,end:input.end,repeat:input.repeat,until:input.until??null,reason:input.reason,note:input.note};const match=blocks.find(x=>x.owner===owner&&!x.removed&&JSON.stringify({...x.block,id:0})===JSON.stringify(b));if(deduplicate&&match)return {ok:true,block:match.block};b.id=++seq;blocks.push({owner,block:b});return {ok:true,block:b};},
+      removeBlock:async(owner,id)=>{const row=blocks.find(x=>x.owner===owner&&x.block.id===id&&!x.removed);if(!row)return false;row.removed=true;return true;},
+    },
+    '@/app/box-db':{listBoxes:async()=>[{id:7,name:'Box 7',enabled:true},{id:8,name:'Box 8',enabled:true}]},
+    '@/app/mcp-agenda':{todayInChile:()=> '2099-11-19',loadAgendaRange:async(owner,from,to)=>({rows:rows.filter(r=>r.day>=from&&r.day<=to),googleChecked})},
+    '@/lib/agenda-box':rules,
+  };
+  const api={};
+  runInNewContext(compiled,{exports:api,require:name=>{assert.ok(name in imports,name);return imports[name];},crypto:webcrypto,TextEncoder,Date,Number,Math});
+  return {api,rows,blocks,setGoogle:v=>{googleChecked=v;}};
+};
+const input={day:'2099-11-20',start:'13:00',end:'14:00',scope:'box',boxId:7,reason:'Almuerzo'};
+test('preview no escribe, identifica impacto y advierte cobertura Google',async()=>{
+ const {api,rows,blocks}=setup();
+ rows.push({...rows[0],key:'cal:2',boxId:null},{...rows[0],key:'app:3',boxId:8},{...rows[0],key:'app:4',status:'cancelada'});
+ const p=await api.previewAgendaBlock('A',input);
+ assert.equal(p.ready,true);assert.equal(p.affectedCount,2);assert.equal(p.affected.find(x=>x.ref==='cal:2').possible,true);
+ assert.equal(p.googleCheck,'imported_only');assert.equal(blocks.length,0);
+ assert.ok((await api.previewAgendaBlock('A',{...input,reason:''})).error);
+ assert.ok((await api.previewAgendaBlock('A',{...input,scope:'all'})).error);
+});
+test('bloqueo confirmado, revisión nueva si cambian citas, reintento idempotente y aislamiento',async()=>{
+ const {api,rows,blocks}=setup();
+ const p=await api.previewAgendaBlock('A',input);
+ const args={...p.normalized,previewToken:p.previewToken,confirmed:true};
+ assert.equal((await api.createAgendaBlock('A',{...args,confirmed:false})).needsConfirmation,true);
+ assert.equal((await api.createAgendaBlock('B',args)).needsReview,true);
+ rows.push({...rows[0],key:'app:2'});
+ assert.equal((await api.createAgendaBlock('A',args)).needsReview,true);
+ assert.equal(blocks.length,0);
+ const fresh=await api.previewAgendaBlock('A',input);
+ const approved={...fresh.normalized,previewToken:fresh.previewToken,confirmed:true};
+ const created=await api.createAgendaBlock('A',approved);
+ assert.equal(created.verified,true);assert.equal(created.affectedCount,2);
+ assert.equal((await api.createAgendaBlock('A',approved)).block.id,created.block.id);
+ assert.equal(blocks.length,1);assert.equal(rows.length,2);
+ assert.equal((await api.listAgendaBlocks('B',{from:input.day,to:input.day})).total,0);
+});
+test('día completo y repetición: no retirar una ocurrencia ni una revisión ajena',async()=>{
+ const {api}=setup();
+ const p=await api.previewAgendaBlock('A',{day:input.day,start:'00:00',end:'24:00',scope:'all',reason:'Vacaciones',repeat:'daily',until:'2099-11-27'});
+ assert.equal(p.ready,true);
+ const created=await api.createAgendaBlock('A',{...p.normalized,previewToken:p.previewToken,confirmed:true});
+ assert.equal(created.verified,true);
+ const list=await api.listAgendaBlocks('A',{from:'2099-11-26',to:'2099-11-26'});
+ assert.equal(list.total,1);
+ const b=list.blocks[0], args={blockId:b.id,revision:b.revision,removeScope:'series',day:b.day,start:b.start,end:b.end,reason:b.reason,repeat:b.repeat,until:b.until,boxName:b.boxName,confirmed:true};
+ assert.equal((await api.removeAgendaBlock('B',args)).removed,false);
+ assert.equal((await api.removeAgendaBlock('A',{...args,removeScope:'single'})).removed,false);
+ assert.equal((await api.removeAgendaBlock('A',{...args,revision:'otra'})).removed,false);
+ assert.equal((await api.removeAgendaBlock('A',{...args,confirmed:false})).needsConfirmation,true);
+ assert.equal((await api.removeAgendaBlock('A',args)).verified,true);
+ assert.equal((await api.listAgendaBlocks('A',{from:input.day,to:'2099-11-27'})).total,0);
+});
+test('confirmación hablada ligada al alcance y motivo; lecturas separadas de escrituras',()=>{
+ const args={...input,boxName:'Box 7',previewToken:'test'};
+ const q=askVoiceConfirmation('create_agenda_block',args,describeLiveWrite('create_agenda_block',args));
+ assert.match(q.question,/Box 7.*Almuerzo/);
+ assert.equal(takeVoiceConfirmation('create_agenda_block',{...args,reason:'Otro',confirmationId:q.confirmationId}),false);
+ assert.equal(toolKind('preview_agenda_block'),'read');assert.equal(toolKind('list_agenda_blocks'),'read');assert.equal(toolKind('create_agenda_block'),'write');assert.equal(toolKind('remove_agenda_block'),'write');
+});

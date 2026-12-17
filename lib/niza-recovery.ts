@@ -2,7 +2,7 @@
 type Args=Record<string,unknown>;
 export type RecoveryReply={status:number;body:unknown};
 export type RecoveryCall=(name:string,args:Args)=>Promise<RecoveryReply>;
-const reads=new Set(["find_patient","get_patient_record","list_agenda","list_app_appointments","agenda_confirmations","get_appointment_availability","search_agenda_availability","list_patient_evolutions","get_evolution","find_evolutions_by_date","get_dental_chart","list_patient_images","list_received_imaging","list_received_medical","list_patient_payments","list_budget_treatments"]);
+const reads=new Set(["find_patient","get_patient_record","list_agenda","list_app_appointments","agenda_confirmations","get_appointment_availability","search_agenda_availability","list_agenda_blocks","preview_agenda_block","list_patient_evolutions","get_evolution","find_evolutions_by_date","get_dental_chart","list_patient_images","list_received_imaging","list_received_medical","list_patient_payments","list_budget_treatments"]);
 const transient=(status:number)=>[408,500,502,503,504].includes(status);
 /** Causa probable, en palabras que Niza puede decir. null = se cortó la conexión antes de recibir respuesta. */
 export function causeOf(status:number|null):{cause:string;causeText:string}{

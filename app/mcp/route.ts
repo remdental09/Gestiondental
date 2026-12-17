@@ -23,7 +23,7 @@ import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
 import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, queueAppointmentForGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
 import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
-import { blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
+import { agendaBlockWriteGuard, blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
 import { emailFromInput, spokenRut } from "@/lib/live-patient-intake";
 
@@ -85,10 +85,33 @@ async function verifyWriteIdentity(ownerId: string, patientId: number, storedNam
 }
 const patientFields = { id: patients.id, name: patients.name, birthDate: patients.birthDate, rut: patients.rut, phone: patients.phone, email: patients.email, reason: patients.reason, status: patients.status, driveFolderId: patients.driveFolderId };
 
+const blockReadAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const blockWriteAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+const blockRangeProps = { from: { type: "string", description: "Fecha inicial AAAA-MM-DD, Chile" }, to: { type: "string", description: "Fecha final AAAA-MM-DD, inclusive" }, offset: { type: "integer", minimum: 0 } };
+const agendaBlockProps = {
+  day: { type: "string", description: "Primer día AAAA-MM-DD, Chile" },
+  start: { type: "string", description: "Hora inicial HH:MM. Día completo: 00:00" },
+  end: { type: "string", description: "Hora final HH:MM. Día completo: 24:00" },
+  scope: { type: "string", enum: ["all", "box"], description: "all solo si el profesional pide bloquear toda la agenda de la clínica; box para un box concreto. No adivinar." },
+  boxId: { type: "integer", description: "ID real del box cuando scope=box; consulta list_agenda_blocks para conocer los boxes" },
+  reason: { type: "string", description: "Motivo explícito dictado por el profesional, obligatorio" },
+  note: { type: "string" },
+  repeat: { type: "string", enum: ["none", "daily", "weekly"], description: "daily para varios días consecutivos; weekly cada semana" },
+  until: { type: "string", description: "Último día de la repetición AAAA-MM-DD" },
+};
+const blockRequired = ["day", "start", "end", "scope", "reason"];
+const agendaBlockTools = [
+  { name: "list_agenda_blocks", title: "Consultar bloqueos de agenda", description: "Lista bloqueos activos que ocurren en el rango y los boxes del espacio. Cada bloqueo incluye su revisión y el alcance exacto. Sigue nextOffset. No modifica agenda.", inputSchema: { type: "object", properties: blockRangeProps, required: ["from", "to"], additionalProperties: false }, annotations: blockReadAnnotations },
+  { name: "preview_agenda_block", title: "Revisar bloqueo y citas afectadas", description: "Antes de bloquear, valida motivo, fechas, horas y alcance. Muestra cantidad de citas o eventos afectados sin cancelarlos y devuelve previewToken. Informa si Google solo se comprobó por copia importada. No escribe.", inputSchema: { type: "object", properties: agendaBlockProps, required: blockRequired, additionalProperties: false }, annotations: blockReadAnnotations },
+  { name: "create_agenda_block", title: "Bloquear agenda", description: "Usa exactamente los datos normalizados de preview_agenda_block, su previewToken y boxName. Informa antes si hay citas afectadas y que ninguna se cancela ni se mueve. Pide autorización expresa; si cambió la agenda, vuelve a revisar y confirmar. No crea eventos Google.", inputSchema: { type: "object", properties: { ...agendaBlockProps, boxName: { type: "string" }, previewToken: { type: "string" }, confirmed: { type: "boolean" } }, required: [...blockRequired, "boxName", "previewToken", "confirmed"], additionalProperties: false }, annotations: blockWriteAnnotations },
+  { name: "remove_agenda_block", title: "Desbloquear agenda", description: "Primero lista bloqueos. Selecciona el ID y revisión exactos; copia fecha, horas, motivo, nombre del box, repetición y término del bloqueo listado. Si es recurrente solo permite retirar toda la serie con autorización expresa; no uses esta herramienta para retirar una sola ocurrencia o un tramo. No cambia citas ni Google.", inputSchema: { type: "object", properties: { blockId: { type: "integer" }, revision: { type: "string" }, removeScope: { type: "string", enum: ["single", "series"] }, day: agendaBlockProps.day, start: agendaBlockProps.start, end: agendaBlockProps.end, reason: agendaBlockProps.reason, repeat: agendaBlockProps.repeat, until: agendaBlockProps.until, boxName: { type: "string" }, confirmed: { type: "boolean" } }, required: ["blockId", "revision", "removeScope", "day", "start", "end", "reason", "repeat", "boxName", "confirmed"], additionalProperties: false }, annotations: blockWriteAnnotations },
+];
+
 const tools = [
   agendaReadTool,
   agendaConfirmationsTool,
   agendaAvailabilityTool,
+  ...agendaBlockTools,
   agendaCancelTool,
   agendaMoveTool,
   agendaStatusTool,
@@ -906,6 +929,13 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_agenda") return listAgenda(ownerId, input);
   if (name === "agenda_confirmations") return listAgendaConfirmations(ownerId, input);
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);
+  if (name === "list_agenda_blocks" || name === "preview_agenda_block" || name === "create_agenda_block" || name === "remove_agenda_block") {
+    const handlers = await import("@/app/mcp-agenda-blocks");
+    if (name === "list_agenda_blocks") return handlers.listAgendaBlocks(ownerId, input);
+    if (name === "preview_agenda_block") return handlers.previewAgendaBlock(ownerId, input);
+    if (name === "create_agenda_block") return handlers.createAgendaBlock(ownerId, input);
+    return handlers.removeAgendaBlock(ownerId, input);
+  }
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);
   if (name === "list_budget_treatments") return listBudgetTreatments(ownerId, input);
@@ -986,9 +1016,10 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const columns = "owner_id, patient_id, day, time, minutes, reason, created_at, box_id, professional, professional_id";
     const values = [ownerId, patientId, day, time, minutes, reason, now(), place.boxId, place.professional, place.professionalId];
     const samePatientOnly = acceptOverlap ? " AND a.patient_id = ?" : "";
-    const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id`)
-      .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start).first<{ id: number }>();
-    if (!saved) return { created: false, error: acceptOverlap ? "Este paciente ya tiene otra cita en ese horario." : "El horario fue ocupado mientras se creaba la cita.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
+    const blockGuard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId: place.boxId });
+    const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) AND ${blockGuard.sql} RETURNING id`)
+      .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start, ...blockGuard.params).first<{ id: number }>();
+    if (!saved) return { created: false, error: "El horario se ocupó o bloqueó mientras se creaba la cita. Revisa la agenda.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
     // La cola es persistente: se confirma su escritura en D1, no la respuesta de Google.
     const calendar = deferredGoogle
       ? await queueAppointmentForGoogle(ownerId, saved.id).catch(() => "queue-error" as const)

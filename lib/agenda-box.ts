@@ -110,6 +110,38 @@ export function blockOccursOn(block: AgendaBlock, day: string): boolean {
 }
 export const blocksOn = (blocks: AgendaBlock[], day: string) => blocks.filter(block => blockOccursOn(block, day));
 
+/** Condición SQL para verificar el bloqueo en la MISMA sentencia que guarda una cita.
+ * El caller concatena sql después de WHERE/AND y agrega params al final del bind.
+ * No crea triggers globales: la importación de eventos externos conserva su semántica. */
+export function agendaBlockWriteGuard(ownerId: string, candidate: { day: string; time: string; minutes?: number | null; boxId?: number | null }) {
+  const start = toMinutes(candidate.time);
+  const end = start + Math.max(5, Number(candidate.minutes) || 30);
+  const occurrence = "date(c.day, '+' || d.shift || ' day')";
+  const blockStart = "(CAST(substr(b.start_time, 1, 2) AS INTEGER) * 60 + CAST(substr(b.start_time, 4, 2) AS INTEGER))";
+  const blockEnd = "(CAST(substr(b.end_time, 1, 2) AS INTEGER) * 60 + CAST(substr(b.end_time, 4, 2) AS INTEGER))";
+  return {
+    sql: `NOT EXISTS (SELECT 1 FROM agenda_blocks b CROSS JOIN (SELECT ? AS day, ? AS start_min, ? AS end_min) c CROSS JOIN (SELECT 0 AS shift UNION ALL SELECT 1) d WHERE b.owner_id = ? AND b.removed_at IS NULL AND (b.box_id IS NULL OR b.box_id = ?) AND b.day <= ${occurrence} AND ((b.repeat = 'none' AND b.day = ${occurrence}) OR (b.repeat IN ('daily','weekly') AND (b.until IS NULL OR b.until >= ${occurrence}) AND (b.repeat = 'daily' OR strftime('%w',b.day) = strftime('%w',${occurrence})))) AND (d.shift = 0 OR c.end_min > 1440) AND c.start_min < ${blockEnd} + 1440 * d.shift AND ${blockStart} + 1440 * d.shift < c.end_min)`,
+    params: [candidate.day, start, end, ownerId, candidate.boxId ?? null],
+  };
+}
+export const AGENDA_BLOCK_RACE_ERROR = "El horario se bloqueó o cambió mientras se guardaba la cita. Revisa la agenda antes de repetir.";
+
+
+/** Un bloqueo explícito no es un sobrecupo: impide reservar incluso si se autorizó cruzar citas.
+ * Evalúa también el día siguiente si la atención termina después de medianoche. */
+export function appointmentBlockingBlock(blocks: AgendaBlock[], candidate: { day: string; time: string; minutes?: number | null; boxId?: number | null }): AgendaBlock | undefined {
+  const start = toMinutes(candidate.time);
+  const end = start + Math.max(5, Number(candidate.minutes) || 30);
+  const nextDay = addDays(candidate.day, 1);
+  return blocks.find(block => {
+    if (block.boxId !== null && block.boxId !== candidate.boxId) return false;
+    const a = toMinutes(block.start), b = toMinutes(block.end);
+    return (blockOccursOn(block, candidate.day) && start < b && a < end)
+      || (end > 1440 && blockOccursOn(block, nextDay) && a < end - 1440 && b > 0);
+  });
+}
+
+
 const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
 
 export type FreeSlot = { boxId: number; start: string; minutes: number; professional: string; professionalId: number | null };
@@ -183,7 +215,7 @@ export function whatsappNumber(phone: string | null | undefined): string | null 
 /** Valida un bloqueo nuevo. */
 export function checkBlock(input: { day: unknown; start: unknown; end: unknown; repeat?: unknown; until?: unknown }): { ok: true; day: string; start: string; end: string; repeat: AgendaBlock["repeat"]; until: string | null } | { ok: false; error: string } {
   if (!isIsoDay(input.day)) return { ok: false, error: "Fecha no válida." };
-  if (!isClock(input.start) || !isClock(input.end) || toMinutes(input.end) <= toMinutes(input.start)) return { ok: false, error: "Revisa la hora de inicio y término del bloqueo." };
+  if (!isClock(input.start) || !(isClock(input.end) || input.end === "24:00") || toMinutes(input.end) <= toMinutes(input.start)) return { ok: false, error: "Revisa la hora de inicio y término del bloqueo." };
   const repeat = input.repeat === "weekly" || input.repeat === "daily" ? input.repeat : "none";
   const until = repeat === "none" ? null : isIsoDay(input.until) ? input.until : null;
   if (repeat !== "none" && !until) return { ok: false, error: "Indica hasta qué fecha se repite el bloqueo." };
