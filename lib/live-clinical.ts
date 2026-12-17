@@ -1,3 +1,4 @@
+import { APPOINTMENT_WHATSAPP, appointmentWhatsAppFunction } from "@/lib/niza-appointment-message";
 import { alertsTool } from "@/lib/niza-alerts-tool";
 import { preferenceTool } from "@/lib/niza-preference-tool";
 import { visitTool, treatmentTool } from "@/lib/live-clinical-visit";
@@ -24,7 +25,7 @@ import { liveBudgetFunctions } from "@/lib/live-budget";
 import { amendClinicalReviewFunction, evolutionGuideFunction } from "@/lib/live-evolution-guide";
 
 export const liveWrites = ["append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "update_patient_contact", "create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "set_appointment_status", "save_periodontal_exam", "create_agenda_block", "remove_agenda_block"];
-const liveReads = ["list_agenda", "agenda_confirmations", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "list_budget_treatments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments", "list_agenda_blocks", "preview_agenda_block"];
+const liveReads = [APPOINTMENT_WHATSAPP, "list_agenda", "agenda_confirmations", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "find_patient", "get_patient_record", "get_dental_chart", "list_received_imaging", "list_received_medical", "list_patient_images", "list_patient_payments", "list_budget_treatments", "get_appointment_availability", "search_agenda_availability", "list_app_appointments", "list_agenda_blocks", "preview_agenda_block"];
 export const liveNames = new Set([...liveReads, ...liveWrites]);
 
 export async function clinicalRpc(ownerId: string, method: string, params: unknown) {
@@ -90,7 +91,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }, patientSequenceTool, trackTasksTool, specialtyTool, clinicalContextTool, visitTool, treatmentTool, alertsTool, preferenceTool, amendClinicalReviewFunction, evolutionGuideFunction], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, localPrintFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveAdminFunctions, liveTeamFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
+    }, appointmentWhatsAppFunction, patientSequenceTool, trackTasksTool, specialtyTool, clinicalContextTool, visitTool, treatmentTool, alertsTool, preferenceTool, amendClinicalReviewFunction, evolutionGuideFunction], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, localPrintFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveAdminFunctions, liveTeamFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
