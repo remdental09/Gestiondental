@@ -1,4 +1,4 @@
-import { addBlock, getActiveBlock, listBlocks, removeBlock } from "@/app/agenda-box-db";
+import { addBlock, getActiveBlock, listBlocks, removeBlock, skipBlockOccurrence } from "@/app/agenda-box-db";
 import { listBoxes } from "@/app/box-db";
 import { loadAgendaRange, todayInChile } from "@/app/mcp-agenda";
 import { addDays, appointmentBlockingBlock, blockOccursOn, checkBlock, type AgendaBlock } from "@/lib/agenda-box";
@@ -76,8 +76,19 @@ export async function removeAgendaBlock(ownerId: string, input: Record<string, u
   if (!actual) return { removed: false, error: "No se encontró ese bloqueo activo. Consulta la agenda." };
   const boxName = await blockLabel(ownerId, actual);
   if (input.revision !== await revisionOf(actual, boxName) || input.day !== actual.day || input.start !== actual.start || input.end !== actual.end || input.reason !== actual.reason || input.repeat !== actual.repeat || (input.until ?? null) !== actual.until || input.boxName !== boxName) return { removed: false, error: "El bloqueo cambió o no coincide. Vuelve a listarlo." };
-  if (input.removeScope !== (actual.repeat === "none" ? "single" : "series")) return { removed: false, error: "Confirma el alcance. Esta función solo puede retirar toda una serie recurrente, no una ocurrencia." };
+  const occurrence = input.removeScope === "occurrence";
+  if (occurrence) {
+    if (actual.repeat === "none" || !date(input.occurrenceDay) || input.occurrenceDay < todayInChile() || !blockOccursOn(actual, input.occurrenceDay)) return { removed: false, error: "Selecciona una fecha futura que pertenezca a la serie activa y aún esté bloqueada." };
+  } else if (input.removeScope !== (actual.repeat === "none" ? "single" : "series") || input.occurrenceDay !== undefined) return { removed: false, error: "Confirma el alcance exacto del desbloqueo." };
   if (input.confirmed !== true) return { removed: false, needsConfirmation: true, message: "Confirma el desbloqueo exacto." };
+  if (occurrence && date(input.occurrenceDay)) {
+    const day = input.occurrenceDay;
+    const removed = await skipBlockOccurrence(ownerId, actual, day);
+    if (!removed) return { removed: false, error: "El bloqueo cambió. Consulta de nuevo la serie." };
+    const after = await getActiveBlock(ownerId, actual.id);
+    const verified = Boolean(after && after.excludedDays?.includes(day) && !blockOccursOn(after, day));
+    return { removed, saved: removed, verified, blockId: actual.id, occurrenceDay: day, seriesPreserved: Boolean(after), googleSync: "not_supported", ...(verified ? {} : { verificationFailed: true }) };
+  }
   const removed = await removeBlock(ownerId, actual.id);
   const verified = removed && !(await getActiveBlock(ownerId, actual.id));
   return { removed, saved: removed, verified, blockId: actual.id, googleSync: "not_supported", ...(removed && !verified ? { verificationFailed: true } : {}) };

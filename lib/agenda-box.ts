@@ -11,11 +11,12 @@ export const BOX_SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS treatment_boxes (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS box_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, box_id INTEGER NOT NULL, professional TEXT NOT NULL DEFAULT '', weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, valid_from TEXT, valid_to TEXT, block_minutes INTEGER NOT NULL DEFAULT 30, created_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS box_schedules_owner ON box_schedules (owner_id, box_id)",
-  "CREATE TABLE IF NOT EXISTS agenda_blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, box_id INTEGER, day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, repeat TEXT NOT NULL DEFAULT 'none', until TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT)",
+  "CREATE TABLE IF NOT EXISTS agenda_blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, box_id INTEGER, day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, repeat TEXT NOT NULL DEFAULT 'none', until TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT, excluded_days TEXT NOT NULL DEFAULT '')",
   "CREATE INDEX IF NOT EXISTS agenda_blocks_owner ON agenda_blocks (owner_id, day)",
 ];
 /** Columnas nuevas (si ya existen, el ALTER falla y se ignora). */
 export const BOX_COLUMNS_DDL = [
+  "ALTER TABLE agenda_blocks ADD COLUMN excluded_days TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE treatment_boxes ADD COLUMN kind TEXT",
   "ALTER TABLE treatment_boxes ADD COLUMN color TEXT",
   "ALTER TABLE appointments ADD COLUMN minutes INTEGER",
@@ -83,7 +84,7 @@ export const durationOptions = (current?: number) => current && isAppointmentMin
 export const durationLabel = (m: number) => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 
 export type BoxSchedule = { id: number; boxId: number; professional: string; professionalId: number | null; weekdays: number[]; start: string; end: string; validFrom: string | null; validTo: string | null; blockMinutes: number };
-export type AgendaBlock = { id: number; boxId: number | null; day: string; start: string; end: string; repeat: "none" | "weekly" | "daily"; until: string | null; reason: string; note: string };
+export type AgendaBlock = { id: number; boxId: number | null; day: string; start: string; end: string; repeat: "none" | "weekly" | "daily"; until: string | null; reason: string; note: string; excludedDays?: string[] };
 export type Busy = { boxId: number | null; start: string; minutes: number };
 
 export const parseWeekdays = (value: string) => [...new Set(value.split(",").map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
@@ -103,7 +104,7 @@ export function checkSchedule(input: { weekdays: unknown; start: unknown; end: u
 
 /** ¿El bloqueo (con su repetición) cae ese día? */
 export function blockOccursOn(block: AgendaBlock, day: string): boolean {
-  if (day < block.day) return false;
+  if (day < block.day || block.excludedDays?.includes(day)) return false;
   if (block.repeat === "none") return day === block.day;
   if (block.until && day > block.until) return false;
   return block.repeat === "daily" || weekdayOf(day) === weekdayOf(block.day);
@@ -120,7 +121,7 @@ export function agendaBlockWriteGuard(ownerId: string, candidate: { day: string;
   const blockStart = "(CAST(substr(b.start_time, 1, 2) AS INTEGER) * 60 + CAST(substr(b.start_time, 4, 2) AS INTEGER))";
   const blockEnd = "(CAST(substr(b.end_time, 1, 2) AS INTEGER) * 60 + CAST(substr(b.end_time, 4, 2) AS INTEGER))";
   return {
-    sql: `NOT EXISTS (SELECT 1 FROM agenda_blocks b CROSS JOIN (SELECT ? AS day, ? AS start_min, ? AS end_min) c CROSS JOIN (SELECT 0 AS shift UNION ALL SELECT 1) d WHERE b.owner_id = ? AND b.removed_at IS NULL AND (b.box_id IS NULL OR b.box_id = ?) AND b.day <= ${occurrence} AND ((b.repeat = 'none' AND b.day = ${occurrence}) OR (b.repeat IN ('daily','weekly') AND (b.until IS NULL OR b.until >= ${occurrence}) AND (b.repeat = 'daily' OR strftime('%w',b.day) = strftime('%w',${occurrence})))) AND (d.shift = 0 OR c.end_min > 1440) AND c.start_min < ${blockEnd} + 1440 * d.shift AND ${blockStart} + 1440 * d.shift < c.end_min)`,
+    sql: `NOT EXISTS (SELECT 1 FROM agenda_blocks b CROSS JOIN (SELECT ? AS day, ? AS start_min, ? AS end_min) c CROSS JOIN (SELECT 0 AS shift UNION ALL SELECT 1) d WHERE b.owner_id = ? AND b.removed_at IS NULL AND (b.box_id IS NULL OR b.box_id = ?) AND b.day <= ${occurrence} AND instr(',' || b.excluded_days || ',', ',' || ${occurrence} || ',') = 0 AND ((b.repeat = 'none' AND b.day = ${occurrence}) OR (b.repeat IN ('daily','weekly') AND (b.until IS NULL OR b.until >= ${occurrence}) AND (b.repeat = 'daily' OR strftime('%w',b.day) = strftime('%w',${occurrence})))) AND (d.shift = 0 OR c.end_min > 1440) AND c.start_min < ${blockEnd} + 1440 * d.shift AND ${blockStart} + 1440 * d.shift < c.end_min)`,
     params: [candidate.day, start, end, ownerId, candidate.boxId ?? null],
   };
 }

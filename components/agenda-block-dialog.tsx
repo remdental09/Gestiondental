@@ -1,0 +1,79 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AGENDA_CHANGED } from "@/components/next-controls";
+import { agendaBlockLabel, useAgendaBlocks } from "@/components/use-agenda-blocks";
+import { blocksOn, checkBlock, toClock, toMinutes, type AgendaBlock } from "@/lib/agenda-box";
+
+export type AgendaBlockSeed = { day: string; time?: string; minutes?: number; box?: string };
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const inputClass = "h-10 w-full rounded-xl border border-[#e8ded5] bg-white px-2";
+export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; onClose: () => void }) {
+  const [day, setDay] = useState(seed.day);
+  const [allDay, setAllDay] = useState(!seed.time);
+  const [start, setStart] = useState(seed.time || "09:00");
+  const [end, setEnd] = useState(seed.time ? toClock(Math.min(1440, toMinutes(seed.time) + (seed.minutes || 60))) : "18:00");
+  const [scope, setScope] = useState(seed.box ? "name:" + seed.box : "");
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [repeat, setRepeat] = useState<AgendaBlock["repeat"]>("none");
+  const [until, setUntil] = useState(seed.day);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const lock = useRef(false);
+  const data = useAgendaBlocks(day, day);
+  const boxId = scope === "all" ? null : data.boxes.find(b => b.enabled && (scope === "id:" + b.id || scope === "name:" + b.name))?.id;
+  const checked = checkBlock({ day, start: allDay ? "00:00" : start, end: allDay ? "24:00" : end, repeat, until });
+  const active = blocksOn(data.blocks, day);
+  const canSave = data.loaded && boxId !== undefined && checked.ok && day >= today() && reason.trim().length > 0;
+
+  const write = async (body: Record<string, unknown>, success: string) => {
+    if (lock.current) return false;
+    lock.current = true; setBusy(true); setError(""); setMessage("");
+    try {
+      const res = await fetch("/api/agenda-box", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const value = await res.json().catch(() => null) as { block?: AgendaBlock; ok?: boolean; error?: string } | null;
+      if (!res.ok || !value || (!value.block && value.ok !== true)) throw new Error(value?.error || "No se pudo verificar la operación.");
+      window.dispatchEvent(new Event(AGENDA_CHANGED));
+      setMessage(success);
+      return true;
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo realizar la operación. Revisa los bloqueos antes de repetir."); return false; }
+    finally { lock.current = false; setBusy(false); }
+  };
+  const save = async () => {
+    if (!canSave || !checked.ok) return;
+    const ok = await write({ action: "bloquear", ...checked, boxId, reason: reason.trim(), note: note.trim() }, "Bloqueo guardado. Las citas existentes se mantienen.");
+    if (ok) { setReason(""); setNote(""); }
+  };
+  const remove = async (block: AgendaBlock, occurrence: boolean) => {
+    const question = occurrence ? "¿Liberar solo " + day + " y conservar las demás fechas?" : block.repeat === "none" ? "¿Quitar este bloqueo?" : "¿Quitar toda la serie de bloqueos?";
+    if (!window.confirm(question)) return;
+    await write({ action: "quitarBloqueo", id: block.id, ...(occurrence ? { occurrenceDay: day } : {}) }, occurrence ? "Fecha liberada; se conserva la serie." : "Bloqueo quitado.");
+  };
+  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent data-testid="agenda-block-dialog" className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+    <DialogHeader><DialogTitle>Bloquear o desbloquear agenda</DialogTitle><DialogDescription>Organiza tus horas de trabajo sin cancelar ni mover las citas que ya existen.</DialogDescription></DialogHeader>
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-sm font-medium">Fecha<Input type="date" min={today()} value={day} onChange={e => { setDay(e.target.value); setUntil(e.target.value); setMessage(""); }} /></label>
+        <label className="space-y-1 text-sm font-medium">Dónde bloquear<select aria-label="Dónde bloquear" value={scope} onChange={e => setScope(e.target.value)} className={inputClass}><option value="">Seleccionar alcance</option><option value="all">Toda la agenda</option>{data.boxes.filter(b => b.enabled).map(b => <option key={b.id} value={scope === "name:" + b.name ? scope : "id:" + b.id}>{b.name}</option>)}</select></label>
+      </div>
+      <label className="flex min-h-10 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={allDay} onChange={e => setAllDay(e.target.checked)} /> Día completo</label>
+      {!allDay && <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-sm font-medium">Desde<Input type="time" value={start} onChange={e => setStart(e.target.value)} /></label><label className="space-y-1 text-sm font-medium">Hasta{end === "24:00" ? <Input type="text" value="24:00" onChange={e => setEnd(e.target.value)} /> : <Input type="time" value={end} onChange={e => setEnd(e.target.value)} />}</label></div>}
+      <label className="block space-y-1 text-sm font-medium">Motivo del bloqueo (obligatorio)<Input value={reason} maxLength={120} placeholder="Ej. Vacaciones, almuerzo, trámite" onChange={e => setReason(e.target.value)} /></label>
+      <label className="block space-y-1 text-sm font-medium">Observación (opcional)<Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
+      <div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm font-medium">Repetición<select className={inputClass} value={repeat} onChange={e => setRepeat(e.target.value as AgendaBlock["repeat"])}><option value="none">Solo este día</option><option value="daily">Todos los días</option><option value="weekly">Cada semana</option></select></label>{repeat !== "none" && <label className="space-y-1 text-sm font-medium">Hasta el día<Input type="date" min={day} value={until} onChange={e => setUntil(e.target.value)} /></label>}</div>
+      {data.error && <p role="alert" className="text-sm text-red-800">{data.error}</p>}
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      {message && <p role="status" className="text-sm font-medium text-emerald-800">{message}</p>}
+      <section className="space-y-2 border-t pt-3" aria-label="Bloqueos del día">
+        <h3 className="font-semibold">Bloqueos del día</h3>
+        {data.loaded ? active.length ? active.map(b => <article key={b.id} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"><p className="font-semibold">{b.start}–{b.end} · {b.reason}</p><p>{agendaBlockLabel(b, data.boxes)}{b.repeat !== "none" ? " · Recurrente" : ""}</p><div className="mt-2 flex flex-wrap gap-2">{b.repeat !== "none" && <Button size="sm" variant="outline" disabled={busy || day < today()} onClick={() => void remove(b, true)}>Liberar solo este día</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(b, false)}>{b.repeat === "none" ? "Desbloquear" : "Quitar toda la serie"}</Button></div></article>) : <p className="text-sm text-muted-foreground">No hay bloqueos para esta fecha.</p> : <p className="text-sm text-muted-foreground">{data.error ? "Lectura no disponible" : "Cargando bloqueos…"}</p>}
+      </section>
+    </div>
+    <DialogFooter><Button variant="outline" disabled={busy} onClick={onClose}>Volver a la agenda</Button><Button type="button" className="bg-[#a43542] hover:bg-[#8c2c38]" disabled={busy || !canSave} onClick={() => void save()}>{busy ? "Guardando…" : "Guardar bloqueo"}</Button></DialogFooter>
+  </DialogContent></Dialog>;
+}

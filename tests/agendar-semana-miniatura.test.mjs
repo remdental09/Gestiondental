@@ -42,7 +42,8 @@ test("la vista vuelve a la semana del día elegido y el diálogo hace scroll", (
   const comp = readFileSync(new URL("../components/appointment-week-mini.tsx", import.meta.url), "utf8");
   assert.match(comp, /nav\.anchor === day \? nav\.offset : 0/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /open=\{!!newAppt\}[^]*?<DialogContent data-testid="appt-dialog" className=\{"max-h-\[94dvh\] overflow-y-auto/);
+  assert.match(page, /open=\{!!newAppt&&!blockSeed\}[^]*?<DialogContent data-testid="appt-dialog" className=\{"max-h-\[94dvh\] overflow-y-auto/);
+  assert.match(page, /<AgendaBlockDialog seed=\{blockSeed\} onClose=\{\(\)=>setBlockSeed\(null\)\}/, "el bloqueo vuelve a la ventana de cita sin borrar el borrador");
 });
 
 test("los nombres de las citas se leen: en los bloques y en la lista del día", () => {

@@ -19,6 +19,7 @@ const setup = () => {
       listBlocks:async owner=>blocks.filter(b=>b.owner===owner&&!b.removed).map(b=>b.block),
       getActiveBlock:async(owner,id)=>stored(owner,id),
       addBlock:async(owner,input,deduplicate)=>{ const b={id:0,boxId:input.boxId,day:input.day,start:input.start,end:input.end,repeat:input.repeat,until:input.until??null,reason:input.reason,note:input.note};const match=blocks.find(x=>x.owner===owner&&!x.removed&&JSON.stringify({...x.block,id:0})===JSON.stringify(b));if(deduplicate&&match)return {ok:true,block:match.block};b.id=++seq;blocks.push({owner,block:b});return {ok:true,block:b};},
+      skipBlockOccurrence:async(owner,block,day)=>{const row=blocks.find(x=>x.owner===owner&&x.block.id===block.id&&!x.removed);if(!row||!rules.blockOccursOn(row.block,day))return false;row.block={...row.block,excludedDays:[...(row.block.excludedDays??[]),day].sort()};return true;},
       removeBlock:async(owner,id)=>{const row=blocks.find(x=>x.owner===owner&&x.block.id===id&&!x.removed);if(!row)return false;row.removed=true;return true;},
     },
     '@/app/box-db':{listBoxes:async()=>[{id:7,name:'Box 7',enabled:true},{id:8,name:'Box 8',enabled:true}]},
@@ -78,4 +79,21 @@ test('confirmación hablada ligada al alcance y motivo; lecturas separadas de es
  assert.match(q.question,/Box 7.*Almuerzo/);
  assert.equal(takeVoiceConfirmation('create_agenda_block',{...args,reason:'Otro',confirmationId:q.confirmationId}),false);
  assert.equal(toolKind('preview_agenda_block'),'read');assert.equal(toolKind('list_agenda_blocks'),'read');assert.equal(toolKind('create_agenda_block'),'write');assert.equal(toolKind('remove_agenda_block'),'write');
+});
+
+test('liberar una fecha concreta requiere confirmación, mantiene la serie y no reutiliza revisiones',async()=>{
+ const {api}=setup();
+ const p=await api.previewAgendaBlock('A',{...input,repeat:'weekly',until:'2099-12-31'});
+ assert.equal((await api.createAgendaBlock('A',{...p.normalized,previewToken:p.previewToken,confirmed:true})).verified,true);
+ const b=(await api.listAgendaBlocks('A',{from:input.day,to:'2099-12-31'})).blocks[0];
+ const args={blockId:b.id,revision:b.revision,removeScope:'occurrence',occurrenceDay:'2099-11-27',day:b.day,start:b.start,end:b.end,reason:b.reason,repeat:b.repeat,until:b.until,boxName:b.boxName,confirmed:true};
+ assert.equal((await api.removeAgendaBlock('B',args)).removed,false);
+ assert.equal((await api.removeAgendaBlock('A',{...args,occurrenceDay:'2099-11-26'})).removed,false);
+ assert.equal((await api.removeAgendaBlock('A',{...args,confirmed:false})).needsConfirmation,true);
+ assert.match(describeLiveWrite('remove_agenda_block',args),/otros días de la serie siguen bloqueados/);
+ const result=await api.removeAgendaBlock('A',args);
+ assert.equal(result.verified,true);assert.equal(result.seriesPreserved,true);
+ assert.equal((await api.listAgendaBlocks('A',{from:'2099-11-27',to:'2099-11-27'})).total,0);
+ assert.equal((await api.listAgendaBlocks('A',{from:'2099-12-04',to:'2099-12-04'})).total,1);
+ assert.equal((await api.removeAgendaBlock('A',{...args,occurrenceDay:'2099-12-04'})).removed,false);
 });

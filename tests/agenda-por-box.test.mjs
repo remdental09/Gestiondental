@@ -213,6 +213,16 @@ test('con base real: horarios, bloqueos, cita en box (paciente nuevo), mover de 
   assert.equal(await ab.validateAppointmentBooking('A', { ...blockedCandidate, boxId: boxes[1].id }), null);
   assert.equal((await ab.createBoxAppointment('A', { patientId: 1, day: '2099-11-20', time: '13:15', minutes: 30, boxId: boxes[0].id }, { name: 'Dr. Luis Rodríguez' })).ok, false);
   assert.equal((await ab.updateBoxAppointment('A', old, { day: '2099-11-20', time: '13:15', boxId: boxes[0].id }, { allowOverlap: true })).ok, false);
+  assert.equal(await ab.skipBlockOccurrence('B', block.block, '2099-11-27'), false);
+  assert.equal(await ab.skipBlockOccurrence('A', block.block, '2099-11-26'), false);
+  assert.equal(await ab.skipBlockOccurrence('A', block.block, '2099-11-27'), true);
+  assert.equal(await ab.skipBlockOccurrence('A', block.block, '2099-12-04'), false, 'revisión antigua');
+  const currentBlock = await ab.getActiveBlock('A', block.block.id);
+  assert.deepEqual(currentBlock.excludedDays, ['2099-11-27']);
+  assert.equal(blockOccursOn(currentBlock, '2099-11-27'), false);
+  assert.equal(blockOccursOn(currentBlock, '2099-12-04'), true);
+  assert.equal(await ab.validateAppointmentBooking('A', {...blockedCandidate,day:'2099-11-27'}), null);
+  assert.match(await ab.validateAppointmentBooking('A', {...blockedCandidate,day:'2099-12-04'}), /horario está bloqueado/);
   assert.equal(await ab.removeBlock('B', block.block.id), false);
   assert.equal(await ab.removeBlock('A', block.block.id), true);
   assert.equal((await ab.listBlocks('A', '2099-11-16', '2099-11-22')).length, 0);
@@ -275,6 +285,10 @@ test('guarda SQL: mismo resultado que la regla de bloques y evita reservas despu
   sqlite.prepare("INSERT INTO appointments (id,owner_id,day,time,box_id,minutes) VALUES (1,'A','2099-11-20','12:00',7,30)").run();
   assert.equal(sqlite.prepare("UPDATE appointments SET time=? WHERE id=1 AND owner_id=? AND "+guard.sql+" RETURNING id").get(slot.time,'A',...guard.params),undefined);
   assert.equal(sqlite.prepare("SELECT time FROM appointments WHERE id=1").get().time,'12:00');
+  sqlite.prepare("UPDATE agenda_blocks SET excluded_days='2099-11-27' WHERE id=1").run();
+  assert.equal(readGuard('A', {...slot,day:'2099-11-27'}),1);
+  assert.equal(readGuard('A', {...slot,day:'2099-12-04'}),0);
+  assert.equal(readGuard('A',slot),0);
   sqlite.prepare("UPDATE agenda_blocks SET removed_at='x' WHERE id=1").run();
   assert.equal(readGuard('A',slot),1);
   assert.equal(readGuard('B',slot),0);
