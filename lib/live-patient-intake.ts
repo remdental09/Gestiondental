@@ -73,14 +73,15 @@ export function spokenRut(value: string): SpokenRut {
   let text = fold(value.normalize("NFC")).replace(/\s+/g, " ").trim();
   // El reconocimiento de voz puede transcribir «RUT» como «root». Corrige solo
   // cuando abre el campo y antes de una cifra, para no tocar el número dictado.
-  text = text.replace(/^(?:(?:el|su)\s+)?root(?=\s|[:,.-])/u, "rut");
-  text = text.replace(/^(?:(?:el|su)\s+)?(?:r\.?\s*u\.?\s*[tn]\.?)(?:\s+(?:es|numero|nro))*\s*[:,]?\s*/u, "");
+  text = text.replace(/^(?:(?:el|su)\s+)?(?:(?:numero|nro)\s+de[l]?\s+)?(?:root|r\.?\s*u\.?\s*[tn]\.?)(?=\s|[:,./-]|\d|$)(?:\s*\/\s*r\.?\s*u\.?\s*[tn]\.?)?(?:\s+(?:es|numero|nro|chileno))*\s*[:,]?\s*/u, "");
   if (!text) return { status: "unclear" };
   text = text
     .replace(/\b(?:digito(?:\s+verificador)?|verificador)\b(?:\s+(?:es|numero))?/gu, " guion ")
     .replace(/\b(?:raya|guion|menos)\b/gu, " guion ")
     .replace(/[‐-―−]/gu, "-")
-    .replace(/\bpuntos?\b/gu, " ")
+    .replace(/\bpuntos?\b/gu, ".")
+    // ASR may render both the separator and its spoken label: «guion dígito verificador».
+    .replace(/(?:-|\bguion\b)\s*[,;:]?\s*\bguion\b/gu, " guion ")
     .replace(/(\d),(?=\d{3}\b)/gu, "$1.")
     .replace(/[.,;:!?]+$/u, "")
     .replace(/\s+/g, " ")
@@ -123,6 +124,27 @@ export function spokenRut(value: string): SpokenRut {
     }
     return { status: "unclear" };
   }
+  // Chilean speech often uses three cardinal groups followed by the DV, with no
+  // spoken separator. Accept only complete 1–2 / 3 / 3 groups, not guessed zeroes.
+  const runs = numberRuns(text);
+  if (runs.length >= 3 && runs.length <= 4 && runs[0].start === 0) {
+    const chunks = runs.slice(0, 3);
+    const contiguous = chunks.slice(1).every((run, i) => /^[\s.,;:]+$/u.test(text.slice(chunks[i].end, run.start)));
+    const parts = chunks.map(run => /^\d+$/.test(run.text) ? run.text : String(run.value));
+    if (contiguous && /^\d{1,2}$/.test(parts[0]) && /^\d{3}$/.test(parts[1]) && /^\d{3}$/.test(parts[2])) {
+      const tail = text.slice(chunks[2].end).trim().replace(/^[.,;:]+\s*/u, "");
+      if (!tail) return { status: "missing_dv", heard: formatRutParts(parts.join(""), "?").slice(0, -2) };
+      const dv = spokenVerifier(tail);
+      if (dv) return rutResult(parts.join(""), dv);
+    }
+  }
+  // A fully spelled 9-character RUN (or explicit terminal K) cannot be just
+  // the body. Preserve each digit, but never invent a missing verifier.
+  const digitTokens = text.split(/[\s.,;:]+/u);
+  if (digitTokens.every(t => /^\d+$/.test(t) || Object.hasOwn(RUT_DIGITS, t))) {
+    const digits = digitTokens.map(t => RUT_DIGITS[t] ?? t).join("");
+    if (/^\d{8}[0-9]$|^\d{6,8}K$/u.test(digits)) return rutResult(digits.slice(0, -1), digits.slice(-1));
+  }
   // Palabras: se reutiliza el normalizador del dictado clínico.
   const normalized = normalizeIdentityNumbers("rut " + text).text;
   const spoken = /^rut (\d{1,3}(?:\.\d{3})*)-([0-9K])$/u.exec(normalized.trim());
@@ -136,7 +158,7 @@ export function spokenRut(value: string): SpokenRut {
 }
 
 function rutResult(body: string, dv: string): SpokenRut {
-  if (body.length < 6 || body.length > 8) return { status: "unclear" };
+  if (!/^\d{6,8}$/.test(body) || !/^[0-9K]$/.test(dv)) return { status: "unclear" };
   const rut = formatRutParts(body, dv);
   return isValidChileanRut(rut) ? { status: "ok", rut } : { status: "invalid", heard: rut };
 }
