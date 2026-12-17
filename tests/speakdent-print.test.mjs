@@ -5,7 +5,7 @@ import {createPrintService} from "../desktop/print/service.mjs";
 import {printLocalDocument} from "../lib/live-local-print.ts";
 test("loopback print service checks origin, pairing, exact printer, PDF, and duplicate job ID",async()=>{
  const token="a".repeat(64),jobs=[];
- const {server}=createPrintService({token,printers:async()=>[{name:"Fiction Epson",default:true},{name:"Microsoft Print to PDF"}],submit:async(bytes,name,copies)=>jobs.push({name,copies,bytes:bytes.length})});
+ const {server}=createPrintService({token,allowedPrinters:["Fiction Epson"],printers:async()=>[{name:"Fiction Epson",default:true},{name:"Microsoft Print to PDF"}],submit:async(bytes,name,copies)=>jobs.push({name,copies,bytes:bytes.length})});
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  const url="http://127.0.0.1:"+server.address().port;
  const auth={Host:"127.0.0.1:18763",Origin:"https://speakdent.cl",Authorization:"Bearer "+token};
