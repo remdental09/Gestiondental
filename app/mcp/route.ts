@@ -21,7 +21,7 @@ import { calendarEvents, clinicalImages, evolutions, patients, payments } from "
 import { listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, validateAppointmentBooking } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
-import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
+import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, queueAppointmentForGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
 import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
 import { blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
@@ -934,8 +934,9 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       if (name === "create_appointment" || day !== now.day) return { error: "La fecha y la hora deben ser futuras. " + hint };
       pastTimeNote = `Las ${time} de hoy ya pasaron (ahora son las ${now.time}): te muestro la agenda del resto del día.`;
     }
-    // La agenda de la aplicación actualiza Google bajo demanda antes de mostrar los cupos.
-    const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
+    // Niza reserva sobre la agenda local del día, incluidos los eventos importados. No hace llamadas a Google.
+    const deferredGoogle = name === "create_appointment" && input.deferGoogleSync === true;
+    const calendarRefresh = deferredGoogle ? "deferred" as const : await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
       .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
       .catch(() => "failed" as const);
     const snapshot = await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes);
@@ -988,12 +989,16 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id`)
       .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start).first<{ id: number }>();
     if (!saved) return { created: false, error: acceptOverlap ? "Este paciente ya tiene otra cita en ese horario." : "El horario fue ocupado mientras se creaba la cita.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
-    const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason, ...(place.professional ? { professional: place.professional } : {}), ...(place.box ? { box: place.box } : {}) }, patientName, patientId).catch(() => "error" as const);
-    const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string }>();
+    // La cola es persistente: se confirma su escritura en D1, no la respuesta de Google.
+    const calendar = deferredGoogle
+      ? await queueAppointmentForGoogle(ownerId, saved.id).catch(() => "queue-error" as const)
+      : await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason, ...(place.professional ? { professional: place.professional } : {}), ...(place.box ? { box: place.box } : {}) }, patientName, patientId).catch(() => "error" as const);
+    const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason, box_id, professional_id FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string; box_id: number | null; professional_id: number | null }>();
+    const bookingVerified = !!persisted && persisted.id === saved.id && persisted.patient_id === patientId && persisted.day === day && persisted.time === time && persisted.minutes === minutes && persisted.reason === reason && persisted.box_id === place.boxId && persisted.professional_id === place.professionalId;
     // Aviso (no veto): cuántos pacientes hay antes y después de la franja en que quedó la cita.
     // La carga de otros pacientes es orientativa, del mismo snapshot previo a guardar. La cita sí se relee de forma independiente.
     const load = persisted ? slotLoad : null;
-    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok", ...(place.box ? { box: place.box } : {}), ...(place.professional ? { professional: place.professional } : {}), ...(acceptOverlap && crossing ? { overbooked: true } : {}), ...(isNew ? { newPatientCreated: true, patientId, pending: "Ficha mínima con nombre" + (phone ? " y teléfono" : "") + ": completa RUT y demás datos en «Editar datos»." } : {}), ...(load ? { dayLoad: load } : {}) };
+    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok", ...(deferredGoogle ? { saved: true, verified: bookingVerified, verifiedBy: bookingVerified ? "booking_readback" : undefined, verificationFailed: !bookingVerified, googleCheck: "imported_only", googleSync: calendar === "pending" ? "pending" : calendar, ...(calendar === "queue-error" ? { googleWarning: "Cita guardada en SpeakDent; no se pudo registrar la sincronización pendiente. Revisa Google Calendar sin repetir la cita." } : {}) } : {}), ...(place.box ? { box: place.box } : {}), ...(place.professional ? { professional: place.professional } : {}), ...(acceptOverlap && crossing ? { overbooked: true } : {}), ...(isNew ? { newPatientCreated: true, patientId, pending: "Ficha mínima con nombre" + (phone ? " y teléfono" : "") + ": completa RUT y demás datos en «Editar datos»." } : {}), ...(load ? { dayLoad: load } : {}) };
   }
   if (name === "save_periodontal_exam") return savePeriodontalExam(ownerId, input, verifyWriteIdentity);
   if (name === "create_patient") return createPatient(ownerId, input);

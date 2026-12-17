@@ -135,6 +135,13 @@ export async function verifyWrite(name: string, args: Raw, output: string, read:
   if (!verifiedWriteNames.has(name)) return output;
   const value = parse(output);
   if (!value || (value.verified === true && name !== "create_appointment" && name !== "move_app_appointment")) return output;
+  if (name === "create_appointment" && value.verifiedBy === "booking_readback" && value.verified === true) {
+    const row = record(value.appointment);
+    const patient = args.patientId ?? value.patientId;
+    if (row && Number.isSafeInteger(row.id) && Number.isSafeInteger(patient) && row.patient_id === patient && row.day === args.day && row.time === args.time && row.minutes === args.minutes && row.reason === args.reason && typeof value.selectedBoxId === "number" && row.box_id === value.selectedBoxId) return JSON.stringify({...value,saved:true});
+    // Si el recibo no coincide, se conserva el verificador independiente habitual.
+  }
+  if (name === "create_appointment" && value.verificationFailed === true && value.googleCheck === "imported_only") return output;
   if (!reportedWrite(name, value)) return output; // no se escribió, falta el «sí» o ya falló
   // saved=true unifica cómo se lee el resultado (operationPhase): las citas informan created/changed/cancelled.
   if (name !== "fill_new_patient_form") value.saved = true;

@@ -75,7 +75,7 @@ import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResu
 import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 // En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
-import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
+import { bookingUtterance, presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
 import { mobileThinking, mobileToolProgress, mobileToolResult, mobileResponseFinished, type MobileProgress } from "@/lib/live-mobile-progress";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
@@ -1048,7 +1048,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
               if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
-                const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current);
+                const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
                   const present = async (deferred = false) => {
@@ -1671,7 +1671,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     if(response.ok&&body===null)throw new Error("Respuesta incompleta");
                     return {status:response.status,body};
                   },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
-                    (patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
+                    (item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
                   const data=reply.body;
                   output=JSON.stringify(scoped.fromScreen && data && typeof data==="object" && !Array.isArray(data) ? { ...data, patientIdFrom:"ficha abierta" } : data??{error:"No se pudo completar la operación."});

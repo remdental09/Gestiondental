@@ -65,3 +65,13 @@ test("agendar rápido: boxesOnly no sincroniza Google ni llama MCP; datos incomp
   const { screenActivity } = await import("../lib/live-screen-activity.ts");
   assert.equal(screenActivity("get_appointment_availability",{boxesOnly:true}).target,undefined);
 });
+
+test("la relectura exacta del servidor evita recorrer otra vez la agenda", async()=> {
+ const {verifyWrite}=await import("../lib/live-write-verify.ts");
+ const args={patientId:17,day:"2099-01-02",time:"11:00",minutes:30,reason:"Control"};
+ const output=JSON.stringify({created:true,verified:true,verifiedBy:"booking_readback",selectedBoxId:2,appointment:{id:41,patient_id:17,day:args.day,time:args.time,minutes:30,reason:"Control",box_id:2}});
+ let reads=0;const read=async()=>{reads++;return {appointments:[]}};
+ assert.equal(JSON.parse(await verifyWrite("create_appointment",args,output,read)).verified,true);assert.equal(reads,0);
+ const wrong=JSON.parse(output);wrong.appointment.box_id=1;
+ assert.equal(JSON.parse(await verifyWrite("create_appointment",args,JSON.stringify(wrong),read)).verificationFailed,true);assert.equal(reads,1);
+});

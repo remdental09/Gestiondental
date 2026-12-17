@@ -88,7 +88,14 @@ function todayInChile(): string {
 }
 
 /** Destino de las acciones visibles. Las herramientas de control y las consultas internas no cambian la vista. */
-export function screenActivity(name: string, args: Args, current?: LiveScreen): Activity | null {
+/** Solo modifica la presentación, nunca autoriza escrituras. */
+export function bookingUtterance(text: string): boolean {
+  return /\b(?:agendar|agenda(?:me|lo|la)?|citar|cita(?:me|lo|la)|reservar|reserva(?:me|le)?|dar(?:le)? una hora|tomar una hora|pedir una hora)\b/i.test(text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+}
+export function screenActivity(name: string, args: Args, current?: LiveScreen, bookingPrep = false): Activity | null {
+  if (name === "create_appointment") return { label: "Agendar cita" };
+  if (bookingPrep && name === "find_patient") return { label: "Identificar paciente para la cita" };
+  if (bookingPrep && name === "get_appointment_availability" && args.boxesOnly !== true) return { label: "Comprobar horario de la cita" };
   const section = Object.hasOwn(sectionActions, name) ? sectionActions[name] : undefined;
   if (section) {
     const search = name === "find_patient" && typeof args.query === "string" ? args.query.trim().slice(0, 180) : "";
@@ -118,6 +125,15 @@ export function screenActivity(name: string, args: Args, current?: LiveScreen): 
 
 /** Solo campos de catálogo conocidos, sin volcar respuestas internas ni datos de fichas. */
 export function screenReferenceLines(name: string, output: string): string[] | undefined {
+  if (name === "create_appointment") {
+    try {
+      const value = JSON.parse(output);
+      if (value.created !== true || value.verified !== true) return undefined;
+      const row = value.appointment;
+      const when = row && validDay(row.day) && typeof row.time === "string" && /^\d{2}:\d{2}$/.test(row.time) ? row.day + " · " + row.time : "";
+      return ["Cita verificada en SpeakDent", when, typeof value.box === "string" ? value.box.slice(0,60) : "", value.calendar === "pending" ? "Google Calendar pendiente" : value.calendar === "queue-error" ? "Revisar sincronización con Google" : ""].filter(Boolean);
+    } catch { return undefined; }
+  }
   if (name !== "consult_dental_knowledge" && name !== "consult_clinical_catalog") return undefined;
   try {
     const data = JSON.parse(output) as { matches?: unknown; result?: { resultados?: unknown } };
