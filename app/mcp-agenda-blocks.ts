@@ -76,7 +76,7 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
     .sort((a, b) => a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || a.ref.localeCompare(b.ref));
   const googleCheck = agenda.googleChecked ? "live_enabled_calendars" : "imported_only";
   const normalized = { day: block.day, start: block.start, end: block.end, scope: input.scope, ...(boxId === null ? {} : { boxId }), reason, note, repeat: block.repeat, ...(block.until ? { until: block.until } : {}), boxName };
-  const previewToken = await fingerprint([normalized, affected, googleCheck]);
+  const previewToken = await fingerprint([ownerId, normalized, affected, googleCheck]);
   return { ready: true as const, normalized, previewToken, affectedCount: affected.length, affected: affected.slice(0, 10), affectedTruncated: affected.length > 10, googleCheck, note: "Las citas existentes se mantienen. Los eventos sin box conocido se consideran posibles afectados. No se crea un bloqueo en Google Calendar." };
 }
 
@@ -84,7 +84,7 @@ export async function createAgendaBlock(ownerId: string, input: Record<string, u
   if (input.confirmed !== true) return { saved: false, needsConfirmation: true, message: "Confirma el bloqueo después de revisar su impacto." };
   const preview = await previewAgendaBlock(ownerId, input);
   if (!("ready" in preview) || preview.ready !== true) return { saved: false, ...preview };
-  if (input.previewToken !== preview.previewToken || input.boxName !== preview.normalized.boxName) return { saved: false, needsReview: true, message: "La propuesta o la agenda cambió. Revisa de nuevo y pide una nueva confirmación.", preview };
+  if (input.previewToken !== preview.previewToken || input.boxName !== preview.normalized.boxName) return { saved: false, needsReview: true, nextQuestion: "La agenda cambió. ¿Confirmas la nueva propuesta después de revisarla?", message: "La propuesta o la agenda cambió. Revisa de nuevo y pide una nueva confirmación.", preview };
   const result = await addBlock(ownerId, { ...preview.normalized, boxId: preview.normalized.boxId ?? null }, true);
   if (!result.ok) return { saved: false, error: result.error };
   const actual = await getActiveBlock(ownerId, result.block.id);
@@ -102,5 +102,5 @@ export async function removeAgendaBlock(ownerId: string, input: Record<string, u
   if (input.confirmed !== true) return { removed: false, needsConfirmation: true, message: "Confirma el desbloqueo exacto." };
   const removed = await removeBlock(ownerId, actual.id);
   const verified = removed && !(await getActiveBlock(ownerId, actual.id));
-  return { removed, verified, blockId: actual.id, googleSync: "not_supported", ...(removed && !verified ? { verificationFailed: true } : {}) };
+  return { removed, saved: removed, verified, blockId: actual.id, googleSync: "not_supported", ...(removed && !verified ? { verificationFailed: true } : {}) };
 }
