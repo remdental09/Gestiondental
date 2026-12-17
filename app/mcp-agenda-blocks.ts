@@ -1,5 +1,6 @@
 import { addBlock, getActiveBlock, listBlocks, removeBlock, skipBlockOccurrence } from "@/app/agenda-box-db";
 import { listBoxes } from "@/app/box-db";
+import { database as professionalDatabase, getProfessional } from "@/app/professionals-db";
 import { loadAgendaRange, todayInChile } from "@/app/mcp-agenda";
 import { addDays, appointmentBlockingBlock, blockOccursOn, checkBlock, type AgendaBlock } from "@/lib/agenda-box";
 
@@ -12,23 +13,24 @@ async function fingerprint(value: unknown) {
 }
 const revisionOf = (block: AgendaBlock, boxName: string) => fingerprint([block, boxName]);
 async function blockLabel(ownerId: string, block: AgendaBlock) {
+  if (block.professionalId != null) return "Profesional: " + ((await getProfessional(ownerId, block.professionalId))?.name ?? String(block.professionalId));
   return block.boxId === null ? "Toda la agenda" : (await listBoxes(ownerId)).find(b => b.id === block.boxId)?.name ?? "Box " + block.boxId;
 }
 export async function listAgendaBlocks(ownerId: string, input: Record<string, unknown>) {
   const { from, to } = input;
   const offset = input.offset ?? 0;
   if (!date(from) || !date(to) || to < from || to > addDays(from, 365) || typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) return { error: "Indica un rango válido de hasta 366 días y una página válida." };
-  const [blocks, boxes] = await Promise.all([listBlocks(ownerId, from, to), listBoxes(ownerId)]);
+  const [blocks, boxes, professionals] = await Promise.all([listBlocks(ownerId, from, to), listBoxes(ownerId), professionalDatabase().then(db => db.prepare("SELECT id, name, active FROM professionals WHERE owner_id = ? ORDER BY name").bind(ownerId).all<{ id: number; name: string; active: number }>()).then(r => r.results)]);
   if (blocks.length >= 500) return { error: "Demasiados bloqueos para certificar el rango completo. Consulta un intervalo menor." };
   const matching = blocks.filter(b => {
     for (let d = from; d <= to; d = addDays(d, 1)) if (blockOccursOn(b, d)) return true;
     return false;
   });
   const page = await Promise.all(matching.slice(offset, offset + 8).map(async block => {
-    const boxName = block.boxId === null ? "Toda la agenda" : boxes.find(b => b.id === block.boxId)?.name ?? "Box " + block.boxId;
+    const boxName = block.professionalId != null ? "Profesional: " + (professionals.find(p => p.id === block.professionalId)?.name ?? String(block.professionalId)) : block.boxId === null ? "Toda la agenda" : boxes.find(b => b.id === block.boxId)?.name ?? "Box " + block.boxId;
     return { ...block, boxName, revision: await revisionOf(block, boxName) };
   }));
-  return { blocks: page, boxes: boxes.filter(b => b.enabled).map(({ id, name }) => ({ id, name })), total: matching.length, nextOffset: offset + 8 < matching.length ? offset + 8 : null, truncated: offset + 8 < matching.length };
+  return { blocks: page, boxes: boxes.filter(b => b.enabled).map(({ id, name }) => ({ id, name })), professionals: professionals.filter(p => p.active === 1).map(({ id, name }) => ({ id, name })), total: matching.length, nextOffset: offset + 8 < matching.length ? offset + 8 : null, truncated: offset + 8 < matching.length };
 }
 
 export async function previewAgendaBlock(ownerId: string, input: Record<string, unknown>) {
@@ -37,25 +39,29 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
   if (input.repeat !== undefined && input.repeat !== "none" && !date(input.until)) return { error: "Indica hasta qué día se repite el bloqueo." };
   const checked = checkBlock({ day: input.day, start: input.start, end: input.end, repeat: input.repeat, until: input.until });
   if (!checked.ok) return { error: checked.error };
-  if (input.scope !== "all" && input.scope !== "box") return { error: "Confirma si es para toda la agenda o un box concreto." };
-  if (input.scope === "all" && input.boxId !== undefined) return { error: "No combines toda la agenda con un box." };
+  if (input.scope !== "all" && input.scope !== "box" && input.scope !== "professional") return { error: "Confirma si es para toda la agenda, un box o un profesional concreto." };
+  if ((input.scope !== "box" && input.boxId !== undefined) || (input.scope !== "professional" && input.professionalId !== undefined)) return { error: "No combines alcances distintos." };
   if (input.scope === "box" && !id(input.boxId)) return { error: "Elige un box válido." };
   const boxId = input.scope === "box" ? input.boxId as number : null;
   const box = boxId === null ? null : (await listBoxes(ownerId)).find(b => b.id === boxId && b.enabled);
   if (boxId !== null && !box) return { error: "Ese box no está habilitado." };
+  if (input.scope === "professional" && !id(input.professionalId)) return { error: "Elige un profesional válido." };
+  const professionalId = input.scope === "professional" ? input.professionalId as number : null;
+  const professional = professionalId === null ? null : await getProfessional(ownerId, professionalId);
+  if (professionalId !== null && !professional?.active) return { error: "Ese profesional no está activo en la clínica." };
   const reason = clean(input.reason, 120), note = clean(input.note, 500);
   if (!reason) return { error: "Falta el motivo del bloqueo." };
-  const block: AgendaBlock = { id: 0, boxId, day: checked.day, start: checked.start, end: checked.end, repeat: checked.repeat, until: checked.until, reason, note };
-  const boxName = box?.name ?? "Toda la agenda";
+  const block: AgendaBlock = { id: 0, boxId, ...(professionalId === null ? {} : { professionalId }), day: checked.day, start: checked.start, end: checked.end, repeat: checked.repeat, until: checked.until, reason, note };
+  const boxName = professional ? "Profesional: " + professional.name : box?.name ?? "Toda la agenda";
   const agenda = await loadAgendaRange(ownerId, addDays(block.day, -1), block.until ?? block.day);
   const affected = agenda.rows.filter(row => row.status !== "cancelada" && row.status !== "reagendada" &&
-    Boolean(appointmentBlockingBlock([block], { day: row.day, time: row.start, minutes: row.minutes, boxId: row.boxId ?? boxId })))
-    .map(row => ({ ref: row.key, day: row.day, time: row.start, minutes: row.minutes, name: row.patientName.slice(0, 180), possible: boxId !== null && row.boxId === null }))
+    Boolean(appointmentBlockingBlock([block], { day: row.day, time: row.start, minutes: row.minutes, boxId: row.boxId ?? boxId, professionalId: row.professionalId })))
+    .map(row => ({ ref: row.key, day: row.day, time: row.start, minutes: row.minutes, name: row.patientName.slice(0, 180), possible: (boxId !== null && row.boxId === null) || (professionalId !== null && row.professionalId == null) }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || a.ref.localeCompare(b.ref));
   const googleCheck = agenda.googleChecked ? "live_enabled_calendars" : "imported_only";
-  const normalized = { day: block.day, start: block.start, end: block.end, scope: input.scope, ...(boxId === null ? {} : { boxId }), reason, note, repeat: block.repeat, ...(block.until ? { until: block.until } : {}), boxName };
+  const normalized = { day: block.day, start: block.start, end: block.end, scope: input.scope, ...(boxId === null ? {} : { boxId }), ...(professionalId === null ? {} : { professionalId }), reason, note, repeat: block.repeat, ...(block.until ? { until: block.until } : {}), boxName };
   const previewToken = await fingerprint([ownerId, normalized, affected, googleCheck]);
-  return { ready: true as const, normalized, previewToken, affectedCount: affected.length, affected: affected.slice(0, 10), affectedTruncated: affected.length > 10, googleCheck, note: "Las citas existentes se mantienen. Los eventos sin box conocido se consideran posibles afectados. No se crea un bloqueo en Google Calendar." };
+  return { ready: true as const, normalized, previewToken, affectedCount: affected.length, affected: affected.slice(0, 10), affectedTruncated: affected.length > 10, googleCheck, note: "Las citas existentes se mantienen. Los eventos sin box o profesional conocido se consideran posibles afectados cuando corresponde. No se crea un bloqueo en Google Calendar." };
 }
 
 export async function createAgendaBlock(ownerId: string, input: Record<string, unknown>) {
