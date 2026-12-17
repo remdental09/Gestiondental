@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { isAppointmentMinutes } from "@/lib/agenda-box";
+import { agendaBlockWriteGuard, AGENDA_BLOCK_RACE_ERROR, isAppointmentMinutes } from "@/lib/agenda-box";
 import { allowReschedule, claimControlForAgenda, controlsMissingAppointment, getControl, linkControlAppointment, type Control } from "@/app/followup-db";
 import { controlAppointmentReason, DEFAULT_CONTROL_TIME, isClockTime } from "@/lib/next-control";
 import type { CalendarPushStatus } from "@/app/drive-oauth";
@@ -20,32 +20,28 @@ const patientName = async (ownerId: string, patientId: number) =>
 export const validControlMinutes = (value: unknown): number | null => isAppointmentMinutes(value) ? Number(value) : null;
 
 /** Crea la cita del control (una sola vez) y la escribe en Google Calendar si se puede. Con duración y box, queda igual que una cita agendada desde la agenda. */
-export async function scheduleControl(ownerId: string, controlId: number, time: string = DEFAULT_CONTROL_TIME, automatic = false, options: { minutes?: number | null; boxId?: number | null; boxName?: string } = {}): Promise<AgendaOutcome> {
+export async function scheduleControl(ownerId: string, controlId: number, time: string = DEFAULT_CONTROL_TIME, automatic = false, options: { minutes?: number | null; boxId?: number | null; boxName?: string; professionalId?: number | null; professionalName?: string } = {}): Promise<AgendaOutcome> {
   const control = await getControl(ownerId, controlId);
   if (!control) return { control: null, calendar: "sin-cita" };
   const reason = controlAppointmentReason(control.reason);
   const hour = isClockTime(time) ? time : DEFAULT_CONTROL_TIME;
   const { validateAppointmentBooking } = await import("@/app/agenda-box-db");
   const minutes = options.minutes ?? null;
-  const conflict = await validateAppointmentBooking(ownerId, { patientId: control.patientId, day: control.dueOn, time: hour, reason, minutes: minutes ?? 30, boxId: options.boxId ?? null, oncePerDay: automatic });
+  const conflict = await validateAppointmentBooking(ownerId, { patientId: control.patientId, day: control.dueOn, time: hour, reason, minutes: minutes ?? 30, boxId: options.boxId ?? null, professionalId: options.professionalId ?? null, oncePerDay: automatic });
   if (conflict) return { control, calendar: "sin-cita", error: conflict };
   if (!(await claimControlForAgenda(ownerId, controlId))) return { control: await getControl(ownerId, controlId), calendar: "sin-cita" };
   let appointmentId: number | null = null;
   try {
-    const row = await database().prepare("INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id")
-      .bind(ownerId, control.patientId, control.dueOn, hour, reason, new Date().toISOString()).first<{ id: number }>();
+    const guard = agendaBlockWriteGuard(ownerId, { day: control.dueOn, time: hour, minutes, boxId: options.boxId ?? null, professionalId: options.professionalId ?? null });
+    const row = await database().prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional_id, professional) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
+      .bind(ownerId, control.patientId, control.dueOn, hour, reason, new Date().toISOString(), minutes, options.boxId ?? null, options.professionalId ?? null, options.professionalName ?? null, ...guard.params).first<{ id: number }>();
     appointmentId = row?.id ?? null;
-    if (appointmentId && minutes) {
-      await (await import("@/app/calendar-two-way")).ensureTwoWay();
-      await database().prepare("UPDATE appointments SET minutes = ? WHERE owner_id = ? AND id = ?").bind(minutes, ownerId, appointmentId).run();
-    }
-    if (appointmentId && options.boxId) await database().prepare("UPDATE appointments SET box_id = ? WHERE owner_id = ? AND id = ?").bind(options.boxId, ownerId, appointmentId).run();
   } finally {
     await linkControlAppointment(ownerId, controlId, appointmentId);
   }
-  if (!appointmentId) return { control: await getControl(ownerId, controlId), calendar: "sin-cita" };
+  if (!appointmentId) return { control: await getControl(ownerId, controlId), calendar: "sin-cita", error: AGENDA_BLOCK_RACE_ERROR };
   const { pushAppointmentToGoogle } = await import("@/app/drive-oauth");
-  const calendar = await pushAppointmentToGoogle(ownerId, { id: appointmentId, day: control.dueOn, time: hour, reason, ...(minutes ? { minutes } : {}), ...(options.boxName ? { box: options.boxName } : {}) }, await patientName(ownerId, control.patientId), control.patientId).catch(() => "error" as const);
+  const calendar = await pushAppointmentToGoogle(ownerId, { id: appointmentId, day: control.dueOn, time: hour, reason, ...(minutes ? { minutes } : {}), ...(options.boxName ? { box: options.boxName } : {}), ...(options.professionalName ? { professional: options.professionalName } : {}) }, await patientName(ownerId, control.patientId), control.patientId).catch(() => "error" as const);
   return { control: await getControl(ownerId, controlId), calendar };
 }
 
