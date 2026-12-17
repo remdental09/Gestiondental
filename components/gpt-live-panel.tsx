@@ -2358,7 +2358,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // «Niza, despierta» en el teléfono solo escucha en esta pantalla del micrófono (manos libres).
   useEffect(() => { setHandsFreeScreen(floating && launcher && !draft); }, [floating, launcher, draft]);
   // Franja delgada mientras Niza muestra un resultado. Un aviso de Niza (p. ej. «no tiene correo») se ve en la franja unos segundos, para no perder fallos.
-  const compactView = floating && sessionOpen && !launcher && launcherUsedRef.current && !draft && !error && !chatOpen;
+  const compactView = floating && sessionOpen && !launcher && launcherUsedRef.current && !draft && !error && !chatOpen && !appointmentWhatsApp;
   useEffect(() => {
     if (!compactView || !navigationMessage) return;
     const timer = window.setTimeout(() => setNavigationMessage(""), 10_000);
@@ -2645,7 +2645,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
-      {floating && chatPanel}
+      {floating ? chatPanel : whatsappHandoff}
       {mobileActivity}
       {nizaMode === "pantalla" && visibleActivity && <div role="status" aria-live="polite" data-testid="niza-screen-activity" className="rounded-lg border border-[#d9d5e4] bg-[#f7f6fa] px-3 py-2 text-sm text-[#473a6d]">
         <p className="text-xs font-semibold">{visibleActivity.phase === "working" ? "Niza está trabajando" : "Actividad reciente"}</p>
