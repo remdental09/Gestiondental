@@ -17,6 +17,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
   const writes = [];
   const sqls = [];
   const cancellations = [];
+  let agendaReads = 0;
   const db = { select: fields => ({ from: () => ({ where: conditions => ({ limit: async () => {
     if (conditions.some(({ column, value }) => patient[column] !== value)) return [];
     return [Object.fromEntries(Object.entries(fields).map(([key, column]) => [key, patient[column]]))];
@@ -50,7 +51,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
     '@/app/patient-identity': { storedNameMatchScore: () => 1, bestStoredNameMatches: (_name, candidates) => candidates },
     '@/db': { getDb: () => db },
     '@/db/schema': { patients: columns, evolutions: {}, calendarEvents: {} },
-    '@/app/agenda-box-db': { listBlocks: async () => blocks, loadBoxAppointments: async () => busy, validateAppointmentBooking: async () => null, setBoxStatus: async () => true, updateBoxAppointment: async () => ({ ok: true }) },
+    '@/app/agenda-box-db': { listBlocks: async () => blocks, loadBoxAppointments: async () => { agendaReads++; return busy; }, validateAppointmentBooking: async () => null, setBoxStatus: async () => true, updateBoxAppointment: async () => ({ ok: true }) },
     '@/app/box-db': { db: () => calendarDb, listBoxes: async () => [{ id: 1, name: 'Box 1', enabled: true }, { id: 2, name: 'Box 2', enabled: true }] },
     '@/app/professionals-db': { database: async () => ({ prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ id: 5, name: 'Profesional Ficticia Uno' }, { id: 6, name: 'Profesional Ficticio Dos' }] }) }) }) }) },
     '@/lib/agenda-voice-pick': pickModule,
@@ -65,7 +66,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
   const exported = {};
   runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name in imports, name); return imports[name]; }, Request, Response, URL, TextEncoder, crypto, Intl, Date });
   return {
-    writes, cancellations, sqls,
+    writes, cancellations, sqls, get agendaReads() { return agendaReads; },
     async call(name, args, owner = 'owner-a') {
       const response = await exported.POST(new Request('https://example.test/mcp', { method: 'POST', headers: { 'content-type': 'application/json', 'oai-authenticated-user-id': owner }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }));
       return (await response.json()).result.structuredContent;
@@ -194,4 +195,12 @@ test('agenda en el box y con el profesional dichos; si no calzan, devuelve las o
   const unknown = await h.call('create_appointment', { ...args, box: 'box nueve' });
   assert.equal(unknown.created, false);
   assert.deepEqual(unknown.options, ['Box 1', 'Box 2']);
+});
+
+test("crear cita solo carga una vez la agenda para disponibilidad y carga orientativa, conserva relectura", async () => {
+  const h = setup();
+  const result = await h.call("create_appointment", {...when,patientId:17,fullName:patient.name,reason:"Control",box:"Box 1",confirmed:true});
+  assert.equal(result.created,true);
+  assert.equal(h.agendaReads,1);
+  assert.equal(h.writes.length,1);
 });

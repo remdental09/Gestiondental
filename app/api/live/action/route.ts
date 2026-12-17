@@ -20,6 +20,12 @@ export async function POST(request: Request) {
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
   }
+  // La configuración de boxes no requiere importar Google ni recorrer citas.
+  if (data.name === "get_appointment_availability" && args.boxesOnly === true) {
+    if (responseOffset !== 0 || responseVersion !== undefined) return new Response(null,{status:400});
+    const boxes = (await listBoxes(user.userId)).filter(box => box.enabled).map(({id,name}) => ({id,name}));
+    return Response.json({bookingSetup:true, boxes},{headers:{"Cache-Control":"no-store"}});
+  }
   // Niza no puede agendar sin elegir un box real del espacio actual, ni siquiera con aprobación o sobrecupo.
   let selectedBoxId: number | undefined;
   if (data.name === "create_appointment") {
@@ -33,9 +39,9 @@ export async function POST(request: Request) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (data.name === "get_appointment_availability") {
       const boxes = (await listBoxes(user.userId)).filter(box => box.enabled).map(({id,name}) => ({id,name}));
-      value = {...value, boxes};
+      value = {...(value as Record<string,unknown>), boxes};
     }
-    if (data.name === "create_appointment" && selectedBoxId !== undefined) value = {...value, selectedBoxId};
+    if (data.name === "create_appointment" && selectedBoxId !== undefined) value = {...(value as Record<string,unknown>), selectedBoxId};
   }
   // El motor periodontal ya releyó la instantánea exacta. Conserva el ID aunque el examen sea extenso.
   if (data.name === "save_periodontal_exam" && value && typeof value === "object" && !Array.isArray(value)) {

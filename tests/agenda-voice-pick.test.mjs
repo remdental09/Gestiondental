@@ -52,3 +52,16 @@ test("la relectura verifica el box seleccionado y no certifica uno distinto", as
   assert.equal(JSON.parse(await verifyWrite("create_appointment",args,output,read(1))).verificationFailed,true);
   assert.equal(JSON.parse(await verifyWrite("create_appointment",args,output,read(null))).verificationFailed,true);
 });
+
+test("agendar rápido: boxesOnly no sincroniza Google ni llama MCP; datos incompletos no generan confirmación", async () => {
+  const route = readFileSync(new URL("../app/api/live/action/route.ts", import.meta.url), "utf8");
+  assert.ok(route.indexOf('args.boxesOnly === true') < route.indexOf('const result = await clinicalRpc('));
+  assert.match(route, /bookingSetup:true, boxes/);
+  const { appointmentMissingFields } = await import("../lib/live-voice-confirm.ts");
+  assert.deepEqual(appointmentMissingFields({patientId:17,day:"2099-04-02",time:"11:00"}), ["duración","motivo"]);
+  assert.deepEqual(appointmentMissingFields({patientId:17,day:"2099-04-02",time:"11:00",minutes:30,reason:"Control"}), []);
+  const { nextReasoning } = await import("../lib/live-adaptive-reasoning.ts");
+  assert.equal(nextReasoning("get_appointment_availability", '{"bookingSetup":true,"boxes":[]}', "medium", false), "medium");
+  const { screenActivity } = await import("../lib/live-screen-activity.ts");
+  assert.equal(screenActivity("get_appointment_availability",{boxesOnly:true}).target,undefined);
+});
