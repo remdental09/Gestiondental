@@ -11,11 +11,12 @@ export const BOX_SCHEMA_DDL = [
   "CREATE TABLE IF NOT EXISTS treatment_boxes (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS box_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, box_id INTEGER NOT NULL, professional TEXT NOT NULL DEFAULT '', weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, valid_from TEXT, valid_to TEXT, block_minutes INTEGER NOT NULL DEFAULT 30, created_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS box_schedules_owner ON box_schedules (owner_id, box_id)",
-  "CREATE TABLE IF NOT EXISTS agenda_blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, box_id INTEGER, day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, repeat TEXT NOT NULL DEFAULT 'none', until TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT, excluded_days TEXT NOT NULL DEFAULT '')",
+  "CREATE TABLE IF NOT EXISTS agenda_blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, box_id INTEGER, day TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, repeat TEXT NOT NULL DEFAULT 'none', until TEXT, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT, excluded_days TEXT NOT NULL DEFAULT '', professional_id INTEGER)",
   "CREATE INDEX IF NOT EXISTS agenda_blocks_owner ON agenda_blocks (owner_id, day)",
 ];
 /** Columnas nuevas (si ya existen, el ALTER falla y se ignora). */
 export const BOX_COLUMNS_DDL = [
+  "ALTER TABLE agenda_blocks ADD COLUMN professional_id INTEGER",
   "ALTER TABLE agenda_blocks ADD COLUMN excluded_days TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE treatment_boxes ADD COLUMN kind TEXT",
   "ALTER TABLE treatment_boxes ADD COLUMN color TEXT",
@@ -84,7 +85,7 @@ export const durationOptions = (current?: number) => current && isAppointmentMin
 export const durationLabel = (m: number) => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 
 export type BoxSchedule = { id: number; boxId: number; professional: string; professionalId: number | null; weekdays: number[]; start: string; end: string; validFrom: string | null; validTo: string | null; blockMinutes: number };
-export type AgendaBlock = { id: number; boxId: number | null; day: string; start: string; end: string; repeat: "none" | "weekly" | "daily"; until: string | null; reason: string; note: string; excludedDays?: string[] };
+export type AgendaBlock = { id: number; boxId: number | null; day: string; start: string; end: string; repeat: "none" | "weekly" | "daily"; until: string | null; reason: string; note: string; excludedDays?: string[]; professionalId?: number | null };
 export type Busy = { boxId: number | null; start: string; minutes: number };
 
 export const parseWeekdays = (value: string) => [...new Set(value.split(",").map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
@@ -114,15 +115,15 @@ export const blocksOn = (blocks: AgendaBlock[], day: string) => blocks.filter(bl
 /** Condición SQL para verificar el bloqueo en la MISMA sentencia que guarda una cita.
  * El caller concatena sql después de WHERE/AND y agrega params al final del bind.
  * No crea triggers globales: la importación de eventos externos conserva su semántica. */
-export function agendaBlockWriteGuard(ownerId: string, candidate: { day: string; time: string; minutes?: number | null; boxId?: number | null }) {
+export function agendaBlockWriteGuard(ownerId: string, candidate: { day: string; time: string; minutes?: number | null; boxId?: number | null; professionalId?: number | null }) {
   const start = toMinutes(candidate.time);
   const end = start + Math.max(5, Number(candidate.minutes) || 30);
   const occurrence = "date(c.day, '+' || d.shift || ' day')";
   const blockStart = "(CAST(substr(b.start_time, 1, 2) AS INTEGER) * 60 + CAST(substr(b.start_time, 4, 2) AS INTEGER))";
   const blockEnd = "(CAST(substr(b.end_time, 1, 2) AS INTEGER) * 60 + CAST(substr(b.end_time, 4, 2) AS INTEGER))";
   return {
-    sql: `NOT EXISTS (SELECT 1 FROM agenda_blocks b CROSS JOIN (SELECT ? AS day, ? AS start_min, ? AS end_min) c CROSS JOIN (SELECT 0 AS shift UNION ALL SELECT 1) d WHERE b.owner_id = ? AND b.removed_at IS NULL AND (b.box_id IS NULL OR b.box_id = ?) AND b.day <= ${occurrence} AND instr(',' || b.excluded_days || ',', ',' || ${occurrence} || ',') = 0 AND ((b.repeat = 'none' AND b.day = ${occurrence}) OR (b.repeat IN ('daily','weekly') AND (b.until IS NULL OR b.until >= ${occurrence}) AND (b.repeat = 'daily' OR strftime('%w',b.day) = strftime('%w',${occurrence})))) AND (d.shift = 0 OR c.end_min > 1440) AND c.start_min < ${blockEnd} + 1440 * d.shift AND ${blockStart} + 1440 * d.shift < c.end_min)`,
-    params: [candidate.day, start, end, ownerId, candidate.boxId ?? null],
+    sql: `NOT EXISTS (SELECT 1 FROM agenda_blocks b CROSS JOIN (SELECT ? AS day, ? AS start_min, ? AS end_min) c CROSS JOIN (SELECT 0 AS shift UNION ALL SELECT 1) d WHERE b.owner_id = ? AND b.removed_at IS NULL AND (b.box_id IS NULL OR b.box_id = ?) AND (b.professional_id IS NULL OR ? IS NULL OR b.professional_id = ?) AND b.day <= ${occurrence} AND instr(',' || b.excluded_days || ',', ',' || ${occurrence} || ',') = 0 AND ((b.repeat = 'none' AND b.day = ${occurrence}) OR (b.repeat IN ('daily','weekly') AND (b.until IS NULL OR b.until >= ${occurrence}) AND (b.repeat = 'daily' OR strftime('%w',b.day) = strftime('%w',${occurrence})))) AND (d.shift = 0 OR c.end_min > 1440) AND c.start_min < ${blockEnd} + 1440 * d.shift AND ${blockStart} + 1440 * d.shift < c.end_min)`,
+    params: [candidate.day, start, end, ownerId, candidate.boxId ?? null, candidate.professionalId ?? null, candidate.professionalId ?? null],
   };
 }
 export const AGENDA_BLOCK_RACE_ERROR = "El horario se bloqueó o cambió mientras se guardaba la cita. Revisa la agenda antes de repetir.";
@@ -130,12 +131,13 @@ export const AGENDA_BLOCK_RACE_ERROR = "El horario se bloqueó o cambió mientra
 
 /** Un bloqueo explícito no es un sobrecupo: impide reservar incluso si se autorizó cruzar citas.
  * Evalúa también el día siguiente si la atención termina después de medianoche. */
-export function appointmentBlockingBlock(blocks: AgendaBlock[], candidate: { day: string; time: string; minutes?: number | null; boxId?: number | null }): AgendaBlock | undefined {
+export function appointmentBlockingBlock(blocks: AgendaBlock[], candidate: { day: string; time: string; minutes?: number | null; boxId?: number | null; professionalId?: number | null }): AgendaBlock | undefined {
   const start = toMinutes(candidate.time);
   const end = start + Math.max(5, Number(candidate.minutes) || 30);
   const nextDay = addDays(candidate.day, 1);
   return blocks.find(block => {
     if (block.boxId !== null && block.boxId !== candidate.boxId) return false;
+    if (block.professionalId != null && candidate.professionalId != null && block.professionalId !== candidate.professionalId) return false;
     const a = toMinutes(block.start), b = toMinutes(block.end);
     return (blockOccursOn(block, candidate.day) && start < b && a < end)
       || (end > 1440 && blockOccursOn(block, nextDay) && a < end - 1440 && b > 0);
@@ -154,7 +156,7 @@ export function freeSlots(schedules: BoxSchedule[], boxId: number, day: string, 
   const weekday = weekdayOf(day);
   const taken = [
     ...busy.filter(b => b.boxId === boxId).map(b => [toMinutes(b.start), toMinutes(b.start) + b.minutes] as const),
-    ...blocksOn(blocks, day).filter(b => b.boxId === null || b.boxId === boxId).map(b => [toMinutes(b.start), toMinutes(b.end)] as const),
+    ...blocksOn(blocks, day).filter(b => b.professionalId == null && (b.boxId === null || b.boxId === boxId)).map(b => [toMinutes(b.start), toMinutes(b.end)] as const),
   ];
   const out: FreeSlot[] = [];
   const seen = new Set<number>();
@@ -164,7 +166,7 @@ export function freeSlots(schedules: BoxSchedule[], boxId: number, day: string, 
     const end = toMinutes(s.end);
     const duration = durationOverride ?? s.blockMinutes;
     for (let t = toMinutes(s.start); t + duration <= end; t += s.blockMinutes) {
-      if (seen.has(t) || taken.some(([a, b]) => overlaps(t, t + duration, a, b))) continue;
+      if (seen.has(t) || taken.some(([a, b]) => overlaps(t, t + duration, a, b)) || appointmentBlockingBlock(blocks, { day, time: toClock(t), minutes: duration, boxId, professionalId: s.professionalId })) continue;
       seen.add(t);
       out.push({ boxId, start: toClock(t), minutes: duration, professional: s.professional, professionalId: s.professionalId ?? null });
     }

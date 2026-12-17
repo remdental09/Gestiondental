@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   const denied = agendaActionDenied(role, body.action) ?? (body.action === "estado" ? statusDenied(role, body.status) : null);
   if (denied) return fail(denied, 403);
   const response = await runAction(user, owner, body);
-  if (response.ok && AGENDA_AUDIT[String(body.action)]) await recordEvent(user, AGENDA_AUDIT[String(body.action)], body.id ?? body.patientId ?? "", { ...(typeof body.status === "string" ? { status: body.status } : {}), ...(body.day ? { day: body.day } : {}), ...(body.occurrenceDay ? { occurrenceDay: body.occurrenceDay } : {}), ...(body.time ? { time: body.time } : {}), ...(body.boxId !== undefined ? { boxId: body.boxId } : {}) });
+  if (response.ok && AGENDA_AUDIT[String(body.action)]) await recordEvent(user, AGENDA_AUDIT[String(body.action)], body.id ?? body.patientId ?? "", { ...(typeof body.status === "string" ? { status: body.status } : {}), ...(body.day ? { day: body.day } : {}), ...(body.occurrenceDay ? { occurrenceDay: body.occurrenceDay } : {}), ...(body.time ? { time: body.time } : {}), ...(body.boxId !== undefined ? { boxId: body.boxId } : {}), ...(body.professionalId !== undefined ? { professionalId: body.professionalId } : {}) });
   return response;
 }
 

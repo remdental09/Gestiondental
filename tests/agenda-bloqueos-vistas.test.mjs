@@ -38,3 +38,15 @@ test("las vistas usan lectura limitada al espacio y el mismo servidor de bloques
   assert.match(route, /agendaActionDenied\(role, body.action\)/);
   assert.match(route, /addBlock\(owner, body, true\)/);
 });
+
+test("el selector de períodos se usa en las dos ventanas de bloqueo y muestra rango, atajos y explicación",()=>{
+ const period=read("components/agenda-block-period.tsx");
+ for(const path of ["components/agenda-block-dialog.tsx","components/agenda-box-day.tsx"])assert.match(read(path),/<AgendaBlockPeriod /);
+ assert.match(period,/Tramo de fechas/);
+ assert.match(period,/Hasta el día \(inclusive\)/);
+ assert.match(period,/addDays\(day,n-1\)/);
+ assert.match(period,/1 semana/);
+ assert.match(period,/2 semanas/);
+ assert.match(period,/selecciona la fecha final/i);
+ assert.match(period,/se incluyen ambos extremos/);
+});

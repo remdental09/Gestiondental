@@ -1345,17 +1345,20 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       // Duración elegida al agendar (10 min a 4 h, en pasos de 5); sin ella la cita queda en 30 min.
       const rawMinutes = Number(input.minutes);
       const minutes = isAppointmentMinutes(rawMinutes) ? rawMinutes : null;
-      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
+      const selectedProfessional = input.professionalId == null || input.professionalId === "" ? null : Number(input.professionalId);
+      const professional = selectedProfessional === null ? null : Number.isSafeInteger(selectedProfessional) && selectedProfessional > 0 ? await (await import("@/app/professionals-db")).getProfessional(ownerId, selectedProfessional) : null;
+      if (selectedProfessional !== null && !professional?.active) return error("Elige un profesional activo de la clínica.");
+      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null, professionalId: professional?.id ?? null });
       if (conflict) return error(conflict, 409);
       const raw = (await import("@/app/box-db")).db();
       if (!raw) return error("La agenda no está disponible.", 503);
-      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
-      const a = await raw.prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
-        .bind(ownerId, patientId, day, time, reason, now(), minutes, boxRow?.id ?? null, ...guard.params).first<{ id: number }>();
+      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? 30, boxId: boxRow?.id ?? null, professionalId: professional?.id ?? null });
+      const a = await raw.prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional_id, professional) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
+        .bind(ownerId, patientId, day, time, reason, now(), minutes, boxRow?.id ?? null, professional?.id ?? null, professional?.name ?? null, ...guard.params).first<{ id: number }>();
       if (!a) return error(AGENDA_BLOCK_RACE_ERROR, 409);
       const [who] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
       const { pushAppointmentToGoogle } = await import("@/app/drive-oauth");
-      const calendar = await pushAppointmentToGoogle(ownerId, { id: a.id, day, time, reason, ...(minutes ? { minutes } : {}), ...(box ? { box } : {}) }, who?.name || "", patientId).catch(() => "error" as const);
+      const calendar = await pushAppointmentToGoogle(ownerId, { id: a.id, day, time, reason, ...(minutes ? { minutes } : {}), ...(box ? { box } : {}), ...(professional ? { professional: professional.name } : {}) }, who?.name || "", patientId).catch(() => "error" as const);
       return Response.json({ appointment: { id: a.id, patientId, day: day.split("-").reverse().join("-"), time, reason, ...(minutes ? { minutes } : {}) }, calendar }, { status: 201 });
     }
     if (action === "savePaymentSchedule") {
@@ -1544,11 +1547,11 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const minutes = validMinutes(input.minutes);
       const raw = (await import("@/app/box-db")).db();
       if (!raw) return error("La agenda no está disponible.", 503);
-      const previous = await raw.prepare("SELECT day, time, minutes, box_id FROM appointments WHERE id = ? AND patient_id = ? AND owner_id = ?").bind(appointmentId, patientId, ownerId).first<{ day: string; time: string; minutes: number | null; box_id: number | null }>();
+      const previous = await raw.prepare("SELECT day, time, minutes, box_id, professional_id FROM appointments WHERE id = ? AND patient_id = ? AND owner_id = ?").bind(appointmentId, patientId, ownerId).first<{ day: string; time: string; minutes: number | null; box_id: number | null; professional_id: number | null }>();
       if (!previous) return error("Cita no encontrada en esta ficha.", 404);
-      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? previous.minutes, boxId: previous.box_id });
-      const a = await raw.prepare(`UPDATE appointments SET day = ?, time = ?, reason = ?, minutes = COALESCE(?, minutes) WHERE id = ? AND patient_id = ? AND owner_id = ? AND day = ? AND time = ? AND minutes IS ? AND box_id IS ? AND ${guard.sql} RETURNING id, day, time, reason`)
-        .bind(day, time, reason, minutes ?? null, appointmentId, patientId, ownerId, previous.day, previous.time, previous.minutes, previous.box_id, ...guard.params).first<{ id: number; day: string; time: string; reason: string }>();
+      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? previous.minutes, boxId: previous.box_id, professionalId: previous.professional_id });
+      const a = await raw.prepare(`UPDATE appointments SET day = ?, time = ?, reason = ?, minutes = COALESCE(?, minutes) WHERE id = ? AND patient_id = ? AND owner_id = ? AND day = ? AND time = ? AND minutes IS ? AND box_id IS ? AND professional_id IS ? AND ${guard.sql} RETURNING id, day, time, reason`)
+        .bind(day, time, reason, minutes ?? null, appointmentId, patientId, ownerId, previous.day, previous.time, previous.minutes, previous.box_id, previous.professional_id, ...guard.params).first<{ id: number; day: string; time: string; reason: string }>();
       if (!a) return error(AGENDA_BLOCK_RACE_ERROR, 409);
       // Si la cita es la de un próximo control, el control sigue la nueva fecha.
       await import("@/app/followup-db").then(m => m.controlFollowsAppointment(ownerId, a.id, { day: a.day })).catch(() => undefined);

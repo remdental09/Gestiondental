@@ -8,7 +8,7 @@ import { addDays, blocksByDay, conflictsWith, formatSpan, formatTime, freeSummar
 const DAY_NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
 /** Semana en miniatura para «Agendar cita»: muestra cómo está cubierta la semana mientras se elige día, hora y duración. */
-export function AppointmentWeekMini({ events, day, time, minutes, onPick, expanded: expandedProp, onExpandedChange, selectedBox, onBlockDay }: { events: WeekEvent[]; day: string; time: string; minutes: number; onPick: (day: string, time: string) => void; expanded?: boolean; onExpandedChange?: (value: boolean) => void; selectedBox?: string; onBlockDay?: (day: string) => void }) {
+export function AppointmentWeekMini({ events, day, time, minutes, onPick, expanded: expandedProp, onExpandedChange, selectedBox, selectedProfessionalId, onBlockDay }: { events: WeekEvent[]; day: string; time: string; minutes: number; onPick: (day: string, time: string) => void; expanded?: boolean; onExpandedChange?: (value: boolean) => void; selectedBox?: string; selectedProfessionalId?: number; onBlockDay?: (day: string) => void }) {
   // «Ampliar» puede controlarlo el diálogo (que entonces se ensancha casi a pantalla completa) o quedar interno.
   const [expandedOwn, setExpandedOwn] = useState(false);
   const expanded = expandedProp ?? expandedOwn;
@@ -22,7 +22,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
   const blocked = useAgendaBlocks(weekStart, addDays(weekStart, 6));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const selectedBoxId = blocked.boxes.find(b => b.name === selectedBox)?.id;
-  const relevant = blocked.blocks.filter(b => b.boxId === null || b.boxId === selectedBoxId);
+  const relevant = blocked.blocks.filter(b => (b.boxId === null || b.boxId === selectedBoxId) && (b.professionalId == null || selectedProfessionalId == null || b.professionalId === selectedProfessionalId));
   const busy = (key: string) => [...(days[key] ?? []), ...blocksOn(relevant,key).map(b => ({ id: -b.id, title: "Bloqueado: " + b.reason, start: toMinutes(b.start), end: toMinutes(b.end) }))].sort((a,b)=>a.start-b.start);
   const proposed = proposedBlock(day, time, minutes);
   const { startHour, endHour } = gridHours(days, proposed);
@@ -70,10 +70,10 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
                     onPick(key, timeAtOffset(event.clientY - rect.top, hourHeight, startHour, endHour));
                   }}
                 >
-                  {blocksOn(blocked.blocks,key).map(b => {
+                  {blocksOn(relevant,key).map(b => {
                     const start = Math.max(startHour * 60,toMinutes(b.start)), end = Math.min(endHour * 60,toMinutes(b.end));
                     if(end <= start) return null;
-                    return <span key={"block-"+b.id} title={b.reason+" · "+agendaBlockLabel(b,blocked.boxes)} data-testid="appt-week-block" className="absolute inset-x-0 overflow-hidden break-words border-y border-red-300 bg-red-100 px-1 text-[11px] font-semibold text-red-900" style={{top:top(start),height:Math.max(12,top(end)-top(start))}}>Bloqueado · {b.reason}<br/>{agendaBlockLabel(b,blocked.boxes)}</span>;
+                    return <span key={"block-"+b.id} title={b.reason+" · "+agendaBlockLabel(b,blocked.boxes,blocked.professionals)} data-testid="appt-week-block" className="absolute inset-x-0 overflow-hidden break-words border-y border-red-300 bg-red-100 px-1 text-[11px] font-semibold text-red-900" style={{top:top(start),height:Math.max(12,top(end)-top(start))}}>Bloqueado · {b.reason}<br/>{agendaBlockLabel(b,blocked.boxes,blocked.professionals)}</span>;
                   })}
                   {days[key]!.map(block => (
                     <span key={block.id} className={`absolute inset-x-0 overflow-hidden break-words border-y border-white bg-[#cfd8e8] ${expanded ? "px-1.5 py-1 text-sm" : "px-1 py-0.5 text-xs"} font-medium leading-[1.15] text-[#1f2a44]`} style={{ top: top(block.start), height: Math.max(12, top(block.end) - top(block.start)) }}>{expanded ? `${formatTime(block.start)} ` : ""}{block.title}</span>

@@ -56,20 +56,20 @@ export async function deleteSchedule(ownerId: string, id: number): Promise<BoxSc
   return listSchedules(ownerId);
 }
 
-type BlockRow = { id: number; box_id: number | null; day: string; start_time: string; end_time: string; repeat: string; until: string | null; reason: string; note: string; excluded_days?: string };
-const blockOf = (r: BlockRow): AgendaBlock => ({ id: r.id, boxId: r.box_id, day: r.day, start: r.start_time, end: r.end_time, repeat: r.repeat === "weekly" || r.repeat === "daily" ? r.repeat : "none", until: r.until, reason: r.reason, note: r.note, ...(r.excluded_days ? { excludedDays: r.excluded_days.split(",") } : {}) });
+type BlockRow = { id: number; box_id: number | null; day: string; start_time: string; end_time: string; repeat: string; until: string | null; reason: string; note: string; excluded_days?: string; professional_id?: number | null };
+const blockOf = (r: BlockRow): AgendaBlock => ({ id: r.id, boxId: r.box_id, day: r.day, start: r.start_time, end: r.end_time, repeat: r.repeat === "weekly" || r.repeat === "daily" ? r.repeat : "none", until: r.until, reason: r.reason, note: r.note, ...(r.excluded_days ? { excludedDays: r.excluded_days.split(",") } : {}), ...(r.professional_id != null ? { professionalId: r.professional_id } : {}) });
 
 /** Bloqueos que pueden caer entre from y to (los repetidos se expanden en la vista). */
 export async function listBlocks(ownerId: string, from: string, to: string): Promise<AgendaBlock[]> {
   const db = await database();
-  const { results } = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days FROM agenda_blocks WHERE owner_id = ? AND removed_at IS NULL AND day <= ? AND ((repeat = 'none' AND day >= ?) OR (repeat <> 'none' AND (until IS NULL OR until >= ?))) ORDER BY day, start_time LIMIT 500")
+  const { results } = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id FROM agenda_blocks WHERE owner_id = ? AND removed_at IS NULL AND day <= ? AND ((repeat = 'none' AND day >= ?) OR (repeat <> 'none' AND (until IS NULL OR until >= ?))) ORDER BY day, start_time LIMIT 500")
     .bind(ownerId, to, from, from).all<BlockRow>();
   return results.map(blockOf);
 }
 
 export async function getActiveBlock(ownerId: string, id: number): Promise<AgendaBlock | null> {
   const db = await database();
-  const row = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days FROM agenda_blocks WHERE owner_id = ? AND id = ? AND removed_at IS NULL").bind(ownerId, id).first<BlockRow>();
+  const row = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id FROM agenda_blocks WHERE owner_id = ? AND id = ? AND removed_at IS NULL").bind(ownerId, id).first<BlockRow>();
   return row ? blockOf(row) : null;
 }
 
@@ -79,19 +79,21 @@ export async function addBlock(ownerId: string, input: Record<string, unknown>, 
   if (!checked.ok) return checked;
   const boxId = input.boxId === null || input.boxId === undefined || input.boxId === "" ? null : Number(input.boxId);
   if (boxId !== null && !(await listBoxes(ownerId)).some(b => b.id === boxId)) return { ok: false, error: "Box no encontrado." };
+  const professionalId = input.professionalId == null || input.professionalId === "" ? null : Number(input.professionalId);
+  if (professionalId !== null && (boxId !== null || !Number.isSafeInteger(professionalId) || professionalId < 1 || !(await getProfessional(ownerId, professionalId))?.active)) return { ok: false, error: "Selecciona un profesional activo de la clínica, sin combinarlo con un box." };
   const reason = text(input.reason, 120) || "Bloqueado";
   const note = text(input.note, 500);
   if (deduplicate) {
     // SQLite serializa las escrituras: repetir exactamente un bloqueo activo no crea otro.
-    const match = [ownerId, boxId, checked.day, checked.start, checked.end, checked.repeat, checked.until, reason, note];
-    const inserted = await db.prepare("INSERT INTO agenda_blocks (owner_id, box_id, day, start_time, end_time, repeat, until, reason, note, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM agenda_blocks WHERE owner_id = ? AND box_id IS ? AND day = ? AND start_time = ? AND end_time = ? AND repeat = ? AND until IS ? AND reason = ? AND note = ? AND removed_at IS NULL) RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days")
+    const match = [ownerId, boxId, professionalId, checked.day, checked.start, checked.end, checked.repeat, checked.until, reason, note];
+    const inserted = await db.prepare("INSERT INTO agenda_blocks (owner_id, box_id, professional_id, day, start_time, end_time, repeat, until, reason, note, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM agenda_blocks WHERE owner_id = ? AND box_id IS ? AND professional_id IS ? AND day = ? AND start_time = ? AND end_time = ? AND repeat = ? AND until IS ? AND reason = ? AND note = ? AND removed_at IS NULL) RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id")
       .bind(...match, now(), ...match).first<BlockRow>();
-    const row = inserted ?? await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days FROM agenda_blocks WHERE owner_id = ? AND box_id IS ? AND day = ? AND start_time = ? AND end_time = ? AND repeat = ? AND until IS ? AND reason = ? AND note = ? AND removed_at IS NULL ORDER BY id LIMIT 1").bind(...match).first<BlockRow>();
+    const row = inserted ?? await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id FROM agenda_blocks WHERE owner_id = ? AND box_id IS ? AND professional_id IS ? AND day = ? AND start_time = ? AND end_time = ? AND repeat = ? AND until IS ? AND reason = ? AND note = ? AND removed_at IS NULL ORDER BY id LIMIT 1").bind(...match).first<BlockRow>();
     if (row?.excluded_days) return { ok: false, error: "Ya existe esa serie con fechas liberadas. Crea un bloqueo individual para la fecha que quieras volver a bloquear." };
     return row ? { ok: true, block: blockOf(row) } : { ok: false, error: "No se pudo verificar el bloqueo." };
   }
-  const row = await db.prepare("INSERT INTO agenda_blocks (owner_id, box_id, day, start_time, end_time, repeat, until, reason, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days")
-    .bind(ownerId, boxId, checked.day, checked.start, checked.end, checked.repeat, checked.until, reason, note, now()).first<BlockRow>();
+  const row = await db.prepare("INSERT INTO agenda_blocks (owner_id, box_id, professional_id, day, start_time, end_time, repeat, until, reason, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id")
+    .bind(ownerId, boxId, professionalId, checked.day, checked.start, checked.end, checked.repeat, checked.until, reason, note, now()).first<BlockRow>();
   return row ? { ok: true, block: blockOf(row) } : { ok: false, error: "No se pudo guardar el bloqueo." };
 }
 
@@ -111,9 +113,22 @@ export async function skipBlockOccurrence(ownerId: string, block: AgendaBlock, d
   const db = await database();
   const before = (block.excludedDays ?? []).join(",");
   const after = [...(block.excludedDays ?? []), day].sort().join(",");
-  const row = await db.prepare("UPDATE agenda_blocks SET excluded_days = ? WHERE owner_id = ? AND id = ? AND removed_at IS NULL AND excluded_days = ? AND repeat = ? AND day = ? AND until IS ? AND box_id IS ? AND start_time = ? AND end_time = ? AND reason = ? AND note = ? RETURNING id")
-    .bind(after, ownerId, block.id, before, block.repeat, block.day, block.until, block.boxId, block.start, block.end, block.reason, block.note).first<{ id: number }>();
+  const row = await db.prepare("UPDATE agenda_blocks SET excluded_days = ? WHERE owner_id = ? AND id = ? AND removed_at IS NULL AND excluded_days = ? AND repeat = ? AND day = ? AND until IS ? AND box_id IS ? AND professional_id IS ? AND start_time = ? AND end_time = ? AND reason = ? AND note = ? RETURNING id")
+    .bind(after, ownerId, block.id, before, block.repeat, block.day, block.until, block.boxId, block.professionalId ?? null, block.start, block.end, block.reason, block.note).first<{ id: number }>();
   return row !== null;
+}
+
+/** Verificación independiente de bloqueos para citas locales y operaciones de calendario externas. */
+export async function validateAgendaBlockBooking(ownerId: string, effective: { day: string; time: string; minutes?: number | null; boxId?: number | null; professionalId?: number | null }): Promise<string | null> {
+  const db = await database();
+  // No usar listBlocks (paginado): una reserva debe comprobar todos los bloqueos activos pertinentes.
+  const lastDay = addDays(effective.day, 1);
+  const activeBlocks = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id FROM agenda_blocks WHERE owner_id = ? AND removed_at IS NULL AND (box_id IS NULL OR box_id = ?) AND (professional_id IS NULL OR ? IS NULL OR professional_id = ?) AND day <= ? AND ((repeat = 'none' AND day >= ?) OR (repeat <> 'none' AND (until IS NULL OR until >= ?)))")
+    .bind(ownerId, effective.boxId ?? null, effective.professionalId ?? null, effective.professionalId ?? null, lastDay, effective.day, effective.day).all<BlockRow>();
+  const blocked = appointmentBlockingBlock(activeBlocks.results.map(blockOf), effective);
+  if (!blocked) return null;
+  if (blocked.professionalId != null && effective.professionalId == null) return "Hay un bloqueo por profesional en ese horario. Selecciona un profesional activo y vuelve a comprobar la agenda.";
+  return "El horario está bloqueado en la agenda: " + blocked.reason + ". Desbloquéalo antes de agendar.";
 }
 
 export async function validateAppointmentBooking(ownerId: string, candidate: AppointmentCandidate, excludeId?: number): Promise<string | null> {
@@ -136,12 +151,8 @@ export async function validateAppointmentBooking(ownerId: string, candidate: App
   }
   const { results } = await db.prepare("SELECT a.id, a.patient_id, a.time, a.minutes, a.box_id, a.professional_id, a.reason, aa.status FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND (? IS NULL OR a.id <> ?) ORDER BY a.time LIMIT 5000")
     .bind(ownerId, candidate.day, excludeId ?? null, excludeId ?? null).all<ExistingAppointment>();
-  // No usar listBlocks (paginado): una reserva debe comprobar todos los bloqueos activos pertinentes.
-  const lastDay = addDays(effective.day, 1);
-  const activeBlocks = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days FROM agenda_blocks WHERE owner_id = ? AND removed_at IS NULL AND (box_id IS NULL OR box_id = ?) AND day <= ? AND ((repeat = 'none' AND day >= ?) OR (repeat <> 'none' AND (until IS NULL OR until >= ?)))")
-    .bind(ownerId, effective.boxId ?? null, lastDay, effective.day, effective.day).all<BlockRow>();
-  const blocked = appointmentBlockingBlock(activeBlocks.results.map(blockOf), effective);
-  if (blocked) return "El horario está bloqueado en la agenda: " + blocked.reason + ". Desbloquéalo antes de agendar.";
+  const blockConflict = await validateAgendaBlockBooking(ownerId, effective);
+  if (blockConflict) return blockConflict;
   const appointmentConflict = appointmentConflictMessage(effective, results);
   if (appointmentConflict) return appointmentConflict;
 
@@ -289,7 +300,7 @@ export async function createBoxAppointment(ownerId: string, input: NewAppointmen
     patient = { ...patient, id: row.id };
   }
   const professional = pro.name;
-  const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId });
+  const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId, professionalId: pro.id });
   const row = await db.prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional, professional_id) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
     .bind(ownerId, patient.id, day, time, reason, now(), minutes, box?.id ?? null, professional, pro.id, ...guard.params).first<{ id: number }>();
   if (!row) return { ok: false, error: AGENDA_BLOCK_RACE_ERROR };
@@ -328,10 +339,9 @@ export async function updateBoxAppointment(ownerId: string, id: number, change: 
   const twoWay = await import("@/app/calendar-two-way");
   const link = await db.prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, id).first<{ appointment_id: number }>().catch(() => null);
   if (link) await twoWay.markAppChanged(ownerId, id).catch(() => undefined);
-  const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId });
-  const changed = await db.prepare(`UPDATE appointments SET box_id = ?, day = ?, time = ?, minutes = ? WHERE id = ? AND owner_id = ? AND ${guard.sql} RETURNING id`).bind(boxId, day, time, minutes, id, ownerId, ...guard.params).first<{ id: number }>();
+  const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId, professionalId: professionalId ?? current.professional_id });
+  const changed = await db.prepare(`UPDATE appointments SET box_id = ?, day = ?, time = ?, minutes = ?, professional_id = COALESCE(?, professional_id), professional = COALESCE(?, professional) WHERE id = ? AND owner_id = ? AND professional_id IS ? AND ${guard.sql} RETURNING id`).bind(boxId, day, time, minutes, professionalId, professional, id, ownerId, current.professional_id, ...guard.params).first<{ id: number }>();
   if (!changed) return { ok: false, error: AGENDA_BLOCK_RACE_ERROR };
-  if (professionalId !== null) await db.prepare("UPDATE appointments SET professional_id = ?, professional = ? WHERE id = ? AND owner_id = ?").bind(professionalId, professional, id, ownerId).run();
   if (day !== current.day) {
     const { controlFollowsAppointment } = await import("@/app/followup-db");
     await controlFollowsAppointment(ownerId, id, { day }).catch(() => undefined);

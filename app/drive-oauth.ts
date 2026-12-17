@@ -1755,6 +1755,11 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
     if (conflict) return { ok: false, error: conflict };
   }
   const duration = change.minutes ? change.minutes * 60000 : Math.max(15 * 60000, new Date(found.ev.end_at).getTime() - new Date(found.ev.start_at).getTime());
+  // Los eventos externos sin ficha no tienen identidad de profesional verificable.
+  if (!linked) {
+    const blocked = await (await import("@/app/agenda-box-db")).validateAgendaBlockBooking(ownerId, { day: isoDay, time: change.time, minutes: Math.ceil(duration / 60000) });
+    if (blocked) return { ok: false, error: blocked };
+  }
   let googleUpdated: string | undefined;
   const endIso = new Date(new Date(startIso).getTime() + duration).toISOString();
   const wall = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
@@ -1793,6 +1798,8 @@ export async function createAgendaEvent(ownerId: string, input: { title: string;
   const row = await firstWritableCalendar(results);
   if (!row) return { ok: false, error: "Tu Google Calendar está conectado solo para lectura: vuelve a conectarlo dando permiso para modificar eventos." };
   const minutes = isAppointmentMinutes(input.minutes) ? Number(input.minutes) : 30;
+  const blocked = await (await import("@/app/agenda-box-db")).validateAgendaBlockBooking(ownerId, { day: input.day, time: input.time, minutes });
+  if (blocked) return { ok: false, error: blocked };
   const endIso = new Date(new Date(startIso).getTime() + minutes * 60000).toISOString();
   const wall = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
   try {

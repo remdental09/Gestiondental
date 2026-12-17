@@ -1,5 +1,6 @@
 "use client";
 
+import { AgendaBlockPeriod } from "@/components/agenda-block-period";
 import { CelularWarning } from "@/components/celular-warning";
 import { useEscape } from "@/components/use-escape";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -255,7 +256,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
         </div>
         {shownColumns.map(column => {
           const items = visibleAppts.filter(a => columnOf(boxIds, a.boxId) === column.id);
-          const blocks = hidden.has(BLOCKED) ? [] : dayBlocks.filter(b => b.boxId === null ? column.id !== null : b.boxId === column.id);
+          const blocks = hidden.has(BLOCKED) ? [] : dayBlocks.filter(b => b.professionalId != null ? proFilter === b.professionalId && data.schedules.some(sc=>sc.professionalId===b.professionalId&&sc.boxId===column.id&&sc.weekdays.includes(weekdayOf(day))) : b.boxId === null ? column.id !== null : b.boxId === column.id);
           const slots: FreeSlot[] = column.id === null ? [] : freeSlots(data.schedules.filter(sc => proFilter === "" || sc.professionalId === proFilter), column.id, day, todays.filter(a => !freesSlot(a.status)).map(a => ({ boxId: columnOf(boxIds, a.boxId), start: a.start, minutes: a.minutes })), data.blocks);
           const box = boxes.find(b => b.id === column.id);
           return <div key={column.id ?? "sin"} className="min-w-0 flex-1 border-r border-[#f5ede6] last:border-r-0" data-testid="box-column">
@@ -291,9 +292,10 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
     {selected && <AppointmentSheet spaceRole={spaceRole} clinicName={clinicName} appt={selected} boxes={boxes.filter(b => b.enabled)} professionals={professionals} professionalId={proOf(selected)} boxName={boxName} onClose={() => setSelected(null)} onStatus={status => void setStatus(selected, status)} onOpenPatient={onOpenPatient}
       priority={priorityOf(selected)} onStar={onStar && !assistant && selected.day >= today && !["atendida", "inasistida", "cancelada"].includes(selected.status) ? () => { onStar({ eventId: eventIdOf(selected), title: selected.patientName }); setSelected(null); } : undefined}
       onMove={async change => { try { await post({ action: "mover", id: selected.id, ...change }); setSelected(null); await changed("Cita actualizada."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo mover la cita."); } }} />}
+    {!hidden.has(BLOCKED)&&dayBlocks.filter(b=>b.professionalId!=null&&(proFilter===""||b.professionalId===proFilter)).length>0&&<div className="mt-3 flex flex-wrap gap-2" aria-label="Bloqueos por profesional">{dayBlocks.filter(b=>b.professionalId!=null&&(proFilter===""||b.professionalId===proFilter)).map(b=><button key={b.id} type="button" className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs font-semibold text-red-900" onClick={()=>setSelectedBlock(b)}>{professionals.find(p=>p.id===b.professionalId)?.name??"Profesional"} · {b.start}–{b.end} · {b.reason}</button>)}</div>}
     {selectedBlock && <Sheet title="Bloqueo" onClose={() => setSelectedBlock(null)}>
       <p className="font-medium">{selectedBlock.reason} · {selectedBlock.start}–{selectedBlock.end}</p>
-      <p className="mt-1 text-sm text-[#646072]">{boxName(selectedBlock.boxId === null ? null : selectedBlock.boxId)}{selectedBlock.boxId === null ? " (todos los box)" : ""} · {selectedBlock.repeat === "none" ? "Solo " + selectedBlock.day.split("-").reverse().join("-") : (selectedBlock.repeat === "daily" ? "Todos los días" : "Cada " + WEEKDAY_SHORT[weekdayOf(selectedBlock.day)]) + (selectedBlock.until ? " hasta " + selectedBlock.until.split("-").reverse().join("-") : "")}</p>
+      <p className="mt-1 text-sm text-[#646072]">{selectedBlock.professionalId!=null ? (professionals.find(p=>p.id===selectedBlock.professionalId)?.name??"Profesional")+" (todos sus boxes)" : boxName(selectedBlock.boxId === null ? null : selectedBlock.boxId)+(selectedBlock.boxId === null ? " (todos los box)" : "")} · {selectedBlock.repeat === "none" ? "Solo " + selectedBlock.day.split("-").reverse().join("-") : (selectedBlock.repeat === "daily" ? "Todos los días" : "Cada " + WEEKDAY_SHORT[weekdayOf(selectedBlock.day)]) + (selectedBlock.until ? " hasta " + selectedBlock.until.split("-").reverse().join("-") : "")}</p>
       {selectedBlock.note && <p className="mt-2 text-sm">{selectedBlock.note}</p>}
       {!assistant && selectedBlock.repeat !== "none" && day >= chileToday() && <Button type="button" className="mt-4 w-full" variant="outline" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id, occurrenceDay: day }); setSelectedBlock(null); await changed("Solo este día fue liberado; el resto de la serie se mantiene."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo liberar el día."); } }}>Liberar solo este día ({day})</Button>}
       {!assistant && <Button type="button" className="mt-4 w-full bg-[#a43542] hover:bg-[#8c2c38]" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id }); setSelectedBlock(null); await changed("Bloqueo quitado."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo quitar."); } }}>{selectedBlock.repeat === "none" ? "Quitar bloqueo" : "Quitar bloqueo (toda la repetición)"}</Button>}
@@ -366,7 +368,9 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
   const [professionalId, setProfessionalId] = useState<number | null>(draft.professionalId);
   const [end, setEnd] = useState(toClock(Math.min(24 * 60 - 1, toMinutes(draft.time) + draft.minutes)));
   const [repeat, setRepeat] = useState<"none" | "weekly" | "daily">("none");
-  const [until, setUntil] = useState(addDays(draft.day, 28));
+  const [until, setUntil] = useState(draft.day);
+  const [blockDay,setBlockDay]=useState(draft.day);
+  const [blockScope,setBlockScope]=useState(draft.boxId===null?"all":"box:"+draft.boxId);
   const [blockReason, setBlockReason] = useState("");
   const [blockAllDay, setBlockAllDay] = useState(false);
   const [note, setNote] = useState("");
@@ -390,7 +394,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         if (priority.on) starred = await sendPriority("PUT", { eventId: -(result.appointment as { id: number }).id, note: reason.trim(), remindDays: priority.remindDays, repeatEvery: priority.repeatEvery }).then(() => true, () => false);
         await onSaved("Cita agendada" + (calendar === "ok" ? " y escrita en Google Calendar." : calendar === "solo-lectura" ? ". Google Calendar está en solo lectura: reconéctalo para escribir citas." : ".") + (starred ? "" : " No se pudo marcar como prioritaria: tócala y márcala con la estrella."));
       } else {
-        await post({ action: "bloquear", boxId, day: draft.day, start: blockAllDay ? "00:00" : time, end: blockAllDay ? "24:00" : end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
+        await post({ action: "bloquear", boxId:blockScope.startsWith("box:")?Number(blockScope.slice(4)):null, professionalId:blockScope.startsWith("pro:")?Number(blockScope.slice(4)):null, day: blockDay, start: blockAllDay ? "00:00" : time, end: blockAllDay ? "24:00" : end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
         await onSaved("Bloqueo guardado.");
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar."); }
@@ -429,14 +433,11 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       <label className="block space-y-1 text-sm font-medium">Tratamiento / motivo<input className={fieldCls} value={reason} maxLength={500} placeholder="Ej: Control, Destartraje, Evaluación" onChange={event => setReason(event.target.value)} /></label>
       <PriorityField value={priority} day={draft.day} onChange={setPriority} />
     </div> : <div className="mt-3 grid grid-cols-2 gap-2">
-      <div className="col-span-2">{boxSelect(true)}</div>
+      <div className="col-span-2"><AgendaBlockPeriod day={blockDay} until={until} repeat={repeat} onChange={(d,u,r)=>{setBlockDay(d);setUntil(u);setRepeat(r);}}/></div>
+      <label className="col-span-2 space-y-1 text-sm font-medium">Dónde bloquear<select className={fieldCls} value={blockScope} onChange={e=>setBlockScope(e.target.value)}><option value="all">Toda la agenda</option><optgroup label="Profesionales">{professionals.filter(p=>p.active).map(p=><option key={p.id} value={"pro:"+p.id}>{p.name} (todos sus boxes)</option>)}</optgroup><optgroup label="Boxes">{boxes.map(b=><option key={b.id} value={"box:"+b.id}>{b.name}</option>)}</optgroup></select></label>
       <label className="col-span-2 flex min-h-10 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={blockAllDay} onChange={e=>setBlockAllDay(e.target.checked)}/> Día completo</label>
       <label className="space-y-1 text-sm font-medium">Desde<input type="time" step={900} disabled={blockAllDay} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
       <label className="space-y-1 text-sm font-medium">Hasta<input type="time" step={900} disabled={blockAllDay} className={fieldCls} value={end} onChange={event => setEnd(event.target.value)} /></label>
-      <label className="col-span-2 space-y-1 text-sm font-medium">Repetir
-        <select className={fieldCls} value={repeat} onChange={event => setRepeat(event.target.value as typeof repeat)}><option value="none">Solo ese día</option><option value="weekly">Cada {WEEKDAY_SHORT[weekdayOf(draft.day)].toLowerCase()}</option><option value="daily">Todos los días</option></select>
-      </label>
-      {repeat !== "none" && <label className="col-span-2 space-y-1 text-sm font-medium">Hasta la fecha<input type="date" className={fieldCls} value={until} min={draft.day} onChange={event => setUntil(event.target.value)} /></label>}
       <label className="col-span-2 space-y-1 text-sm font-medium">Motivo (obligatorio)<input className={fieldCls} required value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
       <label className="col-span-2 space-y-1 text-sm font-medium">Observación<textarea className="min-h-20 w-full rounded-md border border-[#e6dcd3] p-2 text-base sm:text-sm" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
     </div>}
