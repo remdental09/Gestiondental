@@ -23,6 +23,7 @@ export function useAgendaBlocks(from: string, to: string, enabled = true) {
     if (!enabled || !from || !to) return;
     const controller = new AbortController();
     setFailure(null);
+    setSnapshot(null);
     void (async () => {
       try {
         const res = await fetch("/api/agenda-box/blocks?" + new URLSearchParams({ from, to }), { cache: "no-store", signal: controller.signal });
