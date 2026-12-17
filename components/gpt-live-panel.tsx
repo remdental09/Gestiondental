@@ -85,7 +85,7 @@ import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
-import { endsWithShowScreen } from "@/lib/live-show-phrase";
+import { endsWithShowScreen, explicitMobileDisplay, MOBILE_DISPLAY_INSTRUCTION } from "@/lib/live-show-phrase";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -270,6 +270,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const textTransportRef = useRef(false);
   // Chat efímero: transporte escrito independiente, mismo ejecutor y permisos clínicos.
   const [chatOpen, setChatOpen] = useState(false);
+  const mobileDisplayRequestRef = useRef(false);
   const chatOpenRef = useRef(false);
   const [chatText, setChatText] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
@@ -323,6 +324,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       chatReplyRef.current=""; chatSpeechRef.current="";
       appendChat("user",text,"text"); setChatText(""); setError("");
       utteranceRef.current=text.slice(-600);
+      mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       resumeJournal.current.heard(text);
       if (agendaWriteIntent(text)) setTask({ kind: "agenda", at: Date.now() });
       awaitingAnswerRef.current=false; activityRef.current=true;
@@ -748,6 +750,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const returnToMicByVoice = () => {
     if (!floating || !launcherUsedRef.current || launcherRef.current || draftRef.current) return;
     if (liveDictationBridge.isReviewOpen() || saving.current || liveDictationBridge.isSaving(screenRef.current?.patientId)) return;
+    mobileDisplayRequestRef.current=false;
     viewingRef.current = false; returnToMicRef.current = false;
     setLauncher(true);
     void tidyPopups();
@@ -820,7 +823,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         const phrase = hangUpRef.current.settled(Date.now());
         if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
         else if (phrase && endsWithReturnToMic(phrase)) returnToMicByVoiceRef.current();
-        else if (phrase && endsWithShowScreen(phrase)) void showScreenByVoiceRef.current();
+        else if (phrase) { mobileDisplayRequestRef.current=explicitMobileDisplay(phrase); if (endsWithShowScreen(phrase)) void showScreenByVoiceRef.current(); }
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -833,7 +836,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       hangUpRef.current.reset();
       if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
       else if (endsWithReturnToMic(text)) returnToMicByVoiceRef.current();
-      else if (endsWithShowScreen(text)) void showScreenByVoiceRef.current();
+      else { mobileDisplayRequestRef.current=explicitMobileDisplay(text); if (endsWithShowScreen(text)) void showScreenByVoiceRef.current(); }
     }
   };
 
@@ -979,6 +982,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const operationEpoch = orchestratorRef.current.beginSession();
     setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
     const mobileSession = isMobilePhoneBrowser();
+    mobileDisplayRequestRef.current=false;
+    if (mobileSession && floating && !draftRef.current) {
+      // En teléfono la conversación tapa el trabajo interno, incluso si el navegador estaba en modo pantalla.
+      launcherRef.current=true; launcherUsedRef.current=true; viewingRef.current=false; returnToMicRef.current=false;
+      setLauncher(true);
+    }
     setMobileProgress(null);
     clinicalContext.current.reset();
     clinicalContext.current.focus(screenRef.current?.patientId);
@@ -1168,7 +1177,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
-              if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
+              if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession) {
                 const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
@@ -1180,7 +1189,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   const notice = await presentScreenActivity(activity, {
                     screen: () => screenRef.current,
-                    active: () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla",
+                    active: () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla" && !mobileSession,
                     blocked: () => !!draftRef.current || saving.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || navigationBlocked(document),
                     navigate: target => navigateRef.current?.(target),
                     settle,
@@ -1502,6 +1511,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     setNavigationMessage(summary.failed.length ? "Algunas piezas no se guardaron." : "Odontograma actualizado.");
                     output = JSON.stringify({ ...summary, marked: plan.lines });
                   }
+                } else if (item.name === "show_app" && mobileSession && !mobileDisplayRequestRef.current) {
+                  output = JSON.stringify({shown:false,displayNotRequested:true,message:"Mantén la conversación en el teléfono. La operación puede continuar sin mostrar la aplicación; solo muestra si el profesional lo pide expresamente."});
                 } else if (liveViewNames.has(item.name)) {
                   // Retirar o devolver la pantalla del micrófono (solo cambia qué se ve; no toca datos).
                   const showing = item.name === "show_app";
@@ -1511,6 +1522,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     ? { shown: true, changed: false, message: "Pasé a manos libres: se activó la pantalla del micrófono. Responde por voz y muestra algo solo si te lo piden con «muéstrame»." }
                     : liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
                   if (toHandsFree) {
+                    mobileDisplayRequestRef.current=false;
                     viewingRef.current = false; returnToMicRef.current = false;
                     chooseNizaMode("manos");
                     // Los instructivos guardados de cada motor también pasan a manos libres: el próximo select_engine no los revierte.
@@ -1522,7 +1534,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   if (result.changed) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
-                    else { viewingRef.current = false; returnToMicRef.current = false; setLauncher(true); }
+                    else { mobileDisplayRequestRef.current=false; viewingRef.current = false; returnToMicRef.current = false; setLauncher(true); }
                     await settle();
                   }
                   // El texto de result va para Niza (lleva instrucciones); al profesional solo se le muestra cuando algo no se pudo.
@@ -1532,6 +1544,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const pending = tidy ? leftOpenMessage(tidy.left) : "";
                   setNavigationMessage(result.shown ? "" : result.message);
                   output = JSON.stringify({ ...result, ...(pending ? { message: result.message + " " + pending, leftOpen: tidy?.left } : {}), state: screenState() });
+                } else if (liveNavigationNames.has(item.name) && mobileSession && !mobileDisplayRequestRef.current && (item.name !== "open_patient_record" || !launcherRef.current)) {
+                  output=JSON.stringify({shown:false,displayNotRequested:true,message:"No se solicitó ver una pantalla. Usa las funciones de consulta, agenda y gestión directamente; confirma el resultado en la conversación."});
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
                   let navArgs: unknown = {};
@@ -1555,7 +1569,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     clinicalContext.current.remember(target.patientId,target.tooth?[{toothFDI:target.tooth}]:[],"pieza solicitada al navegar");
                   }
                   // Abrir la pestaña no basta: la vista tiene que quedar en el punto pedido (lib/live-focus.ts).
-                  const point = result.shown && target ? await bringPointIntoView(target).catch(() => null) : null;
+                  const point = result.shown && target && (!mobileSession || mobileDisplayRequestRef.current) ? await bringPointIntoView(target).catch(() => null) : null;
                   const exactImage = result.shown && target && (target.kind==="received_file" || target.kind==="patient"&&target.imageId!==undefined) ? await verifyVoiceImage(target.kind==="received_file"?"received":"patient",target.imageId!) : null;
                   if(exactImage){trace.add("viewer",exactImage.shown?"ok":"failed");setNavigationMessage(exactImage.message);}
                   output = JSON.stringify({ ...result, ...exactImage, ...(point ? { point } : {}), state: screenState() });
@@ -1627,7 +1641,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const date = validClinicalDictationDate(args.clinicalDate, santiagoToday()) ? args.clinicalDate : undefined;
                       motorTriedRef.current.delete(patientId);
                       const scope=handoffScope.current;
-                      const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,DICTATION_HANDOFF_ENABLED&&pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
+                      const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,DICTATION_HANDOFF_ENABLED&&(!mobileSession||mobileDisplayRequestRef.current)&&pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
                       const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
                       if(handoff.detached){
                         const id=++handoffSequence.current;
@@ -1946,9 +1960,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
-        if (message.type === "input_audio_buffer.speech_started") utteranceRef.current = "";
-        else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") utteranceRef.current = (utteranceRef.current + message.delta).slice(-600);
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        if (message.type === "input_audio_buffer.speech_started") { utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) mobileDisplayRequestRef.current=explicitMobileDisplay(said); if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }
@@ -2064,7 +2078,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger, mobile: mobileSession }),
       });
       let response = await openSession();
       // 409 en reserva de sesión: no se abrió una voz nueva. Solo reintentar ese conflicto explícito,
