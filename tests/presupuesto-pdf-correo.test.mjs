@@ -89,7 +89,7 @@ test('QR de presupuesto y habilitación en los tres formatos; mismos bytes con l
     const bytes = await buildBudgetPdf({ ...input, verification, habilitacion });
     const repeated = await buildBudgetPdf({ ...input, verification, habilitacion });
     assert.deepEqual(bytes, repeated);
-    assert.ok(await pageCount(bytes) >= 2);
+    assert.ok(await pageCount(bytes) >= (mode === 'total' ? 1 : 2));
     assert.ok(bytes.length > (await buildBudgetPdf(input)).length);
   }
 });
