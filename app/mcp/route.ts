@@ -23,7 +23,7 @@ import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
 import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, queueAppointmentForGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
 import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
-import { blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
+import { agendaBlockWriteGuard, blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
 import { emailFromInput, spokenRut } from "@/lib/live-patient-intake";
 
@@ -1016,9 +1016,10 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const columns = "owner_id, patient_id, day, time, minutes, reason, created_at, box_id, professional, professional_id";
     const values = [ownerId, patientId, day, time, minutes, reason, now(), place.boxId, place.professional, place.professionalId];
     const samePatientOnly = acceptOverlap ? " AND a.patient_id = ?" : "";
-    const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id`)
-      .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start).first<{ id: number }>();
-    if (!saved) return { created: false, error: acceptOverlap ? "Este paciente ya tiene otra cita en ese horario." : "El horario fue ocupado mientras se creaba la cita.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
+    const blockGuard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId: place.boxId });
+    const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) AND ${blockGuard.sql} RETURNING id`)
+      .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start, ...blockGuard.params).first<{ id: number }>();
+    if (!saved) return { created: false, error: "El horario se ocupó o bloqueó mientras se creaba la cita. Revisa la agenda.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
     // La cola es persistente: se confirma su escritura en D1, no la respuesta de Google.
     const calendar = deferredGoogle
       ? await queueAppointmentForGoogle(ownerId, saved.id).catch(() => "queue-error" as const)
