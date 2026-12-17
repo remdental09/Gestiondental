@@ -1195,7 +1195,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
-              const communicationBlocked = appointmentCommunicationBlocked(item.name,appointmentCommunicationRef.current,mobileDisplayRequestRef.current,utteranceRef.current,liveNavigationNames.has(item.name));
+              const communicationBlocked = appointmentCommunicationBlocked(item.name,appointmentCommunicationRef.current,mobileDisplayRequestRef.current,utteranceRef.current,liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
               const taskStop=retryReasoning||engineCall?undefined:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita, pregunta solo el dato faltante y usa prepare_appointment_whatsapp si pidió WhatsApp. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
@@ -1245,9 +1245,34 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const navigationTool = liveNavigationNames.has(item.name);
               const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
-              const missed = voiceDialogOutcome(takeLateVoiceDialogs());
+              const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop)output=JSON.stringify(taskStop);
+              else if (!retryReasoning && !engineCall && directCommunication) try {
+                if(item.name===APPOINTMENT_WHATSAPP){
+                  const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(18000)}),r=>traceHttp(r.status));
+                  const result=await res.json().catch(()=>null) as Record<string,unknown>|null;
+                  if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
+                  if(res.ok&&result?.prepared===true&&result.sent===false&&isPreparedWhatsAppUrl(result.whatsappUrl)&&typeof result.patientName==="string"&&typeof result.day==="string"&&typeof result.time==="string"){
+                    setAppointmentWhatsApp({url:result.whatsappUrl,patientName:result.patientName,day:result.day,time:result.time});
+                    // The trusted server URL is rendered by the app, never generated or echoed by the model.
+                    const {whatsappUrl:_privateLink,...receipt}=result;
+                    output=JSON.stringify(receipt);
+                  } else {
+                    setAppointmentWhatsApp(null);
+                    output=JSON.stringify({prepared:false,sent:false,message:typeof result?.message==="string"?result.message:"No pude preparar el mensaje de WhatsApp. No se envió nada."});
+                  }
+
+                } else {
+                  const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(35000)}),r=>traceHttp(r.status));
+                  const result=await res.json().catch(()=>null);
+                  output=JSON.stringify(result??{error:"No pude verificar la consulta de agenda. Reintenta la lectura."});
+                }
+              } catch {
+                if(item.name===APPOINTMENT_WHATSAPP)setAppointmentWhatsApp(null);
+                output=JSON.stringify({ok:false,sent:false,message:"No pude completar la consulta. No se abrió ninguna ventana ni se envió ningún mensaje."});
+              }
               else if (!retryReasoning && !engineCall) try {
+                const missed = voiceDialogOutcome(takeLateVoiceDialogs());
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
@@ -1270,20 +1295,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&directDoc===undefined&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(item.name===APPOINTMENT_WHATSAPP){
-                  const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(18000)}),r=>traceHttp(r.status));
-                  const result=await res.json().catch(()=>null) as Record<string,unknown>|null;
-                  if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
-                  if(res.ok&&result?.prepared===true&&result.sent===false&&isPreparedWhatsAppUrl(result.whatsappUrl)&&typeof result.patientName==="string"&&typeof result.day==="string"&&typeof result.time==="string"){
-                    setAppointmentWhatsApp({url:result.whatsappUrl,patientName:result.patientName,day:result.day,time:result.time});
-                    // The trusted server URL is rendered by the app, never generated or echoed by the model.
-                    const {whatsappUrl:_privateLink,...receipt}=result;
-                    output=JSON.stringify(receipt);
-                  } else {
-                    setAppointmentWhatsApp(null);
-                    output=JSON.stringify({prepared:false,sent:false,message:typeof result?.message==="string"?result.message:"No pude preparar el mensaje de WhatsApp. No se envió nada."});
-                  }
-                } else if(localPrintNames.has(item.name)){
+                if(localPrintNames.has(item.name)){
                   if(item.name==="list_local_printers"){
                     try{output=JSON.stringify({ok:true,printers:await listLocalPrinters()});}catch(e){output=JSON.stringify({ok:false,message:e instanceof Error?e.message:"No se pudo conectar a SpeakDent Print."});}
                   }else{
