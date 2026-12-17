@@ -2,6 +2,7 @@ import { and, count, desc, eq, gt, inArray, ne, notLike, sum } from "drizzle-orm
 import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
+import { agendaBlockTools, listAgendaBlocks, previewAgendaBlock, createAgendaBlock, removeAgendaBlock } from "@/app/mcp-agenda-blocks";
 import { agendaAvailabilityTool, agendaConfirmationsTool, agendaReadTool, listAgenda, listAgendaConfirmations, searchAgendaAvailability } from "@/app/mcp-agenda";
 import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } from "@/app/mcp-agenda-cancel";
 import { agendaStatusTool, setAppointmentStatus } from "@/app/mcp-agenda-status";
@@ -89,6 +90,7 @@ const tools = [
   agendaReadTool,
   agendaConfirmationsTool,
   agendaAvailabilityTool,
+  ...agendaBlockTools,
   agendaCancelTool,
   agendaMoveTool,
   agendaStatusTool,
@@ -906,6 +908,10 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_agenda") return listAgenda(ownerId, input);
   if (name === "agenda_confirmations") return listAgendaConfirmations(ownerId, input);
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);
+  if (name === "list_agenda_blocks") return listAgendaBlocks(ownerId, input);
+  if (name === "preview_agenda_block") return previewAgendaBlock(ownerId, input);
+  if (name === "create_agenda_block") return createAgendaBlock(ownerId, input);
+  if (name === "remove_agenda_block") return removeAgendaBlock(ownerId, input);
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);
   if (name === "list_budget_treatments") return listBudgetTreatments(ownerId, input);
