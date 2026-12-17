@@ -133,7 +133,7 @@ test("un error de OpenAI para esa actualización cuenta como no confirmada", asy
   const r = new AdaptiveReasoning(c.send, "medium", true, 500);
   const pending = r.set("low");
   await Promise.resolve();
-  r.handle({ type: "error", error: { event_id: c.sent[0].event_id, message: "x" } });
+  r.handle({ type: "error", client_event_id: c.sent[0].event_id, error: { code: "invalid_value" } });
   assert.equal(await pending, false);
   assert.equal(r.enabled, false);
   assert.equal(r.floor(), "medium"); // nunca se confirmó el bajo, y la vuelta al base no hace falta

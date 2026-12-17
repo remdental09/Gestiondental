@@ -21,7 +21,7 @@ import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
-import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
+import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField, liveProviderErrorOrigin } from "@/lib/live-response-gate";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -1851,8 +1851,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const detail = message.error && typeof message.error === "object" ? message.error as Record<string, unknown> : {};
           const code = liveProviderErrorCode(detail.code);
           const param = liveProviderErrorField(detail.param);
-          console.warn("[niza-live-event]", { code, param, recoveredContinuation });
-          if (!recoveredContinuation) setError("GPT-Live informó un error." + (code ? " (" + code + ")" : ""));
+          const origin = liveProviderErrorOrigin(message);
+          console.warn("[niza-live-event]", { code, param, origin, recoveredContinuation });
+          const technical = ["GPT-Live", code || "unknown_error", param ? "param: " + param : "", origin ? "origen: " + origin : ""].filter(Boolean).join(" ");
+          recordLiveFailure({tool:"gpt_live_error", screen:describeScreen(screenRef.current), message:technical, technical:true, names:screenRef.current?.patient ? [screenRef.current.patient] : []});
+          if (!recoveredContinuation) setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "") + (param ? " · Parámetro: " + param : "") + (origin ? " · Origen: " + origin : "") + ". Si estabas guardando, revisa el registro antes de repetir.");
         }
         if (message.type === "session.usage.updated" || message.type === "session.closed") {
           const normalized = normalizeLiveUsage(message.usage);

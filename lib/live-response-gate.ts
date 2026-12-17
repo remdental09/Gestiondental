@@ -36,6 +36,18 @@ export class LiveResponseGate {
     return false;
   }
 }
+/** Origen del error, solo identificadores fijos de eventos propios; no guardar IDs del proveedor. */
+export function liveProviderErrorOrigin(message: Record<string, unknown>): string {
+  const error = message.error && typeof message.error === "object" ? message.error as Record<string, unknown> : {};
+  for (const id of [error.event_id, message.client_event_id, message.event_id]) {
+    if (typeof id !== "string") continue;
+    if (/^speakdent_engine_\d+$/.test(id)) return "motor";
+    if (/^speakdent_reasoning_\d+$/.test(id)) return "razonamiento";
+    if (/^speakdent_continue_\d+$/.test(id)) return "respuesta";
+    if (["speakdent_greeting","speakdent_mode","speakdent_call_resume"].includes(id)) return "instrucciones";
+  }
+  return "";
+}
 const knownCodes = new Set(["conversation_already_has_active_response", "invalid_request_error", "unsupported_parameter", "unsupported_value", "invalid_value", "invalid_parameter", "model_not_found", "context_length_exceeded", "invalid_type", "rate_limit_exceeded", "insufficient_quota"]);
 export function liveProviderErrorCode(value: unknown): string {
   return typeof value === "string" && knownCodes.has(value) ? value : "";
@@ -46,5 +58,6 @@ export function liveProviderErrorField(value: unknown): string {
   const normalized = value.replace(/\[\d+\]/g, "[]");
   return /^(?:session\.)?delegation\.responses\.(?:model|reasoning(?:\.effort)?|tools(?:\[\])?|instructions|parallel_tool_calls)$/.test(normalized)
     || /^(?:session\.)?(?:model|audio|wake_policy|store|safety_identifier)$/.test(normalized)
-    || /^transport(?:\.sdp|\.type)?$/.test(normalized) ? normalized : "";
+    || /^transport(?:\.sdp|\.type)?$/.test(normalized)
+    || /^(?:item(?:\.call_id|\.output|\.type)?|event_id|delegation_id|content|response(?:\.instructions|\.modalities)?|session\.instructions)$/.test(normalized) ? normalized : "";
 }

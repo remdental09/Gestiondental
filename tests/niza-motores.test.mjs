@@ -10,14 +10,14 @@ const loaded = engine => engineTools(all, engine).map(t => t.name);
 
 test("el motor directo es el núcleo: navegar, buscar y operar la pantalla en todos los motores", () => {
   for (const engine of ["directo", "clinico", "gestion"]) {
-    for (const name of [SELECT_ENGINE, "find_patient", "open_patient_record", "press_button"]) assert.ok(inEngine(name, engine), name + " en " + engine);
+    for (const name of [SELECT_ENGINE, "find_patient", "open_patient_record", "press_button", "create_appointment", "get_appointment_availability", "list_app_appointments"]) assert.ok(inEngine(name, engine), name + " en " + engine);
   }
 });
 
 test("el motor clínico trae lo clínico y no la agenda ni los presupuestos", () => {
   const clinico = loaded("clinico");
   for (const name of ["mark_teeth", "structure_clinical_evolution", "consult_vademecum", "fill_form"]) assert.ok(clinico.includes(name), name);
-  for (const name of ["list_agenda", "create_appointment", "send_budget_email", "prepare_budget_payment", "register_budget_payment", "create_reminder"]) assert.ok(!clinico.includes(name), name);
+  for (const name of ["list_agenda", "send_budget_email", "prepare_budget_payment", "register_budget_payment", "create_reminder"]) assert.ok(!clinico.includes(name), name);
 });
 
 test("el motor de gestión trae agenda, presupuestos, pagos, recordatorios e ingreso, y no lo clínico", () => {
@@ -119,7 +119,7 @@ test("un error de OpenAI para ese cambio pasa a pedir todas", async () => {
   const s = new EngineSwitch(c.send, all, 500);
   const pending = s.select("clinico");
   await Promise.resolve();
-  s.handle({ type: "error", error: { event_id: c.sent[0].event_id } });
+  s.handle({ type: "error", client_event_id: c.sent[0].event_id, error: { code: "invalid_value" } });
   await Promise.resolve(); await Promise.resolve();
   assert.equal(c.sent.length, 2);
   s.handle({ type: "session.updated", client_event_id: c.sent[1].event_id });

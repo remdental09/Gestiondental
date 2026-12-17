@@ -164,7 +164,7 @@ export class AdaptiveReasoning {
     if (confirmedReasoning(message, p.id, p.effort)) { this.confirmed = p.effort; p.done(true); return; }
     if (message.type === "error") {
       const e = message.error as { event_id?: unknown } | undefined;
-      if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
+      if (message.event_id === p.id || message.client_event_id === p.id || e?.event_id === p.id) p.done(false);
     }
   }
   /** Sin confirmación no se sabe el nivel: se deja de adaptar y se pide volver al base. El freno sigue hasta que OpenAI lo confirme. */
