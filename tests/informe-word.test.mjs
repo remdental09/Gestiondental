@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
-import { wordKind, wordToPdf, docText, docxParagraphs, odtParagraphs, rtfText, wordAttachmentsAsPdf, pdfNameFor } from "../lib/word-report.ts";
+import { wordKind, wordToPdf, docText, docxContent, docxParagraphs, odtParagraphs, rtfText, wordAttachmentsAsPdf, pdfNameFor } from "../lib/word-report.ts";
 import { pickInboxFiles } from "../lib/inbound-mail.ts";
 
 // Informes ficticios hechos con LibreOffice (Word 97-2003 y Word 2007+), sin datos de pacientes reales.
@@ -29,7 +29,9 @@ test("saca el texto de un .docx, con las celdas de tabla en una línea", async (
   assert.equal(String.fromCharCode(...result.bytes.subarray(0, 5)), "%PDF-");
   const lines = docxParagraphs('<w:body><w:p><w:r><w:t>Hola &amp; chao</w:t><w:tab/><w:t xml:space="preserve"> mundo</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body>');
   assert.equal(lines[0], "Hola & chao     mundo");
-  assert.ok(lines.includes("A") && lines.includes("B"));
+  assert.equal(lines[1], "A · B");
+  // Una fila de tabla de un .docx real queda en una sola línea.
+  assert.ok((await docxContent(docx)).lines.includes("Pieza 3.6 · Lesión periapical"));
 });
 
 test("el PDF de un .doc se abre y tiene páginas", async () => {

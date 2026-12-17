@@ -78,20 +78,22 @@ const decodeXml = (text: string) => text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (
 export function docxParagraphs(xml: string): string[] {
   const body = xml.replace(/<w:(del|instrText)\b[\s\S]*?<\/w:\1>/g, "");
   const lines: string[] = [];
-  for (const row of body.split(/<\/w:p>/)) {
-    let text = "";
-    for (const token of row.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(tab|br|cr)\b[^>]*\/>|<\/w:tc>/g)) {
-      if (token[1] !== undefined) text += decodeXml(token[1]);
-      else if (token[2] === "tab") text += "\t";
-      else if (token[2]) text += "\n";
-      else text += " · ";
-    }
-    lines.push(...text.split("\n"));
+  let text = "", cells = 0;
+  for (const token of body.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(tab|br|cr)\b[^>]*\/>|<(\/?)w:(tc|tr|p)\b[^>]*?(\/?)>/g)) {
+    const [, chars, inline, closing, tag, self] = token;
+    if (chars !== undefined) text += decodeXml(chars);
+    else if (inline === "tab") text += "\t";
+    else if (inline) text += "\n";
+    else if (tag === "tc") { if (closing) { cells--; text += " · "; } else if (!self) cells++; }
+    else if (tag === "tr" && closing) { lines.push(...text.split("\n")); text = ""; }
+    // Dentro de una celda, el párrafo no corta la fila: las celdas quedan en una misma línea.
+    else if (tag === "p" && (closing || self) && cells <= 0) { lines.push(...text.split("\n")); text = ""; }
   }
+  if (text) lines.push(...text.split("\n"));
   return tidy(lines);
 }
 
-async function docxContent(bytes: Uint8Array): Promise<{ lines: string[]; images: Uint8Array[] }> {
+export async function docxContent(bytes: Uint8Array): Promise<{ lines: string[]; images: Uint8Array[] }> {
   const entries = zipEntries(bytes);
   const main = entries.get("word/document.xml");
   if (!main) throw new Error("sin documento");
