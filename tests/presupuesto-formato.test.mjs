@@ -183,9 +183,12 @@ test("paleta blanca predeterminada: persistencia y PDF sin fondos oscuros, texto
   assert.equal(checked.format.accent, "#555555");
   assert.deepEqual(decodeBudgetFormat(JSON.stringify(checked.format)), checked.format);
   assert.equal(DEFAULT_FORMAT.palette, "lila");
-  for (const color of Object.values(pdfColors(checked.format))) assert.equal(color.red, color.green), assert.equal(color.green, color.blue);
+  for (const color of Object.values(pdfColors(checked.format))) {
+    assert.equal(color.red, color.green);
+    assert.equal(color.green, color.blue);
+  }
   const { PDFArray, decodePDFRawStream } = await import("pdf-lib");
-  for (const mode of ["detailed", "total", "clinical"]) {
+  for (const mode of ["detailed", "total", "no-prices"]) {
     const bytes = await buildBudgetPdf({ ...base, mode, format: checked.format });
     const doc = await PDFDocument.load(bytes);
     assert.ok(doc.getPageCount() >= 1);
@@ -193,11 +196,13 @@ test("paleta blanca predeterminada: persistencia y PDF sin fondos oscuros, texto
       const contents = page.node.Contents();
       const streams = contents instanceof PDFArray ? contents.asArray().map(ref => doc.context.lookup(ref)) : [contents];
       const drawn = streams.map(stream => Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1")).join("\n");
-      for (const match of drawn.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) (?:rg|RG)\b/g)) {
+      const matches = [...drawn.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) (?:rg|RG)\b/g)];
+      assert.ok(matches.length > 0, "se inspeccionan los colores reales del PDF");
+      for (const match of matches) {
         assert.equal(Number(match[1]), Number(match[2]), "no usa tintas de color");
         assert.equal(Number(match[2]), Number(match[3]), "no usa tintas de color");
       }
-      assert.doesNotMatch(drawn, /595\.28 84 re/, "no rellena la banda de cabecera");
+      assert.doesNotMatch(drawn, /595\.28 0 l|595\.28 84 re/, "no dibuja la banda de cabecera a todo el ancho");
     }
   }
   const editor = readFileSync(new URL("../components/budget-format-editor.tsx", import.meta.url), "utf8");
