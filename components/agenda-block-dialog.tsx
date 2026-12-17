@@ -69,7 +69,7 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
       <label className="block space-y-1 text-sm font-medium">Motivo del bloqueo (obligatorio)<Input value={reason} maxLength={120} placeholder="Ej. Vacaciones, almuerzo, trámite" onChange={e => setReason(e.target.value)} /></label>
       <label className="block space-y-1 text-sm font-medium">Observación (opcional)<Input value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
 
-      {data.error && <p role="alert" className="text-sm text-red-800">{data.error}</p>}
+      {data.error && <div className="space-y-2"><p role="alert" className="text-sm text-red-800">{data.error}</p><Button type="button" variant="outline" size="sm" disabled={busy} onClick={data.retry}>Reintentar lectura</Button></div>}
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       {message && <p role="status" className="text-sm font-medium text-emerald-800">{message}</p>}
       <section className="space-y-2 border-t pt-3" aria-label="Bloqueos del día inicial">
