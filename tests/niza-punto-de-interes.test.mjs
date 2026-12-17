@@ -39,7 +39,7 @@ test('instrucciones: cada modo recibe su regla de mostrar', () => {
   assert.match(manos, /vuelve a manos libres/);
   assert.doesNotMatch(manos, /Modo con pantalla/);
   assert.match(manos, /point\.inView/, 'manos libres también lleva al punto antes de show_app');
-  assert.match(manos, /scroll_screen hasta dejarlo a la vista antes de show_app/);
+  assert.match(manos, /usa scroll_screen hasta dejarlo a la vista y luego show_app/);
   assert.match(manos, /NO abres ni muestras nada en pantalla mientras no lo pida/);
   assert.match(manos, /muestra justo lo que se estaba conversando/);
   assert.equal(nizaInstructions('todos', {}, ''), manos, 'sin modo = manos libres como hasta ahora');

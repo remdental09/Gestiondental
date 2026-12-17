@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { isAppointmentMinutes } from "@/lib/agenda-box";
 import { allowReschedule, claimControlForAgenda, controlsMissingAppointment, getControl, linkControlAppointment, type Control } from "@/app/followup-db";
 import { controlAppointmentReason, DEFAULT_CONTROL_TIME, isClockTime } from "@/lib/next-control";
 import type { CalendarPushStatus } from "@/app/drive-oauth";
@@ -15,8 +16,8 @@ export type AgendaOutcome = { control: Control | null; calendar: CalendarPushSta
 const patientName = async (ownerId: string, patientId: number) =>
   (await database().prepare("SELECT name FROM patients WHERE id = ? AND owner_id = ?").bind(patientId, ownerId).first<{ name: string }>())?.name ?? "";
 
-/** Duración válida de una cita: módulos de 15 min, de 15 min a 4 h. */
-export const validControlMinutes = (value: unknown): number | null => { const n = Number(value); return Number.isInteger(n) && n >= 15 && n <= 240 && n % 15 === 0 ? n : null; };
+/** Duración válida de una cita: de 10 min a 4 h, en pasos de 5 (módulo estándar de 10 min). */
+export const validControlMinutes = (value: unknown): number | null => isAppointmentMinutes(value) ? Number(value) : null;
 
 /** Crea la cita del control (una sola vez) y la escribe en Google Calendar si se puede. Con duración y box, queda igual que una cita agendada desde la agenda. */
 export async function scheduleControl(ownerId: string, controlId: number, time: string = DEFAULT_CONTROL_TIME, automatic = false, options: { minutes?: number | null; boxId?: number | null; boxName?: string } = {}): Promise<AgendaOutcome> {

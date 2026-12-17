@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DOCUMENT_FLOW, applyLiveDocument, digitsFromWords, editableRows, liveDocumentFunctions, liveDocumentNames, liveDocumentNext, liveDocumentReady, liveDocumentSummary, parseSpokenMedication } from '../lib/live-document.ts';
+import { DOCUMENT_FLOW, applyLiveDocument, digitsFromWords, editableRows, liveDocumentFunctions, liveDocumentNames, liveDocumentNext, liveDocumentReady, liveDocumentSummary, liveDocumentSavePrompt, parseSpokenMedication } from '../lib/live-document.ts';
 import { NIZA_EXAMPLES } from '../lib/niza-manual.ts';
 
 // Receta y certificado guiados por Niza, 100 % por voz (el dentista tiene guantes). Datos inventados.
@@ -149,4 +149,58 @@ test('emitir o enviar por voz reconoce una receta guardada antes o desde la pant
   assert.match(voice, /selectDocumentByFolio\(known, patient\.id, docKind/);
   assert.match(voice, /params\.set\("id", String\(args\.documentId\)\)/);
   assert.match(voice, /anulado o reemplazado/);
+});
+
+test("receta completa: confirma brevemente sin repetir folio ni prescripción; conserva el resumen para revisión",()=>{
+ assert.equal(liveDocumentSavePrompt("receta",true),"Receta completa. ¿La guardo?");
+ assert.equal(liveDocumentSavePrompt("receta_magistral",true),"Receta completa. ¿La guardo?");
+ assert.match(liveDocumentSavePrompt("receta",false),/incompleta/);
+ assert.match(liveDocumentSavePrompt("certificado",true),/summary completo/);
+ const panel=readFileSync(new URL("../components/documentation-panel.tsx",import.meta.url),"utf8");
+ assert.match(panel,/liveDocumentSavePrompt\(docKind, ready\)/);
+ assert.match(panel,/sent.sent && briefPrescription\(doc.kind\) \? "Receta enviada\."/);
+});
+
+test('vía dicha de cualquier forma (Luis, 17-dic-2026: «no encontraba la vía de administrar»)', async () => {
+  const { spokenVia } = await import('../lib/live-document.ts');
+  const cases = { 'oral': 'oral', 'vía oral': 'oral', 'por boca': 'oral', 'tomado': 'oral', 'la vía es oral': 'oral', 'es oral nomás': 'oral',
+    'tópico': 'tópica', 'local': 'tópica', 'en gel': 'tópica', 'tópica en la encía': 'tópica',
+    'enjuague': 'enjuague bucal', 'colutorio': 'enjuague bucal', 'buches': 'enjuague bucal',
+    'bajo la lengua': 'sublingual', 'intramuscular': 'intramuscular', 'subcutáneo': 'subcutánea', 'intravenoso': 'intravenosa' };
+  for (const [said, via] of Object.entries(cases)) assert.equal(spokenVia(said, true), via, said);
+  // «Inyectable» no dice cuál vía: no se elige una (revisión Codex, PR 995).
+  assert.equal(spokenVia('inyectable', true), '');
+  // Un medicamento completo no es una respuesta de vía.
+  assert.equal(spokenVia('amoxicilina 500 mg vía oral', true), '');
+  assert.equal(parseSpokenMedication('lidocaína gel tópico').via, 'tópica');
+});
+
+test('la respuesta a «¿por qué vía?» completa el medicamento y nunca le cambia el nombre', () => {
+  const base = applyLiveDocument('receta', {}, { medications: [{ dictado: 'amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días' }] }, []).content;
+  assert.equal(liveDocumentNext('receta', base, []).field, 'via');
+  for (const answer of [{ numero: 1, dictado: 'por boca' }, { dictado: 'oral' }, { dictado: 'por boca' }, { numero: 1, via: 'vía oral' }, { numero: 1, dictado: 'la vía es oral' }]) {
+    const change = applyLiveDocument('receta', base, { medications: [answer] }, []);
+    const rows = editableRows(change.content.medicamentos);
+    assert.equal(rows.length, 1, JSON.stringify(answer));
+    assert.equal(rows[0].nombre, 'Amoxicilina 500 mg', JSON.stringify(answer));
+    assert.equal(rows[0].via, 'oral', JSON.stringify(answer));
+    assert.equal(liveDocumentNext('receta', change.content, []), null, JSON.stringify(answer));
+  }
+  // Lo que no se entiende no pisa el nombre: pide repetir la pregunta.
+  const unclear = applyLiveDocument('receta', base, { medications: [{ numero: 1, dictado: 'mmm' }] }, []);
+  assert.equal(editableRows(unclear.content.medicamentos)[0].nombre, 'Amoxicilina 500 mg');
+  assert.match(unclear.problems[0], /¿Por qué vía\?/);
+  // «Inyectable» pide precisar la vía, ya sea dictado o explícito.
+  for (const answer of [{ numero: 1, dictado: 'inyectable' }, { dictado: 'inyectable' }, { numero: 1, via: 'inyectable' }]) {
+    const vague = applyLiveDocument('receta', base, { medications: [answer] }, []);
+    assert.equal(editableRows(vague.content.medicamentos)[0].via, '', JSON.stringify(answer));
+    assert.equal(editableRows(vague.content.medicamentos)[0].nombre, 'Amoxicilina 500 mg');
+    assert.match(vague.problems.join(' '), /intramuscular, intravenosa o subcutánea/, JSON.stringify(answer));
+  }
+  // Cambiar el nombre sigue siendo posible, de forma explícita.
+  const renamed = applyLiveDocument('receta', base, { medications: [{ numero: 1, nombre: 'Amoxicilina 875 mg' }] }, []);
+  assert.equal(editableRows(renamed.content.medicamentos)[0].nombre, 'Amoxicilina 875 mg');
+  // Otro medicamento dictado completo sigue siendo uno nuevo.
+  const second = applyLiveDocument('receta', base, { medications: [{ dictado: 'ibuprofeno 400 mg vía oral' }] }, []);
+  assert.equal(editableRows(second.content.medicamentos).length, 2);
 });

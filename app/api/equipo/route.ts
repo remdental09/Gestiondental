@@ -72,7 +72,12 @@ async function state(user: ChatGPTUser, db: TeamDb, entry: Entry, link: InviteRe
       // Quien no administra ve solo a los miembros activos; el administrador ve también invitaciones e historial.
       members: await Promise.all(members
         .filter(m => manage || m.status === "activa")
-        .map(async m => ({ email: m.email, name: m.name, specialty: m.memberId ? (await loadProfile(m.memberId).catch(() => null))?.specialty || "" : "", role: m.role, roleLabel: ROLE_LABEL[m.role], status: visibleStatus(m, now), invitedAt: m.invitedAt, acceptedAt: m.acceptedAt, expiresAt: m.expiresAt, isMe: m.email === normalizeEmail(user.email) }))),
+        .map(async m => {
+          // El nombre guardado al aceptar viene del inicio de sesión (vacío si entró con código por correo): «Mi perfil» manda.
+          const profile = m.memberId ? await loadProfile(m.memberId).catch(() => null) : null;
+          const profileName = profile ? `${profile.firstName} ${profile.lastName}`.trim() : "";
+          return { email: m.email, name: profileName || m.name, specialty: profile?.specialty || "", role: m.role, roleLabel: ROLE_LABEL[m.role], status: visibleStatus(m, now), invitedAt: m.invitedAt, acceptedAt: m.acceptedAt, expiresAt: m.expiresAt, isMe: m.email === normalizeEmail(user.email) };
+        })),
     },
   };
 }

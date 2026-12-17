@@ -50,7 +50,7 @@ test('si el proveedor rechaza la lista amplia, reintenta una vez con las pistas 
   const forms = [];
   const result = await transcribeDentalAudio(audio(), 'secret', { fetcher: async (_url, init) => {
     forms.push(init.body);
-    return forms.length === 1 ? new Response('', { status: 400 }) : Response.json({ text: 'Destartraje.' });
+    return forms.length === 1 ? Response.json({ error: { code: 'array_above_max_length', param: 'keywords' } }, { status: 400 }) : Response.json({ text: 'Destartraje.' });
   } });
   assert.equal(forms.length, 2);
   assert.equal(result.vocabulary, 'base');

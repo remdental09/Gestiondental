@@ -9,7 +9,7 @@ import { AGENDA_CHANGED, AGENDA_SYNCED, CONTROLS_CHANGED } from "@/components/ne
 import { NO_PRIORITY, PriorityField, sendPriority } from "@/components/priority";
 import { priorityText, type PriorityItem } from "@/lib/priority";
 import {
-  BLOCK_COLOR, DURATIONS, LEGEND, QUICK_STATUS, STATUS_COLOR, WEEKDAY_SHORT, addDays, blocksOn, cardBox, clockAt, columnOf, columnsFor, dayRange,
+  BLOCK_COLOR, SLOT_MINUTES, durationLabel, durationOptions, LEGEND, QUICK_STATUS, STATUS_COLOR, WEEKDAY_SHORT, addDays, blocksOn, cardBox, clockAt, columnOf, columnsFor, dayRange,
   freeSlots, freesSlot, preferredBoxIndex, textOn, toClock, toMinutes, weekOf, weekdayOf, whatsappNumber, type AgendaBlock, type BoxSchedule, type FreeSlot,
 } from "@/lib/agenda-box";
 import { ATTENDANCE_LABEL, type AttendanceStatus } from "@/lib/dashboard";
@@ -62,7 +62,7 @@ function Sheet({ title, onClose, children, busy = false, dirty = false }: { titl
   </div>;
 }
 
-/** Agenda «Día por box» (como Dentalsoft): una columna por box, filas de 15 minutos, tarjetas del color de su estado. */
+/** Agenda «Día por box» (como Dentalsoft): una columna por box, filas de 10 minutos (el módulo estándar), tarjetas del color de su estado. */
 export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, priorities, onStar, requestedDay, onDayChange }: { onOpenPatient?: (id: number) => void; onChanged?: () => void; spaceRole?: string; clinicName?: string; priorities?: PriorityItem[]; onStar?: (target: { eventId: number; title: string }) => void; requestedDay?: string; onDayChange?: (day: string) => void }) {
   /** Asistente: solo cambia estados (llegó / en box / atendida); no agenda, no mueve ni edita la lista de espera. */
   const assistant = spaceRole === "asistente";
@@ -145,8 +145,8 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   const columns = columnsFor(boxes, todays);
   useEffect(() => { if (mobile && data) setBoxIndex(preferredBoxIndex(columns, todays, boxIds)); }, [day, mobile, data?.appointments]);
   const range = dayRange(data?.schedules ?? [], day, [...todays, ...dayBlocks.map(b => ({ start: b.start, minutes: toMinutes(b.end) - toMinutes(b.start) }))]);
-  const row = compact ? 16 : 26;
-  const height = ((range.to - range.from) / 15) * row;
+  const row = compact ? 12 : 20;
+  const height = ((range.to - range.from) / SLOT_MINUTES) * row;
   const scheduled = todays.filter(a => !freesSlot(a.status)).length;
   const confirmation = confirmationSummary(todays);
   const shownColumns = mobile ? columns.slice(Math.min(boxIndex, Math.max(0, columns.length - 1)), Math.min(boxIndex, Math.max(0, columns.length - 1)) + 1) : columns;
@@ -251,7 +251,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
       <div className="flex min-w-0">
         <div className="w-12 shrink-0 border-r border-[#f5ede6]">
           <div className="h-10 border-b border-[#f5ede6]" />
-          <div className="relative" style={{ height }}>{Array.from({ length: (range.to - range.from) / 60 }, (_, i) => <span key={i} className="absolute right-1 -translate-y-1/2 text-[11px] text-[#6e6b7b]" style={{ top: i * 4 * row || 6 }}>{toClock(range.from + i * 60)}</span>)}</div>
+          <div className="relative" style={{ height }}>{Array.from({ length: (range.to - range.from) / 60 }, (_, i) => <span key={i} className="absolute right-1 -translate-y-1/2 text-[11px] text-[#6e6b7b]" style={{ top: i * (60 / SLOT_MINUTES) * row || 6 }}>{toClock(range.from + i * 60)}</span>)}</div>
         </div>
         {shownColumns.map(column => {
           const items = visibleAppts.filter(a => columnOf(boxIds, a.boxId) === column.id);
@@ -265,7 +265,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
             <div className="relative cursor-pointer" style={{ height, backgroundImage: `repeating-linear-gradient(to bottom, #f5ede6 0 1px, transparent 1px ${row}px)` }}
               onClick={event => { if (event.target !== event.currentTarget) return; const y = event.clientY - event.currentTarget.getBoundingClientRect().top; openSlot(column.id, clockAt(y, range.from, row)); }}
               aria-label={`Columna ${boxName(column.id)}: toca una hora libre para agendar`}>
-              {day === today && nowMin >= range.from && nowMin <= range.to && <div className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-rose-500" style={{ top: ((nowMin - range.from) / 15) * row }} aria-hidden="true"><span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-rose-500" /></div>}
+              {day === today && nowMin >= range.from && nowMin <= range.to && <div className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-rose-500" style={{ top: ((nowMin - range.from) / SLOT_MINUTES) * row }} aria-hidden="true"><span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-rose-500" /></div>}
               {slots.map(slot => { const pos = cardBox(slot.start, slot.minutes, range.from, row); return <button key={"s" + slot.start} type="button" className="absolute inset-x-1 overflow-hidden rounded-md border border-dashed border-[#d6cdc5] bg-white px-1.5 text-left text-[11px] text-[#646072] hover:border-[#594775]" style={{ top: pos.top + 1, height: pos.height - 2 }} disabled={assistant} onClick={() => openSlot(column.id, slot.start, slot.minutes, slot.professionalId)} data-testid="free-slot">
                 <span className="font-medium">{slot.start}</span>{!compact && <span className="ml-1">Libre · {professionals.find(p => p.id === slot.professionalId)?.name ?? slot.professional}</span>}
               </button>; })}
@@ -274,7 +274,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
               </button>; })}
               {items.map(appt => { const pos = cardBox(appt.start, appt.minutes, range.from, row); const color = STATUS_COLOR[appt.status]; const wa = whatsappNumber(appt.phone); const asking = canAsk && canMarkConfirmed(appt.status); return <div key={appt.key} role="button" tabIndex={0} className="absolute inset-x-1 z-10 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[12px] leading-tight shadow-sm ring-1 ring-black/5" style={{ top: pos.top + 1, height: pos.height - 2, background: color, color: textOn(color), borderLeft: `4px solid ${chipOf(appt)?.color ?? color}` }} onClick={() => setSelected(appt)} onKeyDown={event => { if (event.key === "Enter") setSelected(appt); }} data-testid="box-appointment" data-status={appt.status}>
                 <p className="truncate"><span className="font-medium">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)}</span> {appt.declined && canMarkConfirmed(appt.status) && <span className="mr-1 rounded bg-white px-1 text-[10px] font-semibold text-[#a43542]" data-testid="card-declined">✗ No asistirá</span>}{priorityOf(appt) && <span className="mr-1 rounded bg-white px-1 text-[11px] font-semibold text-amber-600" role="img" aria-label="Prioritaria" data-testid="card-priority">★</span>}<b>{appt.patientName}</b>{appt.status === "en_espera" && appt.arrivedAt && <span className="ml-1 rounded bg-white/85 px-1 text-[10px] font-semibold text-[#7a4a12]" data-testid="card-wait">⏱ {waitLabel(minutesBetween(appt.arrivedAt, nowIso))}</span>}</p>
-                {!compact && pos.height > 2 * row && <>
+                {!compact && pos.height > (30 / SLOT_MINUTES) * row && <>
                   {(() => { const chip = chipOf(appt); return chip && <p className="mt-0.5"><span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/90 px-1.5 text-[10px] font-medium text-[#1f2430]" data-testid="professional-chip"><span className="size-2 shrink-0 rounded-full" style={{ background: chip.color }} aria-hidden="true" />{chip.name}</span></p>; })()}
                   {appt.phone && <p className="mt-0.5 flex items-center gap-1 truncate">{appt.phone}{wa && <a href={asking ? askLink(appt) ?? `https://wa.me/${wa}` : `https://wa.me/${wa}`} target="_blank" rel="noreferrer" aria-label={asking ? `Pedir confirmación por WhatsApp a ${appt.patientName}` : `WhatsApp a ${appt.patientName}`} onClick={event => { event.stopPropagation(); if (asking) { activate(appt); askedOf(appt); } }} className="inline-grid size-6 place-items-center rounded-full bg-white/80 text-[#128c7e]" data-testid="card-ask-confirm"><MessageCircle className="size-3.5" /></a>}</p>}
                 </>}
@@ -343,7 +343,7 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
         <select className={fieldCls} disabled={busy} value={appt.boxId ?? ""} onChange={event => void move({ boxId: event.target.value === "" ? null : Number(event.target.value) })}><option value="">Sin box</option>{boxes.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
       </label>
       <label className="space-y-1 text-sm font-medium">Duración
-        <select className={fieldCls} disabled={busy} value={appt.minutes} onChange={event => void move({ minutes: Number(event.target.value) })}>{DURATIONS.map(m => <option key={m} value={m}>{m} min ({m / 15} {m === 15 ? "módulo" : "módulos"})</option>)}</select>
+        <select className={fieldCls} disabled={busy} value={appt.minutes} onChange={event => void move({ minutes: Number(event.target.value) })}>{durationOptions(appt.minutes).map(m => <option key={m} value={m}>{durationLabel(m)}</option>)}</select>
       </label>
     </div>}
     {appt.patientId && onOpenPatient && <Button type="button" variant="outline" className="mt-3 w-full" onClick={() => { onClose(); onOpenPatient(appt.patientId!); }}>Abrir ficha</Button>}
@@ -421,7 +421,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       <div className="grid grid-cols-2 gap-2">
         {boxSelect(false)}
         <label className="space-y-1 text-sm font-medium">Hora<input type="time" step={900} min={tab === "cita" && draft.day === chileToday() ? chileNowTime() : undefined} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
-        <label className="space-y-1 text-sm font-medium">Duración<select className={fieldCls} value={minutes} onChange={event => setMinutes(Number(event.target.value))}>{DURATIONS.map(m => <option key={m} value={m}>{m} min ({m / 15} {m === 15 ? "módulo" : "módulos"})</option>)}</select></label>
+        <label className="space-y-1 text-sm font-medium">Duración<select className={fieldCls} value={minutes} onChange={event => setMinutes(Number(event.target.value))}>{durationOptions(minutes).map(m => <option key={m} value={m}>{durationLabel(m)}</option>)}</select></label>
         <label className="space-y-1 text-sm font-medium">Profesional<select className={fieldCls} value={professionalId ?? ""} onChange={event => setProfessionalId(event.target.value ? Number(event.target.value) : null)} data-testid="slot-professional">{professionals.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       </div>
       <label className="block space-y-1 text-sm font-medium">Tratamiento / motivo<input className={fieldCls} value={reason} maxLength={500} placeholder="Ej: Control, Destartraje, Evaluación" onChange={event => setReason(event.target.value)} /></label>

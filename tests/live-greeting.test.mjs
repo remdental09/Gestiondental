@@ -52,7 +52,7 @@ test('la instrucción pide hablar primero y la sesión la envía al iniciar', ()
   assert.match(greetingInstructions('Luis', 0, at(18)), /Saluda ahora mismo/);
   const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
   assert.match(session, /greeting: shouldGreetOnStart\(liveStartTrigger\(\(body as Record<string, unknown>\)\.trigger\), historyAvailable, lastActivity, now\)/);
-  assert.match(session, /greetingInstructions\(user\.fullName/);
+  assert.match(session, /greetingInstructions\(speaker\.fullName/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /type: "session\.instructions\.append", event_id: "speakdent_greeting", delegation_id: null/);
 });
@@ -77,7 +77,7 @@ test('historial de sesiones personal y previo al registro nuevo', () => {
   assert.match(route, /SELECT MAX\(updated_at\) AS last_activity FROM live_session_usage WHERE owner_id = \?/);
   assert.match(route, /\.bind\(voiceOwner\)\.first/);
   assert.ok(route.indexOf('SELECT MAX(updated_at)') < route.indexOf('INSERT INTO live_session_usage'));
-  assert.match(route, /: resumeGreeting\(user\.fullName\)/);
+  assert.match(route, /: resumeGreeting\(speaker\.fullName\)/);
 });
 
 test('«Niza, despierta» saluda siempre con el nombre, aunque haya hablado hace poco', () => {
@@ -98,7 +98,7 @@ test('«Niza, despierta» saluda siempre con el nombre, aunque haya hablado hace
 
 test('la frase de activación abre la sesión marcada como «wake» y el saludo sigue siendo uno solo', () => {
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
-  assert.match(panel, /useNizaWake\(desktopWake && wakeReady, \(\) => \{ void startSession\("wake"\); \}/);
+  assert.match(panel, /useNizaWake\(wakeDevice !== "none" && wakeListensHere\(wakePlace\) && wakeReady, \(\) => \{ void startSession\("wake"\); \}/);
   assert.match(panel, /const startSession = async \(trigger: "button" \| "wake" = "button"\)/);
   assert.match(panel, /nizaModeRef\.current, trigger \}\)/);
   // Los botones siguen abriendo sin marca (no pasan el evento del clic como trigger).

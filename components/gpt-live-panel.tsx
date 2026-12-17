@@ -4,6 +4,7 @@ import { ClinicalVisit } from "@/lib/live-clinical-visit";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
+import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
@@ -11,7 +12,7 @@ import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
-import { VoiceVolumeBar } from "@/components/voice-volume-bar";
+import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isAndroidDevice, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
@@ -20,6 +21,7 @@ import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -29,6 +31,7 @@ import { verifyDocumentWrite } from "@/lib/live-document-verify";
 import { evolutionGuide, evolutionSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE } from "@/lib/live-evolution-guide";
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
+import { evolutionSavedView } from "@/lib/live-evolution-return";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { NizaTrace, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
@@ -49,23 +52,25 @@ import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
 import { ageYearsFromBirthDate } from "@/lib/drug-safety";
 import { countEfficiency, emptyEfficiency, LIVE_HEARTBEAT_MS } from "@/lib/live-efficiency";
-import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
+import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, heardWords, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReply, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, TASK_OPEN_NOTICE, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { SilenceTrace, silenceSummary, traceLabel } from "@/lib/live-silence-trace";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
-import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
+import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
+import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
-import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
+import { liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
-import { closeFinishedDialogs } from "@/lib/live-cleanup";
+import { liveTeamNames, runLiveTeam } from "@/lib/live-team";
+import { leftOpenMessage, tidyPopups } from "@/lib/live-cleanup";
 import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResult, VIEW_RETURN_HINT } from "@/lib/live-view";
-import { bringPointIntoView } from "@/lib/live-focus";
+import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 // En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
@@ -74,6 +79,8 @@ import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
+import { endsWithReturnToMic } from "@/lib/live-return-phrase";
+import { endsWithShowScreen } from "@/lib/live-show-phrase";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -110,13 +117,15 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onBudgetAction, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyRef=useRef(onSpecialty);
   useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
   const budgetActionRef = useRef(onBudgetAction);
   useEffect(()=>{budgetActionRef.current=onBudgetAction;},[onBudgetAction]);
   const openDocumentsRef = useRef(onOpenDocuments);
   useEffect(() => { openDocumentsRef.current = onOpenDocuments; }, [onOpenDocuments]);
+  const documentPatientRef = useRef(onDocumentPatient);
+  useEffect(() => { documentPatientRef.current = onDocumentPatient; }, [onDocumentPatient]);
   useEffect(()=>watchLiveEdits(document),[]);
   const navigateRef = useRef(onNavigate);
   useEffect(() => { navigateRef.current = onNavigate; }, [onNavigate]);
@@ -359,6 +368,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Diagnóstico del corte por silencio: últimos eventos técnicos (sin contenido) y cuándo habló cada uno.
   const silenceTraceRef = useRef(new SilenceTrace());
   const userVoiceAtRef = useRef<number | null>(null);
+  // Última vez que el profesional dijo palabras (transcripción con texto; el ruido no cuenta).
+  const userSaidAtRef = useRef<number | null>(null);
   const nizaAudioAtRef = useRef(0);
   const [idleNotice, setIdleNotice] = useState("");
   const efficiencyRef=useRef(emptyEfficiency());
@@ -622,6 +633,31 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const hangUpByVoiceRef = useRef(hangUpByVoice);
   hangUpByVoiceRef.current = hangUpByVoice;
+  // «Vuelve al micrófono» / «vuelve a manos libres» mientras se muestra la app: la app lo hace ella misma, sin depender de que
+  // el modelo llame show_microphone (Luis, 16-dic-2026). Con un borrador o una revisión de evolución abierta no se mueve nada:
+  // ahí sigue valiendo la respuesta de Niza (pregunta qué hacer con lo pendiente).
+  const returnToMicByVoice = () => {
+    if (!floating || !launcherUsedRef.current || launcherRef.current || draftRef.current) return;
+    if (liveDictationBridge.isReviewOpen() || saving.current || liveDictationBridge.isSaving(screenRef.current?.patientId)) return;
+    viewingRef.current = false; returnToMicRef.current = false;
+    setLauncher(true);
+    void tidyPopups();
+  };
+  const returnToMicByVoiceRef = useRef(returnToMicByVoice);
+  returnToMicByVoiceRef.current = returnToMicByVoice;
+  // «Muéstrame lo que estás viendo / la pantalla» con la pantalla del micrófono a la vista: la app la retira ella misma y deja
+  // centrado lo abierto (lib/live-show-phrase.ts). Lo que nombra otra cosa («muéstrame la radiografía») lo sigue abriendo Niza.
+  const showScreenByVoice = async () => {
+    if (!floating || !launcherRef.current || draftRef.current || voiceStatusRef.current !== "connected") return;
+    viewingRef.current = true; returnToMicRef.current = true;
+    setLauncher(false);
+    await settle();
+    const current = screenRef.current;
+    // Solo si lo abierto no se ve: si ya se ve parte de la pestaña, la vista se queda donde está (puede ser el punto comentado).
+    if (current?.patientId && !activePanelVisible()) await bringPointIntoView({ kind: "patient", patientId: current.patientId, tab: current.tab ?? "" }).catch(() => null);
+  };
+  const showScreenByVoiceRef = useRef(showScreenByVoice);
+  showScreenByVoiceRef.current = showScreenByVoice;
   /** Transcripción de la voz del profesional: decide al terminar la frase (sin trozos nuevos por un momento). */
   const listenForHangUp = (message: Record<string, unknown>) => {
     if (voiceStatusRef.current !== "connected") return;
@@ -667,6 +703,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         hangUpSettleTimerRef.current = null;
         const phrase = hangUpRef.current.settled(Date.now());
         if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
+        else if (phrase && endsWithReturnToMic(phrase)) returnToMicByVoiceRef.current();
+        else if (phrase && endsWithShowScreen(phrase)) void showScreenByVoiceRef.current();
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -678,6 +716,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       hangUpSettleTimerRef.current = null;
       hangUpRef.current.reset();
       if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
+      else if (endsWithReturnToMic(text)) returnToMicByVoiceRef.current();
+      else if (endsWithShowScreen(text)) void showScreenByVoiceRef.current();
     }
   };
 
@@ -712,24 +752,56 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       }
       if (working) lastWorkAtRef.current = now;
       // Niza trabajó después de lo último que dijo: el profesional espera su aviso (45 s).
-      const owesReport = nizaOwesReport(lastWorkAtRef.current, Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null);
-      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport });
+      const nizaVoiceAt = Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null;
+      const owesReport = nizaOwesReport(lastWorkAtRef.current, nizaVoiceAt);
+      // El profesional habló y Niza aún no le contesta (p. ej. «sí, envíala» mientras ella arma la llamada).
+      const owesReply = nizaOwesReply(userSaidAtRef.current, nizaVoiceAt);
+      // Receta, ingreso o formulario a medias en ESTA conversación (una tarea de otra vez no alarga nada).
+      const task = taskRef.current;
+      const taskOpen = taskIsActive(task, now) && task.at >= connectedAtRef.current;
+      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport, owesReply, taskOpen });
       if (!verdict.close) return;
       recordSilenceCut(verdict.reason, now);
-      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : IDLE_NOTICE);
+      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : verdict.reason === "task" ? TASK_OPEN_NOTICE : IDLE_NOTICE);
       finishSession();
     }, 1000);
   };
 
-  const [desktopWake, setDesktopWake] = useState(false);
+  // «Niza, despierta»: en el computador siempre; en el teléfono solo en la pantalla del micrófono de
+  // Niza manos libres y con la app al frente (lib/niza-wake-phone.ts, Luis 16-dic-2026).
+  const [wakeDevice, setWakeDevice] = useState<"none" | "desktop" | "phone">("none");
+  const [handsFreeScreen, setHandsFreeScreen] = useState(false);
+  const [pageVisible, setPageVisible] = useState(true);
   useEffect(() => {
-    setDesktopWake(!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
+    setWakeDevice(isPhoneUserAgent(navigator.userAgent) ? "phone" : "desktop");
+    const onVisibility = () => setPageVisible(document.visibilityState === "visible");
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
+  const phoneWake = wakeDevice === "phone";
+  const wakePlace = { phone: phoneWake, handsFreeScreen, visible: pageVisible };
+  const wakeShown = wakeDevice !== "none" && wakeControlHere(wakePlace);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
   const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
-  const wake = useNizaWake(desktopWake && wakeReady, () => { void startSession("wake"); }, releaseMicHold);
+  const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
-  const wakeControl = (compact = false) => desktopWake && (
+  // En el teléfono se recuerda si la persona dejó la escucha encendida: al desbloquear y volver la app
+  // al frente se reactiva sola, una vez por vuelta (si el navegador la rechaza no se insiste).
+  const phoneWakeTried = useRef(false);
+  const rememberPhoneWake = (on: boolean) => {
+    if (!phoneWake) return;
+    try { window.localStorage.setItem(PHONE_WAKE_KEY, on ? "1" : "0"); } catch { /* sin almacenamiento */ }
+  };
+  useEffect(() => { if (!pageVisible || !handsFreeScreen) phoneWakeTried.current = false; }, [pageVisible, handsFreeScreen]);
+  useEffect(() => {
+    let remembered = false;
+    try { remembered = rememberedPhoneWake(window.localStorage.getItem(PHONE_WAKE_KEY)); } catch { /* sin almacenamiento */ }
+    if (!shouldAutoArmPhoneWake({ ...wakePlace, remembered, armed: wake.armed, ready: wakeReady, triedThisVisit: phoneWakeTried.current })) return;
+    phoneWakeTried.current = true;
+    void wake.enable();
+  });
+  const wakeControl = (compact = false) => wakeShown && (
     <div className="flex max-w-56 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
       <div className={`flex items-center justify-end gap-1 ${compact ? "" : "flex-wrap"}`}>
         <button type="button" aria-pressed={wake.armed} data-testid="niza-wake-toggle"
@@ -737,8 +809,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[#ded8e6] bg-white/95 px-2.5 text-xs font-medium shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] disabled:opacity-50"
           disabled={!wakeReady && !wake.armed}
           onClick={() => {
-            if (wake.armed) wake.stop();
-            else { unlockSpeech(); void wake.enable(); }
+            if (wake.armed) { wake.stop(); rememberPhoneWake(false); }
+            else { unlockSpeech(); rememberPhoneWake(true); void wake.enable(); }
           }}>
           <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${!wake.armed ? "bg-slate-400" : !wakeReady ? "bg-slate-400" : wake.audioState === "sound" ? "bg-sky-500 motion-safe:animate-pulse" : wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />
           {wake.armed ? "Dormir a Niza" : "Despertar a Niza"}
@@ -752,7 +824,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {wake.diagnostic && <div className="mt-1" role="status">
             {wake.diagnostic.phase === "waiting" ? "Di solo «Niza, despierta». Evita hablar de pacientes durante la prueba." :
               wake.diagnostic.phase === "empty" ? "No se obtuvo texto durante la prueba." : <>
-                <p>Reconocido localmente ({wake.lang}):</p>
+                <p>{wake.cloud ? `Reconocido por el navegador (${wake.lang}):` : `Reconocido localmente (${wake.lang}):`}</p>
                 {wake.diagnostic.alternatives.map((value, index) => <p key={index} className="break-words">«{value}» · {matchesNizaWake(value) ? "✓ despertaría a Niza" : "✗ no la despierta"}</p>)}
               </>}
             <button type="button" className="mt-1 underline" onClick={wake.clearDiagnostic}>Borrar prueba</button>
@@ -762,6 +834,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         </details>}
       </div>
       {wake.armed && wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-phrase">Di «Niza, despierta».</p>}
+      {wake.armed && wake.cloud && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-cloud" title="Este navegador no escucha dentro del PC: el audio de espera pasa por el servicio de reconocimiento del navegador mientras esté activado.">Escucha del navegador (en línea)</p>}
       {wake.armed && !wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status">{wakeReady ? "Preparando escucha…" : "Escucha en pausa"}</p>}
       {!wake.armed && wake.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status" title={wake.notice}>Revisar estado (i)</p>}
     </div>
@@ -805,6 +878,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     awaitingAnswerRef.current = false;
     silenceTraceRef.current.reset();
     userVoiceAtRef.current = null;
+    userSaidAtRef.current = null;
     utteranceRef.current = "";
     setIdleNotice("");
     viewingRef.current = false;
@@ -842,6 +916,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const handledCalls = new Set<string>();
       const channel = peer.createDataChannel("oai-events");
       channelRef.current = channel;
+      const continuation = new LiveResponseGate(event => {
+        if (channelRef.current !== channel || channel.readyState !== "open" || !orchestratorRef.current.isCurrent(operationEpoch)) return false;
+        channel.send(JSON.stringify(event));
+        return true;
+      });
+      // Distinguish pending tool outputs from deferred screen rendering.
+      let pendingOutputs = 0;
+      const flushContinuation = () => {
+        if (channelRef.current !== channel || !orchestratorRef.current.isCurrent(operationEpoch)) return;
+        continuation.flush(activeResponseIdsRef.current.size, pendingOutputs);
+        awaitingToolReplyRef.current = continuation.waiting;
+        responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
+      };
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
         let message: Record<string, unknown>;
@@ -858,8 +945,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
           if (inner?.type === "response.created") {
             activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
+            continuation.started();
             responseFloorRef.current = reasoningRef.current?.floor() ?? "medium";
-            awaitingToolReplyRef.current = false;
+            awaitingToolReplyRef.current = continuation.waiting;
             responseBusyRef.current = true;
             delegatingRef.current = false; // la delegación ya tiene respuesta en curso: la cubre responseBusy
             markWork();
@@ -868,6 +956,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             pendingCallsRef.current += 1;
+            pendingOutputs += 1;
+            let outputReleased = false;
+            const releaseOutput = () => {
+              if (outputReleased) return;
+              outputReleased = true;
+              pendingOutputs = Math.max(0, pendingOutputs - 1);
+              flushContinuation();
+            };
             const decidedWith = responseFloorRef.current;
             const patientAtCall = screenRef.current?.patientId;
             const resumeGateAtCall = callResumeConfirmationPendingRef.current;
@@ -888,8 +984,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   channel.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: item.call_id, output } }));
                   awaitingToolReplyRef.current = true;
                   responseBusyRef.current = true;
-                  channel.send(JSON.stringify({ type: "response.create" }));
+                  continuation.request();
                 }
+                releaseOutput();
                 return;
               }
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
@@ -911,13 +1008,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
               const taskStop=retryReasoning||engineCall?undefined:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
+              // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
+              const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
+                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel) : undefined;
+              const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
               let presentedSection: string | undefined;
               // Lecturas en modo con pantalla: la vista se abre después de mandarle el resultado a Niza, mientras ella ya
               // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
               if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
-                const activity = screenActivity(item.name, callArgs, screenRef.current);
+                const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current);
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
                   const present = async (deferred = false) => {
@@ -964,7 +1065,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
                 const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
-                const routeProblem = imageAlreadySelected ? null : await routeLiveContext(item.name,callArgs,{
+                const routeProblem = imageAlreadySelected || directDoc !== undefined ? null : await routeLiveContext(item.name,callArgs,{
                   screen:()=>screenRef.current,
                   active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
                   blocked:hasPendingWork,
@@ -976,7 +1077,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
                   return;
                 }
-                if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
+                if(requiresPatient&&directDoc===undefined&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
                 if(item.name==="review_clinical_alerts"){
                   const pid=callArgs.patientId;
                   if(typeof pid!=="number"||screenRef.current?.patientId!==pid)output=JSON.stringify({error:"Abre la ficha correcta."});
@@ -1146,6 +1247,25 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,state:screenState()});
                     }
                   }
+                } else if (liveDocumentNames.has(item.name) && docTarget?.mode === "blocked") {
+                  output = JSON.stringify({ done: false, blocked: true, message: docTarget.message, state: screenState() });
+                } else if (liveDocumentNames.has(item.name) && directDoc !== undefined) {
+                  // Sin pantalla: no se abre la ficha ni la Documentación; el servidor guarda, emite con QR y envía.
+                  const found = documentPatientRef.current?.(directDoc) ?? { ok: false as const, message: "Los documentos no están disponibles." };
+                  const stillHere = () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open" && (screenRef.current?.patientId === undefined || screenRef.current.patientId === directDoc);
+                  if (!found.ok) output = JSON.stringify({ done: false, message: found.message });
+                  else if (!stillHere()) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
+                  else {
+                    const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts, conversation: channel });
+                    if (typeof result.message === "string") setNavigationMessage(result.message);
+                    const { contentSent, ...shown } = result as Record<string, unknown>;
+                    output = JSON.stringify({ ...shown, state: screenState() });
+                    output = await trace.run("post_read", () => verifyDocumentWrite(callArgs, output, directDoc, async (patientId, documentId) => {
+                      const response = await fetch(`/api/documentos?patientId=${patientId}&id=${documentId}`, { cache: "no-store", credentials: "same-origin" });
+                      if (!response.ok) throw new Error("lectura");
+                      return response.json();
+                    }, contentSent && typeof contentSent === "object" ? contentSent as Record<string, unknown> : null), v => { try { const r = JSON.parse(v); return r.verified === true ? "ok" : r.verificationFailed ? "failed" : "uncertain"; } catch { return "uncertain"; } });
+                  }
                 } else if (liveDocumentNames.has(item.name)) {
                   // Receta o certificado por voz: abre «Documentación» de la ficha abierta y deja que el formulario escriba y guarde.
                   let docArgs: Record<string, unknown> = {};
@@ -1186,6 +1306,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     return { ok: response.ok, data };
                   };
                   output = JSON.stringify(await runLiveAdmin(item.name, callArgs, read));
+                } else if (liveTeamNames.has(item.name)) {
+                  // Perfil propio y equipo de la clínica: solo lectura.
+                  const read = async (url: string) => {
+                    const response = await trace.run("http", () => fetch(url, { cache: "no-store", credentials: "same-origin" }), r => traceHttp(r.status));
+                    const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+                    return { ok: response.ok, data };
+                  };
+                  output = JSON.stringify(await runLiveTeam(item.name, callArgs, read));
                 } else if (liveChartNames.has(item.name)) {
                   // Odontograma por piezas: solo las que nombró, todo junto y con un solo «sí» hablado.
                   const missingId = callArgs.patientId === undefined || callArgs.patientId === null || callArgs.patientId === "";
@@ -1224,7 +1352,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : liveViewResult(item.name, showing ? launcherRef.current : launcherUsedRef.current, !!draftRef.current, showing && !launcherRef.current && launcherUsedRef.current);
                   if (toHandsFree) {
                     viewingRef.current = false; returnToMicRef.current = false;
-                    closeFinishedDialogs();
                     chooseNizaMode("manos");
                     // Los instructivos guardados de cada motor también pasan a manos libres: el próximo select_engine no los revierte.
                     enginesRef.current?.mapInstructions(text => instructionsForMode(text, "manos"));
@@ -1235,12 +1362,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   if (result.changed) {
                     if (showing) { viewingRef.current = true; returnToMicRef.current = true; setLauncher(false); }
-                    else { viewingRef.current = false; returnToMicRef.current = false; closeFinishedDialogs(); setLauncher(true); }
+                    else { viewingRef.current = false; returnToMicRef.current = false; setLauncher(true); }
                     await settle();
                   }
                   // El texto de result va para Niza (lleva instrucciones); al profesional solo se le muestra cuando algo no se pudo.
+                  // De vuelta en manos libres no queda ninguna ventana emergente (también si ya se estaba en el micrófono y se abrió una encima).
+                  // Una confirmación pendiente o algo escrito sin guardar no se cierra sola: se le dice a Niza para que lo pregunte.
+                  const tidy = item.name === "show_microphone" && result.shown && !draftRef.current ? await tidyPopups() : null;
+                  const pending = tidy ? leftOpenMessage(tidy.left) : "";
                   setNavigationMessage(result.shown ? "" : result.message);
-                  output = JSON.stringify({ ...result, state: screenState() });
+                  output = JSON.stringify({ ...result, ...(pending ? { message: result.message + " " + pending, leftOpen: tidy?.left } : {}), state: screenState() });
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
                   let navArgs: unknown = {};
@@ -1401,7 +1532,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     else {
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
-                      output=JSON.stringify(result);
+                      // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).
+                      const view=evolutionSavedView({saved:result.saved===true,windowClosed:result.windowClosed===true,handsFree:floating&&nizaModeRef.current==="manos"&&launcherUsedRef.current,micVisible:launcherRef.current,pendingDraft:!!draftRef.current});
+                      if(view.returnToMic){viewingRef.current=false;returnToMicRef.current=false;setLauncher(true);await settle();}
+                      output=JSON.stringify({...result,...view.fields});
                     }
                   }
                 } else if (item.name === "get_evolution_guide") {
@@ -1593,8 +1727,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                 awaitingToolReplyRef.current = true;
                 responseBusyRef.current = true; // esperando la respuesta final tras la función
-                channel.send(JSON.stringify({type:"response.create"}));
+                continuation.request();
               }
+              releaseOutput();
               // La vista de una lectura se abre mientras Niza ya arma la respuesta; la siguiente función espera a que termine (cola).
               if (presentLater && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) await presentLater().catch(() => undefined);
             }).catch(() => { if (orchestratorRef.current.isCurrent(operationEpoch)) setError("Se interrumpió la respuesta clínica."); }).finally(() => {
@@ -1605,6 +1740,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 }, referenceShown ? 20000 : 4000);
               }
               if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
+              releaseOutput();
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
               silenceTraceRef.current.push("fin " + item.name);
@@ -1614,7 +1750,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             if (inner.response?.id) activeResponseIdsRef.current.delete(inner.response.id);
             else activeResponseIdsRef.current.clear();
             if (inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") awaitingToolReplyRef.current = false;
-            responseBusyRef.current = activeResponseIdsRef.current.size > 0 || awaitingToolReplyRef.current;
+            flushContinuation();
             // Terminó la tarea delegada: la siguiente orden parte del nivel base.
             const reasoning = reasoningRef.current;
             if (reasoning?.active && !responseBusyRef.current && pendingCallsRef.current === 0) void reasoning.set(reasoning.baseline);
@@ -1626,7 +1762,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Voz de cualquiera de los dos o la conversación delegada: reinicia el silencio.
         if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
         // Pregunta pendiente: si lo último que dijo Niza fue una pregunta, espera la respuesta; la voz del profesional la resuelve.
-        if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) { awaitingAnswerRef.current = false; userVoiceAtRef.current = Date.now(); }
+        if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) userVoiceAtRef.current = Date.now();
+        // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
+        // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
+        if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
         if (message.type === "input_audio_buffer.speech_started") utteranceRef.current = "";
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") utteranceRef.current = (utteranceRef.current + message.delta).slice(-600);
         else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) utteranceRef.current = said.slice(-600); }
@@ -1636,10 +1775,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Un error (por ejemplo, rechazar un response.create porque ya hay una respuesta en curso) NO termina las respuestas
         // que ya empezaron: esas terminan con su propio response.done/failed. Antes se borraban todas y el reloj contaba
         // silencio mientras Niza seguía trabajando (segundo reporte de Luis, 15-dic-2026). El tope de 3 min cubre lo colgado.
+        let recoveredContinuation = false;
         if (message.type === "error") {
           delegatingRef.current = false;
-          awaitingToolReplyRef.current = false;
-          responseBusyRef.current = activeResponseIdsRef.current.size > 0;
+          recoveredContinuation = continuation.reject(message, activeResponseIdsRef.current.size);
+          awaitingToolReplyRef.current = continuation.waiting;
+          responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
           markWork();
         }
         // session.paused ya no debería llegar (la sesión se crea sin idle_timeout_s); si llega, no se cierra: decide el reloj de silencio.
@@ -1656,8 +1797,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           }
         }
         if (message.type === "error") {
-          const detail = message.error && typeof message.error === "object" ? (message.error as Record<string, unknown>).message : null;
-          setError(typeof detail === "string" ? detail : "GPT-Live informó un error.");
+          const detail = message.error && typeof message.error === "object" ? message.error as Record<string, unknown> : {};
+          const code = liveProviderErrorCode(detail.code);
+          const param = liveProviderErrorField(detail.param);
+          console.warn("[niza-live-event]", { code, param, recoveredContinuation });
+          if (!recoveredContinuation) setError("GPT-Live informó un error." + (code ? " (" + code + ")" : ""));
         }
         if (message.type === "session.usage.updated" || message.type === "session.closed") {
           const normalized = normalizeLiveUsage(message.usage);
@@ -1717,11 +1861,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           checkGathering();
         });
       }
+      if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || channelRef.current !== channel) return;
+      const localSdp = peer.localDescription?.sdp;
+      if (!localSdp || !localSdp.startsWith("v=")) throw new Error("No se pudo preparar una oferta WebRTC válida.");
       const response = await fetch("/api/live/session", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: peer.localDescription?.sdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
@@ -1878,7 +2025,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [dropSession]);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
-  useKeepAwake(sessionOpen);
+  // También mientras el teléfono espera «Niza, despierta» en manos libres: con la pantalla apagada el
+  // navegador corta el micrófono y no la oiría.
+  useKeepAwake(sessionOpen || (phoneWake && wake.armed && handsFreeScreen && pageVisible));
   // Una sola voz: el aviso del dictado es solo texto en pantalla; la voz del navegador nunca habla por Niza.
   const handoffStatus=handoffNotice&&<div role="status" aria-live="polite" data-testid="niza-dictation-handoff" className="rounded-lg border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d]"><p>{HANDOFF_TEXT[handoffNotice.phase]}</p>{handoffNotice.phase!=="processing"&&<button type="button" className="mt-1 underline" onClick={()=>setHandoffNotice(null)}>Cerrar aviso</button>}</div>;
   // Si el <audio> se reemplaza (otra pantalla del panel), se le vuelve a conectar la voz de Niza.
@@ -1892,6 +2041,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const [launcher, setLauncher] = useState(false);
   // Modo de Niza: voz sola (app instalada, conduciendo) o con pantalla (PC o navegador). Se detecta solo y se puede cambiar a mano.
   const [nizaMode, setNizaMode] = useState<NizaMode>("pantalla");
+  // Android: una elección de pantalla vale únicamente en este documento/panel; nunca heredarla al abrir de nuevo.
+  const androidVisitModeRef = useRef<NizaMode | null>(null);
   const nizaModeRef = useRef<NizaMode>("pantalla");
   // Zoom de pantalla: botones + / − y rótulo; sigue también lo que Niza cambie por voz (lib/live-zoom.ts).
   const [zoomPercent, setZoomPercent] = useState(100);
@@ -1901,7 +2052,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     return () => window.removeEventListener(ZOOM_EVENT, sync);
   }, []);
   // Volumen propio de la voz de Niza: en Android, con el micrófono abierto, los botones del teléfono mueven el de llamada.
-  const [voicePercent, setVoicePercent] = useState(100);
+  const [voicePercent, setVoicePercent] = useState(voiceVolume);
   useEffect(() => {
     const sync = (event: Event) => setVoicePercent(typeof (event as CustomEvent).detail === "number" ? (event as CustomEvent<number>).detail : voiceVolume());
     window.addEventListener(VOICE_VOLUME_EVENT, sync);
@@ -1919,7 +2070,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     setNizaMode(next);
     nizaModeRef.current = next;
     try {
-      if (remember) { window.localStorage.setItem(NIZA_MODE_KEY, next); window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY); }
+      if (isAndroidDevice(navigator.userAgent)) {
+        androidVisitModeRef.current = next;
+        window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY);
+      } else if (remember) { window.localStorage.setItem(NIZA_MODE_KEY, next); window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY); }
       else window.sessionStorage.setItem(NIZA_VISIT_MODE_KEY, next);
     } catch { /* sin almacenamiento */ }
     // Voz sola = con la pantalla del micrófono (así show_app y «vuelve al micrófono» funcionan); con pantalla = sin ella.
@@ -1928,6 +2082,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const sessionOpenRef = useRef(false);
   useEffect(() => { launcherRef.current = launcher; if (launcher) launcherUsedRef.current = true; }, [launcher]);
+  // Cada vez que vuelve la pantalla del micrófono (colgar, «Ir a SpeakDent» y volver, reabrir la app) se despejan las ventanas emergentes.
+  useEffect(() => {
+    if (!launcher) return;
+    const id = window.setTimeout(() => { if (!handoffInProgress.current) void tidyPopups(); }, 350);
+    return () => window.clearTimeout(id);
+  }, [launcher]);
+  // «Niza, despierta» en el teléfono solo escucha en esta pantalla del micrófono (manos libres).
+  useEffect(() => { setHandsFreeScreen(floating && launcher && !draft); }, [floating, launcher, draft]);
   // Franja delgada mientras Niza muestra un resultado. Un aviso de Niza (p. ej. «no tiene correo») se ve en la franja unos segundos, para no perder fallos.
   const compactView = floating && sessionOpen && !launcher && launcherUsedRef.current && !draft && !error;
   useEffect(() => {
@@ -1982,7 +2144,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const ended = wasOpenRef.current && !sessionOpen;
     wasOpenRef.current = sessionOpen;
     if (!sessionOpen && returnToMicRef.current && launcherUsedRef.current) { returnToMicRef.current = false; setLauncher(true); }
-    if (ended && launcherUsedRef.current && !handoffInProgress.current && !handoffNotice) closeFinishedDialogs();
+    if (ended && launcherUsedRef.current && !handoffInProgress.current && !handoffNotice) void tidyPopups();
   }, [sessionOpen]);
   useEffect(() => {
     if (!floating) return;
@@ -1993,16 +2155,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     let stored: string | null = null, visit: string | null = null;
     try { stored = storedNizaMode(window.localStorage.getItem(NIZA_MODE_KEY), window.localStorage.getItem(LEGACY_NIZA_MODE_KEY)); } catch { /* sin almacenamiento */ }
     const freshLogin = cameFromLogin(document.referrer, window.location.origin);
-    try { visit = freshLogin ? null : window.sessionStorage.getItem(NIZA_VISIT_MODE_KEY); if (freshLogin) window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY); } catch { /* sin sessionStorage */ }
-    const mode = startupNizaMode({ visit, stored, installed, android });
-    setNizaMode(mode);
-    nizaModeRef.current = mode;
-    let shown = false;
-    try { shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1" && !freshLogin; } catch { /* sin sessionStorage: se ofrece igual */ }
+    try {
+      visit = android ? androidVisitModeRef.current : freshLogin ? null : window.sessionStorage.getItem(NIZA_VISIT_MODE_KEY);
+      if (freshLogin || android) window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY);
+    } catch { /* sin sessionStorage */ }
     const search = window.location.search;
-    if (shouldShowNizaLauncher({ search, installed: handsFreeHome && mode === "manos", shownThisVisit: shown })) {
+    const explicitLaunch = wantsNizaLaunch(search);
+    const mode = explicitLaunch ? "manos" : startupNizaMode({ visit, stored, installed, android });
+    if (!sessionOpenRef.current) { setNizaMode(mode); nizaModeRef.current = mode; }
+    if (android && explicitLaunch) androidVisitModeRef.current = "manos";
+    let shown = false;
+    // Chrome/PWA puede restaurar sessionStorage tras cerrar la app: no usar esa marca para Android.
+    try { if (!android) shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1" && !freshLogin; } catch { /* sin sessionStorage: se ofrece igual */ }
+    if (!sessionOpenRef.current && !draftRef.current && !handoffInProgress.current &&
+        shouldShowNizaLauncher({ search, installed: handsFreeHome && mode === "manos", shownThisVisit: shown })) {
       setLauncher(true);
-      try { sessionStorage.setItem(NIZA_LAUNCHER_KEY, "1"); } catch { /* nada */ }
+      if (!android) try { sessionStorage.setItem(NIZA_LAUNCHER_KEY, "1"); } catch { /* nada */ }
     }
     if (wantsNizaLaunch(search)) window.history.replaceState(window.history.state, "", window.location.pathname + searchWithoutNizaLaunch(search) + window.location.hash);
     let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
@@ -2012,7 +2180,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       let remembered: NizaMode | null = null;
       try { remembered = storedNizaMode(window.localStorage.getItem(NIZA_MODE_KEY), window.localStorage.getItem(LEGACY_NIZA_MODE_KEY)); } catch { /* sin almacenamiento */ }
       const homeMode = startupNizaMode({ visit: null, stored: remembered, installed, android });
-      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: handsFreeHome && homeMode === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current })) {
+      const protectedWork = !!draftRef.current || saving.current || handoffInProgress.current || evolutionMicRef.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || !!blockingDialog(document);
+      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: handsFreeHome && homeMode === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current || voiceStatusRef.current === "starting" || voiceStatusRef.current === "closing", android, protectedWork })) {
+        if (android) androidVisitModeRef.current = null;
         try { window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY); } catch { /* nada */ }
         setNizaMode("manos"); nizaModeRef.current = "manos";
         setLauncher(true);
@@ -2049,22 +2219,24 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
           <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? "Niza te escucha. Pregunta con calma." : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
         </div>
-        <div className="relative isolate flex size-60 shrink-0 items-center justify-center" data-testid="niza-halo-stage">
+        <NizaHandsFreeControls volume={<VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}>
+        <div className="relative isolate flex aspect-square w-full max-w-60 min-w-0 items-center justify-center justify-self-center" data-testid="niza-halo-stage">
           {listening && <canvas ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" width={240} height={240} className="pointer-events-none absolute inset-0 size-full" />}
-        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex size-44 flex-col items-center justify-center gap-2 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
-          <Mic className="size-16" aria-hidden="true" />
+        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
+          <Mic className="size-10 sm:size-16" aria-hidden="true" />
           <span className="text-lg font-semibold">{listening ? (haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
-          {listening && <VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}
         </div>
+        </NizaHandsFreeControls>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
-        <p className="max-w-xs text-xs text-[#6b6a7c]">Niza escucha solo con la app abierta y la pantalla encendida.</p>
+        <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-screen-note">{phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
+        {phoneWake && !sessionOpen && <PhoneLockedGuide />}
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
         {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
         {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla", false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
@@ -2170,5 +2342,33 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
+  );
+}
+
+// Con el teléfono bloqueado ninguna página puede escuchar: se abre Niza con el asistente del teléfono.
+function PhoneLockedGuide() {
+  // Solo se monta en el cliente (tras detectar el teléfono): se puede leer el navegador al iniciar.
+  const [kind] = useState(() => phoneKind(navigator.userAgent));
+  const [url] = useState(() => nizaShortcutUrl(window.location.origin));
+  return (
+    <details className="w-full max-w-xs rounded-lg bg-white/70 px-3 py-2 text-left text-xs text-[#473a6d]" data-testid="niza-locked-guide">
+      <summary className="cursor-pointer font-medium">¿Teléfono bloqueado o en el bolsillo?</summary>
+      <div className="mt-2 space-y-2">
+        {kind !== "android" && <div>
+          <p className="font-semibold">iPhone · «Oye Siri, Niza»</p>
+          <ol className="ml-4 list-decimal space-y-0.5">
+            <li>Abre la app Atajos y toca «+».</li>
+            <li>Agrega la acción «Abrir URL» con <span className="break-all font-mono">{url}</span></li>
+            <li>Nombra el atajo «Niza».</li>
+          </ol>
+          <p className="mt-1">Di «Oye Siri, Niza»: desbloquea con la cara y se abre Niza en Safari (inicia sesión ahí una vez).</p>
+        </div>}
+        {kind !== "iphone" && <div>
+          <p className="font-semibold">Android · «Hey Google, abre SpeakDent»</p>
+          <p>Con la app instalada en el teléfono, el asistente la abre y aparece esta pantalla escuchando «Niza, despierta».</p>
+        </div>}
+        <p>Manejando: solo voz, con el teléfono fijo en un soporte; no mires ni toques la pantalla.</p>
+      </div>
+    </details>
   );
 }

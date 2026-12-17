@@ -9,6 +9,7 @@ import { operationPhase } from '../lib/live-orchestrator.ts';
 import { dayLoad } from '../lib/day-load.ts';
 import { describeLiveWrite } from '../lib/live-voice-confirm.ts';
 import { engineHomes } from '../lib/niza-engines.ts';
+import { isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 // Datos ficticios: ninguna ficha ni calendario real.
 const source = readFileSync(new URL('../app/mcp-agenda-cancel.ts', import.meta.url), 'utf8');
@@ -28,6 +29,7 @@ function setup({ rows = [googleRow(), appRow(), fichaRow()], stored = [], syncBr
     throw new Error('consulta inesperada: ' + sql);
   } }) }) };
   const imports = {
+    '@/lib/agenda-box': { isAppointmentMinutes },
     '@/app/agenda-box-db': {
       loadBoxAppointments: async (owner, from, to) => state.rows.filter(r => r.day >= from && r.day <= to).map(r => ({ ...r })),
       updateBoxAppointment: async (owner, id, change) => { state.moves.push(['app', id, change]); const r = state.rows.find(x => x.source === 'app' && x.id === id); r.day = change.day; r.start = change.time; return { ok: true }; },

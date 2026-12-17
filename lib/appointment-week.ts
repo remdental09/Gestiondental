@@ -95,8 +95,8 @@ export function gridHours(days: Record<string, DayBlock[]>, proposed: Proposed |
   return { startHour: Math.max(0, startHour), endHour: Math.min(24, endHour) };
 }
 
-/** Hora (redondeada a 15 min) a la que corresponde un toque a `offsetY` píxeles del borde superior de la grilla. */
+/** Hora (redondeada al módulo de 10 min) a la que corresponde un toque a `offsetY` píxeles del borde superior de la grilla. */
 export function timeAtOffset(offsetY: number, hourHeight: number, startHour: number, endHour: number): string {
-  const minute = startHour * 60 + Math.round((offsetY / hourHeight) * 4) * 15;
-  return formatTime(Math.max(startHour * 60, Math.min(minute, endHour * 60 - 15)));
+  const minute = startHour * 60 + Math.round((offsetY / hourHeight) * 6) * 10;
+  return formatTime(Math.max(startHour * 60, Math.min(minute, endHour * 60 - 10)));
 }

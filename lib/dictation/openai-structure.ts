@@ -1,3 +1,4 @@
+import { sendChatWithPolicy } from "./openai-request-policy.ts";
 import { AI_JSON_SCHEMA, aiSystemPrompt, buildModelUserPrompt, type StructureInput } from "./proposal.ts";
 
 /** Respaldo de pago cuando Workers AI no responde o agotó su cupo diario. */
@@ -36,28 +37,15 @@ export async function runOpenAiStructure(
   const fetcher = options.fetcher ?? fetch;
   const model = options.model || OPENAI_STRUCTURE_MODEL;
   const timeout = options.timeoutMs ?? (isReasoningModel(model) ? 55_000 : 28_000);
+  const deadline = AbortSignal.timeout(timeout);
   const send = (body: Record<string, unknown>) => fetcher(OPENAI_CHAT_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(timeout),
+    signal: deadline,
     body: JSON.stringify(body),
   });
   const request = buildOpenAiRequest(input, model);
-  let response = await send(request);
-  // Si la API rechaza el esfuerzo de razonamiento, se reintenta una vez sin ese parámetro.
-  if (response.status === 400 && "reasoning_effort" in request) {
-    const { reasoning_effort: _omit, ...rest } = request;
-    response = await send(rest);
-  }
-  // Nunca se incluye la clave ni el cuerpo de la respuesta en el error.
-  if (!response.ok) {
-    // Solo el código del error (p. ej. model_not_found); nunca el texto, que podría repetir parte de la clave.
-    const detail = await response.json().then((raw: unknown) => {
-      const body = raw as { error?: { code?: unknown; type?: unknown } };
-      return String(body?.error?.code ?? body?.error?.type ?? "").replace(/[^\w.-]/g, "").slice(0, 40);
-    }).catch(() => "");
-    throw new Error(`OpenAI respondió HTTP ${response.status}${detail ? ` (${detail})` : ""}`);
-  }
+  const response = await sendChatWithPolicy("structure", apiKey, request, send);
   const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown; refusal?: unknown } }>; usage?: OpenAiUsage };
   if (payload.usage && options.onUsage) options.onUsage(payload.usage);
   const content = payload.choices?.[0]?.message?.content;
@@ -78,18 +66,18 @@ export async function runOpenAiReview(
 ): Promise<string> {
   const fetcher = options.fetcher ?? fetch;
   const model = options.model || OPENAI_STRUCTURE_MODEL;
-  const response = await fetcher(OPENAI_CHAT_URL, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(options.timeoutMs ?? 18_000),
-    body: JSON.stringify({
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? 18_000);
+  const response = await sendChatWithPolicy("review", apiKey, {
       model,
       ...(isReasoningModel(model) ? { max_completion_tokens: 4000, reasoning_effort: "low" } : { temperature: 0, max_tokens: 1200 }),
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: system }, { role: "user", content: payload }],
-    }),
-  });
-  if (!response.ok) throw new Error(`OpenAI respondió HTTP ${response.status}`);
+  }, body => fetcher(OPENAI_CHAT_URL, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    signal: deadline,
+    body: JSON.stringify(body),
+  }));
   const body = await response.json() as { choices?: Array<{ message?: { content?: unknown } }>; usage?: OpenAiUsage };
   if (body.usage && options.onUsage) options.onUsage(body.usage);
   const content = body.choices?.[0]?.message?.content;

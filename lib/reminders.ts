@@ -49,9 +49,66 @@ export type Reminder = {
   doneAt: string | null;
   lastShownAt: string | null;
   createdAt: string;
+  /** El evento mismo se repite (cumpleaños cada año, arriendo cada mes, reunión cada semana). "" = una sola vez. */
+  eventRepeat: EventRepeat;
+  /** Día del mes con que se anotó (1-31): un evento del 31 que pasa por febrero vuelve al 31. 0 = el de eventDay. */
+  eventAnchor: number;
 };
 
-export type ReminderInput = { text: string; patientId: number | null; patientName: string; eventDay: string; time: string; remindDays: number; repeatEvery: number };
+/**
+ * Recordatorios de la vida personal del profesional (Luis, 17-dic-2026: «que sean parte de la vida personal del dentista,
+ * aunque no guarden relación con la ficha»): cumpleaños, pagos, trámites. Muchos se repiten; pasado el día del evento
+ * el recordatorio pasa solo a la siguiente fecha y vuelve a avisar con los mismos días antes y la misma frecuencia.
+ */
+export type EventRepeat = "" | "semana" | "mes" | "año";
+export const EVENT_REPEAT_CHOICES: Array<{ value: EventRepeat; label: string }> = [
+  { value: "", label: "No se repite" },
+  { value: "semana", label: "Cada semana" },
+  { value: "mes", label: "Cada mes" },
+  { value: "año", label: "Cada año" },
+];
+
+/** Lo que dice Niza o el panel («cada año», «anual», «mensual», «semanal»…) → EventRepeat; lo que no se entiende = "". */
+export function cleanEventRepeat(value: unknown): EventRepeat {
+  const said = String(value ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+  if (!said) return "";
+  if (/\b(ano|anos|anual|anualmente|year|yearly)\b/.test(said)) return "año";
+  if (/\b(mes|meses|mensual|mensualmente|month|monthly)\b/.test(said)) return "mes";
+  if (/\b(semana|semanas|semanal|semanalmente|week|weekly|lunes|martes|miercoles|jueves|viernes|sabado|sabados|domingo|domingos)\b/.test(said)) return "semana";
+  return "";
+}
+
+export const eventRepeatLabel = (repeat: EventRepeat) => repeat === "año" ? "cada año" : repeat === "mes" ? "cada mes" : repeat === "semana" ? "cada semana" : "";
+
+/** Día del mes de una fecha AAAA-MM-DD (0 si no hay fecha): el ancla de los eventos que se repiten. */
+export const anchorOf = (day: string) => isIsoDay(day) ? Number(day.slice(8, 10)) : 0;
+
+/**
+ * Siguiente fecha del evento: +7 días, +1 mes o +1 año. `anchor` = día del mes original: si el mes es más corto se usa
+ * su último día (31 → 28 de febrero), pero el siguiente vuelve al ancla (31 de marzo); un 29 de febrero vuelve en año bisiesto.
+ */
+export function nextEventDay(day: string, repeat: EventRepeat, anchor = 0): string {
+  if (repeat === "semana") return addDays(day, 7);
+  const [year, month, date] = day.split("-").map(Number);
+  const target = repeat === "año" ? { y: year + 1, m: month } : { y: month === 12 ? year + 1 : year, m: month === 12 ? 1 : month + 1 };
+  const last = new Date(Date.UTC(target.y, target.m, 0)).getUTCDate();
+  return `${target.y}-${pad(target.m)}-${pad(Math.min(anchor >= 1 && anchor <= 31 ? anchor : date, last))}`;
+}
+
+/**
+ * Un evento que se repite y cuyo día ya terminó pasa a su próxima fecha: vuelve a quedar pendiente (aunque se haya marcado
+ * «Hecho» la vez anterior) y su primer aviso se calcula de nuevo. null = no hay que moverlo.
+ */
+export function rollRepeatingReminder(item: Pick<Reminder, "eventDay" | "eventRepeat" | "time" | "remindDays"> & { eventAnchor?: number }, now: Date): { eventDay: string; nextAt: string | null } | null {
+  if (!item.eventRepeat || !isIsoDay(item.eventDay)) return null;
+  if (now.getTime() < reminderEndAt(item.eventDay).getTime()) return null;
+  let eventDay = item.eventDay;
+  // Tope de vueltas: una reunión semanal olvidada por años igual llega a hoy sin quedar en un bucle.
+  for (let i = 0; i < 600 && now.getTime() >= reminderEndAt(eventDay).getTime(); i++) eventDay = nextEventDay(eventDay, item.eventRepeat, item.eventAnchor || anchorOf(item.eventDay));
+  return { eventDay, nextAt: firstReminderAt({ eventDay, time: item.time, remindDays: item.remindDays }, now) };
+}
+
+export type ReminderInput = { text: string; patientId: number | null; patientName: string; eventDay: string; time: string; remindDays: number; repeatEvery: number; /** undefined = no se dijo (al editar se conserva). */ eventRepeat?: EventRepeat };
 
 const pad = (value: number) => String(value).padStart(2, "0");
 export const isIsoDay = (value: unknown): value is string => {
@@ -130,7 +187,8 @@ export function cleanReminderInput(raw: Record<string, unknown>): { input: Remin
   const id = Number(raw.patientId);
   const patientId = Number.isSafeInteger(id) && id > 0 ? id : null;
   const patientName = typeof raw.patientName === "string" ? raw.patientName.replace(/\s+/g, " ").trim().slice(0, 120) : "";
-  return { input: { text, patientId, patientName, eventDay, time, remindDays: note ? 0 : cleanReminderDays(raw.remindDays), repeatEvery: note ? 0 : cleanReminderRepeat(raw.repeatEvery) }, problem: "" };
+  const eventRepeat = note ? "" : raw.eventRepeat === undefined || raw.eventRepeat === null ? undefined : cleanEventRepeat(raw.eventRepeat);
+  return { input: { text, patientId, patientName, eventDay, time, remindDays: note ? 0 : cleanReminderDays(raw.remindDays), repeatEvery: note ? 0 : cleanReminderRepeat(raw.repeatEvery), ...(eventRepeat === undefined ? {} : { eventRepeat }) }, problem: "" };
 }
 
 /** Fin de los avisos: termina el día del evento (Chile). */
@@ -237,13 +295,14 @@ export function repeatLabel(repeatEvery: number): string {
 export const daysBeforeLabel = (days: number) => days === 0 ? "el mismo día" : days === 1 ? "1 día antes" : `${days} días antes`;
 
 /** «Te aviso 3 días antes (lun 14 dic a las 09:00), cada día, hasta el jue 17 dic.» */
-export function reminderSummary(item: Pick<Reminder, "eventDay" | "time" | "remindDays" | "repeatEvery" | "nextAt" | "doneAt">): string {
-  if (item.doneAt) return "Hecho.";
+export function reminderSummary(item: Pick<Reminder, "eventDay" | "time" | "remindDays" | "repeatEvery" | "nextAt" | "doneAt"> & { eventRepeat?: EventRepeat }): string {
+  const again = item.eventRepeat && item.eventDay ? ` Se repite ${eventRepeatLabel(item.eventRepeat)}: después del ${dayLabel(item.eventDay)} vuelve a avisar para la siguiente fecha.` : "";
+  if (item.doneAt) return `Hecho.${again}`;
   if (!item.eventDay) return "Nota, sin aviso.";
   const start = addDays(item.eventDay, -item.remindDays);
   const base = `Te aviso ${daysBeforeLabel(item.remindDays)} (${dayLabel(start)} a las ${item.time})`;
   const rhythm = item.repeatEvery ? `, ${repeatLabel(item.repeatEvery)}${item.repeatEvery < 0 ? ` entre las ${REMINDER_AWAKE_FROM}:00 y las ${REMINDER_AWAKE_TO}:00` : ""}, hasta el ${dayLabel(item.eventDay)}` : "";
-  return `${base}${rhythm}.${item.nextAt ? "" : " Ya no quedan avisos."}`;
+  return `${base}${rhythm}.${item.nextAt || again ? "" : " Ya no quedan avisos."}${again}`;
 }
 
 /** Lo que se lee en voz alta al aparecer la ventana. */

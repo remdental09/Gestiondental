@@ -111,16 +111,32 @@ try{
  const prepare=(args)=>page.evaluate(({args,doc,patient})=>window.stagingPrepareDelivery(args,doc,patient),{args,doc:voiceDoc,patient:voicePatient});
  for(const width of [390,1280]){
   await page.setViewportSize({width,height:844});
-  const first=await prepare(voiceArgs);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,undefined);assert.match(first.result.question,/00007.*fiction@example.invalid/);
-  const approved=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(approved.ok,true);assert.equal(approved.rxReview,undefined);assert.equal(approved.confirmedTo,"fiction@example.invalid");
-  const replay=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(replay.ok,false);pass("Voz: una confirmación y token no reutilizable, ancho "+width);
+  const approved=await prepare(voiceArgs);assert.equal(approved.ok,true);assert.equal(approved.result,undefined);assert.equal(approved.confirmedTo,"fiction@example.invalid");pass("Voz: receta completa, orden directa sin segunda confirmación, ancho "+width);
  }
  const direct=await prepare({kind:"receta",documentId:7,emit:true,print:true});assert.equal(direct.ok,true);pass("Voz: emitir e imprimir la receta va directo, sin cribado ni fundamento");
- const first=await prepare(voiceArgs);voiceRecipient="other@example.invalid";
- const changed=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(changed.ok,false);assert.match(changed.result.question,/other@example.invalid/);pass("Voz: cambio de destinatario obliga a confirmar de nuevo");
+ voiceRecipient="other@example.invalid";
+ const changed=await prepare(voiceArgs);assert.equal(changed.ok,true);assert.equal(changed.confirmedTo,"other@example.invalid");pass("Voz: el envío directo conserva el destino actual verificado");
  assert.equal(count("/revision-emision"),0);
  assert.equal(count("/emitir"),0);pass("Voz: la preparación nunca emite ni envía");
 
+ // Barra real y layout compartido: distintos anchos de Android/iPhone, sin sesión de IA.
+ await page.goto(origin+"/continuity.html?volume=1");
+ const slider=page.getByRole("slider",{name:"Volumen de la voz de Niza"});
+ for(const width of [320,360,375,390,412,430,768]){
+  await page.setViewportSize({width,height:844});
+  await slider.waitFor({state:"visible"});
+  const box=await slider.boundingBox(), mic=await page.getByTestId("niza-launcher-start").boundingBox();
+  assert.ok(box&&mic&&box.x>=0&&box.x+box.width<=width&&box.y>=0&&box.y+box.height<=844,"barra dentro de pantalla "+width);
+  assert.ok(mic.x+mic.width<=box.x,"barra no tapa el botón "+width);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,"sin desbordamiento horizontal "+width);
+  await page.mouse.move(box.x+box.width/2,box.y+box.height*0.5);
+  await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y+2,{steps:4});await page.mouse.up();
+  assert.ok(Number(await slider.getAttribute("aria-valuenow"))>=290,"arrastre aumenta el volumen "+width);
+  await slider.focus();await page.keyboard.press("Home");assert.equal(await slider.getAttribute("aria-valuenow"),"50");
+  await page.keyboard.press("0");assert.equal(await slider.getAttribute("aria-valuenow"),"100");
+  pass("Niza: barra visible antes de conectar y ajustable a "+width+" px");
+ }
+ await page.setViewportSize({width:390,height:844});
  // Continuidad: componentes reales de SpeakDent, API exclusivamente sintética.
  continuityMode=true;await page.goto(origin+"/continuity.html");
  await page.getByTestId("dictation-open").waitFor();

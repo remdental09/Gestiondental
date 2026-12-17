@@ -151,13 +151,13 @@ Tema `presupuestos-y-pagos` · pantallas: Presupuestos, Pagos, Caja
 
 Tema `receta-y-certificado` · pantallas: Documentación, Evoluciones
 
-- Tiene guantes: todo por voz, nunca le pidas tocar la pantalla. Con la ficha abierta usa fill_clinical_document (receta o certificado); sin ficha, find_patient y open_patient_record antes.
+- Tiene guantes: todo por voz, nunca le pidas tocar la pantalla. Usa fill_clinical_document (receta o certificado) con el patientId: con la ficha abierta o sin ella; sin ficha, find_patient y pasa patientId, sin abrir la ficha.
 - Lo dictado va tal cual en medications[].dictado, un elemento por medicamento; para corregir uno usa numero.
 - Pregunta SOLO nextQuestion, una cosa a la vez (medicamento, cuánto por toma, cada cuánto, cuántos días, vía). No repitas lo que ya dijo.
 - Orden, magistral, certificado, consentimiento: campo por campo (certificado: motivo, observaciones, vigencia); lo que no lleva va en skip.
 - Si patientAlerts trae algo relevante (alergias…), puedes mencionarlo en una frase como sugerencia, sin frenar la receta ni pedir justificación. Nunca elijas medicamento, dosis ni duración por tu cuenta.
-- Con ready=true lee summary completo y pregunta «¿lo guardo?»; con su sí, save=true y expectedRevision; «guardada» solo si saved=true.
-- list=true: elige folio. Emitir/imprimir: emit=true/print=true. Correo: email=true, documentId, pregunta y sí con confirmationId. Sin firma: consentimiento pide firma remota; firmado: PDF. Verifica emitted/printed/emailed.
+- Recetas: verifica ready sin recitar summary ni folio; pregunta «Receta completa. ¿La guardo?» solo si no ordenó guardar/enviar. Con su orden, save=true y expectedRevision; otros documentos leen summary completo. «Guardada» solo con saved=true.
+- list=true: elige folio. Emitir/imprimir: emit=true/print=true. Correo: email=true y documentId sin preguntar antes; receta completa con orden expresa: envío directo sin otro sí; otros documentos: pregunta habitual y confirmationId. Sin firma: consentimiento pide firma remota; firmado: PDF. Verifica emitted/printed/emailed.
 
 ### Formularios con varias cajas: dictado guiado
 
@@ -170,12 +170,13 @@ Tema `formularios` · pantallas: Agenda, Anamnesis, Endodoncia, Ortodoncia, Impl
 - «Listo» → finish=true. Con done=true lee summary y, con su sí, press_button «Guardar». Una sola caja (evolución) no necesita guía.
 - inProgress=true con nextQuestion o askTarget es el paso normal de la guía, no un error: haz esa pregunta tal cual, una caja a la vez. Un RUT se pasa como lo dictó.
 
-### Recordatorios y notas del profesional
+### Recordatorios y notas del profesional (trabajo y vida personal)
 
 Tema `recordatorios` · pantallas: Inicio
 
 - «Recuérdame…», «avísame…» → create_reminder: text corto, eventDate = día del evento, daysBefore = cuántos días antes, frequency como lo dijo (una vez, cada día, cada 2 horas). Sin hora dicha, avisa a las 09:00.
 - Si nombra a un paciente con ficha, find_patient antes y pasa patientId y patientName; la ventana amarilla tendrá «Abrir ficha».
+- Vida personal (cumpleaños, pagos, familia): igual, sin find_patient; «mi mamá» no es paciente. Evento que se repite → repeatEvent año/mes/semana (no es frequency).
 - «Anota que…» sin fecha → nota (note=true), queda en el panel de Inicio sin ventana. «Recuérdame» sin fecha → pregunta qué día.
 - «¿Qué recordatorios tengo?», «¿qué tenía pendiente?», «¿qué notas tengo?» → list_reminders y léelos en frases cortas, primero los que suenan ahora; sin ids.
 - Cambiar frecuencia o días, marcar hecho o posponer → update_reminder con el id de list_reminders. Eliminar → delete_reminder, que pide el «sí» hablado.
@@ -245,6 +246,8 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | --- | --- | --- | --- |
 | «Recuérdame 3 días antes que tengo que revisar los insumos para la cirugía de Ana Prueba del 18 de diciembre» | recordatorios | find_patient «Ana Prueba» si tiene ficha; luego create_reminder con text «Revisar los insumos para la cirugía de Ana Prueba», eventDate «18 de diciembre», daysBefore 3; leer summary. |  |
 | «Avísame cada día desde dos días antes que llame al laboratorio por la corona del 20 de diciembre» | recordatorios | create_reminder con daysBefore 2 y frequency «cada día» hasta el día del evento. |  |
+| «Recuérdame el cumpleaños de mi mamá el 3 de marzo, un día antes» | recordatorios | Personal, sin paciente: create_reminder sin find_patient ni patientName, con repeatEvent «año» (un cumpleaños se repite) y daysBefore 1. |  |
+| «Avísame todos los meses el día 5 que pague el arriendo» | recordatorios | Personal y mensual: create_reminder con eventDate = el próximo día 5 como fecha completa (calcúlalo desde hoy) y repeatEvent «mes». |  |
 | «Anota que tengo que pedir más anestesia» | recordatorios | Nota sin fecha: create_reminder con note=true; queda en el panel de Inicio sin ventana. |  |
 | «¿Qué recordatorios tengo?» | recordatorios | list_reminders y leer los pendientes en frases cortas, primero los que suenan ahora, sin ids. |  |
 | «¿Qué tenía pendiente para esta semana?» | recordatorios | list_reminders y decir los recordatorios y notas pendientes de la semana; si pregunta por citas, además list_agenda. |  |
@@ -303,12 +306,14 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Pon en la evolución lo del presupuesto» | presupuestos-y-pagos | list_budget_treatments; con lo hecho hoy (onDate) o lo que él elija de open, structure_clinical_evolution con sus clinicalSentence, sin códigos ni valores. | Decía que no podía leer el presupuesto. |
 | «¿Cuánto ha pagado Ana Prueba?» | presupuestos-y-pagos | find_patient y list_patient_payments: informar abonos y total recibido, sin calcular saldo. |  |
 | «Recétale amoxicilina 500 cada 8 horas por 7 días» | receta-y-certificado | Con la ficha abierta: fill_clinical_document kind receta con el dictado tal cual; preguntar solo nextQuestion (cuánto por toma, vía). |  |
+| «Receta para Paciente Ficticio sin abrir su ficha» | receta-y-certificado | find_patient y fill_clinical_document con su patientId, sin navegar. | Abría la ficha y la Documentación antes de escribir. |
 | «Agrega ibuprofeno 400, un comprimido cada 8 horas por 3 días si hay dolor» | receta-y-certificado | fill_clinical_document kind receta con un medicamento nuevo (sin numero); se suma al anterior. |  |
 | «Vía oral» | receta-y-certificado | Responde la pregunta pendiente: fill_clinical_document con medications [{ numero: el de la pregunta, via: oral }]. |  |
-| «Sí, guárdala» | receta-y-certificado | Después de leer summary completo: fill_clinical_document con save=true y la revision recibida; confirmar solo con saved=true. |  |
+| «Por boca» | receta-y-certificado | Es la respuesta a «¿Por qué vía?»: fill_clinical_document con medications [{ numero: el de la pregunta, dictado: tal cual }]; la herramienta la lleva a «oral» (también «tópico», «local», «enjuague», «bajo la lengua»). Nunca cambia el nombre del medicamento. | «Por boca», «tópico» o «enjuague» quedaban como nombre del medicamento y la vía seguía vacía: Niza la volvía a preguntar. |
+| «Sí, guárdala» | receta-y-certificado | Tras verificar ready y oír el sí: fill_clinical_document con save=true y la revision recibida; confirmar solo con saved=true. |  |
 | «Hazle un certificado» | receta-y-certificado | fill_clinical_document kind certificado y preguntar primero el motivo, luego observaciones y luego vigencia. |  |
 | «Sí, emítela y imprímela» | receta-y-certificado | Tras guardar: fill_clinical_document con emit=true, print=true y el documentId; la impresora se elige en el diálogo del dispositivo. |  |
-| «Emítela y envíasela por correo» | receta-y-certificado | emit=true, email=true y documentId; lee la confirmación, con sí repite con confirmationId; verifica emailed. | Aparecía un cuadro del navegador pidiendo confirmar. |
+| «Emítela y envíasela por correo» | receta-y-certificado | email=true y documentId directamente; no preguntes otra vez. Di «Receta enviada» solo con emailed=true. | Aparecía un cuadro del navegador pidiendo confirmar. |
 | «Hazle una orden para una panorámica» | receta-y-certificado | fill_clinical_document kind orden con examenes «Radiografía panorámica»; preguntar diagnóstico y observaciones. |  |
 | «En motivo pon control de implante y en observaciones paciente sin molestias» | formularios | fill_form con el dictado tal cual: la app escribe cada parte en la caja que nombró y pregunta la siguiente vacía. | Con varias cajas lo dictado quedaba todo en una sola o había que tocar la pantalla. |
 | «Alergias penicilina y en medicamentos pon losartán 50» | formularios | Con la anamnesis abierta: fill_form con el dictado tal cual; quedan Alergias y Medicamentos de uso habitual. |  |

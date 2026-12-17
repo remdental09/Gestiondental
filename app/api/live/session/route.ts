@@ -14,9 +14,14 @@ import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
 import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
+import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { engineTools, enginesEnabled, selectEngineFunction } from "@/lib/niza-engines";
 import { nizaInstructions as baseNizaInstructions } from "@/lib/niza-instructions";
 import { EVOLUTION_VOICE_INSTRUCTION } from "@/lib/live-evolution-guide";
+import { loadProfile } from "@/app/clinician-profile-db";
+import { loadClinic } from "@/app/clinic-profile-db";
+import { clinicDisplayName } from "@/lib/clinic-team";
+import { speakerFrom, speakerInstruction } from "@/lib/niza-speaker";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -29,7 +34,7 @@ const LIVE_INSTRUCTIONS = [
   LIVE_SPECIALIST_INSTRUCTION,
   LIVE_HANGUP_INSTRUCTION,
   "Te llamas Niza: si te preguntan quién eres o te llaman por ese nombre, responde con naturalidad que eres Niza, la asistente de voz de SpeakDent. Habla siempre en español neutro, el estándar que se entiende en cualquier país: sin chilenismos, modismos ni jerga («po», «cachai», «al tiro», «pololo», «ene», «¿ya?») y sin voseo. Si no entiendes bien lo que dice el profesional (un nombre, una pieza, una fecha, una orden), pregunta siempre, sin miedo y antes de actuar: «¿Me lo repites?» o «¿Te refieres a…?». Nunca adivines ni actúes con una duda.",
-  "Tu ámbito exclusivo es la ficha clínica y la atención odontológica: pacientes, antecedentes, evoluciones, tratamientos, documentos clínicos, odontograma, imágenes clínicas, citas/agenda, presupuestos y registro de pagos odontológicos ya recibidos, y recordatorios de trabajo del profesional. Responde solo preguntas relacionadas con esos temas. Si te preguntan algo ajeno (por ejemplo, historia mundial, noticias o cultura general), corta con amabilidad y brevedad: «Eso está fuera de mi ámbito; puedo ayudarte con la ficha clínica o la agenda»; no respondas ni desarrolles el tema.",
+  "Tu ámbito exclusivo es la ficha clínica y la atención odontológica: pacientes, antecedentes, evoluciones, tratamientos, documentos clínicos, odontograma, imágenes clínicas, citas/agenda, presupuestos y registro de pagos odontológicos ya recibidos, y recordatorios y notas del profesional, tanto de trabajo como de su vida personal (cumpleaños, pagos, trámites, familia, compras): esos se anotan siempre con create_reminder, aunque no tengan relación con fichas ni pacientes. Responde solo preguntas relacionadas con esos temas. Si te preguntan algo ajeno (por ejemplo, historia mundial, noticias o cultura general), corta con amabilidad y brevedad: «Eso está fuera de mi ámbito; puedo ayudarte con la ficha clínica o la agenda»; no respondas ni desarrolles el tema.",
   "No leas ni comentes información incidental que aparezca en la página y no pertenezca a la ficha o agenda, incluidos valores bursátiles, acciones, tipo de cambio/dólar y datos financieros externos o indicadores para el dentista (no incluye presupuestos ni abonos clínicos). No la trates como una solicitud ni la menciones por iniciativa propia. Si preguntan por ella, indica brevemente que no forma parte de tu ámbito y vuelve a ofrecer ayuda con pacientes, fichas o citas.",
   LIVE_BUDGET_INSTRUCTION,
   "Suena fluida y natural: cuando delegues algo a SpeakDent, di de inmediato una frase breve y variada («Lo busco», «Dame un segundo», «Lo reviso ahora mismo») y luego entrega el resultado; no te quedes en silencio ni repitas la misma muletilla. Para RUN/RUT, fechas o teléfonos dictados, entrega a SpeakDent exactamente lo que oíste («8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka»), sin cambiar cifras, y al confirmarlo léelo agrupado («ocho millones ciento once mil cuatrocientos sesenta y seis, guion ocho»).",
@@ -123,8 +128,19 @@ export async function POST(request: Request) {
     // Tres motores (lib/niza-engines.ts): la sesión parte con el motor directo y el panel carga los demás con select_engine.
     const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
     const personalPreferences = await readNizaPreferences(user.userId, personalIdOf(user)).catch(()=>[]);
+    // Quién habla: nombre de «Mi perfil» (o del inicio de sesión), rol y clínica (lib/niza-speaker.ts).
+    const [ownProfile, clinic, titularProfile] = await Promise.all([
+      loadProfile(personalIdOf(user)).catch(() => null),
+      loadClinic(user.userId).catch(() => null),
+      personalIdOf(user) !== user.userId ? loadProfile(user.userId).catch(() => null) : Promise.resolve(null),
+    ]);
+    const clinicName = personalIdOf(user) !== user.userId
+      ? clinicDisplayName(clinic?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
+      : (clinic?.clinicName?.trim() || ownProfile?.clinicName?.trim() || "");
+    const speaker = speakerFrom(ownProfile, user.fullName, spaceRoleOf(user), clinicName);
+    const speakerLine = speakerInstruction(speaker);
     const nizaInstructions = (...args: Parameters<typeof baseNizaInstructions>) =>
-      baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences);
+      baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences) + "\n" + speakerLine;
     const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
     const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(new Date());
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
@@ -140,7 +156,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         session: {
           model: "gpt-live-1.1",
-          instructions: LIVE_INSTRUCTIONS,
+          instructions: LIVE_INSTRUCTIONS + speakerLine,
           audio: { output: { voice: "marin" } },
           wake_policy: { type: "speech" },
           // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
@@ -158,7 +174,7 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(20_000),
     });
 
-    // Niza razona en el nivel configurado (high por defecto). Si el proyecto de OpenAI no acepta ese
+    // Niza razona en el nivel configurado (medium por defecto). Si el proyecto de OpenAI no acepta ese
     // modelo o el razonamiento, se reintenta una vez con la configuración anterior para no dejarla sin voz.
     upstreamUncertain=true;
     let intelligence = liveIntelligence(env);
@@ -169,7 +185,10 @@ export async function POST(request: Request) {
         const parsed = await upstream.clone().json() as { error?: unknown };
         if (parsed.error && typeof parsed.error === "object") rejection = parsed.error as Record<string, unknown>;
       } catch { /* non-JSON provider response */ }
-      if (isDelegationConfigRejection(upstream.status, String(rejection.code ?? ""), String(rejection.param ?? ""))) {
+      const retry = isDelegationConfigRejection(upstream.status, String(rejection.code ?? ""), String(rejection.param ?? ""))
+        && (intelligence.model !== fallbackIntelligence().model || intelligence.reasoning !== null);
+      console.warn("[niza-live-start]", JSON.stringify({ status: upstream.status, code: liveProviderErrorCode(rejection.code), param: liveProviderErrorField(rejection.param), retry }));
+      if (retry) {
         intelligence = fallbackIntelligence();
         upstream = await openSession(intelligence);
       }
@@ -188,9 +207,10 @@ export async function POST(request: Request) {
         : {};
       const safeToken = (value: unknown, max = 100) =>
         typeof value === "string" && value.length <= max && /^[A-Za-z0-9_.:-]+$/.test(value) ? value : "";
-      const code = safeToken(details.code);
-      const param = safeToken(details.param);
+      const code = liveProviderErrorCode(details.code);
+      const param = liveProviderErrorField(details.param);
       const requestId = safeToken(upstream.headers.get("x-request-id"));
+      console.warn("[niza-live-start-final]", JSON.stringify({ status: upstream.status, code, param, requestId: /^req_[A-Za-z0-9]+$/.test(requestId) ? requestId : "", retry: false }));
       const explanation = upstream.status === 401
         ? "OpenAI no aceptó la API key configurada en el Worker."
         : upstream.status === 403
@@ -256,9 +276,9 @@ export async function POST(request: Request) {
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
       // Saludo personal al primer acceso, después de dos horas sin una sesión registrada o siempre que se abre con «Niza, despierta».
       greeting: shouldGreetOnStart(liveStartTrigger((body as Record<string, unknown>).trigger), historyAvailable, lastActivity, now)
-        ? greetingInstructions(user.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
-        : resumeGreeting(user.fullName),
-      interruptionGreeting: callInterruptionGreeting(user.fullName),
+        ? greetingInstructions(speaker.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
+        : resumeGreeting(speaker.fullName),
+      interruptionGreeting: callInterruptionGreeting(speaker.fullName),
     }, 201);
   } catch (cause) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));
