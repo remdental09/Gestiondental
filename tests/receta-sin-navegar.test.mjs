@@ -50,7 +50,7 @@ test("receta completa sin pantalla: dictar, guardar, emitir con QR y enviar con 
   const saved = await runDirectDocument({ kind: "receta", save: true, expectedRevision: first.revision }, patient, { request: s.request });
   assert.equal(saved.saved, true);
   assert.ok(saved.documentId);
-  assert.equal(directDocumentPatientId(), undefined, "el borrador en memoria se cierra al guardar");
+  assert.equal(directDocumentPatientId(), patient.id, "tras guardar queda el paciente para emitir y enviar");
   const ask = await runDirectDocument({ kind: "receta", documentId: saved.documentId, email: true }, patient, { request: s.request });
   assert.equal(ask.question, "Receta completa. ¿La envío?");
   assert.ok(!s.calls.some(c => c.startsWith("POST /api/documentos/emitir")), "no emite antes del sí");
@@ -129,4 +129,27 @@ test("el panel de voz usa el camino directo antes de abrir la ficha", () => {
   assert.match(panel, /directDoc !== undefined \? \{ label: "Completar documento clínico" \}/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(page, /onDocumentPatient=\{liveDocumentPatient\}/);
+});
+
+test("un borrador sin guardar no pasa a otra conversación de voz", async () => {
+  resetDirectDocument();
+  const s = server(), first = {}, second = {};
+  await runDirectDocument({ kind: "receta", patientId: patient.id, medications: [{ dictado: "amoxicilina 500 mg" }] }, patient, { request: s.request, conversation: first });
+  assert.equal(directDocumentPatientId(first), patient.id);
+  assert.equal(directDocumentPatientId(second), undefined);
+  const fresh = await runDirectDocument({ kind: "receta", patientId: patient.id, medications: [{ dictado: "ibuprofeno 400 mg 1 comprimido cada 8 horas por 3 días vía oral" }] }, patient, { request: s.request, conversation: second });
+  assert.equal(fresh.opened, true, "empieza una receta nueva");
+  assert.doesNotMatch(JSON.stringify(fresh.summary), /amoxicilina/i);
+  resetDirectDocument();
+});
+
+test("tras guardar sin pantalla, enviar sin repetir patientId sigue directo", async () => {
+  resetDirectDocument();
+  const s = server(), conversation = {};
+  const first = await runDirectDocument({ kind: "receta", patientId: patient.id, medications: [{ dictado: "amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días vía oral" }] }, patient, { request: s.request, conversation });
+  const saved = await runDirectDocument({ kind: "receta", save: true, expectedRevision: first.revision }, patient, { request: s.request, conversation });
+  assert.equal(saved.saved, true);
+  assert.deepEqual(directDocumentTarget({ kind: "receta", documentId: saved.documentId, email: true }, undefined, undefined, conversation), { mode: "direct", patientId: patient.id });
+  assert.deepEqual(directDocumentTarget({ kind: "receta", documentId: saved.documentId, email: true }, undefined, undefined, {}), { mode: "screen" });
+  resetDirectDocument();
 });

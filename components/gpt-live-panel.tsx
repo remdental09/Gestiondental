@@ -1010,7 +1010,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const taskStop=retryReasoning||engineCall?undefined:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
-                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId) : undefined;
+                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel) : undefined;
               const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
               let presentedSection: string | undefined;
               // Lecturas en modo con pantalla: la vista se abre después de mandarle el resultado a Niza, mientras ella ya
@@ -1256,7 +1256,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if (!found.ok) output = JSON.stringify({ done: false, message: found.message });
                   else if (!stillHere()) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
                   else {
-                    const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts });
+                    const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts, conversation: channel });
                     if (typeof result.message === "string") setNavigationMessage(result.message);
                     const { contentSent, ...shown } = result as Record<string, unknown>;
                     output = JSON.stringify({ ...shown, state: screenState() });

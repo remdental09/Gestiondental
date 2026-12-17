@@ -18,6 +18,8 @@ type Deps = {
   canIssueReceta?: () => Promise<boolean>;
   /** Alertas médicas del paciente, si se conocen. */
   alerts?: string[];
+  /** Conversación de voz en curso: un borrador sin guardar nunca pasa a otra conversación. */
+  conversation?: object;
 };
 
 /** Evento que avisa a la Documentación abierta de ese paciente que hay un folio nuevo o cambiado. */
@@ -33,16 +35,19 @@ const FIELD_KEYS: Record<LiveDocumentKind, string[]> = {
 export const blankDocumentContent = (): ClinicalDocumentContent => ({ medicamentos: "", diagnostico: "", examenes: "", indicacion: "", prescripcion: "", instrucciones: "", motivo: "", observaciones: "", vigencia: "", procedimiento: "", descripcion: "", riesgos: "", alternativas: "", declaracion: "" });
 const contentHas = (kind: LiveDocumentKind, content: ClinicalDocumentContent) => FIELD_KEYS[kind].some(key => content[key]?.trim()) || (kind === "receta" && parseMedications(content.medicamentos).length > 0);
 
-type Session = { patientId: number; patientName: string; kind: LiveDocumentKind; content: ClinicalDocumentContent; skipped: string[]; revision: number; key: string; composing: boolean; at: number };
+type Session = { conversation: object | undefined; patientId: number; patientName: string; kind: LiveDocumentKind; content: ClinicalDocumentContent; skipped: string[]; revision: number; key: string; composing: boolean; at: number };
 let session: Session | null = null;
+// Último folio guardado o emitido sin pantalla: emitir y enviar siguen sin pantalla aunque Niza no repita patientId.
+let delivery: { conversation: object | undefined; patientId: number; at: number } | null = null;
 const SESSION_TTL = 30 * 60_000;
-const alive = (value: Session | null) => value && value.composing && Date.now() - value.at < SESSION_TTL ? value : null;
+const alive = (value: Session | null, conversation: object | undefined) => value && value.composing && value.conversation === conversation && Date.now() - value.at < SESSION_TTL ? value : null;
+const deliverable = (conversation: object | undefined) => delivery && delivery.conversation === conversation && Date.now() - delivery.at < SESSION_TTL ? delivery : null;
 
-/** Paciente del documento que Niza está preparando sin pantalla (para continuar aunque no repita patientId). */
-export const directDocumentPatientId = (): number | undefined => alive(session)?.patientId;
-/** ¿Hay un documento a medias sin pantalla para ese paciente? */
-export const hasDirectDocument = (patientId: number) => alive(session)?.patientId === patientId;
-export const resetDirectDocument = () => { session = null; };
+/** Paciente del documento que Niza está preparando o acaba de guardar sin pantalla, en ESTA conversación. */
+export const directDocumentPatientId = (conversation?: object): number | undefined => alive(session, conversation)?.patientId ?? deliverable(conversation)?.patientId;
+/** ¿Hay un documento sin pantalla (a medias o recién guardado) para ese paciente en esta conversación? */
+export const hasDirectDocument = (patientId: number, conversation?: object) => directDocumentPatientId(conversation) === patientId;
+export const resetDirectDocument = () => { session = null; delivery = null; };
 
 const notify = (patientId: number) => {
   if (typeof window === "undefined" || typeof CustomEvent === "undefined") return;
@@ -96,6 +101,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
         const data = await readJson<{ document?: SavedDocument; error?: string }>(response);
         if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
         doc = data.document;
+        delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
         notify(patient.id);
       } catch (failure) { return { ...direct, done: false, emitted: false, message: failure instanceof Error ? failure.message : "No se pudo emitir el documento." }; }
     }
@@ -121,11 +127,11 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
   }
 
   // Preparar el borrador por voz: mismo dictado guiado que en pantalla, guardado en memoria hasta el «sí».
-  const current = alive(session);
+  const current = alive(session, deps.conversation);
   const opening = !current || current.patientId !== patient.id || current.kind !== docKind;
   if (opening && args.save === true) return { ...direct, saved: false, message: "No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar." };
   const state: Session = opening || !current
-    ? { patientId: patient.id, patientName: patient.name, kind: docKind, content: blankDocumentContent(), skipped: [], revision: current?.patientId === patient.id ? current.revision : 0, key: "", composing: true, at: Date.now() }
+    ? { conversation: deps.conversation, patientId: patient.id, patientName: patient.name, kind: docKind, content: blankDocumentContent(), skipped: [], revision: current?.patientId === patient.id ? current.revision : 0, key: "", composing: true, at: Date.now() }
     : current;
   const base = state.content;
   const change = applyLiveDocument(docKind, base, args, state.skipped);
@@ -153,6 +159,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
       saved = data.document;
     } catch (failure) { return { ...info, saved: false, message: failure instanceof Error ? failure.message : "No se pudo guardar." }; }
     session = null;
+    delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
     notify(patient.id);
     const folio = documentFolio(saved.id);
     if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: saved.id, folio, message: "Borrador pendiente guardado en la ficha. Puedes completarlo y editarlo después. No se emitió ni se envió." };
@@ -171,17 +178,17 @@ const validId = (value: unknown): value is number => typeof value === "number" &
  * - Imprimir con la ficha del paciente abierta usa la pantalla (el diálogo de impresión es del dispositivo).
  */
 export type DirectTarget = { mode: "direct"; patientId: number } | { mode: "screen" } | { mode: "blocked"; message: string };
-export function directDocumentTarget(args: Record<string, unknown>, screenPatientId: number | undefined, panelPatientId: number | undefined): DirectTarget {
+export function directDocumentTarget(args: Record<string, unknown>, screenPatientId: number | undefined, panelPatientId: number | undefined, conversation?: object): DirectTarget {
   if (args.patientId !== undefined && !validId(args.patientId)) return { mode: "screen" };
-  const pending = directDocumentPatientId();
+  const pending = directDocumentPatientId(conversation);
   const id = (args.patientId as number | undefined) ?? pending ?? screenPatientId;
   if (!validId(id)) return { mode: "screen" };
   if (screenPatientId !== undefined && screenPatientId !== id) {
     // Un documento a medias de otro paciente no se continúa en la ficha que quedó abierta.
-    if (args.patientId === undefined && pending !== undefined) return { mode: "blocked", message: "Hay un documento a medias de otro paciente y en pantalla está otra ficha. Pregunta para quién es y repite con su patientId. No se escribió nada." };
+    if (args.patientId === undefined && pending !== undefined) return { mode: "blocked", message: "Hay un documento en curso de otro paciente y en pantalla está otra ficha. Pregunta para quién es y repite con su patientId. No se escribió nada." };
     return { mode: "screen" };
   }
-  if (hasDirectDocument(id)) return { mode: "direct", patientId: id };
+  if (hasDirectDocument(id, conversation)) return { mode: "direct", patientId: id };
   if (panelPatientId === id) return { mode: "screen" };
   if (args.print === true && screenPatientId === id) return { mode: "screen" };
   return { mode: "direct", patientId: id };
