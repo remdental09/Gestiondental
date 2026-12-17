@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import qrcode from "qrcode-generator";
 import { budgetItemTotal, budgetPhases, budgetTotals, itemWhereText, type BudgetItem } from "./budget-plans.ts";
 import { DEFAULT_FORMAT, clinicContactGroups, hexToRgb01, shade, tint, type BudgetFormat } from "./budget-format.ts";
 import { SIGNATURE_BOX_CM, STAMP_BOX_CM, cmToPt, fitInBox } from "./signature-image.ts";
@@ -36,6 +37,9 @@ export type BudgetPdfInput = {
   stampMark?: string;
   /** Posición y tamaño del timbre (medidos desde su lugar de siempre). */
   stampLayout?: PrintableStampLayout | null;
+  /** QR del registro del presupuesto y, cuando existe, del RNPI del autor. */
+  verification?: { url: string; code: string };
+  habilitacion?: { url: string; regSis: string };
 };
 
 const PAGE_W = 595.28, PAGE_H = 841.89, M = 40, R = PAGE_W - M, FOOT = 52, BAND = 84;
@@ -109,6 +113,17 @@ export function itemZoneText(item: BudgetItem, showChile = true): string {
   return itemWhereText(item, { chile: showChile }) || "—";
 }
 
+/** Vector QR with a four-module quiet zone, independent of the document color palette. */
+function drawBudgetQr(page: PDFPage, url: string, x: number, y: number, size: number) {
+  const qr = qrcode(0, "M");
+  qr.addData(url); qr.make();
+  const count = qr.getModuleCount(), cell = size / (count + 8);
+  page.drawRectangle({ x, y, width: size, height: size, color: WHITE });
+  for (let row = 0; row < count; row++) for (let col = 0; col < count; col++) {
+    if (qr.isDark(row, col)) page.drawRectangle({ x: x + (col + 4) * cell, y: y + (count + 3 - row) * cell, width: cell, height: cell, color: rgb(0, 0, 0) });
+  }
+}
+
 export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array> {
   const format = input.format ?? DEFAULT_FORMAT;
   const { PURPLE, DEEP, LILAC, PALE, CORAL } = pdfColors(format);
@@ -164,7 +179,8 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
   const newPage = () => { page = pdf.addPage([PAGE_W, PAGE_H]); pages.push(page); y = PAGE_H - M; };
   // Con los datos de la clínica al pie, el pie sube para no acercarse al borde de la hoja (margen de impresoras).
   const footY = placement === "pie" ? FOOT + 16 : FOOT;
-  const ensure = (needed: number, onNewPage?: () => void) => { if (y - needed < footY + 16) { newPage(); onNewPage?.(); } };
+  const qrReserve = input.verification || input.habilitacion ? 84 : 0;
+  const ensure = (needed: number, onNewPage?: () => void) => { if (y - needed < footY + 16 + qrReserve) { newPage(); onNewPage?.(); } };
 
   // ── Cabecera de la clínica (solo primera página). Se calcula todo antes de dibujar: la franja crece si hace falta.
   newPage();
@@ -410,6 +426,26 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
     if (!isStampMoved(input.stampLayout)) signEnd = Math.min(signEnd, top - at.height - 6);
   }
   y = signEnd;
+
+  // Bloque de verificación reservado al pie de la última hoja, separado de la firma y de los datos de contacto.
+  if (qrReserve) {
+    const qrY = footY + 8, qrSize = 68, labelY = qrY + 46;
+    page.drawLine({ start: { x: M, y: footY + qrReserve }, end: { x: R, y: footY + qrReserve }, thickness: 0.5, color: LINE });
+    const label = (value: string, x: number, yy: number, font = regular) => page.drawText(pdfSafe(value), { x, y: yy, size: 8, font, color: INK });
+    if (input.verification) {
+      drawBudgetQr(page, input.verification.url, M, qrY, qrSize);
+      label("VERIFICACIÓN DE PRESUPUESTO", M + qrSize + 5, labelY, bold);
+      label("Escanee para consultar el registro.", M + qrSize + 5, labelY - 12);
+      label("Código " + input.verification.code, M + qrSize + 5, labelY - 24);
+    }
+    if (input.habilitacion) {
+      const hx = input.verification ? M + (R - M) / 2 : M;
+      drawBudgetQr(page, input.habilitacion.url, hx, qrY, qrSize);
+      label("HABILITACIÓN PROFESIONAL", hx + qrSize + 5, labelY, bold);
+      label("Superintendencia de Salud", hx + qrSize + 5, labelY - 12);
+      label("REG-SIS N° " + input.habilitacion.regSis, hx + qrSize + 5, labelY - 24);
+    }
+  }
 
   // ── Pie de cada página
   const footClinic = placement === "pie" ? groupLines(regular, 7.5, R - M, 1) : [];
