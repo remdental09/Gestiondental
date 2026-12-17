@@ -83,7 +83,7 @@ export function nizaOwesReport(lastWorkAt: number | null, nizaVoiceAt: number | 
 // operación. Mientras Niza espera la respuesta a su pregunta el silencio tolerado sube a 45 s; cualquier voz del
 // profesional lo devuelve a 15 s.
 export const LIVE_ANSWER_IDLE_SECONDS = 45;
-export const TASK_OPEN_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos con la receta o el formulario a medias. Al activarla de nuevo, retoma donde quedaron.";
+export const TASK_OPEN_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos con una tarea a medias. Al activarla de nuevo, retoma donde quedaron.";
 export const ANSWER_IDLE_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos tu respuesta. Revisa la pantalla antes de pedirlo de nuevo; púlsala para activarla.";
 
 /** ¿Lo último que dijo Niza termina en una pregunta al profesional? (mira solo la última oración). */
@@ -117,11 +117,11 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
     const since = Math.max(startedAt, lastActivityAt ?? startedAt);
     return now - since >= LIVE_WORK_MAX_SECONDS * 1000 ? { close: true, reason: "work_limit" } : { close: false };
   }
-  if (lastActivityAt === null) return now - Math.max(startedAt, lastWorkAt ?? startedAt) >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
-  const quietSince = Math.max(lastActivityAt, lastWorkAt ?? 0);
+  const quietSince = Math.max(startedAt, lastActivityAt ?? startedAt, lastWorkAt ?? startedAt);
   if (clock.awaitingAnswer) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "unanswered" } : { close: false };
   if (clock.taskOpen) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "task" } : { close: false };
   if (clock.owesReport || clock.owesReply) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "no_report" } : { close: false };
+  if (lastActivityAt === null) return now - quietSince >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
   return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
 }
 
