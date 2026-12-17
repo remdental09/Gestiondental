@@ -25,6 +25,20 @@ test("siguiente fecha: semana, mes (fin de mes) y año (29 de febrero)", () => {
   assert.equal(nextEventDay("2027-01-31", "mes"), "2027-02-28");
   assert.equal(nextEventDay("2028-02-29", "año"), "2029-02-28");
   assert.equal(nextEventDay("2026-03-03", "año"), "2027-03-03");
+  // Con el ancla, el 31 vuelve después de pasar por febrero, y el 29-feb vuelve en año bisiesto.
+  assert.equal(nextEventDay("2027-02-28", "mes", 31), "2027-03-31");
+  assert.equal(nextEventDay("2031-02-28", "año", 29), "2032-02-29");
+});
+
+test("un evento mensual del 31 no se corre al 28 para siempre (rodando varias veces)", () => {
+  let item = { eventDay: "2027-01-31", eventRepeat: "mes", eventAnchor: 31, time: "09:00", remindDays: 0 };
+  const days = [];
+  for (const now of ["2027-02-01T15:00:00Z", "2027-03-01T15:00:00Z", "2027-04-01T15:00:00Z"]) {
+    item = { ...item, ...rollRepeatingReminder(item, new Date(now)) };
+    days.push(item.eventDay);
+  }
+  assert.deepEqual(days, ["2027-02-28", "2027-03-31", "2027-04-30"]);
+  assert.match(source("drizzle/0070_reminder_event_repeat.sql"), /ADD COLUMN event_repeat[\s\S]*ADD COLUMN event_anchor/);
 });
 
 test("pasado su día, el cumpleaños vuelve a quedar pendiente para el año siguiente, aunque se haya marcado hecho", () => {

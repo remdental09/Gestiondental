@@ -4,7 +4,7 @@
 // pide el «sí» hablado (needsVoiceConfirmation), como toda eliminación de Niza.
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { parseSpokenReminder } from "./reminder-dictation.ts";
-import { cleanEventRepeat, cleanReminderInput, countdown, eventRepeatLabel, nextEventDay, daysBeforeLabel, repeatFromWords, reminderState, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
+import { anchorOf, cleanEventRepeat, cleanReminderInput, countdown, eventRepeatLabel, nextEventDay, daysBeforeLabel, repeatFromWords, reminderState, reminderSummary, repeatLabel, type Reminder } from "./reminders.ts";
 
 export const liveReminderNames = new Set(["create_reminder", "list_reminders", "update_reminder", "delete_reminder"]);
 /** Evento de ventana para que el panel y la ventana amarilla se actualicen tras una orden de voz. */
@@ -64,7 +64,8 @@ export function reminderBody(rawArgs: Raw, today: string, base?: Reminder): { bo
     if (!eventDay) return { body: null, problem: `No entendí la fecha «${said.slice(0, 40)}». Pregunta qué día es el evento.` };
     // Un evento que se repite (cumpleaños que ya pasó este año) va a su próxima fecha en vez de rechazarse.
     const repeat = has("repeatEvent") ? cleanEventRepeat(args.repeatEvent) : base?.eventRepeat ?? "";
-    for (let i = 0; repeat && eventDay < today && i < 600; i++) eventDay = nextEventDay(eventDay, repeat);
+    const anchor = anchorOf(eventDay);
+    for (let i = 0; repeat && eventDay < today && i < 600; i++) eventDay = nextEventDay(eventDay, repeat, anchor);
     if (eventDay < today) return { body: null, problem: "Esa fecha ya pasó. Pregunta qué día es el evento." };
   }
   let time = base?.time ?? "";

@@ -6,7 +6,7 @@ import "@/app/globals.css";
 
 const texts = ["Revisar instrumental", "Llamar al laboratorio y confirmar entrega del material de prueba", "Preparar documentación y revisar todos los insumos antes de confirmar la entrega. Comprobar el inventario, las fechas y los materiales del laboratorio.", "Comprobar los insumos"];
 const extra = ["Pedir resina A2", "Control de Ana Prueba", "Enviar presupuesto a Pedro Ficticio", "Renovar licencia del rayos", "Pagar al laboratorio", "Cumpleaños de la asistente", "Revisar autoclave", "Comprar guantes talla S"];
-const all: Reminder[] = [...texts, ...extra].map((text, index) => ({ id: index + 1, text, patientId: null, patientName: "", eventDay: index >= texts.length && index % 2 ? `2026-12-${String(13 + index).padStart(2, "0")}` : "", time: "09:00", remindDays: 0, repeatEvery: 0, nextAt: null, doneAt: null, lastShownAt: null, createdAt: "2026-12-12T12:00:00Z", eventRepeat: "" }));
+const all: Reminder[] = [...texts, ...extra].map((text, index) => ({ id: index + 1, text, patientId: null, patientName: "", eventDay: index >= texts.length && index % 2 ? `2026-12-${String(13 + index).padStart(2, "0")}` : "", time: "09:00", remindDays: 0, repeatEvery: 0, nextAt: null, doneAt: null, lastShownAt: null, createdAt: "2026-12-12T12:00:00Z", eventRepeat: "", eventAnchor: 0 }));
 const now = new Date("2026-12-12T12:00:00Z");
 function Fixture() {
   const [count, setCount] = useState(() => Number(new URLSearchParams(location.search).get("n")) || 1);

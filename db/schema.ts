@@ -643,8 +643,10 @@ export const reminders = sqliteTable("reminders", {
   remindDays: integer("remind_days").notNull().default(0),
   /** 0 una vez; N > 0 cada N días; N < 0 cada -N horas. */
   repeatEvery: integer("repeat_every").notNull().default(0),
-  /** El evento se repite: "" no, "semana", "mes" o "año" (cumpleaños, pagos). Columna agregada en app/reminders-db.ts. */
+  /** El evento se repite: "" no, "semana", "mes" o "año" (cumpleaños, pagos). Migración 0070. */
   eventRepeat: text("event_repeat").notNull().default(""),
+  /** Día del mes original (1-31) de un evento que se repite: 31 → 28 de febrero → 31 de marzo. Migración 0070. */
+  eventAnchor: integer("event_anchor").notNull().default(0),
   nextAt: text("next_at"),
   doneAt: text("done_at"),
   lastShownAt: text("last_shown_at"),

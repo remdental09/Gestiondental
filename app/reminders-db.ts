@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { chileParts, cleanEventRepeat, firstReminderAt, nextReminderAt, rescheduleReminder, rollRepeatingReminder, snoozeReminderAt, type Reminder, type ReminderInput } from "@/lib/reminders";
+import { anchorOf, chileParts, cleanEventRepeat, firstReminderAt, nextReminderAt, rescheduleReminder, rollRepeatingReminder, snoozeReminderAt, type Reminder, type ReminderInput } from "@/lib/reminders";
 
 /**
  * Recordatorios personales del profesional (migración 0061; también se crea aquí con IF NOT EXISTS).
@@ -16,18 +16,15 @@ export const REMINDERS_DDL = [
 let ready: Promise<unknown> | null = null;
 async function ensure() {
   const db = database();
-  ready ??= (async () => {
-    for (const sql of REMINDERS_DDL) await db.prepare(sql).run();
-    // Eventos que se repiten (cumpleaños, pagos del mes). Sin migración aparte: se agrega aquí una vez (como en appointment-mail-db).
-    try { await db.prepare("ALTER TABLE reminders ADD COLUMN event_repeat TEXT NOT NULL DEFAULT ''").run(); } catch { /* la columna ya existe */ }
-  })().catch(cause => { ready = null; throw cause; });
+  // event_repeat y event_anchor (eventos que se repiten) vienen de la migración drizzle/0070, que corre antes de publicar.
+  ready ??= (async () => { for (const sql of REMINDERS_DDL) await db.prepare(sql).run(); })().catch(cause => { ready = null; throw cause; });
   await ready;
   return db;
 }
 
-type Row = { id: number; text: string; patient_id: number | null; patient_name: string; event_day: string; remind_time: string; remind_days: number; repeat_every: number; next_at: string | null; done_at: string | null; last_shown_at: string | null; created_at: string; event_repeat: string | null };
-const fromRow = (row: Row): Reminder => ({ id: row.id, text: row.text, patientId: row.patient_id, patientName: row.patient_name, eventDay: row.event_day, time: row.remind_time, remindDays: row.remind_days, repeatEvery: row.repeat_every, nextAt: row.next_at, doneAt: row.done_at, lastShownAt: row.last_shown_at, createdAt: row.created_at, eventRepeat: cleanEventRepeat(row.event_repeat) });
-const COLUMNS = "id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, next_at, done_at, last_shown_at, created_at, event_repeat";
+type Row = { id: number; text: string; patient_id: number | null; patient_name: string; event_day: string; remind_time: string; remind_days: number; repeat_every: number; next_at: string | null; done_at: string | null; last_shown_at: string | null; created_at: string; event_repeat: string | null; event_anchor: number | null };
+const fromRow = (row: Row): Reminder => ({ id: row.id, text: row.text, patientId: row.patient_id, patientName: row.patient_name, eventDay: row.event_day, time: row.remind_time, remindDays: row.remind_days, repeatEvery: row.repeat_every, nextAt: row.next_at, doneAt: row.done_at, lastShownAt: row.last_shown_at, createdAt: row.created_at, eventRepeat: cleanEventRepeat(row.event_repeat), eventAnchor: row.event_anchor || 0 });
+const COLUMNS = "id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, next_at, done_at, last_shown_at, created_at, event_repeat, event_anchor";
 
 export type Who = { ownerId: string; personId: string };
 
@@ -61,8 +58,8 @@ async function readOne(db: Db, who: Who, id: number): Promise<Reminder | null> {
 export async function createReminder(who: Who, input: ReminderInput, now = new Date()): Promise<Reminder> {
   const db = await ensure();
   const at = now.toISOString();
-  const row = await db.prepare(`INSERT INTO reminders (owner_id, person_id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, event_repeat, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`)
-    .bind(who.ownerId, who.personId, input.text, input.patientId, input.patientName, input.eventDay, input.time, input.remindDays, input.repeatEvery, input.eventDay ? input.eventRepeat ?? "" : "", firstReminderAt(input, now), at, at).first<Row>();
+  const row = await db.prepare(`INSERT INTO reminders (owner_id, person_id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, event_repeat, event_anchor, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`)
+    .bind(who.ownerId, who.personId, input.text, input.patientId, input.patientName, input.eventDay, input.time, input.remindDays, input.repeatEvery, input.eventDay ? input.eventRepeat ?? "" : "", anchorOf(input.eventDay), firstReminderAt(input, now), at, at).first<Row>();
   if (!row) throw new Error("No se pudo guardar el recordatorio.");
   return fromRow(row);
 }
@@ -82,7 +79,8 @@ export async function updateReminder(who: Who, id: number, input: ReminderInput,
   // Si no se dijo si el evento se repite (p. ej. «Frecuencia y días» de la ventana amarilla), se conserva lo que tenía.
   const eventRepeat = input.eventDay ? input.eventRepeat ?? current.eventRepeat : "";
   const merged = { ...current, ...input, eventRepeat };
-  return write(db, who, id, { text: input.text, patient_id: input.patientId, patient_name: input.patientName, event_day: input.eventDay, remind_time: input.time, remind_days: input.remindDays, repeat_every: input.repeatEvery, event_repeat: eventRepeat, next_at: rescheduleReminder(merged, now) }, now);
+  return write(db, who, id, { text: input.text, patient_id: input.patientId, patient_name: input.patientName, event_day: input.eventDay, remind_time: input.time, remind_days: input.remindDays, repeat_every: input.repeatEvery, event_repeat: eventRepeat, // Misma fecha (p. ej. «Frecuencia y días»): se conserva el ancla; un 28-feb que venía del 31 sigue volviendo al 31.
+    event_anchor: input.eventDay === current.eventDay && current.eventAnchor ? current.eventAnchor : anchorOf(input.eventDay), next_at: rescheduleReminder(merged, now) }, now);
 }
 
 /**

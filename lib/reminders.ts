@@ -51,6 +51,8 @@ export type Reminder = {
   createdAt: string;
   /** El evento mismo se repite (cumpleaños cada año, arriendo cada mes, reunión cada semana). "" = una sola vez. */
   eventRepeat: EventRepeat;
+  /** Día del mes con que se anotó (1-31): un evento del 31 que pasa por febrero vuelve al 31. 0 = el de eventDay. */
+  eventAnchor: number;
 };
 
 /**
@@ -78,25 +80,31 @@ export function cleanEventRepeat(value: unknown): EventRepeat {
 
 export const eventRepeatLabel = (repeat: EventRepeat) => repeat === "año" ? "cada año" : repeat === "mes" ? "cada mes" : repeat === "semana" ? "cada semana" : "";
 
-/** Siguiente fecha del evento: +7 días, +1 mes o +1 año (el 31 pasa al último día del mes; el 29-feb, al 28). */
-export function nextEventDay(day: string, repeat: EventRepeat): string {
+/** Día del mes de una fecha AAAA-MM-DD (0 si no hay fecha): el ancla de los eventos que se repiten. */
+export const anchorOf = (day: string) => isIsoDay(day) ? Number(day.slice(8, 10)) : 0;
+
+/**
+ * Siguiente fecha del evento: +7 días, +1 mes o +1 año. `anchor` = día del mes original: si el mes es más corto se usa
+ * su último día (31 → 28 de febrero), pero el siguiente vuelve al ancla (31 de marzo); un 29 de febrero vuelve en año bisiesto.
+ */
+export function nextEventDay(day: string, repeat: EventRepeat, anchor = 0): string {
   if (repeat === "semana") return addDays(day, 7);
   const [year, month, date] = day.split("-").map(Number);
   const target = repeat === "año" ? { y: year + 1, m: month } : { y: month === 12 ? year + 1 : year, m: month === 12 ? 1 : month + 1 };
   const last = new Date(Date.UTC(target.y, target.m, 0)).getUTCDate();
-  return `${target.y}-${pad(target.m)}-${pad(Math.min(date, last))}`;
+  return `${target.y}-${pad(target.m)}-${pad(Math.min(anchor >= 1 && anchor <= 31 ? anchor : date, last))}`;
 }
 
 /**
  * Un evento que se repite y cuyo día ya terminó pasa a su próxima fecha: vuelve a quedar pendiente (aunque se haya marcado
  * «Hecho» la vez anterior) y su primer aviso se calcula de nuevo. null = no hay que moverlo.
  */
-export function rollRepeatingReminder(item: Pick<Reminder, "eventDay" | "eventRepeat" | "time" | "remindDays">, now: Date): { eventDay: string; nextAt: string | null } | null {
+export function rollRepeatingReminder(item: Pick<Reminder, "eventDay" | "eventRepeat" | "time" | "remindDays"> & { eventAnchor?: number }, now: Date): { eventDay: string; nextAt: string | null } | null {
   if (!item.eventRepeat || !isIsoDay(item.eventDay)) return null;
   if (now.getTime() < reminderEndAt(item.eventDay).getTime()) return null;
   let eventDay = item.eventDay;
   // Tope de vueltas: una reunión semanal olvidada por años igual llega a hoy sin quedar en un bucle.
-  for (let i = 0; i < 600 && now.getTime() >= reminderEndAt(eventDay).getTime(); i++) eventDay = nextEventDay(eventDay, item.eventRepeat);
+  for (let i = 0; i < 600 && now.getTime() >= reminderEndAt(eventDay).getTime(); i++) eventDay = nextEventDay(eventDay, item.eventRepeat, item.eventAnchor || anchorOf(item.eventDay));
   return { eventDay, nextAt: firstReminderAt({ eventDay, time: item.time, remindDays: item.remindDays }, now) };
 }
 
