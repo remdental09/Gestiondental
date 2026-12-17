@@ -1012,6 +1012,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel) : undefined;
+              if (docTarget?.mode === "screen" && docTarget.patientId !== undefined && callArgs.patientId === undefined) callArgs.patientId=docTarget.patientId;
               const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
               let presentedSection: string | undefined;
               // Lecturas en modo con pantalla: la vista se abre después de mandarle el resultado a Niza, mientras ella ya
@@ -1279,8 +1280,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                 } else if (liveDocumentNames.has(item.name)) {
                   // Receta o certificado por voz: abre «Documentación» de la ficha abierta y deja que el formulario escriba y guarde.
-                  let docArgs: Record<string, unknown> = {};
-                  try { docArgs = JSON.parse(item.arguments || "{}"); } catch { docArgs = {}; }
+                  const docArgs = callArgs;
                   const opened = openDocumentsRef.current?.() ?? { opened: false, message: "Los documentos no están disponibles en esta pantalla." };
                   const registered = opened.opened && opened.patientId ? await waitLiveDocumentHandler(opened.patientId, 8000) : null;
                   const handler = registered && screenRef.current?.patientId === registered.patientId && samePatient(registered.patientId) ? registered : null;

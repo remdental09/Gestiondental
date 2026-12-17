@@ -32,7 +32,8 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
   if(initial.patientId!==undefined&&initial.patientId!==id)return "Hay otra ficha abierta. Confirma la identidad y usa open_patient_record antes de continuar. Conservé la ficha actual.";
   const image=name==="review_patient_image";
   if(initial.patientId===id&&!image)return null;
-  if(args.confirmationId||args.save||args.emit||args.email||args.print||args.reviewId)return "Abre la ficha exacta y revisa de nuevo la operación antes de autorizarla.";
+  const requestedPrint=name==="fill_clinical_document"&&args.print===true&&args.email!==true&&args.save!==true&&args.list!==true&&args.downloadPdf!==true;
+  if(!requestedPrint&&(args.confirmationId||args.save||args.emit||args.email||args.print||args.reviewId))return "Abre la ficha exacta y revisa de nuevo la operación antes de autorizarla.";
   if(image&&(typeof args.imageId!=="number"||!Number.isSafeInteger(args.imageId)||args.imageId<1||!["recover","photo_quality"].includes(String(args.mode))))return "Selecciona la imagen exacta de la ficha.";
   if(bridge.blocked())return "Conservé el formulario activo. Revisa su estado y ofrece terminarlo por voz antes de navegar.";
   const result=bridge.navigate({kind:"patient",patientId:id,tab,...(image?{imageId:Number(args.imageId)}:{})});

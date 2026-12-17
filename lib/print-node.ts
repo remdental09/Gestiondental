@@ -42,3 +42,20 @@ export function printNode(node: HTMLElement | null): void {
   window.addEventListener("focus", () => window.setTimeout(cleanup, 800), { once: true });
   window.requestAnimationFrame(() => window.print());
 }
+
+/** Download the authenticated, server-rendered clinical PDF; never print the entire app. */
+export async function downloadClinicalPdf(documentId: number, kind: string, request: typeof fetch = fetch, deliver: (blob: Blob, name: string) => void = downloadPdfBlob): Promise<void> {
+  if (!Number.isSafeInteger(documentId) || documentId < 1 || !/^(receta|receta_magistral|orden|certificado|consentimiento)$/.test(kind)) throw Error("Documento no válido.");
+  const response = await request(`/api/documentos/pdf?id=${documentId}`, { cache: "no-store", credentials: "same-origin" });
+  if (!response.ok) throw Error((await response.json().catch(() => null) as {error?:string}|null)?.error || "No se pudo generar el PDF.");
+  const blob = await response.blob();
+  if (!blob.size || !/^application\/pdf(?:;|$)/i.test(response.headers.get("content-type") || "") || await blob.slice(0,5).text() !== "%PDF-") throw Error("El servidor no devolvió un PDF válido.");
+  deliver(blob, kind.replace(/_/g,"-") + "-" + String(documentId).padStart(5,"0") + ".pdf");
+}
+function downloadPdfBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = name;
+  try { document.body.appendChild(link); link.click(); }
+  finally { link.remove(); window.setTimeout(() => URL.revokeObjectURL(url),60_000); }
+}

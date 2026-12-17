@@ -27,7 +27,7 @@ import { asProfessionalTitle, withTitle } from "@/lib/clinician-profile";
 import { qrCaption } from "@/lib/prestador-qr";
 import { PrestadorCard, usePrestador } from "@/components/prestador-card";
 import { useTrimmedMark } from "@/components/signature-editor";
-import { mountPrintCopy, printNode, PRINT_CLASS } from "@/lib/print-node";
+import { mountPrintCopy, printNode, PRINT_CLASS, downloadClinicalPdf } from "@/lib/print-node";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
@@ -397,9 +397,9 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
     const docKind = args.kind;
     const voice = voiceRef.current;
-    if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.list === true)) return {saved:false,emitted:false,emailed:false,message:"Guarda primero el borrador; emisión, impresión y envío requieren una operación separada."};
+    if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.list === true)) return {saved:false,emitted:false,emailed:false,message:"Guarda primero el borrador; emisión, impresión y envío requieren una operación separada."};
     // Consultar documentos guardados de esta ficha; no confiar en una selección antigua de pantalla.
-    if (args.list === true || args.emit === true || args.print === true || args.email === true) {
+    if (args.list === true || args.emit === true || args.print === true || args.downloadPdf === true || args.email === true) {
       const params = new URLSearchParams({ patientId: String(patient.id), kind: docKind });
       if (args.list !== true && args.documentId !== undefined) params.set("id", String(args.documentId));
       let known: SavedDocument[];
@@ -423,7 +423,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (doc.status === "borrador") {
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
         // Enviar implica emitir: el «sí» a «¿Emito y envío…?» ya cubre las dos cosas; no se vuelve a preguntar.
-        if (args.emit !== true && args.email !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
+        if (args.emit !== true && args.email !== true && args.print !== true && args.downloadPdf !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
         try {
           const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
@@ -446,12 +446,26 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         const sent = await emailDocumentPdf(doc, true, confirmedTo);
         return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.sent && briefPrescription(doc.kind) ? "Receta enviada." : sent.message };
       }
+      if (args.downloadPdf === true) {
+        if (printBlocked(doc)) return {done:false,emitted:true,downloadRequested:false,message:"Falta el QR de habilitación del documento."};
+        try { await downloadClinicalPdf(doc.id,doc.kind); return {done:true,emitted:true,downloadRequested:true,documentId:doc.id,message:"PDF generado. Se solicitó la descarga en este dispositivo; revisa Descargas."}; }
+        catch(failure){return {done:false,emitted:true,downloadRequested:false,documentId:doc.id,message:failure instanceof Error?failure.message:"No se pudo descargar el PDF."};}
+      }
       if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true o envíalo por correo con email=true." };
       if (printBlocked(doc)) return { done: false, emitted: true, printed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.` };
       setActiveDocumentId(doc.id);
-      await new Promise(resolve => window.setTimeout(resolve, 450));
-      printNode(document.getElementById("documentation-print"));
-      return { done: true, emitted: true, printed: true, documentId: doc.id, message: "Abrí el diálogo de impresión del dispositivo. Elegir la impresora o «Guardar como PDF» ahí lo decide el navegador." };
+      // Wait for the exact emitted document, never print an old folio or the whole application.
+      let node: HTMLElement | null = null;
+      for(let attempt=0;attempt<40;attempt++){
+        const current=document.getElementById("documentation-print");
+        if(current?.dataset.documentId===String(doc.id)&&current.dataset.patientId===String(patient.id)){node=current;break;}
+        await new Promise(resolve=>window.setTimeout(resolve,100));
+      }
+      if(!node)return {done:false,emitted:true,printed:false,documentId:doc.id,message:"No se pudo comprobar la vista del documento. No se solicitó impresión; puedes descargar el PDF."};
+      try{
+        printNode(node);
+        return {done:true,emitted:true,printRequested:true,documentId:doc.id,message:"Impresión solicitada. Selecciona la impresora local o Guardar como PDF en el diálogo del dispositivo; no puedo verificar la salida de papel."};
+      }catch(failure){return {done:false,emitted:true,printed:false,documentId:doc.id,message:failure instanceof Error?failure.message:"No se pudo abrir la impresión. Descarga el PDF."};}
     }
     let base = contentRef.current;
     const opening = !composingRef.current || kindRef.current !== docKind;
@@ -615,7 +629,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           <div className="size-[1.6cm] shrink-0 bg-white [&_svg]:size-full" role="img" aria-label="Código QR de verificación del documento" dangerouslySetInnerHTML={{ __html: qrSvg(verificationUrl(window.location.origin, doc.verifyToken)) }}/>
           <div className="min-w-0 text-[9.5px] leading-snug text-[#595568]"><p className="font-semibold uppercase tracking-wider text-[#594775]">Verificación de documento</p><p>Escanee para confirmar que fue emitido desde Gestión Dental y está vigente. Código <span className="font-mono font-semibold">{shortCode(doc.contentHash)}</span> · {formatDate(doc.issuedAt || doc.createdAt)}.{!prescription && " No es firma electrónica avanzada."}</p></div>
         </div>;
-        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#efe9e3] bg-white px-4 py-5 text-[#2b2735] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-print-sheet="">
+        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#efe9e3] bg-white px-4 py-5 text-[#2b2735] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-document-id={doc.id} data-patient-id={doc.patientId} data-print-sheet="">
           <header className="flex flex-col gap-3 border-b-2 border-[#594775] pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5 print:flex-row print:items-start print:justify-between print:gap-5" data-testid="document-header">
             <div className="min-w-0">
               <div className="flex items-center gap-3">
