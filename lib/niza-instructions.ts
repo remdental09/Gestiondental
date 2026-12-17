@@ -23,6 +23,7 @@ import { NIZA_MANUAL_INSTRUCTION } from "./niza-manual.ts";
 import { VADEMECUM_INSTRUCTION } from "./vademecum.ts";
 import { HANGUP_DELEGATION_INSTRUCTION } from "./live-hangup.ts";
 import { EVOLUTION_ENGINE_INSTRUCTION } from "./live-evolution-guide.ts";
+import { NIZA_VOCABULARY_INSTRUCTION } from "./dictation/clinical-glossary.ts";
 
 export type InstructionScope = "base" | "clinico" | "gestion" | ("clinico" | "gestion")[];
 export type InstructionSection = { engines: InstructionScope; text: string };
@@ -80,6 +81,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     part("clinico", LIVE_CHART_INSTRUCTION),
     ...CHART_RULES,
     part("base", NIZA_MANUAL_INSTRUCTION + " " + HANGUP_DELEGATION_INSTRUCTION),
+    part("base", " " + NIZA_VOCABULARY_INSTRUCTION),
     part("clinico", EVOLUTION_ENGINE_INSTRUCTION),
     ...DOCUMENT_AND_FORM_RULES,
     part("gestion", " " + LIVE_ADMIN_INSTRUCTION),

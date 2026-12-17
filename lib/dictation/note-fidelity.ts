@@ -86,7 +86,7 @@ const STEPS: Term[] = [
   { label: "fotopolimerización", note: /fotopolimeriz|fotocur/, source: /polimer|fotocur|\bluz\b|lampara/ },
   { label: "pulido", note: /\bpulid|\bse pule\b/, source: /\bpul[ie]|brill|terminac/ },
   { label: "ajuste oclusal", note: /ajuste oclusal|papel articular/, source: /ajust|mordida|oclus|articul|contacto/ },
-  { label: "radiografía", note: /radiograf|\brx\b|retroalveolar|panoramica|cbct|tomograf/, source: /radio|\brx\b|placa|retro|panoram|cbct|tomo/ },
+  { label: "radiografía", note: /radiograf|\brx\b|retroalveolar|panoramica|cbct|tomograf|cone beam/, source: /radio|\brx\b|placa|retro|panoram|cbct|tomo|cone\s*b|co[nm]+o?\s*b(?:i|ea)m/ },
   { label: "indicaciones posoperatorias", note: /indicaciones post|posoperatori|postoperatori/, source: /indicac|post|poso|recomend|cuidado/ },
   { label: "tolerancia o cierre", note: /tolera (?:bien|adecuadamente|el procedimiento)|sin complicaciones|sin incidentes|sin eventualidades|buena evolucion|evoluciona favorablemente|satisfactoriamente/, source: /tolera|complic|incident|eventual|favorab|satisf|tranquil/ },
 ];
