@@ -110,6 +110,21 @@ export function blockOccursOn(block: AgendaBlock, day: string): boolean {
 }
 export const blocksOn = (blocks: AgendaBlock[], day: string) => blocks.filter(block => blockOccursOn(block, day));
 
+/** Un bloqueo explícito no es un sobrecupo: impide reservar incluso si se autorizó cruzar citas.
+ * Evalúa también el día siguiente si la atención termina después de medianoche. */
+export function appointmentBlockingBlock(blocks: AgendaBlock[], candidate: { day: string; time: string; minutes?: number | null; boxId?: number | null }): AgendaBlock | undefined {
+  const start = toMinutes(candidate.time);
+  const end = start + Math.max(5, Number(candidate.minutes) || 30);
+  const nextDay = addDays(candidate.day, 1);
+  return blocks.find(block => {
+    if (block.boxId !== null && block.boxId !== candidate.boxId) return false;
+    const a = toMinutes(block.start), b = toMinutes(block.end);
+    return (blockOccursOn(block, candidate.day) && start < b && a < end)
+      || (end > 1440 && blockOccursOn(block, nextDay) && a < end - 1440 && b > 0);
+  });
+}
+
+
 const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
 
 export type FreeSlot = { boxId: number; start: string; minutes: number; professional: string; professionalId: number | null };
