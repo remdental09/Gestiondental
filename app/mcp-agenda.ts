@@ -59,7 +59,7 @@ export const agendaAvailabilityTool = {
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD, hoy o una fecha futura" },
     to: { type: "string", description: "Hasta AAAA-MM-DD, máximo 366 días desde from" },
-    minutes: { type: "integer", minimum: 15, maximum: 240, description: "Duración deseada en minutos, múltiplo de 15; si se omite usa la duración configurada" },
+    minutes: { type: "integer", minimum: 10, maximum: 240, description: "Duración deseada en minutos, de 10 a 240 en pasos de 5; si se omite usa la duración configurada" },
     boxId: { type: "integer", description: "Limita la búsqueda a este box, si lo especifica el profesional" },
     professionalId: { type: "integer", description: "Limita la búsqueda a este profesional, si lo especifica el profesional" },
     offset: { type: "integer", minimum: 0, description: "Continúa en nextOffset si hay más horarios" },

@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { fileDisposition } from "@/lib/word-report";
 import { and, eq } from "drizzle-orm";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
@@ -22,12 +23,12 @@ export async function GET(request: Request, context: Context) {
   const image = await owned((await context.params).id, ownerId);
   if (!image || image.kind.startsWith("Comprobante de pago")) return fail("Imagen no encontrada.", 404);
   // ?thumb=1: miniatura de la grilla; las imágenes antiguas sin miniatura entregan el original.
-  const wantsThumb = new URL(request.url).searchParams.get("thumb") === "1" && image.contentType !== "application/pdf";
+  const wantsThumb = new URL(request.url).searchParams.get("thumb") === "1" && image.contentType.startsWith("image/");
   const thumb = wantsThumb ? await env.BUCKET.get(thumbKey(image.objectKey)) : null;
   const object = thumb ?? await env.BUCKET.get(image.objectKey);
   if (!object) return fail("Imagen no disponible.", 404);
   // Cada id es inmutable (reemplazar = subir otra): caché privada del navegador, nunca compartida.
-  return new Response(object.body, { headers: { "Content-Type": thumb ? "image/jpeg" : image.contentType, "Cache-Control": IMAGE_CACHE_CONTROL, "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline", "Vary": "Cookie" } });
+  return new Response(object.body, { headers: { "Content-Type": thumb ? "image/jpeg" : image.contentType, "Cache-Control": IMAGE_CACHE_CONTROL, "X-Content-Type-Options": "nosniff", "Content-Disposition": thumb ? "inline" : fileDisposition(image.contentType, image.name), "Vary": "Cookie" } });
 }
 export async function DELETE(request: Request, context: Context) {
   const ownerId = (await getChatGPTUser())?.userId;

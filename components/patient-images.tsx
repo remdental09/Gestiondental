@@ -12,6 +12,7 @@ import { ImageLienzo } from "@/components/image-lienzo";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { ReportReview, readReport, type ReportHold } from "@/components/report-review";
 import { REPORT_MAX_BYTES, REPORT_TYPES, reportNote } from "@/lib/report-reading";
+import { WORD_ACCEPT, looksLikeTextDocument } from "@/lib/word-report";
 import { formatFdi } from "@/app/clinical-data";
 import { RadiographCanvas } from "@/components/radiograph-canvas";
 import { RadiographReview, identifyImage, verifyCapture, verifyRadiograph, VERIFY_STORAGE_KEY, type RadiographHold } from "@/components/radiograph-review";
@@ -104,7 +105,7 @@ export function PatientImages({ active, patientName, patientId, images, voiceFoc
   const save = useCallback(async (files: File[], as: ClinicalImage["kind"], description: string, tooth: ImageTooth | null = selectedTooth) => {
     if (!files.length) return;
     if (!patientImageHasCapacity(images.length, files.length, MAX_IMAGES)) throw new Error(`Máximo ${MAX_IMAGES} imágenes por paciente.`);
-    if (files.some(file => !formats.includes(file.type))) throw new Error("Selecciona archivos JPG, PNG, WebP o PDF. Las series DICOM no se admiten.");
+    if (files.some(file => !formats.includes(file.type) && !looksLikeTextDocument(file.name))) throw new Error("Selecciona archivos JPG, PNG, WebP, PDF, Word, LibreOffice o RTF. Las series DICOM no se admiten.");
     if (files.some(file => file.size > MAX_SIZE)) throw new Error("Cada archivo debe pesar menos de 12 MB.");
     await onAdd(files, as, description.trim(), tooth);
   }, [images.length, onAdd, selectedTooth]);
@@ -202,9 +203,17 @@ export function PatientImages({ active, patientName, patientId, images, voiceFoc
 
   const chooseFiles = (selected: FileList | null) => { if (selected?.length) void receive(Array.from(selected)); };
   const receiveReport = async (selected: File[]) => {
-    const file = selected[0];
+    let file = selected[0];
     if (!file || busyRef.current) return;
-    if (!(REPORT_TYPES as readonly string[]).includes(file.type)) { setError("El informe debe ser un PDF, JPG o PNG."); return; }
+    if (/^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) {
+      const { convertReceiptImage } = await import("@/lib/image-compress");
+      const photo = await convertReceiptImage(file).catch(() => null);
+      if (!photo) { setError("No pude abrir esa foto HEIC. Compártela como JPG y súbela de nuevo."); return; }
+      file = photo;
+    }
+    // Word, LibreOffice, RTF o texto: se guardan tal como llegan (el navegador a veces no informa su tipo).
+    const isText = !(REPORT_TYPES as readonly string[]).includes(file.type) && looksLikeTextDocument(file.name);
+    if (!isText && !(REPORT_TYPES as readonly string[]).includes(file.type)) { setError("El informe debe ser PDF, Word, LibreOffice, RTF, texto, o una foto JPG, PNG, WebP o HEIC."); return; }
     if (file.size > Math.min(MAX_SIZE, REPORT_MAX_BYTES)) { setError("El informe debe pesar menos de 10 MB."); return; }
     if (!patientImageHasCapacity(images.length, 1, MAX_IMAGES)) { setError(`Máximo ${MAX_IMAGES} imágenes por paciente.`); return; }
     setError(""); busyRef.current = true; setBusy(true); setChecked("Leyendo el informe…");
@@ -368,7 +377,7 @@ export function PatientImages({ active, patientName, patientId, images, voiceFoc
     </div>
     <section className="space-y-2 rounded-xl border border-[#e9e0d8] p-3" data-testid="patient-report-box" aria-label="Informe radiológico">
       <div><h4 className="font-semibold">Pegar o subir informe</h4><p className="text-xs text-[#646072]">Para el informe de un centro radiológico (normalmente PDF). También puedes reenviar el correo con el informe a informes@speakdent.cl (desde el correo con que ingresas) y aparecerá aquí abajo. La IA lee el centro, la fecha y el tipo de examen; tú lo revisas y lo guardas. Va una copia del informe a OpenAI, y puede incluir el nombre del paciente impreso.</p></div>
-      <input ref={reportInput} type="file" accept="application/pdf,.pdf,image/jpeg,image/png" className="sr-only" aria-label="Seleccionar informe radiológico" data-testid="patient-report-file" onChange={event => { void receiveReport(Array.from(event.target.files ?? [])); event.target.value = ""; }}/>
+      <input ref={reportInput} type="file" accept={`application/pdf,.pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,${WORD_ACCEPT}`} className="sr-only" aria-label="Seleccionar informe radiológico" data-testid="patient-report-file" onChange={event => { void receiveReport(Array.from(event.target.files ?? [])); event.target.value = ""; }}/>
       <button type="button" className={`${secondary} w-full`} disabled={busy} data-testid="subir-informe" onClick={() => reportInput.current?.click()}>Subir informe</button>
       <div contentEditable suppressContentEditableWarning inputMode="none" role="textbox" aria-label="Pegar aquí el informe copiado" data-testid="patient-report-paste-zone" data-placeholder="Pegar informe: toca este recuadro y elige «Pegar»" onPaste={pasteReport} onInput={event => { event.currentTarget.textContent = ""; }}
         className="min-h-16 rounded-xl border-2 border-dashed border-[#897aa0] bg-white px-3 py-5 text-center text-sm font-semibold text-[#594775] outline-none focus:border-solid empty:before:content-[attr(data-placeholder)]"/>

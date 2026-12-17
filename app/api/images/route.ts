@@ -8,6 +8,7 @@ import { thumbKey } from "@/lib/image-keys";
 import { checkUploadQuota } from "@/lib/space-quota";
 import { chileDay } from "@/lib/chile-day";
 import { isImageTooth } from "@/lib/patient-image-view";
+import { documentTypeOf } from "@/lib/word-report";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -26,8 +27,14 @@ export async function POST(request: Request) {
     const rawTooth = data.get("tooth"), tooth = rawTooth === null || rawTooth === "" ? null : Number(rawTooth);
     if (tooth !== null && !isImageTooth(tooth)) return fail("La pieza FDI de la imagen no es válida.");
     if (!(file instanceof Blob) || !Number.isSafeInteger(patientId) || patientId < 1 || !["Radiografía", "Captura CBCT", "Foto ortodoncia", "RX ortodoncia", "RX endodoncia", "Producto biomédico", "Foto clínica", "Examen médico", "Pase médico"].includes(String(kind))) return fail("Archivo o paciente inválido.");
-    if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type) || file.size < 1 || file.size > 12 * 1024 * 1024) return fail("Usa un archivo JPG, PNG, WebP o PDF de hasta 12 MB.");
-    if (file.type === "application/pdf") {
+    if (file.size < 1 || file.size > 12 * 1024 * 1024) return fail("Usa un archivo de hasta 12 MB.");
+    // Word, LibreOffice, RTF o .txt se guardan tal como llegan; su tipo se fija por el contenido, no por lo que dice el navegador.
+    const name = String(data.get("name") || "");
+    const standard = ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type);
+    const documentType = standard ? null : documentTypeOf(new Uint8Array(await file.arrayBuffer()), name);
+    const contentType = documentType ?? file.type;
+    if (!documentType && !standard) return fail("Usa un archivo JPG, PNG, WebP, PDF, Word, LibreOffice o RTF de hasta 12 MB.");
+    if (contentType === "application/pdf") {
       const signature = new Uint8Array(await file.slice(0, 5).arrayBuffer());
       if (new TextDecoder().decode(signature) !== "%PDF-") return fail("El archivo no parece ser un PDF válido.");
     }
@@ -39,7 +46,7 @@ export async function POST(request: Request) {
     const quotaError = await checkUploadQuota(env.DB, ownerId, file.size);
     if (quotaError) return fail(quotaError, 413);
     const key = ownerId + "/" + patientId + "/" + crypto.randomUUID();
-    await env.BUCKET.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+    await env.BUCKET.put(key, await file.arrayBuffer(), { httpMetadata: { contentType } });
     // Miniatura opcional (JPEG ≤ 300 KB, generada en el navegador) para las grillas; si no es válida, se omite.
     const thumb = data.get("thumb");
     if (thumb instanceof Blob && thumb.size > 0 && thumb.size <= MAX_THUMB_BYTES) {
@@ -49,7 +56,7 @@ export async function POST(request: Request) {
     const t = new Date().toISOString();
     let image;
     try {
-      [image] = await db.insert(clinicalImages).values({ ownerId, patientId, objectKey: key, name: String(data.get("name") || "Imagen").slice(0, 220), kind: String(kind), tooth, note, size: file.size, contentType: file.type, addedAt: t }).returning();
+      [image] = await db.insert(clinicalImages).values({ ownerId, patientId, objectKey: key, name: String(data.get("name") || "Imagen").slice(0, 220), kind: String(kind), tooth, note, size: file.size, contentType, addedAt: t }).returning();
     } catch (e) { await env.BUCKET.delete([key, thumbKey(key)]); throw e; }
     return Response.json({ image: { id: image.id, patientId, url: "/api/images/" + image.id, name: image.name, kind: image.kind, tooth, note, size: image.size, addedOn: chileDay(t), addedAt: new Intl.DateTimeFormat("es-CL", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Santiago" }).format(new Date(t)) } }, { status: 201 });
   } catch { return fail("No se pudo guardar la imagen. Intenta otra vez.", 503); }
