@@ -9,16 +9,19 @@ type Stmt = { bind(...values: unknown[]): { run(): Promise<unknown>; first<T>():
 type Db = { prepare(sql: string): Stmt };
 const now = () => new Date().toISOString();
 
-let ready: Promise<void> | null = null;
+let ready = false;
 export async function database(): Promise<Db> {
   const db = boxDatabase() as Db | undefined;
   if (!db) throw new Error("La base de datos no está disponible.");
   await ensureBoxSchema(db as never);
-  ready ??= (async () => {
+  // No reutilizar I/O pendiente de otra solicitud de Cloudflare.
+  if (!ready) {
     for (const sql of PROFESSIONALS_DDL) await db.prepare(sql).run();
-    for (const sql of PROFESSIONAL_COLUMNS_DDL) { try { await db.prepare(sql).run(); } catch { /* la columna ya existe */ } }
-  })().catch(cause => { ready = null; throw cause; });
-  await ready;
+    for (const sql of PROFESSIONAL_COLUMNS_DDL) { try { await db.prepare(sql).run(); } catch (cause) {
+      if (!/duplicate column name/i.test(String(cause)) && !(/no such table: appointments/i.test(String(cause)) && sql.startsWith("ALTER TABLE appointments "))) throw cause;
+    } }
+    ready = true;
+  }
   return db;
 }
 
