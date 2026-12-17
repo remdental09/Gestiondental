@@ -861,7 +861,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const wakeShown = wakeDevice !== "none" && wakeControlHere(wakePlace);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
   const wakeReady = voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current);
-  const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
+  const wake = useNizaWake(!chatOpen && wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
   // En el teléfono se recuerda si la persona dejó la escucha encendida: al desbloquear y volver la app
   // al frente se reactiva sola, una vez por vuelta (si el navegador la rechaza no se insiste).
@@ -2350,7 +2350,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const chatPanel = <div className="w-full max-w-sm space-y-2 text-left" data-testid="niza-chat">
     <button type="button" disabled={chatBusy || voiceStatus==="starting" || voiceStatus==="closing"} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Volver a voz" : "Escribir a Niza"}</button>
     {chatOpen && <div className="space-y-2 rounded-xl border border-[#d9d5e4] bg-white p-3">
-      <p className="text-xs text-[#6b6a7c]">Modo silencioso · misma conversación y crédito de Niza. El historial no se guarda al cerrar.</p>
+      <p className="text-xs text-[#6b6a7c]">Modo silencioso · misma conversación y crédito de Niza. El historial visible se borra al cerrar.</p>
       <div role="log" aria-live="polite" className="max-h-44 space-y-2 overflow-y-auto" data-testid="niza-chat-history">{chatHistory.map((item,index)=><p key={index} className={"whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm "+(item.role==="user"?"ml-5 bg-[#eee9f6] text-[#2b2540]":"mr-5 bg-[#f5f3f1] text-[#2b2540]")}><strong className="block text-xs">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p>)}</div>
       {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
       <form className="flex items-end gap-2" onSubmit={event=>{event.preventDefault();submitChat();}}>
@@ -2371,14 +2371,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {wakeControl()}
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
-          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
+          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? (chatOpen ? "Chat activo. Escribe tu consulta." : phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
         </div>
         <NizaHandsFreeControls volume={<VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}>
         <div className="relative isolate flex aspect-square w-full max-w-60 min-w-0 items-center justify-center justify-self-center" data-testid="niza-halo-stage">
           {listening && <canvas ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" width={240} height={240} className="pointer-events-none absolute inset-0 size-full" />}
-        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
+        <button type="button" onClick={() => { if (listening) finishSession(); else { setChatMode(false); void startSession(); } }} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? (!haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (chatOpen ? "Chat activo" : !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
@@ -2427,6 +2427,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <span className="hidden sm:inline">Niza · asistente de voz</span>
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
+        <button type="button" onClick={()=>{chooseNizaMode("manos");setChatMode(true);}} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm">Escribir a Niza</button>
         {wakeControl(true)}
       </div>
     );
