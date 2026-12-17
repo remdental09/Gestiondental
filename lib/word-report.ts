@@ -59,12 +59,27 @@ function zipEntries(bytes: Uint8Array): Map<string, ZipEntry> {
   return entries;
 }
 
+/** Tope de lo que se descomprime de cada parte (un .docx/.odt chico puede esconder un XML enorme). */
+const MAX_UNZIPPED_BYTES = 8 * 1024 * 1024;
+
 async function unzip(bytes: Uint8Array, entry: ZipEntry): Promise<Uint8Array> {
   const data = bytes.slice(entry.offset, entry.offset + entry.size);
-  if (entry.method === 0) return data;
+  if (entry.method === 0) return data.subarray(0, MAX_UNZIPPED_BYTES);
   if (entry.method !== 8) throw new Error("compresión no soportada");
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_UNZIPPED_BYTES) { await reader.cancel(); throw new Error("archivo demasiado grande al descomprimir"); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.length; }
+  return out;
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
@@ -95,10 +110,10 @@ export async function docxContent(bytes: Uint8Array): Promise<{ lines: string[] 
   const main = entries.get("word/document.xml");
   if (!main) throw new Error("sin documento");
   const xml = new TextDecoder().decode(await unzip(bytes, main));
-  const parts = [...entries.keys()].filter(name => /^word\/(header|footer)\d*\.xml$/.test(name)).sort();
-  const header: string[] = [];
-  for (const name of parts.filter(name => name.includes("header"))) header.push(...docxParagraphs(new TextDecoder().decode(await unzip(bytes, entries.get(name)!))));
-  const lines = [...new Set(header)].concat(docxParagraphs(xml));
+  const names = [...entries.keys()].filter(name => /^word\/(header|footer)\d*\.xml$/.test(name)).sort();
+  const side = async (kind: string) => { const out: string[] = []; for (const name of names.filter(name => name.includes(kind))) out.push(...docxParagraphs(new TextDecoder().decode(await unzip(bytes, entries.get(name)!)))); return [...new Set(out)]; };
+  // Encabezado y pie van con el texto: ahí suelen estar el centro y quien firma el informe.
+  const lines = [...await side("header"), ...docxParagraphs(xml), ...await side("footer")];
   return { lines };
 }
 

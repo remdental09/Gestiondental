@@ -87,3 +87,21 @@ test("el servidor guarda y lee el archivo original y la IA recibe solo su texto"
   assert.match(src("app/api/inbox/[id]/route.ts"), /fileDisposition\(row\.content_type, row\.name\)/);
   assert.match(src("app/report-ai.ts"), /isDocumentType\(contentType\)[\s\S]*documentLines\(bytes, contentType\)/);
 });
+
+test("un .docx lleva también encabezado y pie (ahí suelen estar el centro y quien firma)", async () => {
+  const lines = await documentLines(read("informe-ficticio-pie.docx"), DOCUMENT_MIME.docx);
+  assert.deepEqual(lines, ["Centro Ejemplo", "Informe ficticio de prueba", "Firma: Dra. Ejemplo, Radióloga"]);
+});
+
+test("un .docx chico que se expande enormemente no agota la memoria: se rechaza", async () => {
+  const bomb = read("bomba-ficticia.docx");
+  assert.ok(bomb.length < 1024 * 1024, "el archivo comprimido es pequeño");
+  assert.equal(await documentLines(bomb, DOCUMENT_MIME.docx), null);
+});
+
+test("la búsqueda de horas también acepta 10 minutos (misma regla que agendar)", async () => {
+  const { agendaAvailabilityTool } = await import("../app/mcp-agenda.ts").catch(() => ({ agendaAvailabilityTool: null }));
+  const src = readFileSync(new URL("../app/mcp-agenda.ts", import.meta.url), "utf8");
+  assert.match(src, /minutes: \{ type: "integer", minimum: 10, maximum: 240/);
+  assert.ok(agendaAvailabilityTool === null || agendaAvailabilityTool.inputSchema.properties.minutes.minimum === 10);
+});
