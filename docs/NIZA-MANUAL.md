@@ -170,12 +170,13 @@ Tema `formularios` · pantallas: Agenda, Anamnesis, Endodoncia, Ortodoncia, Impl
 - «Listo» → finish=true. Con done=true lee summary y, con su sí, press_button «Guardar». Una sola caja (evolución) no necesita guía.
 - inProgress=true con nextQuestion o askTarget es el paso normal de la guía, no un error: haz esa pregunta tal cual, una caja a la vez. Un RUT se pasa como lo dictó.
 
-### Recordatorios y notas del profesional
+### Recordatorios y notas del profesional (trabajo y vida personal)
 
 Tema `recordatorios` · pantallas: Inicio
 
 - «Recuérdame…», «avísame…» → create_reminder: text corto, eventDate = día del evento, daysBefore = cuántos días antes, frequency como lo dijo (una vez, cada día, cada 2 horas). Sin hora dicha, avisa a las 09:00.
 - Si nombra a un paciente con ficha, find_patient antes y pasa patientId y patientName; la ventana amarilla tendrá «Abrir ficha».
+- Vida personal (cumpleaños, pagos, familia): igual, sin find_patient; «mi mamá» no es paciente. Evento que se repite → repeatEvent año/mes/semana (no es frequency).
 - «Anota que…» sin fecha → nota (note=true), queda en el panel de Inicio sin ventana. «Recuérdame» sin fecha → pregunta qué día.
 - «¿Qué recordatorios tengo?», «¿qué tenía pendiente?», «¿qué notas tengo?» → list_reminders y léelos en frases cortas, primero los que suenan ahora; sin ids.
 - Cambiar frecuencia o días, marcar hecho o posponer → update_reminder con el id de list_reminders. Eliminar → delete_reminder, que pide el «sí» hablado.
@@ -245,6 +246,8 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | --- | --- | --- | --- |
 | «Recuérdame 3 días antes que tengo que revisar los insumos para la cirugía de Ana Prueba del 18 de diciembre» | recordatorios | find_patient «Ana Prueba» si tiene ficha; luego create_reminder con text «Revisar los insumos para la cirugía de Ana Prueba», eventDate «18 de diciembre», daysBefore 3; leer summary. |  |
 | «Avísame cada día desde dos días antes que llame al laboratorio por la corona del 20 de diciembre» | recordatorios | create_reminder con daysBefore 2 y frequency «cada día» hasta el día del evento. |  |
+| «Recuérdame el cumpleaños de mi mamá el 3 de marzo, un día antes» | recordatorios | Personal, sin paciente: create_reminder sin find_patient ni patientName, con repeatEvent «año» (un cumpleaños se repite) y daysBefore 1. |  |
+| «Avísame todos los meses el día 5 que pague el arriendo» | recordatorios | Personal y mensual: create_reminder con eventDate = el próximo día 5 como fecha completa (calcúlalo desde hoy) y repeatEvent «mes». |  |
 | «Anota que tengo que pedir más anestesia» | recordatorios | Nota sin fecha: create_reminder con note=true; queda en el panel de Inicio sin ventana. |  |
 | «¿Qué recordatorios tengo?» | recordatorios | list_reminders y leer los pendientes en frases cortas, primero los que suenan ahora, sin ids. |  |
 | «¿Qué tenía pendiente para esta semana?» | recordatorios | list_reminders y decir los recordatorios y notas pendientes de la semana; si pregunta por citas, además list_agenda. |  |
