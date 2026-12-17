@@ -18,14 +18,17 @@ async function ensureTable(database: Db) {
   await ensureBoxSchema(database);
 }
 
-let boxSchema: Promise<void> | null = null;
+let boxSchemaReady = false;
 /** Tablas y columnas de la agenda por box (aditivas: horarios, bloqueos, box y profesional en la cita). */
-export function ensureBoxSchema(database: Db): Promise<void> {
-  boxSchema ??= (async () => {
-    for (const sql of BOX_SCHEMA_DDL) await database.prepare(sql).run();
-    for (const sql of BOX_COLUMNS_DDL) { try { await database.prepare(sql).run(); } catch { /* la columna ya existe */ } }
-  })().catch((cause) => { boxSchema = null; throw cause; });
-  return boxSchema;
+export async function ensureBoxSchema(database: Db): Promise<void> {
+  // Workers vincula las operaciones D1 al contexto de cada solicitud.
+  // Cachear solo la finalización: nunca compartir una promesa D1 pendiente.
+  if (boxSchemaReady) return;
+  for (const sql of BOX_SCHEMA_DDL) await database.prepare(sql).run();
+  for (const sql of BOX_COLUMNS_DDL) { try { await database.prepare(sql).run(); } catch (cause) {
+    if (!/duplicate column name/i.test(String(cause)) && !(/no such table: appointments/i.test(String(cause)) && sql.startsWith("ALTER TABLE appointments "))) throw cause;
+  } }
+  boxSchemaReady = true;
 }
 
 type BoxRow = { id: number; name: string; enabled: number; kind: string | null; color: string | null };
