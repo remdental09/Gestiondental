@@ -51,8 +51,10 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
   const send = /\b(?:envi[a-z]*|mand[a-z]*|reenvi[a-z]*|remit[a-z]*|recuerd[a-z]*|notific[a-z]*)\b/.test(clean);
   const appointment = /\b(?:hora|cita|recordatorio|agenda)\b/.test(clean);
   if (!previous && !(send && appointment)) return null;
-  if (/\b(?:whatsapp|wasap|watsap|guasap|guatsap|wsp)\b/.test(clean)) return "whatsapp";
-  if (/\b(?:correo|email|mail)\b/.test(clean)) return "email";
+  if (!/\b(?:no|sin) (?:por )?(?:whatsapp|wasap|watsap|guasap|guatsap|wsp|correo|email|mail)\b/.test(clean)) {
+    if ((send || /^(?:por |via )?(?:whatsapp|wasap|watsap|guasap|guatsap|wsp)$/.test(clean)) && /\b(?:whatsapp|wasap|watsap|guasap|guatsap|wsp)\b/.test(clean)) return "whatsapp";
+    if ((send || /^(?:por |via )?(?:correo|email|mail)(?: electronico)?$/.test(clean)) && /\b(?:correo|email|mail)\b/.test(clean)) return "email";
+  }
   return previous ?? "pending";
 }
 const screenControls = new Set(["press_button", "click", "press_key", "type_text", "choose_option", "fill_field", "select_option", "fill_form", "scroll_screen", "zoom_screen", "list_buttons", "get_screen_state", "look_at_screen"]);
@@ -64,5 +66,6 @@ export function appointmentCommunicationBlocked(name: string, mode: AppointmentC
   if (name === "close_window") return !/\b(?:cierra|cierrala|cierralo|cerrar|confirmo|autorizado|autorizo|si)\b/.test(normalizeHangUp(text));
   // Existing email preview workflow remains available only if the user explicitly selected email.
   if (mode === "email") return false;
+  if (screenControls.has(name) && !["list_buttons", "get_screen_state", "look_at_screen", "scroll_screen", "zoom_screen"].includes(name)) return true;
   return !explicitDisplay && (isNavigation || screenControls.has(name) || name === "show_app");
 }
