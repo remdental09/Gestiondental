@@ -12,7 +12,7 @@ export function createPrintService({printers,submit,token=randomBytes(32).toStri
   res.setHeader("Access-Control-Allow-Origin",ORIGIN);res.setHeader("Vary","Origin");
   if(req.method==="OPTIONS"){res.setHeader("Access-Control-Allow-Methods","GET, POST, OPTIONS");res.setHeader("Access-Control-Allow-Headers","authorization, content-type, x-print-job, x-printer, x-copies");res.setHeader("Access-Control-Allow-Private-Network","true");res.writeHead(204);return res.end();}
   const auth=req.headers.authorization;
-  if(typeof auth!=="string"||auth.length!==71||!timingSafeEqual(Buffer.from(auth),Buffer.from("Bearer "+token)))return send(401,{ok:false,message:"Empareja SpeakDent Print."});
+  if(typeof auth!=="string"||!/^Bearer [a-f0-9]{64}$/.test(auth)||!timingSafeEqual(Buffer.from(auth),Buffer.from("Bearer "+token)))return send(401,{ok:false,message:"Empareja SpeakDent Print."});
   try{
    if(req.method==="GET"&&req.url==="/printers"){const list=(await printers()).filter(p=>physicalPrinter(p.name));return send(200,{ok:true,printers:list.map(p=>({name:p.name,default:!!p.default}))});}
    if(req.method==="GET"&&req.url?.startsWith("/jobs/")){const id=req.url.slice(6);return send(200,jobs.get(id)??{ok:false,state:"unknown"});}
