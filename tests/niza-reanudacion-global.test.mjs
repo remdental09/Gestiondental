@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { LiveResumeJournal } from "../lib/live-resume-journal.ts";
 import { LiveOrchestrator } from "../lib/live-orchestrator.ts";
 import { classifyCallResumeAnswer } from "../lib/live-call-interruption.ts";
@@ -24,4 +25,12 @@ test("retomar admite lenguaje natural y la negativa tiene prioridad",()=>{
 test("recupera wake lock revocado y lo libera al terminar",async()=>{
  let request=0,release=0,retry,revoked;const stop=keepAwake({visible:()=>true,onVisibility:()=>()=>{},onRetry:cb=>{retry=cb;return()=>{}},request:async()=>{request++;return {release:async()=>{release++},addEventListener:(_,cb)=>{revoked=cb}}}});
  await Promise.resolve();retry();await Promise.resolve();assert.equal(request,1);revoked();retry();await Promise.resolve();assert.equal(request,2);stop();assert.equal(release,1);
+});
+
+test("el bloqueo anterior a confirmar no autoriza llamadas encoladas; se reintenta solo el conflicto explícito de reserva",()=>{
+ const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+ assert.match(panel,/if \(resumeGateAtCall \|\| callResumeConfirmationPendingRef.current\)/);
+ assert.match(panel,/response.status !== 409/);
+ assert.match(panel,/failure\?\.error !== "No se pudo reservar esta conexión de voz. Vuelve a intentarlo."/);
+ assert.match(panel,/response = await openSession\(\)/);
 });

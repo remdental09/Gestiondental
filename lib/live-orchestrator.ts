@@ -42,7 +42,7 @@ export class LiveOrchestrator {
         finally { if (timer !== undefined) clearTimeout(timer); }
       }
       if (!this.isCurrent(epoch) || !active()) return;
-      const work = Promise.resolve().then(run);
+      const work = run();
       const barrier = work.catch(() => undefined);
       this.mutation = barrier;
       try { await work; } finally { if (this.mutation === barrier) this.mutation = null; }

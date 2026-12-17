@@ -1004,7 +1004,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
-              if (callResumeConfirmationPendingRef.current || (resumeGateAtCall && !orchestratorRef.current.isCurrent(operationEpoch))) {
+              if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
                 output = JSON.stringify({ blocked: true, message: "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
                 if (channel.readyState === "open") {
                   channel.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: item.call_id, output } }));
@@ -1819,7 +1819,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
         if (message.type === "input_audio_buffer.speech_started") utteranceRef.current = "";
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") utteranceRef.current = (utteranceRef.current + message.delta).slice(-600);
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!wasResumeQuestion) resumeJournal.current.heard(said); if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") resumeJournal.current.heard(said); if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }
@@ -1917,12 +1917,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || channelRef.current !== channel) return;
       const localSdp = peer.localDescription?.sdp;
       if (!localSdp || !localSdp.startsWith("v=")) throw new Error("No se pudo preparar una oferta WebRTC válida.");
-      const response = await fetch("/api/live/session", {
+      const openSession = () => fetch("/api/live/session", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
+      let response = await openSession();
+      // 409 en reserva de sesión: no se abrió una voz nueva. Solo reintentar ese conflicto explícito,
+      // no errores ambiguos de red ni crédito agotado; el guard de servidor sigue siendo obligatorio.
+      for (const delay of [1000, 2000, 4000]) {
+        if (!resumesMobileCall || response.status !== 409 || !orchestratorRef.current.isCurrent(operationEpoch)) break;
+        const failure = await response.clone().json().catch(() => null);
+        if (failure?.error !== "No se pudo reservar esta conexión de voz. Vuelve a intentarlo.") break;
+        await new Promise(resolve => window.setTimeout(resolve, delay));
+        if (!orchestratorRef.current.isCurrent(operationEpoch) || document.visibilityState !== "visible") break;
+        response = await openSession();
+      }
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);

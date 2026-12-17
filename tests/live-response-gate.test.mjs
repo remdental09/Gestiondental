@@ -43,9 +43,10 @@ test("event logs allow only technical fields, not clinical text", () => {
   assert.equal(liveProviderErrorField("session.delegation.responses.reasoning.effort"),"session.delegation.responses.reasoning.effort");
   assert.equal(liveProviderErrorField("patient.name"),"");
 });
-test("panel routes both tool output paths through session-scoped gate", () => {
+test("panel routes normal, confirmation-blocked and queue-error outputs through session-scoped gate", () => {
   const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
-  assert.equal((panel.match(/continuation\.request\(\)/g)??[]).length,2);
+  assert.equal((panel.match(/continuation\.request\(\)/g)??[]).length,3);
+  assert.match(panel,/uncertain:true\}\);[\s\S]*?function_call_output[\s\S]*?continuation\.request\(\)/);
   assert.doesNotMatch(panel,/channel\.send\(JSON\.stringify\(\{\s*type:\s*"response\.create"/);
   assert.match(panel,/continuation\.flush\(activeResponseIdsRef\.current\.size, pendingOutputs\)/);
   assert.match(panel,/pendingOutputs = Math\.max\(0, pendingOutputs - 1\);\s*flushContinuation\(\)/);
