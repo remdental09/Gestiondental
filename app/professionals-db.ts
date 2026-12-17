@@ -18,7 +18,7 @@ export async function database(): Promise<Db> {
   if (!ready) {
     for (const sql of PROFESSIONALS_DDL) await db.prepare(sql).run();
     for (const sql of PROFESSIONAL_COLUMNS_DDL) { try { await db.prepare(sql).run(); } catch (cause) {
-      if (!/duplicate column name/i.test(String(cause)) && !(/no such table: appointments/i.test(String(cause)) && sql.startsWith("ALTER TABLE appointments "))) throw cause;
+      if (!/duplicate column name/i.test(String(cause)) && !(/no such table: appointments/i.test(String(cause)) && /^ALTER TABLE appointments\s/i.test(sql))) throw cause;
     } }
     ready = true;
   }
