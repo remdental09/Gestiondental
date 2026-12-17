@@ -788,8 +788,8 @@ async function noteDigest(body: string) {
 }
 
 async function appointmentAvailability(ownerId: string, day: string, time?: string, minutes = 30) {
-  const appointments = await loadBoxAppointments(ownerId, day, day);
-  const blocks = blocksOn(await listBlocks(ownerId, day, day), day);
+  const [appointments, rawBlocks] = await Promise.all([loadBoxAppointments(ownerId, day, day), listBlocks(ownerId, day, day)]);
+  const blocks = blocksOn(rawBlocks, day);
   const start = time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null;
   const overlaps = (from: string, duration: number) => {
     const other = Number(from.slice(0, 2)) * 60 + Number(from.slice(3));
@@ -798,7 +798,7 @@ async function appointmentAvailability(ownerId: string, day: string, time?: stri
   const busy = appointments.filter(item => item.status !== "cancelada" && item.status !== "reagendada");
   const conflicts = busy.filter(item => overlaps(item.start, item.minutes));
   const blocked = blocks.filter(item => overlaps(item.start, Number(item.end.slice(0, 2)) * 60 + Number(item.end.slice(3)) - Number(item.start.slice(0, 2)) * 60 - Number(item.start.slice(3))));
-  return { day, time: time ?? null, minutes: time ? minutes : null, available: start === null ? null : conflicts.length === 0 && blocked.length === 0, busy: busy.map(item => ({ start: item.start, minutes: item.minutes, source: item.source, boxId: item.boxId })), blocks: blocks.map(item => ({ start: item.start, end: item.end, boxId: item.boxId })), conflicts: conflicts.length, blocked: blocked.length };
+  return { appointments, availability: { day, time: time ?? null, minutes: time ? minutes : null, available: start === null ? null : conflicts.length === 0 && blocked.length === 0, busy: busy.map(item => ({ start: item.start, minutes: item.minutes, source: item.source, boxId: item.boxId })), blocks: blocks.map(item => ({ start: item.start, end: item.end, boxId: item.boxId })), conflicts: conflicts.length, blocked: blocked.length } };
 }
 
 type Place = { boxId: number | null; box: string | null; professionalId: number | null; professional: string | null };
@@ -870,7 +870,7 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
     const acceptOverlap = input.acceptOverlap === true;
     const place = await placeFor(ownerId, input);
     if ("error" in place) return { changed: false, ...place };
-    const availability = await appointmentAvailability(ownerId, day, time, minutes);
+    const { availability } = await appointmentAvailability(ownerId, day, time, minutes);
     const others = (availability.conflicts ?? 0) - (current.day === day && overlapsSelf(current, time, minutes) ? 1 : 0);
     const crossing = others > 0 || (availability.blocked ?? 0) > 0 || !refreshed;
     if (crossing && !acceptOverlap) return { changed: false, needsOverlapConfirmation: true, message: overlapMessage({ conflicts: Math.max(0, others), blocked: availability.blocked }, !refreshed) };
@@ -938,8 +938,9 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
       .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
       .catch(() => "failed" as const);
-    const availability = { ...await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes), calendarRefresh, ...(pastTimeNote ? { note: pastTimeNote } : {}) };
-    const slotLoad = time && !pastTimeNote ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes }) : null;
+    const snapshot = await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes);
+    const availability = { ...snapshot.availability, calendarRefresh, ...(pastTimeNote ? { note: pastTimeNote } : {}) };
+    const slotLoad = time && !pastTimeNote ? dayLoad(snapshot.appointments, { time, minutes }) : null;
     if (name === "get_appointment_availability") return slotLoad ? { ...availability, dayLoad: slotLoad } : availability;
     if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability, ...(slotLoad ? { dayLoad: slotLoad } : {}) };
     // Agenda completa por voz (14-dic-2026, Luis): como en la Agenda, se puede agendar a un paciente nuevo (ficha mínima con nombre
@@ -990,7 +991,8 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason, ...(place.professional ? { professional: place.professional } : {}), ...(place.box ? { box: place.box } : {}) }, patientName, patientId).catch(() => "error" as const);
     const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string }>();
     // Aviso (no veto): cuántos pacientes hay antes y después de la franja en que quedó la cita.
-    const load = persisted ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes, excludeKey: `app:${saved.id}` }) : null;
+    // La carga de otros pacientes es orientativa, del mismo snapshot previo a guardar. La cita sí se relee de forma independiente.
+    const load = persisted ? slotLoad : null;
     return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok", ...(place.box ? { box: place.box } : {}), ...(place.professional ? { professional: place.professional } : {}), ...(acceptOverlap && crossing ? { overbooked: true } : {}), ...(isNew ? { newPatientCreated: true, patientId, pending: "Ficha mínima con nombre" + (phone ? " y teléfono" : "") + ": completa RUT y demás datos en «Editar datos»." } : {}), ...(load ? { dayLoad: load } : {}) };
   }
   if (name === "save_periodontal_exam") return savePeriodontalExam(ownerId, input, verifyWriteIdentity);

@@ -94,6 +94,7 @@ export function screenActivity(name: string, args: Args, current?: LiveScreen): 
     const search = name === "find_patient" && typeof args.query === "string" ? args.query.trim().slice(0, 180) : "";
     return { label: section[0], target: { kind: "section", section: section[1], ...(search ? { search } : {}) } };
   }
+  if (name === "get_appointment_availability" && args.boxesOnly === true) return { label: "Consultar boxes habilitados" };
   const agenda = agendaActions.get(name);
   if (agenda) {
     const day = args.day === "hoy" ? todayInChile() : args.day ?? args.date ?? args.from;
