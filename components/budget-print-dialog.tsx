@@ -168,11 +168,12 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     finally {setBusy("");}
   };
   const downloadPdf = () => {
-    if (!pdfUrl || !actions.canDownload) return;
+    if (!pdfUrl || !actions.canDownload) return false;
     const link = document.createElement("a");
     link.href = pdfUrl; link.download = `${budget.isAlternative ? "Alternativa-de-tratamiento" : "Presupuesto-de-tratamiento"}-${budget.id}.pdf`;
     document.body.appendChild(link); link.click(); link.remove();
-    setNotice({ kind: "ok", text: "PDF descargado. Revisa tus descargas." });
+    setNotice({ kind: "ok", text: "Descarga del PDF solicitada. Revisa tus descargas." });
+    return true;
   };
   /**
    * Imprime exactamente el PDF que se está viendo. Safari y los teléfonos no imprimen un PDF incrustado (salen hojas en blanco
@@ -180,16 +181,18 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
    */
   const canPrint = actions.canDownload && loadedUrl === pdfUrl;
   const printPdf = () => {
-    if (!pdfUrl || !canPrint) return;
+    if (!pdfUrl || !canPrint) return {ok:false,printRequested:false,message:"La vista del PDF no está lista."};
     const ua = navigator.userAgent;
     const embeddedPrintWorks = !/iPhone|iPad|iPod|Android|Mobile/i.test(ua) && !(/Safari/i.test(ua) && !/Chrome|Chromium|Edg|CriOS|FxiOS/i.test(ua));
     try {
       const frame = frameRef.current?.contentWindow;
       if (!embeddedPrintWorks || !frame) throw new Error("abrir aparte");
       frame.focus(); frame.print();
+      return {ok:true,printRequested:true,message:"Impresión solicitada al dispositivo. Elige la impresora local en el diálogo."};
     } catch {
       const tab = window.open(pdfUrl, "_blank");
       setNotice(tab ? { kind: "ok", text: "Abrí el PDF en otra pestaña: imprímelo desde ahí (botón compartir o imprimir)." } : { kind: "error", text: "El navegador bloqueó la ventana. Usa «Abrir el PDF en una pestaña nueva» e imprime desde ahí." });
+      return {ok:!!tab,printRequested:false,viewerOpened:!!tab,message:tab?"PDF abierto en el visor. Selecciona Imprimir.":"El navegador bloqueó la ventana. Usa el enlace Abrir el PDF en una pestaña nueva."};
     }
   };
   const saveFormat = async () => {
@@ -270,6 +273,12 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
       if(args.mode!==mode){if(preparing.current||sending.current||busy==="save"||busy==="share")return {pending:true,message:"Hay una operación en curso."};voiceReview.current=null;chooseMode(args.mode);return {pending:true,message:"Preparando el formato solicitado."};}
       return {shown:!!pdfUrl&&loadedUrl===pdfUrl&&inSync&&!undrawn&&!problem,pending:!problem&&(!pdfUrl||loadedUrl!==pdfUrl||!inSync),budgetId,mode,message:problem??(undrawn?"No se pudo dibujar el PDF.": "Consulta el estado de la vista previa antes de enviar.")};
     }
+    if(name==="output_budget_pdf"){
+      if(args.mode!==mode||!["printer","pdf"].includes(String(args.destination)))return {ok:false,message:"Comprueba el formato y destino del PDF exacto."};
+      if(!actions.canDownload||!pdfUrl||loadedUrl!==pdfUrl||!inSync||undrawn||problem||busy!==""||dirty)return {ok:false,message:"La vista exacta no está lista o tiene cambios de diseño sin guardar. Revisa el PDF antes de imprimir."};
+      if(args.destination==="printer")return printPdf();
+      try{const requested=downloadPdf();return {ok:requested,downloadRequested:requested,budgetId,mode,message:requested?"PDF generado. Descarga solicitada.":"No se pudo solicitar la descarga."};}catch{return {ok:false,downloadRequested:false,message:"El navegador no permitió la descarga."};}
+    }
     if(uncertainDelivery.current)return {sent:false,uncertain:true,message:"Hay un envío sin confirmar. Revisa el correo enviado antes de volver a enviarlo."};
     // The review is consumed synchronously before the POST. A replay must not wait for React to render.
     if(name==="send_budget_email"&&(!voiceReview.current||!targetRef.current||voiceReview.current.id!==args.reviewId))return {ok:false,sent:false,message:"La autorización ya fue utilizada o no está vigente. No se envió otro correo."};
@@ -286,7 +295,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     if(name!=="send_budget_email"||!target||!matchesBudgetMailReview(voiceReview.current,{id:args.reviewId,mode,...documentProof,...target,requestToken:requestToken.current}))return {sent:false,message:"Cambió el PDF o venció la revisión. Prepara nuevamente el correo."};
     if(!approved)return {sent:false,question:`¿Envío el presupuesto número ${budgetId}, formato ${modes.find(m=>m.value===mode)?.title}, al correo ${readEmailAloud(target.to)}?`};
     return sendNow();
-  }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,documentProof,busy,rendering,drawing,target,allUndefined,dirty,onClose]);
+  }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,actions.canDownload,canPrint,documentProof,busy,rendering,drawing,target,allUndefined,dirty,onClose]);
   const blockSend = canEdit && dirty;
 
   return <>

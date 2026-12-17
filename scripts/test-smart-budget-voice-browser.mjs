@@ -47,6 +47,25 @@ try{
    throw Error("La vista real del PDF no quedó lista: "+mode);
   };
   await waitPreview("detailed");
+  assert.equal((await voice("output_budget_pdf",{patientId:78,mode:"detailed",destination:"pdf"})).ok,false);
+  assert.equal((await voice("output_budget_pdf",{mode:"total",destination:"pdf"})).ok,false);
+  const [download,output]=await Promise.all([page.waitForEvent("download"),voice("output_budget_pdf",{mode:"detailed",destination:"pdf"})]);
+  assert.equal(output.downloadRequested,true,JSON.stringify(output));
+  assert.match(download.suggestedFilename(),/99\.pdf$/);
+  assert.equal(sent,0);
+  // Intercept the print/viewer handoff: no physical printer and no real popup in this test.
+  await page.evaluate(()=>{
+    window.fixturePrintCalls=0;window.fixtureViewerCalls=0;
+    window.fixtureOriginalOpen=window.open;
+    window.open=()=>{window.fixtureViewerCalls++;return window;};
+    const frame=document.querySelector('iframe[title="Vista previa del presupuesto en PDF"]');
+    try{if(frame?.contentWindow){frame.contentWindow.focus=()=>{};frame.contentWindow.print=()=>{window.fixturePrintCalls++;};}}catch{}
+  });
+  const print=await voice("output_budget_pdf",{mode:"detailed",destination:"printer"});
+  assert.ok(print.printRequested===true||print.viewerOpened===true,JSON.stringify(print));
+  assert.equal(print.printed,undefined);
+  await page.evaluate(()=>{window.open=window.fixtureOriginalOpen;});
+  assert.equal(sent,0);
   assert.equal((await voice("prepare_budget_email",{patientId:78})).ok,false);
   const prep=await voice("prepare_budget_email");assert.equal(prep.prepared,true);assert.equal(prep.to,"paciente@example.test");
   const question=await voice("send_budget_email",{reviewId:prep.reviewId});assert.equal(question.needsVoiceConfirmation,true,JSON.stringify(question));assert.equal(sent,0);
