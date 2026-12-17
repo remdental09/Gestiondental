@@ -17,25 +17,33 @@ test("receta dictada: emitir o imprimir va directo, sin cribado farmacológico n
  }
  assert.equal(f.calls.length,0);
 });
-test("receta por correo: una sola autorización breve, sin recitar folio ni destinatario",async()=>{
- const f=fixture(),first=await f.prepare(args);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,undefined);assert.equal(first.result.clinicalAlerts,undefined);assert.equal(first.result.question,"Receta completa. ¿La envío?");assert.doesNotMatch(first.result.question,/fundamento|alerta/i);
- assert.ok(f.calls.every(u=>u.startsWith("/api/documentos/enviar")));
- const approved=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(approved.ok,true);assert.equal(approved.confirmedTo,"fiction@example.invalid");
- const replay=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(replay.ok,false);
+test("receta completa por correo: la orden explícita autoriza en una sola llamada",async()=>{
+ const f=fixture(),out=await f.prepare(args);
+ assert.equal(out.ok,true);assert.equal(out.confirmedTo,"fiction@example.invalid");
+ assert.equal(out.result,undefined);assert.equal(f.calls.length,1);
 });
-for(const change of ["recipient","content"]){
- test("no reutiliza confirmación después de cambiar "+change,async()=>{const f=fixture(),first=await f.prepare(args);f[change]("other@example.invalid");const next=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(next.ok,false);});
-}
+test("la receta ya emitida también va directa",async()=>{
+ const out=await prepareLiveDocumentDelivery(args,{...doc,status:"emitido"},patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
+ assert.equal(out.ok,true);assert.equal(out.confirmedTo,"fiction@example.invalid");
+});
 test("folio ajeno se bloquea",async()=>{
  assert.equal((await prepareLiveDocumentDelivery(args,doc,{id:2,name:"Otro ficticio"})).ok,false);
 });
-test("receta emitida: el sí vale aunque Niza repita la llamada con otros detalles (una sola pregunta)",async()=>{
- const f=fixture(),emitted={...doc,status:"emitido"},prep=a=>prepareLiveDocumentDelivery(a,emitted,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
- const first=await prep({kind:"receta",email:true});assert.equal(first.ok,false);assert.equal(first.result.question,"Receta completa. ¿La envío?");
- const approved=await prep({kind:"receta",email:true,emit:true,print:true,documentId:7,confirmationId:first.result.confirmationId});
- assert.equal(approved.ok,true);assert.equal(approved.confirmedTo,"fiction@example.invalid");
+test("sin correo válido no se autoriza envío directo",async()=>{
+ const out=await prepareLiveDocumentDelivery(args,doc,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:""}})));
+ assert.equal(out.ok,false);assert.equal(out.result.emailed,false);
 });
-
+for(const change of ["recipient","content"]){
+ test("otros documentos invalidan autorización si cambia "+change,async()=>{
+  let current={...doc,kind:"certificado"},recipient="fiction@example.invalid";
+  const prepare=a=>prepareLiveDocumentDelivery(a,current,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:recipient}})));
+  const a={...args,kind:"certificado"};const first=await prepare(a);assert.equal(first.ok,false);
+  if(change==="recipient")recipient="other@example.invalid";else current={...current,content:'{"motivo":"Otro"}'};
+  const next=await prepare({...a,confirmationId:first.result.confirmationId});assert.equal(next.ok,false);
+  const approved=await prepare({...a,confirmationId:next.result.confirmationId});assert.equal(approved.ok,true);
+  const replay=await prepare({...a,confirmationId:next.result.confirmationId});assert.equal(replay.ok,false);
+ });
+}
 test("receta incompleta no afirma que está completa ni solicita autorización de envío",async()=>{
  const incomplete={...doc,content:JSON.stringify({medicamentos:JSON.stringify([{nombre:"Medicamento de prueba"}])})};
  const r=await prepareLiveDocumentDelivery(args,incomplete,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
