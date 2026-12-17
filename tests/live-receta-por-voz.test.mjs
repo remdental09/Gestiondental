@@ -166,8 +166,10 @@ test('vía dicha de cualquier forma (Luis, 17-dic-2026: «no encontraba la vía 
   const cases = { 'oral': 'oral', 'vía oral': 'oral', 'por boca': 'oral', 'tomado': 'oral', 'la vía es oral': 'oral', 'es oral nomás': 'oral',
     'tópico': 'tópica', 'local': 'tópica', 'en gel': 'tópica', 'tópica en la encía': 'tópica',
     'enjuague': 'enjuague bucal', 'colutorio': 'enjuague bucal', 'buches': 'enjuague bucal',
-    'bajo la lengua': 'sublingual', 'inyectable': 'intramuscular', 'subcutáneo': 'subcutánea', 'intravenoso': 'intravenosa' };
+    'bajo la lengua': 'sublingual', 'intramuscular': 'intramuscular', 'subcutáneo': 'subcutánea', 'intravenoso': 'intravenosa' };
   for (const [said, via] of Object.entries(cases)) assert.equal(spokenVia(said, true), via, said);
+  // «Inyectable» no dice cuál vía: no se elige una (revisión Codex, PR 995).
+  assert.equal(spokenVia('inyectable', true), '');
   // Un medicamento completo no es una respuesta de vía.
   assert.equal(spokenVia('amoxicilina 500 mg vía oral', true), '');
   assert.equal(parseSpokenMedication('lidocaína gel tópico').via, 'tópica');
@@ -188,6 +190,13 @@ test('la respuesta a «¿por qué vía?» completa el medicamento y nunca le cam
   const unclear = applyLiveDocument('receta', base, { medications: [{ numero: 1, dictado: 'mmm' }] }, []);
   assert.equal(editableRows(unclear.content.medicamentos)[0].nombre, 'Amoxicilina 500 mg');
   assert.match(unclear.problems[0], /¿Por qué vía\?/);
+  // «Inyectable» pide precisar la vía, ya sea dictado o explícito.
+  for (const answer of [{ numero: 1, dictado: 'inyectable' }, { dictado: 'inyectable' }, { numero: 1, via: 'inyectable' }]) {
+    const vague = applyLiveDocument('receta', base, { medications: [answer] }, []);
+    assert.equal(editableRows(vague.content.medicamentos)[0].via, '', JSON.stringify(answer));
+    assert.equal(editableRows(vague.content.medicamentos)[0].nombre, 'Amoxicilina 500 mg');
+    assert.match(vague.problems.join(' '), /intramuscular, intravenosa o subcutánea/, JSON.stringify(answer));
+  }
   // Cambiar el nombre sigue siendo posible, de forma explícita.
   const renamed = applyLiveDocument('receta', base, { medications: [{ numero: 1, nombre: 'Amoxicilina 875 mg' }] }, []);
   assert.equal(editableRows(renamed.content.medicamentos)[0].nombre, 'Amoxicilina 875 mg');

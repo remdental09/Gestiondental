@@ -111,13 +111,18 @@ const VIA_ANSWER: Array<[RegExp, string]> = [
   [/^(?:(?:en )?enjuagues?|colutorios?|buches?|gargaras?|(?:en )?colutorio)$/, "enjuague bucal"],
   [/^(?:local(?:mente)?|(?:en )?(?:gel|crema|pomada|unguento)|(?:sobre|en) (?:la )?(?:encia|lesion|zona|piel|mucosa)|cutane[ao]|aplicad[ao])$/, "tópica"],
   [/^(?:tomad[ao]|por boca|boca|vo|v o|tragad[ao]|en (?:comprimidos?|capsulas?|pastillas?))$/, "oral"],
-  [/^(?:inyectable|inyeccion|inyectad[ao]|im|i m)$/, "intramuscular"],
+  [/^(?:im|i m)$/, "intramuscular"],
   [/^(?:en la vena|vena|ev|e v|iv|i v)$/, "intravenosa"],
   [/^(?:nebulizacion|nebulizad[ao]|nebulizador)$/, "nebulización"],
   [/^(?:parches?|en parches?)$/, "transdérmica"],
   [/^(?:gotas en (?:los |el )?ojos?|en (?:los |el )?ojos?)$/, "ocular"],
   [/^(?:gotas en (?:los |el )?oidos?|en (?:los |el )?oidos?)$/, "ótica"],
 ];
+
+/** «Inyectable» no dice la vía: hay que preguntar cuál (intramuscular, intravenosa o subcutánea). */
+const INJECTION_ONLY = /^(?:(?:via|por via|es|la via es)\s+)*(?:inyectables?|inyeccion(?:es)?|inyectad[ao]|en inyeccion|parenteral)$/;
+export const vagueInjection = (text: unknown) => INJECTION_ONLY.test(fold(String(text ?? "")).replace(/[^a-z0-9ñ ]+/g, " ").replace(/\s+/g, " ").trim());
+const INJECTION_QUESTION = "«Inyectable» no indica la vía: pregunta si es intramuscular, intravenosa o subcutánea.";
 
 /**
  * Vía dicha → una de las del formulario. `answer` = la frase es solo la respuesta a «¿por qué vía?»: admite además
@@ -307,12 +312,13 @@ export function applyLiveDocument(kind: LiveDocumentKind, content: ClinicalDocum
       }
       if (explicit.unidad && !DOSE_UNITS[explicit.unidad]) { const key = unitKey(fold(explicit.unidad)) || DOSE_UNIT_KEYS.find(unit => fold(unit) === fold(explicit.unidad!)); if (key) explicit.unidad = key; else { problems.push(`No conozco la unidad «${explicit.unidad}». Pregunta: comprimido, cápsula, ml, gotas, sobre, enjuague…`); delete explicit.unidad; } }
       for (const key of ["cadaUnidad", "duracionUnidad"] as const) if (explicit[key] && !TIME_UNITS[explicit[key]!]) { const time = timeKey(fold(explicit[key]!)); if (time) explicit[key] = time; else delete explicit[key]; }
+      if (explicit.via && vagueInjection(explicit.via)) { delete explicit.via; problems.push(INJECTION_QUESTION); }
       if (explicit.via) explicit.via = spokenVia(explicit.via, true) || explicit.via;
       let number = Number(item.numero);
       // Respuesta suelta («oral») sin número: completa el medicamento que se estaba preguntando, no abre uno nuevo
       // (antes quedaba una fila 2 con solo la vía y la fila 1 seguía sin vía, así que Niza la volvía a pedir).
       const answerOnly = typeof item.dictado === "string" ? spokenVia(item.dictado, true) : "";
-      if (!(Number.isInteger(number) && number >= 1) && !explicit.nombre && (!heard.nombre || answerOnly)) {
+      if (!(Number.isInteger(number) && number >= 1) && !explicit.nombre && (!heard.nombre || answerOnly || vagueInjection(item.dictado))) {
         const open = rows.findIndex(row => row.nombre.trim() && medicationPending(row).length > 0);
         if (open >= 0) number = open + 1;
       }
@@ -322,6 +328,7 @@ export function applyLiveDocument(kind: LiveDocumentKind, content: ClinicalDocum
       if (target?.nombre.trim() && !explicit.nombre && heard.nombre) {
         const said = String(item.dictado);
         delete heard.nombre;
+        if (vagueInjection(said)) { problems.push(INJECTION_QUESTION); continue; }
         if (answerOnly) heard.via = answerOnly;
         else if (!Object.keys(heard).length && !Object.keys(explicit).length) {
           const pending = medicationPending(target)[0];
@@ -433,7 +440,7 @@ export const liveDocumentFunctions = [{
         unidad: { type: "string", description: "comprimido, cápsula, tableta, sobre, gota, ml, cucharadita, enjuague, aplicación…" },
         cada: { type: "string" }, cadaUnidad: { type: "string", enum: ["hora", "día", "semana", "mes"] },
         duracion: { type: "string" }, duracionUnidad: { type: "string", enum: ["día", "semana", "mes", "año"] },
-        via: { type: "string", description: "Vía tal como la dijo: «oral», «por boca», «tópica», «local», «en gel», «enjuague», «sublingual», «bajo la lengua», «inyectable»… La herramienta la lleva a la lista del formulario; no la elijas tú ni la busques en pantalla." }, indicaciones: { type: "string", description: "Por ejemplo «después de las comidas»" },
+        via: { type: "string", description: "Vía tal como la dijo: «oral», «por boca», «tópica», «local», «en gel», «enjuague», «sublingual», «bajo la lengua», «intramuscular»… («inyectable» solo no basta: la herramienta pide precisar). La herramienta la lleva a la lista del formulario; no la elijas tú ni la busques en pantalla." }, indicaciones: { type: "string", description: "Por ejemplo «después de las comidas»" },
       }, additionalProperties: false } },
       removeMedication: { type: "integer", minimum: 1, description: "Quita ese medicamento de la receta" },
       instrucciones: { type: "string", description: "Receta o receta magistral: instrucciones al paciente" },
