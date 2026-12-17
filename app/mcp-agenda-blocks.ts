@@ -6,28 +6,6 @@ import { addDays, appointmentBlockingBlock, blockOccursOn, checkBlock, type Agen
 const date = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v + "T12:00:00Z")) && new Date(v + "T12:00:00Z").toISOString().slice(0, 10) === v;
 const id = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const clean = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
-const readAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-const writeAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
-const rangeProps = { from: { type: "string", description: "Fecha inicial AAAA-MM-DD, Chile" }, to: { type: "string", description: "Fecha final AAAA-MM-DD, inclusive" }, offset: { type: "integer", minimum: 0 } };
-const blockProps = {
-  day: { type: "string", description: "Primer día AAAA-MM-DD, Chile" },
-  start: { type: "string", description: "Hora inicial HH:MM. Día completo: 00:00" },
-  end: { type: "string", description: "Hora final HH:MM. Día completo: 24:00" },
-  scope: { type: "string", enum: ["all", "box"], description: "all solo si el profesional pide bloquear toda la agenda de la clínica; box para un box concreto. No adivinar." },
-  boxId: { type: "integer", description: "ID real del box cuando scope=box; consulta list_agenda_blocks para conocer los boxes" },
-  reason: { type: "string", description: "Motivo explícito dictado por el profesional, obligatorio" },
-  note: { type: "string" },
-  repeat: { type: "string", enum: ["none", "daily", "weekly"], description: "daily para varios días consecutivos; weekly cada semana" },
-  until: { type: "string", description: "Último día de la repetición AAAA-MM-DD" },
-};
-const required = ["day", "start", "end", "scope", "reason"];
-export const agendaBlockTools = [
-  { name: "list_agenda_blocks", title: "Consultar bloqueos de agenda", description: "Lista bloqueos activos que ocurren en el rango y los boxes del espacio. Cada bloqueo incluye su revisión y el alcance exacto. Sigue nextOffset. No modifica agenda.", inputSchema: { type: "object", properties: rangeProps, required: ["from", "to"], additionalProperties: false }, annotations: readAnnotations },
-  { name: "preview_agenda_block", title: "Revisar bloqueo y citas afectadas", description: "Antes de bloquear, valida motivo, fechas, horas y alcance. Muestra cantidad de citas o eventos afectados sin cancelarlos y devuelve previewToken. Informa si Google solo se comprobó por copia importada. No escribe.", inputSchema: { type: "object", properties: blockProps, required, additionalProperties: false }, annotations: readAnnotations },
-  { name: "create_agenda_block", title: "Bloquear agenda", description: "Usa exactamente los datos normalizados de preview_agenda_block, su previewToken y boxName. Informa antes si hay citas afectadas y que ninguna se cancela ni se mueve. Pide autorización expresa; si cambió la agenda, vuelve a revisar y confirmar. No crea eventos Google.", inputSchema: { type: "object", properties: { ...blockProps, boxName: { type: "string" }, previewToken: { type: "string" }, confirmed: { type: "boolean" } }, required: [...required, "boxName", "previewToken", "confirmed"], additionalProperties: false }, annotations: writeAnnotations },
-  { name: "remove_agenda_block", title: "Desbloquear agenda", description: "Primero lista bloqueos. Selecciona el ID y revisión exactos; copia fecha, horas, motivo, nombre del box, repetición y término del bloqueo listado. Si es recurrente solo permite retirar toda la serie con autorización expresa; no uses esta herramienta para retirar una sola ocurrencia o un tramo. No cambia citas ni Google.", inputSchema: { type: "object", properties: { blockId: { type: "integer" }, revision: { type: "string" }, removeScope: { type: "string", enum: ["single", "series"] }, day: blockProps.day, start: blockProps.start, end: blockProps.end, reason: blockProps.reason, repeat: blockProps.repeat, until: blockProps.until, boxName: { type: "string" }, confirmed: { type: "boolean" } }, required: ["blockId", "revision", "removeScope", "day", "start", "end", "reason", "repeat", "boxName", "confirmed"], additionalProperties: false }, annotations: writeAnnotations },
-];
-
 async function fingerprint(value: unknown) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
