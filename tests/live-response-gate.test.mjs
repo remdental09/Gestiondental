@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "../lib/live-response-gate.ts";
+import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField, liveProviderErrorOrigin } from "../lib/live-response-gate.ts";
 import { readFileSync } from "node:fs";
 
 test("continuation waits for both active response and all queued tools, then emits once", () => {
@@ -51,4 +51,12 @@ test("panel routes normal, confirmation-blocked and queue-error outputs through 
   assert.match(panel,/continuation\.flush\(activeResponseIdsRef\.current\.size, pendingOutputs\)/);
   assert.match(panel,/pendingOutputs = Math\.max\(0, pendingOutputs - 1\);\s*flushContinuation\(\)/);
   assert.match(panel,/releaseOutput\(\);\s*\/\/ La vista de una lectura/);
+});
+
+test("diagnostica invalid_value sin exponer texto del paciente",()=>{
+ assert.equal(liveProviderErrorOrigin({type:"error",client_event_id:"speakdent_engine_2"}),"motor");
+ assert.equal(liveProviderErrorOrigin({type:"error",error:{event_id:"speakdent_reasoning_1"}}),"razonamiento");
+ assert.equal(liveProviderErrorOrigin({type:"error",event_id:"private-user-data"}),"");
+ assert.equal(liveProviderErrorField("item.call_id"),"item.call_id");
+ assert.equal(liveProviderErrorField("private.patient.name"),"");
 });
