@@ -10,6 +10,10 @@ test("agendar una cita de un paciente envía la duración elegida y el servidor 
   const route = read("app/api/clinical/route.ts");
   const add = route.slice(route.indexOf('action === "addAppointment"'), route.indexOf('action === "addPayment"'));
   assert.match(add, /isAppointmentMinutes\(rawMinutes\)/);
-  assert.match(add, /UPDATE appointments SET minutes = \?/);
+  // La duración y el box ahora se guardan en una sola sentencia, protegida contra bloqueos concurrentes.
+  assert.match(add, /INSERT INTO appointments \(owner_id, patient_id, day, time, reason, created_at, minutes, box_id\) SELECT/);
+  assert.match(add, /WHERE \$\{guard\.sql\} RETURNING id/);
+  assert.match(add, /\.bind\(ownerId, patientId, day, time, reason, now\(\), minutes, boxRow\?\.id \?\? null, \.\.\.guard\.params\)/);
+  assert.doesNotMatch(add, /UPDATE appointments SET minutes = \?/);
   assert.match(add, /pushAppointmentToGoogle\(ownerId, \{ id: a\.id, day, time, reason, \.\.\.\(minutes \? \{ minutes \} : \{\}\)/);
 });
