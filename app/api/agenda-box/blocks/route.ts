@@ -1,5 +1,6 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { listBlocks } from "@/app/agenda-box-db";
+import { database as professionalDatabase } from "@/app/professionals-db";
 import { listBoxes } from "@/app/box-db";
 import { addDays, isIsoDay } from "@/lib/agenda-box";
 
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const from = searchParams.get("from"), to = searchParams.get("to");
   if (!isIsoDay(from) || !isIsoDay(to) || to < from || to > addDays(from, 41)) return Response.json({ error: "Rango inválido." }, { status: 400, headers });
-  const [blocks, boxes] = await Promise.all([listBlocks(user.userId, from, to), listBoxes(user.userId)]);
+  const [blocks, boxes, professionals] = await Promise.all([listBlocks(user.userId, from, to), listBoxes(user.userId), professionalDatabase().then(db => db.prepare("SELECT id, name, active FROM professionals WHERE owner_id = ? ORDER BY name").bind(user.userId).all<{ id: number; name: string; active: number }>()).then(r => r.results.map(p=>({...p,active:p.active===1})))]);
   if (blocks.length >= 500) return Response.json({ error: "Demasiados bloqueos para mostrar el rango completo." }, { status: 409, headers });
-  return Response.json({ blocks, boxes: boxes.map(({ id, name, enabled }) => ({ id, name, enabled })) }, { headers });
+  return Response.json({ blocks, professionals, boxes: boxes.map(({ id, name, enabled }) => ({ id, name, enabled })) }, { headers });
 }
