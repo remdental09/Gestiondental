@@ -65,7 +65,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
-import { liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
+import { AGENDA_WRITE_TOOLS, agendaWriteIntent, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { LiveResumeJournal } from "@/lib/live-resume-journal";
 import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
@@ -336,6 +336,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       appendChat("user",text,"text"); setChatText(""); setError("");
       utteranceRef.current=text.slice(-600);
       resumeJournal.current.heard(text);
+      if (agendaWriteIntent(text)) setTask({ kind: "agenda", at: Date.now() });
       awaitingAnswerRef.current=false; activityRef.current=true;
       lastActivityAtRef.current=Date.now(); userSaidAtRef.current=Date.now(); markWork();
       requestChatResponseRef.current();
@@ -1098,6 +1099,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const item = inner?.item;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
+            if (AGENDA_WRITE_TOOLS.has(item.name)) setTask({ kind: "agenda", at: Date.now() });
             pendingCallsRef.current += 1;
             pendingOutputs += 1;
             let outputReleased = false;
@@ -1946,7 +1948,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
         if (message.type === "input_audio_buffer.speech_started") utteranceRef.current = "";
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") utteranceRef.current = (utteranceRef.current + message.delta).slice(-600);
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") resumeJournal.current.heard(said); if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }
@@ -1955,7 +1957,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // silencio mientras Niza seguía trabajando (segundo reporte de Luis, 15-dic-2026). El tope de 3 min cubre lo colgado.
         let recoveredContinuation = false;
         if (message.type === "error") {
-          delegatingRef.current = false;
+          // Los rechazos de ajustes de sesión no son el fin de una delegación independiente.
+          const providerError = message.error as { event_id?: unknown } | undefined;
+          const rejectedEvent = providerError?.event_id ?? message.client_event_id ?? message.event_id;
+          if (typeof rejectedEvent !== "string" || !/^speakdent_(?:reasoning|engine)_/.test(rejectedEvent)) delegatingRef.current = false;
           recoveredContinuation = continuation.reject(message, activeResponseIdsRef.current.size);
           awaitingToolReplyRef.current = continuation.waiting;
           responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
@@ -1981,7 +1986,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const code = liveProviderErrorCode(detail.code);
           const param = liveProviderErrorField(detail.param);
           console.warn("[niza-live-event]", { code, param, recoveredContinuation });
-          if (!recoveredContinuation) { completeChat(true); setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "")); }
+          if (!recoveredContinuation) {
+            const safeDetail = [code || "unknown", param.replace(/\[\]/g, "")].filter(Boolean).join(" ");
+            try { recordLiveFailure({ tool: "error_gpt_live", screen: describeScreen(screenRef.current), message: safeDetail, names: screenRef.current?.patient ? [screenRef.current.patient] : [], technical: true }); } catch { /* el diagnóstico nunca interrumpe la sesión */ }
+            completeChat(true);
+            setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "") + (param ? " Campo: " + param + "." : "") + (taskRef.current?.kind === "agenda" ? " Revisa el resultado en la agenda antes de repetir la operación." : ""));
+          }
         }
         if (message.type === "session.usage.updated" || message.type === "session.closed") {
           const normalized = normalizeLiveUsage(message.usage);
