@@ -295,6 +295,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     });
   };
   const setChatMode = (open:boolean) => {
+    if (!open && chatBusyRef.current) return;
     if (!open && queuedChatRef.current) { queuedChatRef.current=null; setChatConnecting(false); }
     if (!open && voiceStatusRef.current==="connected" && !streamRef.current && micSenderRef.current) {
       // Chat-only startup negotiated an audio sender without capturing the microphone.
@@ -307,16 +308,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (peerRef.current!==peer || micSenderRef.current!==sender || voiceStatusRef.current!=="connected") { releaseMicStream(stream); return; }
         streamRef.current=stream; chatOpenRef.current=false; setChatOpen(false); applyMicGate();
         remoteStreamRef.current?.getAudioTracks().forEach(track=>{track.enabled=true;});
+        const audio=audioRef.current;if(audio)void audio.play().catch(()=>setError("Toca el botón de Niza para escuchar su voz."));
         setError("");
       }).catch(()=>setError("No se pudo activar el micrófono. Puedes seguir escribiendo."));
       return;
     }
-    if (!open && chatBusyRef.current) return;
     chatOpenRef.current = open;
     setChatOpen(open);
     applyMicGate();
     remoteStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !open; });
     if (open) lastActivityAtRef.current = Date.now();
+    else if(audioRef.current)void audioRef.current.play().catch(()=>undefined);
   };
   const sendQueuedChat = () => {
     const text=queuedChatRef.current, channel=channelRef.current;
@@ -857,6 +859,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     heartbeatAtRef.current=0;
     silenceTimerRef.current = window.setInterval(() => {
       if (voiceStatusRef.current !== "connected") return;
+      if (queuedChatRef.current) sendQueuedChat();
       const now = Date.now();
       const working = workingNow();
       const speaking=lastActivityAtRef.current!==null && now-lastActivityAtRef.current<1500;
@@ -1013,7 +1016,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     returnToMicRef.current = false;
     setVoiceStatus("starting");
     try {
-      if (resumesMobileCall) await Promise.race([guardCloseRef.current, new Promise(resolve => window.setTimeout(resolve, 4000))]);
+      if (resumesMobileCall || startsInChat) await Promise.race([guardCloseRef.current, new Promise(resolve => window.setTimeout(resolve, 4000))]);
       if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
       if (!startsInChat && !navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
       const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
@@ -1036,12 +1039,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       else micSenderRef.current=peer.addTransceiver("audio",{direction:"sendrecv"}).sender;
       peer.ontrack = event => {
         if (peerRef.current !== peer) return;
-        remoteStreamRef.current = event.streams[0];
-        event.streams[0]?.getAudioTracks().forEach(track => { track.enabled = !chatOpenRef.current; });
-        if (event.streams[0] && event.track.kind === "audio") voiceHaloRef.current?.attach(event.streams[0], paintVoiceHalo);
+        const remote = event.streams[0] ?? new MediaStream([event.track]);
+        remoteStreamRef.current = remote;
+        remote.getAudioTracks().forEach(track => { track.enabled = !chatOpenRef.current; });
+        if (event.track.kind === "audio") voiceHaloRef.current?.attach(remote, paintVoiceHalo);
         if (!audioRef.current) return;
-        audioRef.current.srcObject = event.streams[0];
-        bindVoiceOutput(audioRef.current, event.streams[0]);
+        audioRef.current.srcObject = remote;
+        bindVoiceOutput(audioRef.current, remote);
         if (!chatOpenRef.current) void audioRef.current.play().catch(() => setError(callResumeConfirmationPendingRef.current ? "Toca el botón de Niza para retomar la conversación." : "Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
       };
 
@@ -2053,7 +2057,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       // 409 en reserva de sesión: no se abrió una voz nueva. Solo reintentar ese conflicto explícito,
       // no errores ambiguos de red ni crédito agotado; el guard de servidor sigue siendo obligatorio.
       for (const delay of [1000, 2000, 4000]) {
-        if (!resumesMobileCall || response.status !== 409 || !orchestratorRef.current.isCurrent(operationEpoch)) break;
+        if ((!resumesMobileCall && !startsInChat) || response.status !== 409 || !orchestratorRef.current.isCurrent(operationEpoch)) break;
         const failure: unknown = await response.clone().json().catch(() => null);
         if (!failure || typeof failure !== "object" || !("error" in failure) || failure.error !== "No se pudo reservar esta conexión de voz. Vuelve a intentarlo.") break;
         await new Promise(resolve => window.setTimeout(resolve, delay));
@@ -2410,8 +2414,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
       {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
       <form className="flex items-end gap-2" onSubmit={event=>{event.preventDefault();submitChat();}}>
-        <textarea rows={2} maxLength={4000} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" enterKeyHint="send" placeholder="Escribe tu consulta…" className="min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-sm" />
-        <button type="submit" disabled={chatBusy || chatConnecting || voiceStatus==="closing" || creditView?.level==="agotado" || !chatText.trim()} className="rounded-lg bg-[#473a6d] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+        <textarea rows={2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className="min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base" />
+        <button type="submit" disabled={chatBusy || chatConnecting || voiceStatus==="closing" || creditView?.level==="agotado" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-lg bg-[#473a6d] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
       </form>
       {!sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para conectar automáticamente.</p>}
     </div>}
