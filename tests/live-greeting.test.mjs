@@ -99,8 +99,8 @@ test('«Niza, despierta» saluda siempre con el nombre, aunque haya hablado hace
 test('la frase de activación abre la sesión marcada como «wake» y el saludo sigue siendo uno solo', () => {
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /useNizaWake\(wakeDevice !== "none" && wakeListensHere\(wakePlace\) && wakeReady, \(\) => \{ void startSession\("wake"\); \}/);
-  assert.match(panel, /const startSession = async \(trigger: "button" \| "wake" = "button"\)/);
-  assert.match(panel, /nizaModeRef\.current, trigger, chat: chatOpenRef\.current \}\)/);
+  assert.match(panel, /const startSession = async \(trigger: "button" \| "wake" = "button", transport: "voice" \| "text" = "voice"\)/);
+  assert.match(panel, /nizaModeRef\.current, trigger \}\)/);
   // Los botones siguen abriendo sin marca (no pasan el evento del clic como trigger).
   assert.doesNotMatch(panel, /onClick=\{startSession\}/);
   // Un solo envío del saludo por sesión: se vacía antes de mandarlo.
