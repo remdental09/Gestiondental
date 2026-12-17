@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { LockKeyhole } from "lucide-react";
 import { agendaBlockLabel, useAgendaBlocks } from "@/components/use-agenda-blocks";
 import { blocksOn, toMinutes } from "@/lib/agenda-box";
 import { addDays, blocksByDay, conflictsWith, formatSpan, formatTime, freeSummary, gridHours, proposedBlock, timeAtOffset, weekMonday, type WeekEvent } from "@/lib/appointment-week";
@@ -58,7 +59,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
             const selected = key === day;
             return (
               <div key={key} className="min-w-0">
-                <div className={`${expanded ? "h-[26px] text-base" : "h-[22px] text-sm"} truncate text-center font-medium ${selected ? "text-[#594775]" : "text-[#6e6b7b]"}`}>{DAY_NAMES[index]} {Number(key.slice(8))}</div>
+                <div className={`${expanded ? "h-[26px] text-base" : "h-[22px] text-xs"} flex items-center justify-center gap-0.5 font-medium ${selected ? "text-[#594775]" : "text-[#6e6b7b]"}`}><span className="truncate">{DAY_NAMES[index]} {Number(key.slice(8))}</span>{onBlockDay&&key>=today&&<button type="button" aria-label={`Bloquear o desbloquear ${DAY_NAMES[index]} ${Number(key.slice(8))}`} title="Bloquear o desbloquear este día" data-testid="appt-week-day-block" className="inline-flex size-5 shrink-0 items-center justify-center rounded text-red-800 hover:bg-red-100" onClick={()=>onBlockDay(key)}><LockKeyhole className="size-3.5"/></button>}</div>
                 <button
                   type="button"
                   aria-label={`Elegir hora el ${DAY_NAMES[index]} ${Number(key.slice(8))}`}
