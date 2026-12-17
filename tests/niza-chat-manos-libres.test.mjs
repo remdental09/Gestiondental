@@ -95,3 +95,18 @@ test('cerrar durante una consulta cancela la solicitud y descarta la respuesta t
   resolve({output:[item('function_call',{call_id:'late',name:'create_appointment',arguments:'{}'})]});await wait();
   assert.ok(!events.some(e=>e.event?.type==='response.output_item.done'));
 });
+
+test('chat de manos libres ocupa la pantalla y mantiene controles de voz compactos',()=>{
+  assert.match(panel,/const expandedChat = floating && launcher && !draft && chatOpen/);
+  assert.match(panel,/expandedChat \? "fixed inset-x-0 top-0[^"]*h-dvh[^"]*overflow-hidden/);
+  assert.match(panel,/data-testid="niza-chat-compact-header"/);
+  assert.match(panel,/aria-label="Cerrar chat escrito y volver al modo de voz"/);
+  assert.match(panel,/data-testid="niza-chat-voice-volume"/);
+  assert.match(panel,/expandedChat \? "min-h-0 flex-1[^"]*overflow-y-auto[^"]*" : "max-h-44/);
+  assert.match(panel,/expandedChat \? "flex shrink-0 items-end gap-2/);
+  assert.match(panel,/window\.visualViewport/);
+  assert.match(panel,/viewport\.addEventListener\("resize",sync\)/);
+  assert.match(panel,/height:chatViewport\.height,top:chatViewport\.top/);
+  assert.match(panel,/chatFollowLatest\.current\) history\.scrollTop = history\.scrollHeight/);
+  assert.match(panel,/item\.role==="user"\?"justify-end":"justify-start"/);
+});
