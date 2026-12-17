@@ -56,7 +56,8 @@ import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, heardWords, isConver
 import { SilenceTrace, silenceSummary, traceLabel } from "@/lib/live-silence-trace";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
-import { waitLiveDocumentHandler } from "@/lib/live-document-bridge";
+import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
+import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
@@ -116,13 +117,15 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onBudgetAction, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyRef=useRef(onSpecialty);
   useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
   const budgetActionRef = useRef(onBudgetAction);
   useEffect(()=>{budgetActionRef.current=onBudgetAction;},[onBudgetAction]);
   const openDocumentsRef = useRef(onOpenDocuments);
   useEffect(() => { openDocumentsRef.current = onOpenDocuments; }, [onOpenDocuments]);
+  const documentPatientRef = useRef(onDocumentPatient);
+  useEffect(() => { documentPatientRef.current = onDocumentPatient; }, [onDocumentPatient]);
   useEffect(()=>watchLiveEdits(document),[]);
   const navigateRef = useRef(onNavigate);
   useEffect(() => { navigateRef.current = onNavigate; }, [onNavigate]);
@@ -1005,13 +1008,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
               const taskStop=retryReasoning||engineCall?undefined:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
+              // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
+              const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
+                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel) : undefined;
+              const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
               let presentedSection: string | undefined;
               // Lecturas en modo con pantalla: la vista se abre después de mandarle el resultado a Niza, mientras ella ya
               // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
               if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall) {
-                const activity = screenActivity(item.name, callArgs, screenRef.current);
+                const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current);
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
                   const present = async (deferred = false) => {
@@ -1058,7 +1065,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
                 const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
-                const routeProblem = imageAlreadySelected ? null : await routeLiveContext(item.name,callArgs,{
+                const routeProblem = imageAlreadySelected || directDoc !== undefined ? null : await routeLiveContext(item.name,callArgs,{
                   screen:()=>screenRef.current,
                   active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
                   blocked:hasPendingWork,
@@ -1070,7 +1077,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
                   return;
                 }
-                if(requiresPatient&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
+                if(requiresPatient&&directDoc===undefined&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
                 if(item.name==="review_clinical_alerts"){
                   const pid=callArgs.patientId;
                   if(typeof pid!=="number"||screenRef.current?.patientId!==pid)output=JSON.stringify({error:"Abre la ficha correcta."});
@@ -1239,6 +1246,25 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       await settle();
                       output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,state:screenState()});
                     }
+                  }
+                } else if (liveDocumentNames.has(item.name) && docTarget?.mode === "blocked") {
+                  output = JSON.stringify({ done: false, blocked: true, message: docTarget.message, state: screenState() });
+                } else if (liveDocumentNames.has(item.name) && directDoc !== undefined) {
+                  // Sin pantalla: no se abre la ficha ni la Documentación; el servidor guarda, emite con QR y envía.
+                  const found = documentPatientRef.current?.(directDoc) ?? { ok: false as const, message: "Los documentos no están disponibles." };
+                  const stillHere = () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open" && (screenRef.current?.patientId === undefined || screenRef.current.patientId === directDoc);
+                  if (!found.ok) output = JSON.stringify({ done: false, message: found.message });
+                  else if (!stillHere()) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
+                  else {
+                    const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts, conversation: channel });
+                    if (typeof result.message === "string") setNavigationMessage(result.message);
+                    const { contentSent, ...shown } = result as Record<string, unknown>;
+                    output = JSON.stringify({ ...shown, state: screenState() });
+                    output = await trace.run("post_read", () => verifyDocumentWrite(callArgs, output, directDoc, async (patientId, documentId) => {
+                      const response = await fetch(`/api/documentos?patientId=${patientId}&id=${documentId}`, { cache: "no-store", credentials: "same-origin" });
+                      if (!response.ok) throw new Error("lectura");
+                      return response.json();
+                    }, contentSent && typeof contentSent === "object" ? contentSent as Record<string, unknown> : null), v => { try { const r = JSON.parse(v); return r.verified === true ? "ok" : r.verificationFailed ? "failed" : "uncertain"; } catch { return "uncertain"; } });
                   }
                 } else if (liveDocumentNames.has(item.name)) {
                   // Receta o certificado por voz: abre «Documentación» de la ficha abierta y deja que el formulario escriba y guarde.
