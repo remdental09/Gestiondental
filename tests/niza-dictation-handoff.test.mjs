@@ -39,7 +39,7 @@ test('handoff invokes ordinary voice close only after leaving dialog scope, with
  const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
  assert.match(panel,/if\(closeAfterHandoff\).*finishSession\(\)/);
  assert.match(panel,/returnToMicRef.current=false;\s*setLauncher\(false\)/);
- assert.match(panel,/DICTATION_HANDOFF_ENABLED&&pendingCallsRef.current===1/);
+ assert.match(panel,/DICTATION_HANDOFF_ENABLED&&\(!mobileSession\|\|mobileDisplayRequestRef\.current\)&&pendingCallsRef.current===1/);
 });
 test('una sola voz: Niza no corta al dictar una evolución y el navegador no anuncia «preparada» con otra voz',()=>{
  // Reporte de un colega (14-dic-2026): «se mareó… luego que terminó apareció otra voz que me decía que estaba listo».
