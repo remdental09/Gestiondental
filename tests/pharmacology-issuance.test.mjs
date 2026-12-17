@@ -47,7 +47,8 @@ test("voz: receta sin cribado; correo con una confirmación ligada a folio y des
  const delivery=readFileSync(new URL("../lib/live-document-delivery.ts",import.meta.url),"utf8");
  assert.match(panel,/prepareLiveDocumentDelivery\(args,saved,patient\)/);
  assert.match(delivery,/confirmArgs=\{action:"email",deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,confirmationId:args.confirmationId\}/);
- assert.match(session,/una sola pregunta por envío/);
+ assert.match(session,/la orden expresa ya autoriza email=true/);
+ assert.match(delivery,/if\(prescription\)return \{ok:true,confirmedTo\}/);
  assert.match(delivery,/takeVoiceConfirmation\("fill_clinical_document",confirmArgs\)/);
  assert.doesNotMatch(delivery,/revision-emision|clinicalAlerts|requiresClinicalReason/);
  assert.match(session,/No exijas revisión en pantalla/);

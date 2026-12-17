@@ -9,15 +9,15 @@ const today = "2026-12-10"; // jueves
 
 test("dictar el recordatorio entero separa texto, día, días antes y frecuencia", () => {
   assert.deepEqual(parseSpokenReminder("Recuérdame 3 días antes que revise los insumos para la cirugía de Ana Prueba el 18 de diciembre, cada día", today),
-    { text: "Revise los insumos para la cirugía de Ana Prueba", eventDay: "2026-12-18", remindDays: 3, repeatEvery: 1, time: null });
+    { text: "Revise los insumos para la cirugía de Ana Prueba", eventDay: "2026-12-18", remindDays: 3, repeatEvery: 1, time: null, eventRepeat: null });
   assert.deepEqual(parseSpokenReminder("avísame tres días antes que tengo que entregar la corona el viernes cada 2 horas", today),
-    { text: "Tengo que entregar la corona", eventDay: "2026-12-11", remindDays: 3, repeatEvery: -2, time: null });
+    { text: "Tengo que entregar la corona", eventDay: "2026-12-11", remindDays: 3, repeatEvery: -2, time: null, eventRepeat: null });
 });
 
 test("mañana, hora dicha, día de la semana y lo que no se dijo queda en null", () => {
-  assert.deepEqual(parseSpokenReminder("Recuérdame que llame al laboratorio mañana a las diez", today), { text: "Llame al laboratorio", eventDay: "2026-12-11", remindDays: null, repeatEvery: null, time: "10:00" });
+  assert.deepEqual(parseSpokenReminder("Recuérdame que llame al laboratorio mañana a las diez", today), { text: "Llame al laboratorio", eventDay: "2026-12-11", remindDays: null, repeatEvery: null, time: "10:00", eventRepeat: null });
   assert.equal(parseSpokenReminder("Recuérdame el miércoles que revise la anestesia de Juan Pérez", today).eventDay, "2026-12-16");
-  assert.deepEqual(parseSpokenReminder("revisar insumos", today), { text: "Revisar insumos", eventDay: null, remindDays: null, repeatEvery: null, time: null });
+  assert.deepEqual(parseSpokenReminder("revisar insumos", today), { text: "Revisar insumos", eventDay: null, remindDays: null, repeatEvery: null, time: null, eventRepeat: null });
   assert.equal(parseSpokenReminder("", today).text, "");
 });
 

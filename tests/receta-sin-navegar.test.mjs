@@ -38,7 +38,7 @@ function server({ approved = true } = {}) {
   return { request, calls, docs };
 }
 
-test("receta completa sin pantalla: dictar, guardar, emitir con QR y enviar con un solo sí", async () => {
+test("receta completa sin pantalla: dictar, guardar, emitir con QR y enviar por orden directa", async () => {
   resetDirectDocument();
   const s = server();
   const first = await runDirectDocument({ kind: "receta", patientId: patient.id, medications: [{ dictado: "amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días vía oral" }] }, patient, { request: s.request });
@@ -51,10 +51,9 @@ test("receta completa sin pantalla: dictar, guardar, emitir con QR y enviar con 
   assert.equal(saved.saved, true);
   assert.ok(saved.documentId);
   assert.equal(directDocumentPatientId(), patient.id, "tras guardar queda el paciente para emitir y enviar");
-  const ask = await runDirectDocument({ kind: "receta", documentId: saved.documentId, email: true }, patient, { request: s.request });
-  assert.equal(ask.question, "Receta completa. ¿La envío?");
-  assert.ok(!s.calls.some(c => c.startsWith("POST /api/documentos/emitir")), "no emite antes del sí");
-  const sent = await runDirectDocument({ kind: "receta", documentId: saved.documentId, email: true, confirmationId: ask.confirmationId }, patient, { request: s.request });
+  assert.ok(!s.calls.some(c=>c==="POST /api/documentos/enviar"));
+  const sent = await runDirectDocument({ kind: "receta", documentId: saved.documentId, email: true }, patient, { request: s.request });
+  assert.equal(s.calls.filter(c=>c==="POST /api/documentos/enviar").length,1);
   assert.equal(sent.emailed, true);
   assert.equal(sent.emitted, true);
   assert.equal(sent.message, "Receta enviada.");
