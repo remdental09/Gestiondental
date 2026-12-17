@@ -399,6 +399,14 @@ export const reportInbox = sqliteTable("report_inbox", {
   mailDate: text("mail_date").notNull().default(""),
 }, table => [index("report_inbox_owner_idx").on(table.ownerId, table.id), index("report_inbox_owner_message_idx").on(table.ownerId, table.messageId)]);
 
+/** Conexiones personales Gmail para importación optativa. */
+export const gmailInboxConnections = sqliteTable("gmail_inbox_connections", {
+  ownerId: text("owner_id").primaryKey(), googleSub: text("google_sub").notNull().unique(), googleEmail: text("google_email").notNull(),
+  refreshTokenCiphertext: text("refresh_token_ciphertext").notNull(), generation: text("generation").notNull(),
+  activatedAt: integer("activated_at").notNull(), scanFrom: integer("scan_from").notNull(), scanUntil: integer("scan_until").notNull().default(0),
+  pageToken: text("page_token").notNull().default(""), lastRunAt: text("last_run_at").notNull().default(""), lastResult: text("last_result").notNull().default(""),
+  leaseId: text("lease_id").notNull().default(""), leaseUntil: integer("lease_until").notNull().default(0),
+});
 /** Correos adicionales desde los que una cuenta puede reenviar informes a informes@speakdent.cl; cada uno se confirma con un código enviado a esa dirección. */
 export const reportInboxSenders = sqliteTable("report_inbox_senders", {
   id: integer("id").primaryKey({ autoIncrement: true }),
