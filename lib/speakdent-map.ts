@@ -23,7 +23,7 @@ export type SpeakdentScreen = {
   slug?: string;
 };
 
-const section = (id: string, purpose: string, aliases: string[] = [], slug?: string): SpeakdentScreen => ({ id, label: id, purpose, aliases, ...(slug ? { slug } : {}) });
+const section = (id: string, purpose: string, aliases: string[] = [], slug?: string, label = id): SpeakdentScreen => ({ id, label, purpose, aliases, ...(slug ? { slug } : {}) });
 const tab = (id: string, label: string, purpose: string, aliases: string[] = [], slug?: string): SpeakdentScreen => ({ id, label, purpose, aliases, ...(slug ? { slug } : {}) });
 
 /** Secciones del menú, en el orden en que se ven. */
@@ -41,7 +41,8 @@ export const SPEAKDENT_SECTIONS = [
   section("Exámenes y pases", "exámenes médicos y pases recibidos, pendientes de asignar", ["examenes", "pases", "interconsultas", "examenes medicos"]),
   section("Aranceles", "precios y prestaciones propias", ["precios", "prestaciones", "valores"]),
   section("Configuración", "clínica, equipo, perfil, conexiones y consumo de Niza", ["ajustes", "configuracion", "perfil"]),
-  section("Documentación", "recetas, órdenes, certificados y consentimientos", ["documentos", "recetas", "certificados", "consentimientos"], "documentos"),
+  // En el menú se llama «Últimos documentos emitidos» (17-dic-2026, Luis): es lo que muestra sin paciente elegido. El id interno sigue igual.
+  section("Documentación", "últimos documentos emitidos y crear recetas, órdenes, certificados y consentimientos", ["documentos", "recetas", "certificados", "consentimientos"], "documentos", "Últimos documentos emitidos"),
   section("Inventario", "insumos y stock de la clínica", ["stock", "insumos"]),
 ] as const satisfies readonly SpeakdentScreen[];
 
@@ -86,6 +87,9 @@ export const resolvePatientTab = (value: unknown): SpeakdentPatientTab | null =>
 /** Ruta visible de cada pantalla; las que no tienen una propia se abren desde Inicio. */
 export const sectionRoute = (item: SpeakdentScreen) => (item.slug ? `/?seccion=${item.slug}` : item.id === "Inicio" ? "/" : "—");
 export const patientTabRoute = (item: SpeakdentScreen) => (item.slug === "evolucion" ? "/?paciente=ID" : item.slug ? `/?paciente=ID&seccion=${item.slug}` : "—");
+
+/** Nombre visible de una sección del menú (el id interno puede ser otro). */
+export const sectionLabel = (id: string) => SPEAKDENT_SECTIONS.find(item => item.id === id)?.label ?? id;
 
 export const patientTabLabel = (id: string) => SPEAKDENT_PATIENT_TABS.find(item => item.id === id)?.label ?? id;
 

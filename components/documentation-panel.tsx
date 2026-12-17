@@ -2,12 +2,12 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { CheckCircle2, PenLine, Mail, FileDown, Search, ArrowLeft, ChevronRight, ClipboardCheck, ClipboardList, FlaskConical, Pill, FileCheck2, FilePlus2, FileText, LoaderCircle, Pencil, Printer, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
+import { Calculator, CheckCircle2, PenLine, Mail, FileDown, Search, ArrowLeft, ChevronRight, ClipboardCheck, ClipboardList, FlaskConical, Pill, FileCheck2, FilePlus2, FileText, LoaderCircle, Pencil, Printer, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
 import Image from "next/image";
 import qrcode from "qrcode-generator";
 import { ageFromBirthDate, parseMedications, MEDICATION_MAX, VIAS, VIAS_FRECUENTES, DOSE_UNITS, DOSE_UNIT_KEYS, TIME_UNITS, TIME_UNIT_KEYS, autoQuantityText, medicationDosis, medicationLine, type Medication, splitPrescriptionLines, isPrescriptionKind, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_KINDS, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
-import { RECENT_DOCUMENT_FILTERS, groupRecentByDay, recentSummaryText, recentTime, type RecentDocumentFilter } from "@/lib/recent-documents";
+import { RECENT_DOCUMENT_FILTERS, groupRecentByDay, recentEntryKey, recentSummaryText, recentTime, type RecentDocumentFilter, type RecentSource } from "@/lib/recent-documents";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
 import { prepareLiveDocumentDelivery } from "@/lib/live-document-delivery";
 import { MedicationNameInput } from "@/components/medication-search";
@@ -37,9 +37,11 @@ import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts,
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
 type SavedDocument = { id: number; patientId: number; kind: ClinicalDocumentKind; title: string; content: string; status: string; createdBy: string; createdByName: string; authorTitle?: string | null; createdAt: string; documentMark: string; stampMark?: string; stampLayout?: PrintableStampLayout | null; verifyToken?: string | null; contentHash?: string; issuedAt?: string; revokedAt?: string; revokedReason?: string; replacesId?: number | null; registration?: PublicRegistration | null; signature?: SignatureView | null };
-type RecentDocument = { id: number; patientId: number; patientName: string; title: string; kind: ClinicalDocumentKind; issuedAt: string; createdByName: string };
+type RecentDocument = { source?: RecentSource; id: number; patientId: number; patientName: string; title: string; kind: ClinicalDocumentKind | "presupuesto"; issuedAt: string; createdByName: string; budgetTitle?: string };
 type RecentResponse = { documents?: RecentDocument[]; hasMore?: boolean; counts?: Record<RecentDocumentFilter, number> | null; days?: number; error?: string };
-const RECENT_KIND_ICON: Record<ClinicalDocumentKind, typeof FileText> = { receta: Pill, receta_magistral: FlaskConical, orden: ClipboardList, certificado: FileCheck2, consentimiento: ClipboardCheck };
+const RECENT_KIND_ICON: Record<ClinicalDocumentKind | "presupuesto", typeof FileText> = { receta: Pill, receta_magistral: FlaskConical, orden: ClipboardList, certificado: FileCheck2, consentimiento: ClipboardCheck, presupuesto: Calculator };
+/** Presupuestos con fecha de atención pasada se guardan a las 12:00 UTC: esa hora no es real y no se muestra. */
+const recentShownTime = (doc: RecentDocument) => doc.source === "presupuesto" && doc.issuedAt.endsWith("T12:00:00.000Z") ? "" : recentTime(doc.issuedAt);
 type ClinicInfo = { clinicName: string; address: string; city: string; phone: string; email: string; logo: string };
 type Field = { key: string; label: string; hint: string; rows?: number };
 const fields: Record<ClinicalDocumentKind, Field[]> = {
@@ -215,7 +217,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const data = await response.json() as RecentResponse;
       if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar más documentos.");
       if (generation !== recentGenerationRef.current) return;
-      setRecentDocuments(previous => previous ? [...previous, ...data.documents!.filter(doc => !previous.some(item => item.id === doc.id))] : data.documents!);
+      setRecentDocuments(previous => previous ? [...previous, ...data.documents!.filter(doc => !previous.some(item => recentEntryKey(item) === recentEntryKey(doc)))] : data.documents!);
       setRecentHasMore(Boolean(data.hasMore));
     }).catch(reason => { if (generation === recentGenerationRef.current) setRecentMoreError(reason instanceof Error ? reason.message : "No se pudieron cargar más documentos."); })
       .finally(() => { if (generation === recentGenerationRef.current) setRecentLoadingMore(false); });
@@ -255,6 +257,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
 
   const openRecentDocument = (doc: RecentDocument) => {
     if (!patients.some(item => item.id === doc.patientId)) { setRecentError("La ficha no está disponible en la lista actual. Actualiza la página e inténtalo de nuevo."); return; }
+    // Un presupuesto se abre en la pestaña Presupuestos de su ficha.
+    if (doc.source === "presupuesto") { onOpenBudgets(doc.patientId); return; }
     recentTargetRef.current = { patientId: doc.patientId, id: doc.id };
     setPatientId(doc.patientId); setQuery(""); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setReplacingId(null); setEditingDraftId(null); setError(""); setNotice("");
   };
@@ -551,7 +555,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         <div className="flex min-w-0 items-center gap-2"><ScrollText className="size-5 shrink-0 text-[#594775]"/><h2 className="text-lg font-semibold text-[#37353e]">Últimos documentos emitidos</h2></div>
         <button type="button" onClick={() => { resetRecent(); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
       </div>
-      <p className="mt-1 text-sm text-[#646072]">Recetas, certificados y demás documentos de todos tus pacientes, del más nuevo al más antiguo. Toca uno para abrirlo.</p>
+      <p className="mt-1 text-sm text-[#646072]">Recetas, certificados, presupuestos y demás documentos de todos tus pacientes, del más nuevo al más antiguo. Toca uno para abrirlo.</p>
       {recentCounts && <p className="mt-2 text-xs font-semibold text-[#594775]" data-testid="documentation-recent-summary">{recentSummaryText(recentCounts.counts, recentCounts.days)}</p>}
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por tipo">
         {RECENT_DOCUMENT_FILTERS.map(item => <button key={item.value} type="button" aria-pressed={recentFilter === item.value} data-testid={`documentation-recent-filter-${item.value}`} onClick={() => chooseRecentFilter(item.value)} className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${recentFilter === item.value ? "border-[#594775] bg-[#594775] text-white" : "border-[#dfd8d2] bg-white text-[#594775] hover:bg-[#f9f4ef]"}`}>{item.label}</button>)}
@@ -560,9 +564,9 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         {groupRecentByDay(recentDocuments).map(group => <Fragment key={group.label}>
           <h3 className="mt-3 border-b border-[#efe9e3] pb-1 text-xs font-bold uppercase tracking-wide text-[#736289]">{group.label}</h3>
           <ul className="divide-y divide-[#efe9e3]">
-            {group.items.map(doc => { const KindIcon = RECENT_KIND_ICON[doc.kind] ?? FileText; return <li key={doc.id}><button type="button" data-testid="documentation-recent-open" onClick={() => openRecentDocument(doc)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-[#fbf8f5]">
+            {group.items.map(doc => { const KindIcon = RECENT_KIND_ICON[doc.kind] ?? FileText; const time = recentShownTime(doc); const isBudget = doc.source === "presupuesto"; return <li key={recentEntryKey(doc)}><button type="button" data-testid="documentation-recent-open" onClick={() => openRecentDocument(doc)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-[#fbf8f5]">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f3eef8] text-[#594775]"><KindIcon className="size-5" aria-hidden="true"/></span>
-              <span className="min-w-0 flex-1 break-words"><strong className="block text-sm text-[#37353e]">{doc.patientName}</strong><span className="block text-sm text-[#594775]">{doc.title} · Folio {documentFolio(doc.id)}</span><span className="block text-xs text-[#646072]">{recentTime(doc.issuedAt) || formatDate(doc.issuedAt)}{doc.createdByName ? ` · ${doc.createdByName}` : ""}</span></span>
+              <span className="min-w-0 flex-1 break-words"><strong className="block text-sm text-[#37353e]">{doc.patientName}</strong><span className="block text-sm text-[#594775]">{doc.title} · {isBudget ? `Folio N° ${doc.id}` : `Folio ${documentFolio(doc.id)}`}</span><span className="block text-xs text-[#646072]">{[time, isBudget ? doc.budgetTitle : doc.createdByName].filter(Boolean).join(" · ") || formatDate(doc.issuedAt)}</span></span>
               <ChevronRight className="size-4 shrink-0 text-[#594775]" aria-hidden="true"/>
             </button></li>; })}
           </ul>
