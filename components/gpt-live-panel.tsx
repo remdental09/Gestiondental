@@ -85,7 +85,7 @@ import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
-import { endsWithShowScreen, explicitMobileDisplay, MOBILE_DISPLAY_INSTRUCTION } from "@/lib/live-show-phrase";
+import { endsWithShowScreen, explicitMobileDisplay } from "@/lib/live-show-phrase";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -760,6 +760,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // «Muéstrame lo que estás viendo / la pantalla» con la pantalla del micrófono a la vista: la app la retira ella misma y deja
   // centrado lo abierto (lib/live-show-phrase.ts). Lo que nombra otra cosa («muéstrame la radiografía») lo sigue abriendo Niza.
   const showScreenByVoice = async () => {
+    if (isMobilePhoneBrowser() && !mobileDisplayRequestRef.current) return;
     if (!floating || !launcherRef.current || draftRef.current || voiceStatusRef.current !== "connected") return;
     viewingRef.current = true; returnToMicRef.current = true;
     setLauncher(false);
@@ -1026,7 +1027,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       let peer: RTCPeerConnection | null = null;
       let channel: NizaChannel;
       if (startsInChat) {
-        channel = new NizaTextChannel(nizaModeRef.current);
+        channel = new NizaTextChannel(mobileSession ? "manos" : nizaModeRef.current);
       } else {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
         const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
@@ -2078,7 +2079,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger, mobile: mobileSession }),
+        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       let response = await openSession();
       // 409 en reserva de sesión: no se abrió una voz nueva. Solo reintentar ese conflicto explícito,
