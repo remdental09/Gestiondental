@@ -1,7 +1,7 @@
 import { listBoxes, type TreatmentBox } from "@/app/box-db";
 import { database as professionalsDatabase, defaultProfessional, getProfessional, type OwnerSeed } from "@/app/professionals-db";
 import { ensureAttendance } from "@/app/attendance-db";
-import { addDays, appointmentBlockingBlock, checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, isAppointmentMinutes, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
+import { addDays, agendaBlockWriteGuard, AGENDA_BLOCK_RACE_ERROR, appointmentBlockingBlock, checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, isAppointmentMinutes, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
 import { isAttendanceStatus, type AttendanceStatus } from "@/lib/dashboard";
 import { chileDayTime } from "@/lib/calendar-two-way";
 import { APPOINTMENT_FUTURE_ERROR, appointmentConflictMessage, isFutureChileAppointment, normalizedAppointmentText, type AppointmentCandidate, type ExistingAppointment } from "@/lib/appointment-booking";
@@ -276,9 +276,10 @@ export async function createBoxAppointment(ownerId: string, input: NewAppointmen
     patient = { ...patient, id: row.id };
   }
   const professional = pro.name;
-  const row = await db.prepare("INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional, professional_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
-    .bind(ownerId, patient.id, day, time, reason, now(), minutes, box?.id ?? null, professional, pro.id).first<{ id: number }>();
-  if (!row) return { ok: false, error: "No se pudo guardar la cita." };
+  const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId });
+  const row = await db.prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional, professional_id) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
+    .bind(ownerId, patient.id, day, time, reason, now(), minutes, box?.id ?? null, professional, pro.id, ...guard.params).first<{ id: number }>();
+  if (!row) return { ok: false, error: AGENDA_BLOCK_RACE_ERROR };
   const { pushAppointmentToGoogle } = await import("@/app/drive-oauth");
   const calendar = await pushAppointmentToGoogle(ownerId, { id: row.id, day, time, reason, minutes, professional, ...(box ? { box: box.name } : {}) }, patient.name, patient.id ?? undefined).catch(() => "error" as const);
   return { ok: true, calendar, appointment: { key: `app:${row.id}`, source: "app", id: row.id, patientId: patient.id, patientName: patient.name, phone: patient.phone, day, start: time, minutes, reason, boxId: box?.id ?? null, professional, professionalId: pro.id, professionalColor: pro.color, status: "agendada", google: calendar === "ok", needsPatient: false, arrivedAt: null, inBoxAt: null, doneAt: null } };
@@ -314,7 +315,9 @@ export async function updateBoxAppointment(ownerId: string, id: number, change: 
   const twoWay = await import("@/app/calendar-two-way");
   const link = await db.prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, id).first<{ appointment_id: number }>().catch(() => null);
   if (link) await twoWay.markAppChanged(ownerId, id).catch(() => undefined);
-  await db.prepare("UPDATE appointments SET box_id = ?, day = ?, time = ?, minutes = ? WHERE id = ? AND owner_id = ?").bind(boxId, day, time, minutes, id, ownerId).run();
+  const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId });
+  const changed = await db.prepare(`UPDATE appointments SET box_id = ?, day = ?, time = ?, minutes = ? WHERE id = ? AND owner_id = ? AND ${guard.sql} RETURNING id`).bind(boxId, day, time, minutes, id, ownerId, ...guard.params).first<{ id: number }>();
+  if (!changed) return { ok: false, error: AGENDA_BLOCK_RACE_ERROR };
   if (professionalId !== null) await db.prepare("UPDATE appointments SET professional_id = ?, professional = ? WHERE id = ? AND owner_id = ?").bind(professionalId, professional, id, ownerId).run();
   if (day !== current.day) {
     const { controlFollowsAppointment } = await import("@/app/followup-db");
