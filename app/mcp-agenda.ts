@@ -202,7 +202,7 @@ export function agendaSignalsFor(row: BoxAppointment, signals: AgendaSignals) {
   return { confirmation, confirmedVia, confirmedAt, mailSentAt, declinedVia, whatsappSent: row.status === "notificada_whatsapp", priority: star ? { ready: Boolean(star.readyAt), note: star.note.slice(0, 150) } : null };
 }
 /** Citas de SpeakDent y de Google (en vivo si se puede) del rango, sin duplicar las que están en las dos. */
-async function loadAgendaRange(ownerId: string, from: string, to: string, includeCancelled = false) {
+export async function loadAgendaRange(ownerId: string, from: string, to: string, includeCancelled = false) {
   const rows: BoxAppointment[] = [];
   let googleChecked = !includeCancelled;
   for (const chunk of dateChunks(from, to)) {
