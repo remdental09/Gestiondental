@@ -1016,7 +1016,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const columns = "owner_id, patient_id, day, time, minutes, reason, created_at, box_id, professional, professional_id";
     const values = [ownerId, patientId, day, time, minutes, reason, now(), place.boxId, place.professional, place.professionalId];
     const samePatientOnly = acceptOverlap ? " AND a.patient_id = ?" : "";
-    const blockGuard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId: place.boxId });
+    const blockGuard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId: place.boxId, professionalId: place.professionalId });
     const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) AND ${blockGuard.sql} RETURNING id`)
       .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start, ...blockGuard.params).first<{ id: number }>();
     if (!saved) return { created: false, error: "El horario se ocupó o bloqueó mientras se creaba la cita. Revisa la agenda.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
