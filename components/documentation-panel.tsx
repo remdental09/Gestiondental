@@ -318,7 +318,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       const preview = await fetch(`/api/documentos/enviar?id=${doc.id}`, { cache: "no-store" });
       const previewData = await preview.json().catch(() => null) as { preview?: { patientName: string; to: string; from: string }; error?: string } | null;
       if (!preview.ok || !previewData?.preview) throw new Error(previewData?.error || "No se pudo preparar el correo.");
-      if (expectedTo !== undefined && previewData.preview.to !== expectedTo) throw new Error("El correo del paciente cambió. Confirma el destinatario nuevamente.");
+      if (expectedTo !== undefined && previewData.preview.to !== expectedTo) throw new Error("El correo del paciente cambió durante el envío. No se envió; revisa el destinatario.");
       // Por voz (Niza) el «sí» ya fue hablado: no aparece ninguna ventana que obligue a tocar la pantalla.
       if (!confirmed && !window.confirm(`¿Enviar ${doc.title}, folio ${documentFolio(doc.id)}, a ${previewData.preview.patientName} (${previewData.preview.to}) desde ${previewData.preview.from}?`)) return { sent: false, message: "Envío cancelado." };
       const response = await fetch("/api/documentos/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id, expectedTo: previewData.preview.to }) });
@@ -429,6 +429,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
           if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
           doc = data.document;
+          if (args.email === true && briefPrescription(doc.kind) && (doc.patientId !== saved.patientId || doc.kind !== saved.kind || doc.content !== saved.content)) return { done:false, emitted:true, emailed:false, documentId:doc.id, message:"La receta cambió durante la emisión. No se envió; revisa el documento." };
           patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
         } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
       }

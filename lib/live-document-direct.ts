@@ -101,6 +101,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
         const data = await readJson<{ document?: SavedDocument; error?: string }>(response);
         if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
         doc = data.document;
+        if (args.email === true && briefPrescription(doc.kind) && (doc.patientId !== saved.patientId || doc.kind !== saved.kind || doc.content !== saved.content)) return {...direct,done:false,emitted:true,emailed:false,documentId:doc.id,message:"La receta cambió durante la emisión. No se envió; revisa el documento."};
         delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
         notify(patient.id);
       } catch (failure) { return { ...direct, done: false, emitted: false, message: failure instanceof Error ? failure.message : "No se pudo emitir el documento." }; }
