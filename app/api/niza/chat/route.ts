@@ -68,8 +68,9 @@ export async function POST(request: Request) {
     const intelligence = liveIntelligence(env);
     let upstream = await send(intelligence);
     if (!upstream.ok && [400, 403, 404].includes(upstream.status) && !input.some(item => item.type === "reasoning")) {
-      const error = (await upstream.clone().json().catch(() => null))?.error;
-      if (error?.code === "model_not_found" || ["model", "reasoning", "reasoning.effort"].includes(error?.param)) {
+      const rejection = await upstream.clone().json().catch(() => null) as { error?: { code?: string; param?: string } } | null;
+      const error = rejection?.error;
+      if (error?.code === "model_not_found" || ["model", "reasoning", "reasoning.effort"].includes(error?.param ?? "")) {
         const stillAllowed = await aiLimitResponse(owner, "text", user.email);
         if (stillAllowed) return stillAllowed;
         if (intelligence.model !== fallbackIntelligence().model || intelligence.reasoning) upstream = await send(fallbackIntelligence());
