@@ -36,7 +36,7 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
     lock.current = true; setBusy(true); setError(""); setMessage("");
     try {
       const res = await fetch("/api/agenda-box", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const value = await res.json().catch(() => null);
+      const value = await res.json().catch(() => null) as { block?: AgendaBlock; ok?: boolean; error?: string } | null;
       if (!res.ok || !value || (!value.block && value.ok !== true)) throw new Error(value?.error || "No se pudo verificar la operación.");
       window.dispatchEvent(new Event(AGENDA_CHANGED));
       setMessage(success);
