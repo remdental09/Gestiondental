@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {request as httpRequest} from "node:http";
+// Node fetch normalizes Host to the ephemeral test port; use raw HTTP so the real Host guard is tested.
+function requestHttp(url,init={}){return new Promise((resolve,reject)=>{const req=httpRequest(url,{method:init.method??"GET",headers:init.headers},res=>{const chunks=[];res.on("data",chunk=>chunks.push(chunk));res.on("end",()=>resolve({status:res.statusCode,json:async()=>JSON.parse(Buffer.concat(chunks).toString())}));res.on("error",reject);});req.on("error",reject);req.end(init.body);});}
 import {createPrintService,physicalPrinter} from "../desktop/print/service.mjs";
 const key="a".repeat(64);
 const printer="Epson clínica";
@@ -12,7 +15,7 @@ test("servicio local: origen, clave, impresora exacta, límites, PDF y trabajo d
  await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
  const base="http://127.0.0.1:"+server.address().port;
  const headers={Host:"127.0.0.1:18763",Origin:origin,Authorization:"Bearer "+key};
- const req=async(path,extra={})=>fetch(base+path,{...extra,headers:{...headers,...extra.headers}});
+ const req=async(path,extra={})=>requestHttp(base+path,{...extra,headers:{...headers,...extra.headers}});
  try{
   assert.equal((await req("/printers",{headers:{Origin:"https://evil.invalid"}})).status,403);
   assert.equal((await req("/printers",{headers:{Authorization:"Bearer "+"b".repeat(64)}})).status,401);

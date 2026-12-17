@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {request as httpRequest} from "node:http";
+// Node fetch normalizes Host to the ephemeral test port; use raw HTTP so the real Host guard is tested.
+function requestHttp(url,init={}){return new Promise((resolve,reject)=>{const req=httpRequest(url,{method:init.method??"GET",headers:init.headers},res=>{const chunks=[];res.on("data",chunk=>chunks.push(chunk));res.on("end",()=>resolve({status:res.statusCode,json:async()=>JSON.parse(Buffer.concat(chunks).toString())}));res.on("error",reject);});req.on("error",reject);req.end(init.body);});}
 import {createPrintService} from "../desktop/print/service.mjs";
 import {printLocalDocument} from "../lib/live-local-print.ts";
 test("loopback print service checks origin, pairing, exact printer, PDF, and duplicate job ID",async()=>{
@@ -9,7 +12,7 @@ test("loopback print service checks origin, pairing, exact printer, PDF, and dup
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  const url="http://127.0.0.1:"+server.address().port;
  const auth={Host:"127.0.0.1:18763",Origin:"https://speakdent.cl",Authorization:"Bearer "+token};
- const send=(path,headers={},body)=>fetch(url+path,{method:body?"POST":"GET",headers:{...auth,...headers},body});
+ const send=(path,headers={},body)=>requestHttp(url+path,{method:body?"POST":"GET",headers:{...auth,...headers},body});
  try{
   assert.equal((await send("/printers",{Origin:"https://other.invalid"})).status,403);
   assert.equal((await send("/printers",{Authorization:"Bearer "+"b".repeat(64)})).status,401);
