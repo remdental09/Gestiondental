@@ -39,8 +39,8 @@ export function endsWithShowScreen(text: string): boolean {
  * A read, write, print or send request alone does not authorize display. */
 export function explicitMobileDisplay(text: string): boolean {
   const clean = normalizeHangUp(text);
-  if (!clean || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
-  const request = "(?:muestrame|muestra(?:me)?|ensename|ensena(?:me)?|dejame ver|quiero ver|puedes mostrarme|podrias mostrarme|me puedes mostrar|me podrias mostrar|abre(?:me)?|abreme|visualiza(?:me)?|ponme en pantalla|pon en pantalla|lleva(?:me)? a)";
+  if (!clean || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
+  const request = "(?:muestrame(?:lo|la|los|las)?|muestra(?:me)?|ensename(?:lo|la|los|las)?|ensena(?:me)?|dejame ver|quiero ver|puedes mostrarme|podrias mostrarme|me puedes mostrar|me podrias mostrar|abre(?:me)? (?:la|el|los|las|esta|este) (?:agenda|ficha|receta|certificado|pantalla|radiografia|tomografia|imagen|evolucion|documento|presupuesto|odontograma|periodontograma|seccion|aplicacion)|visualiza(?:me)?|ponme en pantalla|pon en pantalla|lleva(?:me)? a|pasa a (?:la|el) (?:agenda|ficha|pantalla))";
   const filler = "(?:(?:niza|nisa|nissa|nizza|oye|ya|ok|ahora|por favor|porfa|entonces|bueno|dale|y) )*";
   const clauses = text.split(/[.!?¡¿;,\n]+|\s+y\s+/i);
   return clauses.some(clause => new RegExp("^" + filler + request + "(?: |$)").test(normalizeHangUp(clause)));
