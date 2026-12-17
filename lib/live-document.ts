@@ -84,6 +84,68 @@ const TIME_PATTERN = "horas?|hrs?|h|dias?|semanas?|mes(?:es)?|anos?";
 const FRACTIONS: Record<string, string> = { medio: "0.5", media: "0.5", "un cuarto": "0.25", "uno y medio": "1.5", "una y media": "1.5" };
 const VIA_BY_FOLD = new Map(VIAS.map(via => [fold(via), via]));
 
+// Vía de administración dicha (17-dic-2026, Luis: «no encontraba la vía de administrar»). Antes solo se entendían las
+// palabras exactas del formulario en femenino («tópica», «subcutánea»): «tópico», «por boca», «enjuague» o
+// «bajo la lengua» quedaban como NOMBRE del medicamento (pisando el ya dictado) y la vía seguía vacía, así que Niza
+// volvía a preguntarla una y otra vez.
+/** Formas que se reconocen dentro de una pauta completa sin confundirse con el nombre del medicamento. */
+const VIA_IN_DICTATION: Array<[RegExp, string]> = [
+  [/\benjuagues? bucal(?:es)?\b/, "enjuague bucal"],
+  [/\b(?:sublingual|bajo la lengua|debajo de la lengua)\b/, "sublingual"],
+  [/\b(?:topic[ao]s?|topicamente)\b/, "tópica"],
+  [/\b(?:oral(?:mente)?|por (?:la )?boca)\b/, "oral"],
+  [/\bbucal\b/, "bucal"],
+  [/\bintramuscular\b/, "intramuscular"],
+  [/\b(?:intravenos[ao]|endovenos[ao])\b/, "intravenosa"],
+  [/\bsubcutane[ao]\b/, "subcutánea"],
+  [/\b(?:nasal|intranasal)\b/, "nasal"],
+  [/\b(?:ocular|oftalmic[ao])\b/, "ocular"],
+  [/\botic[ao]\b/, "ótica"],
+  [/\brectal\b/, "rectal"],
+  [/\btransdermic[ao]\b/, "transdérmica"],
+  [/\b(?:inhalatori[ao]|inhalad[ao])\b/, "inhalatoria"],
+  [/\bvaginal\b/, "vaginal"],
+];
+/** Formas que solo valen cuando la respuesta es únicamente la vía («enjuague», «en gel», «local», «tomado»). */
+const VIA_ANSWER: Array<[RegExp, string]> = [
+  [/^(?:(?:en )?enjuagues?|colutorios?|buches?|gargaras?|(?:en )?colutorio)$/, "enjuague bucal"],
+  [/^(?:local(?:mente)?|(?:en )?(?:gel|crema|pomada|unguento)|(?:sobre|en) (?:la )?(?:encia|lesion|zona|piel|mucosa)|cutane[ao]|aplicad[ao])$/, "tópica"],
+  [/^(?:tomad[ao]|por boca|boca|vo|v o|tragad[ao]|en (?:comprimidos?|capsulas?|pastillas?))$/, "oral"],
+  [/^(?:inyectable|inyeccion|inyectad[ao]|im|i m)$/, "intramuscular"],
+  [/^(?:en la vena|vena|ev|e v|iv|i v)$/, "intravenosa"],
+  [/^(?:nebulizacion|nebulizad[ao]|nebulizador)$/, "nebulización"],
+  [/^(?:parches?|en parches?)$/, "transdérmica"],
+  [/^(?:gotas en (?:los |el )?ojos?|en (?:los |el )?ojos?)$/, "ocular"],
+  [/^(?:gotas en (?:los |el )?oidos?|en (?:los |el )?oidos?)$/, "ótica"],
+];
+
+/**
+ * Vía dicha → una de las del formulario. `answer` = la frase es solo la respuesta a «¿por qué vía?»: admite además
+ * «enjuague», «local», «en gel», «tomado», «inyectable». Devuelve "" si no la reconoce.
+ */
+export function spokenVia(text: unknown, answer = false): string {
+  const said = fold(String(text ?? "")).replace(/[^a-z0-9ñ ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!said) return "";
+  const exact = VIA_BY_FOLD.get(said);
+  if (exact) return exact;
+  // Muletillas de la respuesta: «vía oral», «por vía tópica», «la vía es oral», «es oral», «oral nomás».
+  const bare = said
+    .replace(/^(?:(?:ya|ok|bueno|eh|ah|si|la|el|es|seria|va a ser|sera|por|via|de|administracion|administrar|anota|pon(?:le)?|que sea)\s+)+/g, "")
+    .replace(/\s+(?:no mas|nomas|nada mas|por favor|gracias)$/g, "")
+    .trim();
+  if (VIA_BY_FOLD.has(bare)) return VIA_BY_FOLD.get(bare)!;
+  if (!answer) return VIA_IN_DICTATION.find(([pattern]) => pattern.test(bare))?.[1] ?? "";
+  const hit = VIA_ANSWER.find(([pattern]) => pattern.test(bare));
+  if (hit) return hit[1];
+  // Como respuesta, la frase entera es la vía (con «en la encía» o «sobre la lesión» detrás, a lo más):
+  // «amoxicilina 500 mg vía oral» no es una respuesta, es otro medicamento.
+  for (const [pattern, via] of VIA_IN_DICTATION) {
+    const match = pattern.exec(bare);
+    if (match?.index === 0 && /^(?:\s+(?:en|sobre|a nivel de)\b.*)?$/.test(bare.slice(match[0].length))) return via;
+  }
+  return "";
+}
+
 /** Cifras dichas con palabras → con números («quinientos» → 500, «cada ocho horas» → cada 8 horas). Las fracciones van antes. */
 export function digitsFromWords(text: string): string {
   let out = ` ${fold(text).replace(/\s+/g, " ").trim()} `;
@@ -135,9 +197,11 @@ export function parseSpokenMedication(text: string): SpokenMedication {
   if (length) { found.duracion = length[1]; found.duracionUnidad = timeKey(length[2]); note(length.index); }
   const dose = new RegExp(`\\b(\\d+(?:\\.\\d+)?) (${UNIT_PATTERN})\\b`).exec(said);
   if (dose) { found.posologia = dose[1]; found.unidad = unitKey(dose[2]); note(dose.index); }
-  const route = /\b(?:via |por via )?(enjuague bucal|sublingual|topica|oral|bucal|intramuscular|intravenosa|subcutanea|nasal|ocular|otica|rectal|transdermica|inhalatoria)\b/.exec(said);
-  if (route) { found.via = VIA_BY_FOLD.get(route[1]) ?? route[1]; note(route.index); }
-  else if (/\bvia\b/.test(said)) note(/\bvia\b/.exec(said)?.index);
+  // La vía: la primera forma reconocida corta el nombre ahí (y también «vía»/«por vía» delante de ella).
+  const routes = VIA_IN_DICTATION.map(([pattern, via]) => ({ via, match: pattern.exec(said) })).filter(item => item.match).sort((a, b) => a.match!.index - b.match!.index);
+  const lead = /\b(?:la via es|por via|via)\b/.exec(said);
+  if (routes.length) { found.via = routes[0].via; note(lead && lead.index < routes[0].match!.index ? lead.index : routes[0].match!.index); }
+  else if (lead) note(lead.index);
   const indications = INDICATION_PHRASES.filter(([pattern]) => pattern.test(said));
   if (indications.length) { found.indicaciones = indications.map(([, value]) => value).join(". "); for (const [pattern] of indications) note(pattern.exec(said)?.index); }
 
@@ -166,7 +230,7 @@ export function mergeMedication(row: Medication, patch: SpokenMedication): Medic
     next[key] = value.trim();
   }
   if (next.unidad && !DOSE_UNITS[next.unidad]) next.unidad = "";
-  if (next.via) next.via = VIA_BY_FOLD.get(fold(next.via)) ?? next.via;
+  if (next.via) next.via = spokenVia(next.via, true) || next.via;
   const previousAuto = autoQuantityText(row);
   if (!row.cantidad || row.cantidad === previousAuto) next.cantidad = autoQuantityText(next);
   next.dosis = next.unidad ? medicationDosis(next) : next.dosis;
@@ -243,8 +307,29 @@ export function applyLiveDocument(kind: LiveDocumentKind, content: ClinicalDocum
       }
       if (explicit.unidad && !DOSE_UNITS[explicit.unidad]) { const key = unitKey(fold(explicit.unidad)) || DOSE_UNIT_KEYS.find(unit => fold(unit) === fold(explicit.unidad!)); if (key) explicit.unidad = key; else { problems.push(`No conozco la unidad «${explicit.unidad}». Pregunta: comprimido, cápsula, ml, gotas, sobre, enjuague…`); delete explicit.unidad; } }
       for (const key of ["cadaUnidad", "duracionUnidad"] as const) if (explicit[key] && !TIME_UNITS[explicit[key]!]) { const time = timeKey(fold(explicit[key]!)); if (time) explicit[key] = time; else delete explicit[key]; }
+      if (explicit.via) explicit.via = spokenVia(explicit.via, true) || explicit.via;
+      let number = Number(item.numero);
+      // Respuesta suelta («oral») sin número: completa el medicamento que se estaba preguntando, no abre uno nuevo
+      // (antes quedaba una fila 2 con solo la vía y la fila 1 seguía sin vía, así que Niza la volvía a pedir).
+      const answerOnly = typeof item.dictado === "string" ? spokenVia(item.dictado, true) : "";
+      if (!(Number.isInteger(number) && number >= 1) && !explicit.nombre && (!heard.nombre || answerOnly)) {
+        const open = rows.findIndex(row => row.nombre.trim() && medicationPending(row).length > 0);
+        if (open >= 0) number = open + 1;
+      }
+      // Sobre un medicamento ya nombrado, lo dictado responde a la pregunta en curso: nunca le cambia el nombre
+      // («por boca», «la vía es oral» y «enjuague» se escribían como nombre). Para corregir el nombre va en `nombre`.
+      const target = Number.isInteger(number) && number >= 1 && number <= rows.length ? rows[number - 1] : null;
+      if (target?.nombre.trim() && !explicit.nombre && heard.nombre) {
+        const said = String(item.dictado);
+        delete heard.nombre;
+        if (answerOnly) heard.via = answerOnly;
+        else if (!Object.keys(heard).length && !Object.keys(explicit).length) {
+          const pending = medicationPending(target)[0];
+          problems.push(`No entendí «${said.slice(0, 60)}» para el medicamento ${number} (${target.nombre}).${pending ? ` Vuelve a preguntar: ${MEDICATION_QUESTION[pending]}` : ""} Para cambiar el nombre, pásalo en nombre.`);
+          continue;
+        }
+      }
       const patch = { ...heard, ...explicit };
-      const number = Number(item.numero);
       if (Number.isInteger(number) && number >= 1) {
         if (number > rows.length + 1) { problems.push(`No hay medicamento ${number}; hay ${rows.length}.`); continue; }
         if (number === rows.length + 1) { if (rows.length >= MEDICATION_MAX) { problems.push(`La receta admite hasta ${MEDICATION_MAX} medicamentos.`); continue; } rows.push(mergeMedication(voiceMedication(), patch)); }
@@ -341,14 +426,14 @@ export const liveDocumentFunctions = [{
       list: { type: "boolean", description: "Consulta los documentos existentes de este tipo en la ficha abierta, con folio, fecha, estado y resumen (medicamentos, motivo del certificado, exámenes de la orden o procedimiento del consentimiento); no crea, emite ni envía nada." },
       kind: { type: "string", enum: [...LIVE_DOCUMENT_KINDS], description: "receta (receta médica), receta_magistral, orden (orden de exámenes o procedimientos), certificado (certificado médico) o consentimiento (consentimiento informado)" },
       medications: { type: "array", maxItems: MEDICATION_MAX, items: { type: "object", properties: {
-        numero: { type: "integer", minimum: 1, description: "Medicamento a completar o corregir (1, 2…). Sin numero se agrega uno nuevo." },
+        numero: { type: "integer", minimum: 1, description: "Medicamento a completar o corregir (1, 2…). Sin numero se agrega uno nuevo, salvo que sea solo la respuesta a la pregunta pendiente (p. ej. la vía): esa completa el medicamento preguntado." },
         dictado: { type: "string", description: "Lo que dijo del medicamento, tal cual" },
-        nombre: { type: "string", description: "Nombre y concentración (Amoxicilina 500 mg)" },
+        nombre: { type: "string", description: "Nombre y concentración (Amoxicilina 500 mg). Para CAMBIAR el nombre de uno ya anotado, pásalo aquí con numero: el dictado de un medicamento ya nombrado solo completa su pauta." },
         posologia: { type: "string", description: "Cantidad por toma (1, 0.5)" },
         unidad: { type: "string", description: "comprimido, cápsula, tableta, sobre, gota, ml, cucharadita, enjuague, aplicación…" },
         cada: { type: "string" }, cadaUnidad: { type: "string", enum: ["hora", "día", "semana", "mes"] },
         duracion: { type: "string" }, duracionUnidad: { type: "string", enum: ["día", "semana", "mes", "año"] },
-        via: { type: "string" }, indicaciones: { type: "string", description: "Por ejemplo «después de las comidas»" },
+        via: { type: "string", description: "Vía tal como la dijo: «oral», «por boca», «tópica», «local», «en gel», «enjuague», «sublingual», «bajo la lengua», «inyectable»… La herramienta la lleva a la lista del formulario; no la elijas tú ni la busques en pantalla." }, indicaciones: { type: "string", description: "Por ejemplo «después de las comidas»" },
       }, additionalProperties: false } },
       removeMedication: { type: "integer", minimum: 1, description: "Quita ese medicamento de la receta" },
       instrucciones: { type: "string", description: "Receta o receta magistral: instrucciones al paciente" },

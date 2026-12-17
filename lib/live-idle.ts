@@ -43,13 +43,34 @@ export type SilenceClock = {
   awaitingAnswer?: boolean;
   /** Niza terminó un trabajo y todavía no ha hablado desde entonces: el profesional espera que le avise. */
   owesReport?: boolean;
+  /** El profesional dijo algo (con palabras, no ruido) después de la última voz de Niza: ella le debe la respuesta. */
+  owesReply?: boolean;
+  /** Hay una receta, certificado, ingreso o formulario a medio hacer en esta conversación (lib/live-task.ts). */
+  taskOpen?: boolean;
 };
-export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" | "unanswered" | "no_report" };
+export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" | "unanswered" | "no_report" | "task" };
 
 // Aviso pendiente (15-dic-2026, segundo reporte de Luis: «me quedo callado esperando que termine y que me avise cuando
 // terminó, pero corta»). Si Niza trabajó después de lo último que dijo, todavía le debe al profesional el resultado: el
 // silencio tolerado también sube a 45 s hasta que se oiga su voz.
 export const REPORT_IDLE_NOTICE = "Niza se desactivó: terminó de trabajar pero no alcanzó a avisarte. Revisa la pantalla para ver el resultado; púlsala para activarla.";
+
+// Receta a medio hacer (17-dic-2026, Luis: «cuando la estaba enviando se apagó por los 15 seg»). Mientras haya un
+// documento, ingreso o formulario sin terminar en esta conversación (falta un dato, el «¿la envío?», el envío mismo),
+// para el profesional Niza sigue en plena tarea: el silencio tolerado es el mismo de una pregunta (45 s), aunque
+// algún ruido haya borrado la pregunta pendiente o Niza haya dicho «la envío» sin signo de pregunta.
+
+/** ¿El profesional habló (con palabras) después de la última voz de Niza? Ella aún le debe la respuesta. */
+export function nizaOwesReply(userSaidAt: number | null, nizaVoiceAt: number | null): boolean {
+  return userSaidAt !== null && (nizaVoiceAt === null || nizaVoiceAt < userSaidAt);
+}
+
+/** ¿Este mensaje trae palabras del profesional? (una transcripción con texto; speech_started solo es sonido). */
+export function heardWords(message: { type?: unknown; delta?: unknown; transcript?: unknown; text?: unknown }): boolean {
+  if (typeof message.type !== "string" || !/^session\.input_transcript\.(?:delta|done|completed)$/.test(message.type)) return false;
+  const said = [message.delta, message.transcript, message.text].find(value => typeof value === "string");
+  return typeof said === "string" && /[\p{L}\p{N}]/u.test(said);
+}
 
 /** ¿Hubo trabajo después de la última voz de Niza? (le debe el aviso al profesional). */
 export function nizaOwesReport(lastWorkAt: number | null, nizaVoiceAt: number | null): boolean {
@@ -62,6 +83,7 @@ export function nizaOwesReport(lastWorkAt: number | null, nizaVoiceAt: number | 
 // operación. Mientras Niza espera la respuesta a su pregunta el silencio tolerado sube a 45 s; cualquier voz del
 // profesional lo devuelve a 15 s.
 export const LIVE_ANSWER_IDLE_SECONDS = 45;
+export const TASK_OPEN_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos con la receta o el formulario a medias. Al activarla de nuevo, retoma donde quedaron.";
 export const ANSWER_IDLE_NOTICE = "Niza se desactivó: esperó " + LIVE_ANSWER_IDLE_SECONDS + " segundos tu respuesta. Revisa la pantalla antes de pedirlo de nuevo; púlsala para activarla.";
 
 /** ¿Lo último que dijo Niza termina en una pregunta al profesional? (mira solo la última oración). */
@@ -98,7 +120,8 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
   if (lastActivityAt === null) return now - Math.max(startedAt, lastWorkAt ?? startedAt) >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
   const quietSince = Math.max(lastActivityAt, lastWorkAt ?? 0);
   if (clock.awaitingAnswer) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "unanswered" } : { close: false };
-  if (clock.owesReport) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "no_report" } : { close: false };
+  if (clock.taskOpen) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "task" } : { close: false };
+  if (clock.owesReport || clock.owesReply) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "no_report" } : { close: false };
   return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
 }
 
