@@ -348,9 +348,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); setChatText(""); setError("");
       utteranceRef.current=text.slice(-600);
+      mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
       setAppointmentWhatsApp(null);
-      mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       resumeJournal.current.heard(text);
       if (agendaWriteIntent(text)) setTask({ kind: "agenda", at: Date.now() });
       awaitingAnswerRef.current=false; activityRef.current=true;
