@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return new Response(null,{status:400});
   const data = body as {name:string;args:Record<string,unknown>;approved?:boolean};
-  if (!liveNames.has(data.name) || !data.args || typeof data.args !== "object" || Array.isArray(data.args)) return new Response(null,{status:400});
+  if ((!liveNames.has(data.name) && data.name !== APPOINTMENT_WHATSAPP) || !data.args || typeof data.args !== "object" || Array.isArray(data.args)) return new Response(null,{status:400});
   const {responseOffset,responseVersion,clinicalArgs:args}=splitLiveReadArgs(data.args);
   const offset=args.offset??0;
   if (!validResponseOffset(offset)||!validResponseOffset(responseOffset)) return new Response(null,{status:400});
