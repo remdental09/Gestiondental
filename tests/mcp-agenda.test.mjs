@@ -148,6 +148,35 @@ test('busca cupos en un rango de varias fechas, bloquea citas de app y Google y 
   } finally { agenda.splice(agenda.indexOf(monday), 1); agenda.splice(agenda.indexOf(google), 1); schedules = []; }
 });
 
+test('sin horarios base, la búsqueda de cupos no declara cerrada la agenda de 2027', async () => {
+  const result = await exported.searchAgendaAvailability('owner', { from: '2027-01-04', to: '2027-01-04' }, '2026-12-17');
+  assert.equal(result.count, 0);
+  assert.equal(result.scheduleStatus, 'not_configured');
+  assert.match(result.note, /create_appointment/);
+  assert.match(result.note, /no impide agendar/);
+});
+
+test('distingue horario vencido al cambiar de año de una agenda sin cupos', async () => {
+  schedules = [{ id: 1, boxId: 1, professional: 'Luis', professionalId: 1, weekdays: [1], start: '09:00', end: '10:00', validFrom: '2026-01-01', validTo: '2026-12-31', blockMinutes: 30 }];
+  try {
+    const result = await exported.searchAgendaAvailability('owner', { from: '2027-01-04', to: '2027-01-04' }, '2026-12-17');
+    assert.equal(result.count, 0);
+    assert.equal(result.scheduleStatus, 'not_applicable');
+    assert.match(result.note, /create_appointment/);
+    schedules[0].validTo = null;
+    const current = await exported.searchAgendaAvailability('owner', { from: '2027-01-04', to: '2027-01-04' }, '2026-12-17');
+    assert.equal(current.scheduleStatus, 'configured');
+    assert.equal(current.count, 2);
+  } finally { schedules = []; }
+});
+
+test('Niza distingue búsqueda de cupos de reserva exacta cuando falta horario base', () => {
+  const instructions = readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8');
+  assert.match(instructions, /scheduleStatus=not_configured o not_applicable/);
+  assert.match(instructions, /procede directamente por create_appointment/);
+  assert.match(instructions, /No inventes jornadas ni prolongues horarios vencidos/);
+});
+
 test('search_agenda_availability excluye días pasados y horas que ya pasaron hoy', async () => {
   assert.ok((await exported.searchAgendaAvailability('owner', { from: '2026-12-08', to: '2026-12-08' }, '2026-12-09')).error);
   schedules = [{ id: 1, boxId: 1, professional: 'Luis', professionalId: 1, weekdays: [3], start: '09:00', end: '10:00', validFrom: null, validTo: null, blockMinutes: 30 }];
