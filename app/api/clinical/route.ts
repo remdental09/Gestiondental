@@ -1544,11 +1544,11 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const minutes = validMinutes(input.minutes);
       const raw = (await import("@/app/box-db")).db();
       if (!raw) return error("La agenda no está disponible.", 503);
-      const previous = await raw.prepare("SELECT day, time, minutes, box_id FROM appointments WHERE id = ? AND patient_id = ? AND owner_id = ?").bind(appointmentId, patientId, ownerId).first<{ day: string; time: string; minutes: number | null; box_id: number | null }>();
+      const previous = await raw.prepare("SELECT day, time, minutes, box_id, professional_id FROM appointments WHERE id = ? AND patient_id = ? AND owner_id = ?").bind(appointmentId, patientId, ownerId).first<{ day: string; time: string; minutes: number | null; box_id: number | null; professional_id: number | null }>();
       if (!previous) return error("Cita no encontrada en esta ficha.", 404);
-      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? previous.minutes, boxId: previous.box_id });
-      const a = await raw.prepare(`UPDATE appointments SET day = ?, time = ?, reason = ?, minutes = COALESCE(?, minutes) WHERE id = ? AND patient_id = ? AND owner_id = ? AND day = ? AND time = ? AND minutes IS ? AND box_id IS ? AND ${guard.sql} RETURNING id, day, time, reason`)
-        .bind(day, time, reason, minutes ?? null, appointmentId, patientId, ownerId, previous.day, previous.time, previous.minutes, previous.box_id, ...guard.params).first<{ id: number; day: string; time: string; reason: string }>();
+      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? previous.minutes, boxId: previous.box_id, professionalId: previous.professional_id });
+      const a = await raw.prepare(`UPDATE appointments SET day = ?, time = ?, reason = ?, minutes = COALESCE(?, minutes) WHERE id = ? AND patient_id = ? AND owner_id = ? AND day = ? AND time = ? AND minutes IS ? AND box_id IS ? AND professional_id IS ? AND ${guard.sql} RETURNING id, day, time, reason`)
+        .bind(day, time, reason, minutes ?? null, appointmentId, patientId, ownerId, previous.day, previous.time, previous.minutes, previous.box_id, previous.professional_id, ...guard.params).first<{ id: number; day: string; time: string; reason: string }>();
       if (!a) return error(AGENDA_BLOCK_RACE_ERROR, 409);
       // Si la cita es la de un próximo control, el control sigue la nueva fecha.
       await import("@/app/followup-db").then(m => m.controlFollowsAppointment(ownerId, a.id, { day: a.day })).catch(() => undefined);
