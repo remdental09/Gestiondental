@@ -27,7 +27,7 @@ type Box = { id: number; name: string; enabled: boolean; color?: string | null }
 type Appt = { key: string; source: "app" | "cal"; id: number; patientId: number | null; patientName: string; phone: string; day: string; start: string; minutes: number; reason: string; boxId: number | null; professional: string; professionalId: number | null; professionalColor: string | null; status: AttendanceStatus; google: boolean; needsPatient: boolean; declined?: boolean; arrivedAt: string | null; inBoxAt: string | null; doneAt: string | null };
 type PatientLite = { id: number; name: string; rut: string | null; phone: string };
 type Data = { boxes: Box[]; schedules: BoxSchedule[]; blocks: AgendaBlock[]; appointments: Appt[]; patients: PatientLite[]; professional: string; professionals: Professional[]; myProfessionalId?: number | null; defaultProfessionalId: number | null };
-type Draft = { boxId: number | null; day: string; time: string; minutes: number; professionalId: number | null };
+type Draft = { boxId: number | null; day: string; time: string; minutes: number; professionalId: number | null; mode?: "bloqueo" };
 
 const chileToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const chileNowMinutes = () => { const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number); return h * 60 + m; };
@@ -225,6 +225,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
         {professionals.filter(p => p.active).length > 1 && <select aria-label="Filtrar por profesional" className="h-11 rounded-md border border-[#e6dcd3] bg-white px-2 text-base sm:h-9 sm:text-sm" value={proFilter} onChange={event => chooseProFilter(event.target.value ? Number(event.target.value) : "")} data-testid="professional-filter">
           <option value="">Todos los profesionales</option>{professionals.filter(p => p.active || p.id === proFilter).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>}
+        {!assistant && data && <Button type="button" variant="outline" size="sm" className="min-h-11 border-[#c62828] text-[#a43542] sm:min-h-9" disabled={day < today} onClick={() => setDraft({ boxId: boxes.filter(b => b.enabled)[0]?.id ?? null, day, time: "09:00", minutes: 60, professionalId: null, mode: "bloqueo" })}>Bloquear horario</Button>}
         <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setWaitlistOpen(true)} data-testid="open-waitlist"><ListOrdered className="mr-1 size-4" />Lista de espera</Button>
         <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" aria-expanded={legendOpen} onClick={() => setLegendOpen(open => !open)}><Palette className="mr-1 size-4" />Colores{hidden.size ? ` (${hidden.size} ocultos)` : ""}</Button>
         <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" aria-pressed={compact} onClick={() => setCompact(value => !value)}><Rows3 className="mr-1 size-4" />{compact ? "Expandir" : "Compactar"}</Button>
@@ -351,7 +352,7 @@ function AppointmentSheet({ spaceRole, clinicName, appt, boxes, professionals, p
 }
 
 function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: { draft: Draft; boxes: Box[]; professionals: Professional[]; patients: PatientLite[]; onClose: () => void; onSaved: (message: string) => Promise<void> }) {
-  const [tab, setTab] = useState<"cita" | "bloqueo">("cita");
+  const [tab, setTab] = useState<"cita" | "bloqueo">(draft.mode ?? "cita");
   const [boxId, setBoxId] = useState<number | null>(draft.boxId);
   const [time, setTime] = useState(draft.time);
   const [minutes, setMinutes] = useState(draft.minutes);
@@ -367,6 +368,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
   const [repeat, setRepeat] = useState<"none" | "weekly" | "daily">("none");
   const [until, setUntil] = useState(addDays(draft.day, 28));
   const [blockReason, setBlockReason] = useState("");
+  const [allDay, setAllDay] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -388,7 +390,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         if (priority.on) starred = await sendPriority("PUT", { eventId: -(result.appointment as { id: number }).id, note: reason.trim(), remindDays: priority.remindDays, repeatEvery: priority.repeatEvery }).then(() => true, () => false);
         await onSaved("Cita agendada" + (calendar === "ok" ? " y escrita en Google Calendar." : calendar === "solo-lectura" ? ". Google Calendar está en solo lectura: reconéctalo para escribir citas." : ".") + (starred ? "" : " No se pudo marcar como prioritaria: tócala y márcala con la estrella."));
       } else {
-        await post({ action: "bloquear", boxId, day: draft.day, start: time, end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
+        await post({ action: "bloquear", boxId, day: draft.day, start: allDay ? "00:00" : time, end: allDay ? "24:00" : end, repeat, until: repeat === "none" ? null : until, reason: blockReason, note });
         await onSaved("Bloqueo guardado.");
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar."); }
@@ -398,7 +400,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
     <select className={fieldCls} value={boxId ?? ""} onChange={event => setBoxId(event.target.value === "" ? null : Number(event.target.value))}>{allOption ? <option value="">Todos los box</option> : <option value="">Sin box</option>}{boxes.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
   </label>;
 
-  return <Sheet title="Detalle cita" onClose={onClose} busy={busy} dirty={Boolean(query.trim() || newName.trim() || newPhone.trim() || reason.trim() || blockReason.trim() || note.trim())}>
+  return <Sheet title={tab === "bloqueo" ? "Bloquear horario" : "Detalle cita"} onClose={onClose} busy={busy} dirty={Boolean(query.trim() || newName.trim() || newPhone.trim() || reason.trim() || blockReason.trim() || note.trim())}>
     <p className="text-sm capitalize text-[#646072]">{longDay(draft.day)}</p>
     <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-[#f7f1eb] p-1" role="tablist">
       {(["cita", "bloqueo"] as const).map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={"min-h-11 rounded-md text-sm font-semibold " + (tab === t ? "bg-white shadow" : "text-[#646072]")}>{t === "cita" ? "Cita" : "Bloqueos"}</button>)}
@@ -428,8 +430,9 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       <PriorityField value={priority} day={draft.day} onChange={setPriority} />
     </div> : <div className="mt-3 grid grid-cols-2 gap-2">
       <div className="col-span-2">{boxSelect(true)}</div>
-      <label className="space-y-1 text-sm font-medium">Desde<input type="time" step={900} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
-      <label className="space-y-1 text-sm font-medium">Hasta<input type="time" step={900} className={fieldCls} value={end} onChange={event => setEnd(event.target.value)} /></label>
+      <label className="col-span-2 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={allDay} onChange={event => setAllDay(event.target.checked)} />Día completo</label>
+      <label className="space-y-1 text-sm font-medium">Desde<input disabled={allDay} type="time" step={900} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
+      <label className="space-y-1 text-sm font-medium">Hasta<input disabled={allDay} type="time" step={900} className={fieldCls} value={end} onChange={event => setEnd(event.target.value)} /></label>
       <label className="col-span-2 space-y-1 text-sm font-medium">Repetir
         <select className={fieldCls} value={repeat} onChange={event => setRepeat(event.target.value as typeof repeat)}><option value="none">Solo ese día</option><option value="weekly">Cada {WEEKDAY_SHORT[weekdayOf(draft.day)].toLowerCase()}</option><option value="daily">Todos los días</option></select>
       </label>

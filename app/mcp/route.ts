@@ -912,7 +912,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_agenda_blocks") {
     const from = string(input.from, 10), to = string(input.to, 10);
     if (!validDate(from) || !validDate(to) || to < from || to > addDays(from, 365)) return { error: "Indica un rango válido de hasta 366 días." };
-    const blocks = (await listBlocks(ownerId, from, to)).filter(b => b.repeat !== "weekly" || Array.from({ length: 7 }, (_, i) => addDays(from, i)).some(day => day <= to && blockOccursOn(b, day)) || (b.day >= from && b.day <= to));
+    const blocks = (await listBlocks(ownerId, from, to)).filter(b => b.repeat !== "weekly" || Array.from({ length: 7 }, (_, i) => addDays(b.day > from ? b.day : from, i)).some(day => day <= to && blockOccursOn(b, day)));
     const { listBoxes } = await import("@/app/box-db");
     const boxes = await listBoxes(ownerId);
     return { blocks: blocks.map(b => ({ ...b, box: b.boxId === null ? "Todos los box" : boxes.find(box => box.id === b.boxId)?.name ?? null })), coverage: "SpeakDent", ...(blocks.length >= 500 ? { note: "Límite de resultados: consulta un tramo más corto." } : {}) };

@@ -81,6 +81,8 @@ test('bloqueos: solo ese día, cada mismo día de la semana o todos los días, h
   assert.equal(blockOccursOn(b('daily'), '2026-11-19'), false, 'antes de empezar');
   assert.equal(blocksOn([b('weekly'), b('none', null)], '2026-12-04').length, 1);
   assert.equal(checkBlock({ day: '2026-11-20', start: '13:00', end: '12:00' }).ok, false);
+  assert.equal(checkBlock({ day: '2026-11-20', start: '00:00', end: '24:00' }).ok, true, 'día completo hasta medianoche');
+  assert.equal(checkBlock({ day: '2026-11-20', start: '00:00', end: '24:01' }).ok, false);
   assert.equal(checkBlock({ day: '2026-11-20', start: '13:00', end: '14:00', repeat: 'weekly' }).ok, false, 'repetición sin «hasta»');
   assert.equal(checkBlock({ day: '2026-11-20', start: '13:00', end: '14:00', repeat: 'daily', until: '2028-01-01' }).ok, false, 'máximo un año');
   assert.deepEqual(checkBlock({ day: '2026-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2026-12-31' }), { ok: true, day: '2026-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2026-12-31' });
