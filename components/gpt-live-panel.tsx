@@ -75,6 +75,7 @@ import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 // En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
+import { mobileThinking, mobileToolProgress, mobileToolResult, mobileResponseFinished, type MobileProgress } from "@/lib/live-mobile-progress";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
 import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
@@ -167,6 +168,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
   const [visibleActivity, setVisibleActivity] = useState<{ label: string; phase: "working" | "finished"; notice?: string; lines?: string[] } | null>(null);
+  const [mobileProgress, setMobileProgress] = useState<MobileProgress | null>(null);
   const activitySequence = useRef(0);
   const activityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (activityTimer.current) clearTimeout(activityTimer.current); }, []);
@@ -422,6 +424,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if(closingId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:closingId,metrics:efficiencyRef.current})}).catch(()=>undefined);
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
+    setMobileProgress(null);
     if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
     creditTimerRef.current = null;
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
@@ -571,6 +574,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     silenceTimerRef.current = null;
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
+    setMobileProgress(null);
     stopCreditTimer();
     const channel = channelRef.current;
     const sessionId = sessionIdRef.current;
@@ -854,6 +858,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     voiceHaloRef.current = new NizaVoiceHalo();
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
+    const mobileSession = isMobilePhoneBrowser();
+    setMobileProgress(null);
     clinicalContext.current.reset();
     clinicalContext.current.focus(screenRef.current?.patientId);
     const patientTasks = new PatientTasks();
@@ -950,6 +956,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             responseFloorRef.current = reasoningRef.current?.floor() ?? "medium";
             awaitingToolReplyRef.current = continuation.waiting;
             responseBusyRef.current = true;
+            if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous ?? mobileThinking());
             delegatingRef.current = false; // la delegación ya tiene respuesta en curso: la cubre responseBusy
             markWork();
           }
@@ -972,6 +979,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             let activityToken = 0;
             let referenceShown = false;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
+              const mobileStep = mobileSession ? mobileToolProgress(item.name) : null;
+              if (mobileStep) setMobileProgress(mobileStep);
               const diagnosticStarted=performance.now();
               const trace=new NizaTrace(item.name,diagnosticStarted-enqueuedAt);
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
@@ -987,6 +996,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   responseBusyRef.current = true;
                   continuation.request();
                 }
+                if (mobileStep) setMobileProgress(mobileToolResult(mobileStep, output));
                 releaseOutput();
                 return;
               }
@@ -1733,6 +1743,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   setVisibleActivity(previous => previous ? { ...previous, lines } : null);
                 }
               }
+              if (mobileStep && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) setMobileProgress(mobileToolResult(mobileStep, output));
               if (outputAwaitsAnswer(output)) awaitingAnswerRef.current = true;
               if (channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
@@ -1743,7 +1754,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               releaseOutput();
               // La vista de una lectura se abre mientras Niza ya arma la respuesta; la siguiente función espera a que termine (cola).
               if (presentLater && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) await presentLater().catch(() => undefined);
-            }).catch(() => { if (orchestratorRef.current.isCurrent(operationEpoch)) setError("Se interrumpió la respuesta clínica."); }).finally(() => {
+            }).catch(() => { if (orchestratorRef.current.isCurrent(operationEpoch)) { setError("Se interrumpió la respuesta clínica."); if (mobileSession) setMobileProgress(previous => mobileResponseFinished(previous, true)); } }).finally(() => {
               if (activityToken && activityToken === activitySequence.current && panelMounted.current) {
                 setVisibleActivity(previous => previous ? { ...previous, phase: "finished" } : null);
                 activityTimer.current = setTimeout(() => {
@@ -1762,6 +1773,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             else activeResponseIdsRef.current.clear();
             if (inner?.type === "response.failed" || inner?.type === "response.incomplete" || inner?.type === "response.cancelled" || inner?.type === "response.canceled") awaitingToolReplyRef.current = false;
             flushContinuation();
+            if (mobileSession && pendingCallsRef.current === 0 && !responseBusyRef.current) setMobileProgress(previous => mobileResponseFinished(previous, !["response.completed", "response.done"].includes(inner.type!)));
             // Terminó la tarea delegada: la siguiente orden parte del nivel base.
             const reasoning = reasoningRef.current;
             if (reasoning?.active && !responseBusyRef.current && pendingCallsRef.current === 0) void reasoning.set(reasoning.baseline);
@@ -1779,10 +1791,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
         if (message.type === "input_audio_buffer.speech_started") utteranceRef.current = "";
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") utteranceRef.current = (utteranceRef.current + message.delta).slice(-600);
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) utteranceRef.current = said.slice(-600); }
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
-        if (message.type === "session.delegation.created") { delegatingRef.current = true; markWork(); }
+        if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }
         // Un error (por ejemplo, rechazar un response.create porque ya hay una respuesta en curso) NO termina las respuestas
         // que ya empezaron: esas terminan con su propio response.done/failed. Antes se borraban todas y el reloj contaba
         // silencio mientras Niza seguía trabajando (segundo reporte de Luis, 15-dic-2026). El tope de 3 min cubre lo colgado.
@@ -2217,6 +2229,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveRemaining(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
+  const mobileActivity = phoneWake && sessionOpen && mobileProgress && <div role="status" aria-live="polite" data-testid="niza-mobile-progress" className="min-w-0 w-full max-w-sm rounded-xl border border-[#e2dfea] bg-white/95 px-3 py-2 text-left text-[#473a6d]">
+    <div className="flex items-center gap-2"><span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + (mobileProgress.phase === "working" || mobileProgress.phase === "thinking" ? "bg-[#594775] motion-safe:animate-pulse" : mobileProgress.phase === "error" ? "bg-[#b42332]" : "bg-[#777777]")}/><p className="break-words text-sm font-semibold">{mobileProgress.label}</p></div>
+    <p className="mt-1 break-words text-xs">{mobileProgress.status}</p>
+  </div>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
   // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.
   if (floating && launcher && !draft) {
@@ -2228,19 +2244,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {wakeControl()}
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
-          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? "Niza te escucha. Pregunta con calma." : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
+          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
         </div>
         <NizaHandsFreeControls volume={<VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}>
         <div className="relative isolate flex aspect-square w-full max-w-60 min-w-0 items-center justify-center justify-self-center" data-testid="niza-halo-stage">
           {listening && <canvas ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" width={240} height={240} className="pointer-events-none absolute inset-0 size-full" />}
         <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? (haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (haloSpeaking ? "Hablando" : phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         </div>
         </NizaHandsFreeControls>
+        {mobileActivity}
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
@@ -2260,7 +2277,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className="fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+4px)] left-3 right-24 z-30 flex items-center gap-2 rounded-full border border-[#e2dfea] bg-white/95 py-1.5 pl-4 pr-1.5 shadow-lg backdrop-blur print:hidden" role="status" aria-live="polite" data-testid="niza-compact">
         {wakeControl()}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
-        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]"><p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
+        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="min-h-11 shrink-0 rounded-full bg-[#b42332] px-4 text-sm font-semibold text-white disabled:opacity-60" data-testid="niza-compact-finish">Terminar</button>
         <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
       </div>
@@ -2339,6 +2356,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
+      {mobileActivity}
       {nizaMode === "pantalla" && visibleActivity && <div role="status" aria-live="polite" data-testid="niza-screen-activity" className="rounded-lg border border-[#d9d5e4] bg-[#f7f6fa] px-3 py-2 text-sm text-[#473a6d]">
         <p className="text-xs font-semibold">{visibleActivity.phase === "working" ? "Niza está trabajando" : "Actividad reciente"}</p>
         <p>{visibleActivity.label}</p>
