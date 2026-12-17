@@ -1,7 +1,7 @@
 import { listBoxes, type TreatmentBox } from "@/app/box-db";
 import { database as professionalsDatabase, defaultProfessional, getProfessional, type OwnerSeed } from "@/app/professionals-db";
 import { ensureAttendance } from "@/app/attendance-db";
-import { checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, isAppointmentMinutes, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
+import { bookingBlockConflict, blockOccursOn, toMinutes, checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, isAppointmentMinutes, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
 import { isAttendanceStatus, type AttendanceStatus } from "@/lib/dashboard";
 import { chileDayTime } from "@/lib/calendar-two-way";
 import { APPOINTMENT_FUTURE_ERROR, appointmentConflictMessage, isFutureChileAppointment, normalizedAppointmentText, type AppointmentCandidate, type ExistingAppointment } from "@/lib/appointment-booking";
@@ -73,7 +73,14 @@ export async function addBlock(ownerId: string, input: Record<string, unknown>):
   if (!checked.ok) return checked;
   const boxId = input.boxId === null || input.boxId === undefined || input.boxId === "" ? null : Number(input.boxId);
   if (boxId !== null && !(await listBoxes(ownerId)).some(b => b.id === boxId)) return { ok: false, error: "Box no encontrado." };
-  const reason = text(input.reason, 120) || "Bloqueado";
+  const reason = text(input.reason, 120);
+  if (!reason) return { ok: false, error: "Indica el motivo del bloqueo." };
+  const proposed: AgendaBlock = { id: 0, boxId, ...checked, reason, note: "" };
+  const appointments = await loadBoxAppointments(ownerId, checked.day, checked.until ?? checked.day);
+  const conflicts = appointments.filter(a => a.status !== "cancelada" && a.status !== "reagendada"
+    && (boxId === null || a.boxId === null || a.boxId === boxId) && blockOccursOn(proposed, a.day)
+    && toMinutes(a.start) < toMinutes(checked.end) && toMinutes(checked.start) < toMinutes(a.start) + a.minutes);
+  if (conflicts.length) return { ok: false, error: `Hay ${conflicts.length} cita(s) en ese período. Reprograma las citas antes de bloquear; no se modificó ninguna.` };
   const note = text(input.note, 500);
   const row = await db.prepare("INSERT INTO agenda_blocks (owner_id, box_id, day, start_time, end_time, repeat, until, reason, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note")
     .bind(ownerId, boxId, checked.day, checked.start, checked.end, checked.repeat, checked.until, reason, note, now()).first<BlockRow>();
@@ -107,6 +114,8 @@ export async function validateAppointmentBooking(ownerId: string, candidate: App
       professionalId: candidate.professionalId === undefined ? current.professional_id : candidate.professionalId,
     };
   }
+  const blocked = bookingBlockConflict(await listBlocks(ownerId, effective.day, effective.day), effective.day, effective.time, Math.max(5, Number(effective.minutes) || 30), effective.boxId ?? null);
+  if (blocked) return "Horario bloqueado: " + blocked.reason + ". Desbloquéalo antes de agendar.";
   const { results } = await db.prepare("SELECT a.id, a.patient_id, a.time, a.minutes, a.box_id, a.professional_id, a.reason, aa.status FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND (? IS NULL OR a.id <> ?) ORDER BY a.time LIMIT 5000")
     .bind(ownerId, candidate.day, excludeId ?? null, excludeId ?? null).all<ExistingAppointment>();
   const appointmentConflict = appointmentConflictMessage(effective, results);

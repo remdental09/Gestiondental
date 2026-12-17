@@ -205,11 +205,16 @@ test('con base real: horarios, bloqueos, cita en box (paciente nuevo), mover de 
   // Bloqueo repetido cada viernes, y quitarlo (queda marcado, no se borra).
   const block = await ab.addBlock('A', { boxId: boxes[0].id, day: '2099-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2099-12-31', reason: 'Almuerzo' });
   assert.ok(block.ok);
+  assert.equal((await ab.addBlock('A', { day: '2099-11-20', start: '15:00', end: '16:00', reason: '  ' })).ok, false, 'motivo obligatorio');
+  assert.equal((await ab.addBlock('A', { day: '2099-11-20', start: '10:00', end: '11:00', reason: 'Reunión' })).ok, false, 'no bloquear citas previas');
+  assert.match(await ab.validateAppointmentBooking('A', { patientId: 1, day: '2099-11-20', time: '13:00', minutes: 30, reason: 'Control', boxId: boxes[0].id, allowOverlap: true }), /Horario bloqueado/);
+  assert.equal(await ab.validateAppointmentBooking('A', { patientId: 1, day: '2099-11-20', time: '14:00', minutes: 30, reason: 'Control', boxId: boxes[0].id }), null, 'límite abierto');
   assert.equal((await ab.listBlocks('A', '2099-11-19', '2099-11-21')).length, 1);
   assert.equal((await ab.listBlocks('A', '2100-01-04', '2100-01-10')).length, 0);
   assert.equal((await ab.listBlocks('B', '2099-11-16', '2099-11-22')).length, 0);
   assert.equal(await ab.removeBlock('B', block.block.id), false);
   assert.equal(await ab.removeBlock('A', block.block.id), true);
+  assert.equal(await ab.validateAppointmentBooking('A', { patientId: 1, day: '2099-11-20', time: '13:00', minutes: 30, reason: 'Control', boxId: boxes[0].id }), null, 'desbloquear libera el horario');
   assert.equal((await ab.listBlocks('A', '2099-11-16', '2099-11-22')).length, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agenda_blocks').get().n, 1);
 });

@@ -295,7 +295,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
       <p className="font-medium">{selectedBlock.reason} · {selectedBlock.start}–{selectedBlock.end}</p>
       <p className="mt-1 text-sm text-[#646072]">{boxName(selectedBlock.boxId === null ? null : selectedBlock.boxId)}{selectedBlock.boxId === null ? " (todos los box)" : ""} · {selectedBlock.repeat === "none" ? "Solo " + selectedBlock.day.split("-").reverse().join("-") : (selectedBlock.repeat === "daily" ? "Todos los días" : "Cada " + WEEKDAY_SHORT[weekdayOf(selectedBlock.day)]) + (selectedBlock.until ? " hasta " + selectedBlock.until.split("-").reverse().join("-") : "")}</p>
       {selectedBlock.note && <p className="mt-2 text-sm">{selectedBlock.note}</p>}
-      {!assistant && <Button type="button" className="mt-4 w-full bg-[#a43542] hover:bg-[#8c2c38]" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id }); setSelectedBlock(null); await changed("Bloqueo quitado."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo quitar."); } }}>{selectedBlock.repeat === "none" ? "Quitar bloqueo" : "Quitar bloqueo (toda la repetición)"}</Button>}
+      {!assistant && <Button type="button" className="mt-4 w-full bg-[#a43542] hover:bg-[#8c2c38]" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id }); setSelectedBlock(null); await changed("Bloqueo quitado."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo quitar."); } }}>{selectedBlock.repeat === "none" ? "Desbloquear horario" : "Desbloquear toda la repetición"}</Button>}
     </Sheet>}
     {draft && <SlotSheet draft={draft} boxes={boxes.filter(b => b.enabled)} professionals={professionals} patients={data?.patients ?? []} onClose={() => setDraft(null)}
       onSaved={async message => { setDraft(null); await changed(message); }} />}
@@ -434,12 +434,12 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         <select className={fieldCls} value={repeat} onChange={event => setRepeat(event.target.value as typeof repeat)}><option value="none">Solo ese día</option><option value="weekly">Cada {WEEKDAY_SHORT[weekdayOf(draft.day)].toLowerCase()}</option><option value="daily">Todos los días</option></select>
       </label>
       {repeat !== "none" && <label className="col-span-2 space-y-1 text-sm font-medium">Hasta la fecha<input type="date" className={fieldCls} value={until} min={draft.day} onChange={event => setUntil(event.target.value)} /></label>}
-      <label className="col-span-2 space-y-1 text-sm font-medium">Motivo<input className={fieldCls} value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
+      <label className="col-span-2 space-y-1 text-sm font-medium">Motivo (obligatorio)<input required className={fieldCls} value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
       <label className="col-span-2 space-y-1 text-sm font-medium">Observación<textarea className="min-h-20 w-full rounded-md border border-[#e6dcd3] p-2 text-base sm:text-sm" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     <div className="mt-4 flex gap-2">
-      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "cita" && !(isNew ? newName.trim().length >= 3 : patient))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
+      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "cita" ? !(isNew ? newName.trim().length >= 3 : patient) : !blockReason.trim())} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
       <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Cancelar</Button>
     </div>
   </Sheet>;

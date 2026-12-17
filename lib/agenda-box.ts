@@ -112,6 +112,13 @@ export const blocksOn = (blocks: AgendaBlock[], day: string) => blocks.filter(bl
 
 const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
 
+/** Un bloqueo es indisponibilidad explícita, no un sobrecupo de pacientes. */
+export function bookingBlockConflict(blocks: AgendaBlock[], day: string, time: string, minutes: number, boxId: number | null): AgendaBlock | undefined {
+  const start = toMinutes(time);
+  return blocksOn(blocks, day).find(b => (b.boxId === null || boxId === null || b.boxId === boxId)
+    && overlaps(start, start + minutes, toMinutes(b.start), toMinutes(b.end)));
+}
+
 export type FreeSlot = { boxId: number; start: string; minutes: number; professional: string; professionalId: number | null };
 /**
  * Cupos libres de un box ese día, a partir de sus horarios vigentes: bloques del largo configurado,
