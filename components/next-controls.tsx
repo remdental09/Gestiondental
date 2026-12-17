@@ -33,7 +33,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 /** Guarda el control; el servidor lo agenda solo (cita en la agenda y, si hay permiso, en Google Calendar). */
-export const scheduleNewControl = (body: { patientId: number; dueOn: string; reason: string; note?: string; evolutionId?: number | null; time?: string; minutes?: number; box?: string }) =>
+export const scheduleNewControl = (body: { patientId: number; dueOn: string; reason: string; note?: string; evolutionId?: number | null; time?: string; minutes?: number; box?: string; professionalId?: number }) =>
   call<{ control: ControlView; calendar?: ControlCalendarStatus }>("/api/controles", { method: "POST", body: JSON.stringify(body) }).then(data => { announceControlsChanged(); return { control: data.control, calendar: data.calendar ?? "sin-cita" as ControlCalendarStatus }; });
 export const saveControl = (body: { patientId: number; dueOn: string; reason: string; note?: string; evolutionId?: number | null; time?: string }) => scheduleNewControl(body).then(data => data.control);
 const patchControl = (body: { id: number; status?: ControlStatus; note?: string; dueOn?: string; time?: string }) =>

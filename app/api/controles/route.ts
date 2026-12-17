@@ -56,13 +56,17 @@ export async function POST(request: Request) {
   const boxName = shortText(s.body.box, 60);
   const boxRow = boxName ? (await (await import("@/app/box-db")).listBoxes(s.user.userId)).find(b => b.enabled && b.name === boxName) : undefined;
   if (boxName && !boxRow) return json({ error: "Ese box no está disponible." }, 400);
-  const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(s.user.userId, { patientId, day: s.body.dueOn, time, reason: controlAppointmentReason(reason), minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
+  const selectedProfessional = s.body.professionalId == null || s.body.professionalId === "" ? null : positiveId(s.body.professionalId);
+  if (s.body.professionalId != null && s.body.professionalId !== "" && selectedProfessional === null) return json({ error: "Profesional inválido." }, 400);
+  const professional = selectedProfessional === null ? null : await (await import("@/app/professionals-db")).getProfessional(s.user.userId, selectedProfessional);
+  if (selectedProfessional !== null && !professional?.active) return json({ error: "Elige un profesional activo de la clínica." }, 400);
+  const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(s.user.userId, { patientId, day: s.body.dueOn, time, reason: controlAppointmentReason(reason), minutes: minutes ?? 30, boxId: boxRow?.id ?? null, professionalId: professional?.id ?? null });
   if (conflict) return json({ error: conflict }, 409);
   let control;
   try { control = await addControl(s.user.userId, { patientId, dueOn: s.body.dueOn, reason, note, evolutionId, createdBy: (s.user.fullName || s.user.displayName || "").slice(0, 120) }); }
   catch { return json({ error: "No se pudo guardar el control." }, 500); }
   // El control queda como cita en la agenda (y en Google Calendar si hay permiso de escritura).
-  const agenda = await scheduleControl(s.user.userId, control.id, time, false, { minutes, boxId: boxRow?.id ?? null, boxName: boxRow?.name }).catch(() => null);
+  const agenda = await scheduleControl(s.user.userId, control.id, time, false, { minutes, boxId: boxRow?.id ?? null, boxName: boxRow?.name, professionalId: professional?.id ?? null, professionalName: professional?.name }).catch(() => null);
   if (agenda?.error) {
     await deleteControl(s.user.userId, control.id).catch(() => undefined);
     return json({ error: agenda.error }, 409);

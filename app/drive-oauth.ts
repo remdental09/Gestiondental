@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { isAppointmentMinutes } from "@/lib/agenda-box";
+import { isSpeakDentBlockEvent, type GoogleBlockMarker } from "@/lib/agenda-block-calendar";
 import type { ChatGPTUser } from "@/app/chatgpt-auth";
 import { attachmentFileName, signatureFileName, signatureImageBytes } from "@/lib/attachment-name";
 import { BACKUP_QUERIES, DRIVE_BACKUP_MAX_PER_RUN, MIRROR_COPY_QUERIES, MIRROR_RESERVE_QUERIES, SNAPSHOT_QUERIES, affordablePage, fairQueryShare, fairShare, nextCursor, queryBudget, rotateOwners, runClock, type QueryBudget } from "@/lib/drive-backup-rotation";
@@ -1289,6 +1290,21 @@ async function ensureCalendarTable() {
   await database().prepare("CREATE TABLE IF NOT EXISTS appointment_google_events (owner_id TEXT NOT NULL, appointment_id INTEGER NOT NULL, google_sub TEXT NOT NULL, calendar_id TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (owner_id, appointment_id))").run();
 }
 
+/** Exportación de bloqueos: opt-in por calendario, independiente de la importación de citas. */
+export async function agendaBlockCalendarAccess(ownerId: string, accountId: string, calendarId: string) {
+  const config = configuration();
+  if (!config.configured) throw new Error("Google Calendar no está configurado.");
+  await ensureCalendarTable();
+  const account = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, accountId).first<CalendarConnection>();
+  if (!account || !await confirmCalendarWrite(account)) throw new Error("Conecta el calendario con permiso de escritura.");
+  const choice = await database().prepare("SELECT calendar_id FROM calendar_choices WHERE owner_id = ? AND google_sub = ? AND calendar_id = ? AND enabled = 1").bind(ownerId, accountId, calendarId).first<{ calendar_id: string }>();
+  if (!choice) throw new Error("Elige un calendario habilitado en la agenda de esta clínica.");
+  const token = await getAccessToken({ userId: ownerId, email: account.google_email, displayName: "", fullName: null }, account as unknown as DriveConnection, config.clientSecret);
+  const info = await googleApi<{ accessRole?: string }>(token, "https://www.googleapis.com/calendar/v3/users/me/calendarList/" + encodeURIComponent(calendarId) + "?fields=accessRole");
+  if (info.accessRole !== "owner" && info.accessRole !== "writer") throw new Error("Google no permite escribir en ese calendario.");
+  return { token, eventsUrl: "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(calendarId) + "/events" };
+}
+
 async function saveCalendarConnection(ownerId: string, googleSub: string, email: string, refreshToken: string, clientSecret: string, canWrite = false) {
   await ensureCalendarTable();
   const stamp = now();
@@ -1359,7 +1375,7 @@ export async function removeCalendarConnection(ownerId: string, googleSub: strin
   await database().prepare("UPDATE calendar_events SET status = 'cancelled', imported_at = ? WHERE owner_id = ? AND calendar_id LIKE ?").bind(now(), ownerId, "g:" + googleSub + ":%").run();
 }
 
-type GoogleEvent = { id?: string; status?: string; summary?: string; description?: string; attendees?: Array<{ email?: string; self?: boolean; resource?: boolean }>; updated?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+type GoogleEvent = GoogleBlockMarker & { id?: string; status?: string; summary?: string; description?: string; attendees?: Array<{ email?: string; self?: boolean; resource?: boolean }>; updated?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
 
 export type LiveGoogleAgendaRow = { calendarKey: string; eventId: string; calendarUid?: string; title: string; start: string; end: string };
 
@@ -1393,12 +1409,12 @@ export async function readLiveGoogleAgenda(ownerId: string, from: string, to: st
       const events: LiveGoogleAgendaRow[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 2; page++) {
-        const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "500", showDeleted: "false", fields: "nextPageToken,items(id,iCalUID,summary,status,start(dateTime),end(dateTime))" });
+        const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "500", showDeleted: "false", fields: "nextPageToken,items(id,iCalUID,summary,status,start(dateTime),end(dateTime),extendedProperties/private)" });
         if (cursor) params.set("pageToken", cursor);
         const result = await googleApi<{ items?: Array<GoogleEvent & { iCalUID?: string }>; nextPageToken?: string }>(token,
           "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(choice.calendar_id) + "/events?" + params, { signal: AbortSignal.timeout(3500) });
         for (const item of result.items ?? []) {
-          if (!item.id || !item.start?.dateTime || !item.end?.dateTime || item.status === "cancelled" || linked.has(JSON.stringify([calendarKey, item.id]))) continue;
+          if (isSpeakDentBlockEvent(item) || !item.id || !item.start?.dateTime || !item.end?.dateTime || item.status === "cancelled" || linked.has(JSON.stringify([calendarKey, item.id]))) continue;
           events.push({ calendarKey, eventId: item.id, calendarUid: item.iCalUID, title: (item.summary || "(sin título)").slice(0, 300), start: item.start.dateTime, end: item.end.dateTime });
         }
         cursor = result.nextPageToken;
@@ -1453,10 +1469,10 @@ export async function syncGoogleCalendars(ownerId?: string) {
       const stamp = now();
       let count = 0;
       for (const cal of calendars) {
-        const params = new URLSearchParams({ timeMin: win.fromIso, timeMax: win.toIso, singleEvents: "true", orderBy: "startTime", maxResults: "2500", showDeleted: "false", fields: "items(id,status,summary,description,attendees(email,self,resource),updated,start,end)" });
+        const params = new URLSearchParams({ timeMin: win.fromIso, timeMax: win.toIso, singleEvents: "true", orderBy: "startTime", maxResults: "2500", showDeleted: "false", fields: "items(id,status,summary,description,attendees(email,self,resource),updated,start,end,extendedProperties/private)" });
         const events = await googleApi<{ items?: GoogleEvent[] }>(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal.id) + "/events?" + params.toString());
         const calendarId = "g:" + row.google_sub + ":" + cal.id;
-        const rows = (events.items ?? []).filter(e => e.id && (e.start?.dateTime || e.start?.date));
+        const rows = (events.items ?? []).filter(e => e.id && !isSpeakDentBlockEvent(e) && (e.start?.dateTime || e.start?.date));
         const stmts = rows.map(e => {
           const allDay = !e.start?.dateTime;
           const startAt = e.start?.dateTime ? new Date(e.start.dateTime).toISOString() : e.start!.date! + "T03:00:00.000Z";
@@ -1885,7 +1901,7 @@ export async function appointmentGoogleSyncState(ownerId: string, appointmentId:
   return link ? "ok" : "sin-conexion";
 }
 
-type TwoWayGoogleEvent = { id?: string; status?: string; updated?: string; summary?: string; iCalUID?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+type TwoWayGoogleEvent = GoogleBlockMarker & { id?: string; status?: string; updated?: string; summary?: string; iCalUID?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
 const googleCalendarIdOf = (calendarKey: string) => calendarKey.split(":").slice(2).join(":");
 
 /**
@@ -2011,7 +2027,7 @@ export async function syncAppEventsFromGoogle(ownerId?: string, options: { onDem
         if (!syncToken && !pageToken && cal.primary && state.sync_token) syncToken = state.sync_token;
         let restarted = false, finished = false;
         while (budget > 0) {
-          const params = new URLSearchParams({ showDeleted: "true", maxResults: syncToken ? "250" : "2500", fields: "items(id,status,updated,summary,iCalUID,location,start,end),nextPageToken,nextSyncToken" });
+          const params = new URLSearchParams({ showDeleted: "true", maxResults: syncToken ? "250" : "2500", fields: "items(id,status,updated,summary,iCalUID,location,start,end,extendedProperties/private),nextPageToken,nextSyncToken" });
           if (syncToken) params.set("syncToken", syncToken);
           if (pageToken) params.set("pageToken", pageToken);
           const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal.id) + "/events?" + params.toString(), { headers: { Authorization: "Bearer " + token } });
@@ -2019,7 +2035,7 @@ export async function syncAppEventsFromGoogle(ownerId?: string, options: { onDem
           if (response.status === 410 && !restarted) { restarted = true; syncToken = null; pageToken = null; continue; } // token vencido: lectura completa
           if (!response.ok) throw new Error("Google Calendar respondió HTTP " + response.status);
           const data = await response.json() as { items?: TwoWayGoogleEvent[]; nextPageToken?: string; nextSyncToken?: string };
-          for (const event of data.items ?? []) if (event.id) seen.push({ calendarKey, importable, event: { ...event, id: event.id } });
+          for (const event of data.items ?? []) if (event.id && !isSpeakDentBlockEvent(event)) seen.push({ calendarKey, importable, event: { ...event, id: event.id } });
           if (data.nextPageToken) { pageToken = data.nextPageToken; continue; }
           if (data.nextSyncToken) { syncToken = data.nextSyncToken; pageToken = null; }
           finished = true;
