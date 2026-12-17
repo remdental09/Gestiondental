@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { anamnesisAlerts, hasAnamnesis, normalizeAnamnesis, anamnesisSummary, type Anamnesis } from "@/lib/anamnesis";
+import { anamnesisAlerts, hasAnamnesis, normalizeAnamnesis, anamnesisSummary, splitDenied, type Anamnesis } from "@/lib/anamnesis";
 
 type Snapshot = { patientId: number; status: "ready" | "error"; anamnesis: Anamnesis | null };
 const meaningful = (value?: string) => value?.trim() && !/^sin registrar$/i.test(value.trim()) ? value.trim() : "";
@@ -37,7 +37,10 @@ export function PatientAnamnesisSummary({ patientId, legacyHistory, legacyAllerg
     return () => { active = false; controller.abort(); window.removeEventListener("patient-anamnesis-saved", onSaved); };
   }, [patientId]);
 
-  const entries = useMemo(() => current?.anamnesis && hasAnamnesis(current.anamnesis) ? anamnesisSummary(current.anamnesis) : [], [current]);
+  const allEntries = useMemo(() => current?.anamnesis && hasAnamnesis(current.anamnesis) ? anamnesisSummary(current.anamnesis) : [], [current]);
+  // Lo negado en la declaración del preingreso se resume aparte; el resto de las observaciones queda a la vista.
+  const denied = useMemo(() => splitDenied(allEntries.find(([label]) => label === "Observaciones")?.[1] ?? "").denied, [allEntries]);
+  const entries = useMemo(() => allEntries.flatMap(([label, value]): Array<[string, string]> => label === "Observaciones" ? (splitDenied(value).rest ? [[label, splitDenied(value).rest]] : []) : [[label, value]]), [allEntries]);
   const anamnesis = current?.anamnesis;
   const recorded = !!anamnesis && hasAnamnesis(anamnesis);
   const historyEntries = entries.filter(([label]) => label !== "Alergias" && label !== "Medicamentos");
@@ -62,6 +65,10 @@ export function PatientAnamnesisSummary({ patientId, legacyHistory, legacyAllerg
       {recorded && <>
         {legacyDiffers(oldHistory, historyEntries.map(([, value]) => value).join(" · ")) && <p className="mt-3 text-xs text-[#6e6b7b]">Antecedentes previos de la ficha: {oldHistory}</p>}
         {legacyDiffers(oldAllergies, anamnesis?.allergies ?? "") && <p className="mt-1 text-xs text-[#6e6b7b]">Alergias previas de la ficha: {oldAllergies}</p>}
+        {denied.length > 0 && <details className="mt-3 rounded-lg border border-[#efe9e3] px-3 py-2 text-sm" data-testid="anamnesis-denied">
+          <summary className="cursor-pointer font-medium text-[#6e6b7b]">El paciente niega {denied.length} {denied.length === 1 ? "antecedente" : "antecedentes"} (sin alerta)</summary>
+          <p className="mt-2 text-[#6e6b7b]">{denied.join(" · ")}</p>
+        </details>}
         {entries.length > 0 && <details className="mt-3 rounded-lg border border-[#efe9e3] px-3 py-2 text-sm">
           <summary className="cursor-pointer font-medium text-[#594775]">Ver todos los antecedentes registrados</summary>
           <dl className="mt-3 grid gap-x-5 gap-y-2 sm:grid-cols-2">{entries.map(([label, value]) => <div key={label}><dt className="text-xs font-semibold uppercase tracking-wide text-[#6e6b7b]">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap">{value}</dd></div>)}</dl>
