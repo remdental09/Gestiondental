@@ -32,7 +32,8 @@ export class NizaTextChannel implements NizaChannel {
   private pending = new Set<string>();
   private turns = 0;
   private mode: TextMode;
-  constructor(mode: TextMode, private readonly request: RequestText = requestText) { this.mode = mode; }
+  private readonly request: RequestText;
+  constructor(mode: TextMode, request: RequestText = requestText) { this.mode = mode; this.request = request; }
   get readyState() { return this.state; }
   addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
   addEventListener(type: "open" | "close", listener: () => void): void;
