@@ -55,7 +55,7 @@ export const agendaReadTool = {
 export const agendaAvailabilityTool = {
   name: "search_agenda_availability",
   title: "Buscar horas disponibles",
-  description: "Busca cupos futuros en un rango de hasta 366 días usando horarios vigentes, citas activas y bloqueos de cada box; excluye las horas que ya pasaron hoy e incorpora eventos de Google habilitados cuando se pueden consultar. Devuelve los horarios libres en orden, sin reservar. La duración omitida usa la configurada para cada horario.",
+  description: "Busca cupos futuros en un rango de hasta 366 días usando horarios vigentes, citas activas y bloqueos de cada box; excluye las horas que ya pasaron hoy e incorpora eventos de Google habilitados cuando se pueden consultar. Devuelve los horarios libres en orden, sin reservar. La duración omitida usa la configurada para cada horario. scheduleStatus distingue falta de horario base, falta de vigencia y búsqueda sin cupos. Si falta horario base, no inventes horas ni niegues el agendamiento: pide una fecha y hora concreta; create_appointment valida y guarda independientemente.",
   inputSchema: { type: "object", properties: {
     from: { type: "string", description: "Desde AAAA-MM-DD, hoy o una fecha futura" },
     to: { type: "string", description: "Hasta AAAA-MM-DD, máximo 366 días desde from" },
@@ -136,13 +136,17 @@ export async function searchAgendaAvailability(ownerId: string, input: Record<st
     blocks.push(...chunkBlocks);
   }
   const busyRows = rows.filter(row => !isReleased(row.status));
+  const matchingSchedules = schedules.filter(schedule => enabledBoxes.has(schedule.boxId) && (boxId === null || schedule.boxId === boxId) && (professionalId === null || schedule.professionalId === professionalId));
+  let hasApplicableSchedule = false;
   const found: { day: string; start: string; minutes: number; boxId: number; professional: string; professionalId: number | null }[] = [];
   const seen = new Set<string>();
   const firstDay = Date.parse(from + "T00:00:00Z"), lastDay = Date.parse(to + "T00:00:00Z");
   for (let cursor = firstDay; cursor <= lastDay; cursor += 86400000) {
     const day = toDay(cursor);
-    for (const schedule of schedules) {
-      if (!enabledBoxes.has(schedule.boxId) || (boxId !== null && schedule.boxId !== boxId) || (professionalId !== null && schedule.professionalId !== professionalId)) continue;
+    const weekday = new Date(cursor).getUTCDay();
+    for (const schedule of matchingSchedules) {
+      if (!schedule.weekdays.includes(weekday) || (schedule.validFrom && day < schedule.validFrom) || (schedule.validTo && day > schedule.validTo)) continue;
+      hasApplicableSchedule = true;
       const scheduleBusy = busyRows.filter(row => row.day === day && (row.boxId === schedule.boxId || row.boxId === null
         || (schedule.professionalId !== null && row.professionalId === schedule.professionalId)
         || Boolean(schedule.professional && row.professional && normalizePatientName(schedule.professional) === normalizePatientName(row.professional))))
@@ -159,12 +163,17 @@ export async function searchAgendaAvailability(ownerId: string, input: Record<st
   found.sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start) || a.boxId - b.boxId || a.professional.localeCompare(b.professional));
   const page = found.slice(offset, offset + limit);
   const googleCheck = googleChecked ? "live_enabled_calendars" : "imported_only";
-  const noSlotsNote = !schedules.length ? "No hay horarios por box o profesional configurados." : "No encontré cupos dentro de los horarios configurados para ese rango.";
+  const scheduleStatus = !matchingSchedules.length ? "not_configured" : !hasApplicableSchedule ? "not_applicable" : "configured";
+  const noSlotsNote = scheduleStatus === "not_configured"
+    ? "No hay horarios base para los boxes o profesionales seleccionados. Esto no impide agendar a una hora concreta: pide la fecha y hora al profesional y usa create_appointment, que verifica la agenda y los bloqueos."
+    : scheduleStatus === "not_applicable"
+      ? "Los horarios base no cubren las fechas solicitadas. No significa que la agenda esté cerrada: pide una fecha y hora concreta y usa create_appointment para comprobar y agendar."
+      : "No encontré cupos dentro de los horarios configurados para ese rango.";
   return {
     from, to, minutes: requestedMinutes, count: found.length, offset, limit,
     truncated: offset + limit < found.length, nextOffset: offset + limit < found.length ? offset + limit : null,
     sources: { googleCheck, speakDentAppointments: busyRows.filter(row => row.source === "app").length, googleOnly: busyRows.filter(row => row.source === "cal").length },
-    slots: page,
+    slots: page, scheduleStatus,
     ...(found.length ? {} : { note: noSlotsNote }),
     ...(googleCheck === "imported_only" ? { coverageNote: "Google en vivo no se pudo comprobar en todo el rango; los horarios se calcularon con las citas y eventos importados disponibles." } : {}),
   };
