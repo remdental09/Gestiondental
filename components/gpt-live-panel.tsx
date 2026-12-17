@@ -52,7 +52,7 @@ import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
 import { ageYearsFromBirthDate } from "@/lib/drug-safety";
 import { countEfficiency, emptyEfficiency, LIVE_HEARTBEAT_MS } from "@/lib/live-efficiency";
-import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
+import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, heardWords, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReply, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, TASK_OPEN_NOTICE, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { SilenceTrace, silenceSummary, traceLabel } from "@/lib/live-silence-trace";
 import { liveDocumentNames } from "@/lib/live-document";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
@@ -62,7 +62,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
-import { liveTaskUpdate, readLiveTask, resumeInstruction, writeLiveTask, type LiveTask } from "@/lib/live-task";
+import { liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
@@ -365,6 +365,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Diagnóstico del corte por silencio: últimos eventos técnicos (sin contenido) y cuándo habló cada uno.
   const silenceTraceRef = useRef(new SilenceTrace());
   const userVoiceAtRef = useRef<number | null>(null);
+  // Última vez que el profesional dijo palabras (transcripción con texto; el ruido no cuenta).
+  const userSaidAtRef = useRef<number | null>(null);
   const nizaAudioAtRef = useRef(0);
   const [idleNotice, setIdleNotice] = useState("");
   const efficiencyRef=useRef(emptyEfficiency());
@@ -747,11 +749,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       }
       if (working) lastWorkAtRef.current = now;
       // Niza trabajó después de lo último que dijo: el profesional espera su aviso (45 s).
-      const owesReport = nizaOwesReport(lastWorkAtRef.current, Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null);
-      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport });
+      const nizaVoiceAt = Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null;
+      const owesReport = nizaOwesReport(lastWorkAtRef.current, nizaVoiceAt);
+      // El profesional habló y Niza aún no le contesta (p. ej. «sí, envíala» mientras ella arma la llamada).
+      const owesReply = nizaOwesReply(userSaidAtRef.current, nizaVoiceAt);
+      // Receta, ingreso o formulario a medias en ESTA conversación (una tarea de otra vez no alarga nada).
+      const task = taskRef.current;
+      const taskOpen = taskIsActive(task, now) && task.at >= connectedAtRef.current;
+      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport, owesReply, taskOpen });
       if (!verdict.close) return;
       recordSilenceCut(verdict.reason, now);
-      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : IDLE_NOTICE);
+      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : verdict.reason === "task" ? TASK_OPEN_NOTICE : IDLE_NOTICE);
       finishSession();
     }, 1000);
   };
@@ -867,6 +875,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     awaitingAnswerRef.current = false;
     silenceTraceRef.current.reset();
     userVoiceAtRef.current = null;
+    userSaidAtRef.current = null;
     utteranceRef.current = "";
     setIdleNotice("");
     viewingRef.current = false;
@@ -1727,7 +1736,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Voz de cualquiera de los dos o la conversación delegada: reinicia el silencio.
         if (isSilenceBreaker(message.type)) lastActivityAtRef.current = Date.now();
         // Pregunta pendiente: si lo último que dijo Niza fue una pregunta, espera la respuesta; la voz del profesional la resuelve.
-        if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) { awaitingAnswerRef.current = false; userVoiceAtRef.current = Date.now(); }
+        if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) userVoiceAtRef.current = Date.now();
+        // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
+        // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
+        if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
         if (message.type === "input_audio_buffer.speech_started") utteranceRef.current = "";
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") utteranceRef.current = (utteranceRef.current + message.delta).slice(-600);
         else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) utteranceRef.current = said.slice(-600); }
