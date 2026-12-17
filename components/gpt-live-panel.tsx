@@ -2030,17 +2030,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         }
       });
 
-      const offer = await peer.createOffer();
-      await peer.setLocalDescription(offer);
+      const offer = await voicePeer.createOffer();
+      await voicePeer.setLocalDescription(offer);
       if (peer.iceGatheringState !== "complete") {
         await new Promise<void>(resolve => {
           function finish() {
             window.clearTimeout(timer);
-            peer.removeEventListener("icegatheringstatechange", checkGathering);
+            voicePeer.removeEventListener("icegatheringstatechange", checkGathering);
             resolve();
           }
           function checkGathering() {
-            if (peer.iceGatheringState === "complete") finish();
+            if (voicePeer.iceGatheringState === "complete") finish();
           }
           const timer = window.setTimeout(finish, 8000);
           peer.addEventListener("icegatheringstatechange", checkGathering);
