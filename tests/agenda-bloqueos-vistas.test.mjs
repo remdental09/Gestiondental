@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+test("cada mosaico semanal ofrece bloquear y desbloquear un día y conserva permiso de asistente", () => {
+  const page = read("app/page.tsx");
+  const mosaics = [...page.matchAll(/<WeeklyAgendaMosaic[\s\S]*?\/>/g)].map(m => m[0]);
+  assert.ok(mosaics.length >= 3);
+  for (const mosaic of mosaics) assert.match(mosaic, /onBlockDay=\{spaceRole==="asistente"\?undefined:openBlockDay\}/);
+  assert.match(page, /data-testid="agenda-day-block"/);
+  assert.match(page, /data-testid="weekly-agenda-block"/);
+  assert.match(page, /blocksOn\(blocked.blocks,day.key\)/);
+});
+test("la ventana de agendar permite bloquear sin perder el borrador y la miniatura marca los bloqueos", () => {
+  const page = read("app/page.tsx");
+  const mini = read("components/appointment-week-mini.tsx");
+  assert.match(page, /data-testid="appt-block-day"/);
+  assert.match(page, /open=\{!!newAppt&&!blockSeed\}/);
+  assert.match(page, /<AgendaBlockDialog seed=\{blockSeed\} onClose=\{\(\)=>setBlockSeed\(null\)\}/);
+  assert.match(mini, /data-testid="appt-week-day-block"/);
+  assert.match(mini, /onBlockDay\(key\)/);
+  assert.match(mini, /data-testid="appt-week-block"/);
+  assert.match(mini, /freeSummary\(busy\(day\)\)/);
+  assert.match(mini, /conflictsWith\(busy\(proposed.day\), proposed\)/);
+});
+test("las vistas usan lectura limitada al espacio y el mismo servidor de bloques", () => {
+  const reader = read("app/api/agenda-box/blocks/route.ts");
+  const dialog = read("components/agenda-block-dialog.tsx");
+  const route = read("app/api/agenda-box/route.ts");
+  assert.match(reader, /listBlocks\(user.userId, from, to\)/);
+  assert.match(reader, /listBoxes\(user.userId\)/);
+  assert.doesNotMatch(reader, /loadBoxAppointments|syncAppEventsFromGoogle/);
+  assert.match(dialog, /fetch\("\/api\/agenda-box",/);
+  assert.match(dialog, /reason.trim\(\).length > 0/);
+  assert.match(dialog, /occurrenceDay: day/);
+  assert.match(dialog, /window.dispatchEvent\(new Event\(AGENDA_CHANGED\)\)/);
+  assert.match(route, /agendaActionDenied\(role, body.action\)/);
+  assert.match(route, /addBlock\(owner, body, true\)/);
+});
