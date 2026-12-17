@@ -20,7 +20,7 @@ export async function projectAgendaBlock(ownerId: string, block: AgendaBlock, fr
   const end = block.repeat === "none" ? block.day : block.until ?? to;
   const first = from > block.day ? from : block.day;
   const last = to < end ? to : end;
-  const result = [];
+  const result: { day: string; eventId: string; event: { id: string; summary: string; start: { date: string } | { dateTime: string; timeZone: string }; end: { date: string } | { dateTime: string; timeZone: string }; transparency: 'opaque'; visibility: 'private'; extendedProperties: { private: { speakdentAgendaBlock: string } } } }[] = [];
   if (first > last) return result;
   if (last > addDays(first,366)) throw new Error("Rango de sincronización demasiado largo.");
   for(let day=first; day<=last;day=addDays(day,1)) {
