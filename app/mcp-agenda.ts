@@ -3,7 +3,7 @@ import { readLiveGoogleAgenda, type LiveGoogleAgendaRow } from "@/app/drive-oaut
 import { chileDayTime } from "@/lib/calendar-two-way";
 import { normalizePatientName } from "@/app/patient-identity";
 import { listBoxes } from "@/app/box-db";
-import { freeSlots, type AgendaBlock } from "@/lib/agenda-box";
+import { freeSlots, isAppointmentMinutes, type AgendaBlock } from "@/lib/agenda-box";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { loadAgendaSignals, type AgendaSignals } from "@/app/agenda-signals";
 import { agendaRefOf } from "@/lib/agenda-ref";
@@ -111,7 +111,7 @@ export async function searchAgendaAvailability(ownerId: string, input: Record<st
   const span = Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000) + 1;
   if (span > MAX_DAYS) return { error: `El rango máximo es de ${MAX_DAYS} días.` };
   const requestedMinutes = input.minutes === undefined ? null : Number(input.minutes);
-  if (requestedMinutes !== null && (!Number.isSafeInteger(requestedMinutes) || requestedMinutes < 15 || requestedMinutes > 240 || requestedMinutes % 15 !== 0)) return { error: "La duración debe ser de 15 a 240 minutos, en módulos de 15." };
+  if (requestedMinutes !== null && !isAppointmentMinutes(requestedMinutes)) return { error: "La duración debe ser de 10 a 240 minutos, en pasos de 5." };
   const boxId = input.boxId === undefined ? null : Number(input.boxId);
   const professionalId = input.professionalId === undefined ? null : Number(input.professionalId);
   if (boxId !== null && (!Number.isSafeInteger(boxId) || boxId <= 0)) return { error: "Box inválido." };

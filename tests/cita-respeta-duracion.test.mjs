@@ -9,7 +9,7 @@ test("agendar una cita de un paciente envía la duración elegida y el servidor 
   assert.match(page, /action:"addAppointment",patientId:newAppt\.patientId,day:newAppt\.day,time:newAppt\.time,minutes:newAppt\.minutes/);
   const route = read("app/api/clinical/route.ts");
   const add = route.slice(route.indexOf('action === "addAppointment"'), route.indexOf('action === "addPayment"'));
-  assert.match(add, /rawMinutes % 15 === 0/);
+  assert.match(add, /isAppointmentMinutes\(rawMinutes\)/);
   assert.match(add, /UPDATE appointments SET minutes = \?/);
   assert.match(add, /pushAppointmentToGoogle\(ownerId, \{ id: a\.id, day, time, reason, \.\.\.\(minutes \? \{ minutes \} : \{\}\)/);
 });

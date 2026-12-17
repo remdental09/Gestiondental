@@ -1,7 +1,7 @@
 import { listBoxes, type TreatmentBox } from "@/app/box-db";
 import { database as professionalsDatabase, defaultProfessional, getProfessional, type OwnerSeed } from "@/app/professionals-db";
 import { ensureAttendance } from "@/app/attendance-db";
-import { checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, DURATIONS, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
+import { checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, isAppointmentMinutes, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
 import { isAttendanceStatus, type AttendanceStatus } from "@/lib/dashboard";
 import { chileDayTime } from "@/lib/calendar-two-way";
 import { APPOINTMENT_FUTURE_ERROR, appointmentConflictMessage, isFutureChileAppointment, normalizedAppointmentText, type AppointmentCandidate, type ExistingAppointment } from "@/lib/appointment-booking";
@@ -226,7 +226,7 @@ export async function createBoxAppointment(ownerId: string, input: NewAppointmen
   const db = await database();
   if (!isIsoDay(input.day) || !isClock(input.time)) return { ok: false, error: "Revisa la fecha y la hora." };
   const day = String(input.day), time = String(input.time);
-  const minutes = DURATIONS.includes(Number(input.minutes)) ? Number(input.minutes) : 30;
+  const minutes = isAppointmentMinutes(input.minutes) ? Number(input.minutes) : 30;
   const boxes = await listBoxes(ownerId);
   const boxId = input.boxId === null || input.boxId === undefined || input.boxId === "" ? null : Number(input.boxId);
   const box: TreatmentBox | undefined = boxId === null ? undefined : boxes.find(b => b.id === boxId && b.enabled);
@@ -277,7 +277,7 @@ export async function updateBoxAppointment(ownerId: string, id: number, change: 
   const day = change.day === undefined ? current.day : isIsoDay(change.day) ? change.day : null;
   const time = change.time === undefined ? current.time : isClock(change.time) ? change.time : null;
   if (!day || !time) return { ok: false, error: "Revisa la fecha y la hora." };
-  const minutes = change.minutes === undefined ? current.minutes : DURATIONS.includes(Number(change.minutes)) ? Number(change.minutes) : current.minutes;
+  const minutes = change.minutes === undefined ? current.minutes : isAppointmentMinutes(change.minutes) ? Number(change.minutes) : current.minutes;
   let professionalId: number | null = null, professional: string | null = null;
   if (change.professionalId !== undefined) {
     const id2 = Number(change.professionalId);

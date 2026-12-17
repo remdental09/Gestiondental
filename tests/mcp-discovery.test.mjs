@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as livePatientIntake from '../lib/live-patient-intake.ts';
+import { isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -38,7 +39,7 @@ const imports = {
   '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
   '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
   '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
-  '@/lib/agenda-box': { blocksOn: () => [] },
+  '@/lib/agenda-box': { blocksOn: () => [], isAppointmentMinutes },
   '@/lib/rich-text': { cleanStoredNoteBody: body => body },
   '@/lib/live-patient-intake': livePatientIntake,
   '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },

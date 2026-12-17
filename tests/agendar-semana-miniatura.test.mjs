@@ -29,7 +29,7 @@ test("conflictos y tiempo libre", () => {
 
 test("grilla se amplía y el toque se redondea a 15 min", () => {
   assert.deepEqual(gridHours({}, { day: "2026-11-17", start: 420, end: 450 }), { startHour: 7, endHour: 20 });
-  assert.equal(timeAtOffset(14, 18, 8, 20), "08:45");
+  assert.equal(timeAtOffset(14, 18, 8, 20), "08:50");
   assert.equal(timeAtOffset(-5, 18, 8, 20), "08:00");
 });
 
@@ -64,8 +64,8 @@ test("«Ampliar» ensancha el diálogo de Agendar cita y agranda la semana (con 
 test("Agendar cita permite duraciones largas (hasta 4 h) y el servidor las acepta", () => {
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   const drive = readFileSync(new URL("../app/drive-oauth.ts", import.meta.url), "utf8");
-  assert.match(page, /\[15,30,45,60,90,120,150,180,240\]\.map/);
-  assert.match(drive, /\[15, 30, 45, 60, 90, 120, 150, 180, 240\]\.includes\(Number\(input\.minutes\)\)/);
+  assert.match(page, /\[10,15,20,30,40,45,50,60,90,120,150,180,240\]\.map/);
+  assert.match(drive, /isAppointmentMinutes\(input\.minutes\) \? Number\(input\.minutes\) : 30/);
 });
 
 test("la semana de Agendar cita se lee sin ampliar: horas y días en letra grande, sin textos de 9-10 px", () => {
