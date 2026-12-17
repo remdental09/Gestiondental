@@ -449,7 +449,7 @@ export const livePatientFunctions = [{
   type: "function" as const,
   name: "rename_patient",
   strict: false,
-  description: "Corrige exclusivamente el nombre de una ficha YA existente, incluso recién creada o incompleta. Identifica y abre la ficha exacta; usa su patientId y nombre registrado literal (expectedName), no el nombre nuevo como identidad. Si ya está abierta y es la indicada, no busques otra. Si hay ambigüedad, pregunta solo cuál ficha; no exijas RUT, fecha, teléfono ni correo para corregir. La orden explícita de corregir autoriza guardar. No uses fill_new_patient_form ni crees otra ficha. Si no entiendes el nombre nuevo, pide deletrearlo. No continúes el ingreso guiado después de corregir. Solo anuncia verificado si verified=true.",
+  description: "Actualiza el nombre de una ficha existente por ID y nombre anterior exactos. Devuelve saved, verified y, si procede, el nombre actualizado.",
   parameters: {
     type: "object",
     properties: {
