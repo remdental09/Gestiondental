@@ -127,6 +127,17 @@ export function screenActivity(name: string, args: Args, current?: LiveScreen, b
 
 /** Solo campos de catálogo conocidos, sin volcar respuestas internas ni datos de fichas. */
 export function screenReferenceLines(name: string, output: string): string[] | undefined {
+  if (name === "preview_agenda_block" || name === "create_agenda_block" || name === "remove_agenda_block") {
+    try {
+      const value = JSON.parse(output);
+      if (name === "preview_agenda_block" && value.ready === true) {
+        const b = value.normalized;
+        return [String(b.boxName), String(b.day) + " · " + String(b.start) + "–" + String(b.end), String(b.reason), "Citas/eventos afectados: " + String(value.affectedCount), value.googleCheck === "imported_only" ? "Google: copia importada" : ""].filter(Boolean);
+      }
+      if (value.verified === true) return [name === "create_agenda_block" ? "Bloqueo verificado en SpeakDent" : "Desbloqueo verificado en SpeakDent", "Google Calendar sin modificar"];
+    } catch { /* Sin recibo estructurado. */ }
+    return undefined;
+  }
   if (name === "create_appointment") {
     try {
       const value = JSON.parse(output);
