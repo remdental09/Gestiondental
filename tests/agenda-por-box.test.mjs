@@ -218,6 +218,14 @@ test('con base real: horarios, bloqueos, cita en box (paciente nuevo), mover de 
   assert.equal((await ab.listBlocks('A', '2099-11-16', '2099-11-22')).length, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agenda_blocks').get().n, 1);
   assert.equal(await ab.validateAppointmentBooking('A', blockedCandidate), null);
+  const wholeDay = { day: '2099-11-21', start: '00:00', end: '24:00', boxId: null, reason: 'Vacaciones' };
+  const first = await ab.addBlock('A', wholeDay, true);
+  const second = await ab.addBlock('A', wholeDay, true);
+  assert.equal(first.ok, true); assert.deepEqual(first, second);
+  assert.equal((await ab.getActiveBlock('A', first.block.id)).end, '24:00');
+  assert.equal(await ab.getActiveBlock('B', first.block.id), null);
+  assert.equal(await ab.removeBlock('A', first.block.id), true);
+  assert.equal(await ab.getActiveBlock('A', first.block.id), null);
 });
 
 
