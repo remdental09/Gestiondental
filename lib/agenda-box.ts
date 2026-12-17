@@ -190,7 +190,7 @@ export function whatsappNumber(phone: string | null | undefined): string | null 
 /** Valida un bloqueo nuevo. */
 export function checkBlock(input: { day: unknown; start: unknown; end: unknown; repeat?: unknown; until?: unknown }): { ok: true; day: string; start: string; end: string; repeat: AgendaBlock["repeat"]; until: string | null } | { ok: false; error: string } {
   if (!isIsoDay(input.day)) return { ok: false, error: "Fecha no válida." };
-  if (!isClock(input.start) || !isClock(input.end) || toMinutes(input.end) <= toMinutes(input.start)) return { ok: false, error: "Revisa la hora de inicio y término del bloqueo." };
+  if (!isClock(input.start) || (!isClock(input.end) && input.end !== "24:00") || toMinutes(input.end) <= toMinutes(input.start)) return { ok: false, error: "Revisa la hora de inicio y término del bloqueo." };
   const repeat = input.repeat === "weekly" || input.repeat === "daily" ? input.repeat : "none";
   const until = repeat === "none" ? null : isIsoDay(input.until) ? input.until : null;
   if (repeat !== "none" && !until) return { ok: false, error: "Indica hasta qué fecha se repite el bloqueo." };

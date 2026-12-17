@@ -18,12 +18,12 @@ import { getDb } from "@/db";
 import { syncInstalledImplants } from "@/app/sync-odontogram";
 import { bestStoredNameMatches, hasMinimumPatientName, normalizePatientName, pendingPatientData, storedNameMatchScore } from "@/app/patient-identity";
 import { calendarEvents, clinicalImages, evolutions, patients, payments } from "@/db/schema";
-import { listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, validateAppointmentBooking } from "@/app/agenda-box-db";
+import { addBlock, removeBlock, listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, validateAppointmentBooking } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
 import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, queueAppointmentForGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
 import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
-import { blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
+import { blocksOn, addDays, blockOccursOn, isAppointmentMinutes } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
 import { emailFromInput, spokenRut } from "@/lib/live-patient-intake";
 
@@ -89,6 +89,9 @@ const tools = [
   agendaReadTool,
   agendaConfirmationsTool,
   agendaAvailabilityTool,
+  { name: "list_agenda_blocks", title: "Consultar bloqueos de agenda", description: "Consulta bloqueos activos y motivos por rango de fechas (máximo 366 días). Devuelve identificador de serie, box y repetición. No son citas.", inputSchema: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"], additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } },
+  { name: "create_agenda_block", title: "Bloquear horario", description: "Bloquea un horario con motivo obligatorio. Indica box por nombre exacto o allBoxes=true solo si el profesional ordena bloquear todos los box de su espacio. Día completo 00:00–24:00. Varios días: repeat=daily y until inclusivo. Si hay citas no las mueve ni cancela. Orden expresa y completa autoriza crear.", inputSchema: { type: "object", properties: { day: { type: "string" }, start: { type: "string" }, end: { type: "string" }, reason: { type: "string" }, box: { type: "string" }, allBoxes: { type: "boolean" }, repeat: { type: "string", enum: ["none", "daily", "weekly"] }, until: { type: "string" }, confirmed: { type: "boolean" } }, required: ["day", "start", "end", "reason"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+  { name: "remove_agenda_block", title: "Desbloquear horario", description: "Desbloquea el bloque exacto obtenido con list_agenda_blocks. Si es recurrente, elimina toda la serie; nunca usar para una sola ocurrencia. Asegúrate de que el usuario pidió quitar toda la serie. No modifica citas.", inputSchema: { type: "object", properties: { blockId: { type: "integer", minimum: 1 }, day: { type: "string", description: "Una fecha en que ocurre el bloqueo" }, confirmed: { type: "boolean" }, entireSeries: { type: "boolean" } }, required: ["blockId", "day"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
   agendaCancelTool,
   agendaMoveTool,
   agendaStatusTool,
@@ -337,7 +340,7 @@ const tools = [
   {
     name: "create_appointment",
     title: "Crear cita en SpeakDent",
-    description: "Agenda una cita en SpeakDent en hora de Chile, como la Agenda: a un paciente con ficha (patientId de find_patient; ante homónimos aclara RUT o fecha de nacimiento) o a un paciente nuevo sin ficha (newPatient=true con su nombre y, si lo dijo, phone: crea una ficha mínima). Box y profesional opcionales, por su nombre dicho. Un cruce con otra cita o bloqueo, o Google sin comprobar, no es un veto: devuelve needsOverlapConfirmation con el aviso; con el sí del profesional repite con acceptOverlap=true (sobrecupo). Solo se rechaza si el mismo paciente ya tiene otra cita cruzada. La orden expresa del profesional autoriza crearla. Devuelve el ID de la cita releída y el estado real de sincronización con Google Calendar.",
+    description: "Agenda una cita en SpeakDent en hora de Chile, como la Agenda: a un paciente con ficha (patientId de find_patient; ante homónimos aclara RUT o fecha de nacimiento) o a un paciente nuevo sin ficha (newPatient=true con su nombre y, si lo dijo, phone: crea una ficha mínima). Box y profesional opcionales, por su nombre dicho. Un cruce con otra cita o Google sin comprobar devuelve needsOverlapConfirmation; con el sí del profesional repite con acceptOverlap=true (sobrecupo). Un bloqueo de agenda o cruce del mismo paciente no se puede sobrepasar. La orden expresa del profesional autoriza crearla. Devuelve el ID de la cita releída y el estado real de sincronización con Google Calendar.",
     inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID confirmado por find_patient; omítelo con newPatient=true" }, newPatient: { type: "boolean", description: "true si el paciente aún no tiene ficha: se crea una ficha mínima con fullName y phone" }, phone: { type: "string", description: "Teléfono del paciente nuevo, si lo dijo" }, differentPerson: { type: "boolean", description: "true solo si el profesional aclaró que es otra persona con el mismo nombre que una ficha existente" }, fullName: { type: "string", description: "Nombre registrado o dictado del paciente" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si corresponde" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD para distinguir homónimos" }, day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, time: { type: "string", description: "Hora HH:MM en Chile" }, minutes: { type: "integer", description: "Duración de 10 a 240 minutos, en pasos de 5 (módulo estándar 10)" }, reason: { type: "string", description: "Motivo de la cita" }, box: { type: "string", description: "Box dicho por el profesional («box 2»), opcional" }, professional: { type: "string", description: "Profesional dicho («doctora Pérez»), opcional" }, acceptOverlap: { type: "boolean", description: "true solo después de avisar el cruce (needsOverlapConfirmation) y oír su sí: queda como sobrecupo" }, confirmed: { type: "boolean", description: "true solo tras la orden expresa del profesional" } }, required: ["fullName", "day", "time", "minutes", "reason", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },];
@@ -906,6 +909,35 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_agenda") return listAgenda(ownerId, input);
   if (name === "agenda_confirmations") return listAgendaConfirmations(ownerId, input);
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);
+  if (name === "list_agenda_blocks") {
+    const from = string(input.from, 10), to = string(input.to, 10);
+    if (!validDate(from) || !validDate(to) || to < from || to > addDays(from, 365)) return { error: "Indica un rango válido de hasta 366 días." };
+    const blocks = (await listBlocks(ownerId, from, to)).filter(b => b.repeat !== "weekly" || Array.from({ length: 7 }, (_, i) => addDays(from, i)).some(day => day <= to && blockOccursOn(b, day)) || (b.day >= from && b.day <= to));
+    const { listBoxes } = await import("@/app/box-db");
+    const boxes = await listBoxes(ownerId);
+    return { blocks: blocks.map(b => ({ ...b, box: b.boxId === null ? "Todos los box" : boxes.find(box => box.id === b.boxId)?.name ?? null })), coverage: "SpeakDent", ...(blocks.length >= 500 ? { note: "Límite de resultados: consulta un tramo más corto." } : {}) };
+  }
+  if (name === "create_agenda_block") {
+    if (input.confirmed !== true) return { saved: false, needsConfirmation: true };
+    if ((input.allBoxes === true) === Boolean(string(input.box, 60))) return { saved: false, error: "Indica un box o confirma expresamente todos los box." };
+    const place = await placeFor(ownerId, { box: input.box });
+    if ("error" in place) return { saved: false, ...place };
+    if (input.allBoxes !== true && place.boxId === null) return { saved: false, error: "Elige un box válido." };
+    const result = await addBlock(ownerId, { ...input, boxId: place.boxId });
+    if (!result.ok) return { saved: false, error: result.error };
+    const verified = (await listBlocks(ownerId, result.block.day, result.block.day)).find(b => b.id === result.block.id);
+    return { saved: true, verified: Boolean(verified), block: verified ?? result.block, calendar: "solo SpeakDent" };
+  }
+  if (name === "remove_agenda_block") {
+    const day = string(input.day, 10), id = Number(input.blockId);
+    if (!validDate(day) || !Number.isSafeInteger(id) || id <= 0) return { done: false, error: "Indica el bloqueo exacto." };
+    const block = (await listBlocks(ownerId, day, day)).find(b => b.id === id && blockOccursOn(b, day));
+    if (!block) return { done: false, error: "Bloqueo no encontrado." };
+    if (block.repeat !== "none" && input.entireSeries !== true) return { done: false, error: "Este bloqueo se repite. Solo se puede quitar toda la serie por ahora; no he cambiado nada." };
+    if (input.confirmed !== true) return { done: false, needsConfirmation: true };
+    const removed = await removeBlock(ownerId, id);
+    return { done: removed && !(await listBlocks(ownerId, day, day)).some(b => b.id === id), blockId: id, calendar: "solo SpeakDent" };
+  }
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);
   if (name === "list_budget_treatments") return listBudgetTreatments(ownerId, input);
@@ -969,6 +1001,10 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     }
     const place = await placeFor(ownerId, input);
     if ("error" in place) return { created: false, ...place };
+    const blocks = await listBlocks(ownerId, day, day);
+    const { bookingBlockConflict } = await import("@/lib/agenda-box");
+    const blocked = bookingBlockConflict(blocks, day, time, minutes, place.boxId);
+    if (blocked) return { created: false, error: "Horario bloqueado: " + blocked.reason + ". Desbloquéalo antes de agendar.", availability };
     const crossing = availability.available === false || calendarRefresh === "failed";
     if (crossing && !acceptOverlap) return { created: false, needsOverlapConfirmation: true, availability, ...(slotLoad ? { dayLoad: slotLoad } : {}), message: overlapMessage(availability, calendarRefresh === "failed") };
     const conflict = await validateAppointmentBooking(ownerId, { patientId: isNew ? null : patientId, day, time, minutes, reason, boxId: place.boxId, professionalId: place.professionalId, ...(acceptOverlap ? { allowOverlap: true } : {}) });

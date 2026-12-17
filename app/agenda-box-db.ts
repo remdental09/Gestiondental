@@ -1,7 +1,7 @@
 import { listBoxes, type TreatmentBox } from "@/app/box-db";
 import { database as professionalsDatabase, defaultProfessional, getProfessional, type OwnerSeed } from "@/app/professionals-db";
 import { ensureAttendance } from "@/app/attendance-db";
-import { bookingBlockConflict, blockOccursOn, toMinutes, checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, isAppointmentMinutes, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
+import { bookingBlockConflict, blockOccursOn, addDays, toMinutes, checkBlock, checkSchedule, isClock, isIsoDay, parseWeekdays, isAppointmentMinutes, type AgendaBlock, type BoxSchedule } from "@/lib/agenda-box";
 import { isAttendanceStatus, type AttendanceStatus } from "@/lib/dashboard";
 import { chileDayTime } from "@/lib/calendar-two-way";
 import { APPOINTMENT_FUTURE_ERROR, appointmentConflictMessage, isFutureChileAppointment, normalizedAppointmentText, type AppointmentCandidate, type ExistingAppointment } from "@/lib/appointment-booking";
@@ -76,7 +76,12 @@ export async function addBlock(ownerId: string, input: Record<string, unknown>):
   const reason = text(input.reason, 120);
   if (!reason) return { ok: false, error: "Indica el motivo del bloqueo." };
   const proposed: AgendaBlock = { id: 0, boxId, ...checked, reason, note: "" };
-  const appointments = await loadBoxAppointments(ownerId, checked.day, checked.until ?? checked.day);
+  const appointments: BoxAppointment[] = [];
+  const last = checked.until ?? checked.day;
+  for (let from = checked.day; from <= last; from = addDays(from, 7)) {
+    const to = addDays(from, 6) < last ? addDays(from, 6) : last;
+    appointments.push(...await loadBoxAppointments(ownerId, from, to));
+  }
   const conflicts = appointments.filter(a => a.status !== "cancelada" && a.status !== "reagendada"
     && (boxId === null || a.boxId === null || a.boxId === boxId) && blockOccursOn(proposed, a.day)
     && toMinutes(a.start) < toMinutes(checked.end) && toMinutes(checked.start) < toMinutes(a.start) + a.minutes);
