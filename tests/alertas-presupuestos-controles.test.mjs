@@ -142,3 +142,13 @@ test('alertas médicas: una lista «Niega: a, b, c» no genera alertas', () => {
   assert.deepEqual(deriveMedicalAlerts({ anamnesis: a }), []);
   assert.deepEqual(deriveMedicalAlerts({ history: 'Niega hipertensión, pero tiene diabetes' }).map(x => x.key), ['diabetes']);
 });
+
+test('alertas médicas: «Niega alergias, …» no apaga cláusulas afirmativas', () => {
+  assert.ok(deriveMedicalAlerts({ history: 'Niega alergias, en tratamiento con warfarina' }).some(x => x.key === 'anticoag'));
+  assert.ok(deriveMedicalAlerts({ history: 'Niega alergias, diabético en tratamiento' }).some(x => x.key === 'diabetes'));
+  assert.deepEqual(deriveMedicalAlerts({ history: 'Niega: hipertensión, pero tiene diabetes' }).map(x => x.key), ['diabetes']);
+});
+
+test('alertas médicas: «sí» corta la lista negada', () => {
+  assert.deepEqual(deriveMedicalAlerts({ history: 'Niega: hipertensión, sí diabetes' }).map(x => x.key), ['diabetes']);
+});
