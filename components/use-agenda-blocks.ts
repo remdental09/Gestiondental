@@ -23,11 +23,12 @@ export function useAgendaBlocks(from: string, to: string, enabled = true) {
     if (!enabled || !from || !to) return;
     const controller = new AbortController();
     setFailure(null);
+    setSnapshot(null);
     void (async () => {
       try {
         const res = await fetch("/api/agenda-box/blocks?" + new URLSearchParams({ from, to }), { cache: "no-store", signal: controller.signal });
-        const data = await res.json() as { blocks?: AgendaBlock[]; boxes?: AgendaBlockBox[]; professionals?: AgendaBlockProfessional[]; error?: string } | null;
-        if (!res.ok || !data || !Array.isArray(data.blocks) || !Array.isArray(data.boxes)) throw new Error(data?.error || "No se pudieron leer los bloqueos.");
+        const data = await res.json().catch(() => null) as { blocks?: AgendaBlock[]; boxes?: AgendaBlockBox[]; professionals?: AgendaBlockProfessional[]; error?: string } | null;
+        if (!res.ok || !data || !Array.isArray(data.blocks) || !Array.isArray(data.boxes)) throw new Error(data?.error || (res.status === 401 ? "Inicia sesión nuevamente." : "No se pudieron cargar los bloqueos. Reintenta."));
         if (!controller.signal.aborted) setSnapshot({ from, to, blocks: data.blocks, boxes: data.boxes, professionals: data.professionals ?? [] });
       } catch (cause) {
         if (!controller.signal.aborted) setFailure({ from, to, message: cause instanceof Error ? cause.message : "No se pudieron leer los bloqueos." });
@@ -37,7 +38,7 @@ export function useAgendaBlocks(from: string, to: string, enabled = true) {
   }, [from, to, enabled, version, refresh]);
   const data = snapshot?.from === from && snapshot.to === to ? snapshot : null;
   const error = failure?.from === from && failure.to === to ? failure.message : "";
-  return { blocks: data?.blocks ?? [], boxes: data?.boxes ?? [], professionals: data?.professionals ?? [], loaded: Boolean(data) && !error, error };
+  return { blocks: data?.blocks ?? [], boxes: data?.boxes ?? [], professionals: data?.professionals ?? [], loaded: Boolean(data) && !error, error, retry: () => setVersion(v => v + 1) };
 }
 
 export const agendaBlockLabel = (block: AgendaBlock, boxes: AgendaBlockBox[], professionals: AgendaBlockProfessional[] = []) =>

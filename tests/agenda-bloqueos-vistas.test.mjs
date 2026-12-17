@@ -50,3 +50,27 @@ test("el selector de períodos se usa en las dos ventanas de bloqueo y muestra r
  assert.match(period,/selecciona la fecha final/i);
  assert.match(period,/se incluyen ambos extremos/);
 });
+
+test("la lectura de bloqueos conserva el fallo y permite reintentar sin habilitar guardado", () => {
+  const reader = read("app/api/agenda-box/blocks/route.ts");
+  const hook = read("components/use-agenda-blocks.ts");
+  const dialog = read("components/agenda-block-dialog.tsx");
+  assert.match(reader, /status: 503/);
+  assert.match(hook, /res\.json\(\)\.catch\(\(\) => null\)/);
+  assert.match(hook, /loaded: Boolean\(data\) && !error/);
+  assert.match(dialog, /canSave = data.loaded/);
+  assert.match(dialog, /onClick=\{data.retry\}/);
+});
+
+test("las migraciones D1 de agenda no comparten promesas pendientes entre solicitudes", () => {
+  const box = read("app/box-db.ts");
+  const pro = read("app/professionals-db.ts");
+  assert.match(box, /let boxSchemaReady = false/);
+  assert.match(box, /if \(boxSchemaReady\) return/);
+  assert.match(box, /boxSchemaReady = true/);
+  assert.doesNotMatch(box, /boxSchema \?\?=/);
+  assert.match(pro, /let ready = false/);
+  assert.match(pro, /if \(!ready\)/);
+  assert.match(pro, /ready = true/);
+  assert.doesNotMatch(pro, /ready \?\?=/);
+});
