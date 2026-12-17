@@ -2,7 +2,7 @@ import { getChatGPTUser, spaceRoleOf } from "@/app/chatgpt-auth";
 import { agendaActionDenied, statusDenied } from "@/lib/role-policy";
 import { recordEvent } from "@/app/account-events";
 import { listBoxes } from "@/app/box-db";
-import { addBlock, createBoxAppointment, deleteSchedule, listBlocks, listSchedules, loadBoxAppointments, removeBlock, saveSchedule, setBoxStatus, updateBoxAppointment } from "@/app/agenda-box-db";
+import { addBlock, createBoxAppointment, deleteSchedule, getActiveBlock, listBlocks, listSchedules, loadBoxAppointments, removeBlock, saveSchedule, setBoxStatus, skipBlockOccurrence, updateBoxAppointment } from "@/app/agenda-box-db";
 import { isIsoDay, addDays } from "@/lib/agenda-box";
 import { isAttendanceStatus } from "@/lib/dashboard";
 import { ownerSeedOf } from "@/app/professional-owner";
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
   const denied = agendaActionDenied(role, body.action) ?? (body.action === "estado" ? statusDenied(role, body.status) : null);
   if (denied) return fail(denied, 403);
   const response = await runAction(user, owner, body);
-  if (response.ok && AGENDA_AUDIT[String(body.action)]) await recordEvent(user, AGENDA_AUDIT[String(body.action)], body.id ?? body.patientId ?? "", { ...(typeof body.status === "string" ? { status: body.status } : {}), ...(body.day ? { day: body.day } : {}), ...(body.time ? { time: body.time } : {}), ...(body.boxId !== undefined ? { boxId: body.boxId } : {}) });
+  if (response.ok && AGENDA_AUDIT[String(body.action)]) await recordEvent(user, AGENDA_AUDIT[String(body.action)], body.id ?? body.patientId ?? "", { ...(typeof body.status === "string" ? { status: body.status } : {}), ...(body.day ? { day: body.day } : {}), ...(body.occurrenceDay ? { occurrenceDay: body.occurrenceDay } : {}), ...(body.time ? { time: body.time } : {}), ...(body.boxId !== undefined ? { boxId: body.boxId } : {}) });
   return response;
 }
 
@@ -88,6 +88,14 @@ async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTU
     }
     case "quitarBloqueo": {
       const id = idOf(body.id);
+      if (body.occurrenceDay !== undefined) {
+        if (!id || !isIsoDay(body.occurrenceDay)) return fail("Fecha de desbloqueo inválida.");
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        if (body.occurrenceDay < today) return fail("No se puede liberar una fecha pasada.");
+        const block = await getActiveBlock(owner, id);
+        if (!block || !(await skipBlockOccurrence(owner, block, body.occurrenceDay))) return fail("La ocurrencia no está activa o cambió. Actualiza la agenda.", 409);
+        return Response.json({ ok: true }, { headers });
+      }
       return id && (await removeBlock(owner, id)) ? Response.json({ ok: true }, { headers }) : fail("Bloqueo no encontrado.", 404);
     }
     case "horario": {
