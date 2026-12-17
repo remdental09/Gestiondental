@@ -1692,6 +1692,23 @@ export default function Home(){
   };
   const liveNewPatient=async(spoken:LivePatientIntake,saveNow:boolean):Promise<Record<string,unknown>>=>{
     if(spaceRole==="asistente")return {filled:false,created:false,message:"Tu rol no permite crear fichas."};
+    if(spoken.rename){
+      const {patientId,expectedName}=spoken.rename;
+      const target=patients.find(item=>item.id===patientId);
+      if(!Number.isSafeInteger(patientId)||patientId<=0||section!=="Ficha clínica"||selectedIdRef.current!==patientId||!target||target.name!==expectedName||modalRef.current)
+        return {saved:false,message:"Abre e identifica la ficha exacta y lee su nombre registrado antes de corregir. No se escribió nada."};
+      if(spoken.problems.length||!spoken.fields.name)return {saved:false,problems:spoken.problems,message:spoken.problems[0]?.message??"Indica el nombre corregido."};
+      const name=spoken.fields.name;
+      try{
+        const data=await persist({action:"updatePatient",patientId,name,expectedName},()=>{
+          if(selectedIdRef.current!==patientId||modalRef.current)throw new Error("Cambió la ficha activa; no se guardó.");
+        });
+        if(data.patient?.id!==patientId||data.patient?.name!==name)return {saved:false,verificationFailed:true,message:"No pude verificar el nombre. Revisa la ficha; no repitas la escritura."};
+        setPatients(previous=>previous.map(item=>item.id===patientId?{...item,name}:item));
+        if(liveIntakeRef.current?.id===patientId){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};}
+        return {saved:true,verified:true,patientId,name,message:"Nombre corregido y verificado. No preguntes otros datos."};
+      }catch(e){return {saved:false,message:e instanceof Error?e.message:"No pude confirmar la corrección. Revisa la ficha antes de repetir."};}
+    }
     // Género, estado civil o educación que no calzan dos veces: se dejan en blanco y se sigue (no quedar pegada en «Datos adicionales»).
     const {intake,autoSkipped}=settleProfileMisses(spoken,newPatientMissRef.current),skippedNote=autoSkippedNote(autoSkipped);
     if(modalRef.current&&modalRef.current!=="patient")return {filled:false,created:false,message:"Hay otra ventana abierta. Pide cerrarla antes del nuevo ingreso."};
