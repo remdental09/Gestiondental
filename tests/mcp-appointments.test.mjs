@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as livePatientIntake from '../lib/live-patient-intake.ts';
 import * as pickModule from '../lib/agenda-voice-pick.ts';
-import { isAppointmentMinutes } from '../lib/agenda-box.ts';
+import { agendaBlockWriteGuard, isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -59,7 +59,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
     '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
     '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => { refreshCalls++; return refresh; }, pushAppointmentToGoogle: async () => { pushCalls++; return calendarStatus; }, queueAppointmentForGoogle: async (owner,id) => { queued.push([owner,id]); return "pending"; }, appointmentGoogleSyncState: async () => googleSync, cancelLinkedAppointmentInGoogle: async (owner, id) => { cancellations.push([owner, id]); return googleSync; } },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
-    '@/lib/agenda-box': { blocksOn: items => items, isAppointmentMinutes },
+    '@/lib/agenda-box': { blocksOn: items => items, isAppointmentMinutes, agendaBlockWriteGuard },
     '@/lib/rich-text': { cleanStoredNoteBody: body => body },
     '@/lib/live-patient-intake': livePatientIntake,
     '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
@@ -127,6 +127,7 @@ test('un cruce es aviso, no veto: pide el sí y con acceptOverlap agenda el sobr
   // El sobrecupo sigue siendo atómico, pero solo frena un cruce del mismo paciente.
   assert.match(h.sqls[0], /NOT EXISTS .*a\.patient_id = \?/);
   assert.equal(h.writes[0][12], 17);
+  assert.match(h.sqls[0], /NOT EXISTS \(SELECT 1 FROM agenda_blocks/);
 });
 
 test('si Google no se pudo comprobar avisa y agenda solo con el sí', async () => {
