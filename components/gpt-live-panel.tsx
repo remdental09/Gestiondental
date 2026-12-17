@@ -1,6 +1,7 @@
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 "use client";
 
+import { APPOINTMENT_WHATSAPP, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
@@ -170,6 +171,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
+  const appointmentCommunicationRef = useRef<AppointmentCommunication>(null);
+  const [appointmentWhatsApp, setAppointmentWhatsApp] = useState<{url:string;patientName:string;day:string;time:string}|null>(null);
   const [visibleActivity, setVisibleActivity] = useState<{ label: string; phase: "working" | "finished"; notice?: string; lines?: string[] } | null>(null);
   const [mobileProgress, setMobileProgress] = useState<MobileProgress | null>(null);
   const activitySequence = useRef(0);
@@ -345,6 +348,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); setChatText(""); setError("");
       utteranceRef.current=text.slice(-600);
+      appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
+      setAppointmentWhatsApp(null);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       resumeJournal.current.heard(text);
       if (agendaWriteIntent(text)) setTask({ kind: "agenda", at: Date.now() });
@@ -564,6 +569,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
     nizaFarewellTimerRef.current = null;
     nizaSaidRef.current = "";
+    appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
     clearChatTimers(); liveStartedRef.current=false; queuedChatRef.current=null; setChatConnecting(false);
     chatBusyRef.current=false; setChatBusy(false); chatReplyRef.current=""; chatSpeechRef.current=""; setChatHistory([]); // preserve an unsent draft on connection failure
     textTransportRef.current=false;
@@ -1003,6 +1009,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
     setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
+    appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
     const mobileSession = isMobilePhoneBrowser();
     mobileDisplayRequestRef.current=false;
     if (mobileSession && floating && !draftRef.current) {
@@ -1188,7 +1195,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
-              const taskStop=retryReasoning||engineCall?undefined:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
+              const communicationBlocked = appointmentCommunicationBlocked(item.name,appointmentCommunicationRef.current,mobileDisplayRequestRef.current,utteranceRef.current,liveNavigationNames.has(item.name));
+              const taskStop=retryReasoning||engineCall?undefined:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita, pregunta solo el dato faltante y usa prepare_appointment_whatsapp si pidió WhatsApp. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel) : undefined;
@@ -1199,7 +1207,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
-              if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession) {
+              if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current)) {
                 const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
@@ -1234,11 +1242,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   } else await present();
                 }
               }
-              const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && !liveNavigationNames.has(item.name) && (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs));
+              const navigationTool = liveNavigationNames.has(item.name);
+              const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
+              const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
               const missed = voiceDialogOutcome(takeLateVoiceDialogs());
               if(taskStop)output=JSON.stringify(taskStop);
               else if (!retryReasoning && !engineCall) try {
-                const { dialogs } = await withVoiceDialogs(voiceApproved && !liveNavigationNames.has(item.name) && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
+                const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
                 const requiresPatient=["consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
@@ -1260,7 +1270,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   return;
                 }
                 if(requiresPatient&&directDoc===undefined&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
-                if(localPrintNames.has(item.name)){
+                if(item.name===APPOINTMENT_WHATSAPP){
+                  const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(18000)}),r=>traceHttp(r.status));
+                  const result=await res.json().catch(()=>null) as Record<string,unknown>|null;
+                  if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
+                  if(res.ok&&result?.prepared===true&&result.sent===false&&isPreparedWhatsAppUrl(result.whatsappUrl)&&typeof result.patientName==="string"&&typeof result.day==="string"&&typeof result.time==="string"){
+                    setAppointmentWhatsApp({url:result.whatsappUrl,patientName:result.patientName,day:result.day,time:result.time});
+                    // The trusted server URL is rendered by the app, never generated or echoed by the model.
+                    const {whatsappUrl:_privateLink,...receipt}=result;
+                    output=JSON.stringify(receipt);
+                  } else {
+                    setAppointmentWhatsApp(null);
+                    output=JSON.stringify({prepared:false,sent:false,message:typeof result?.message==="string"?result.message:"No pude preparar el mensaje de WhatsApp. No se envió nada."});
+                  }
+                } else if(localPrintNames.has(item.name)){
                   if(item.name==="list_local_printers"){
                     try{output=JSON.stringify({ok:true,printers:await listLocalPrinters()});}catch(e){output=JSON.stringify({ok:false,message:e instanceof Error?e.message:"No se pudo conectar a SpeakDent Print."});}
                   }else{
@@ -1575,7 +1598,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const navigate = navigateRef.current;
                   trace.add("context",target&&navigate?"ok":"blocked");
                   // Destino fuera del mapa: se rechaza con la lista válida para que Niza se corrija sola.
-                  const exitApproved=takeVoiceConfirmation(item.name,scopeNavigation());
                   if(target && navigate && !exitApproved && !protectedWork() && navigationBlocked(document)){
                     output=JSON.stringify(askVoiceConfirmation(item.name,scopeNavigation(),"Hay campos editados y no puedo comprobar si se guardaron. Si cambias de pantalla podrías perder los cambios. ¿Quieres salir de todos modos?"));
                     return;
@@ -1844,7 +1866,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 }, typeof callArgs.answer === "string" ? callArgs.answer : undefined);
                 // La app quiso preguntar algo (confirm, prompt): no se hizo y la pregunta pasa a Niza para hacerla en voz alta.
                 const asked = voiceDialogOutcome(dialogs);
-                if (asked.question && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, asked.question));
+                if (asked.question && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, navigationTool ? scopeNavigation() : callArgs, asked.question));
                 else if (asked.question && voiceApproved) output = JSON.stringify({partial:true,additionalQuestion:asked.question,message:"Hay otra pregunta sin autorizar. Revisa el estado antes de continuar. No repitas la operación anterior."});
                 else if (asked.notice || missed.question || missed.notice) {
                   let base: unknown = output;
@@ -1984,7 +2006,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
         if (message.type === "input_audio_buffer.speech_started") { utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) mobileDisplayRequestRef.current=explicitMobileDisplay(said); if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }
@@ -2456,7 +2478,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     <p className="mt-1 break-words text-xs">{mobileProgress.status}</p>
   </div>;
   const expandedChat = floating && launcher && !draft && chatOpen;
+  const whatsappHandoff = appointmentWhatsApp && <div className="shrink-0 space-y-1 rounded-xl border border-[#25a244]/50 bg-[#f1fbf4] p-3 text-left text-sm text-[#1d6b30]" data-testid="niza-appointment-whatsapp">
+    <p className="font-semibold break-words">{appointmentWhatsApp.patientName} · {appointmentWhatsApp.day} · {appointmentWhatsApp.time}</p>
+    <a className="block rounded-lg bg-[#1d6b30] px-3 py-2 text-center font-semibold text-white" href={appointmentWhatsApp.url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
+    <p className="text-xs">Mensaje preparado. Pulsa Enviar en WhatsApp; SpeakDent no lo ha enviado ni ha cambiado el estado de la cita.</p>
+  </div>;
   const chatPanel = <div className={expandedChat ? "flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden text-left" : "w-full max-w-sm space-y-2 text-left"} data-testid="niza-chat">
+    {!chatOpen && whatsappHandoff}
     {!expandedChat && <button type="button" disabled={chatBusy || chatConnecting || voiceStatus==="starting" || voiceStatus==="closing" || (!chatOpen && voiceStatus==="connected")} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Cerrar chat escrito" : "Escribir a Niza"}</button>}
     {chatOpen && <div className={expandedChat ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e2dfea] bg-[#f1eae4]" : "space-y-2 rounded-xl border border-[#d9d5e4] bg-white p-3"}>
       {!expandedChat && <p className="text-xs text-[#6b6a7c]">Canal escrito independiente · no activa el micrófono ni consume minutos de voz. El historial visible se borra al cerrar.</p>}
@@ -2466,6 +2494,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
       </div>
+      {whatsappHandoff}
       {expandedChat && error && <p role="alert" className="shrink-0 bg-white px-3 py-2 text-sm text-[#b42332]">{error}</p>}
       <form className={expandedChat ? "flex shrink-0 items-end gap-2 border-t border-[#e2dfea] bg-white p-2" : "flex items-end gap-2"} onSubmit={event=>{event.preventDefault();submitChat();}}>
         <textarea rows={expandedChat ? 1 : 2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
