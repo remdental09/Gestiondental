@@ -83,7 +83,8 @@ async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTU
       return Response.json({ ok: true }, { headers });
     }
     case "bloquear": {
-      const result = await addBlock(owner, body);
+      if (typeof body.reason !== "string" || !body.reason.trim()) return fail("Indica el motivo del bloqueo.");
+      const result = await addBlock(owner, body, true);
       return result.ok ? Response.json({ block: result.block }, { status: 201, headers }) : fail(result.error);
     }
     case "quitarBloqueo": {
