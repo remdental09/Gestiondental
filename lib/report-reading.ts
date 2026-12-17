@@ -3,7 +3,7 @@ export const REPORT_MAX_BYTES = 10 * 1024 * 1024;
 export const REPORT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
 
 export type ReportFields = { centro: string; fechaInforme: string; fechaExamen: string; examen: string; radiologo: string };
-export const DOC_KINDS = ["informe", "radiografia", "tomografia", "examen", "pase", "otro"] as const;
+export const DOC_KINDS = ["informe", "radiografia", "tomografia", "foto", "examen", "pase", "otro"] as const;
 export type DocKind = typeof DOC_KINDS[number];
 /** Lo que se lee del documento: los campos que se guardan más el paciente (solo para sugerir la ficha) y qué es el archivo. */
 export type ReportReading = ReportFields & { paciente: string; rut: string; resumen: string; tipoDocumento: DocKind };
@@ -16,7 +16,7 @@ export const SUMMARY_MAX = 900;
 
 export const REPORT_PROMPT = [
   "Lees un archivo que llegó por correo a una consulta dental: de un centro radiológico (informe, radiografía o tomografía) o de un laboratorio, médico, enfermera u otro profesional de salud (examen o pase médico). Devuelves datos de identificación; no interpretas hallazgos.",
-  "tipo_documento: «informe» si es un texto informado por un radiólogo; «radiografia» si es una radiografía 2D (periapical, bite-wing, panorámica, etc.) sin informe; «tomografia» si son cortes o reconstrucciones de tomografía sin informe; «examen» si es un resultado de laboratorio u otro examen médico que no es imagenología dental (sangre, orina, coagulación, biopsia, electrocardiograma, etc.); «pase» si un médico u otro profesional de salud responde o certifica cómo atender al paciente (pase médico, interconsulta respondida, certificado, indicaciones previas a un procedimiento); «otro» si no se puede decir.",
+  "tipo_documento: «informe» si es un texto informado por un radiólogo; «radiografia» si es una radiografía 2D (periapical, bite-wing, panorámica, etc.) sin informe; «tomografia» si son cortes o reconstrucciones de tomografía sin informe; «examen» si es un resultado de laboratorio u otro examen médico que no es imagenología dental (sangre, orina, coagulación, biopsia, electrocardiograma, etc.); «pase» si un médico u otro profesional de salud responde o certifica cómo atender al paciente (pase médico, interconsulta respondida, certificado, indicaciones previas a un procedimiento); «foto» si es una fotografía clínica odontológica inequívoca (intraoral, extraoral clínica, ortodoncia), no una foto personal; «otro» si no es clínico o no se puede decir.",
   "centro: el nombre del centro radiológico, laboratorio, centro de salud o consulta que emitió el documento, tal como aparece en el logotipo, encabezado o pie (la marca o institución, sin dirección ni teléfono). No es la clínica que derivó al paciente. Si no se ve, null.",
   "radiologo: el nombre de quien firma el informe, examen o pase (por ejemplo «Dr. Claudio Godoy Téllez»), sin su especialidad. Si no hay firma, null.",
   "paciente: el nombre del paciente tal como está escrito en el documento. Se usa solo para sugerir la ficha. Si no aparece, null.",

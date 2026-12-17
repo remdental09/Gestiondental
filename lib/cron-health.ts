@@ -59,6 +59,7 @@ export function failingJobs(rows: HealthRow[]): HealthRow[] {
 }
 
 export const JOB_LABELS: Record<string, string> = {
+  "gmail-inbox": "Importación automática de documentos de Gmail",
   "google-calendars": "Calendarios de Google",
   "calendar-sync": "Calendario (ICS)",
   "google-pending": "Citas pendientes de enviar a Google",

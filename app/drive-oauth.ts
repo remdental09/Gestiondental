@@ -155,13 +155,18 @@ function redirectWithDriveStatus(request: Request, returnTo: string, status: str
   return new Response(null, { status: 302, headers });
 }
 
+export function googleInboxOAuthMode(request: Request, callback = false) {
+  return callback ? cookieValue(request, "__Host-gd-drive-mode") === "inbox" : new URL(request.url).searchParams.get("inbox") === "1";
+}
 export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUser) {
   const config = configuration();
   const returnTo = safeReturnPath(request);
   if (!config.configured) return redirectWithDriveStatus(request, returnTo, "not-configured");
 
+  const inboxMode = googleInboxOAuthMode(request);
+  if (inboxMode && !(await import("@/app/gmail-inbox")).gmailInboxEnabled()) return redirectWithDriveStatus(request, returnTo, "inbox-disabled");
   const state = randomToken(24);
-  const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(user.userId))));
+  const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(inboxMode ? user.personalId ?? user.userId : user.userId))));
   const stateValue = state + "." + base64Url(encoder.encode(returnTo)) + "." + ownerTag;
   const verifier = randomToken(48);
   const redirectUri = new URL("/api/drive/callback", request.url).toString();
@@ -175,7 +180,7 @@ export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUse
   const mailMode = !calendarMode && new URL(request.url).searchParams.get("mail") === "1";
   // ?withCalendar=1 (registro): un solo consentimiento para Drive y Calendar.
   const withCalendar = !calendarMode && new URL(request.url).searchParams.get("withCalendar") === "1";
-  authorization.searchParams.set("scope", mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : ""));
+  authorization.searchParams.set("scope", inboxMode ? "openid email " + GMAIL_READ_SCOPE + " " + GMAIL_SEND_SCOPE : mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : ""));
   authorization.searchParams.set("access_type", "offline");
   authorization.searchParams.set("include_granted_scopes", "true");
   // ?auto=1 (registro): Google parte con la misma cuenta con que se entró y no muestra el selector de cuentas.
@@ -191,7 +196,7 @@ export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUse
   headers.append("Set-Cookie", "__Host-gd-drive-verifier=" + verifier + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
   // ?mirror=1 conecta una segunda cuenta de Google Drive como copia adicional, sin reemplazar la principal.
   // ?calendar=1 conecta el Google Calendar de cualquier cuenta (solo lectura), sin tocar Drive.
-  headers.append("Set-Cookie", "__Host-gd-drive-mode=" + (mailMode ? "mail" : calendarMode ? "calendar" : new URL(request.url).searchParams.get("mirror") === "1" ? "mirror" : withCalendar ? "primary-calendar" : "primary") + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
+  headers.append("Set-Cookie", "__Host-gd-drive-mode=" + (inboxMode ? "inbox" : mailMode ? "mail" : calendarMode ? "calendar" : new URL(request.url).searchParams.get("mirror") === "1" ? "mirror" : withCalendar ? "primary-calendar" : "primary") + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
   return new Response(null, { status: 302, headers });
 }
 
@@ -242,7 +247,9 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
 
   const stateParts = state.split(".");
   if (stateParts.length !== 3) return redirectWithDriveStatus(request, "/", "error", true);
-  const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(user.userId))));
+  const inboxMode = googleInboxOAuthMode(request, true);
+  if (inboxMode && !(await import("@/app/gmail-inbox")).gmailInboxEnabled()) return redirectWithDriveStatus(request, "/", "inbox-disabled", true);
+  const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(inboxMode ? user.personalId ?? user.userId : user.userId))));
   if (ownerTag !== stateParts[2]) return redirectWithDriveStatus(request, "/", "error", true);
   let returnTo = "/";
   try {
@@ -269,6 +276,17 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
     if (!tokenResponse.ok) throw new Error("Google no pudo completar la autorización.");
     const tokens = await tokenResponse.json() as GoogleTokens;
     if (!tokens.access_token || !tokens.refresh_token) throw new Error("Google no entregó autorización permanente para Drive.");
+    if (inboxMode) {
+      const scopes = (tokens.scope || "").split(/\s+/);
+      if (!scopes.includes(GMAIL_READ_SCOPE) || !scopes.includes(GMAIL_SEND_SCOPE)) return redirectWithDriveStatus(request, returnTo, "inbox-scope-missing", true);
+      const who = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: "Bearer " + tokens.access_token } });
+      const person = who.ok ? await who.json() as { sub?: string; email?: string; email_verified?: boolean } : {};
+      if (!person.sub || !person.email || person.email_verified !== true) throw new Error("No se pudo verificar la cuenta Gmail.");
+      const ownerId = user.personalId ?? user.userId;
+      await (await import("@/app/gmail-inbox")).saveGmailInboxConnection(ownerId, person.sub, person.email, await encryptRefreshToken(ownerId, tokens.refresh_token, config.clientSecret));
+      // No cambia la cuenta de envío ya elegida.
+      return redirectWithDriveStatus(request, returnTo, "inbox-connected", true);
+    }
     if (cookieValue(request, "__Host-gd-drive-mode") === "mail") {
       if (!(tokens.scope || "").split(/\s+/).includes(GMAIL_SEND_SCOPE)) return redirectWithDriveStatus(request, returnTo, "mail-scope-missing", true);
       const who = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: "Bearer " + tokens.access_token } });
@@ -467,6 +485,22 @@ async function unverifyPrimary(ownerId: string, patientId: number) {
 }
 async function unverifyMirror(ownerId: string, googleSub: string, patientId: number) {
   await database().prepare("UPDATE drive_mirror_backups SET snapshot_digest = '' WHERE owner_id = ? AND google_sub = ? AND patient_id = ?").bind(ownerId, googleSub, patientId).run();
+}
+
+/** Token para la conexión personal; no reutiliza la conexión de envío. */
+export async function gmailInboxAccessToken(ownerId: string, ciphertext: string): Promise<string> {
+  const config = configuration();
+  if (!config.configured) throw new Error("Google no configurado");
+  const refreshToken = await decryptRefreshToken(ownerId, ciphertext, config.clientSecret);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,refresh_token:refreshToken,grant_type:"refresh_token"}),
+    signal:AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(response.status === 400 || response.status === 401 ? "Vuelve a conectar Gmail" : "No se pudo conectar a Gmail");
+  const tokens = await response.json() as GoogleTokens;
+  if (!tokens.access_token || (tokens.scope && !tokens.scope.split(/\s+/).includes(GMAIL_READ_SCOPE))) throw new Error("Falta permiso de lectura de Gmail");
+  return tokens.access_token;
 }
 
 async function getAccessToken(user: ChatGPTUser, connection: DriveConnection, clientSecret: string) {
@@ -1277,6 +1311,7 @@ const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 /** Crear y modificar citas en el calendario (sin acceso a borrar calendarios ni a ajustes). */
 const CALENDAR_WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+const GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 type CalendarConnection = { owner_id: string; google_sub: string; google_email: string; refresh_token_ciphertext: string; connected_at: string; last_sync_at: string | null; last_result: string | null; ok: number; can_write?: number };
 
 async function ensureCalendarTable() {
