@@ -1,5 +1,8 @@
 # Estado del proyecto
 
+## Corrección de nombre por voz (17-dic-2026)
+- `rename_patient` corrige exclusivamente el nombre de una ficha existente e identificada; el ID y nombre anterior exacto protegen la escritura parcial y se relee el resultado. No se crea otra ficha ni se exige completar los datos administrativos omitidos. La política de voz reside en `lib/niza-instructions.ts`. Pendiente CI del cambio y prueba con voz real, sin publicar.
+
 ## Agendamiento directo por voz (17-dic-2026)
 - Niza guarda por API sin navegar ni esperar Google. La disponibilidad usa citas y bloqueos del día en SpeakDent (incluye eventos importados; no equivale a una lectura en vivo de Google). Se conservan los avisos de cruce, identidad, box, controles de duplicidad y relectura exacta. La cola persistente se procesa fuera de la conversación, por el cron de agenda cada 15 minutos o al abrir la agenda. Se informa error si no se logró encolar. Las preguntas siguen siendo las mismas; pendiente medición con voz real.
 

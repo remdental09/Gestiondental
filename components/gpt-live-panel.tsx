@@ -60,7 +60,7 @@ import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/li
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
-import { namesMatch, livePatientNames, prepareLivePatientIntake, type LivePatientIntake } from "@/lib/live-patient-intake";
+import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
@@ -1221,7 +1221,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   try { patientArgs = JSON.parse(item.arguments || "{}"); } catch { patientArgs = {}; }
                   const fill = newPatientRef.current;
                   const result = fill
-                    ? await fill(prepareLivePatientIntake(patientArgs, santiagoToday()), patientArgs.save === true)
+                    ? await fill(item.name === "rename_patient" ? prepareLivePatientRename(patientArgs) : prepareLivePatientIntake(patientArgs, santiagoToday()), patientArgs.save === true)
                     : { filled: false, created: false, message: "El ingreso de pacientes no está disponible en esta pantalla." };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify(result);

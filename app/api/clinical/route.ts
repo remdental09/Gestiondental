@@ -812,6 +812,18 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         const otherPatients = await db.select({ id: patients.id, name: patients.name }).from(patients).where(eq(patients.ownerId, ownerId));
         if (otherPatients.some(other => other.id !== patientId && normalizePatientName(other.name) === normalizedName)) return error("Ya hay otra ficha con ese nombre. Verifica la identidad antes de actualizar.", 409);
       }
+      // Corrección explícita por voz: escritura parcial con guardia del nombre anterior y relectura.
+      if (Object.prototype.hasOwnProperty.call(input, "expectedName")) {
+        if (typeof input.expectedName !== "string" || input.expectedName !== patient.name) return error("El nombre registrado cambió. Reabre la ficha antes de corregir.", 409);
+        if (typeof input.name !== "string" || !hasMinimumPatientName(nameInput)) return error("Indica el nombre corregido y al menos un apellido.");
+        const [renamed] = await db.update(patients).set({ name: nameInput, updatedAt: now() })
+          .where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId), eq(patients.name, input.expectedName))).returning({ id: patients.id });
+        if (!renamed) return error("La ficha cambió antes de guardar. Reabre la ficha.", 409);
+        const [verified] = await db.select({ id: patients.id, name: patients.name }).from(patients)
+          .where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
+        if (!verified || verified.name !== nameInput) return error("No se pudo verificar el nombre. Revisa la ficha antes de repetir.", 503);
+        return Response.json({ patient: verified });
+      }
       const hasPhone = Object.prototype.hasOwnProperty.call(input, "phone");
       const hasEmail = Object.prototype.hasOwnProperty.call(input, "email");
       const phone = hasPhone && typeof input.phone === "string" ? string(input.phone, 24) : patient.phone;
