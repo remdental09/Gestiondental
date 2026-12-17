@@ -20,9 +20,10 @@ export async function projectAgendaBlock(ownerId: string, block: AgendaBlock, fr
   const end = block.repeat === "none" ? block.day : block.until ?? to;
   const first = from > block.day ? from : block.day;
   const last = to < end ? to : end;
-  const result: { day: string; eventId: string; event: { id: string; summary: string; start: { date: string } | { dateTime: string; timeZone: string }; end: { date: string } | { dateTime: string; timeZone: string }; transparency: 'opaque'; visibility: 'private'; extendedProperties: { private: { speakdentAgendaBlock: string } } } }[] = [];
+  const result: { day: string; eventId: string; event: { id: string; summary: string; start: { date: string } | { dateTime: string; timeZone: string }; end: { date: string } | { dateTime: string; timeZone: string }; transparency: 'opaque'; visibility: 'private'; extendedProperties: { private: { speakdentAgendaBlock: string; speakdentBlockOwner: string; speakdentBlockDay: string } } } }[] = [];
   if (first > last) return result;
   if (last > addDays(first,366)) throw new Error("Rango de sincronización demasiado largo.");
+  const owner = await blockCalendarOwnerTag(ownerId);
   for(let day=first; day<=last;day=addDays(day,1)) {
     if (!blockOccursOn(block,day)) continue;
     const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([ownerId,block.id,day])));
@@ -30,7 +31,20 @@ export async function projectAgendaBlock(ownerId: string, block: AgendaBlock, fr
     const allDay = block.start==="00:00"&&block.end==="24:00";
     const start = allDay ? {date:day} : {dateTime:day+"T"+block.start+":00",timeZone:"America/Santiago"};
     const finish = allDay ? {date:addDays(day,1)} : {dateTime:block.end==="24:00"?addDays(day,1)+"T00:00:00":day+"T"+block.end+":00",timeZone:"America/Santiago"};
-    result.push({day,eventId,event:{id:eventId,summary:"No disponible · SpeakDent",start,end:finish,transparency:"opaque" as const,visibility:"private" as const,extendedProperties:{private:{speakdentAgendaBlock:"1"}}}});
+    result.push({day,eventId,event:{id:eventId,summary:"No disponible · SpeakDent",start,end:finish,transparency:"opaque" as const,visibility:"private" as const,extendedProperties:{private:{speakdentAgendaBlock:"1",speakdentBlockOwner:owner,speakdentBlockDay:day}}}});
   }
   return result;
+}
+
+/** Marker scoped to the clinic without disclosing its internal owner identifier. */
+export async function blockCalendarOwnerTag(ownerId: string) {
+  const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(["speakdent-agenda-block",ownerId])));
+  return Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
+}
+export type GoogleBlockMarker = { id?: string; extendedProperties?: { private?: Record<string,string> } };
+export function isSpeakDentBlockEvent(event: GoogleBlockMarker) {
+  return /^sdblock[0-9a-f]{64}$/.test(event.id ?? "") && event.extendedProperties?.private?.speakdentAgendaBlock === "1";
+}
+export function isOwnedBlockEvent(event: GoogleBlockMarker, ownerTag: string) {
+  return isSpeakDentBlockEvent(event) && event.extendedProperties?.private?.speakdentBlockOwner === ownerTag;
 }
