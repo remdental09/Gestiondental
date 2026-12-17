@@ -143,7 +143,7 @@ export async function runLiveReminder(name: string, args: Raw, call: Fetcher, to
   const id = Number(args.id);
   if (!Number.isSafeInteger(id) || id <= 0) return { done: false, message: "Falta cuál recordatorio: usa list_reminders y pregunta cuál." };
   if (name === "delete_reminder") {
-    const { ok, data } = await call({ action: "remove", id });
+    const { ok, data } = await call({ action: "remove", id, confirmRemoval: true });
     return ok ? withVerification({ done: true, deleted: true, message: "Recordatorio eliminado." }, await reread(call, id, "absent")) : { done: false, message: String(data.error ?? "No se pudo eliminar.") };
   }
   // update_reminder: primero el estado y la posposición; luego, si cambió algo más, los datos.

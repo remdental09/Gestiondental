@@ -28,12 +28,12 @@ const COLUMNS = "id, text, patient_id, patient_name, event_day, remind_time, rem
 
 export type Who = { ownerId: string; personId: string };
 
-/** Vigentes y los terminados de los últimos 7 días (para poder deshacer «Hecho»), del evento más próximo al más lejano. */
+/** Vigentes, notas sin fecha y recurrentes (incluso hechos), y los demás terminados de los últimos 7 días. */
 export async function listReminders(who: Who, now = new Date()): Promise<Reminder[]> {
   const db = await ensure();
   await rollRepeating(db, who, now);
   const since = new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
-  const rows = await db.prepare(`SELECT ${COLUMNS} FROM reminders WHERE owner_id = ? AND person_id = ? AND removed_at IS NULL AND (event_day >= ? OR (done_at IS NULL AND (next_at IS NOT NULL OR event_day = ''))) ORDER BY event_day = '', event_day, remind_time, id LIMIT 200`).bind(who.ownerId, who.personId, since).all<Row>();
+  const rows = await db.prepare(`SELECT ${COLUMNS} FROM reminders WHERE owner_id = ? AND person_id = ? AND removed_at IS NULL AND (event_day = '' OR event_repeat != '' OR event_day >= ? OR (done_at IS NULL AND next_at IS NOT NULL)) ORDER BY event_day = '', event_day, remind_time, id LIMIT 200`).bind(who.ownerId, who.personId, since).all<Row>();
   return rows.results.map(fromRow);
 }
 

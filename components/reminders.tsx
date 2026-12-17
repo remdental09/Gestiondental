@@ -325,7 +325,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
             : <Button size="sm" disabled={busy} className="bg-emerald-700 hover:bg-emerald-800" onClick={() => void run({ action: "done", id: item.id })}><Check className="mr-1 size-3.5" />Hecho</Button>}
           <Button size="sm" variant="outline" disabled={busy} aria-label="Editar recordatorio" onClick={() => setDraft({ id: item.id, text: item.text, eventDay: item.eventDay, time: item.time, remindDays: item.remindDays, repeatEvery: item.repeatEvery, patientId: item.patientId, patientName: item.patientName, eventRepeat: item.eventRepeat })}><Pencil className="size-3.5" /></Button>
           {item.patientId && onOpenPatient && <Button size="sm" variant="outline" onClick={() => onOpenPatient(item.patientId!)}>Ficha</Button>}
-          <Button size="sm" variant="outline" disabled={busy} aria-label="Eliminar recordatorio" onClick={() => { if (window.confirm("¿Eliminar este recordatorio?")) void run({ action: "remove", id: item.id }); }}><Trash2 className="size-3.5" /></Button>
+          <Button size="sm" variant="outline" disabled={busy} aria-label="Eliminar recordatorio" onClick={() => { if (window.confirm("¿Eliminar este recordatorio?")) void run({ action: "remove", id: item.id, confirmRemoval: true }); }}><Trash2 className="size-3.5" /></Button>
         </div>
       </div>
     </li>;
@@ -530,26 +530,14 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
 }
 
 /**
- * Limpieza única de los avisos «automáticos» de la antigua función «Lo que viene» (ya eliminada): borra los recordatorios
- * que esa función creó en este equipo (sus ids quedaron guardados en el navegador) y las marcas, para no dejar avisos fantasma.
+ * Retira únicamente marcas locales de la antigua función «Lo que viene».
+ * Un ID del navegador no demuestra el origen de un recordatorio: nunca se elimina
+ * una nota o un recordatorio desde esta limpieza automática.
  */
-export function LegacyAutoRemindersCleanup({ items, loaded, act }: { items: Reminder[]; loaded: boolean; act: (body: Record<string, unknown>) => Promise<Reminder | null> }) {
-  const ran = useRef(false);
+export function LegacyAutoRemindersCleanup({ loaded }: { items: Reminder[]; loaded: boolean; act: (body: Record<string, unknown>) => Promise<Reminder | null> }) {
   useEffect(() => {
-    if (!loaded || ran.current) return;
-    ran.current = true;
-    let ids: number[] = [];
-    try {
-      const raw = JSON.parse(window.localStorage.getItem("gd-prep-auto-map") || "{}") as Record<string, { id?: unknown }>;
-      ids = Object.values(raw ?? {}).map(entry => Number(entry?.id)).filter(id => Number.isInteger(id) && id > 0);
-    } catch { ids = []; }
-    const present = ids.filter(id => items.some(item => item.id === id));
-    void (async () => {
-      try { for (const id of present) await act({ action: "remove", id }); }
-      catch { return; /* se reintenta en la próxima carga */ }
-      try { window.localStorage.removeItem("gd-prep-auto-map"); window.localStorage.removeItem("gd-prep-auto"); } catch { /* sin almacenamiento */ }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!loaded) return;
+    try { window.localStorage.removeItem("gd-prep-auto-map"); window.localStorage.removeItem("gd-prep-auto"); } catch { /* sin almacenamiento */ }
   }, [loaded]);
   return null;
 }

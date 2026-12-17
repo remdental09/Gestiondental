@@ -41,7 +41,10 @@ export async function POST(request: Request) {
     }
     const id = positiveId(body.id);
     if (!id) return json({ error: "Solicitud inválida." }, 400);
-    if (action === "remove") return await removeReminder(who, id) ? json({ ok: true }) : json({ error: "Recordatorio no encontrado." }, 404);
+    if (action === "remove") {
+      if (body.confirmRemoval !== true) return json({ error: "Confirma expresamente la eliminación del recordatorio." }, 400);
+      return await removeReminder(who, id) ? json({ ok: true }) : json({ error: "Recordatorio no encontrado." }, 404);
+    }
     if (action !== "seen" && action !== "snooze" && action !== "done" && action !== "undo") return json({ error: "Acción desconocida." }, 400);
     const minutes = Number(body.minutes);
     const item = await actOnReminder(who, id, action, Number.isInteger(minutes) && minutes >= 0 ? minutes : 60);

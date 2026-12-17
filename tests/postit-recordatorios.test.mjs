@@ -264,3 +264,11 @@ test("al aterrizar, se conserva el último fotograma WebGL y se libera el contex
   assert.ok(engine.includes("else options.onSettled?.(canvas)"));
   assert.ok(css.includes(".postit-card.postit-frozen .postit-fly { opacity: 0; animation: none; }"));
 });
+
+
+test("la limpieza heredada de marcas del navegador nunca elimina recordatorios", () => {
+  const cleanup = readFileSync(new URL("../components/reminders.tsx", import.meta.url), "utf8").split("export function LegacyAutoRemindersCleanup")[1];
+  assert.ok(cleanup);
+  assert.doesNotMatch(cleanup, /action:\s*["']remove|\bact\s*\(|\bfetch\s*\(/);
+  assert.match(cleanup, /localStorage\.removeItem\("gd-prep-auto-map"\)/);
+});

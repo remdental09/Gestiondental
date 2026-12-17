@@ -241,3 +241,14 @@ test("recordatorios: si la lista releída no coincide o no se puede leer, no se 
   const stuck = async body => body ? { ok: true, data: {} } : { ok: true, data: { items: [{ id: 5, text: "x" }] } };
   assert.equal((await runLiveReminder("delete_reminder", { id: 5 }, stuck, "2026-12-15", now)).verificationFailed, true);
 });
+
+
+test("eliminar exige confirmación expresa en servidor y las notas permanentes se pueden reabrir", () => {
+  const route = source("app/api/recordatorios/route.ts");
+  assert.match(route, /if \(body\.confirmRemoval !== true\) return json/);
+  assert.match(route, /confirmRemoval !== true[\s\S]*?await removeReminder\(who, id\)/);
+  assert.match(source("components/reminders.tsx"), /window\.confirm\("¿Eliminar este recordatorio\?"\)\) void run\(\{ action: "remove", id: item\.id, confirmRemoval: true \}\)/);
+  assert.match(source("lib/live-reminders.ts"), /call\(\{ action: "remove", id, confirmRemoval: true \}\)/);
+  const db = source("app/reminders-db.ts");
+  assert.match(db, /removed_at IS NULL AND \(event_day = '' OR event_repeat != '' OR event_day >= \?/);
+});
