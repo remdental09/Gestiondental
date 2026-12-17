@@ -118,6 +118,19 @@ export async function skipBlockOccurrence(ownerId: string, block: AgendaBlock, d
   return row !== null;
 }
 
+/** Verificación independiente de bloqueos para citas locales y operaciones de calendario externas. */
+export async function validateAgendaBlockBooking(ownerId: string, effective: { day: string; time: string; minutes?: number | null; boxId?: number | null; professionalId?: number | null }): Promise<string | null> {
+  const db = await database();
+  // No usar listBlocks (paginado): una reserva debe comprobar todos los bloqueos activos pertinentes.
+  const lastDay = addDays(effective.day, 1);
+  const activeBlocks = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id FROM agenda_blocks WHERE owner_id = ? AND removed_at IS NULL AND (box_id IS NULL OR box_id = ?) AND (professional_id IS NULL OR ? IS NULL OR professional_id = ?) AND day <= ? AND ((repeat = 'none' AND day >= ?) OR (repeat <> 'none' AND (until IS NULL OR until >= ?)))")
+    .bind(ownerId, effective.boxId ?? null, effective.professionalId ?? null, effective.professionalId ?? null, lastDay, effective.day, effective.day).all<BlockRow>();
+  const blocked = appointmentBlockingBlock(activeBlocks.results.map(blockOf), effective);
+  if (!blocked) return null;
+  if (blocked.professionalId != null && effective.professionalId == null) return "Hay un bloqueo por profesional en ese horario. Selecciona un profesional activo y vuelve a comprobar la agenda.";
+  return "El horario está bloqueado en la agenda: " + blocked.reason + ". Desbloquéalo antes de agendar.";
+}
+
 export async function validateAppointmentBooking(ownerId: string, candidate: AppointmentCandidate, excludeId?: number): Promise<string | null> {
   if (!isFutureChileAppointment(candidate.day, candidate.time)) return APPOINTMENT_FUTURE_ERROR;
   const db = await database();
@@ -138,12 +151,8 @@ export async function validateAppointmentBooking(ownerId: string, candidate: App
   }
   const { results } = await db.prepare("SELECT a.id, a.patient_id, a.time, a.minutes, a.box_id, a.professional_id, a.reason, aa.status FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND (? IS NULL OR a.id <> ?) ORDER BY a.time LIMIT 5000")
     .bind(ownerId, candidate.day, excludeId ?? null, excludeId ?? null).all<ExistingAppointment>();
-  // No usar listBlocks (paginado): una reserva debe comprobar todos los bloqueos activos pertinentes.
-  const lastDay = addDays(effective.day, 1);
-  const activeBlocks = await db.prepare("SELECT id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id FROM agenda_blocks WHERE owner_id = ? AND removed_at IS NULL AND (box_id IS NULL OR box_id = ?) AND (professional_id IS NULL OR ? IS NULL OR professional_id = ?) AND day <= ? AND ((repeat = 'none' AND day >= ?) OR (repeat <> 'none' AND (until IS NULL OR until >= ?)))")
-    .bind(ownerId, effective.boxId ?? null, effective.professionalId ?? null, effective.professionalId ?? null, lastDay, effective.day, effective.day).all<BlockRow>();
-  const blocked = appointmentBlockingBlock(activeBlocks.results.map(blockOf), effective);
-  if (blocked) return "El horario está bloqueado en la agenda: " + blocked.reason + ". Desbloquéalo antes de agendar.";
+  const blockConflict = await validateAgendaBlockBooking(ownerId, effective);
+  if (blockConflict) return blockConflict;
   const appointmentConflict = appointmentConflictMessage(effective, results);
   if (appointmentConflict) return appointmentConflict;
 
