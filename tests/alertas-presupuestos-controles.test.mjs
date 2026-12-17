@@ -136,3 +136,9 @@ test('integración: barra de alertas, tarjetas, controles y aislamiento por espa
   const budgetStatus=clinical.slice(clinical.indexOf('if (action === "setBudgetStatus")'),clinical.indexOf('if (action === "deleteBudget")'));
   assert.match(budgetStatus,/budgetAccess\(ownerId, budgetId\)/);
 });
+
+test('alertas médicas: una lista «Niega: a, b, c» no genera alertas', () => {
+  const a = { ...emptyAnamnesis(), observations: 'Declaración de salud del paciente en el preingreso. Niega: hipertensión, diabetes, epilepsia / convulsiones, válvula protésica / endocarditis. Bruxismo: De noche. Pendiente.' };
+  assert.deepEqual(deriveMedicalAlerts({ anamnesis: a }), []);
+  assert.deepEqual(deriveMedicalAlerts({ history: 'Niega hipertensión, pero tiene diabetes' }).map(x => x.key), ['diabetes']);
+});
