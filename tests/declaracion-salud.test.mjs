@@ -101,3 +101,13 @@ test("si la anamnesis no se guarda, la ficha se deshace y el preingreso queda pe
   assert.ok(save > 0 && link > save, "la declaración se copia antes de asociar el preingreso");
   assert.match(clinical.slice(save, link), /db\.delete\(patients\)[\s\S]*No se pudo copiar la declaración de salud/);
 });
+
+test("la vista de antecedentes no muestra lo negado, pero la declaración lo conserva", async () => {
+  const { anamnesisSummary } = await import("../lib/anamnesis.ts");
+  const answers = allNo(); answers.bruxismo = { a: "si", d: "De noche" };
+  const a = declarationToAnamnesis({ answers, pregnancy: "no-aplica", signer: "Persona Ficticia", declaredAt: "2026-12-17T10:00:00Z" });
+  assert.match(a.observations, /Niega:/);
+  const obs = anamnesisSummary(a).find(([k]) => k === "Observaciones")[1];
+  assert.doesNotMatch(obs, /Niega|diabetes/);
+  assert.match(obs, /Bruxismo: De noche/);
+});
