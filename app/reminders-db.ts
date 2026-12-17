@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { firstReminderAt, nextReminderAt, rescheduleReminder, snoozeReminderAt, type Reminder, type ReminderInput } from "@/lib/reminders";
+import { chileParts, cleanEventRepeat, firstReminderAt, nextReminderAt, rescheduleReminder, rollRepeatingReminder, snoozeReminderAt, type Reminder, type ReminderInput } from "@/lib/reminders";
 
 /**
  * Recordatorios personales del profesional (migración 0061; también se crea aquí con IF NOT EXISTS).
@@ -16,23 +16,41 @@ export const REMINDERS_DDL = [
 let ready: Promise<unknown> | null = null;
 async function ensure() {
   const db = database();
-  ready ??= (async () => { for (const sql of REMINDERS_DDL) await db.prepare(sql).run(); })().catch(cause => { ready = null; throw cause; });
+  ready ??= (async () => {
+    for (const sql of REMINDERS_DDL) await db.prepare(sql).run();
+    // Eventos que se repiten (cumpleaños, pagos del mes). Sin migración aparte: se agrega aquí una vez (como en appointment-mail-db).
+    try { await db.prepare("ALTER TABLE reminders ADD COLUMN event_repeat TEXT NOT NULL DEFAULT ''").run(); } catch { /* la columna ya existe */ }
+  })().catch(cause => { ready = null; throw cause; });
   await ready;
   return db;
 }
 
-type Row = { id: number; text: string; patient_id: number | null; patient_name: string; event_day: string; remind_time: string; remind_days: number; repeat_every: number; next_at: string | null; done_at: string | null; last_shown_at: string | null; created_at: string };
-const fromRow = (row: Row): Reminder => ({ id: row.id, text: row.text, patientId: row.patient_id, patientName: row.patient_name, eventDay: row.event_day, time: row.remind_time, remindDays: row.remind_days, repeatEvery: row.repeat_every, nextAt: row.next_at, doneAt: row.done_at, lastShownAt: row.last_shown_at, createdAt: row.created_at });
-const COLUMNS = "id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, next_at, done_at, last_shown_at, created_at";
+type Row = { id: number; text: string; patient_id: number | null; patient_name: string; event_day: string; remind_time: string; remind_days: number; repeat_every: number; next_at: string | null; done_at: string | null; last_shown_at: string | null; created_at: string; event_repeat: string | null };
+const fromRow = (row: Row): Reminder => ({ id: row.id, text: row.text, patientId: row.patient_id, patientName: row.patient_name, eventDay: row.event_day, time: row.remind_time, remindDays: row.remind_days, repeatEvery: row.repeat_every, nextAt: row.next_at, doneAt: row.done_at, lastShownAt: row.last_shown_at, createdAt: row.created_at, eventRepeat: cleanEventRepeat(row.event_repeat) });
+const COLUMNS = "id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, next_at, done_at, last_shown_at, created_at, event_repeat";
 
 export type Who = { ownerId: string; personId: string };
 
 /** Vigentes y los terminados de los últimos 7 días (para poder deshacer «Hecho»), del evento más próximo al más lejano. */
 export async function listReminders(who: Who, now = new Date()): Promise<Reminder[]> {
   const db = await ensure();
+  await rollRepeating(db, who, now);
   const since = new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
   const rows = await db.prepare(`SELECT ${COLUMNS} FROM reminders WHERE owner_id = ? AND person_id = ? AND removed_at IS NULL AND (event_day >= ? OR (done_at IS NULL AND (next_at IS NOT NULL OR event_day = ''))) ORDER BY event_day = '', event_day, remind_time, id LIMIT 200`).bind(who.ownerId, who.personId, since).all<Row>();
   return rows.results.map(fromRow);
+}
+
+/** Los que se repiten y ya pasaron su día avanzan a la próxima fecha y vuelven a quedar pendientes (ver rollRepeatingReminder). */
+async function rollRepeating(db: Db, who: Who, now: Date) {
+  const today = chileParts(now).day;
+  const rows = await db.prepare(`SELECT ${COLUMNS} FROM reminders WHERE owner_id = ? AND person_id = ? AND removed_at IS NULL AND event_repeat != '' AND event_day != '' AND event_day < ? LIMIT 200`).bind(who.ownerId, who.personId, today).all<Row>();
+  for (const item of rows.results.map(fromRow)) {
+    const rolled = rollRepeatingReminder(item, now);
+    if (!rolled) continue;
+    // Condición sobre el día anterior: si otra pestaña ya lo movió, no se mueve dos veces.
+    await db.prepare("UPDATE reminders SET event_day = ?, next_at = ?, done_at = NULL, last_shown_at = NULL, updated_at = ? WHERE owner_id = ? AND person_id = ? AND id = ? AND event_day = ?")
+      .bind(rolled.eventDay, rolled.nextAt, now.toISOString(), who.ownerId, who.personId, item.id, item.eventDay).run();
+  }
 }
 
 async function readOne(db: Db, who: Who, id: number): Promise<Reminder | null> {
@@ -43,8 +61,8 @@ async function readOne(db: Db, who: Who, id: number): Promise<Reminder | null> {
 export async function createReminder(who: Who, input: ReminderInput, now = new Date()): Promise<Reminder> {
   const db = await ensure();
   const at = now.toISOString();
-  const row = await db.prepare(`INSERT INTO reminders (owner_id, person_id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`)
-    .bind(who.ownerId, who.personId, input.text, input.patientId, input.patientName, input.eventDay, input.time, input.remindDays, input.repeatEvery, firstReminderAt(input, now), at, at).first<Row>();
+  const row = await db.prepare(`INSERT INTO reminders (owner_id, person_id, text, patient_id, patient_name, event_day, remind_time, remind_days, repeat_every, event_repeat, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`)
+    .bind(who.ownerId, who.personId, input.text, input.patientId, input.patientName, input.eventDay, input.time, input.remindDays, input.repeatEvery, input.eventDay ? input.eventRepeat ?? "" : "", firstReminderAt(input, now), at, at).first<Row>();
   if (!row) throw new Error("No se pudo guardar el recordatorio.");
   return fromRow(row);
 }
@@ -61,8 +79,10 @@ export async function updateReminder(who: Who, id: number, input: ReminderInput,
   const db = await ensure();
   const current = await readOne(db, who, id);
   if (!current) return null;
-  const merged = { ...current, ...input };
-  return write(db, who, id, { text: input.text, patient_id: input.patientId, patient_name: input.patientName, event_day: input.eventDay, remind_time: input.time, remind_days: input.remindDays, repeat_every: input.repeatEvery, next_at: rescheduleReminder(merged, now) }, now);
+  // Si no se dijo si el evento se repite (p. ej. «Frecuencia y días» de la ventana amarilla), se conserva lo que tenía.
+  const eventRepeat = input.eventDay ? input.eventRepeat ?? current.eventRepeat : "";
+  const merged = { ...current, ...input, eventRepeat };
+  return write(db, who, id, { text: input.text, patient_id: input.patientId, patient_name: input.patientName, event_day: input.eventDay, remind_time: input.time, remind_days: input.remindDays, repeat_every: input.repeatEvery, event_repeat: eventRepeat, next_at: rescheduleReminder(merged, now) }, now);
 }
 
 /**

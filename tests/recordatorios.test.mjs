@@ -134,7 +134,7 @@ test("validación: falta qué recordar o la fecha; la nota no necesita fecha", (
 test("Niza: lo dictado se convierte en el recordatorio y pregunta lo que falta", () => {
   const today = "2026-12-10";
   const { body } = reminderBody({ text: "Revisar insumos", eventDate: "18 de diciembre", daysBefore: 3, frequency: "cada día", time: "a las ocho y media" }, today);
-  assert.deepEqual({ ...body }, { text: "Revisar insumos", eventDay: "2026-12-18", time: "08:30", remindDays: 3, repeatEvery: 1, patientId: null, patientName: "", note: false });
+  assert.deepEqual({ ...body }, { text: "Revisar insumos", eventDay: "2026-12-18", time: "08:30", remindDays: 3, repeatEvery: 1, patientId: null, patientName: "", eventRepeat: "", note: false });
   assert.match(reminderBody({ text: "Revisar insumos" }, today).problem, /Pregunta qué día/);
   assert.match(reminderBody({ text: "x", eventDate: "el día del níspero" }, today).problem, /No entendí la fecha/);
   assert.match(reminderBody({ text: "x", eventDate: "2026-12-01" }, today).problem, /ya pasó/);
