@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { RECENT_MAX_OFFSET, RECENT_PAGE_SIZE, RECENT_SUMMARY_DAYS, isRecentDocumentFilter, kindsForFilter, parseRecentOffset, summarizeKindCounts } from "@/lib/recent-documents";
+import { RECENT_MAX_OFFSET, RECENT_PAGE_SIZE, RECENT_SUMMARY_DAYS, filterIncludesBudgets, filterIncludesDocuments, isRecentDocumentFilter, kindsForFilter, mergeRecentPage, parseRecentOffset, summarizeKindCounts } from "@/lib/recent-documents";
 import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { loadSignatureViews } from "@/app/consent-signature-db";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
@@ -7,7 +7,7 @@ import { loadProfile, loadProfileTitles } from "@/app/clinician-profile-db";
 import { displayName } from "@/lib/clinician-profile";
 import { getDb } from "@/db";
 import { isStaffRole } from "@/lib/role-policy";
-import { patientDocuments, patients, professionalDocumentSettings } from "@/db/schema";
+import { budgets, patientDocuments, patients, professionalDocumentSettings } from "@/db/schema";
 import { loadDocumentMark, loadPrintableStamp, loadStampLayout, loadStampLayouts, loadStampMarks } from "@/app/document-mark-db";
 import { loadApprovedRegistrations } from "@/app/prestador-db";
 import { CLINICAL_DOCUMENT_LABEL, cleanClinicalDocumentContent, isClinicalDocumentKind, type ClinicalDocumentKind } from "@/lib/clinical-documents";
@@ -28,18 +28,29 @@ export async function GET(request: Request) {
     if (!isRecentDocumentFilter(filter)) return fail("Tipo de documento inválido.");
     const offset = parseRecentOffset(params.get("desde"));
     if (offset === null) return fail("Página inválida.");
-    const kinds = kindsForFilter(filter);
     try {
       const db = getDb();
       const issued = and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.status, "emitido"));
-      const rows = await db.select({
+      const withDocuments = filterIncludesDocuments(filter), withBudgets = filterIncludesBudgets(filter), mixed = withDocuments && withBudgets;
+      // Con «Todos» se mezclan dos tablas: se lee cada una desde el principio hasta la página pedida y se intercalan por fecha.
+      const take = RECENT_PAGE_SIZE + 1, start = mixed ? 0 : offset, limit = mixed ? offset + take : take;
+      const kinds = filter === "presupuesto" ? [] : kindsForFilter(filter);
+      const documentRows = !withDocuments ? [] : (await db.select({
         id: patientDocuments.id, patientId: patientDocuments.patientId, patientName: patients.name,
         title: patientDocuments.title, kind: patientDocuments.kind, issuedAt: patientDocuments.issuedAt,
         createdByName: patientDocuments.createdByName,
       }).from(patientDocuments)
         .innerJoin(patients, and(eq(patients.id, patientDocuments.patientId), eq(patients.ownerId, patientDocuments.ownerId)))
         .where(and(issued, kinds.length ? inArray(patientDocuments.kind, kinds) : undefined))
-        .orderBy(desc(patientDocuments.issuedAt), desc(patientDocuments.id)).limit(RECENT_PAGE_SIZE + 1).offset(offset);
+        .orderBy(desc(patientDocuments.issuedAt), desc(patientDocuments.id)).limit(limit).offset(start))
+        .map(row => ({ ...row, source: "documento" as const, issuedAt: row.issuedAt ?? "", budgetTitle: "" }));
+      // Presupuestos: no tienen «emitido»; cuenta la fecha del presupuesto (los de la papelera ya no están en la tabla).
+      const budgetRows = !withBudgets ? [] : (await db.select({ id: budgets.id, patientId: budgets.patientId, patientName: patients.name, budgetTitle: budgets.title, issuedAt: budgets.createdAt })
+        .from(budgets).innerJoin(patients, and(eq(patients.id, budgets.patientId), eq(patients.ownerId, budgets.ownerId)))
+        .where(eq(budgets.ownerId, user.userId))
+        .orderBy(desc(budgets.createdAt), desc(budgets.id)).limit(limit).offset(start))
+        .map(row => ({ ...row, source: "presupuesto" as const, kind: "presupuesto" as const, title: "Presupuesto", createdByName: "" }));
+      const rows = mixed ? mergeRecentPage<(typeof documentRows)[number] | (typeof budgetRows)[number]>(documentRows, budgetRows, offset, take) : withDocuments ? documentRows : budgetRows;
       // Al llegar al tope de páginas no se ofrece «Ver más» (la siguiente sería rechazada).
       const hasMore = rows.length > RECENT_PAGE_SIZE && offset + RECENT_PAGE_SIZE <= RECENT_MAX_OFFSET;
       const documents = rows.slice(0, RECENT_PAGE_SIZE);
@@ -47,10 +58,15 @@ export async function GET(request: Request) {
       let counts: ReturnType<typeof summarizeKindCounts> | null = null;
       if (offset === 0) {
         const since = new Date(Date.now() - RECENT_SUMMARY_DAYS * 86_400_000).toISOString();
-        const grouped = await db.select({ kind: patientDocuments.kind, total: sql<number>`count(*)` }).from(patientDocuments)
-          .innerJoin(patients, and(eq(patients.id, patientDocuments.patientId), eq(patients.ownerId, patientDocuments.ownerId)))
-          .where(and(issued, gte(patientDocuments.issuedAt, since))).groupBy(patientDocuments.kind).catch(() => null);
-        counts = grouped ? summarizeKindCounts(grouped) : null;
+        const [grouped, budgetCount] = await Promise.all([
+          db.select({ kind: patientDocuments.kind, total: sql<number>`count(*)` }).from(patientDocuments)
+            .innerJoin(patients, and(eq(patients.id, patientDocuments.patientId), eq(patients.ownerId, patientDocuments.ownerId)))
+            .where(and(issued, gte(patientDocuments.issuedAt, since))).groupBy(patientDocuments.kind).catch(() => null),
+          db.select({ total: sql<number>`count(*)` }).from(budgets)
+            .innerJoin(patients, and(eq(patients.id, budgets.patientId), eq(patients.ownerId, budgets.ownerId)))
+            .where(and(eq(budgets.ownerId, user.userId), gte(budgets.createdAt, since))).catch(() => null),
+        ]);
+        counts = grouped && budgetCount ? summarizeKindCounts([...grouped, { kind: "presupuesto", total: Number(budgetCount[0]?.total) || 0 }]) : null;
       }
       return Response.json({ documents, hasMore, counts, days: RECENT_SUMMARY_DAYS }, { headers: { "Cache-Control": "private, no-store" } });
     } catch { return fail("No se pudieron cargar los documentos recientes.", 500); }
