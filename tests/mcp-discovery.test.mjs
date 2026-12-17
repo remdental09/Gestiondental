@@ -77,6 +77,10 @@ test('permite descubrir herramientas sin identidad de paciente', async () => {
   assert.ok(list.result.tools.some(tool => tool.name === 'append_clinical_evolution'));
   assert.ok(list.result.tools.some(tool => tool.name === 'get_dental_chart' && tool.annotations.readOnlyHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'search_agenda_availability' && tool.annotations.readOnlyHint));
+  assert.ok(list.result.tools.some(tool => tool.name === 'list_agenda_blocks' && tool.annotations.readOnlyHint));
+  assert.ok(list.result.tools.some(tool => tool.name === 'preview_agenda_block' && tool.annotations.readOnlyHint));
+  assert.ok(list.result.tools.some(tool => tool.name === 'create_agenda_block' && tool.annotations.readOnlyHint === false));
+  assert.ok(list.result.tools.some(tool => tool.name === 'remove_agenda_block' && tool.annotations.destructiveHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'save_periodontal_exam' && !tool.annotations.readOnlyHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'set_tooth_surface' && !tool.annotations.readOnlyHint));
   const contact = list.result.tools.find(tool => tool.name === 'update_patient_contact');
