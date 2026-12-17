@@ -608,7 +608,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Corta la conversación sin avisos cuando el audio se perdió (llamada telefónica o micrófono que no se pudo recuperar):
   // suelta el micrófono, deja a Niza en reposo y registra el consumo. En el teléfono, al volver el audio se reconecta sola.
   const dropSession = useCallback(() => {
-    if (voiceStatusRef.current === "closing" || !(sessionIdRef.current || ["starting", "connected"].includes(voiceStatusRef.current))) return;
+    if (textTransportRef.current || voiceStatusRef.current === "closing" || !(sessionIdRef.current || ["starting", "connected"].includes(voiceStatusRef.current))) return;
     const id = sessionIdRef.current, latest = usageRef.current;
     if (id && latest && !finalizedRef.current) void persistUsage(id, latest, false, true, "connection_lost").catch(() => undefined);
     if (isMobilePhoneBrowser()) { markCallAudioInterrupted(); callResumePendingRef.current = true; }
@@ -2453,7 +2453,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
-        {creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
+        {!chatOpen && creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
         <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-screen-note">{phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
         {phoneWake && !sessionOpen && <PhoneLockedGuide />}
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
@@ -2499,7 +2499,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   return (
     <section className={floating ? "fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+52px)] right-3 z-30 max-h-[min(46dvh,420px)] w-[min(calc(100vw-5.5rem),300px)] space-y-2.5 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-3 shadow-xl print:hidden sm:bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] sm:right-4 sm:max-h-[70vh] sm:w-[min(calc(100vw-2rem),380px)] sm:space-y-3 sm:p-4" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
       {wakeControl()}
-      {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">{chatOpen ? "Chat escrito con Niza" : "Asistente de voz"}</h2>{sessionOpen && !launcher && launcherUsedRef.current && <p role="status" className="rounded-lg bg-[#f3eae0] px-3 py-2 text-sm font-medium text-[#473a6d]" data-testid="niza-return-hint">{VIEW_RETURN_HINT}</p>}{creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
+      {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">{chatOpen ? "Chat escrito con Niza" : "Asistente de voz"}</h2>{sessionOpen && !chatOpen && !launcher && launcherUsedRef.current && <p role="status" className="rounded-lg bg-[#f3eae0] px-3 py-2 text-sm font-medium text-[#473a6d]" data-testid="niza-return-hint">{VIEW_RETURN_HINT}</p>}{!chatOpen && creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">Niza · mi consumo</h2>
           <p className="mt-1 text-sm text-[#6b6a7c]">Consulta fichas, historial clínico y agenda por voz. Sin ventanas: Niza te dice qué hará y espera tu «sí» hablado.</p>
