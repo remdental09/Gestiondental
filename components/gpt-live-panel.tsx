@@ -2251,7 +2251,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           {listening && <canvas ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" width={240} height={240} className="pointer-events-none absolute inset-0 size-full" />}
         <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? (haloSpeaking ? "Hablando" : phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : "Escuchando") : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (!haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
