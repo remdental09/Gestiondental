@@ -1,6 +1,6 @@
 /** Reglas puras de la bandeja de informes por correo (informes@speakdent.cl). */
 export const INBOX_ADDRESS = "informes@speakdent.cl";
-export const INBOX_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
+export const INBOX_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
 export const INBOX_MAX_BYTES = 10 * 1024 * 1024;
 export const INBOX_MAX_RAW_BYTES = 25 * 1024 * 1024;
 export const INBOX_MAX_ATTACHMENTS = 5;
@@ -36,11 +36,12 @@ const sniff = (bytes: Uint8Array): typeof INBOX_TYPES[number] | null => {
   if (bytes.length > 5 && String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-") return "application/pdf";
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes.length > 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP") return "image/webp";
   return null;
 };
 const cleanName = (raw: string | null | undefined, index: number, type: string) => {
   const base = (raw ?? "").replace(/[\\/\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
-  return base || `informe-${index + 1}.${type === "application/pdf" ? "pdf" : type === "image/png" ? "png" : "jpg"}`;
+  return base || `informe-${index + 1}.${type === "application/pdf" ? "pdf" : type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg"}`;
 };
 
 /** Ancho y alto de un PNG o JPG leídos de su cabecera, sin decodificar la imagen; null si no se pueden leer. */
@@ -93,7 +94,7 @@ export function isSignatureImage(bytes: Uint8Array, attachment: Pick<MailAttachm
 }
 
 /**
- * Adjuntos aceptables: PDF, JPG o PNG (según su contenido real, no solo su tipo declarado), de hasta 10 MB; como máximo 5.
+ * Adjuntos aceptables: PDF, JPG, PNG o WebP (según su contenido real, no solo su tipo declarado), de hasta 10 MB; como máximo 5.
  * En los correos (`skipSignatureImages`) se descartan antes los logos y las imágenes de la firma, que no cuentan para el máximo.
  */
 export function pickInboxFiles(attachments: readonly MailAttachment[], options: { skipSignatureImages?: boolean } = {}): InboxFile[] {

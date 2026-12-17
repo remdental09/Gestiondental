@@ -1,6 +1,6 @@
 /** Lectura de informes radiológicos, exámenes médicos y pases (normalmente PDF): identificación del documento. No interpreta el contenido clínico. */
 export const REPORT_MAX_BYTES = 10 * 1024 * 1024;
-export const REPORT_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
+export const REPORT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
 
 export type ReportFields = { centro: string; fechaInforme: string; fechaExamen: string; examen: string; radiologo: string };
 export const DOC_KINDS = ["informe", "radiografia", "tomografia", "examen", "pase", "otro"] as const;

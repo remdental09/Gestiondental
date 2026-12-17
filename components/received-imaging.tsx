@@ -30,12 +30,12 @@ const MODES = {
   imagen: {
     title: "Imagenología recibida", what: "Informes, radiografías y tomografías", reads: "La IA lee centro, radiólogo, fecha, examen y el nombre del paciente; tú confirmas a qué ficha va cada archivo.",
     center: "Centro radiológico", signer: "Radiólogo que firma", signerShort: "Radiólogo", exam: "Examen", testId: "received-imaging",
-    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, JPG o PNG), y aparecerá aquí.",
+    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el informe o la radiografía adjunta (PDF, Word, LibreOffice, RTF, JPG, PNG o WebP), y aparecerá aquí.",
   },
   medico: {
     title: "Exámenes y pases", what: "Exámenes médicos y pases médicos", reads: "La IA lee de quién es, quién lo emite y la fecha, y copia la conclusión o las indicaciones. Revisa contra el archivo y confirma a qué ficha va.",
     center: "Laboratorio o centro", signer: "Profesional que firma", signerShort: "Profesional", exam: "Examen o motivo", testId: "received-medical",
-    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el examen o el pase adjunto (PDF, JPG o PNG), y aparecerá aquí. Si algo no se reconoció solo, está en «Imagenología recibida»: cámbiale el tipo y pasará aquí.",
+    empty: "Aún no hay nada. Súbelo desde tu equipo, o reenvía a informes@speakdent.cl un correo con el examen o el pase adjunto (PDF, Word, LibreOffice, RTF, JPG, PNG o WebP), y aparecerá aquí. Si algo no se reconoció solo, está en «Imagenología recibida»: cámbiale el tipo y pasará aquí.",
   },
 } as const;
 const inMode = (mode: InboxMode, item: InboxItem) => isMedicalKind(item.docKind) === (mode === "medico");

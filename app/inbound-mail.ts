@@ -6,6 +6,7 @@ import { resolveOwnerWithRegistration, type OwnerConfig } from "@/app/access-own
 import { checkUploadQuota, type QuotaDb } from "@/lib/space-quota";
 import { MAIL_BODY_MAX } from "@/lib/report-reading";
 import { readInboxItem, type InboxReadEnv } from "@/app/inbox-reading";
+import { wordAttachmentsAsPdf } from "@/lib/word-report";
 import { INBOX_ADDRESS, INBOX_MAX_PENDING, INBOX_MAX_RAW_BYTES, pickInboxFiles, senderLooksForged } from "@/lib/inbound-mail";
 
 export type InboundEnv = OwnerConfig & InboxReadEnv;
@@ -29,8 +30,9 @@ export async function handleInboundEmail(message: ForwardableEmailMessage, env: 
   if (!known) { reject("owner_without_patients", "Esta cuenta aún no tiene pacientes en SpeakDent."); return; }
   if (message.rawSize > INBOX_MAX_RAW_BYTES) { reject("raw_message_too_large", "El correo es demasiado grande."); return; }
   const parsed = await PostalMime.parse(await new Response(message.raw).arrayBuffer());
-  const files = pickInboxFiles(parsed.attachments, { skipSignatureImages: true });
-  if (!files.length) { reject("no_supported_attachments", "No encontré un informe adjunto en PDF, JPG o PNG de hasta 10 MB."); return; }
+  // Los informes en Word (.doc, .docx) se pasan a PDF antes de elegir: la bandeja guarda PDF, JPG o PNG.
+  const files = pickInboxFiles(await wordAttachmentsAsPdf(parsed.attachments), { skipSignatureImages: true });
+  if (!files.length) { reject("no_supported_attachments", "No encontré un informe adjunto de hasta 10 MB en PDF, Word, LibreOffice, RTF, JPG, PNG o WebP. Las fotos HEIC del iPhone súbelas desde la app."); return; }
   const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM report_inbox WHERE owner_id = ?").bind(ownerId).first<{ n: number }>();
   if ((pending?.n ?? 0) + files.length > INBOX_MAX_PENDING) { reject("pending_limit", "Tienes muchos informes sin asignar. Asigna o descarta algunos desde la ficha."); return; }
   if (await checkUploadQuota(env.DB as unknown as QuotaDb, ownerId, files.reduce((sum, file) => sum + file.bytes.length, 0))) { reject("storage_quota", "No hay espacio de almacenamiento disponible en tu cuenta."); return; }

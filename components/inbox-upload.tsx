@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { ClipboardPaste, Upload } from "lucide-react";
 import { filesFromClipboard, filesFromPaste } from "@/lib/clipboard-files";
 import { INBOX_MAX_ATTACHMENTS } from "@/lib/inbound-mail";
+import { WORD_ACCEPT } from "@/lib/word-report";
 
 export type UploadKind = "" | "examen" | "pase";
 const button = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50";
@@ -43,8 +44,10 @@ export function InboxUpload({ medical, onUploaded }: { medical: boolean; onUploa
     for (const file of files.slice(0, INBOX_MAX_ATTACHMENTS)) {
       try {
         // Las fotos del celular se achican sin perder la letra del documento.
-        const { prepareImageUpload } = await import("@/lib/image-compress");
-        const ready = (await prepareImageUpload(file, 2400)).file;
+        const { convertReceiptImage, prepareImageUpload } = await import("@/lib/image-compress");
+        // Una foto HEIC del iPhone se pasa a JPEG aquí: el servidor no la puede abrir.
+        const photo = await convertReceiptImage(file).catch(() => { throw new Error("no se pudo abrir la foto HEIC. Compártela como JPG."); });
+        const ready = (await prepareImageUpload(photo, 2400)).file;
         const data = new FormData();
         data.set("file", ready); data.set("name", ready.name); data.set("kind", kind.current);
         const response = await fetch("/api/inbox", { method: "POST", body: data });
@@ -60,7 +63,7 @@ export function InboxUpload({ medical, onUploaded }: { medical: boolean; onUploa
   return <div className="rounded-2xl border border-[#e9e0d8] bg-white p-4" data-testid="inbox-upload">
     <h3 className="flex items-center gap-2 text-sm font-semibold text-[#594775]"><Upload className="size-4" aria-hidden="true"/>Subir o pegar</h3>
     <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[#646072]">
-      <li>{medical ? "Toca «Subir examen» o «Subir pase»" : "Toca «Subir archivo»"} y elige el archivo o saca una foto (PDF, JPG o PNG, hasta 10 MB).</li>
+      <li>{medical ? "Toca «Subir examen» o «Subir pase»" : "Toca «Subir archivo»"} y elige el archivo o saca una foto (PDF, Word, LibreOffice, RTF, foto JPG, PNG, WebP o HEIC, hasta 10 MB; los documentos de texto se pasan a PDF).</li>
       <li>¿Te llegó una foto por WhatsApp? Mantenla presionada, toca «Copiar» y aquí {medical ? "«Pegar examen» o «Pegar pase»" : "«Pegar»"}. Un PDF no se puede pegar en el iPhone: guárdalo en «Archivos» y súbelo.</li>
       <li>Revisa lo que leyó la IA, elige el paciente y toca «Asignar».</li>
     </ol>
@@ -74,7 +77,7 @@ export function InboxUpload({ medical, onUploaded }: { medical: boolean; onUploa
       {(medical ? [["examen", "Pegar examen"], ["pase", "Pegar pase"]] as const : [["", "Pegar"]] as const).map(([value, label]) => <button key={label} type="button" className={secondary} disabled={busy} onClick={() => void paste(value)}><ClipboardPaste className="size-4" aria-hidden="true"/>{label}</button>)}
     </div>
     {pasteBox && <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Pegar aquí" onPaste={pasted} onInput={event => { event.currentTarget.textContent = ""; }} className="mt-2 min-h-16 rounded-xl border-2 border-dashed border-[#d8cec6] bg-[#fbf8f5] p-3 text-sm text-[#594775] empty:before:content-['Mantén_presionado_aquí_y_elige_«Pegar»_(en_computador,_Ctrl+V)']" data-testid="inbox-paste-box"/>}
-    <input ref={input} type="file" multiple accept="application/pdf,image/jpeg,image/png" className="hidden" aria-label="Archivo para subir" onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length) void send(files); }}/>
+    <input ref={input} type="file" multiple accept={`application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,${WORD_ACCEPT}`} className="hidden" aria-label="Archivo para subir" onChange={event => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length) void send(files); }}/>
     {error && <p role="alert" className="mt-2 text-sm font-medium text-[#a43542]">{error}</p>}
     <p className="mt-2 text-xs text-[#6e6b7b]">Para leerlo va una copia del archivo a OpenAI, y puede incluir el nombre del paciente impreso. Lo que no asignes se borra a los 30 días.</p>
   </div>;
