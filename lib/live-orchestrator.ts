@@ -27,13 +27,25 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
 export class LiveOrchestrator {
   private tail: Promise<void> = Promise.resolve();
   private epoch = 0;
-  beginSession(): number { return ++this.epoch; }
+  private mutation: Promise<void> | null = null;
+  beginSession(): number { this.tail = Promise.resolve(); return ++this.epoch; }
   endSession(): void { ++this.epoch; }
   isCurrent(epoch: number): boolean { return epoch === this.epoch; }
-  enqueue(epoch: number, active: () => boolean, run: () => Promise<void>): Promise<void> {
+  enqueue(epoch: number, active: () => boolean, run: () => Promise<void>, readOnly = false): Promise<void> {
     const next = this.tail.then(async () => {
       if (!this.isCurrent(epoch) || !active()) return;
-      await run();
+      if (readOnly) { await run(); return; }
+      const previous = this.mutation;
+      if (previous) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try { await Promise.race([previous, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Escritura anterior incierta")), 8000); })]); }
+        finally { if (timer !== undefined) clearTimeout(timer); }
+      }
+      if (!this.isCurrent(epoch) || !active()) return;
+      const work = run();
+      const barrier = work.catch(() => undefined);
+      this.mutation = barrier;
+      try { await work; } finally { if (this.mutation === barrier) this.mutation = null; }
     });
     this.tail = next.catch(() => undefined);
     return next;

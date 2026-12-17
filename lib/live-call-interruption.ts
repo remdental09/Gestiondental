@@ -93,8 +93,8 @@ export function guardedCallResumeInstruction(greeting: string, taskInstruction: 
 export function classifyCallResumeAnswer(text: string): "resume" | "close" | null {
   const clean = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim();
   if (!clean) return null;
-  if (/\b(retoma|retomar|retomemos|continuemos|continuar|sigamos|sigue|continua|termina lo que|hazlo)\b/.test(clean)) return "resume";
-  if (/^(si|claro|dale|ok|okay|bueno|perfecto)(?:\b|$)/.test(clean)) return "resume";
-  if (/^(no(?: gracias)?|corta(?: la conversacion)?|cortemos|cuelga|termina la conversacion|termina la llamada|finaliza la conversacion|chao|chau|adios|hasta luego|dejalo|dejemoslo)(?:\b|$)/.test(clean)) return "close";
+  if (/^(no(?: gracias)?|corta(?: la conversacion)?|cortemos|cuelga|termina la conversacion|termina la llamada|finaliza la conversacion|chao|chau|adios|hasta luego|dejalo|dejemoslo)(?:\b|$)/.test(clean) || /\bno (?:quiero |vamos a )?(?:retom|continu|sig)/.test(clean)) return "close";
+  if (/\b(retoma|retomar|retomemos|continuemos|continuar|sigamos|sigue|continua|termina lo que|hazlo|prosigue|procede)\b/.test(clean)) return "resume";
+  if (/^(?:(?:niza|nisa|lisa) )?(si|claro|dale|ok|okay|bueno|perfecto|ya|por supuesto|de acuerdo)(?:\b|$)/.test(clean)) return "resume";
   return null;
 }
