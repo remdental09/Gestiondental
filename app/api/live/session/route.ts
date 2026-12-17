@@ -160,7 +160,8 @@ export async function POST(request: Request) {
           model: "gpt-live-1.1",
           instructions: LIVE_INSTRUCTIONS + speakerLine,
           audio: { output: { voice: "marin" } },
-          wake_policy: { type: "speech" },
+          // Chat: se conecta sin esperar una frase del micrófono; la voz mantiene su política anterior.
+          ...((body as Record<string, unknown>).chat === true ? {} : { wake_policy: { type: "speech" } }),
           // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
           delegation: { type: "responses", responses: {
             model: intelligence.model, parallel_tool_calls: false,
