@@ -331,9 +331,8 @@ export async function updateBoxAppointment(ownerId: string, id: number, change: 
   const link = await db.prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND appointment_id = ?").bind(ownerId, id).first<{ appointment_id: number }>().catch(() => null);
   if (link) await twoWay.markAppChanged(ownerId, id).catch(() => undefined);
   const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId, professionalId: professionalId ?? current.professional_id });
-  const changed = await db.prepare(`UPDATE appointments SET box_id = ?, day = ?, time = ?, minutes = ? WHERE id = ? AND owner_id = ? AND ${guard.sql} RETURNING id`).bind(boxId, day, time, minutes, id, ownerId, ...guard.params).first<{ id: number }>();
+  const changed = await db.prepare(`UPDATE appointments SET box_id = ?, day = ?, time = ?, minutes = ?, professional_id = COALESCE(?, professional_id), professional = COALESCE(?, professional) WHERE id = ? AND owner_id = ? AND professional_id IS ? AND ${guard.sql} RETURNING id`).bind(boxId, day, time, minutes, professionalId, professional, id, ownerId, current.professional_id, ...guard.params).first<{ id: number }>();
   if (!changed) return { ok: false, error: AGENDA_BLOCK_RACE_ERROR };
-  if (professionalId !== null) await db.prepare("UPDATE appointments SET professional_id = ?, professional = ? WHERE id = ? AND owner_id = ?").bind(professionalId, professional, id, ownerId).run();
   if (day !== current.day) {
     const { controlFollowsAppointment } = await import("@/app/followup-db");
     await controlFollowsAppointment(ownerId, id, { day }).catch(() => undefined);
