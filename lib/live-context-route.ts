@@ -51,11 +51,12 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
 let revision=0;
 export const navigationRevision=()=>revision;
 const edits=new WeakMap<Element,string>();
+const inNizaChat=(node:Element)=>!!node.closest('[data-testid="niza-chat"]');
 const editable='main textarea,main input:not([type="search"]):not([type="hidden"]),main [contenteditable="true"],main form select';
 export function watchLiveEdits(root:Document){
   const remember=(event:Event)=>{
     const field=event.target;
-    if(!(field instanceof Element)||!field.matches(editable))return;
+    if(!(field instanceof Element)||!field.matches(editable)||inNizaChat(field))return;
     revision++;
     if(edits.has(field))return;
     if(/buscar|filtrar|búsqueda/i.test([field.getAttribute("placeholder"),field.getAttribute("aria-label")].join(" ")))return;
@@ -81,7 +82,7 @@ export function blockingDialog(root:Document):boolean {
 export function navigationBlocked(root:Document):boolean {
   if(blockingDialog(root))return true;
   return Array.from(root.querySelectorAll(editable)).some(node=>{
-    if(!node.getClientRects().length)return false;
+    if(inNizaChat(node)||!node.getClientRects().length)return false;
     const original=edits.get(node);
     if(node instanceof HTMLSelectElement){
       const field=node;
