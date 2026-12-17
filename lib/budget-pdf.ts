@@ -39,10 +39,13 @@ export type BudgetPdfInput = {
 };
 
 const PAGE_W = 595.28, PAGE_H = 841.89, M = 40, R = PAGE_W - M, FOOT = 52, BAND = 84;
-const INK = rgb(0.17, 0.16, 0.22), MUTED = rgb(0.4, 0.39, 0.47), LINE = rgb(0.87, 0.86, 0.91), WHITE = rgb(1, 1, 1);
+const DEFAULT_INK = rgb(0.17, 0.16, 0.22), DEFAULT_MUTED = rgb(0.4, 0.39, 0.47), DEFAULT_LINE = rgb(0.87, 0.86, 0.91), WHITE = rgb(1, 1, 1);
 const asRgb = ([r, g, b]: [number, number, number]) => rgb(r, g, b);
 /** Colores del documento a partir del principal (cabecera, títulos) y el de acento (líneas y viñetas). */
 export function pdfColors(format: BudgetFormat = DEFAULT_FORMAT) {
+  if (format.palette === "blanco") return {
+    PURPLE: rgb(0, 0, 0), DEEP: rgb(0, 0, 0), LILAC: rgb(0.32, 0.32, 0.32), PALE: WHITE, CORAL: rgb(0.33, 0.33, 0.33),
+  };
   return {
     PURPLE: asRgb(hexToRgb01(format.primary)), DEEP: asRgb(shade(format.primary, 0.25)),
     LILAC: asRgb(tint(format.primary, 0.78)), PALE: asRgb(tint(format.primary, 0.95)), CORAL: asRgb(hexToRgb01(format.accent)),
@@ -109,6 +112,11 @@ export function itemZoneText(item: BudgetItem, showChile = true): string {
 export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array> {
   const format = input.format ?? DEFAULT_FORMAT;
   const { PURPLE, DEEP, LILAC, PALE, CORAL } = pdfColors(format);
+  const monochrome = format.palette === "blanco";
+  const INK = monochrome ? rgb(0, 0, 0) : DEFAULT_INK;
+  const MUTED = monochrome ? rgb(0.32, 0.32, 0.32) : DEFAULT_MUTED;
+  const LINE = monochrome ? rgb(0.7, 0.7, 0.7) : DEFAULT_LINE;
+  const headerInk = monochrome ? INK : WHITE;
   const nameInHeader = format.namePosition !== "firma", nameInSignature = format.namePosition !== "cabecera";
   // Los títulos libres van al final y acotados: si algo debe recortarse, nunca son el RUT ni el registro elegidos.
   const shortTitles = (value: string) => { const t = value.trim().replace(/\s+/g, " "); return t.length > 90 ? t.slice(0, 89).trimEnd() + "…" : t; };
@@ -212,20 +220,24 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
   const depth = 36 + (subLines.length ? 17 + 11 * (subLines.length - 1) : 0) + (showSender ? 13 : 0) + headerContact.length * 11;
   // Sin datos de la clínica arriba la franja es la de siempre (todo cabía en 84 pt); con ellos crece lo justo.
   const band = headerContact.length ? Math.max(BAND, depth + 16) : BAND;
-  page.drawRectangle({ x: 0, y: PAGE_H - band, width: PAGE_W, height: band, color: PURPLE });
-  page.drawRectangle({ x: 0, y: PAGE_H - band - 3, width: PAGE_W, height: 3, color: CORAL });
+  if (monochrome) {
+    page.drawLine({ start: { x: M, y: PAGE_H - band - 3 }, end: { x: R, y: PAGE_H - band - 3 }, thickness: 0.6, color: CORAL });
+  } else {
+    page.drawRectangle({ x: 0, y: PAGE_H - band, width: PAGE_W, height: band, color: PURPLE });
+    page.drawRectangle({ x: 0, y: PAGE_H - band - 3, width: PAGE_W, height: 3, color: CORAL });
+  }
   if (logoImage) {
     const scale = Math.min((LOGO_BOX - 8) / logoImage.width, (LOGO_BOX - 8) / logoImage.height);
     const w = logoImage.width * scale, h = logoImage.height * scale, top = PAGE_H - band + (band - LOGO_BOX) / 2;
     page.drawRectangle({ x: M, y: top, width: LOGO_BOX, height: LOGO_BOX, color: WHITE });
     page.drawImage(logoImage, { x: M + (LOGO_BOX - w) / 2, y: top + (LOGO_BOX - h) / 2, width: w, height: h });
   }
-  y = PAGE_H - 36; text(clinicLine, headerX, clinicSize, bold, WHITE);
+  y = PAGE_H - 36; text(clinicLine, headerX, clinicSize, bold, headerInk);
   for (const [i, lineText] of subLines.entries()) { y -= i ? 11 : 17; text(lineText, headerX, 9.5, regular, LILAC); }
   if (showSender) { y -= 13; text(input.contactEmail!, headerX, 8.5, regular, LILAC); }
-  for (const lineText of headerContact) { y -= 11; text(lineText, headerX, 8.5, regular, WHITE); }
+  for (const lineText of headerContact) { y -= 11; text(lineText, headerX, 8.5, regular, headerInk); }
   y = PAGE_H - 33; right(docTitle.toUpperCase(), R, 8, bold, LILAC);
-  if (number) { y -= 19; right(number, R, 17, bold, WHITE); }
+  if (number) { y -= 19; right(number, R, 17, bold, headerInk); }
   y -= 14; right(`Emitido el ${issued.day} a las ${issued.time}`, R, 8.5, regular, LILAC);
 
   // ── Título y datos del paciente
@@ -297,10 +309,12 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
       ? { num: M + 10, name: M + 30, nameW: 168, zone: M + 206, zoneW: 110, qty: M + 346, price: M + 410, disc: M + 454, total: R - 8 }
       : { num: M + 10, name: M + 30, nameW: 270, zone: M + 318, zoneW: R - 8 - (M + 318), qty: 0, price: 0, disc: 0, total: 0 };
     const header = () => {
-      y -= 22; page.drawRectangle({ x: M, y: y - 7, width: R - M, height: 22, color: PURPLE });
-      const h = (value: string, x: number) => text(value.toUpperCase(), x, 7.5, bold, WHITE);
+      y -= 22;
+      if (monochrome) page.drawRectangle({ x: M, y: y - 7, width: R - M, height: 22, borderColor: LINE, borderWidth: 0.6 });
+      else page.drawRectangle({ x: M, y: y - 7, width: R - M, height: 22, color: PURPLE });
+      const h = (value: string, x: number) => text(value.toUpperCase(), x, 7.5, bold, headerInk);
       h("N°", cols.num); h("Tratamiento", cols.name); h("Dónde se trabaja", cols.zone);
-      if (priced) { right("CANT.", cols.qty, 7.5, bold, WHITE); right("P. UNIT.", cols.price, 7.5, bold, WHITE); right("DTO.", cols.disc, 7.5, bold, WHITE); right("TOTAL", cols.total, 7.5, bold, WHITE); }
+      if (priced) { right("CANT.", cols.qty, 7.5, bold, headerInk); right("P. UNIT.", cols.price, 7.5, bold, headerInk); right("DTO.", cols.disc, 7.5, bold, headerInk); right("TOTAL", cols.total, 7.5, bold, headerInk); }
       y -= 7;
     };
     y -= 8; header();
@@ -309,7 +323,7 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
     for (const phase of phases) {
       ensure(70, header);
       y -= 22;
-      page.drawRectangle({ x: M, y: y - 6, width: R - M, height: 18, color: PALE });
+      if (!monochrome) page.drawRectangle({ x: M, y: y - 6, width: R - M, height: 18, color: PALE });
       page.drawRectangle({ x: M, y: y - 6, width: 3, height: 18, color: CORAL });
       text(phase.name.toUpperCase(), M + 12, 8.5, bold, PURPLE);
       for (const item of phase.items) {
@@ -349,7 +363,7 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
       const hasDiscount = totals.discount > 0;
       const top = y, height = hasDiscount ? 78 : 56;
       page.drawRectangle({ x: boxX, y: top - height, width: boxW, height, color: PALE, borderColor: LINE, borderWidth: 0.6 });
-      page.drawRectangle({ x: boxX, y: top - height, width: boxW, height: 3, color: CORAL });
+      page.drawRectangle({ x: boxX, y: top - height, width: boxW, height: monochrome ? 0.6 : 3, color: CORAL });
       y = top - 20; text("Subtotal", boxX + 14, 10, regular, MUTED); right(money(totals.subtotal), boxX + boxW - 14, 10);
       if (hasDiscount) { y -= 16; text("Descuentos", boxX + 14, 10, regular, MUTED); right("-" + money(totals.discount), boxX + boxW - 14, 10, regular, MUTED); }
       y -= hasDiscount ? 24 : 22; text("TOTAL", boxX + 14, 11, bold, DEEP); right(money(totals.total), boxX + boxW - 14, 16, bold, PURPLE);

@@ -25,18 +25,19 @@ export function BudgetFormatEditor({ format, onChange, logo, profileClinic }: { 
       <legend className="text-sm font-semibold text-[#37353e]">Colores</legend>
       <div className="flex flex-wrap gap-2">
         {(Object.keys(PALETTES) as Array<Exclude<PaletteKey, "propio">>).map(key => <button key={key} type="button" aria-pressed={format.palette === key} onClick={() => pickPalette(key)} className={"flex items-center gap-2 rounded-lg border px-3 py-2 text-sm " + (format.palette === key ? "border-[#594775] ring-2 ring-[#594775]/30" : "border-[#e9e0d8] hover:bg-[#fbf8f5]")}>
-          <span className="flex"><span className="size-5 rounded-l" style={{ background: PALETTES[key].primary }}/><span className="size-5 rounded-r" style={{ background: PALETTES[key].accent }}/></span>{PALETTES[key].label}
+          <span className="flex"><span className="size-5 rounded-l border border-black/10" style={{ background: PALETTES[key].primary }}/><span className="size-5 rounded-r" style={{ background: PALETTES[key].accent }}/></span>{PALETTES[key].label}
         </button>)}
         <button type="button" aria-pressed={format.palette === "propio"} onClick={() => pickPalette("propio")} className={"rounded-lg border px-3 py-2 text-sm " + (format.palette === "propio" ? "border-[#594775] ring-2 ring-[#594775]/30" : "border-[#e9e0d8] hover:bg-[#fbf8f5]")}>Colores propios</button>
       </div>
+      {format.palette === "blanco" && <p className="text-xs text-[#6e6b7b]">Fondo blanco, texto oscuro y líneas finas para imprimir con menos tinta. El logo y la firma conservan su imagen original.</p>}
       {format.palette === "propio" && <div className="flex flex-wrap gap-4 text-sm">
         <label className="flex items-center gap-2">Principal (cabecera)<input type="color" value={format.primary} onChange={e => set({ primary: e.target.value })} className="h-9 w-12 cursor-pointer rounded border border-[#e9e0d8]"/></label>
         <label className="flex items-center gap-2">Acento (líneas)<input type="color" value={format.accent} onChange={e => set({ accent: e.target.value })} className="h-9 w-12 cursor-pointer rounded border border-[#e9e0d8]"/></label>
         <span className="text-xs text-[#6e6b7b]">El principal debe ser oscuro: lleva texto blanco encima.</span>
       </div>}
       <div className="overflow-hidden rounded-lg border border-[#e9e0d8]" aria-hidden="true">
-        <div className="flex items-center justify-between px-4 py-3 text-white" style={{ background: format.primary }}><span className="font-semibold">Tu clínica</span><span className="text-xs opacity-80">PRESUPUESTO DE TRATAMIENTO</span></div>
-        <div className="h-1" style={{ background: format.accent }}/>
+        <div className="flex items-center justify-between px-4 py-3" style={{ background: format.primary, color: format.palette === "blanco" ? "#000000" : "#ffffff" }}><span className="font-semibold">Tu clínica</span><span className="text-xs opacity-80">PRESUPUESTO DE TRATAMIENTO</span></div>
+        <div style={{ height: format.palette === "blanco" ? 1 : 4, background: format.accent }}/>
       </div>
     </fieldset>
 

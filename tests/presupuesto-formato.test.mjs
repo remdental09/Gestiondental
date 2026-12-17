@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { DEFAULT_FORMAT, PALETTES, checkBudgetFormat, clinicContactGroups, clinicContactParts, clinicForBudget, decodeBudgetFormat, formatForPdf, luminance, previewActions } from "../lib/budget-format.ts";
-import { buildBudgetPdf, itemZoneText } from "../lib/budget-pdf.ts";
+import { buildBudgetPdf, itemZoneText, pdfColors } from "../lib/budget-pdf.ts";
 
 const base = {
   budget: { id: 7, title: "Plan", date: "17 nov 2026", items: [{ label: "Destartraje", amount: 45000, zone: "perm:boca" }, { label: "Implante", amount: 790000, teeth: [36] }] },
@@ -20,7 +20,7 @@ test("formato: paletas listas, colores propios oscuros y valores por defecto", (
   assert.equal(claro.ok, false, "un principal claro dejaría ilegible el texto blanco");
   const propio = checkBudgetFormat({ palette: "propio", primary: "#123456", accent: "#ABCDEF" });
   assert.ok(propio.ok && propio.format.accent === "#abcdef");
-  for (const p of Object.values(PALETTES)) assert.ok(luminance(p.primary) <= 0.2, p.label);
+  for (const [key, p] of Object.entries(PALETTES)) if (key !== "blanco") assert.ok(luminance(p.primary) <= 0.2, p.label);
   const nota = checkBudgetFormat({ note: " Válido 30 días \n\n\nPago en cuotas ", namePosition: "raro" });
   assert.ok(nota.ok && nota.format.note === "Válido 30 días\nPago en cuotas" && nota.format.namePosition === "ambos");
 });
@@ -173,4 +173,34 @@ test("en una clínica donde el profesional es invitado salen los datos de ESA cl
   assert.equal(there.clinic.name, "", "el nombre propio no reemplaza al de la clínica anfitriona");
   assert.equal(there.clinic.address, "Calle 1");
   assert.equal(there.clinicPlacement, "pie", "la ubicación sí es la que eligió el profesional");
+});
+
+
+test("paleta blanca predeterminada: persistencia y PDF sin fondos oscuros, texto monocromático", async () => {
+  const checked = checkBudgetFormat({ palette: "blanco", primary: "#000000", accent: "#ff0000" });
+  assert.ok(checked.ok);
+  assert.equal(checked.format.primary, "#ffffff");
+  assert.equal(checked.format.accent, "#555555");
+  assert.deepEqual(decodeBudgetFormat(JSON.stringify(checked.format)), checked.format);
+  assert.equal(DEFAULT_FORMAT.palette, "lila");
+  for (const color of Object.values(pdfColors(checked.format))) assert.equal(color.red, color.green), assert.equal(color.green, color.blue);
+  const { PDFArray, decodePDFRawStream } = await import("pdf-lib");
+  for (const mode of ["detailed", "total", "clinical"]) {
+    const bytes = await buildBudgetPdf({ ...base, mode, format: checked.format });
+    const doc = await PDFDocument.load(bytes);
+    assert.ok(doc.getPageCount() >= 1);
+    for (const page of doc.getPages()) {
+      const contents = page.node.Contents();
+      const streams = contents instanceof PDFArray ? contents.asArray().map(ref => doc.context.lookup(ref)) : [contents];
+      const drawn = streams.map(stream => Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1")).join("\n");
+      for (const match of drawn.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) (?:rg|RG)\b/g)) {
+        assert.equal(Number(match[1]), Number(match[2]), "no usa tintas de color");
+        assert.equal(Number(match[2]), Number(match[3]), "no usa tintas de color");
+      }
+      assert.doesNotMatch(drawn, /595\.28 84 re/, "no rellena la banda de cabecera");
+    }
+  }
+  const editor = readFileSync(new URL("../components/budget-format-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /Object\.keys\(PALETTES\)/);
+  assert.match(editor, /format\.palette === "blanco" \? "#000000" : "#ffffff"/);
 });

@@ -2,12 +2,12 @@
  * Formato del PDF del presupuesto, propio de cada profesional (en una clínica, cada colega usa el suyo, porque el
  * presupuesto sale con el nombre de quien lo armó). Colores, dónde va el nombre, qué datos mostrar y una nota al pie.
  */
-export type PaletteKey = "lila" | "azul" | "verde" | "grafito" | "burdeo" | "propio";
+export type PaletteKey = "lila" | "azul" | "verde" | "grafito" | "burdeo" | "blanco" | "propio";
 export type NamePosition = "cabecera" | "firma" | "ambos";
 /** Dónde salen los datos de la clínica en el PDF. */
 export type ClinicPlacement = "no" | "cabecera" | "paciente" | "firma" | "pie";
 export const CLINIC_PLACEMENTS: Array<{ key: ClinicPlacement; label: string; hint: string }> = [
-  { key: "cabecera", label: "Arriba", hint: "En la franja de color, bajo el nombre de la clínica" },
+  { key: "cabecera", label: "Arriba", hint: "En la cabecera, bajo el nombre de la clínica" },
   { key: "paciente", label: "Bajo los datos del paciente", hint: "Una línea antes del detalle" },
   { key: "firma", label: "Junto a la firma", hint: "A la izquierda de la firma" },
   { key: "pie", label: "Al pie de cada hoja", hint: "Junto al número de página" },
@@ -45,6 +45,7 @@ export const PALETTES: Record<Exclude<PaletteKey, "propio">, { label: string; pr
   verde: { label: "Verde menta", primary: "#0f5f5a", accent: "#34d399" },
   grafito: { label: "Grafito", primary: "#2f3640", accent: "#f59e0b" },
   burdeo: { label: "Burdeo", primary: "#6b1d3a", accent: "#e9a96b" },
+  blanco: { label: "Blanco · ahorro de tinta (B/N)", primary: "#ffffff", accent: "#555555" },
 };
 
 export const DEFAULT_FORMAT: BudgetFormat = {
