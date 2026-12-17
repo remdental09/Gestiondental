@@ -18,11 +18,12 @@ const setup = () => {
     '@/app/agenda-box-db': {
       listBlocks:async owner=>blocks.filter(b=>b.owner===owner&&!b.removed).map(b=>b.block),
       getActiveBlock:async(owner,id)=>stored(owner,id),
-      addBlock:async(owner,input,deduplicate)=>{ const b={id:0,boxId:input.boxId,day:input.day,start:input.start,end:input.end,repeat:input.repeat,until:input.until??null,reason:input.reason,note:input.note};const match=blocks.find(x=>x.owner===owner&&!x.removed&&JSON.stringify({...x.block,id:0})===JSON.stringify(b));if(deduplicate&&match)return {ok:true,block:match.block};b.id=++seq;blocks.push({owner,block:b});return {ok:true,block:b};},
+      addBlock:async(owner,input,deduplicate)=>{ const b={id:0,boxId:input.boxId,...(input.professionalId!=null?{professionalId:input.professionalId}:{}),day:input.day,start:input.start,end:input.end,repeat:input.repeat,until:input.until??null,reason:input.reason,note:input.note};const match=blocks.find(x=>x.owner===owner&&!x.removed&&JSON.stringify({...x.block,id:0})===JSON.stringify(b));if(deduplicate&&match)return {ok:true,block:match.block};b.id=++seq;blocks.push({owner,block:b});return {ok:true,block:b};},
       skipBlockOccurrence:async(owner,block,day)=>{const row=blocks.find(x=>x.owner===owner&&x.block.id===block.id&&!x.removed);if(!row||!rules.blockOccursOn(row.block,day))return false;row.block={...row.block,excludedDays:[...(row.block.excludedDays??[]),day].sort()};return true;},
       removeBlock:async(owner,id)=>{const row=blocks.find(x=>x.owner===owner&&x.block.id===id&&!x.removed);if(!row)return false;row.removed=true;return true;},
     },
     '@/app/box-db':{listBoxes:async()=>[{id:7,name:'Box 7',enabled:true},{id:8,name:'Box 8',enabled:true}]},
+    '@/app/professionals-db':{getProfessional:async(owner,id)=>owner==='A'&&[11,12].includes(id)?{id,name:id===11?'Dra. A':'Dr. B',active:true}:null,database:async()=>({prepare:()=>({bind:owner=>({all:async()=>({results:owner==='A'?[{id:11,name:'Dra. A',active:1},{id:12,name:'Dr. B',active:1}]:[]})})})})},
     '@/app/mcp-agenda':{todayInChile:()=> '2099-11-19',loadAgendaRange:async(owner,from,to)=>({rows:rows.filter(r=>r.day>=from&&r.day<=to),googleChecked})},
     '@/lib/agenda-box':rules,
   };
@@ -96,4 +97,20 @@ test('liberar una fecha concreta requiere confirmación, mantiene la serie y no 
  assert.equal((await api.listAgendaBlocks('A',{from:'2099-11-27',to:'2099-11-27'})).total,0);
  assert.equal((await api.listAgendaBlocks('A',{from:'2099-12-04',to:'2099-12-04'})).total,1);
  assert.equal((await api.removeAgendaBlock('A',{...args,occurrenceDay:'2099-12-04'})).removed,false);
+});
+
+test('vacaciones de un profesional: impacto por identidad, rango inclusivo y otros profesionales libres',async()=>{
+ const {api,rows}=setup();
+ rows[0].professionalId=11;
+ rows.push({...rows[0],key:'app:2',professionalId:12},{...rows[0],key:'cal:3',professionalId:null},{...rows[0],key:'app:4',day:'2099-12-03',professionalId:11},{...rows[0],key:'app:5',day:'2099-12-04',professionalId:11});
+ const args={day:'2099-11-20',start:'00:00',end:'24:00',scope:'professional',professionalId:11,reason:'Vacaciones',repeat:'daily',until:'2099-12-03'};
+ assert.ok((await api.previewAgendaBlock('B',args)).error);
+ assert.ok((await api.previewAgendaBlock('A',{...args,boxId:7})).error);
+ const p=await api.previewAgendaBlock('A',args);
+ assert.equal(p.ready,true);assert.equal(p.affectedCount,3);assert.equal(p.affected.find(x=>x.ref==='cal:3').possible,true);
+ assert.match(p.normalized.boxName,/Dra. A/);
+ const saved=await api.createAgendaBlock('A',{...p.normalized,previewToken:p.previewToken,confirmed:true});
+ assert.equal(saved.verified,true);assert.equal(saved.block.professionalId,11);
+ assert.equal((await api.listAgendaBlocks('A',{from:'2099-12-03',to:'2099-12-03'})).total,1);
+ assert.equal((await api.listAgendaBlocks('A',{from:'2099-12-04',to:'2099-12-04'})).total,0);
 });
