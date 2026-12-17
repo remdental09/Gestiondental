@@ -116,3 +116,23 @@ test('find_patient y las demás funciones de ficha entienden el RUT dictado', ()
   assert.match(mcp, /const query = spokenRutText\(/);
   assert.match(mcp, /rutRaw = documentArg\(args\.rut/);
 });
+
+
+test('RUN/RUT: variantes de habla chilena, separadores repetidos y dígito ausente', () => {
+  for (const said of [
+    'RUN/RUT 12.345.678-5',
+    'el número de RUN es 12.345.678 guion dígito verificador cinco',
+    'RUT 12.345.678 - verificador cinco',
+    'doce trescientos cuarenta y cinco seiscientos setenta y ocho cinco',
+    'doce punto trescientos cuarenta y cinco punto seiscientos setenta y ocho guion cinco',
+    'uno dos tres cuatro cinco seis siete ocho cinco',
+  ]) {
+    assert.deepEqual(spokenRut(said), { status: 'ok', rut: '12.345.678-5' }, said);
+    assert.equal(prepareLivePatientIntake({ rut: said }, today).fields.rut, '12.345.678-5', said);
+  }
+  assert.deepEqual(spokenRut('doce trescientos cuarenta y cinco seiscientos setenta y ocho'), { status: 'missing_dv', heard: '12.345.678' });
+  assert.deepEqual(spokenRut('RUN 12.345.678 guion dígito verificador cuatro'), { status: 'invalid', heard: '12.345.678-4' });
+  assert.equal(prepareLivePatientIntake({ rut: '12.345.678 guion dígito verificador cuatro' }, today).fields.rut, undefined);
+  assert.deepEqual(spokenRut('uno dos tres cuatro cinco seis siete ocho cuatro'), { status: 'invalid', heard: '12.345.678-4' });
+  assert.deepEqual(spokenRut('1 2 3 4 5 6 7 0 guion letra ka'), { status: 'ok', rut: '12.345.670-K' });
+});
