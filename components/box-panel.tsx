@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Clock, DoorOpen, Pencil, Plus, Power, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { BOX_COLORS, BOX_KINDS, BOX_KIND_LABEL, DURATIONS, WEEKDAY_SHORT, type BoxKind, type BoxSchedule } from "@/lib/agenda-box";
+import { BOX_COLORS, BOX_KINDS, BOX_KIND_LABEL, durationLabel, durationOptions, WEEKDAY_SHORT, type BoxKind, type BoxSchedule } from "@/lib/agenda-box";
 import type { Professional } from "@/lib/professionals";
 import { PROFESSIONALS_CHANGED } from "@/components/professionals-panel";
 
@@ -127,7 +127,7 @@ export function BoxPanel() {
               </fieldset>
               <label className="space-y-1 text-sm font-medium">Desde las<input type="time" step={900} className={fieldCls} value={draft.start} onChange={e => setDraft({ ...draft, start: e.target.value })} /></label>
               <label className="space-y-1 text-sm font-medium">Hasta las<input type="time" step={900} className={fieldCls} value={draft.end} onChange={e => setDraft({ ...draft, end: e.target.value })} /></label>
-              <label className="space-y-1 text-sm font-medium">Largo de cada cupo<select className={fieldCls} value={draft.blockMinutes} onChange={e => setDraft({ ...draft, blockMinutes: Number(e.target.value) })}>{DURATIONS.slice(0, 8).map(m => <option key={m} value={m}>{m} min</option>)}</select></label>
+              <label className="space-y-1 text-sm font-medium">Largo de cada cupo<select className={fieldCls} value={draft.blockMinutes} onChange={e => setDraft({ ...draft, blockMinutes: Number(e.target.value) })}>{durationOptions(draft.blockMinutes).filter(m => m <= 120).map(m => <option key={m} value={m}>{durationLabel(m)}</option>)}</select></label>
               <label className="space-y-1 text-sm font-medium">Profesional<select className={fieldCls} value={draft.professionalId ?? ""} onChange={e => setDraft({ ...draft, professionalId: e.target.value ? Number(e.target.value) : null })}>{professionals.filter(p => p.active || p.id === draft.professionalId).map(p => <option key={p.id} value={p.id}>{p.name}{p.active ? "" : " (inactivo)"}</option>)}</select><span className="block text-xs font-normal text-[#6e6b7b]">Agrega más dentistas en «Profesionales».</span></label>
               <label className="space-y-1 text-sm font-medium">Vigente desde (opcional)<input type="date" className={fieldCls} value={draft.validFrom} onChange={e => setDraft({ ...draft, validFrom: e.target.value })} /></label>
               <label className="space-y-1 text-sm font-medium">Vigente hasta (opcional)<input type="date" className={fieldCls} value={draft.validTo} onChange={e => setDraft({ ...draft, validTo: e.target.value })} /></label>

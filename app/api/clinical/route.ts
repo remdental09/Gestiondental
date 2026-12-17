@@ -1,5 +1,6 @@
 import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
+import { isAppointmentMinutes } from "@/lib/agenda-box";
 import { emailFromInput } from "@/lib/spoken-email";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
@@ -1341,9 +1342,9 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const boxRow = boxName ? (await (await import("@/app/box-db")).listBoxes(ownerId)).find(b => b.enabled && b.name === boxName) : undefined;
       const box = boxRow?.name;
       if (boxName && !box) return error("Ese box no está disponible.");
-      // Duración elegida al agendar (módulos de 15 min, hasta 4 h); sin ella la cita queda en 30 min.
+      // Duración elegida al agendar (10 min a 4 h, en pasos de 5); sin ella la cita queda en 30 min.
       const rawMinutes = Number(input.minutes);
-      const minutes = Number.isInteger(rawMinutes) && rawMinutes >= 15 && rawMinutes <= 240 && rawMinutes % 15 === 0 ? rawMinutes : null;
+      const minutes = isAppointmentMinutes(rawMinutes) ? rawMinutes : null;
       const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
       if (conflict) return error(conflict, 409);
       const [a] = await db.insert(appointments).values({ ownerId, patientId, day, time, reason, createdAt: now() }).returning();

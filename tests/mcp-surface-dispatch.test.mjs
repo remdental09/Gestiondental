@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { bestStoredNameMatches, normalizePatientName, storedNameMatchScore } from '../app/patient-identity.ts';
 import * as livePatientIntake from '../lib/live-patient-intake.ts';
+import { isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -42,7 +43,7 @@ function handler() {
     '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
     '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
-    '@/lib/agenda-box': { blocksOn: () => [] },
+    '@/lib/agenda-box': { blocksOn: () => [], isAppointmentMinutes },
     '@/lib/rich-text': { cleanStoredNoteBody: body => body },
     '@/lib/live-patient-intake': livePatientIntake,
     '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 const source = readFileSync(new URL('../app/mcp-agenda.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -35,7 +36,7 @@ const imports = {
   '@/app/professionals-db': { principalProfessionalName: async () => 'Luis' },
   '@/app/agenda-signals': { loadAgendaSignals: async () => signals },
   '@/lib/agenda-ref': { agendaRefOf: row => row.source === 'app' ? `app:${row.id}` : `cal:${row.id}` },
-  '@/lib/agenda-box': { freeSlots: (items, boxId, day, busy, blocks, durationOverride) => {
+  '@/lib/agenda-box': { isAppointmentMinutes, freeSlots: (items, boxId, day, busy, blocks, durationOverride) => {
     const weekday = new Date(day + 'T00:00:00Z').getUTCDay();
     return items.filter(s => s.boxId === boxId && s.weekdays.includes(weekday)
       && (!s.validFrom || day >= s.validFrom) && (!s.validTo || day <= s.validTo)).flatMap(s => {
