@@ -10,7 +10,6 @@ import { toolKind } from '../lib/live-adaptive-reasoning.ts';
 
 const source = readFileSync(new URL('../app/mcp-agenda-blocks.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const plain = v => JSON.parse(JSON.stringify(v));
 const setup = () => {
   const blocks = [], rows = [{ key:'app:1', day:'2099-11-20', start:'13:30', minutes:30, boxId:7, status:'agendada', patientName:'Paciente ficticio' }];
   let googleChecked = false, seq=0;
