@@ -4,7 +4,7 @@ import {pairLocalPrint,clearLocalPrint,listLocalPrinters,type LocalPrinter} from
 export function SpeakDentPrintSettings(){
  const [key,setKey]=useState(""),[message,setMessage]=useState(""),[printers,setPrinters]=useState<LocalPrinter[]>([]),[busy,setBusy]=useState(false);
  async function connect(pair:boolean){setBusy(true);setMessage("");try{const list=pair?await pairLocalPrint(key):await listLocalPrinters();setPrinters(list);setKey("");setMessage("SpeakDent Print conectado en esta pestaña.");}catch(e){setPrinters([]);setMessage(e instanceof Error?e.message:"No se pudo conectar.");}finally{setBusy(false);}}
- return <section className="space-y-3 rounded-xl border border-[#ece4dd] bg-white p-5" data-testid="speakdent-print-settings">
+ return <section className="space-y-3 rounded-xl border border-[#ece4dd] bg-white p-5" data-testid="speakdent-print-settings" data-live-human-only>
  <h3 className="font-semibold">SpeakDent Print · impresoras locales (Windows)</h3>
  <p className="text-sm">Abre el módulo local en este computador y pega su clave de sesión. Si el navegador solicita acceso al dispositivo local, autorízalo. No compartas la clave.</p>
  <input type="password" autoComplete="off" value={key} onChange={e=>setKey(e.target.value)} aria-label="Clave de emparejamiento SpeakDent Print" className="w-full rounded-md border p-2" />
