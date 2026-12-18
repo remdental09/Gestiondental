@@ -21,6 +21,8 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
     const {sweepLiveGuards}=await import("./live-guard");
     const liveEnv=env as unknown as {DB:Parameters<typeof sweepLiveGuards>[0];OPENAI_API_KEY?:string};
     if(!liveEnv.OPENAI_API_KEY?.trim())return {skipped:"live key unavailable"};
+    const { sweepLivePreviews } = await import("@/lib/dictation/live-transcription-server");
+    await job("dictation-live-guard", () => sweepLivePreviews(liveEnv.DB as unknown as Parameters<typeof sweepLivePreviews>[0], liveEnv.OPENAI_API_KEY!.trim())).catch(() => undefined);
     return job("niza-live-guard",()=>sweepLiveGuards(liveEnv.DB,liveEnv.OPENAI_API_KEY!.trim()));
   }
   if (cron === CALENDAR_CRON) {
