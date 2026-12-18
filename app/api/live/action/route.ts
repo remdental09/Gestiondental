@@ -3,6 +3,8 @@ import { pageLiveRead, splitLiveReadArgs, validResponseOffset } from "@/lib/live
 import { clinicalRpc, liveNames, liveWrites } from "@/lib/live-clinical";
 import { APPOINTMENT_WHATSAPP, validAppointmentMessageArgs, prepareAppointmentWhatsApp } from "@/lib/niza-appointment-message";
 import { loadAgendaRange } from "@/app/mcp-agenda";
+import { canUseLiveAgendaWrite, liveAgendaAuditKind } from "@/lib/live-agenda-role";
+import { recordEvent } from "@/app/account-events";
 import { listBoxes } from "@/app/box-db";
 import { voiceBoxChoice } from "@/lib/agenda-voice-pick";
 export async function POST(request: Request) {
@@ -17,7 +19,7 @@ export async function POST(request: Request) {
   if (!validResponseOffset(offset)||!validResponseOffset(responseOffset)) return new Response(null,{status:400});
   if (liveWrites.includes(data.name)) {
     // The legacy MCP write path uses the clinical owner as author. Do not silently attribute an invited dentist’s write to the clinic owner.
-    if (!managesSpace(user)) return Response.json({error:"Realiza esta escritura mediante el formulario clínico de tu cuenta."},{status:403});
+    if (!managesSpace(user) && !canUseLiveAgendaWrite(spaceRoleOf(user), data.name)) return Response.json({error:"Realiza esta escritura mediante el formulario clínico de tu cuenta."},{status:403});
     if (offset !== 0 || responseOffset !== 0 || responseVersion !== undefined) return new Response(null,{status:400}); // nunca repetir una escritura por paginación
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
@@ -61,6 +63,12 @@ export async function POST(request: Request) {
     const exam = examResult.exam && typeof examResult.exam === "object" ? examResult.exam as Record<string,unknown> : null;
     const {exam: _fullExam, ...rest} = examResult;
     return Response.json({...rest,...(exam?{examId:exam.id,recordedAt:exam.recordedAt}:{}),compact:true},{headers:{"Cache-Control":"no-store"}});
+  }
+  const auditKind = liveAgendaAuditKind(data.name, value);
+  if (auditKind) {
+    const item = value as Record<string, unknown>;
+    const appointment = item.appointment && typeof item.appointment === "object" ? item.appointment as Record<string, unknown> : null;
+    await recordEvent(user, auditKind, appointment?.id ?? args.appointmentId ?? args.agendaRef ?? "", { source: "niza" });
   }
   const serialized = JSON.stringify(value);
   // Un cambio guardado puede traer el odontograma completo: se responde solo lo esencial (saved, error…) para no partir
