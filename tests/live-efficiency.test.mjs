@@ -48,7 +48,7 @@ test('server-side close only after owner and session match; cron and client fall
 function fixture(){
  const sql=new DatabaseSync(':memory:');
  sql.exec(read('../drizzle/0058_gpt_live_usage.sql'));sql.exec(read('../drizzle/0065_niza_live_guard.sql'));sql.exec(read('../drizzle/0068_live_multi_session_guard.sql'));sql.exec(AI_USAGE_DDL);
- const db={prepare(query){const stmt=sql.prepare(query);return {bind(...args){return {async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}}}}}};
+ const db={prepare(query){const stmt=sql.prepare(query);const bind=(...args)=>({async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}});return {...bind(),bind}}};
  return {sql,db};
 }
 test('real guard: two concurrent starts, owner isolation, expiry, provider failure and retry',async()=>{

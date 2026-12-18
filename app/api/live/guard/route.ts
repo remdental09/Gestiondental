@@ -24,7 +24,8 @@ export async function POST(request:Request){
    const owner=personalIdOf(user);
    const active=await heartbeatLive(db,owner,id,input.metrics);
    if(active&&(await readLiveCredit(owner)).remainingSeconds<=0){await closeGuard(db,owner,id,key,"credit_exhausted");return json({active:false,creditExhausted:true},409);}
-   return json({active},active?200:409);
+   if(!active){await closeGuard(db,owner,id,key,"server_timeout");return json({active:false},409);}
+   return json({active:true});
   }
   if(input.action==="close"){
    await reportEfficiency(db,personalIdOf(user),id,input.metrics).catch(()=>undefined);

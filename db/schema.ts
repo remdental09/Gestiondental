@@ -708,3 +708,23 @@ export const agendaBlockGoogleSync = sqliteTable("agenda_block_google_sync", {
   leaseUntil: integer("lease_until"),
   revision: integer("revision").notNull().default(0),
 }, table => [primaryKey({ columns: [table.ownerId, table.blockId] }), index("agenda_block_google_sync_work").on(table.status, table.checkedAt)]);
+
+// Fondo y asignaciones personales de Niza. Los disparadores se crean en 0075_niza_allocations.sql.
+export const nizaAllocationPool = sqliteTable("niza_allocation_pool", {
+  id: integer("id").primaryKey(), enabled: integer("enabled").notNull().default(0),
+  fundedSeconds: integer("funded_seconds").notNull().default(0), frozen: integer("frozen").notNull().default(0),
+  revision: integer("revision").notNull().default(0), updatedAt: text("updated_at").notNull().default(""),
+  updatedBy: text("updated_by").notNull().default(""),
+});
+export const nizaAllocations = sqliteTable("niza_allocations", {
+  ownerId: text("owner_id").primaryKey(), grantedSeconds: integer("granted_seconds").notNull().default(0),
+  spentSeconds: integer("spent_seconds").notNull().default(0), revision: integer("revision").notNull().default(0),
+  updatedAt: text("updated_at").notNull().default(""), updatedBy: text("updated_by").notNull().default(""),
+});
+export const nizaAllocationSessions = sqliteTable("niza_allocation_sessions", {
+  token: text("token").primaryKey(), ownerId: text("owner_id").notNull().references(() => nizaAllocations.ownerId),
+  sessionId: text("session_id").unique(), reservedSeconds: integer("reserved_seconds").notNull(),
+  startedMs: integer("started_ms").notNull(), state: text("state").notNull().default("held"),
+  chargedSeconds: integer("charged_seconds").notNull().default(0), overrunSeconds: integer("overrun_seconds").notNull().default(0),
+  reason: text("reason"), closedAt: text("closed_at"),
+});

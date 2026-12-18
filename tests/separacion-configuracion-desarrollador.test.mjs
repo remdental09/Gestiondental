@@ -12,7 +12,10 @@ test("Configuración no contiene controles globales ni diagnóstico técnico",()
   const page=read("app/desarrollador/page.tsx");
   assert.match(page,/\{data && <><SystemStatus developer\/><NizaDeveloperPanel\/>/);
   const dev=read("components/niza-developer-panel.tsx");
-  assert.match(dev,/gpt-live-credit-input/);
+  assert.match(dev,/<NizaAllocationPanel\s*\/>/);
+  const allocation=read("components/niza-allocation-panel.tsx");
+  assert.match(allocation,/type="range"/);
+  assert.match(allocation,/\/api\/desarrollador\/niza-asignaciones/);
   assert.match(dev,/officialOrganizationCost/);
   assert.match(dev,/NizaDiagnostics canDevelop=\{true\}/);
   assert.match(dev,/niza-failures/);
