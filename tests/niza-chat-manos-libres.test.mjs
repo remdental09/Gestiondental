@@ -110,3 +110,13 @@ test('chat de manos libres ocupa la pantalla y mantiene controles de voz compact
   assert.match(panel,/chatFollowLatest\.current\) history\.scrollTop = history\.scrollHeight/);
   assert.match(panel,/item\.role==="user"\?"justify-end":"justify-start"/);
 });
+
+test("chat móvil ofrece acceso visible y diferenciado a SpeakDent",()=>{
+ const panel=readFileSync("components/gpt-live-panel.tsx","utf8");
+ const header=panel.split('data-testid="niza-chat-compact-header"')[1].split('</header>')[0];
+ assert.match(header,/data-testid="niza-chat-open-speakdent"/);
+ assert.match(header,/Ir a SpeakDent/);
+ assert.match(header,/setChatMode\(false\);chooseNizaMode\("pantalla", false\)/);
+ assert.match(header,/bg-\[#146b63\]/);
+ assert.match(header,/Cerrar chat escrito y volver al modo de voz/);
+});
