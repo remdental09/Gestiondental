@@ -1,3 +1,4 @@
+import { appointmentWhatsAppFunction } from "@/lib/niza-appointment-message";
 import { alertsTool } from "@/lib/niza-alerts-tool";
 import { preferenceTool } from "@/lib/niza-preference-tool";
 import { visitTool, treatmentTool } from "@/lib/live-clinical-visit";
@@ -90,7 +91,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
-    }, patientSequenceTool, trackTasksTool, specialtyTool, clinicalContextTool, visitTool, treatmentTool, alertsTool, preferenceTool, amendClinicalReviewFunction, evolutionGuideFunction], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, localPrintFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveAdminFunctions, liveTeamFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
+    }, appointmentWhatsAppFunction, patientSequenceTool, trackTasksTool, specialtyTool, clinicalContextTool, visitTool, treatmentTool, alertsTool, preferenceTool, amendClinicalReviewFunction, evolutionGuideFunction], liveSpecialistFunctions, livePatientFunctions, liveDocumentFunctions, localPrintFunctions, liveChartFunctions, liveManualFunctions, options.vademecum ? liveVademecumFunctions : [], liveScreenFunctions, liveViewFunctions, liveNavigationFunctions, liveUiFunctions, liveReminderFunctions, liveAdminFunctions, liveTeamFunctions, liveBudgetFunctions).map(withVoiceConfirmation);
 }
 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */

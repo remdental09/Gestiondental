@@ -1,6 +1,8 @@
 import { getChatGPTUser, managesSpace, spaceRoleOf } from "@/app/chatgpt-auth";
 import { pageLiveRead, splitLiveReadArgs, validResponseOffset } from "@/lib/live-read-pagination";
 import { clinicalRpc, liveNames, liveWrites } from "@/lib/live-clinical";
+import { APPOINTMENT_WHATSAPP, validAppointmentMessageArgs, prepareAppointmentWhatsApp } from "@/lib/niza-appointment-message";
+import { loadAgendaRange } from "@/app/mcp-agenda";
 import { listBoxes } from "@/app/box-db";
 import { voiceBoxChoice } from "@/lib/agenda-voice-pick";
 export async function POST(request: Request) {
@@ -9,7 +11,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return new Response(null,{status:400});
   const data = body as {name:string;args:Record<string,unknown>;approved?:boolean};
-  if (!liveNames.has(data.name) || !data.args || typeof data.args !== "object" || Array.isArray(data.args)) return new Response(null,{status:400});
+  if ((!liveNames.has(data.name) && data.name !== APPOINTMENT_WHATSAPP) || !data.args || typeof data.args !== "object" || Array.isArray(data.args)) return new Response(null,{status:400});
   const {responseOffset,responseVersion,clinicalArgs:args}=splitLiveReadArgs(data.args);
   const offset=args.offset??0;
   if (!validResponseOffset(offset)||!validResponseOffset(responseOffset)) return new Response(null,{status:400});
@@ -19,6 +21,15 @@ export async function POST(request: Request) {
     if (offset !== 0 || responseOffset !== 0 || responseVersion !== undefined) return new Response(null,{status:400}); // nunca repetir una escritura por paginación
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
+  }
+  if (data.name === APPOINTMENT_WHATSAPP) {
+    const headers = { "Cache-Control": "no-store" };
+    if (offset !== 0 || responseOffset !== 0 || responseVersion !== undefined || !validAppointmentMessageArgs(args)) return Response.json({prepared:false,sent:false,message:"Identifica una cita futura con ficha, día, hora y referencia exactos."}, {headers});
+    try {
+      const day = String(args.day);
+      const { rows, googleChecked } = await loadAgendaRange(user.userId, day, day, false);
+      return Response.json(prepareAppointmentWhatsApp(rows, args, googleChecked), {headers});
+    } catch { return Response.json({prepared:false,sent:false,message:"No pude verificar la cita y el teléfono. No se preparó ni envió ningún mensaje."}, {status:503,headers}); }
   }
   // La configuración de boxes no requiere importar Google ni recorrer citas.
   if (data.name === "get_appointment_availability" && args.boxesOnly === true) {
