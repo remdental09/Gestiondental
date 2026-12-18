@@ -66,6 +66,8 @@ import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-docu
 import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
+import { runPatientImageUpload } from "@/lib/live-image-upload";
+import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
@@ -280,6 +282,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const mobileDisplayRequestRef = useRef(false);
   const chatOpenRef = useRef(false);
   const [chatText, setChatText] = useState("");
+  const [attachedImage,setAttachedImage]=useState<File|null>(null);
+  const attachedImageRef=useRef<File|null>(null);
+  const attachImage=(file:File|null)=>{attachedImageRef.current=file;setAttachedImage(file);};
   const [chatBusy, setChatBusy] = useState(false);
   const chatBusyRef = useRef(false);
   const queuedChatRef = useRef<string | null>(null);
@@ -1452,6 +1457,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       }
                     }
                   }
+                } else if(item.name==="upload_patient_image"){
+                  const patientId=callArgs.patientId, file=attachedImageRef.current;
+                  const current=()=>typeof patientId==="number"&&screenRef.current?.patientId===patientId&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&attachedImageRef.current===file;
+                  const result=await runPatientImageUpload(callArgs,{file,conversation:channel,current,request:fetch});
+                  if(result.saved===true&&result.verified===true){attachImage(null);window.dispatchEvent(new Event("gd-clinical-updated"));}
+                  else if(result.uncertain===true)attachImage(null);
+                  output=JSON.stringify(result);
+                } else if (recordManagementNames.has(item.name)) {
+                  const patientId=callArgs.patientId;
+                  const current=()=>typeof patientId==="number"&&screenRef.current?.patientId===patientId&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;
+                  const result=await runRecordManagement(item.name,callArgs,{request:fetch,conversation:channel,current,today:santiagoToday()});
+                  if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
+                  output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;
@@ -2355,6 +2373,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     };
   }, [dropSession]);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
+  useEffect(()=>{if(!chatOpen&&!sessionOpen){attachedImageRef.current=null;setAttachedImage(null);}},[chatOpen,sessionOpen]);
+
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
   // También mientras el teléfono espera «Niza, despierta» en manos libres: con la pantalla apagada el
   // navegador corta el micrófono y no la oiría.
@@ -2547,8 +2567,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     <a className="block rounded-lg bg-[#1d6b30] px-3 py-2 text-center font-semibold text-white" href={appointmentWhatsApp.url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
     <p className="text-xs">Mensaje preparado. Pulsa Enviar en WhatsApp; SpeakDent no lo ha enviado ni ha cambiado el estado de la cita.</p>
   </div>;
+  const attachmentControl = (chatOpen||sessionOpen) && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-white/90 px-2 py-1 text-xs text-[#473a6d]"
+    onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}}>
+    <label className="cursor-pointer rounded-md border border-[#d9d5e4] px-2 py-1 font-semibold">
+      Adjuntar archivo
+      <input type="file" className="sr-only" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.doc,.odt,.rtf,.txt"
+        onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>
+    </label>
+    {attachedImage&&<><span className="break-all">{attachedImage.name}</span><button type="button" onClick={()=>attachImage(null)} className="underline">Quitar</button></>}
+  </div>;
   const chatPanel = <div className={expandedChat ? "flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden text-left" : "w-full max-w-sm space-y-2 text-left"} data-testid="niza-chat">
     {!chatOpen && whatsappHandoff}
+    {!chatOpen && attachmentControl}
     {!expandedChat && <button type="button" disabled={chatBusy || chatConnecting || voiceStatus==="starting" || voiceStatus==="closing" || (!chatOpen && voiceStatus==="connected")} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Cerrar chat escrito" : "Escribir a Niza"}</button>}
     {chatOpen && <div className={expandedChat ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e2dfea] bg-[#f1eae4]" : "space-y-2 rounded-xl border border-[#d9d5e4] bg-white p-3"}>
       {!expandedChat && <p className="text-xs text-[#6b6a7c]">Canal escrito independiente · no activa el micrófono ni consume minutos de voz. El historial visible se borra al cerrar.</p>}
@@ -2559,9 +2589,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
       </div>
       {whatsappHandoff}
+      {attachmentControl}
       {expandedChat && error && <p role="alert" className="shrink-0 bg-white px-3 py-2 text-sm text-[#b42332]">{error}</p>}
       <form className={expandedChat ? "flex shrink-0 items-end gap-2 border-t border-[#e2dfea] bg-white p-2" : "flex items-end gap-2"} onSubmit={event=>{event.preventDefault();submitChat();}}>
-        <textarea rows={expandedChat ? 1 : 2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
+        <textarea rows={expandedChat ? 1 : 2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}} enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
         <button type="submit" disabled={chatBusy || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
       </form>
       {!expandedChat && !sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}
@@ -2633,6 +2664,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {wakeControl()}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
         <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
+        <label className="cursor-pointer shrink-0 rounded-full border border-[#d9d5e4] px-2 py-2 text-xs font-semibold text-[#473a6d]" title={attachedImage?.name || "Adjuntar archivo a Niza"}>
+          {attachedImage ? "Adjunto" : "Adjuntar"}
+          <input type="file" className="sr-only" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.doc,.odt,.rtf,.txt" onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>
+        </label>
+        {attachedImage&&<button type="button" onClick={()=>attachImage(null)} aria-label="Quitar archivo adjunto" className="shrink-0 text-xs text-[#473a6d]">×</button>}
         <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="min-h-11 shrink-0 rounded-full bg-[#b42332] px-4 text-sm font-semibold text-white disabled:opacity-60" data-testid="niza-compact-finish">Terminar</button>
         <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
       </div>

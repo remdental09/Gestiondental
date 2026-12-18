@@ -10,6 +10,8 @@ type Bridge = {
   wait:()=>Promise<void>;
 };
 const tabs = new Map([
+  ["manage_implant_record","implantologia"],["manage_periodontal_reading","periodontograma"],
+  ["manage_patient_image","imagenes"],["upload_patient_image","imagenes"],["manage_clinical_document","evoluciones"],
   ["coordinate_clinical_visit","evoluciones"],["complete_budget_treatment","presupuestos"],
   ["consult_patient_sequence","evoluciones"],["consult_specialty_record","evoluciones"],
   ["list_patient_budgets","presupuestos"],["preview_budget_pdf","presupuestos"],

@@ -1,3 +1,4 @@
+import { isFdiTooth } from '../lib/tooth-numbering.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -44,6 +45,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
     '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
+    '@/lib/tooth-numbering': { isFdiTooth },
     '@/lib/tooth-status': { ALL_TOOTH_STATUSES: [] },
     '@/app/mcp-tooth-surface': { persistMcpToothSurface() {} },
     '@/app/clinical-import': { ClinicalImportError: class extends Error {} },

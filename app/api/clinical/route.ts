@@ -1,3 +1,5 @@
+import { isFdiTooth } from "@/lib/tooth-numbering";
+import { sameClinicalValue } from "@/lib/clinical-value";
 import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
@@ -151,7 +153,7 @@ function calendarSnapshot(email: string, persisted: typeof calendarEvents.$infer
   } catch { return { events: [], capturedAt: null }; }
 }
 
-const allowedTeeth = new Set([11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48,51,52,53,54,55,61,62,63,64,65,71,72,73,74,75,81,82,83,84,85]);
+const allowedTeeth = new Set(Array.from({length: 89}, (_, tooth) => tooth).filter(isFdiTooth));
 const surfaceKeys = new Set(["V","P","M","D","O"]);
 const validPerioTeeth = (value: unknown) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -1656,10 +1658,16 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const [exam] = await db.select().from(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId))).limit(1);
       if (!exam) return error("Examen no encontrado en esta ficha.", 404);
       const saved = JSON.parse(exam.teeth) as { teeth?: Record<string, unknown> };
+      if ((Object.hasOwn(input, "expectedReading") && !sameClinicalValue(saved.teeth?.[String(tooth)], input.expectedReading)) ||
+          (input.expectedRecordedAt !== undefined && input.expectedRecordedAt !== exam.recordedAt)) return error("El examen cambió. Revisa la medición antes de guardar.", 409);
       const teeth = { ...(saved.teeth ?? {}), [String(tooth)]: input.reading };
       const recordedAt = clinicalDate ? `${clinicalDate}T15:00:00.000Z` : exam.recordedAt;
-      await db.update(periodontalExams).set({ teeth: JSON.stringify({ ...saved, teeth }), recordedAt }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.ownerId, ownerId)));
-      return Response.json({ exam: { id: exam.id, recordedAt, ...saved, teeth } });
+      const serialized = JSON.stringify({ ...saved, teeth });
+      const changed = await db.update(periodontalExams).set({ teeth: serialized, recordedAt }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId), eq(periodontalExams.teeth, exam.teeth), eq(periodontalExams.recordedAt, exam.recordedAt))).returning({ id: periodontalExams.id });
+      if (!changed.length) return error("El examen cambió en otra sesión. Revísalo antes de guardar.", 409);
+      const [verified] = await db.select().from(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId))).limit(1);
+      if (!verified || verified.teeth !== serialized || verified.recordedAt !== recordedAt) return error("No se pudo verificar el examen. Relee la ficha.", 503);
+      return Response.json({ exam: { id: exam.id, recordedAt, ...saved, teeth }, verified: true });
     }
     if (action === "deletePerioToothReading") {
       // Quita la medición de una pieza en un examen; si el examen queda sin piezas, se elimina completo.
@@ -1668,14 +1676,19 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const [exam] = await db.select().from(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId))).limit(1);
       if (!exam) return error("Examen no encontrado en esta ficha.", 404);
       const saved = JSON.parse(exam.teeth) as { teeth?: Record<string, unknown>; epb?: unknown; classification?: unknown };
+      if ((Object.hasOwn(input, "expectedReading") && !sameClinicalValue(saved.teeth?.[String(tooth)], input.expectedReading)) ||
+          (input.expectedRecordedAt !== undefined && input.expectedRecordedAt !== exam.recordedAt)) return error("El examen cambió. Revisa la medición antes de quitarla.", 409);
       const teeth = { ...(saved.teeth ?? {}) };
       if (!(String(tooth) in teeth)) return error("La pieza no tiene medición en ese examen.", 404);
       delete teeth[String(tooth)];
       if (Object.keys(teeth).length === 0) {
-        await db.delete(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.ownerId, ownerId)));
+        const removed = await db.delete(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId), eq(periodontalExams.teeth, exam.teeth), eq(periodontalExams.recordedAt, exam.recordedAt))).returning({ id: periodontalExams.id });
+        if (!removed.length) return error("El examen cambió en otra sesión. Revísalo antes de quitarlo.", 409);
         return Response.json({ examId, deleted: true });
       }
-      await db.update(periodontalExams).set({ teeth: JSON.stringify({ ...saved, teeth }) }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.ownerId, ownerId)));
+      const serialized = JSON.stringify({ ...saved, teeth });
+      const changed = await db.update(periodontalExams).set({ teeth: serialized }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId), eq(periodontalExams.teeth, exam.teeth), eq(periodontalExams.recordedAt, exam.recordedAt))).returning({ id: periodontalExams.id });
+      if (!changed.length) return error("El examen cambió en otra sesión. Revísalo antes de quitar la medición.", 409);
       return Response.json({ examId, deleted: false, exam: { id: exam.id, recordedAt: exam.recordedAt, ...saved, teeth } });
     }
     if (action === "addToothNote") {
