@@ -6,9 +6,9 @@ import "@fontsource/fira-sans/latin-600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Gestión Dental",
+  title: "SpeakDent",
   description: "Ficha clínica odontológica gratuita para dentistas en Chile: evoluciones por voz, agenda, presupuestos y recetas.",
-  applicationName: "Gestión Dental",
+  applicationName: "SpeakDent",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
