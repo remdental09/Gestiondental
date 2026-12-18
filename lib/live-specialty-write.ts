@@ -1,5 +1,5 @@
-import { newCase, normalizeEndo, type EndoCase, type EndoData } from "./endodontics.ts";
-import { normalizeOrtho, type OrthoData, DIAGNOSIS_FIELDS } from "./orthodontics.ts";
+import { newCase, normalizeEndo, CASE_TYPES, PULPAL_DX, PERIAPICAL_DX, DIFFICULTY, TESTS, SESSION_STEPS, OUTCOMES, type EndoCase, type EndoData } from "./endodontics.ts";
+import { normalizeOrtho, type OrthoData, DIAGNOSIS_FIELDS, HYGIENE } from "./orthodontics.ts";
 import { spokenTooth } from "./live-chart.ts";
 import { formatFdiTooth } from "./tooth-numbering.ts";
 import { cadcamFileName, parseCadcamMeta, type CadcamKind } from "./cadcam.ts";
@@ -13,11 +13,26 @@ const day = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-
 function fail(message:string):never { throw new Error(message); }
 const text = (v: unknown) => typeof v === "string" ? v.trim() : "";
 
+const validChoice=(value:unknown,choices:readonly string[])=>value===""||typeof value==="string"&&choices.includes(value);
+function validateEndoChanges(changes:Data) {
+  const choices:Record<string,readonly string[]>={type:CASE_TYPES,pulpal:PULPAL_DX,periapical:PERIAPICAL_DX,difficulty:DIFFICULTY};
+  for(const [key,options] of Object.entries(choices))if(changes[key]!==undefined&&!validChoice(changes[key],options))fail("El valor de "+key+" no está en el catálogo endodóntico.");
+  if(changes.tests!==undefined){
+    const tests=object(changes.tests);
+    if(Object.keys(tests).some(key=>{const test=TESTS.find(t=>t.key===key);return !test||!validChoice(tests[key],test.options)}))fail("Revisa las pruebas endodónticas.");
+  }
+  if(changes.steps!==undefined&&(!Array.isArray(changes.steps)||changes.steps.some(v=>!validChoice(v,SESSION_STEPS))))fail("Selecciona pasos válidos de la sesión.");
+  if(changes.pai!==undefined&&(!Number.isInteger(changes.pai)||Number(changes.pai)<1||Number(changes.pai)>5))fail("Revisa el índice PAI.");
+  if(changes.symptoms!==undefined&&!validChoice(changes.symptoms,["Asintomático","Sintomático"]))fail("Revisa los síntomas del control.");
+  if(changes.outcome!==undefined&&!validChoice(changes.outcome,OUTCOMES))fail("Revisa el resultado del control.");
+}
+
 export type SpecialtyDraft = { data: unknown; finished: boolean; summary: string };
 /** Build a narrow change against the freshly read document. No inferred clinical findings. */
 export function specialtyDraft(area: "endodoncia" | "ortodoncia", raw: unknown, finished: boolean, input: Data, today: string, id: ()=>string): SpecialtyDraft {
   const changes=object(input.changes), op=text(input.operation);
   if (area === "endodoncia") {
+    validateEndoChanges(changes);
     const data=normalizeEndo(raw);
     const caseId=text(input.recordId);
     const tooth=input.tooth === undefined ? null : spokenTooth(input.tooth,input.numbering);
@@ -61,6 +76,7 @@ export function specialtyDraft(area: "endodoncia" | "ortodoncia", raw: unknown, 
       op==="update_session"&&updated.sessions.length!==c.sessions.length || op==="update_control"&&updated.followUps.length!==c.followUps.length)fail("Los datos no cumplen el formato del endograma.");
     return {data:result,finished,summary:`${op.startsWith("delete")?"Eliminar registro":op.startsWith("update")?"Corregir registro":op==="add_session"?"Agregar sesión":"Agregar control"} de endodoncia FDI ${formatFdiTooth(c.tooth)}.`};
   }
+  if(changes.hygiene!==undefined&&!validChoice(changes.hygiene,HYGIENE))fail("Revisa el valor de higiene.");
   const data=normalizeOrtho(raw);
   let next:OrthoData={...data};
   let nextFinished=finished;

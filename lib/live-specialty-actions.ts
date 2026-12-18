@@ -128,11 +128,13 @@ export class NizaSpecialtyActions {
           }else if(p.kind==="schedule"){
             result=await request(this.fetcher,"/api/clinical","POST",p.body);
             const fresh=await read(),b=rows(fresh.budgets).find(x=>x.id===p.bodyBudgetId);
-            if(!b||obj(b.schedule).id!==obj(result.paymentSchedule).id)fail("No se pudo verificar el plan de cuotas.");
+            const savedId=str(obj(result.paymentSchedule).id);
+            if(!savedId||!b||obj(b.schedule).id!==savedId)fail("No se pudo verificar el plan de cuotas.");
           }else if(p.kind==="link_save"){
             result=await request(this.fetcher,"/api/payment-link","PUT",p.body);
             const links=await get("/api/payment-link");
-            if((p.body as Data).provider==="transbank"?links.transbankUrl!==result.transbankUrl:links.mercadoPagoUrl!==result.mercadoPagoUrl)fail("No se pudo verificar el enlace.");
+            const field=(p.body as Data).provider==="transbank"?"transbankUrl":"mercadoPagoUrl";
+            if(!str(result[field])||links[field]!==result[field]||result[field]!==obj(p.body).paymentUrl)fail("No se pudo verificar el enlace.");
           }else if(p.kind==="link_send"){
             result=await request(this.fetcher,"/api/payment-link","POST",p.body);
             if(result.ok!==true||result.to!==obj(p.body).expectedRecipient)fail("No se pudo verificar el envío.");
@@ -193,7 +195,7 @@ export class NizaSpecialtyActions {
           const preview=await request(this.fetcher,"/api/niza/payment-adjustments","POST",body);
           if(!pay)fail("Pago no encontrado.");
           payload={kind:"adjust",body:{...body,revision:preview.revision}};
-          summary=(operation==="edit_payment"?"Corregir":"Anular")+" pago "+args.paymentId+" de $"+pay.amount+" por "+str(args.reason)+".";
+          summary=operation==="edit_payment"?"Corregir pago "+args.paymentId+" de $"+pay.amount+". "+Object.entries(changes).map(([k,v])=>k+": "+(typeof v==="string"?v:JSON.stringify(v))).join(", ").slice(0,180)+". Motivo: "+str(args.reason).slice(0,80)+".":"Anular pago "+args.paymentId+" de $"+pay.amount+". Motivo: "+str(args.reason).slice(0,100)+".";
           lines=linesOf(obj(preview.summary));
         }else if(operation==="plan_installments"){
           if(!budget||budget.isAlternative||Number(budget.balance)<=0)fail("Selecciona un presupuesto vigente con saldo.");
@@ -210,7 +212,7 @@ export class NizaSpecialtyActions {
             const url=normalizePaymentProviderUrl(changes.paymentUrl,provider);
             if(!url)fail("Indica un enlace HTTPS oficial del proveedor.");
             payload={kind:"link_save",body:{provider,paymentUrl:url}};
-            summary="Guardar enlace personal de "+paymentProviderLabel(provider)+".";
+            summary="Guardar enlace personal de "+paymentProviderLabel(provider)+" ("+url+").";
           }else{
             const links=await get("/api/payment-link"),url=normalizePaymentProviderUrl(provider==="transbank"?links.transbankUrl:links.mercadoPagoUrl,provider);
             const recipient=str(obj(before.patient).email),amount=changes.amount===undefined?null:Number(changes.amount);
@@ -222,7 +224,7 @@ export class NizaSpecialtyActions {
         }else fail("Operación financiera inválida.");
       }else fail("Herramienta inválida.");
       if(!current())fail("La ficha cambió.");
-      if(lines.length&&name==="manage_patient_finance"&&operation==="edit_payment")summary+=" Nuevo valor "+JSON.stringify(obj(lines.length?obj(payload.body).changes:{})).slice(0,210)+".";
+
       if(lines.length&&name==="manage_specialty_record"&&Object.keys(changes).length)summary+=" "+lines.join("; ").slice(0,250)+".";
       const reviewId=this.newId();this.review={patientId,name,request:{...args,reviewId},before,payload,summary,lines,expires:Date.now()+120000};
       return {reviewId,summary,lines,needsConfirmation:true};

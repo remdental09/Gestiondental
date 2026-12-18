@@ -117,3 +117,10 @@ test("un producto modificado tras la revisión no se sobrescribe",async()=>{
   const result=await a.run("manage_specialty_record",{patientId:7,action:"apply",reviewId:p.reviewId},()=>true,true);
   assert.equal(writes,0);assert.equal(result.verified,false);
 });
+
+test("rechaza valores clínicos que el catálogo descartaría",()=>{
+  const base={...emptyEndo(),cases:[newCase("case-1",36,today)]};
+  assert.throws(()=>specialtyDraft("endodoncia",base,false,{operation:"update",recordId:"case-1",changes:{pulpal:"Diagnóstico inventado"}},today,newid));
+  assert.throws(()=>specialtyDraft("endodoncia",base,false,{operation:"add_session",recordId:"case-1",changes:{date:today,steps:["Paso inexistente"]}},today,newid));
+  assert.throws(()=>specialtyDraft("ortodoncia",emptyOrtho(),false,{operation:"add_control",changes:{date:today,hygiene:"Inventada"}},today,newid));
+});
