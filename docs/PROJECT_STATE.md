@@ -1,5 +1,8 @@
 # Estado del proyecto
 
+## Impresión de presupuestos en escritorio
+- La orden de Niza y el botón Imprimir usan el PDF visible y SpeakDent Print emparejado. Se elige una impresora autorizada en Configuración o la predeterminada de Windows. Sin puente disponible se ofrece la impresión del navegador. Un resultado incierto impide el reenvío automático. La cola no acredita salida de papel. Pendiente prueba física en Windows.
+
 ## Dictado de obturación · 18 de diciembre de 2026
 - La revisión muestra las superficies restauradas, pieza en ambas nomenclaturas y material junto a la nota. Las coincidencias abiertas de esta restauración son informativas. Nunca cierran el presupuesto durante este flujo.
 - En voz, si únicamente falta aclarar la causa de una restauración explícita, se mantiene la pregunta visible y se excluye el código automático de respaldo. Las demás alertas conservan la revisión habitual. Una corrección exige aprobar la nueva versión. Pendiente prueba de voz real.

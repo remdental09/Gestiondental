@@ -48,6 +48,30 @@ export async function printLocalDocument(args:Record<string,unknown>,deps:Deps):
   return {ok:result.ok===true,printRequested:result.state==="submitted",uncertain:result.state!=="submitted",jobId,message:result.message??"Revisa la cola de impresión de Windows."};
  }catch(e){return {ok:false,uncertain:submitted,message:submitted?"Resultado incierto. Revisa la cola de Windows; no repitas el envío.":(e instanceof Error?e.message:"No se pudo conectar a SpeakDent Print.")};}
 }
+// Printer choice belongs to this browser tab and must still be authorized by the local service.
+const PRINTER_KEY="gd-budget-local-printer";
+export function budgetPrinterChoice():string{try{return sessionStorage.getItem(PRINTER_KEY)||"";}catch{return "";}}
+export function setBudgetPrinterChoice(name:string){try{if(name)sessionStorage.setItem(PRINTER_KEY,name);else sessionStorage.removeItem(PRINTER_KEY);}catch{}}
+export async function printBudgetLocally(blob:Blob,marker:string,deps:Deps):Promise<Record<string,unknown>>{
+ const key=deps.key??localPrintKey(),request=deps.request??fetch;
+ let submitted=false;
+ try{
+  if(!validKey(key))return {ok:false,unavailable:true};
+  const printers=await listLocalPrinters(key,request);
+  const choice=budgetPrinterChoice();
+  const printer=choice?printers.find(p=>p.name===choice):printers.find(p=>p.default);
+  if(!printer)return {ok:false,unavailable:true,message:"La impresora configurada no está disponible."};
+  if(blob.size>15*1024*1024||await blob.slice(0,5).text()!=="%PDF-")return {ok:false,message:"PDF inválido."};
+  if(!deps.active())return {ok:false,message:"Cambió la vista. No se solicitó impresión."};
+  const jobs=used.get(deps.conversation)??new Set<string>();used.set(deps.conversation,jobs);
+  const id=JSON.stringify(["budget",marker]);
+  if(jobs.has(id))return {ok:false,uncertain:true,message:"Ya se solicitó esta impresión. Revisa la cola antes de repetir."};
+  const jobId=crypto.randomUUID();jobs.add(id);submitted=true;
+  const result=await localRequest("/print",key,{method:"POST",headers:{"Content-Type":"application/pdf","X-Print-Job":jobId,"X-Printer":encodeURIComponent(printer.name),"X-Copies":"1"},body:blob},request);
+  if(result.state==="rejected"){jobs.delete(id);return {ok:false,message:result.message??"Impresión rechazada."};}
+  return {ok:result.state==="submitted",printRequested:result.state==="submitted",uncertain:result.state!=="submitted",printer:printer.name,message:result.message??"Trabajo enviado a la cola de impresión."};
+ }catch(e){return submitted?{ok:false,uncertain:true,message:"Resultado incierto. Revisa la cola de Windows; no se repetirá la impresión."}:{ok:false,unavailable:true,message:e instanceof Error?e.message:"SpeakDent Print no disponible."};}
+}
 export const localPrintNames=new Set(["list_local_printers","print_local_document"]);
 export const localPrintFunctions=[
  {type:"function" as const,name:"list_local_printers",strict:false,description:"Consulta impresoras físicas disponibles del PC Windows emparejado. Si no hay conexión, pide abrir SpeakDent Print y emparejar en Configuración. No imprime.",parameters:{type:"object",properties:{},additionalProperties:false}},
