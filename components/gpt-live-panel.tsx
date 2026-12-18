@@ -1,3 +1,4 @@
+import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 "use client";
 
@@ -140,8 +141,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => { placeRef.current = place; }, [place]);
   // Pantalla exacta (sección, pestaña y ficha) para devolverle a Niza dónde quedó tras cada acción.
   const clinicalContext = useRef(new ClinicalContext());
+  const visitRef=useRef(new ClinicalVisit());
   const screenRef = useRef(screen);
-  useEffect(() => { screenRef.current = screen; clinicalContext.current.focus(screen?.patientId); }, [screen]);
+  useEffect(() => { screenRef.current = screen; visitRef.current.focus(screen?.patientId); clinicalContext.current.focus(screen?.patientId); }, [screen]);
   const anamnesisCacheRef = useRef<{ patientId: number; at: number; anamnesis: Anamnesis | null } | null>(null);
   useEffect(() => {
     const onSaved = (event: Event) => {
@@ -1021,7 +1023,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     clinicalContext.current.focus(screenRef.current?.patientId);
     const patientTasks = new PatientTasks();
-    const clinicalVisit = new ClinicalVisit();
+    const clinicalVisit = visitRef.current;
+    const taskMeter=new VoiceMeter();
     efficiencyRef.current=emptyEfficiency();
     heartbeatBusyRef.current=false;
     motorTriedRef.current.clear();
@@ -1935,6 +1938,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               // Estado común, sin sustituir el resultado específico de cada motor ni afirmar verificación inexistente.
               try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
+              if(!retryReasoning&&!engineCall){
+                try{
+                  const result=outcome(JSON.parse(output));
+                  measure("voz",item.name,result,performance.now()-diagnosticStarted);
+                  taskMeter.finish(item.name,result,efficiencyRef.current.speech);
+                }
+                catch{measure("voz",item.name,"error",performance.now()-diagnosticStarted)}
+              }
               const failure = liveFailureMessage(output);
               if (failure) {
                 const current = screenRef.current;
@@ -2018,7 +2029,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
         if (message.type === "input_audio_buffer.speech_started") { utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }

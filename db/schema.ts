@@ -670,3 +670,9 @@ export const budgetProtocols = sqliteTable("budget_protocols", {
   rowsJson: text("rows_json").notNull(),
   updatedAt: text("updated_at").notNull(),
 }, table => [primaryKey({ columns: [table.ownerId, table.id] })]);
+
+export const visitUsageDaily=sqliteTable("visit_usage_daily",{
+ day:text("day").notNull(),source:text("source").notNull(),task:text("task").notNull(),
+ result:text("result").notNull(),seconds:integer("seconds").notNull(),previous:text("previous").notNull(),
+ total:integer("total").notNull().default(1)
+},t=>[primaryKey({columns:[t.day,t.source,t.task,t.result,t.seconds,t.previous]})]);

@@ -68,9 +68,10 @@ export class ClinicalVisit {
   if(patient!==this.patient||!id(patient))return;
   const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
   if(!step||this.summary().next!==step)return;
+  if(this.states.get(step)==="revisar"&&step!=="disponibilidad"&&step!=="especialidad")return this.summary();
   const owners=[requestPatient,value.patientId,record(value.patient)?.id,record(value.evolution)?.patientId,record(value.appointment)?.patient_id].filter(owner=>owner!==undefined);
   if(owners.some(owner=>owner!==patient)||(!owners.length&&value.verified===true)){this.states.set(step,"revisar");return this.summary()}
-  if(value.needsVoiceConfirmation||value.needsConfirmation){this.states.set(step,"confirmar");return this.summary()}
+  if(value.needsVoiceConfirmation||value.needsConfirmation||value.needsOverlapConfirmation){this.states.set(step,"confirmar");return this.summary()}
   if(value.inProgress||value.nextQuestion||value.askTarget||value.ready)return;
   const failed=!!(value.error||value.blocked||value.verificationFailed||value.uncertain||value.partial);
   const ok=!failed&&value.ok!==false&&(step==="cita"?value.created===true&&value.verified===true&&record(value.appointment)?.patient_id===patient&&id(record(value.appointment)?.id):
@@ -80,7 +81,14 @@ export class ClinicalVisit {
     ?typeof value.from==="string"&&typeof value.to==="string"&&Array.isArray(value.slots)&&record(value.sources)?.googleCheck==="live_enabled_calendars"
     :typeof value.day==="string"&&(typeof value.available==="boolean"||value.available===null)&&value.calendarRefresh==="completed"):
    value.verified===true&&(value.saved===true||value.updated===true||value.marked===true));
-  if(ok)this.states.set(step,"verificado");
+  if(ok){
+   this.states.set(step,"verificado");
+   if(name==="save_clinical_review"&&value.stage==="verified"&&id(value.evolutionId)&&!value.noteOnly&&Array.isArray(value.checkedSteps)){
+    for(const done of ["odontograma","pago","cita","presupuesto"] as const){
+     if(this.states.get(done)==="pendiente"&&value.checkedSteps.includes(done))this.states.set(done,"verificado");
+    }
+   }
+  }
   else if(value.created===true||value.uncertain||value.verificationFailed||value.partial||value.saved===true||typeof value.applied==="number"&&value.applied>0||step==="disponibilidad")this.states.set(step,"revisar");
   return this.summary();
  }
