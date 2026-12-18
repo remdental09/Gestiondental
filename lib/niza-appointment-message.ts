@@ -50,7 +50,8 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
   if (/\b(?:olvida|olvidalo|no envies|no la envies|no lo envies|no mandes|no la mandes|no lo mandes|desiste)\b/.test(clean)) return null;
   const send = /\b(?:envi[a-z]*|mand[a-z]*|reenvi[a-z]*|remit[a-z]*|recuerd[a-z]*|notific[a-z]*)\b/.test(clean);
   const appointment = /\b(?:hora|cita|recordatorio|agenda)\b/.test(clean);
-  if (!previous && !(send && appointment)) return null;
+  const emailPronoun = /\b(?:enviala|envialo|mandala|mandalo|reenviala|remitela)\b/.test(clean) && /\b(?:correo|email|mail)\b/.test(clean);
+  if (!previous && !(send && appointment) && !emailPronoun) return null;
   if (!/\b(?:no|sin) (?:por )?(?:whatsapp|wasap|watsap|guasap|guatsap|wsp|correo|email|mail)\b/.test(clean)) {
     if ((send || /^(?:por |via )?(?:whatsapp|wasap|watsap|guasap|guatsap|wsp)$/.test(clean)) && /\b(?:whatsapp|wasap|watsap|guasap|guatsap|wsp)\b/.test(clean)) return "whatsapp";
     if ((send || /^(?:por |via )?(?:correo|email|mail)(?: electronico)?$/.test(clean)) && /\b(?:correo|email|mail)\b/.test(clean)) return "email";
@@ -60,7 +61,8 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
 const screenControls = new Set(["press_button", "click", "press_key", "type_text", "choose_option", "fill_field", "select_option", "fill_form", "scroll_screen", "zoom_screen", "list_buttons", "get_screen_state", "look_at_screen"]);
 const stateChanges = new Set(["set_appointment_status", "create_appointment", "move_app_appointment", "move_agenda_event", "cancel_app_appointment", "cancel_agenda_event"]);
 export function appointmentCommunicationBlocked(name: string, mode: AppointmentCommunication, explicitDisplay: boolean, text: string, isNavigation: boolean, hasConfirmationId = false): boolean {
-  if (!mode) return name === APPOINTMENT_WHATSAPP;
+  if (!mode) return name === APPOINTMENT_WHATSAPP || name === "send_appointment_email";
+  if (name === "send_appointment_email") return mode !== "email";
   if (name === APPOINTMENT_WHATSAPP) return mode !== "whatsapp";
   if (stateChanges.has(name)) return true;
   if (name === "close_window") return !(/\b(?:cierra|cierrala|cierralo|cerrar)\b/.test(normalizeHangUp(text)) || (hasConfirmationId && /\b(?:confirmo|autorizado|autorizo|si|dale|hazlo)\b/.test(normalizeHangUp(text))));
