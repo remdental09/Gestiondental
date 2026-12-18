@@ -1,3 +1,4 @@
+import { isFdiTooth } from '../lib/tooth-numbering.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,6 +32,7 @@ function handler() {
     '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
+    '@/lib/tooth-numbering': { isFdiTooth },
     '@/lib/tooth-status': { ALL_TOOTH_STATUSES: ['Sin hallazgos', 'Implante', 'Implante con pilar', 'Corona', 'Ausente', 'Indicación de exodoncia', 'Resto radicular con endodoncia'] },
     '@/app/mcp-tooth-surface': { persistMcpToothSurface: async (...args) => { writes.push(args); return { saved: true, verified: true }; } },
     '@/app/clinical-import': { ClinicalImportError: class extends Error {}, runDriveRecordImport() {} },
@@ -84,4 +86,12 @@ test('pasa a persistencia solo la pieza, cara y hallazgo de la ficha verificada'
   assert.equal(h.writes.length, 1);
   assert.deepEqual(h.writes[0].slice(0, 4), ['owner-a', 12, 36, 'O']);
   assert.equal(h.writes[0][4].depth, 'dentina_profunda');
+});
+
+test('acepta las piezas permanentes que antes faltaban en la lista del servidor', async () => {
+  const h = handler();
+  for (const toothFDI of [12, 22, 45, 47]) {
+    assert.equal((await h.call({ ...valid, toothFDI })).result.structuredContent.verified, true);
+  }
+  assert.deepEqual(h.writes.map(args => args[2]), [12, 22, 45, 47]);
 });

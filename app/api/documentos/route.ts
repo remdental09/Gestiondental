@@ -105,7 +105,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión para guardar documentos.", 401);
   if (request.headers.get("origin") !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
-  const body = await request.json().catch(() => null) as { patientId?: unknown; kind?: unknown; content?: unknown; replacesId?: unknown; draftId?: unknown } | null;
+  const body = await request.json().catch(() => null) as { patientId?: unknown; kind?: unknown; content?: unknown; replacesId?: unknown; draftId?: unknown; expectedContent?: unknown } | null;
   const patientId = Number(body?.patientId);
   if (!Number.isSafeInteger(patientId) || patientId < 1 || !isClinicalDocumentKind(body?.kind)) return fail("Revisa el paciente y el tipo de documento.");
   const kind: ClinicalDocumentKind = body.kind;
@@ -122,7 +122,8 @@ export async function POST(request: Request) {
     const draftId = Number(body?.draftId);
     if (Number.isSafeInteger(draftId) && draftId > 0) {
       const [updated] = await db.update(patientDocuments).set({ content: JSON.stringify(content) })
-        .where(and(eq(patientDocuments.id, draftId), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId), eq(patientDocuments.kind, kind), eq(patientDocuments.status, "borrador"))).returning();
+        .where(and(eq(patientDocuments.id, draftId), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId), eq(patientDocuments.kind, kind), eq(patientDocuments.status, "borrador"),
+          typeof body?.expectedContent === "string" ? eq(patientDocuments.content,body.expectedContent) : undefined)).returning();
       if (!updated) return fail("Este borrador ya no se puede editar (se emitió o se borró). Actualiza la lista.", 409);
       const documentMark = await loadDocumentMark(personalId).catch(() => "");
       const stampMark = await loadPrintableStamp(personalId).catch(() => "");
@@ -134,7 +135,9 @@ export async function POST(request: Request) {
     const replacesId = Number(body?.replacesId);
     let replaces: number | null = null;
     if (Number.isSafeInteger(replacesId) && replacesId > 0) {
-      const [previous] = await db.select({ id: patientDocuments.id }).from(patientDocuments).where(and(eq(patientDocuments.id, replacesId), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId), eq(patientDocuments.status, "emitido"))).limit(1);
+      const [previous] = await db.select({ id: patientDocuments.id, content: patientDocuments.content }).from(patientDocuments).where(and(eq(patientDocuments.id, replacesId), eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId), eq(patientDocuments.status, "emitido"))).limit(1);
+      if (typeof body?.expectedContent === "string" && (!previous || previous.content !== body.expectedContent))
+        return fail("El documento cambió. Revisa el reemplazo antes de guardarlo.", 409);
       replaces = previous?.id ?? null;
     }
     const [document] = await db.insert(patientDocuments).values({

@@ -153,6 +153,8 @@ export async function POST(request: Request) {
   try {
     const db = getDb();
     if (!await ownsPatient(ownerId, patientId)) return fail("Paciente no encontrado.", 404);
+    const productId = await ownLabel(ownerId, patientId, cleaned.fields.productId);
+    if (cleaned.fields.productId && !productId) return fail("El producto no corresponde a este paciente.", 409);
     const existing = await db.select({ id: implants.id }).from(implants).where(and(eq(implants.ownerId, ownerId), eq(implants.patientId, patientId)));
     if (existing.length >= MAX_IMPLANTS_PER_PATIENT) return fail("Esta ficha alcanzó el máximo de implantes registrados.");
     const profile = await loadProfile(personalIdOf(user)).catch(() => null);
@@ -160,7 +162,7 @@ export async function POST(request: Request) {
     const history = recordPhase([], { phase: "", placedOn: "" }, cleaned.fields);
     const { treatmentPlan, ...fields } = cleaned.fields;
     const [row] = await db.insert(implants).values({
-      ownerId, patientId, ...fields, treatmentPlan: JSON.stringify(treatmentPlan), history: JSON.stringify(history), productId: await ownLabel(ownerId, patientId, cleaned.fields.productId),
+      ownerId, patientId, ...fields, treatmentPlan: JSON.stringify(treatmentPlan), history: JSON.stringify(history), productId,
       createdBy: personalIdOf(user), createdByName: (profile ? displayName(profile) : user.displayName).trim().slice(0, 120), createdAt: now, updatedAt: now,
     }).returning();
     return ok({ implant: view(row!) }, 201);
@@ -187,6 +189,9 @@ export async function PATCH(request: Request) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const [current] = await db.select().from(implants).where(mine).limit(1);
       if (!current) return fail("Implante no encontrado.", 404);
+      if ((body.patientId !== undefined && body.patientId !== current.patientId) ||
+          (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== current.updatedAt))
+        return fail("El implante cambió. Revísalo antes de guardar.", 409);
       const alive = await db.select({ id: clinicalImages.id, kind: clinicalImages.kind }).from(clinicalImages).where(and(eq(clinicalImages.ownerId, ownerId), eq(clinicalImages.patientId, current.patientId)));
       const kinds = new Map(alive.map(image => [image.id, image.kind]));
       const available = new Set(kinds.keys());
@@ -234,7 +239,9 @@ export async function PATCH(request: Request) {
         if ("error" in merged) return fail(merged.error, 409);
         const cleaned = cleanImplantFields(merged.input, santiagoToday());
         if ("error" in cleaned) return fail(cleaned.error);
-        change = { ...cleaned.fields, treatmentPlan: JSON.stringify(cleaned.fields.treatmentPlan), productId: await ownLabel(ownerId, current.patientId, cleaned.fields.productId),
+        const productId = await ownLabel(ownerId, current.patientId, cleaned.fields.productId);
+        if (cleaned.fields.productId && !productId) return fail("El producto no corresponde a este paciente.", 409);
+        change = { ...cleaned.fields, treatmentPlan: JSON.stringify(cleaned.fields.treatmentPlan), productId,
           history: JSON.stringify(recordPhase(parseHistory(current.history), current, cleaned.fields)) };
       }
       const [row] = await db.update(implants).set({ ...change, updatedAt: new Date().toISOString() })
@@ -268,8 +275,13 @@ export async function DELETE(request: Request) {
   const id = positive(new URL(request.url).searchParams.get("id"));
   if (!id) return fail("Implante no válido.");
   try {
-    const [row] = await getDb().delete(implants).where(and(eq(implants.id, id), eq(implants.ownerId, ownerId))).returning();
-    if (!row) return fail("Implante no encontrado.", 404);
+    const expected = request.headers.get("content-type")?.includes("application/json")
+      ? await request.json().catch(() => null) as {patientId?:unknown;expectedUpdatedAt?:unknown} | null : undefined;
+    if (expected === null) return fail("Revisión inválida.");
+    const [row] = await getDb().delete(implants).where(and(eq(implants.id, id), eq(implants.ownerId, ownerId),
+      expected?.patientId !== undefined && typeof expected.patientId === "number" ? eq(implants.patientId,expected.patientId) : undefined,
+      expected?.expectedUpdatedAt !== undefined && typeof expected.expectedUpdatedAt === "string" ? eq(implants.updatedAt,expected.expectedUpdatedAt) : undefined)).returning();
+    if (!row) return fail("Implante no encontrado o modificado. Revisa la ficha.", 404);
     await getDb().update(biomedicalProducts).set({ implantId: null, stage: "" }).where(and(eq(biomedicalProducts.ownerId, ownerId), eq(biomedicalProducts.implantId, id)));
     return ok({ ok: true });
   } catch { return fail("No se pudo quitar el implante.", 503); }

@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gt, inArray, ne, notLike, sum } from "drizzle-orm";
 import { cleanStoredNoteBody } from "@/lib/rich-text";
+import { isFdiTooth } from "@/lib/tooth-numbering";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
 import { agendaAvailabilityTool, agendaConfirmationsTool, agendaReadTool, listAgenda, listAgendaConfirmations, searchAgendaAvailability } from "@/app/mcp-agenda";
@@ -750,10 +751,9 @@ async function evolvePatientByName(ownerId: string, args: JsonRecord) {
 async function setToothStatus(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { saved: false, needsConfirmation: true, message: "Confirma verbalmente con el clínico antes de modificar el odontograma." };
   const patientId = Number(args.patientId), tooth = Number(args.toothFDI), status = string(args.status, 48);
-  const allowedTeeth = new Set([11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48,51,52,53,54,55,61,62,63,64,65,71,72,73,74,75,81,82,83,84,85]);
   const statuses = ALL_TOOTH_STATUSES;
   if (!Number.isSafeInteger(patientId) || patientId <= 0) return { saved: false, missingFields: ["Paciente"] };
-  if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || !statuses.includes(status)) return { saved: false, invalidFields: ["Pieza o estado general"] };
+  if (!Number.isSafeInteger(tooth) || !isFdiTooth(tooth) || !statuses.includes(status)) return { saved: false, invalidFields: ["Pieza o estado general"] };
   if (!statusAllowedForTooth(status, tooth)) return { saved: false, invalidFields: ["Pieza o estado general"], error: EXFOLIATED_PERMANENT_ERROR };
   const db = getDb();
   const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
@@ -770,10 +770,9 @@ async function setToothStatus(ownerId: string, args: JsonRecord) {
 async function setToothSurface(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { saved: false, needsConfirmation: true, message: "Confirma el hallazgo antes de modificar el odontograma." };
   const patientId = Number(args.patientId), tooth = Number(args.toothFDI), surface = string(args.surface, 2);
-  const allowedTeeth = new Set([11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48,51,52,53,54,55,61,62,63,64,65,71,72,73,74,75,81,82,83,84,85]);
   if (!Number.isSafeInteger(patientId) || patientId <= 0) return { saved: false, missingFields: ["Paciente"] };
   const finding = safeArgs(args.finding);
-  if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || !["V", "P", "M", "D", "O"].includes(surface) || !finding || Object.keys(finding).some(key => !["condition", "depth", "restorationStage", "restorationMaterial"].includes(key))) return { saved: false, invalidFields: ["Pieza, superficie o hallazgo"] };
+  if (!Number.isSafeInteger(tooth) || !isFdiTooth(tooth) || !["V", "P", "M", "D", "O"].includes(surface) || !finding || Object.keys(finding).some(key => !["condition", "depth", "restorationStage", "restorationMaterial"].includes(key))) return { saved: false, invalidFields: ["Pieza, superficie o hallazgo"] };
   const db = getDb();
   const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) return { saved: false, error: "No encontré esa ficha. Busca al paciente antes de guardar." };

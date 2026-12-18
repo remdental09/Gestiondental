@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza para titular y dentista invitado · 18 de diciembre de 2026
+- Voz y chat comparten herramientas para editar imágenes y documentos, gestionar implantes y corregir mediciones periodontales. La carga de archivos requiere que el profesional los adjunte o pegue. Los cambios se revisan antes de guardar y se releen después.
+- Las escrituras compartidas de contacto, odontograma y periodontograma admiten los tres roles clínicos. Se completó la validación FDI de piezas. Evoluciones y presupuestos conservan las rutas de autoría propias.
+- Pendiente comprobar voz y chat reales con ambas cuentas. Endodoncia, ortodoncia, CAD/CAM y productos no tienen todavía paridad completa de escritura mediante herramientas dedicadas. La eliminación o edición de pagos y la gestión de cuotas y enlaces de cobro siguen en la interfaz humana.
+- Cambios en desarrollo sin desplegar. Las pruebas automáticas usan datos ficticios y servicios simulados.
+
 ## Dashboard de uso global
 - El panel técnico de Niza presenta los últimos 30 días desde /api/visit-usage, con acceso de desarrollador. Se separan menú, operaciones, formularios y voz para evitar sumar eventos de una misma acción. Los tiempos y toques se muestran por rangos. Las repeticiones, salidas y correcciones instrumentadas son indicios. El tiempo de voz verificada es estimado y no equivale al costo.
 
