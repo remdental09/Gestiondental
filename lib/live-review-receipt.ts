@@ -3,6 +3,7 @@
  */
 export type ReviewStage = "processing" | "proposal" | "awaiting_review" | "saving" | "verified" | "partial" | "uncertain" | "failed";
 export type ReviewReceipt = {
+  checkedSteps?: ("odontograma"|"pago"|"cita"|"presupuesto")[];
   reviewId: string; stage: ReviewStage; saved: boolean; verified: boolean; partial?: boolean;
   evolutionId?: number; pendingCount?: number; noteOnly?: boolean; message: string;
 };

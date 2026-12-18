@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Atención integrada · 18 de diciembre de 2026
+- Niza conserva el progreso durante reconexiones dentro de la misma ficha montada. Se borra al salir o cambiar de paciente. El comprobante de la evolución solo acredita las acciones aceptadas y verificadas. Pago, cita y presupuesto siguen sus autorizaciones y comprobaciones. No reintentar escrituras inciertas.
+- En el ingreso, «Guardar y agendar» pasa la ficha creada al formulario de cita. El menú rápido ordena los módulos autorizados por los últimos 40 accesos de la combinación profesional y espacio en este navegador.
+- Migración 0072. GET /api/visit-usage limitado a desarrolladores autorizados. Cuenta 30 días de eventos globales por categorías cerradas. Mantener separados menú, solicitudes API y herramientas de voz. Los turnos y la actividad de voz entre resultados son aproximaciones. Una salida sin guardar no demuestra abandono, y una pregunta consecutiva de la misma herramienta puede tratar otro dato. No estima facturación ni usuarios únicos. Sin contenido de ficha, identidad o audio en la tabla.
+- Validar con micrófono y perfiles de distintos profesionales en un entorno de prueba antes del despliegue.
+
 ## Corrección de nombre por voz (17-dic-2026)
 - `rename_patient` corrige exclusivamente el nombre de una ficha existente e identificada; el ID y nombre anterior exacto protegen la escritura parcial y se relee el resultado. No se crea otra ficha ni se exige completar los datos administrativos omitidos. La política de voz reside en `lib/niza-instructions.ts`. Pendiente CI del cambio y prueba con voz real, sin publicar.
 

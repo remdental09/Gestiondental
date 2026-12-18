@@ -1096,6 +1096,14 @@ export function ClinicalDictation({
         const confirmedClass = !perioClassification || !!examId && (finalRead.periodontalExams[patientId] ?? []).some(exam=>exam.id===examId && exam.classification?.system===perioClassification.system && exam.classification?.stage===perioClassification.stage && exam.classification?.grade===perioClassification.grade && exam.classification?.extent===perioClassification.extent);
         const pendingCount = pendingReviewItems.length + (confirmedClass ? 0 : 1) + acceptedPriorEndo.length;
         voiceReceiptRef.current = completeReviewReceipt(voiceReceiptRef.current.reviewId,exactId,check.ok && confirmedClass && acceptedPriorEndo.length===0,pendingCount);
+        if(voiceReceiptRef.current.verified){
+          const checked:NonNullable<ReviewReceipt["checkedSteps"]>=[];
+          if(acceptedTeeth.length)checked.push("odontograma");
+          if(savedPayments.length&&savedPayments.every(row=>row.savedId))checked.push("pago");
+          if(savedAppointments.length&&savedAppointments.every(row=>row.savedId))checked.push("cita");
+          if(acceptedBudgets.length&&acceptedBudgets.every(row=>savedBudgetByProposal.get(row.id)))checked.push("presupuesto");
+          voiceReceiptRef.current.checkedSteps=checked;
+        }
       }
       if (!check.ok) setFormError(noteConfirmed ? "La evolución se guardó y se releyó. Revisa las diferencias en los campos opcionales." : "La relectura no confirmó todo lo aceptado. Revisa el estado detallado antes de volver a guardar.");
     } catch (cause) {

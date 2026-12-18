@@ -1,6 +1,6 @@
 
 type Data=Record<string,unknown>;
-const steps=["evolucion","odontograma","especialidad","tratamiento","disponibilidad"] as const;
+const steps=["evolucion","odontograma","especialidad","tratamiento","disponibilidad","presupuesto","pago","cita"] as const;
 type Step=typeof steps[number];
 type State="pendiente"|"confirmar"|"revisar"|"verificado"|"omitido";
 const record=(v:unknown):Data|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Data:null;
@@ -11,6 +11,9 @@ const names:Record<Step,readonly string[]>={
  odontograma:["mark_teeth","set_tooth_status","set_tooth_surface"],
  especialidad:["consult_specialty_record"],
  tratamiento:["complete_budget_treatment"],
+ presupuesto:["save_budget_draft"],
+ pago:["register_budget_payment"],
+ cita:["create_appointment"],
  disponibilidad:["get_appointment_availability","search_agenda_availability"],
 };
 export const visitTool={
@@ -18,7 +21,7 @@ export const visitTool={
  description:"Coordina una orden de varios módulos de una misma atención. start indica solo los pasos solicitados, en orden. status informa el resultado, skip omite el paso actual sin deshacer nada, finish cierra el seguimiento. Ejecuta cada paso con su herramienta habitual y las autorizaciones correspondientes. No inventa datos clínicos.",
  parameters:{type:"object",additionalProperties:false,required:["patientId","action"],properties:{
  patientId:{type:"integer",minimum:1},action:{type:"string",enum:["start","status","skip","finish"]},
- steps:{type:"array",minItems:2,maxItems:5,items:{type:"string",enum:[...steps]}}
+ steps:{type:"array",minItems:2,maxItems:steps.length,items:{type:"string",enum:[...steps]}}
  }}};
 export class ClinicalVisit {
  private patient?:number;
@@ -26,6 +29,7 @@ export class ClinicalVisit {
  private until=0;
  private reset(){this.patient=undefined;this.states.clear();this.until=0}
  private sync(patient:unknown){if(id(patient)&&patient!==this.patient)this.reset()}
+ focus(patient:unknown){if(patient!==this.patient)this.reset()}
  private summary(){
   const rows=Array.from(this.states);const next=rows.find(([,s])=>s!=="verificado"&&s!=="omitido");
   return {steps:Object.fromEntries(rows),next:next?.[0]??null,finished:!!rows.length&&!next,
@@ -37,7 +41,7 @@ export class ClinicalVisit {
   if(args.action==="finish"){const summary=this.summary();this.reset();return {...summary,closed:true}}
   if(args.action==="start"){
    if(this.states.size&&now>=this.until)return {error:"Relee los comprobantes y cierra la atención vencida.",...this.summary()};
-   if(!Array.isArray(args.steps)||args.steps.length<2||args.steps.length>5||!args.steps.every(isStep)||new Set(args.steps).size!==args.steps.length)return {error:"Indica pasos distintos y en orden."};
+   if(!Array.isArray(args.steps)||args.steps.length<2||args.steps.length>steps.length||!args.steps.every(isStep)||new Set(args.steps).size!==args.steps.length)return {error:"Indica pasos distintos y en orden."};
    if(this.states.size&&!this.summary().finished)return {error:"Hay una atención pendiente. Consulta su estado antes de cerrarla.",...this.summary()};
    this.reset();this.patient=patient;this.until=now+600000;
    for(const s of args.steps as Step[])this.states.set(s,"pendiente");
@@ -54,6 +58,7 @@ export class ClinicalVisit {
   const stop=(message:string)=>({blocked:true,done:false,message,...this.summary()});
   if(now>=this.until)return stop("La atención venció. Consulta el estado, relee los comprobantes y cierra el seguimiento antes de iniciar otra orden.");
   if(patient!==this.patient||args.patientId!==undefined&&args.patientId!==this.patient)return stop("Comprueba la ficha original.");
+  if(step==="cita"&&(args.patientId!==patient||args.newPatient===true))return stop("Agenda solo para la ficha activa con su identificador.");
   if(this.states.get(step)==="verificado"||this.states.get(step)==="omitido")return stop("Este paso ya se cerró. No lo repitas.");
   if(this.summary().next!==step)return stop("Resuelve primero el paso pendiente de la atención.");
   if(this.states.get(step)==="revisar"&&step!=="disponibilidad"&&step!=="especialidad")return stop("Relee el registro antes de repetir una escritura. Revisa o cierra el seguimiento.");
@@ -63,18 +68,28 @@ export class ClinicalVisit {
   if(patient!==this.patient||!id(patient))return;
   const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
   if(!step||this.summary().next!==step)return;
-  const owners=[requestPatient,value.patientId,record(value.patient)?.id,record(value.evolution)?.patientId].filter(owner=>owner!==undefined);
+  if(this.states.get(step)==="revisar"&&step!=="disponibilidad"&&step!=="especialidad")return this.summary();
+  const owners=[requestPatient,value.patientId,record(value.patient)?.id,record(value.evolution)?.patientId,record(value.appointment)?.patient_id].filter(owner=>owner!==undefined);
   if(owners.some(owner=>owner!==patient)||(!owners.length&&value.verified===true)){this.states.set(step,"revisar");return this.summary()}
-  if(value.needsVoiceConfirmation||value.needsConfirmation){this.states.set(step,"confirmar");return this.summary()}
+  if(value.needsVoiceConfirmation||value.needsConfirmation||value.needsOverlapConfirmation){this.states.set(step,"confirmar");return this.summary()}
   if(value.inProgress||value.nextQuestion||value.askTarget||value.ready)return;
   const failed=!!(value.error||value.blocked||value.verificationFailed||value.uncertain||value.partial);
-  const ok=!failed&&(step==="especialidad"?value.found===true&&value.patientId===patient:
+  const ok=!failed&&value.ok!==false&&(step==="cita"?value.created===true&&value.verified===true&&record(value.appointment)?.patient_id===patient&&id(record(value.appointment)?.id):
+   step==="pago"||step==="presupuesto"?value.saved===true&&value.verified===true&&value.patientId===patient&&id(value.budgetId)&&(step!=="pago"||id(value.paymentId)):
+   step==="especialidad"?value.found===true&&value.patientId===patient:
    step==="disponibilidad"?(name==="search_agenda_availability"
     ?typeof value.from==="string"&&typeof value.to==="string"&&Array.isArray(value.slots)&&record(value.sources)?.googleCheck==="live_enabled_calendars"
     :typeof value.day==="string"&&(typeof value.available==="boolean"||value.available===null)&&value.calendarRefresh==="completed"):
    value.verified===true&&(value.saved===true||value.updated===true||value.marked===true));
-  if(ok)this.states.set(step,"verificado");
-  else if(value.uncertain||value.verificationFailed||value.partial||value.saved===true||typeof value.applied==="number"&&value.applied>0||step==="disponibilidad")this.states.set(step,"revisar");
+  if(ok){
+   this.states.set(step,"verificado");
+   if(name==="save_clinical_review"&&value.stage==="verified"&&id(value.evolutionId)&&!value.noteOnly&&Array.isArray(value.checkedSteps)){
+    for(const done of ["odontograma","pago","cita","presupuesto"] as const){
+     if(this.states.get(done)==="pendiente"&&value.checkedSteps.includes(done))this.states.set(done,"verificado");
+    }
+   }
+  }
+  else if(value.created===true||value.uncertain||value.verificationFailed||value.partial||value.saved===true||typeof value.applied==="number"&&value.applied>0||step==="disponibilidad")this.states.set(step,"revisar");
   return this.summary();
  }
 }
