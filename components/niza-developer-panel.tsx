@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SpeakDentUsageDashboard } from "@/components/speakdent-usage-dashboard";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { clearLiveFailures, liveFailuresReport, readLiveFailures, type NizaFailure } from "@/lib/live-failures";
 import { formatLiveUsd, LIVE_PERIOD_LABEL, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -72,6 +73,7 @@ export function NizaDeveloperPanel() {
           <button type="submit" disabled={saving||(!minutes&&!period)} className="h-9 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white disabled:opacity-50">{saving?"Guardando…":"Guardar"}</button>
         </div>{message&&<p role="status" className="text-sm">{message}</p>}
       </form>
+      <SpeakDentUsageDashboard/>
       <NizaDiagnostics canDevelop={true}/>
       <details className="rounded-lg border border-[#dbd2ca] bg-white p-4 text-sm" data-testid="niza-failures">
         <summary className="cursor-pointer font-semibold">Fallos recientes de Niza ({failures.length})</summary>
