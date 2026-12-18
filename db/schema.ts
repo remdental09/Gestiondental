@@ -728,3 +728,25 @@ export const nizaAllocationSessions = sqliteTable("niza_allocation_sessions", {
   chargedSeconds: integer("charged_seconds").notNull().default(0), overrunSeconds: integer("overrun_seconds").notNull().default(0),
   reason: text("reason"), closedAt: text("closed_at"),
 });
+
+// Historial escrito privado de cada profesional dentro de su espacio.
+export const nizaChatConversations = sqliteTable("niza_chat_conversations", {
+  id: text("id").primaryKey(),
+  spaceId: text("space_id").notNull(),
+  userId: text("user_id").notNull(),
+  title: text("title").notNull().default("Nueva conversación"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, t => [index("niza_chat_owner_updated_idx").on(t.spaceId, t.userId, t.updatedAt, t.id)]);
+export const nizaChatTurns = sqliteTable("niza_chat_turns", {
+  seq: integer("seq").primaryKey({ autoIncrement: true }),
+  conversationId: text("conversation_id").notNull().references(() => nizaChatConversations.id, { onDelete: "cascade" }),
+  turnId: text("turn_id").notNull(),
+  userText: text("user_text").notNull(),
+  assistantText: text("assistant_text"),
+  status: text("status").notNull().default("pending"),
+  nextStep: integer("next_step").notNull().default(0),
+  leaseToken: text("lease_token"),
+  createdAt: text("created_at").notNull(),
+  completedAt: text("completed_at"),
+}, t => [uniqueIndex("niza_chat_turn_id_unique").on(t.conversationId, t.turnId), index("niza_chat_turns_page_idx").on(t.conversationId, t.seq)]);

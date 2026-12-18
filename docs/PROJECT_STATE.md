@@ -983,3 +983,7 @@ La cancelación de una cita nativa desde el MCP o la agenda por box conserva el 
 ## Distribución personal de minutos de Niza
 
 Se añadió un fondo manual de minutos y asignaciones por cuenta en el panel de desarrollador. El modo anterior sigue activo hasta que un desarrollador habilita la distribución. El fondo se concilia con el saldo de OpenAI fuera de la aplicación. Los minutos son equivalentes conservadores de voz activa y no representan transferencias de crédito de OpenAI. El cierre confirmado por el proveedor descuenta el tiempo de sesión. Las sesiones inciertas conservan la reserva hasta la conciliación. Los excesos bloquean nuevas sesiones hasta revisión del administrador.
+
+## Historial escrito de Niza
+
+El chat escrito conserva conversaciones privadas por profesional y espacio en D1. Al volver se recupera el historial paginado y se sincroniza al recuperar el foco. El usuario puede abrir, crear, exportar y eliminar conversaciones. El modelo recibe un contexto reciente y una selección local acotada de turnos anteriores, sin llamadas adicionales de resumen. Las confirmaciones temporales y los resultados de herramientas no se guardan en el historial. Las acciones inciertas requieren revisión antes de repetirlas. El audio permanece fuera de este historial.

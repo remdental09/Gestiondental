@@ -9,19 +9,28 @@ export interface NizaChannel {
 type Item = Record<string, unknown>;
 type TextMode = "manos" | "pantalla";
 type Reply = { output?: Item[]; error?: string };
-type RequestText = (input: Item[], mode: TextMode, signal: AbortSignal) => Promise<Reply>;
-const requestText: RequestText = async (input, mode, signal) => {
+type ChatPosition = { conversationId: string; turnId: string; step: number; continuity?: Item[] };
+type RequestText = (input: Item[], mode: TextMode, signal: AbortSignal, position?: ChatPosition) => Promise<Reply>;
+const requestText: RequestText = async (input, mode, signal, position) => {
   const response = await fetch("/api/niza/chat", {
     method: "POST", credentials: "same-origin", cache: "no-store",
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input, mode }), signal,
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input, mode, ...position }), signal,
   });
   const body = await response.json() as Reply;
   if (!response.ok || !Array.isArray(body.output)) throw new Error(body.error || "No se pudo obtener la respuesta escrita.");
   return body;
 };
 
+async function beginWrittenTurn(conversationId: string, turnId: string, text: string, signal: AbortSignal) {
+  const response = await fetch("/api/niza/chat/history", {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "begin", id: conversationId, turnId, text }),
+  });
+  if (!response.ok) throw new Error("No se pudo guardar el mensaje.");
+}
 /** Adaptador del protocolo interno de herramientas: comparte el ejecutor clínico, nunca el transporte de voz.
- * Una respuesta por turno; no reintenta mensajes ni llamadas clínicas. El historial solo existe en memoria.
+ * Una respuesta por turno; no reintenta mensajes ni llamadas clínicas.
  */
 export class NizaTextChannel implements NizaChannel {
   private state: RTCDataChannelState = "connecting";
@@ -33,7 +42,20 @@ export class NizaTextChannel implements NizaChannel {
   private turns = 0;
   private mode: TextMode;
   private readonly request: RequestText;
-  constructor(mode: TextMode, request: RequestText = requestText) { this.mode = mode; this.request = request; }
+  private conversationId?: string;
+  private turnId = "";
+  private turnText = "";
+  private step = 0;
+  private begun = false;
+  private completedHistory: Item[] = [];
+  private continuity: Item[] = [];
+  constructor(mode: TextMode, request: RequestText = requestText, conversationId?: string) {
+    this.mode = mode; this.request = request; this.conversationId = conversationId;
+  }
+  attachConversation(id: string) {
+    if (this.state !== "connecting") throw new Error("El chat ya está abierto.");
+    this.conversationId = id;
+  }
   get readyState() { return this.state; }
   addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
   addEventListener(type: "open" | "close", listener: () => void): void;
@@ -55,7 +77,7 @@ export class NizaTextChannel implements NizaChannel {
   close() {
     this.state = "closed";
     this.active?.abort(); this.active = null;
-    this.history = []; this.pending.clear(); this.listeners = []; this.onOpen = [];
+    this.history = []; this.completedHistory = []; this.continuity = []; this.pending.clear(); this.listeners = []; this.onOpen = [];
   }
   send(raw: string) {
     if (this.state !== "open") throw new Error("Chat cerrado");
@@ -63,7 +85,15 @@ export class NizaTextChannel implements NizaChannel {
     if (event.type === "session.close") { this.close(); return; }
     if (event.type === "response.item.create") {
       const item = event.item as Item;
-      if (item?.type === "message" && item.role === "user") { this.history.push(item); this.turns = 0; }
+      if (item?.type === "message" && item.role === "user") {
+        if (this.conversationId) {
+          this.continuity = JSON.stringify(this.completedHistory).length <= 32000 ? this.completedHistory : [];
+          this.history = [item]; this.turnId = crypto.randomUUID(); this.step = 0; this.begun = false;
+          this.turnText = Array.isArray(item.content) ? item.content.flatMap((part: Item) =>
+            part.type === "input_text" && typeof part.text === "string" ? [part.text] : []).join("\n") : "";
+        } else this.history.push(item);
+        this.turns = 0;
+      }
       else if (item?.type === "function_call_output" && typeof item.call_id === "string" && this.pending.delete(item.call_id)) this.history.push(item);
       return;
     }
@@ -81,7 +111,13 @@ export class NizaTextChannel implements NizaChannel {
     try {
       if (++this.turns > 24 || JSON.stringify(this.history).length > 450_000) throw new Error("La conversación alcanzó su límite. Cierra el chat y abre uno nuevo tras revisar las acciones.");
       timer = setTimeout(() => controller.abort(), 95_000);
-      const reply = await this.request(this.history.slice(), this.mode, controller.signal);
+      if (this.conversationId && !this.begun) {
+        await beginWrittenTurn(this.conversationId, this.turnId, this.turnText, controller.signal);
+        this.begun = true;
+      }
+      const position = this.conversationId ? { conversationId: this.conversationId, turnId: this.turnId, step: this.step, continuity: this.continuity } : undefined;
+      const reply = await this.request(this.history.slice(), this.mode, controller.signal, position);
+      this.step++;
       if (this.state !== "open" || this.active !== controller) return;
       if (controller.signal.aborted || !Array.isArray(reply.output)) throw new Error("La respuesta no terminó.");
       const calls = reply.output.filter(item => item.type === "function_call");
@@ -95,6 +131,7 @@ export class NizaTextChannel implements NizaChannel {
       // Completar todas las llamadas antes de que el gate pida la continuación.
       for (const item of calls) this.event({ type: "response.output_item.done", item });
       if (!calls.length) {
+        this.completedHistory = this.history.slice();
         const parts = reply.output.flatMap(item => item.type === "message" && Array.isArray(item.content)
           ? item.content.flatMap((part: Item) => part.type === "output_text" && typeof part.text === "string" ? [part.text] : part.type === "refusal" && typeof part.refusal === "string" ? [part.refusal] : [])
           : []);

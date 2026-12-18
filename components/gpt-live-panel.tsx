@@ -30,6 +30,7 @@ import { AGENDA_CHANGED } from "@/components/next-controls";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
+import { useNizaChatHistory, chatTurnMessages } from "@/components/use-niza-chat-history";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -281,7 +282,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<NizaChannel | null>(null);
   const textTransportRef = useRef(false);
-  // Chat efímero: transporte escrito independiente, mismo ejecutor y permisos clínicos.
+  // El chat escrito se guarda por profesional. Comparte los permisos clínicos.
   const [chatOpen, setChatOpen] = useState(false);
   const mobileDisplayRequestRef = useRef(false);
   const chatOpenRef = useRef(false);
@@ -301,9 +302,36 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (chatResponseTimerRef.current !== null) window.clearTimeout(chatResponseTimerRef.current);
     chatConnectTimerRef.current=null; chatResponseTimerRef.current=null;
   };
-  const [chatHistory, setChatHistory] = useState<{role:"user"|"assistant";text:string;source:"voice"|"text"}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{id?:string;role:"user"|"assistant";text:string;source:"voice"|"text"}[]>([]);
   const chatHistoryElement = useRef<HTMLDivElement>(null);
   const chatFollowLatest = useRef(true);
+  const chatDrafts = useRef(new Map<string,string>());
+  const [confirmDeleteChat,setConfirmDeleteChat]=useState(false);
+  const archive = useNizaChatHistory(
+    rows => { chatFollowLatest.current=true; setChatHistory(chatTurnMessages(rows)); },
+    rows => {
+      const el=chatHistoryElement.current, height=el?.scrollHeight ?? 0, top=el?.scrollTop ?? 0;
+      chatFollowLatest.current=false;
+      setChatHistory(previous=>[...chatTurnMessages(rows),...previous]);
+      window.requestAnimationFrame(()=>{if(el)el.scrollTop=top+el.scrollHeight-height;});
+    },
+    rows => {
+      const fresh=chatTurnMessages(rows);
+      setChatHistory(previous=>{
+        const first=fresh[0]?.id, index=first ? previous.findIndex(item=>item.id===first) : -1;
+        return [...(index>0 ? previous.slice(0,index) : []),...fresh];
+      });
+    }
+  );
+  const chatSyncRef=useRef(archive.sync);
+  chatSyncRef.current=archive.sync;
+  useEffect(()=>{
+    if(!chatOpen)return;
+    const sync=()=>{if(document.visibilityState==="visible")void chatSyncRef.current(()=>chatOpenRef.current&&!chatBusyRef.current&&!queuedChatRef.current);};
+    const timer=window.setInterval(sync,60000);
+    window.addEventListener("focus",sync);document.addEventListener("visibilitychange",sync);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",sync);document.removeEventListener("visibilitychange",sync);};
+  },[chatOpen]);
   const [chatViewport, setChatViewport] = useState<{height:number;top:number} | null>(null);
   useEffect(() => {
     if (!chatOpen) { chatFollowLatest.current = true; return; }
@@ -329,8 +357,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (!text.trim() && !delta) return;
     setChatHistory(previous => {
       const last = previous[previous.length-1];
-      if (delta && last?.role===role && last.source===source) return [...previous.slice(0,-1), {...last,text:(last.text+text).slice(-12000)}];
-      return [...previous,{role,text:text.slice(0,12000),source}].slice(-60);
+      if (delta && last?.role===role && last.source===source) return [...previous.slice(0,-1), {...last,text:source==="text" ? last.text+text : (last.text+text).slice(-12000)}];
+      const next=[...previous,{role,text:source==="text" ? text : text.slice(0,12000),source}];
+      return source==="voice" ? next.slice(-60) : next;
     });
   };
   const setChatMode = (open:boolean) => {
@@ -339,10 +368,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (["starting","connected","closing"].includes(voiceStatusRef.current) && !textTransportRef.current) { setError("Finaliza la conversación de voz antes de abrir el chat escrito."); return; }
       wake.pause();
       releaseMicHold();
-      chatOpenRef.current = true; setChatOpen(true); setChatHistory([]); setError("");
+      chatOpenRef.current = true; setChatOpen(true); setError(""); void archive.open();
     } else {
       if (textTransportRef.current) finishSession();
-      chatOpenRef.current = false; setChatOpen(false); setChatHistory([]); setError("");
+      setConfirmDeleteChat(false); archive.cancel(); chatOpenRef.current = false; setChatOpen(false); setError("");
     }
   };
   const sendQueuedChat = () => {
@@ -359,7 +388,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       chatBusyRef.current=true; setChatBusy(true);
       chatReplyRef.current=""; chatSpeechRef.current="";
       chatFollowLatest.current=true;
-      appendChat("user",text,"text"); setChatText(""); setError("");
+      appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
@@ -377,7 +406,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const submitChat = () => {
     const text=chatText.trim();
-    if (!text || !chatOpenRef.current || chatBusyRef.current || queuedChatRef.current) return;
+    if (!text || !chatOpenRef.current || chatBusyRef.current || queuedChatRef.current || archive.loading || !archive.selectedId()) return;
     if (voiceStatusRef.current==="closing") { setError("La sesión está cerrando. Tu texto se conserva."); return; }
     if (textTransportRef.current && channelRef.current?.readyState==="closed") { setError("Cierra este chat y abre otro antes de enviar. Verifica las modificaciones anteriores."); return; }
     if (!textTransportRef.current && ["starting","connected"].includes(voiceStatusRef.current)) { setError("Finaliza la conversación de voz antes de escribir."); return; }
@@ -592,7 +621,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     nizaSaidRef.current = "";
     appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
     clearChatTimers(); liveStartedRef.current=false; queuedChatRef.current=null; setChatConnecting(false);
-    chatBusyRef.current=false; setChatBusy(false); chatReplyRef.current=""; chatSpeechRef.current=""; setChatHistory([]); // preserve an unsent draft on connection failure
+    chatBusyRef.current=false; setChatBusy(false); chatReplyRef.current=""; chatSpeechRef.current=""; // Conserva el chat y el borrador.
     textTransportRef.current=false;
     requestChatResponseRef.current=null;
     const closingChannel=channelRef.current, closingPeer=peerRef.current;
@@ -1063,7 +1092,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     voiceHaloRef.current = startsInChat ? null : new NizaVoiceHalo();
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
-    setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
+    if (!startsInChat) setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
     appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
     const mobileSession = isMobilePhoneBrowser();
     mobileDisplayRequestRef.current=false;
@@ -1115,8 +1144,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
       let peer: RTCPeerConnection | null = null;
       let channel: NizaChannel;
+      if (startsInChat && !archive.selectedId()) throw new Error("Abre una conversación antes de escribir.");
       if (startsInChat) {
         channel = new NizaTextChannel(mobileSession ? "manos" : nizaModeRef.current);
+        if (channel instanceof NizaTextChannel) channel.attachConversation(archive.selectedId()!);
       } else {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
         const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
@@ -1181,8 +1212,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (message.type === "response.event") {
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
           const output = message.event as {type?:string;delta?:unknown;text?:unknown} | undefined;
-          if (chatBusyRef.current && output?.type==="response.output_text.delta" && typeof output.delta==="string") chatReplyRef.current=(chatReplyRef.current+output.delta).slice(0,12000);
-          if (chatBusyRef.current && output?.type==="response.output_text.done" && typeof output.text==="string" && !chatReplyRef.current) chatReplyRef.current=output.text.slice(0,12000);
+          if (chatBusyRef.current && output?.type==="response.output_text.delta" && typeof output.delta==="string") chatReplyRef.current=chatReplyRef.current+output.delta;
+          if (chatBusyRef.current && output?.type==="response.output_text.done" && typeof output.text==="string" && !chatReplyRef.current) chatReplyRef.current=output.text;
           if (inner?.type === "response.created") {
             activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
             if(chatResponseTimerRef.current!==null)window.clearTimeout(chatResponseTimerRef.current);
@@ -2143,7 +2174,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (!chatOpenRef.current) listenForHangUp(message);
         if (message.type==="session.input_transcript.delta" && typeof message.delta==="string" && !chatOpenRef.current) appendChat("user",message.delta,"voice",true);
         if (message.type==="session.output_transcript.delta" && typeof message.delta==="string") {
-          if (chatBusyRef.current) chatSpeechRef.current=(chatSpeechRef.current+message.delta).slice(0,12000);
+          if (chatBusyRef.current) chatSpeechRef.current=chatSpeechRef.current+message.delta;
           else if (!chatOpenRef.current) appendChat("assistant",message.delta,"voice",true);
         }
         if (isConversationActivity(message.type)) activityRef.current = true;
@@ -2658,10 +2689,52 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     {!chatOpen && attachmentControl}
     {!expandedChat && <button type="button" disabled={chatBusy || chatConnecting || voiceStatus==="starting" || voiceStatus==="closing" || (!chatOpen && voiceStatus==="connected")} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Cerrar chat escrito" : "Escribir a Niza"}</button>}
     {chatOpen && <div className={expandedChat ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#e2dfea] bg-[#f1eae4]" : "space-y-2 rounded-xl border border-[#d9d5e4] bg-white p-3"}>
-      {!expandedChat && <p className="text-xs text-[#6b6a7c]">Canal escrito independiente · no activa el micrófono ni consume minutos de voz. El historial visible se borra al cerrar.</p>}
+
+      <div className="shrink-0 space-y-1 border-b border-[#e2dfea] bg-white px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Conversaciones de Niza" value={archive.selected ?? ""} disabled={archive.loading || chatBusy || chatConnecting}
+            onChange={async event=>{
+              setConfirmDeleteChat(false);
+              const id=event.target.value, current=archive.selectedId();
+              if(!id||id===current)return;
+              if(current)chatDrafts.current.set(current,chatText);
+              if(textTransportRef.current)finishSession();
+              await archive.select(id);
+              setChatText(chatDrafts.current.get(archive.selectedId() ?? "") ?? ""); setError("");
+            }} className="min-w-0 flex-1 rounded-lg border border-[#d9d5e4] bg-white px-2 py-1.5 text-sm text-[#473a6d]">
+            {!archive.selected && <option value="">Conversaciones</option>}
+            {archive.conversations.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+          <button type="button" disabled={archive.loading || chatBusy || chatConnecting} onClick={async()=>{
+            setConfirmDeleteChat(false);
+            const current=archive.selectedId();if(current)chatDrafts.current.set(current,chatText);
+            if(textTransportRef.current)finishSession();
+            await archive.newConversation();setChatText(chatDrafts.current.get(archive.selectedId() ?? "") ?? "");setError("");
+          }} className="rounded-lg border border-[#d9d5e4] px-2 py-1 text-sm font-semibold text-[#473a6d] disabled:opacity-50">Nuevo</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[#594775]">
+          {archive.more!==null && <button type="button" disabled={archive.loading} onClick={()=>void archive.loadMore()} className="underline">Más conversaciones</button>}
+          {archive.selected && <>
+            <a href={"/api/niza/chat/history?id="+encodeURIComponent(archive.selected)+"&export=1"} className="underline">Exportar</a>
+            {confirmDeleteChat ? <>
+              <span>¿Eliminar permanentemente?</span>
+              <button type="button" disabled={archive.loading || chatBusy || chatConnecting} className="font-semibold text-[#b42332] underline" onClick={async()=>{
+                if(textTransportRef.current)finishSession();
+                const current=archive.selectedId();await archive.remove();
+                if(current && current!==archive.selectedId())chatDrafts.current.delete(current);
+                setChatText(chatDrafts.current.get(archive.selectedId() ?? "") ?? "");setError("");setConfirmDeleteChat(false);
+              }}>Eliminar</button>
+              <button type="button" className="underline" onClick={()=>setConfirmDeleteChat(false)}>Cancelar</button>
+            </> : <button type="button" disabled={archive.loading || chatBusy || chatConnecting} className="underline" onClick={()=>setConfirmDeleteChat(true)}>Eliminar</button>}
+          </>}
+        </div>
+        {archive.error && <p role="alert" className="text-xs text-[#b42332]">{archive.error} <button type="button" className="underline" onClick={()=>void archive.open()}>Reintentar</button></p>}
+      </div>
       <div ref={chatHistoryElement} onScroll={event=>{const el=event.currentTarget;chatFollowLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}} role="log" aria-live="polite" className={expandedChat ? "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-4" : "max-h-44 space-y-2 overflow-y-auto"} data-testid="niza-chat-history">
-        {expandedChat && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe a Niza. El chat no activa el micrófono ni consume minutos de voz. El historial se borra al cerrar.</p>}
-        {chatHistory.map((item,index)=><div key={index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p></div>)}
+        {archive.loading && <p role="status" className="text-xs text-[#473a6d]">Cargando historial…</p>}
+        {archive.older!==null && <button type="button" disabled={archive.loading || chatBusy} onClick={()=>void archive.loadOlder()} className="block mx-auto rounded-full bg-white px-3 py-1 text-xs text-[#473a6d]">Ver mensajes anteriores</button>}
+        {expandedChat && !archive.loading && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe a Niza. Esta conversación se guardará en tu historial.</p>}
+        {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p></div>)}
         {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
       </div>
@@ -2670,7 +2743,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {expandedChat && error && <p role="alert" className="shrink-0 bg-white px-3 py-2 text-sm text-[#b42332]">{error}</p>}
       <form className={expandedChat ? "flex shrink-0 items-end gap-2 border-t border-[#e2dfea] bg-white p-2" : "flex items-end gap-2"} onSubmit={event=>{event.preventDefault();submitChat();}}>
         <textarea rows={expandedChat ? 1 : 2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}} enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
-        <button type="submit" disabled={chatBusy || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+        <button type="submit" disabled={archive.loading || !archive.selected || chatBusy || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
       </form>
       {!expandedChat && !sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}
     </div>}
