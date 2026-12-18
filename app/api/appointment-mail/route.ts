@@ -1,6 +1,6 @@
 import { SPACE_ADMIN_ONLY, getChatGPTUser, managesSpace } from "@/app/chatgpt-auth";
 import { getSender, removeSender, updateSettings } from "@/app/appointment-mail-db";
-import { previewReminder, runReminderCycle, sendReminderNow, sendTestMail } from "@/app/appointment-mail";
+import { previewReminder, runReminderCycle, sendReminderNow, sendTestMail, type AppointmentMailExpectation } from "@/app/appointment-mail";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return json({ error: "Inicia sesión." }, 401);
   if (!sameOrigin(request)) return json({ error: "Origen no permitido." }, 403);
-  const body = await request.json().catch(() => ({})) as { eventId?: unknown; resend?: unknown; previousSentAt?: unknown };
+  const body = await request.json().catch(() => ({})) as { eventId?: unknown; resend?: unknown; previousSentAt?: unknown; expected?: unknown };
   // eventId negativo = cita creada en la aplicación (sin evento de Google).
   // {eventId}: envía ya el correo de esa cita al paciente. Sin eventId: correo de prueba al propio clínico.
   if (body?.eventId !== undefined) {
@@ -65,7 +65,16 @@ export async function POST(request: Request) {
     if (!Number.isSafeInteger(eventId) || eventId === 0) return json({ error: "Cita inválida." }, 400);
     try {
       const resend = body.resend === true && typeof body.previousSentAt === "string" ? { previousSentAt: body.previousSentAt } : undefined;
-      const detail = await sendReminderNow(user.userId, eventId, false, resend);
+      let expected: AppointmentMailExpectation | undefined;
+      if (body.expected !== undefined) {
+        const e = body.expected as Partial<AppointmentMailExpectation> | null;
+        if (!e || !Number.isSafeInteger(e.patientId) || Number(e.patientId) < 1 || typeof e.startAt !== "string" ||
+          typeof e.email !== "string" || typeof e.from !== "string" || !(e.previousSentAt === null || typeof e.previousSentAt === "string")) {
+          return json({ error: "Vista previa inválida." }, 400);
+        }
+        expected = e as AppointmentMailExpectation;
+      }
+      const detail = await sendReminderNow(user.userId, eventId, false, resend, expected);
       const preview = await previewReminder(user.userId, eventId);
       if (!preview.previousSentAt) return json({ error: "Gmail aceptó el mensaje, pero no se pudo comprobar el registro del envío. Revisa la cita antes de reenviar." }, 502);
       return json({ ok: true, detail, preview, delivery: "gmail_accepted", patientResponse: preview.previousResponse ?? "pending" });
