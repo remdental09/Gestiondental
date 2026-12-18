@@ -52,11 +52,12 @@ test("un tono sostenido y ruido bajo no activan la escucha", () => {
 
 test("la espera por aplausos usa micrófono local y conserva la activación por frase", () => {
   const hook = readFileSync(new URL("../components/use-niza-clap-wake.ts", import.meta.url), "utf8");
+  const listener = readFileSync(new URL("../lib/niza-clap-wake.ts", import.meta.url), "utf8");
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(hook, /getUserMedia/);
-  assert.match(hook, /createMediaStreamSource/);
-  assert.doesNotMatch(hook, /fetch\(|RTCPeerConnection|SpeechRecognition|MediaRecorder/);
-  assert.match(hook, /stop\(\);\s*callback\.current\(\)/);
+  assert.match(listener, /createMediaStreamSource/);
+  assert.doesNotMatch(hook + listener, /fetch\(|RTCPeerConnection|SpeechRecognition|MediaRecorder/);
+  assert.match(listener, /this\.pause\(\);\s*this\.wake\(\)/);
   assert.match(hook, /visibilitychange/);
   assert.match(panel, /claps\.enable\(\)/);
   assert.match(panel, /void wake\.enable\(\)/);

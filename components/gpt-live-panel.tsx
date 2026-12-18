@@ -950,10 +950,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const wakePlace = { phone: phoneWake, handsFreeScreen, visible: pageVisible };
   const wakeShown = wakeDevice !== "none" && wakeControlHere(wakePlace);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
-  const wakeReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current));
+  const wakeReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || ((voiceStatus === "unconfirmed" || voiceStatus === "error") && !sessionIdRef.current && !peerRef.current));
   const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
-  const claps = useNizaClapWake(wakeReady && pageVisible && wakeShown, () => { void startSession("wake"); });
+  const claps = useNizaClapWake(wakeReady && pageVisible && wakeShown, () => { void startSession("wake"); }, voiceStatus);
   const anyWakeArmed = wake.armed || claps.armed;
   // En el teléfono se recuerda si la persona dejó la escucha encendida: al desbloquear y volver la app
   // al frente se reactiva sola, una vez por vuelta (si el navegador la rechaza no se insiste).
@@ -1012,7 +1012,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       </div>
       {!anyWakeArmed && wakeReady && !claps.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4">Despierta con dos aplausos o por voz.</p>}
       {claps.armed && <p role="status" data-testid="niza-clap-status" className="rounded bg-white/95 px-1.5 text-xs leading-4">
-        {claps.state === "starting" ? "Preparando micrófono…" : claps.count ? "Primer aplauso detectado. Da el segundo." : "Da dos aplausos para hablar con Niza."}
+        {!wakeReady || claps.state === "paused" ? "Aplausos en pausa durante la conversación." : claps.state === "starting" ? "Preparando micrófono…" : claps.count ? "Primer aplauso detectado. Da el segundo." : "Da dos aplausos para hablar con Niza."}
       </p>}
       {!claps.armed && claps.notice && <p role="alert" className="rounded bg-white/95 px-1.5 text-xs leading-4">{claps.notice}</p>}
       {wake.armed && wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-phrase">Di «Niza, despierta».</p>}
@@ -1032,7 +1032,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if(startsInChat){callResumePendingRef.current=false;callResumeReadyRef.current=false;clearCallInterruptionMarker();}
     const continuity = resumeJournal.current.instruction();
     callResumeConfirmationPendingRef.current = resumesMobileCall;
-    claps.stop();
+    claps.pause();
     wake.pause();
     if (!startsInChat) unlockSpeech(); // permiso local de audio solo al iniciar voz.
     // Preparar solo el medidor visual durante el gesto; no cambia la reproducción.
