@@ -989,3 +989,9 @@ Se añadió un fondo manual de minutos y asignaciones por cuenta en el panel de 
 ## Historial escrito de Niza
 
 El chat escrito conserva conversaciones privadas por profesional y espacio en D1. Al volver se recupera el historial paginado y se sincroniza al recuperar el foco. El usuario puede abrir, crear, exportar y eliminar conversaciones. El modelo recibe un contexto reciente y una selección local acotada de turnos anteriores, sin llamadas adicionales de resumen. Las confirmaciones temporales y los resultados de herramientas no se guardan en el historial. Las acciones inciertas requieren revisión antes de repetirlas. El audio permanece fuera de este historial.
+
+## Dictado de evolución en vivo
+
+La vista previa móvil usa WebRTC con una credencial efímera de OpenAI y comparte la pista con MediaRecorder. Confirma turnos al detectar pausas o al llegar a siete segundos de voz. El audio completo se transcribe al detener para reemplazar el borrador provisional. Si falla la conexión en vivo, la grabación continúa y la interfaz indica que el texto llegará al detener. En escritorio se conserva el reconocimiento del navegador y se intenta WebRTC si no está disponible o deja de responder.
+
+La creación de una sesión reserva conservadoramente cuatro minutos del cupo diario de audio y la transcripción final registra su duración por separado. La disponibilidad del modelo en la cuenta y la latencia con voz real requieren prueba en el sitio publicado.

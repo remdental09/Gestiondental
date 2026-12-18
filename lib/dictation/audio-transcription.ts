@@ -1,5 +1,6 @@
 import { IS_IOS, type DictationHandlers, type TranscriptionEngine } from "./transcription.ts";
 import { AUDIO_CONFIG_TIMEOUT_MS, AUDIO_UPLOAD_TIMEOUT_MS } from "./audio-policy.ts";
+import { startRealtimePreview } from "./live-preview.ts";
 import { acquireMicStream, releaseMicStream } from "../mic-stream.ts";
 import { TOOTH_ANSWER_SILENCE_MS, updateVoiceSilence, VOICE_ACTIVITY_THRESHOLD } from "./voice-answer.ts";
 
@@ -22,14 +23,20 @@ type Session = {
   controller: AbortController; timer?: ReturnType<typeof setTimeout>; silenceTimer?: ReturnType<typeof setTimeout>;
   audioContext?: AudioContext; preview?: PreviewRecognizer; startedAt: number; durationMs?: number; uploading?: boolean; captureFailed?: boolean;
   previewTimer?: ReturnType<typeof setTimeout>;
+  stopRealtime?: () => void;
 };
 const LIMIT = 10 * 1024 * 1024;
 export const MAX_DICTATION_MS = 4 * 60 * 1000;
 const MAX_MS = MAX_DICTATION_MS;
-export const AUDIO_DICTATION_NOTICE = "El micrófono graba tu dictado y, al detenerlo, envía el audio a OpenAI para transcribirlo con vocabulario odontológico. Después la IA prepara la propuesta clínica. Máximo 4 minutos por grabación; si falta algo, pulsa «Añadir al dictado» y sigue. Revisa piezas, dosis y montos antes de aceptar. El audio permanece temporalmente en memoria para reintentar; esta aplicación no lo guarda en la ficha ni en Drive.";
+export const AUDIO_DICTATION_NOTICE = "El micrófono graba tu dictado. En dispositivos compatibles, OpenAI o el reconocimiento del navegador muestra una vista previa mientras hablas. Al detener, el audio completo se envía a OpenAI para la transcripción clínica final. Después la IA prepara la propuesta clínica. Máximo 4 minutos por grabación; si falta algo, pulsa «Añadir al dictado» y sigue. Revisa piezas, dosis y montos antes de aceptar. El audio permanece temporalmente en memoria para reintentar; esta aplicación no lo guarda en la ficha ni en Drive.";
 
-/** En el teléfono (iPhone y Android) no hay texto en vivo: el micrófono es solo de la grabación. */
-export const hasLivePreview = () => !IS_IOS && !(typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent ?? ""));
+/** SpeechRecognition en escritorio o WebRTC sobre la misma pista en móvil. */
+const isMobile = () => IS_IOS || (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent ?? ""));
+export const hasLivePreview = () => typeof window !== "undefined" && (
+  (!isMobile() && !!((window as Window & { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
+    (window as Window & { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition)) ||
+  (typeof RTCPeerConnection !== "undefined" && typeof AudioContext !== "undefined")
+);
 
 /** MediaRecorder en Chrome/Safari; conserva cada grabación solo en memoria hasta terminar o descartar. */
 export function createAudioTranscription(): TranscriptionEngine {
@@ -37,6 +44,8 @@ export function createAudioTranscription(): TranscriptionEngine {
   let configurationAvailable = false;
   const valid = (session: Session) => current === session && !session.cancelled;
   const stopPreview = (session: Session) => {
+    session.stopRealtime?.();
+    session.stopRealtime = undefined;
     if (session.previewTimer) clearTimeout(session.previewTimer);
     session.previewTimer = undefined;
     const preview = session.preview;
@@ -48,15 +57,20 @@ export function createAudioTranscription(): TranscriptionEngine {
     try { preview.abort(); } catch { /* vista previa opcional */ }
   };
   const startLivePreview = (session: Session, recorder: MediaRecorder) => {
-    // En iPhone/iPad y Android no se abre SpeechRecognition en paralelo con MediaRecorder: disputan el micrófono
-    // y en Android cada reapertura de la vista previa suena y puede cortar la grabación.
-    if (!hasLivePreview() || session.purpose || typeof window === "undefined") return;
+    if (session.purpose || typeof window === "undefined") return;
+    const realtime = () => {
+      if (!session.stream) return;
+      session.stopRealtime = startRealtimePreview(session.stream, (text) => {
+        if (valid(session) && !session.uploading) session.handlers.onTranscript(session.base, text);
+      }, status => { if (valid(session)) session.handlers.onPreviewStatus?.(status); });
+    };
+    if (isMobile()) { realtime(); return; }
     const browser = window as Window & {
       SpeechRecognition?: new () => PreviewRecognizer;
       webkitSpeechRecognition?: new () => PreviewRecognizer;
     };
     const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-    if (!Recognition) return;
+    if (!Recognition) { realtime(); return; }
     let committedPreview = "";
     let restarts = 0;
     let disabled = false;
@@ -70,6 +84,8 @@ export function createAudioTranscription(): TranscriptionEngine {
         recognizer.interimResults = true;
         recognizer.onresult = (event) => {
           if (!valid(session) || session.preview !== recognizer || session.uploading) return;
+          restarts = 0;
+          session.handlers.onPreviewStatus?.("live");
           let finalPiece = "";
           let interimPiece = "";
           for (let index = event.resultIndex; index < event.results.length; index += 1) {
@@ -87,7 +103,12 @@ export function createAudioTranscription(): TranscriptionEngine {
         };
         recognizer.onend = () => {
           if (!valid(session) || session.preview !== recognizer || session.uploading || recorder.state !== "recording") return;
-          if (disabled || restarts >= 3) return;
+          if (disabled || restarts >= 3) {
+            if (!session.stopRealtime) session.stopRealtime = startRealtimePreview(session.stream!, (text) => {
+              if (valid(session) && !session.uploading) session.handlers.onTranscript(session.base, [committedPreview, text].filter(Boolean).join(" "));
+            }, status => { if (valid(session)) session.handlers.onPreviewStatus?.(status); });
+            return;
+          }
           const delay = 500 * 2 ** restarts++;
           session.previewTimer = setTimeout(launch, delay);
         };
