@@ -1,3 +1,4 @@
+import { isAllocatedSession, type AllocationDb } from "@/app/niza-allocation-db";
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { trackAi } from "@/app/ai-guard";
@@ -166,6 +167,8 @@ export async function POST(request: Request) {
   const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
   const usage = normalizeLiveUsage(input.usage);
   if (!/^[A-Za-z0-9_-]{1,160}$/.test(sessionId) || !usage) return json({ error: "Falta una sesión o un uso válido." }, 400);
+  // Personal balances and final usage are recorded from the provider sideband only.
+  if (await isAllocatedSession(db as unknown as AllocationDb, personalIdOf(user), sessionId)) return json({ saved: false, serverManaged: true }, 202);
   const final = input.final === true;
   const incomplete = input.incomplete === true;
   const reason = typeof input.reason === "string" && /^[a-z_]{1,40}$/.test(input.reason) ? input.reason : "";

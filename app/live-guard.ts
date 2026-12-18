@@ -1,3 +1,4 @@
+import { allocationForSession, settleAllocation } from "./niza-allocation-db";
 import {LIVE_LEASE_MS,LIVE_START_LEASE_MS,normalizeEfficiency} from "../lib/live-efficiency.ts";
 import {closeLiveSideband} from "../lib/live-sideband.ts";
 import {estimateLiveCostMicros} from "../lib/live-usage.ts";
@@ -38,20 +39,23 @@ export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,re
  if(!claimed)return false;
  const finalSaved=async()=>Boolean(await db.prepare("SELECT session_id FROM live_session_usage WHERE owner_id=? AND session_id=? AND status='final'").bind(owner,id).first());
  const release=async()=>{await db.prepare("DELETE FROM live_session_guard WHERE owner_id=? AND token=? AND session_id=?").bind(owner,row.token,id).run();return true;};
- // Normal browser final event already persisted; avoid attaching to a closed transport.
- if(await finalSaved())return release();
+ const allocation=await allocationForSession(db,owner,id);
+ // Personal allocations require a provider-confirmed close even if the browser reported final.
+ if(!allocation&&await finalSaved())return release();
  const terminal=await closeLiveSideband(id,key,fetcher);
  if(terminal){
   const {usage}=terminal,closedAt=new Date();
+  if(allocation)await settleAllocation(db,owner,id,usage.seconds);
   const updated=await db.prepare("UPDATE live_session_usage SET billable_seconds=?,active_seconds=?,standby_seconds=?,estimated_cost_micros=?,status='final',close_reason=?,finalized_at=?,updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(usage.seconds,usage.active_seconds,usage.paused_seconds,estimateLiveCostMicros(usage.active_seconds,usage.paused_seconds),terminal.reason,closedAt.toISOString(),closedAt.toISOString(),owner,id).run();
   if(changed(updated))await recordAiUsage(db,owner,{audioSeconds:usage.seconds},closedAt);
   await db.prepare("UPDATE live_session_efficiency SET server_closed=1 WHERE owner_id=? AND session_id=?").bind(owner,id).run();
   return release();
  }
- if(await finalSaved())return release(); // browser final arrived during sideband attempt.
+ if(!allocation&&await finalSaved())return release(); // browser final arrived during sideband attempt.
  // A failed attach, 404/410 or socket close is NOT proof. Only the provider's explicit expiry
  // can bound an otherwise unconfirmed session. Preserve the distinction from observed final usage.
  if(row.provider_until>0&&now>=row.provider_until+10000){
+  if(allocation)await settleAllocation(db,owner,id,null);
   await db.prepare("UPDATE live_session_efficiency SET fallback_seconds=MAX(fallback_seconds,MAX(0,CAST((?-created_ms+999)/1000 AS INTEGER))) WHERE owner_id=? AND session_id=?").bind(row.provider_until,owner,id).run();
   await db.prepare("UPDATE live_session_usage SET status='unconfirmed',close_reason='provider_expired_unconfirmed',updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(new Date(now).toISOString(),owner,id).run();
   return release();
