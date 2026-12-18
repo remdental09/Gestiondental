@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Dictado de obturación · 18 de diciembre de 2026
+- La revisión muestra las superficies restauradas, pieza en ambas nomenclaturas y material junto a la nota. Las coincidencias abiertas de esta restauración son informativas. Nunca cierran el presupuesto durante este flujo.
+- En voz, si únicamente falta aclarar la causa de una restauración explícita, se mantiene la pregunta visible y se excluye el código automático de respaldo. Las demás alertas conservan la revisión habitual. Una corrección exige aprobar la nueva versión. Pendiente prueba de voz real.
+
 ## Atención integrada · 18 de diciembre de 2026
 - Niza conserva el progreso durante reconexiones dentro de la misma ficha montada. Se borra al salir o cambiar de paciente. El comprobante de la evolución solo acredita las acciones aceptadas y verificadas. Pago, cita y presupuesto siguen sus autorizaciones y comprobaciones. No reintentar escrituras inciertas.
 - En el ingreso, «Guardar y agendar» pasa la ficha creada al formulario de cita. El menú rápido ordena los módulos autorizados por los últimos 40 accesos de la combinación profesional y espacio en este navegador.

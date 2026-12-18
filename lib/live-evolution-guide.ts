@@ -82,7 +82,7 @@ export function evolutionGuide() {
   };
 }
 
-type SaveOfferPlan = { patientName?: string };
+type SaveOfferPlan = { patientName?: string; changes?: unknown; noteOnly?: boolean };
 const clip = (text: string, max: number) => text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 
 /** La única pregunta para guardar una evolución dictada, y nada más (15-dic-2026, Luis: «eliminemos tantas advertencias de las
@@ -90,6 +90,9 @@ const clip = (text: string, max: number) => text.length > max ? text.slice(0, ma
  * («Ojo: …»), la fecha y el alcance; ahora los avisos quedan solo en la pantalla de la ficha y nunca se dicen ni frenan el guardado. */
 export function evolutionSaveQuestion(plan: SaveOfferPlan): string {
   const who = plan.patientName ? ` de ${clip(plan.patientName.replace(/\s+/g, " ").trim(), 80)}` : "";
+  const changes=plan.changes as {restorations?:unknown;odontogram?:unknown}|undefined;
+  if(!plan.noteOnly&&Array.isArray(changes?.restorations)&&changes.restorations.length&&Array.isArray(changes.odontogram)&&changes.odontogram.length)
+    return `¿Guardo la evolución${who} y las marcas del odontograma?`;
   return `¿Guardo la evolución${who}?`;
 }
 

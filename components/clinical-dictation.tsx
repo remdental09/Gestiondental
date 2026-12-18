@@ -87,6 +87,7 @@ import { teachPersonalGlossary } from "@/lib/dictation/personal-glossary-client"
 import { spokenAlerts } from "@/lib/dictation/spoken-alerts";
 import { toothMismatch } from "@/lib/dictation/tooth-mismatch";
 import { speakPhrases, unlockSpeech } from "@/lib/dictation/speech";
+import { optionalRestorationQuestions, performedFaces, restorationReview } from "@/lib/dictation/restoration-review";
 import { budgetItemsFor, buildEvolutionLines, formatTooth, pieceChips, STATUS_WORD, type EvolutionLine, type OpenBudget } from "@/lib/evolution-lines";
 import { EvolutionLinesBlock } from "@/components/evolution-lines";
 import { budgetVersionData } from "@/lib/budget-plans";
@@ -600,7 +601,11 @@ export function ClinicalDictation({
       })));
       // Las caries se derivan en vivo de lo aceptado en el odontograma; el resto se revisa una por una.
       setPrestItems((data.proposal.prestaciones ?? []).map((item) => ({ ...item, decision: item.advisory ? "rejected" as const : "accepted" as const })));
-      setDxItems(reviewableDiagnoses(data.proposal.diagnoses ?? [], data.proposal.odontogram).map((item) => ({ ...item, decision: dxStartsChecked(item) ? "accepted" as const : "rejected" as const, toothText: item.tooth ? formatFdi(item.tooth) : "", findingsText: item.findings ?? "", codeSearch: "" })));
+      const optionalDx=optionalRestorationQuestions(data.proposal);
+      // El sí por voz confirma la restauración, no un diagnóstico inespecífico generado por ausencia de etiología.
+      const reviewedDx=reviewableDiagnoses(data.proposal.diagnoses ?? [], data.proposal.odontogram)
+        .filter(item=>!(voiceOriginRef.current && item.id.startsWith("dx-respaldo-") && item.suggested?.from==="nota" && optionalDx.some(q=>q.tooth===item.tooth)));
+      setDxItems(reviewedDx.map((item) => ({ ...item, decision: dxStartsChecked(item) ? "accepted" as const : "rejected" as const, toothText: item.tooth ? formatFdi(item.tooth) : "", findingsText: item.findings ?? "", codeSearch: "" })));
       setDxSearch("");
     setAnsweredDxPrompts([]);
       setDismissedNotices(new Set());
@@ -972,6 +977,8 @@ export function ClinicalDictation({
       const closedByAdvances = new Set(advances.flatMap((advance) => advance.closable && !keepPending.has(linkKey(advance.closable)) ? [linkKey(advance.closable)] : []));
       const lineDate = attentionDate || chileTodayIso();
       for (const line of detail && !voiceOriginRef.current ? lines : []) {
+        // En la revisión simultánea el presupuesto es solo una referencia.
+        if (simultaneousLine(line)) continue;
         const match = line.match;
         if (line.kind !== "realizado" || !match || match.to === match.from || closedByAdvances.has(`${match.budgetId}:${match.index}`)) continue;
         try {
@@ -1130,6 +1137,15 @@ export function ClinicalDictation({
   };
 
   const proposal = literalFallback ? undefined : outcome?.proposal;
+  const restorativeIds = new Set(proposal ? performedFaces(proposal).map(i=>i.id) : []);
+  const restored = teeth.filter(item=>restorativeIds.has(item.id) && item.finding?.condition==="restored");
+  const reviewRestorations = restorationReview(restored.flatMap(item=>{
+    const tooth=parseDisplayedFdi(item.toothText);
+    return tooth && item.decision==="accepted" && !item.advisory && !item.conflict ? [{...item,tooth}]:[];
+  }),openBudgets);
+  const simultaneousLine=(line:EvolutionLine)=>line.kind==="realizado"&&line.category==="obturacion"&&restored.some(item=>item.tooth===line.tooth);
+  const otherLines=lines.filter(line=>!simultaneousLine(line));
+  const anestheticLine=evolutionBody.match(/(?:^|\n)Anestesia[ \t]*[:.]?[ \t]*\n?([^\n]+)/iu)?.[1];
   const budgetableSelected = lines.filter((line) => line.canBudget && lineSelected.has(line.id)).length;
   // El riel de herramientas de cada evolución abre este dictado («Dictar»).
   useEffect(() => {
@@ -1239,14 +1255,15 @@ export function ClinicalDictation({
     if (outcome.aiError || !evolutionBody.trim() || amend || noteOnlyAttempt.current || savedSinceOpen.current) blockedReasons.push("No hay una evolución nueva válida para guardar.");
     const hardBlockCount = blockedReasons.length;
     if (contradictions.length) blockedReasons.push("Hay contradicciones clínicas con el odontograma.");
+    const optionalQuestions=optionalRestorationQuestions(outcome.proposal);
     // Avisos de la nota: se leen y se confirman, no son fallos técnicos ni autorización de receta.
     const warnings = [
-      ...outcome.proposal.clarifications.map(question => "Aclaración pendiente: " + question),
+      ...outcome.proposal.clarifications.filter(question=>!optionalQuestions.some(q=>q.question===question)).map(question => "Aclaración pendiente: " + question),
       ...fidelity.map(flag => "Fidelidad (" + flag.kind + "): " + flag.found),
       ...(outcome.proposal.itemWarnings ?? []),
     ];
     // Las decisiones estructuradas de diagnóstico conservan su revisión específica.
-    if (outcome.proposal.diagnosisPrompts?.some(prompt=>!answeredDxPrompts.includes(prompt.id))) blockedReasons.push("Hay diagnósticos que requieren aclaración; revisa los campos estructurados.");
+    if (outcome.proposal.diagnosisPrompts?.some(prompt=>!optionalQuestions.includes(prompt)&&!answeredDxPrompts.includes(prompt.id))) blockedReasons.push("Hay diagnósticos que requieren aclaración; revisa los campos estructurados.");
     const accepted = teeth.filter(item=>item.decision==="accepted");
     const corrected = accepted.flatMap(item=>{
       const tooth=parseDisplayedFdi(item.toothText);
@@ -1262,7 +1279,7 @@ export function ClinicalDictation({
     const diagnoses=diagnosisPlan(corrected);
     if ("error" in diagnoses) blockedReasons.push(diagnoses.error);
     if (perioItems.some(item=>item.decision==="accepted"&&(!parseDisplayedFdi(item.toothText)||!item.site||item.depthText.trim()===""||!Number.isInteger(Number(item.depthText))||Number(item.depthText)<0||Number(item.depthText)>20))) blockedReasons.push("Hay sondajes incompletos.");
-    const changes={odontogram:cards,diagnoses:"error" in diagnoses?[]:diagnoses.tags,periodontal:perioItems.filter(item=>item.decision==="accepted"),mobility:mobilityItems.filter(item=>item.decision==="accepted"),recessions:recessionItems.filter(item=>item.decision==="accepted"),classification:classItem?.decision==="accepted"?classItem:null,ficha:fichaItems.filter(item=>item.decision==="accepted"),priorEndo:priorEndoItems.filter(item=>item.decision==="accepted"),prestaciones:prestItems.filter(item=>item.decision==="accepted"),excludedChart:teeth.filter(item=>item.decision!=="accepted").length};
+    const changes={odontogram:cards,...(reviewRestorations.length?{restorations:reviewRestorations,budgetReadOnly:true}:{}),diagnoses:"error" in diagnoses?[]:diagnoses.tags,periodontal:perioItems.filter(item=>item.decision==="accepted"),mobility:mobilityItems.filter(item=>item.decision==="accepted"),recessions:recessionItems.filter(item=>item.decision==="accepted"),classification:classItem?.decision==="accepted"?classItem:null,ficha:fichaItems.filter(item=>item.decision==="accepted"),priorEndo:priorEndoItems.filter(item=>item.decision==="accepted"),prestaciones:prestItems.filter(item=>item.decision==="accepted"),excludedChart:teeth.filter(item=>item.decision!=="accepted").length};
     const clinicalDate=attentionDate||chileTodayIso();
     const title=evolutionTitle.trim()||"Evolución dictada";
     const snapshot={reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
@@ -1338,8 +1355,9 @@ export function ClinicalDictation({
   const advances = useMemo(() => {
     if (!evolutionBody.trim()) return [];
     const prior = notes.flatMap((note) => procedureSessions(note.body ?? "", (note as { clinicalDate?: string }).clinicalDate, note.id));
-    return treatmentAdvances(prior, plannedItems, procedureSessions(evolutionBody, attentionDate || chileTodayIso()));
-  }, [evolutionBody, notes, plannedItems, attentionDate]);
+    return treatmentAdvances(prior, plannedItems, procedureSessions(evolutionBody, attentionDate || chileTodayIso()))
+      .filter(a=>!a.key.endsWith(":obturacion") || !restored.some(item=>item.tooth===a.tooth));
+  }, [evolutionBody, notes, plannedItems, attentionDate, restored]);
   // Corrección con voz: la app solo habla si el profesional lo autoriza. Guardado en este navegador; por defecto SIN voz.
   const [speakAlerts, setSpeakAlerts] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1539,6 +1557,29 @@ export function ClinicalDictation({
                 <p className="mt-2 whitespace-pre-wrap rounded-lg bg-[#f7f4f4] p-3 text-sm text-[#6e6b7b]">{amend ? `${amend.title}\n${amend.body}` : latestNote ? `${latestNote.title}\n${latestNote.body}` : "Sin evoluciones registradas"}</p>
               </details>
               {proposal.evolution ? <>
+                {restored.length>0 && <section data-testid="restoration-review" aria-label="Revisión de obturaciones" className="mt-3 min-w-0 space-y-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-sm text-teal-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-semibold">Evolución y odontograma</h4>
+                    <button type="button" className="rounded-lg border border-teal-300 bg-white px-3 py-2 font-medium" disabled={saving||structuring||savedSinceOpen.current} onClick={()=>{
+                      const box=transcriptBoxRef.current;
+                      box?.scrollIntoView({block:"center"});box?.focus({preventScroll:true});
+                    }}>Corregir dictado</button>
+                  </div>
+                  {anestheticLine&&<p className="text-sm [overflow-wrap:anywhere]">Anestesia · {anestheticLine}</p>}
+                  {reviewRestorations.map(row=><div key={row.tooth} className="min-w-0 rounded-lg bg-white p-3 [overflow-wrap:anywhere]">
+                    <p className="font-semibold">Pieza {row.chile} · FDI {row.fdi}</p>
+                    <p className="mt-1">Obturación · {row.faces.join(" + ")}</p>
+                    <p>Material · {row.materials.join(", ")}</p>
+                    <div className="mt-2 border-t border-teal-100 pt-2 text-xs leading-5">
+                      {row.matches.length ? <><p className="font-medium">{row.matches.length===1?"Posible prestación abierta":"Hay varias coincidencias"}</p>
+                        {row.matches.map(m=><p key={m.folio+"-"+m.index}>N.º {m.folio} · {m.label} · {m.status}</p>)}
+                        <p>El presupuesto queda sin cambios.</p></> : "Sin coincidencias abiertas en el presupuesto."}
+                    </div>
+                  </div>)}
+                  {restored.some(i=>i.advisory||i.conflict||i.decision!=="accepted"||!parseDisplayedFdi(i.toothText))&&<p className="text-amber-900">Hay caras sin confirmar. Revisa los cambios antes de guardar.</p>}
+                  {optionalRestorationQuestions(proposal).some(q=>!answeredDxPrompts.includes(q.id))&&<p className="text-xs">Diagnóstico pendiente de revisión. Puedes elegirlo debajo de la nota.</p>}
+                  <p className="text-xs leading-5">Si cambias el dictado, vuelve a pulsar «Corregir texto».</p>
+                </section>}
                 <p className="mt-3 text-sm font-medium text-[#4b3f5e]">Nota clínica redactada · <span className="font-normal text-[#646072]">toca el texto y corrígelo libremente antes de guardar</span></p>
                 <Input className="mt-1" aria-label="Título de la evolución" value={evolutionTitle} onChange={(event) => setEvolutionTitle(event.target.value)} />
                 {!amend && <label className="mt-2 block text-xs text-[#6e6b7b]">Fecha de atención (opcional; vacío = hoy)
@@ -1570,7 +1611,7 @@ export function ClinicalDictation({
               </section>}
             </section>
             {detail && <>
-            {lines.length > 0 && <EvolutionLinesBlock lines={lines} onChange={setLines} budgets={openBudgets} selected={lineSelected} onToggle={(id) => setLineSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; })} target={lineTarget} onTarget={setLineTarget} disabled={saving || !!result?.ok} onRetooth={(from, to) => setTeeth((current) => current.map((entry) => entry.tooth === from ? { ...entry, tooth: to, toothText: formatFdi(to) } : entry))} />}
+            {otherLines.length>0 && <EvolutionLinesBlock lines={otherLines} onChange={updated=>setLines([...updated,...lines.filter(simultaneousLine)])} budgets={openBudgets} selected={lineSelected} onToggle={(id) => setLineSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; })} target={lineTarget} onTarget={setLineTarget} disabled={saving || !!result?.ok} onRetooth={(from, to) => setTeeth((current) => current.map((entry) => entry.tooth === from ? { ...entry, tooth: to, toothText: formatFdi(to) } : entry))} />}
             {advances.length > 0 && <section className="rounded-xl border border-[#e9e0d8] p-4" data-testid="dictation-advances">
               <h3 className="font-semibold">Tratamientos que avanza esta evolución</h3>
               <p className="mt-1 text-xs text-[#646072]">Según los procedimientos realizados y lo ya registrado en cada pieza.</p>
