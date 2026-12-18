@@ -105,6 +105,8 @@ const CREDENTIALS = "cuentas y accesos: ninguna llave sale a Drive";
 const AGENDA = "gestión de la agenda y avisos, con enlaces de un solo uso; la asistencia sí se copia";
 
 export const NOT_IN_PATIENT_COPY: Record<string, string> = {
+  niza_chat_conversations: "conversaciones privadas del profesional; no forman parte de la ficha de un paciente",
+  niza_chat_turns: "mensajes privados de Niza; no pertenecen al respaldo de una ficha individual",
   niza_allocation_pool: "fondo técnico de minutos de Niza, ajeno a las fichas de pacientes",
   niza_allocations: "saldo personal de voz de cada cuenta, ajeno a las fichas de pacientes",
   niza_allocation_sessions: "registro técnico de consumo de voz por cuenta, sin contenido clínico",
