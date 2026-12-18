@@ -2,7 +2,7 @@ import { isAllocatedSession, type AllocationDb } from "@/app/niza-allocation-db"
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { trackAi } from "@/app/ai-guard";
-import { estimateLiveCostMicros, GPT_LIVE_MODEL, normalizeLiveUsage } from "@/lib/live-usage";
+import { estimateLiveCostMicros, GPT_LIVE_MODEL, isSpeakDentLiveModel, normalizeLiveUsage } from "@/lib/live-usage";
 import { readLiveCredit, saveLiveCredit } from "@/app/live-credit-db";
 import { isDeveloperEmail } from "@/lib/developer-dashboard";
 
@@ -61,7 +61,7 @@ async function officialOrganizationCost(adminKey: string, month: string, now: Da
     };
     for (const bucket of payload.data ?? []) {
       for (const result of bucket.results ?? []) {
-        if (result.model !== GPT_LIVE_MODEL) continue;
+        if (!isSpeakDentLiveModel(result.model)) continue;
         amountByModel.amountUsd += Number(result.amount?.value) || 0;
         if (typeof result.amount?.currency === "string") amountByModel.currency = result.amount.currency;
       }

@@ -10,6 +10,7 @@ import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
+import { GPT_LIVE_MODEL } from "@/lib/live-usage";
 import { callInterruptionGreeting, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
@@ -163,7 +164,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         session: {
-          model: "gpt-live-1.1",
+          model: GPT_LIVE_MODEL,
           instructions: LIVE_INSTRUCTIONS + speakerLine,
           audio: { output: { voice: "marin" } },
           wake_policy: { type: "speech" },
@@ -268,7 +269,7 @@ export async function POST(request: Request) {
     } catch { /* No repetir el saludo personal si no se puede verificar el historial. */ }
     try {
       await db.prepare("INSERT INTO live_session_usage (session_id, owner_id, model, day, created_at, updated_at, status) VALUES (?, ?, ?, ?, ?, ?, 'starting')")
-        .bind(sessionId, voiceOwner, "gpt-live-1.1", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
+        .bind(sessionId, voiceOwner, GPT_LIVE_MODEL, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
         .run();
     } catch {
       // The guarded finally block requests a sideband close; never use the SIP hangup endpoint here.
