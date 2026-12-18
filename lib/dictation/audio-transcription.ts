@@ -1,4 +1,5 @@
 import { IS_IOS, type DictationHandlers, type TranscriptionEngine } from "./transcription.ts";
+import { openLiveTranscriptionPreview } from "./live-transcription-preview.ts";
 import { AUDIO_CONFIG_TIMEOUT_MS, AUDIO_UPLOAD_TIMEOUT_MS } from "./audio-policy.ts";
 import { acquireMicStream, releaseMicStream } from "../mic-stream.ts";
 import { TOOTH_ANSWER_SILENCE_MS, updateVoiceSilence, VOICE_ACTIVITY_THRESHOLD } from "./voice-answer.ts";
@@ -21,15 +22,16 @@ type Session = {
   recorder?: MediaRecorder; chunks: Blob[]; bytes: number; audio?: Blob;
   controller: AbortController; timer?: ReturnType<typeof setTimeout>; silenceTimer?: ReturnType<typeof setTimeout>;
   audioContext?: AudioContext; preview?: PreviewRecognizer; startedAt: number; durationMs?: number; uploading?: boolean; captureFailed?: boolean;
-  previewTimer?: ReturnType<typeof setTimeout>;
+  previewTimer?: ReturnType<typeof setTimeout>; closeLivePreview?: () => void;
 };
 const LIMIT = 10 * 1024 * 1024;
 export const MAX_DICTATION_MS = 4 * 60 * 1000;
 const MAX_MS = MAX_DICTATION_MS;
-export const AUDIO_DICTATION_NOTICE = "El micrófono graba tu dictado y, al detenerlo, envía el audio a OpenAI para transcribirlo con vocabulario odontológico. Después la IA prepara la propuesta clínica. Máximo 4 minutos por grabación; si falta algo, pulsa «Añadir al dictado» y sigue. Revisa piezas, dosis y montos antes de aceptar. El audio permanece temporalmente en memoria para reintentar; esta aplicación no lo guarda en la ficha ni en Drive.";
+export const AUDIO_DICTATION_NOTICE = "Mientras hablas, la vista provisional envía audio a OpenAI para mostrar texto en vivo. Al detener, se transcribe la grabación completa con vocabulario odontológico. Ambos procesos generan consumo de audio. Después la IA prepara la propuesta clínica. Máximo 4 minutos por grabación; si falta algo, pulsa «Añadir al dictado» y sigue. Revisa piezas, dosis y montos antes de aceptar. El audio permanece temporalmente en memoria para reintentos; esta aplicación no lo guarda en la ficha ni en Drive.";
 
-/** En el teléfono (iPhone y Android) no hay texto en vivo: el micrófono es solo de la grabación. */
-export const hasLivePreview = () => !IS_IOS && !(typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent ?? ""));
+/** SpeechRecognition solo se usa como respaldo en escritorio, donde no disputa el micrófono. */
+const canUseBrowserPreview = () => !IS_IOS && !(typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent ?? ""));
+export const hasLivePreview = () => typeof RTCPeerConnection !== "undefined" || canUseBrowserPreview();
 
 /** MediaRecorder en Chrome/Safari; conserva cada grabación solo en memoria hasta terminar o descartar. */
 export function createAudioTranscription(): TranscriptionEngine {
@@ -47,16 +49,16 @@ export function createAudioTranscription(): TranscriptionEngine {
     preview.onend = null;
     try { preview.abort(); } catch { /* vista previa opcional */ }
   };
-  const startLivePreview = (session: Session, recorder: MediaRecorder) => {
+  const startBrowserPreview = (session: Session, recorder: MediaRecorder) => {
     // En iPhone/iPad y Android no se abre SpeechRecognition en paralelo con MediaRecorder: disputan el micrófono
     // y en Android cada reapertura de la vista previa suena y puede cortar la grabación.
-    if (!hasLivePreview() || session.purpose || typeof window === "undefined") return;
+    if (!canUseBrowserPreview() || session.purpose || typeof window === "undefined") { session.handlers.onPreviewStatus?.("unavailable"); return; }
     const browser = window as Window & {
       SpeechRecognition?: new () => PreviewRecognizer;
       webkitSpeechRecognition?: new () => PreviewRecognizer;
     };
     const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-    if (!Recognition) return;
+    if (!Recognition) { session.handlers.onPreviewStatus?.("unavailable"); return; }
     let committedPreview = "";
     let restarts = 0;
     let disabled = false;
@@ -77,6 +79,8 @@ export function createAudioTranscription(): TranscriptionEngine {
             if (event.results[index]?.isFinal) finalPiece += piece;
             else interimPiece += piece;
           }
+          restarts = 0;
+          session.handlers.onPreviewStatus?.("live");
           if (finalPiece.trim()) committedPreview = [committedPreview, finalPiece.trim()].filter(Boolean).join(" ");
           const liveText = [committedPreview, interimPiece.trim()].filter(Boolean).join(" ");
           if (liveText) session.handlers.onTranscript(session.base, liveText);
@@ -87,18 +91,36 @@ export function createAudioTranscription(): TranscriptionEngine {
         };
         recognizer.onend = () => {
           if (!valid(session) || session.preview !== recognizer || session.uploading || recorder.state !== "recording") return;
-          if (disabled || restarts >= 3) return;
+          if (disabled || restarts >= 3) { session.handlers.onPreviewStatus?.("unavailable"); return; }
           const delay = 500 * 2 ** restarts++;
           session.previewTimer = setTimeout(launch, delay);
         };
         recognizer.start();
+        session.handlers.onPreviewStatus?.("live");
       } catch {
         session.preview = undefined;
+        session.handlers.onPreviewStatus?.("unavailable");
       }
     };
     launch();
   };
+  const startLivePreview = (session: Session, recorder: MediaRecorder, stream: MediaStream) => {
+    if (session.purpose) return;
+    if (typeof RTCPeerConnection === "undefined") { startBrowserPreview(session, recorder); return; }
+    let receivedText = false;
+    session.closeLivePreview = openLiveTranscriptionPreview(stream, (text) => {
+      if (!valid(session) || session.uploading || recorder.state !== "recording") return;
+      receivedText = true;
+      session.handlers.onTranscript(session.base, text);
+    }, (status) => {
+      if (!valid(session) || session.uploading || recorder.state !== "recording") return;
+      if (status === "unavailable" && !receivedText) startBrowserPreview(session, recorder);
+      else session.handlers.onPreviewStatus?.(status);
+    });
+  };
   const cleanCapture = (session: Session) => {
+    session.closeLivePreview?.();
+    session.closeLivePreview = undefined;
     stopPreview(session);
     if (session.timer) clearTimeout(session.timer);
     if (session.silenceTimer) clearTimeout(session.silenceTimer);
@@ -236,7 +258,7 @@ export function createAudioTranscription(): TranscriptionEngine {
           };
           session.startedAt = Date.now();
           recorder.start(1000);
-          startLivePreview(session, recorder);
+          if (!options.stopOnSilenceMs) startLivePreview(session, recorder, stream);
           const requestedMaxMs = Number(options.maxDurationMs);
           const captureLimitMs = Number.isFinite(requestedMaxMs) && requestedMaxMs > 0
             ? Math.min(MAX_MS, Math.max(1_000, requestedMaxMs))

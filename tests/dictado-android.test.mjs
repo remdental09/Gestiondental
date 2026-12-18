@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-test('Android e iPhone: sin vista previa de voz en paralelo con la grabación', () => {
+test('Android e iPhone: la vista en vivo comparte la pista y evita un segundo micrófono', () => {
   const engine = readFileSync(new URL('../lib/dictation/audio-transcription.ts', import.meta.url), 'utf8');
-  const preview = engine.slice(engine.indexOf('const startLivePreview'), engine.indexOf('new Recognition()'));
-  assert.match(preview, /!hasLivePreview\(\)/);
-  assert.match(engine, /hasLivePreview = \(\) => !IS_IOS && .*Android/);
+  const live = readFileSync(new URL('../lib/dictation/live-transcription-preview.ts', import.meta.url), 'utf8');
+  const browser = engine.slice(engine.indexOf('const startBrowserPreview'), engine.indexOf('new Recognition()'));
+  assert.match(browser, /!canUseBrowserPreview\(\)/);
+  assert.match(engine, /canUseBrowserPreview = \(\) => !IS_IOS && .*Android/);
+  assert.match(engine, /openLiveTranscriptionPreview\(stream,/);
+  assert.match(live, /peer\.addTrack\(track, stream\)/);
+  assert.doesNotMatch(live, /getUserMedia/);
 });
 
 test('las respuestas dictadas se detienen por silencio del audio, sin depender del texto en vivo', () => {
