@@ -26,9 +26,10 @@ test("la ficha de la pieza se abre como hoja inferior en el celular y se cierra"
   assert.match(src, /e\.key==="Escape"&&!escapeTaken\([^;]*\)setSheetOpen\(false\)/);
 });
 
-test("cada pieza identifica la equivalencia chilena", () => {
-  assert.match(src, /title=\{`Chile \$\{chileCode\(tooth\)\}`\}[^>]*>\{chileCode\(tooth\)\}/);
-  assert.match(src, /Número gris = código Chile/);
+test("cada pieza muestra ambas nomenclaturas según la preferencia", () => {
+  assert.match(src, /dentalLabels\(tooth,preferredNumbering\)\.primary/);
+  assert.match(src, /dentalLabels\(tooth,preferredNumbering\)\.secondary/);
+  assert.match(src, /Número gris = equivalencia/);
 });
 
 test("la tira de piezas va limpia: sin marco ni fondo cuando no hay hallazgos", () => {
