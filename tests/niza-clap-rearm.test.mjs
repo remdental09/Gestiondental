@@ -15,7 +15,7 @@ function harness(getStream) {
   let nextFrame = 0, samples = quiet, wakes = 0, closes = 0, contexts = 0, requests = 0;
   const analyser = { fftSize: 2048, getFloatTimeDomainData: out => out.set(samples) };
   const context = {
-    state: "running",
+    state: "running", sampleRate: 48000,
     resume: async () => undefined,
     close: async () => { closes++; },
     createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
@@ -46,6 +46,7 @@ function harness(getStream) {
     frame(clap(), offset + 450);
     for (const t of [490, 520, 550]) frame(quiet, offset + t);
     frame(clap(), offset + 750);
+    frame(quiet, offset + 1000);
   };
   return { listener, snapshots, streams, frames, doubleClap, get wakes() { return wakes; },
     get closes() { return closes; }, get contexts() { return contexts; }, get requests() { return requests; } };
