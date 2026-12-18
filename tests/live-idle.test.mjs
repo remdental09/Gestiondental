@@ -170,3 +170,13 @@ test('un ruido sin palabras no borra la pregunta pendiente de Niza', async () =>
   assert.match(panel, /if \(heardWords\(message\)\) \{ awaitingAnswerRef\.current = false;/);
   assert.match(panel, /taskOpen = taskIsActive\(task, now\) && task\.at >= connectedAtRef\.current/);
 });
+
+test('un turno posterior a herramienta conserva la voz 45 segundos', () => {
+  assert.deepEqual(silenceVerdict(clock({now: 16000, lastActivityAt: 0, lastWorkAt: 0, afterTool: true})), {close:false});
+  assert.deepEqual(silenceVerdict(clock({now: 45000, lastActivityAt: 0, lastWorkAt: 0, afterTool: true})), {close:true, reason:'after_tool'});
+  assert.deepEqual(silenceVerdict(clock({now: 15000, lastActivityAt: 0, lastWorkAt: 0})), {close:true, reason:'idle'});
+});
+test('error de inicio conserva ventana de recuperación sin atribuir voz previa', () => {
+  assert.deepEqual(silenceVerdict(clock({now: 16000, startupRejected: true})), {close:false});
+  assert.deepEqual(silenceVerdict(clock({now: 45000, startupRejected: true})), {close:true, reason:'startup_error'});
+});
