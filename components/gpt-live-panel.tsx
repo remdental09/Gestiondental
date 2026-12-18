@@ -2,6 +2,7 @@ import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 "use client";
 
+import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
 import { APPOINTMENT_WHATSAPP, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
@@ -174,6 +175,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
   const appointmentCommunicationRef = useRef<AppointmentCommunication>(null);
+  const appointmentEmailSession = useRef(newAppointmentEmailSession());
   const [appointmentWhatsApp, setAppointmentWhatsApp] = useState<{url:string;patientName:string;day:string;time:string}|null>(null);
   const [visibleActivity, setVisibleActivity] = useState<{ label: string; phase: "working" | "finished"; notice?: string; lines?: string[] } | null>(null);
   const [mobileProgress, setMobileProgress] = useState<MobileProgress | null>(null);
@@ -1199,7 +1201,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
               const communicationBlocked = appointmentCommunicationBlocked(item.name,appointmentCommunicationRef.current,mobileDisplayRequestRef.current,utteranceRef.current,liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
-              const taskStop=retryReasoning||engineCall?undefined:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita, pregunta solo el dato faltante y usa prepare_appointment_whatsapp si pidió WhatsApp. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
+              const taskStop=retryReasoning||engineCall?undefined:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel) : undefined;
@@ -1250,6 +1252,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop)output=JSON.stringify(taskStop);
+              else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
+                const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+                output=JSON.stringify(await sendAppointmentEmail(callArgs,voiceApproved,appointmentEmailSession.current,active));
+              }
               else if (!retryReasoning && !engineCall && directCommunication) try {
                 if(item.name===APPOINTMENT_WHATSAPP){
                   const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(18000)}),r=>traceHttp(r.status));
