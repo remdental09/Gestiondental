@@ -146,3 +146,14 @@ test('guardar el presupuesto por orden del profesional no pide un segundo «sí�
   assert.match(src, /voiceApproved\|\|item\.name==="save_budget_draft"/);
   assert.match(src, /register_budget_payment/);
 });
+
+test("el borrador identifica cada prestación sin precio para preguntarla por voz",async()=>{
+ const {draftBudgetView,editVoiceBudget,LIVE_BUDGET_INSTRUCTION}=await import('../lib/live-budget.ts');
+ const rows=[{label:"Composite",amount:0},{label:"Control",amount:25000},{label:"Corona",amount:0}];
+ const view=draftBudgetView(7,"Plan",rows,"rev",null);
+ assert.deepEqual(view.missingPrices,[{index:0,label:"Composite"},{index:2,label:"Corona"}]);
+ assert.match(LIVE_BUDGET_INSTRUCTION,/pregunta al profesional cuánto costará/);
+ const edited=editVoiceBudget("Plan",rows,{operation:"update",index:0,row:{unitPrice:45000}});
+ assert.equal(edited.ok,true);
+ assert.deepEqual(draftBudgetView(7,"Plan",edited.items,"rev2",null).missingPrices,[{index:2,label:"Corona"}]);
+});
