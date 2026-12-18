@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { SPEAKDENT_TITLE } from "@/lib/browser-title";
 import { AndroidBack } from "@/components/android-back";
 import "@fontsource/fira-sans/latin-400.css";
 import "@fontsource/fira-sans/latin-500.css";
@@ -6,9 +7,9 @@ import "@fontsource/fira-sans/latin-600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SpeakDent",
+  title: SPEAKDENT_TITLE,
   description: "Ficha clínica odontológica gratuita para dentistas en Chile: evoluciones por voz, agenda, presupuestos y recetas.",
-  applicationName: "SpeakDent",
+  applicationName: SPEAKDENT_TITLE,
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

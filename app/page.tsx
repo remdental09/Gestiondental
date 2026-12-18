@@ -1,5 +1,6 @@
 "use client";
 import {FlowMeter,measure,ranked,remember,resetSequence} from "@/lib/visit-usage";
+import { SPEAKDENT_TITLE, speakDentTabTitle } from "@/lib/browser-title";
 import { sectionLabel } from "@/lib/speakdent-map";
 import { selectTreatment, treatmentRefs, treatmentIndex } from "@/lib/live-clinical-visit";
 
@@ -1029,7 +1030,7 @@ export default function Home(){
     return()=>window.removeEventListener("popstate",onPop);
   },[]);
   const tabPatientName=patient?.name;
-  useEffect(()=>{const base="Gestión Dental";const title=section==="Ficha clínica"&&tabPatientName?`${tabPatientName} · ${base}`:base;document.title=intakeAlerts.length?`(${intakeAlerts.length}) Preingreso · ${title}`:title;return ()=>{document.title=base}},[section,tabPatientName,intakeAlerts.length]);
+  useEffect(()=>{document.title=speakDentTabTitle(section,tabPatientName,intakeAlerts.length);return ()=>{document.title=SPEAKDENT_TITLE}},[section,tabPatientName,intakeAlerts.length]);
   const headerRef=useRef<HTMLElement|null>(null),[headerHeight,setHeaderHeight]=useState(76);
   useEffect(()=>{
     const element=headerRef.current;if(!element)return;
