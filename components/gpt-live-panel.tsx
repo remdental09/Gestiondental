@@ -2733,7 +2733,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
         {handoffStatus}
-        {reportMissing && voiceStatus === "connected" && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm sm:flex-row" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
           <button type="button" onClick={() => { changeZoom("in"); void zoomScreenWithImage("in"); }} aria-label="Agrandar la pantalla y la imagen abierta" title="Agrandar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>
