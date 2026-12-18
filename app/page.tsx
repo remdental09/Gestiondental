@@ -1012,6 +1012,8 @@ export default function Home(){
   useEffect(()=>{applyUrlRef.current=applyUrl},[applyUrl]);
   useEffect(()=>{
     if(loading||loadError||urlReadyRef.current)return;
+    const driveOutcome=new URLSearchParams(window.location.search).get("drive");
+    if(driveOutcome?.startsWith("calendar-notifications-")){try{window.sessionStorage.setItem("speakdent-calendar-notifications-result",driveOutcome)}catch{/* almacenamiento no disponible */}}
     const parsed=parseAppUrl(window.location.search);
     const view=applyUrlRef.current(parsed);
     // Normaliza la URL de entrada (p. ej. un id que no es de esta cuenta) sin crear una entrada de historial.
