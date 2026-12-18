@@ -289,6 +289,7 @@ export function ClinicalDictation({
   const [transcript, setTranscript] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [interim, setInterim] = useState("");
+  const [previewStatus, setPreviewStatus] = useState<"connecting" | "live" | "unavailable">("connecting");
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
   const voiceOriginRef = useRef(false);
@@ -469,7 +470,8 @@ export function ClinicalDictation({
     autoPending.current = true;
     heard.current = { text: transcript, interim: "" };
     engine.current.start(transcript, {
-      onStatus: (status) => { setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); if (status !== "error") setAudioRetry(null); },
+      onPreviewStatus: setPreviewStatus,
+      onStatus: (status) => { if (status === "starting") setPreviewStatus("connecting"); setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); if (status !== "error") setAudioRetry(null); },
       onTranscript: (text, spokenInterim) => {
         heard.current = { text, interim: spokenInterim };
         setTranscript(text);
@@ -1517,7 +1519,7 @@ export function ClinicalDictation({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="dictation-transcript-box" className="text-base font-semibold text-[#38304a]">Transcripción del dictado <span className="text-xs font-normal text-[#646072]">{literalFallback ? "(editable; este es el texto que se guardará)" : "(editable; se usa como referencia y no se incorpora tal cual a la evolución)"}</span></label>
-              {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#f8f2ed] px-3 py-1 text-xs font-semibold text-[#594775]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {hasLivePreview() ? "vista en vivo mientras hablas" : "el texto aparece al detener"}</span>}
+              {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#f8f2ed] px-3 py-1 text-xs font-semibold text-[#594775]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {previewStatus === "live" ? "texto en vivo" : previewStatus === "unavailable" || !hasLivePreview() ? "texto al detener" : "conectando vista previa"}</span>}
             </div>
             <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" disabled={structuring || saving || noteOnlyAttempt.current || savedSinceOpen.current} lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); if (literalFallback) { setPatientConfirmed(false); voiceRevisionRef.current.clear(); updateVoiceReceipt("proposal","Dictado literal editado; lee y confirma el texto actualizado."); } else { resetReview(); } setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
           </div>
