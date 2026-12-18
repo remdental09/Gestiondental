@@ -47,8 +47,12 @@ export type SilenceClock = {
   owesReply?: boolean;
   /** Hay una receta, certificado, ingreso o formulario a medio hacer en esta conversación (lib/live-task.ts). */
   taskOpen?: boolean;
+  /** La herramienta terminó en este turno, incluso si ya se oyó el resultado. */
+  afterTool?: boolean;
+  /** Rechazo al conectar antes de cualquier voz. */
+  startupRejected?: boolean;
 };
-export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" | "unanswered" | "no_report" | "task" };
+export type SilenceVerdict = { close: false } | { close: true; reason: "no_speech" | "idle" | "work_limit" | "unanswered" | "no_report" | "task" | "startup_error" | "after_tool" };
 
 // Aviso pendiente (15-dic-2026, segundo reporte de Luis: «me quedo callado esperando que termine y que me avise cuando
 // terminó, pero corta»). Si Niza trabajó después de lo último que dijo, todavía le debe al profesional el resultado: el
@@ -118,9 +122,13 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
     return now - since >= LIVE_WORK_MAX_SECONDS * 1000 ? { close: true, reason: "work_limit" } : { close: false };
   }
   const quietSince = Math.max(startedAt, lastActivityAt ?? startedAt, lastWorkAt ?? startedAt);
+  if (clock.startupRejected && lastActivityAt === null && !clock.afterTool && !clock.taskOpen && !clock.awaitingAnswer) {
+    return now - startedAt >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "startup_error" } : { close: false };
+  }
   if (clock.awaitingAnswer) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "unanswered" } : { close: false };
   if (clock.taskOpen) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "task" } : { close: false };
   if (clock.owesReport || clock.owesReply) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "no_report" } : { close: false };
+  if (clock.afterTool) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "after_tool" } : { close: false };
   if (lastActivityAt === null) return now - quietSince >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
   return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
 }
@@ -129,4 +137,21 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
 export function isSilenceBreaker(type: unknown): boolean {
   // Los eventos de control response.event, uso, reanudación y delegación no son voz.
   return typeof type === "string" && (/^session\.(input|output)_transcript\.(delta|done|completed)$/.test(type) || type === "session.output_audio.delta" || type === "input_audio_buffer.speech_started" || type === "input_audio_buffer.speech_stopped");
+}
+
+/** Solo etiquetas conocidas. El identificador del proveedor nunca sale al registro. */
+export function rejectedLiveSource(message: Record<string, unknown>): string {
+  const detail = message.error as { event_id?: unknown } | undefined;
+  for (const id of [message.client_event_id, detail?.event_id, message.event_id]) {
+    if (typeof id !== "string") continue;
+    if (id === "speakdent_greeting") return "saludo";
+    if (id.startsWith("speakdent_engine_")) return "motor";
+    if (id.startsWith("speakdent_reasoning_")) return "razonamiento";
+    if (id.startsWith("speakdent_continue_")) return "continuacion";
+  }
+  return "";
+}
+
+export function missingToolReport(now: number, finishedAt: number | null, voiceAt: number | null, working: boolean): boolean {
+  return !working && finishedAt !== null && now - finishedAt >= 12000 && nizaOwesReport(finishedAt, voiceAt);
 }

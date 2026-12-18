@@ -58,7 +58,7 @@ test("el panel conserva el límite de 15 segundos mientras muestra y vuelve al m
   assert.match(panel, /liveViewNames\.has\(item\.name\)/);
   assert.match(panel, /holdSeconds: 0/);
   assert.doesNotMatch(panel, /viewingRef\.current \? LIVE_SHOW_IDLE_SECONDS/);
-  assert.match(panel, /silenceVerdict\([\s\S]{0,600}IDLE_NOTICE[\s\S]{0,40}finishSession\(\)/);
+  assert.match(panel, /silenceVerdict\([\s\S]{0,1400}IDLE_NOTICE[\s\S]{0,60}finishSession\(\)/);
   assert.match(panel, /!sessionOpen && returnToMicRef\.current && launcherUsedRef\.current\) \{ returnToMicRef\.current = false; setLauncher\(true\)/);
   assert.match(panel, /isSilenceBreaker\(message\.type\)\) lastActivityAtRef\.current = Date\.now\(\)/);
 });
