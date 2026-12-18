@@ -1,3 +1,4 @@
+import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
 import { agendaBlockWriteGuard, AGENDA_BLOCK_RACE_ERROR, isAppointmentMinutes } from "@/lib/agenda-box";
@@ -924,6 +925,8 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const replacementTitle = string(input.replacementTitle, 180) || "Evolución clínica";
       const [note] = await db.select().from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!note) return error("Evolución no encontrada en esta ficha.", 404);
+      if ((input.expectedBody !== undefined && (typeof input.expectedBody !== "string" || input.expectedBody !== cleanStoredNoteBody(note.body))) ||
+          (input.expectedTitle !== undefined && input.expectedTitle !== note.title)) return error("La evolución cambió. Vuelve a leerla antes de continuar.", 409);
       if (note.status === "anulada") return error("Esta evolución ya estaba anulada.", 409);
       if (!await mayChangeEvolution(ownerId, evolutionId)) return error(NOT_AUTHOR, 403);
       const viewer = await getChatGPTUser();
@@ -958,8 +961,10 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if (input.confirm !== "eliminar") return error("Falta confirmar la eliminación.");
       const replacementBody = string(input.replacementBody, 30000);
       const replacementTitle = string(input.replacementTitle, 180) || "Evolución clínica";
-      const [note] = await db.select({ id: evolutions.id }).from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
+      const [note] = await db.select({ id: evolutions.id, body: evolutions.body, title: evolutions.title }).from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!note) return error("Evolución no encontrada en esta ficha.", 404);
+      if ((input.expectedBody !== undefined && (typeof input.expectedBody !== "string" || input.expectedBody !== cleanStoredNoteBody(note.body))) ||
+          (input.expectedTitle !== undefined && input.expectedTitle !== note.title)) return error("La evolución cambió. Vuelve a leerla antes de continuar.", 409);
       if (!await mayChangeEvolution(ownerId, evolutionId)) return error(NOT_AUTHOR, 403);
       const t = now();
       const archived = await archiveEvolution(ownerId, patientId, evolutionId, (await getChatGPTUser())?.email || ownerId, t);

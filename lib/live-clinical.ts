@@ -89,6 +89,13 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
         title: { type: "string", description: "Título corregido, si también hay que cambiarlo" },
       }, required: ["patientId", "evolutionId", "expectedBody", "body"], additionalProperties: false },
     }, {
+      type: "function", name: "remove_existing_evolution", strict: false,
+      description: "Anula o quita una evolución guardada solo por orden expresa. Busca paciente y evolución con list_patient_evolutions y get_evolution. Indica ID exacto y modo annul o delete. Para anular se requiere motivo. Lee la pregunta y ejecuta solo tras el sí con confirmationId. Relee el resultado y revisa los cambios vinculados. Si no está claro cuál evolución o qué modo quiere, pregunta.",
+      parameters: { type: "object", properties: {
+        patientId: {type:"integer", minimum:1}, evolutionId:{type:"integer",minimum:1},
+        mode:{type:"string",enum:["annul","delete"]}, reason:{type:"string"}, expectedBody:{type:"string"}, expectedTitle:{type:"string"}
+      }, required:["patientId","evolutionId","mode","expectedBody","expectedTitle"], additionalProperties:false },
+    }, {
       type: "function", name: "revise_current_draft", strict: false,
       description: "Corrige el borrador de evolución que Niza está mostrando antes de guardarlo. Reemplaza el texto del mismo borrador; no crea otro registro. Conserva todo el contenido no corregido.",
       parameters: { type: "object", properties: { expectedRevision: { type: "integer", minimum: 1 }, body: { type: "string", description: "Texto íntegro corregido del borrador" }, title: { type: "string", description: "Título corregido, si corresponde" } }, required: ["expectedRevision", "body"], additionalProperties: false },
