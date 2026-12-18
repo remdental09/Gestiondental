@@ -156,14 +156,14 @@ function redirectWithDriveStatus(request: Request, returnTo: string, status: str
   return new Response(null, { status: 302, headers });
 }
 
-export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUser) {
+export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUser, notificationAccount?: { id: string; email: string }) {
   const config = configuration();
-  const returnTo = safeReturnPath(request);
+  const returnTo = notificationAccount ? "/?seccion=configuracion" : safeReturnPath(request);
   if (!config.configured) return redirectWithDriveStatus(request, returnTo, "not-configured");
 
   const state = randomToken(24);
   const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(user.userId))));
-  const stateValue = state + "." + base64Url(encoder.encode(returnTo)) + "." + ownerTag;
+  const stateValue = state + "." + base64Url(encoder.encode(returnTo)) + "." + ownerTag + (notificationAccount ? "." + base64Url(encoder.encode(notificationAccount.id)) : "");
   const verifier = randomToken(48);
   const redirectUri = new URL("/api/drive/callback", request.url).toString();
   const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(verifier))));
@@ -176,12 +176,13 @@ export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUse
   const mailMode = !calendarMode && new URL(request.url).searchParams.get("mail") === "1";
   // ?withCalendar=1 (registro): un solo consentimiento para Drive y Calendar.
   const withCalendar = !calendarMode && new URL(request.url).searchParams.get("withCalendar") === "1";
-  authorization.searchParams.set("scope", mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : ""));
+  authorization.searchParams.set("scope", notificationAccount ? "openid email " + CALENDAR_LIST_SCOPE : mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : ""));
   authorization.searchParams.set("access_type", "offline");
-  authorization.searchParams.set("include_granted_scopes", "true");
+  if (!notificationAccount) authorization.searchParams.set("include_granted_scopes", "true");
   // ?auto=1 (registro): Google parte con la misma cuenta con que se entró y no muestra el selector de cuentas.
   const auto = new URL(request.url).searchParams.get("auto") === "1" && new URL(request.url).searchParams.get("mirror") !== "1";
-  if (auto && user.email) authorization.searchParams.set("login_hint", user.email);
+  if (notificationAccount) authorization.searchParams.set("login_hint", notificationAccount.email);
+  else if (auto && user.email) authorization.searchParams.set("login_hint", user.email);
   authorization.searchParams.set("prompt", auto && user.email ? "consent" : "consent select_account");
   authorization.searchParams.set("state", stateValue);
   authorization.searchParams.set("code_challenge", challenge);
@@ -192,8 +193,8 @@ export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUse
   headers.append("Set-Cookie", "__Host-gd-drive-verifier=" + verifier + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
   // ?mirror=1 conecta una segunda cuenta de Google Drive como copia adicional, sin reemplazar la principal.
   // ?calendar=1 conecta el Google Calendar de cualquier cuenta (solo lectura), sin tocar Drive.
-  headers.append("Set-Cookie", "__Host-gd-drive-mode=" + (mailMode ? "mail" : calendarMode ? "calendar" : new URL(request.url).searchParams.get("mirror") === "1" ? "mirror" : withCalendar ? "primary-calendar" : "primary") + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
-  return new Response(null, { status: 302, headers });
+  headers.append("Set-Cookie", "__Host-gd-drive-mode=" + (notificationAccount ? "calendar-notifications" : mailMode ? "mail" : calendarMode ? "calendar" : new URL(request.url).searchParams.get("mirror") === "1" ? "mirror" : withCalendar ? "primary-calendar" : "primary") + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
+  return new Response(null, { status: notificationAccount ? 303 : 302, headers });
 }
 
 async function deriveTokenKey(ownerId: string, clientSecret: string) {
@@ -237,12 +238,15 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
   const returnedError = url.searchParams.get("error");
   const origin = url.origin;
 
-  if (returnedError) return redirectWithDriveStatus(request, "/", "denied", true);
+  if (returnedError) return cookieValue(request, "__Host-gd-drive-mode") === "calendar-notifications"
+    ? redirectWithDriveStatus(request, "/?seccion=configuracion", "calendar-notifications-denied", true)
+    : redirectWithDriveStatus(request, "/", "denied", true);
   if (!config.configured) return redirectWithDriveStatus(request, "/", "not-configured", true);
   if (!code || !state || !verifier || state !== stateCookie) return redirectWithDriveStatus(request, "/", "error", true);
 
   const stateParts = state.split(".");
-  if (stateParts.length !== 3) return redirectWithDriveStatus(request, "/", "error", true);
+  const notificationsMode = cookieValue(request, "__Host-gd-drive-mode") === "calendar-notifications";
+  if (stateParts.length !== (notificationsMode ? 4 : 3)) return redirectWithDriveStatus(request, "/", "error", true);
   const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(user.userId))));
   if (ownerTag !== stateParts[2]) return redirectWithDriveStatus(request, "/", "error", true);
   let returnTo = "/";
@@ -269,7 +273,24 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
     });
     if (!tokenResponse.ok) throw new Error("Google no pudo completar la autorización.");
     const tokens = await tokenResponse.json() as GoogleTokens;
-    if (!tokens.access_token || !tokens.refresh_token) throw new Error("Google no entregó autorización permanente para Drive.");
+    if (!tokens.access_token) throw new Error("Google no entregó autorización.");
+    if (notificationsMode) {
+      if (!(tokens.scope || "").split(/\s+/).includes(CALENDAR_LIST_SCOPE)) return redirectWithDriveStatus(request, returnTo, "calendar-notifications-scope-missing", true);
+      let targetId = "";
+      try { targetId = new TextDecoder().decode(fromBase64Url(stateParts[3])); } catch { /* se valida abajo */ }
+      const target = await notificationCalendarAccount(user.userId, targetId);
+      const who = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: "Bearer " + tokens.access_token } });
+      const person = who.ok ? await who.json() as { sub?: string; email_verified?: boolean } : {};
+      if (!target || person.sub !== target.id || person.email_verified === false) return redirectWithDriveStatus(request, returnTo, "calendar-notifications-account-mismatch", true);
+      try {
+        const { disableCalendarCreationEmail } = await import("@/lib/google-calendar-notifications");
+        const result = await disableCalendarCreationEmail(tokens.access_token);
+        return redirectWithDriveStatus(request, returnTo, result === "disabled" ? "calendar-notifications-disabled" : "calendar-notifications-already-off", true);
+      } catch {
+        return redirectWithDriveStatus(request, returnTo, "calendar-notifications-error", true);
+      }
+    }
+    if (!tokens.refresh_token) throw new Error("Google no entregó autorización permanente para Drive.");
     if (cookieValue(request, "__Host-gd-drive-mode") === "mail") {
       if (!(tokens.scope || "").split(/\s+/).includes(GMAIL_SEND_SCOPE)) return redirectWithDriveStatus(request, returnTo, "mail-scope-missing", true);
       const who = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: "Bearer " + tokens.access_token } });
@@ -336,7 +357,7 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
     }
     return redirectWithDriveStatus(request, returnTo, "connected", true);
   } catch {
-    return redirectWithDriveStatus(request, returnTo, "error", true);
+    return redirectWithDriveStatus(request, returnTo, notificationsMode ? "calendar-notifications-error" : "error", true);
   }
 }
 
@@ -1277,6 +1298,7 @@ export async function syncDriveMirrors(user: ChatGPTUser, source: "manual" | "cr
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 /** Crear y modificar citas en el calendario (sin acceso a borrar calendarios ni a ajustes). */
 const CALENDAR_WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist";
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 type CalendarConnection = { owner_id: string; google_sub: string; google_email: string; refresh_token_ciphertext: string; connected_at: string; last_sync_at: string | null; last_result: string | null; ok: number; can_write?: number };
 
@@ -1288,6 +1310,20 @@ async function ensureCalendarTable() {
   try { await database().prepare("ALTER TABLE google_calendar_connections ADD COLUMN can_write INTEGER NOT NULL DEFAULT 0").run(); } catch { /* la columna ya existe */ }
   await database().prepare("CREATE TABLE IF NOT EXISTS calendar_choices (owner_id TEXT NOT NULL, google_sub TEXT NOT NULL, calendar_id TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', is_primary INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner_id, google_sub, calendar_id))").run();
   await database().prepare("CREATE TABLE IF NOT EXISTS appointment_google_events (owner_id TEXT NOT NULL, appointment_id INTEGER NOT NULL, google_sub TEXT NOT NULL, calendar_id TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (owner_id, appointment_id))").run();
+}
+
+async function notificationCalendarAccount(ownerId: string, id: string): Promise<{ id: string; email: string } | null> {
+  if (!/^[A-Za-z0-9_-]{1,255}$/.test(id)) return null;
+  await ensureCalendarTable();
+  const row = await database().prepare("SELECT google_sub, google_email FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, id).first<{ google_sub: string; google_email: string }>();
+  return row ? { id: row.google_sub, email: row.google_email } : null;
+}
+
+/** Solo autoriza el cambio de avisos de una cuenta ya vinculada a este espacio. */
+export async function beginCalendarNotificationsConnect(request: Request, user: ChatGPTUser, accountId: string) {
+  const account = await notificationCalendarAccount(user.userId, accountId);
+  if (!account) return new Response("Cuenta de calendario no vinculada.", { status: 404 });
+  return beginGoogleDriveConnect(request, user, account);
 }
 
 async function saveCalendarConnection(ownerId: string, googleSub: string, email: string, refreshToken: string, clientSecret: string, canWrite = false) {

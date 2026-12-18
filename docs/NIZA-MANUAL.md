@@ -218,7 +218,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | Imagenología recibida | `—` | radiografías e informes recibidos por correo, pendientes de asignar | imagenes recibidas, radiografias recibidas, bandeja de imagenes |
 | Exámenes y pases | `—` | exámenes médicos y pases recibidos, pendientes de asignar | examenes, pases, interconsultas, examenes medicos |
 | Aranceles | `—` | precios y prestaciones propias | precios, prestaciones, valores |
-| Configuración | `—` | clínica, equipo, perfil, conexiones y consumo de Niza | ajustes, configuracion, perfil |
+| Configuración | `/?seccion=configuracion` | clínica, equipo, perfil, conexiones y consumo de Niza | ajustes, configuracion, perfil |
 | Documentación | `/?seccion=documentos` | últimos documentos emitidos y crear recetas, órdenes, certificados y consentimientos | documentos, recetas, certificados, consentimientos |
 | Inventario | `—` | insumos y stock de la clínica | stock, insumos |
 
