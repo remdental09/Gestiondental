@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { transcribeDentalAudio } from '../lib/dictation/openai-transcription.ts';
+import { boundedTranscriptionKeywords, transcribeDentalAudio } from '../lib/dictation/openai-transcription.ts';
 import { transcriptionKeywords, parseTranscriptionVocabulary, dentalDictionary, dentalDictionaryHints, DENTAL_SPEECH_HINTS } from '../lib/dictation/dental-lexicon.ts';
 import { IMPLANT_BRANDS } from '../lib/dictation/implant-brands.ts';
 import { inventedTerms, buildReport } from '../scripts/stt-bench-lib.mjs';
@@ -54,13 +54,18 @@ test('si el proveedor rechaza la lista amplia, reintenta una vez con las pistas 
   } });
   assert.equal(forms.length, 2);
   assert.equal(result.vocabulary, 'base');
-  assert.equal(forms[1].getAll('keywords[]').length, transcriptionKeywords('base').length);
+  assert.deepEqual(forms[1].getAll('keywords[]'), boundedTranscriptionKeywords(transcriptionKeywords('base'), [], 32));
+  assert.ok(forms[1].getAll('keywords[]').length < forms[0].getAll('keywords[]').length);
 });
 
-test('con vocabulario base un 400 no se reintenta', async () => {
+test('con vocabulario base un 400 sin parámetro se reintenta una sola vez sin contexto', async () => {
   let calls = 0;
-  await assert.rejects(transcribeDentalAudio(audio(), 'secret', { vocabulary: 'base', fetcher: async () => { calls++; return new Response('', { status: 400 }); } }), /no aceptó/);
-  assert.equal(calls, 1);
+  await assert.rejects(transcribeDentalAudio(audio(), 'secret', { vocabulary: 'base', fetcher: async (_url, init) => {
+    calls++;
+    if (calls === 2) assert.deepEqual([...init.body.keys()].sort(), ['file', 'model', 'response_format']);
+    return new Response('', { status: 400 });
+  } }), /no aceptó/);
+  assert.equal(calls, 2);
 });
 
 test('el diccionario de la redacción incluye el glosario nuevo y la regla de formas habladas', () => {

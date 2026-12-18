@@ -1,5 +1,7 @@
 # Estado del proyecto
 
+- El dictado limita las pistas de vocabulario enviadas a OpenAI y reintenta una vez sin contexto opcional ante un rechazo HTTP 400 sin parámetro. Conserva el audio original para reintentos manuales. La verificación con voz real queda pendiente.
+
 - La escucha de dos aplausos filtra transitorios con voz cercana y espera una breve confirmación de silencio antes de despertar. La detección es local y conserva la reactivación tras cada conversación.
 
 - La activación de Niza con dos aplausos se rearma al terminar cada conversación si el usuario dejó la escucha habilitada. Durante la conversación y al ocultar la app se libera el micrófono de espera. «Dormir a Niza» desactiva la escucha.

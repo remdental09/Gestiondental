@@ -1,9 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { transcribeDentalAudio, MAX_AUDIO_BYTES } from '../lib/dictation/openai-transcription.ts';
+import { boundedTranscriptionKeywords, transcribeDentalAudio, MAX_AUDIO_BYTES } from '../lib/dictation/openai-transcription.ts';
+import { transcriptionKeywords } from '../lib/dictation/dental-lexicon.ts';
 import { createAudioTranscription } from '../lib/dictation/audio-transcription.ts';
 
 const audio = () => new Blob([new Uint8Array(500)], { type: 'audio/webm;codecs=opus' });
+
+test('el contexto prioriza términos personales y limita las pistas de la solicitud', () => {
+  const keywords = boundedTranscriptionKeywords(transcriptionKeywords('amplio'), ['Término personal', 'término personal', '<inseguro>', 'x'.repeat(81)]);
+  assert.ok(keywords.length <= 64);
+  assert.equal(keywords[0], 'Término personal');
+  assert.equal(keywords.filter(k => k.toLowerCase() === 'término personal').length, 1);
+  assert.ok(keywords.includes('destartraje subgingival'));
+  assert.ok(keywords.includes('dígito verificador'));
+  assert.ok(keywords.every(k => k.length <= 80 && !/[<>\r\n]/.test(k)));
+});
+
+test('un HTTP 400 sin parámetro reintenta el mismo audio sin contexto opcional', async () => {
+  const requests = [];
+  const result = await transcribeDentalAudio(audio(), 'secret', { fetcher: async (_url, init) => {
+    requests.push(init);
+    return requests.length === 1
+      ? Response.json({ error: { type: 'invalid_request_error', code: null, param: null } }, { status: 400 })
+      : Response.json({ text: 'Control de prueba.' });
+  } });
+  assert.equal(result.text, 'Control de prueba.');
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].signal, requests[1].signal);
+  assert.ok(requests[0].body.getAll('keywords[]').length <= 64);
+  assert.deepEqual([...requests[1].body.keys()].sort(), ['file', 'model', 'response_format']);
+  assert.equal(requests[1].body.get('model'), 'gpt-transcribe');
+  assert.equal(requests[1].body.get('file').size, requests[0].body.get('file').size);
+  assert.equal(result.vocabulary, undefined);
+});
+
+test('un audio inválido o un fallo de credenciales no se reintenta sin contexto', async () => {
+  for (const [status, code] of [[400, 'invalid_audio'], [401, 'invalid_api_key']]) {
+    let calls = 0;
+    await assert.rejects(transcribeDentalAudio(audio(), 'secret', { fetcher: async () => {
+      calls++;
+      return Response.json({ error: { code, param: 'file' } }, { status });
+    } }));
+    assert.equal(calls, 1);
+  }
+});
 test('server sends audio with dental context and Spanish hints, never the secret in the form', async () => {
   let request;
   const result = await transcribeDentalAudio(audio(), 'test-secret', { fetcher: async (url, init) => { request = { url, init }; return Response.json({ text: 'Destartraje subgingival en seis sextantes.' }); } });
