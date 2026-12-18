@@ -1804,6 +1804,36 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     setReviewMessage("Borrador corregido. Revisa el texto antes de guardarlo.");
                     output = JSON.stringify({updated:true,message:"Corregí el mismo borrador, sin crear una evolución."});
                   }
+                } else if (item.name === "remove_existing_evolution") {
+                  const patientId=Number(callArgs.patientId), evolutionId=Number(callArgs.evolutionId), mode=callArgs.mode;
+                  const reason=typeof callArgs.reason==="string"?callArgs.reason.trim():"";
+                  if(!Number.isSafeInteger(patientId)||patientId<=0||!Number.isSafeInteger(evolutionId)||evolutionId<=0||(mode!=="annul"&&mode!=="delete")||(mode==="annul"&&reason.length<3)||typeof callArgs.expectedBody!=="string"||typeof callArgs.expectedTitle!=="string"){
+                    output=JSON.stringify({done:false,message:"Indica ficha, evolución, si quieres anular o quitar y, para anular, el motivo."});
+                  } else {
+                    const read=async()=>{
+                      const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})});
+                      if(!response.ok)throw Error("No se pudo leer la evolución.");
+                      return await response.json() as {found?:boolean;evolution?:{id:number;patientId:number;title:string;body:string;clinicalDate:string;status:string}};
+                    };
+                    const before=await read(), note=before.evolution;
+                    if(!before.found||!note||note.id!==evolutionId||note.patientId!==patientId||note.status==="anulada")output=JSON.stringify({done:false,message:"No encontré la evolución vigente en esa ficha."});
+                    else if(note.body!==callArgs.expectedBody||note.title!==callArgs.expectedTitle)output=JSON.stringify({done:false,message:"La evolución cambió. Relee el registro antes de continuar."});
+                    else if(!voiceApproved)output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,`¿Confirmas ${mode==="annul"?"anular":"quitar de la ficha"} la evolución «${note.title}» del ${note.clinicalDate}${mode==="annul"?" por "+reason:""}? Se revisarán los cambios vinculados.`));
+                    else {
+                      const action=mode==="annul"?"annulEvolution":"deleteEvolution";
+                      try{
+                        const response=await fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,patientId,evolutionId,expectedBody:note.body,expectedTitle:note.title,...(mode==="annul"?{reason}:{confirm:"eliminar"})})});
+                        const result=await response.json() as {error?:string;annulled?:{id:number};deleted?:{id:number};revertedTeeth?:unknown;revertedLinks?:unknown};
+                        if(!response.ok)output=JSON.stringify({done:false,message:result.error||"No se pudo completar la acción."});
+                        else {
+                          const after=await read();
+                          const verified=mode==="annul"?after.found===true&&after.evolution?.status==="anulada":after.found===false;
+                          window.dispatchEvent(new Event("gd-clinical-updated"));
+                          output=JSON.stringify({done:verified,verified,uncertain:!verified,mode,message:verified?"Evolución actualizada y releída. Revisa los cambios vinculados en el odontograma.":"No pude verificar el resultado. Revisa la ficha antes de repetir."});
+                        }
+                      }catch{output=JSON.stringify({done:false,uncertain:true,message:"No pude verificar el resultado. Revisa la ficha antes de repetir."});}
+                    }
+                  }
                 } else if (item.name === "revise_existing_evolution") {
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;evolutionId?:unknown;expectedBody?:unknown;body?:unknown;title?:unknown};
                   const patientId = Number(args.patientId), evolutionId = Number(args.evolutionId);
