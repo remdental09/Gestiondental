@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { isAppointmentMinutes } from "@/lib/agenda-box";
+import { isBlockGoogleEvent, type BlockGoogleEvent } from "@/lib/agenda-block-google";
 import type { ChatGPTUser } from "@/app/chatgpt-auth";
 import { attachmentFileName, signatureFileName, signatureImageBytes } from "@/lib/attachment-name";
 import { BACKUP_QUERIES, DRIVE_BACKUP_MAX_PER_RUN, MIRROR_COPY_QUERIES, MIRROR_RESERVE_QUERIES, SNAPSHOT_QUERIES, affordablePage, fairQueryShare, fairShare, nextCursor, queryBudget, rotateOwners, runClock, type QueryBudget } from "@/lib/drive-backup-rotation";
@@ -1297,6 +1298,8 @@ async function saveCalendarConnection(ownerId: string, googleSub: string, email:
     "ON CONFLICT(owner_id, google_sub) DO UPDATE SET google_email = excluded.google_email, refresh_token_ciphertext = excluded.refresh_token_ciphertext, can_write = excluded.can_write"
   ).bind(ownerId, googleSub, email, await encryptRefreshToken(ownerId, refreshToken, clientSecret), stamp, canWrite ? 1 : 0).run();
   await syncGoogleCalendars(ownerId).catch(() => undefined);
+  const { retryAgendaBlockGoogleSync } = await import("@/app/agenda-block-google");
+  await retryAgendaBlockGoogleSync(ownerId).catch(() => undefined);
 }
 
 /**
@@ -1333,6 +1336,33 @@ async function firstWritableCalendar(rows: CalendarConnection[]): Promise<Calend
   return undefined;
 }
 
+/** Destino de bloqueos: calendario principal de la misma cuenta usada para escribir citas.
+ * Una vez enlazado, nunca se cambia de cuenta automáticamente. */
+export async function agendaBlockGoogleAccess(ownerId: string, target?: { googleSub: string; calendarId: string }): Promise<
+  { status: "ok"; accessToken: string; googleSub: string; calendarId: string } |
+  { status: "sin_conexion" | "solo_lectura" | "error" }> {
+  const config = configuration();
+  if (!config.configured) return { status: "sin_conexion" };
+  try {
+    await ensureCalendarTable();
+    const query = target
+      ? database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id=? AND google_sub=?").bind(ownerId, target.googleSub)
+      : database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id=? ORDER BY connected_at").bind(ownerId);
+    const { results } = await query.all<CalendarConnection>();
+    if (!results.length) return { status: "sin_conexion" };
+    const row = await firstWritableCalendar(results);
+    if (!row) return { status: "solo_lectura" };
+    const accessToken = await getAccessToken({ userId: ownerId, displayName: "", email: row.google_email, fullName: null }, row as unknown as DriveConnection, config.clientSecret);
+    const calendarId = target?.calendarId ?? (await googleApi<{ id: string }>(accessToken,
+      "https://www.googleapis.com/calendar/v3/calendars/primary?fields=id", { signal: AbortSignal.timeout(5000) })).id;
+    if (!calendarId) return { status: "error" };
+    const calendar = await googleApi<{ accessRole?: string }>(accessToken,
+      "https://www.googleapis.com/calendar/v3/users/me/calendarList/" + encodeURIComponent(calendarId) + "?fields=accessRole", { signal: AbortSignal.timeout(5000) });
+    if (calendar.accessRole !== "writer" && calendar.accessRole !== "owner") return { status: "solo_lectura" };
+    return { status: "ok", accessToken, googleSub: row.google_sub, calendarId };
+  } catch { return { status: "error" }; }
+}
+
 export async function listCalendarConnections(ownerId: string) {
   await ensureCalendarTable();
   const { results } = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? ORDER BY connected_at").bind(ownerId).all<CalendarConnection>();
@@ -1359,7 +1389,7 @@ export async function removeCalendarConnection(ownerId: string, googleSub: strin
   await database().prepare("UPDATE calendar_events SET status = 'cancelled', imported_at = ? WHERE owner_id = ? AND calendar_id LIKE ?").bind(now(), ownerId, "g:" + googleSub + ":%").run();
 }
 
-type GoogleEvent = { id?: string; status?: string; summary?: string; description?: string; attendees?: Array<{ email?: string; self?: boolean; resource?: boolean }>; updated?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+type GoogleEvent = BlockGoogleEvent & { description?: string; attendees?: Array<{ email?: string; self?: boolean; resource?: boolean }>; updated?: string };
 
 export type LiveGoogleAgendaRow = { calendarKey: string; eventId: string; calendarUid?: string; title: string; start: string; end: string };
 
@@ -1393,12 +1423,12 @@ export async function readLiveGoogleAgenda(ownerId: string, from: string, to: st
       const events: LiveGoogleAgendaRow[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 2; page++) {
-        const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "500", showDeleted: "false", fields: "nextPageToken,items(id,iCalUID,summary,status,start(dateTime),end(dateTime))" });
+        const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "500", showDeleted: "false", fields: "nextPageToken,items(id,iCalUID,summary,status,start(dateTime),end(dateTime),recurringEventId,extendedProperties(private))" });
         if (cursor) params.set("pageToken", cursor);
         const result = await googleApi<{ items?: Array<GoogleEvent & { iCalUID?: string }>; nextPageToken?: string }>(token,
           "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(choice.calendar_id) + "/events?" + params, { signal: AbortSignal.timeout(3500) });
         for (const item of result.items ?? []) {
-          if (!item.id || !item.start?.dateTime || !item.end?.dateTime || item.status === "cancelled" || linked.has(JSON.stringify([calendarKey, item.id]))) continue;
+          if (isBlockGoogleEvent(item) || !item.id || !item.start?.dateTime || !item.end?.dateTime || item.status === "cancelled" || linked.has(JSON.stringify([calendarKey, item.id]))) continue;
           events.push({ calendarKey, eventId: item.id, calendarUid: item.iCalUID, title: (item.summary || "(sin título)").slice(0, 300), start: item.start.dateTime, end: item.end.dateTime });
         }
         cursor = result.nextPageToken;
@@ -1453,10 +1483,10 @@ export async function syncGoogleCalendars(ownerId?: string) {
       const stamp = now();
       let count = 0;
       for (const cal of calendars) {
-        const params = new URLSearchParams({ timeMin: win.fromIso, timeMax: win.toIso, singleEvents: "true", orderBy: "startTime", maxResults: "2500", showDeleted: "false", fields: "items(id,status,summary,description,attendees(email,self,resource),updated,start,end)" });
+        const params = new URLSearchParams({ timeMin: win.fromIso, timeMax: win.toIso, singleEvents: "true", orderBy: "startTime", maxResults: "2500", showDeleted: "false", fields: "items(id,status,summary,description,attendees(email,self,resource),updated,start,end,recurringEventId,extendedProperties(private))" });
         const events = await googleApi<{ items?: GoogleEvent[] }>(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal.id) + "/events?" + params.toString());
         const calendarId = "g:" + row.google_sub + ":" + cal.id;
-        const rows = (events.items ?? []).filter(e => e.id && (e.start?.dateTime || e.start?.date));
+        const rows = (events.items ?? []).filter(e => !isBlockGoogleEvent(e) && e.id && (e.start?.dateTime || e.start?.date));
         const stmts = rows.map(e => {
           const allDay = !e.start?.dateTime;
           const startAt = e.start?.dateTime ? new Date(e.start.dateTime).toISOString() : e.start!.date! + "T03:00:00.000Z";
@@ -1885,7 +1915,7 @@ export async function appointmentGoogleSyncState(ownerId: string, appointmentId:
   return link ? "ok" : "sin-conexion";
 }
 
-type TwoWayGoogleEvent = { id?: string; status?: string; updated?: string; summary?: string; iCalUID?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+type TwoWayGoogleEvent = BlockGoogleEvent & { updated?: string; iCalUID?: string };
 const googleCalendarIdOf = (calendarKey: string) => calendarKey.split(":").slice(2).join(":");
 
 /**
@@ -2011,7 +2041,7 @@ export async function syncAppEventsFromGoogle(ownerId?: string, options: { onDem
         if (!syncToken && !pageToken && cal.primary && state.sync_token) syncToken = state.sync_token;
         let restarted = false, finished = false;
         while (budget > 0) {
-          const params = new URLSearchParams({ showDeleted: "true", maxResults: syncToken ? "250" : "2500", fields: "items(id,status,updated,summary,iCalUID,location,start,end),nextPageToken,nextSyncToken" });
+          const params = new URLSearchParams({ showDeleted: "true", maxResults: syncToken ? "250" : "2500", fields: "items(id,status,updated,etag,summary,iCalUID,location,start,end,recurrence,recurringEventId,originalStartTime,extendedProperties(private)),nextPageToken,nextSyncToken" });
           if (syncToken) params.set("syncToken", syncToken);
           if (pageToken) params.set("pageToken", pageToken);
           const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal.id) + "/events?" + params.toString(), { headers: { Authorization: "Bearer " + token } });
@@ -2028,7 +2058,12 @@ export async function syncAppEventsFromGoogle(ownerId?: string, options: { onDem
         if (!finished) partial = true;
         cursors.push({ calendarId: cal.id, cursor: { sync_token: syncToken, page_token: pageToken } });
       }
-      const applied = await twoWay.applyGoogleEvents(row.owner_id, row.google_sub, seen);
+      const blocks = seen.filter(item => isBlockGoogleEvent(item.event));
+      if (blocks.length) {
+        const { applyBlockGoogleExceptions } = await import("@/app/agenda-block-google");
+        await applyBlockGoogleExceptions(row.owner_id, row.google_sub, blocks);
+      }
+      const applied = await twoWay.applyGoogleEvents(row.owner_id, row.google_sub, seen.filter(item => !isBlockGoogleEvent(item.event)));
       // Los tokens se guardan después de aplicar: si algo falla antes (o quedaron citas nuevas por importar), la próxima pasada vuelve a leer lo mismo.
       if (!applied.deferred) for (const item of cursors) await twoWay.writeCursor(row.owner_id, row.google_sub, item.calendarId, item.cursor);
       else partial = true;

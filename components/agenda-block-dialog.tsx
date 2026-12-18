@@ -12,6 +12,14 @@ import { blocksOn, checkBlock, toClock, toMinutes, type AgendaBlock } from "@/li
 export type AgendaBlockSeed = { day: string; time?: string; minutes?: number; box?: string };
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const inputClass = "h-10 w-full rounded-xl border border-[#e8ded5] bg-white px-2";
+const googleSyncLabels: Record<string, string> = {
+  sincronizado: "Google Calendar sincronizado.",
+  sin_conexion: "Google Calendar sin conexión.",
+  solo_lectura: "Google Calendar requiere permiso de escritura.",
+  conflicto: "Hay un conflicto con Google Calendar. Revisa el bloqueo.",
+  error: "Google Calendar no respondió. Se reintentará.",
+};
+const googleSyncLabel = (status?: string) => googleSyncLabels[status ?? ""] ?? "Google Calendar pendiente de sincronización.";
 export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; onClose: () => void }) {
   const [day, setDay] = useState(seed.day);
   const [allDay, setAllDay] = useState(!seed.time);
@@ -38,10 +46,10 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
     lock.current = true; setBusy(true); setError(""); setMessage("");
     try {
       const res = await fetch("/api/agenda-box", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const value = await res.json().catch(() => null) as { block?: AgendaBlock; ok?: boolean; error?: string } | null;
+      const value = await res.json().catch(() => null) as { block?: AgendaBlock; ok?: boolean; error?: string; googleSync?: string } | null;
       if (!res.ok || !value || (!value.block && value.ok !== true)) throw new Error(value?.error || "No se pudo verificar la operación.");
       window.dispatchEvent(new Event(AGENDA_CHANGED));
-      setMessage(success);
+      setMessage(success + " " + googleSyncLabel(value.googleSync));
       return true;
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo realizar la operación. Revisa los bloqueos antes de repetir."); return false; }
     finally { lock.current = false; setBusy(false); }
@@ -74,7 +82,7 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
       {message && <p role="status" className="text-sm font-medium text-emerald-800">{message}</p>}
       <section className="space-y-2 border-t pt-3" aria-label="Bloqueos del día inicial">
         <h3 className="font-semibold">Bloqueos del día inicial</h3>
-        {data.loaded ? active.length ? active.map(b => <article key={b.id} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"><p className="font-semibold">{b.start}–{b.end} · {b.reason}</p><p>{agendaBlockLabel(b, data.boxes, data.professionals)}{b.repeat !== "none" ? " · Recurrente" : ""}</p><div className="mt-2 flex flex-wrap gap-2">{b.repeat !== "none" && <Button size="sm" variant="outline" disabled={busy || day < today()} onClick={() => void remove(b, true)}>Liberar solo este día</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(b, false)}>{b.repeat === "none" ? "Desbloquear" : "Quitar toda la serie"}</Button></div></article>) : <p className="text-sm text-muted-foreground">No hay bloqueos para esta fecha.</p> : <p className="text-sm text-muted-foreground">{data.error ? "Lectura no disponible" : "Cargando bloqueos…"}</p>}
+        {data.loaded ? active.length ? active.map(b => <article key={b.id} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"><p className="font-semibold">{b.start}–{b.end} · {b.reason}</p><p>{agendaBlockLabel(b, data.boxes, data.professionals)}{b.repeat !== "none" ? " · Recurrente" : ""}</p><p className="text-xs">{googleSyncLabel(b.googleSync)}</p><div className="mt-2 flex flex-wrap gap-2">{b.repeat !== "none" && <Button size="sm" variant="outline" disabled={busy || day < today()} onClick={() => void remove(b, true)}>Liberar solo este día</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(b, false)}>{b.repeat === "none" ? "Desbloquear" : "Quitar toda la serie"}</Button></div></article>) : <p className="text-sm text-muted-foreground">No hay bloqueos para esta fecha.</p> : <p className="text-sm text-muted-foreground">{data.error ? "Lectura no disponible" : "Cargando bloqueos…"}</p>}
       </section>
     </div>
     <DialogFooter><Button variant="outline" disabled={busy} onClick={onClose}>Volver a la agenda</Button><Button type="button" className="bg-[#a43542] hover:bg-[#8c2c38]" disabled={busy || !canSave} onClick={() => void save()}>{busy ? "Guardando…" : "Guardar bloqueo"}</Button></DialogFooter>

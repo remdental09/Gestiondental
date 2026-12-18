@@ -85,7 +85,8 @@ export const durationOptions = (current?: number) => current && isAppointmentMin
 export const durationLabel = (m: number) => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 
 export type BoxSchedule = { id: number; boxId: number; professional: string; professionalId: number | null; weekdays: number[]; start: string; end: string; validFrom: string | null; validTo: string | null; blockMinutes: number };
-export type AgendaBlock = { id: number; boxId: number | null; day: string; start: string; end: string; repeat: "none" | "weekly" | "daily"; until: string | null; reason: string; note: string; excludedDays?: string[]; professionalId?: number | null };
+export type BlockGoogleSyncStatus = "sincronizado" | "pendiente" | "sin_conexion" | "solo_lectura" | "conflicto" | "error";
+export type AgendaBlock = { googleSync?: BlockGoogleSyncStatus; id: number; boxId: number | null; day: string; start: string; end: string; repeat: "none" | "weekly" | "daily"; until: string | null; reason: string; note: string; excludedDays?: string[]; professionalId?: number | null };
 export type Busy = { boxId: number | null; start: string; minutes: number };
 
 export const parseWeekdays = (value: string) => [...new Set(value.split(",").map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort();

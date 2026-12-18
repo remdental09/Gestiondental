@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Bloqueos y Google Calendar · 18 de diciembre de 2026
+- Los bloqueos de agenda se vinculan al calendario principal de la cuenta conectada con escritura. La cola conserva el destino y reintenta errores y bloqueos futuros anteriores. Los eventos son privados y no contienen notas clínicas.
+- Crear, cambiar, liberar una ocurrencia y quitar un bloqueo actualizan Google. Los cambios representables hechos en Google vuelven a SpeakDent. Una excepción incompatible queda señalada para revisión. Las citas existentes se mantienen.
+- Migración 0074 y creación aditiva en ejecución. Pruebas con Google simulado. La verificación con una cuenta real queda pendiente del despliegue.
+
 ## Niza para titular y dentista invitado · 18 de diciembre de 2026
 - Voz y chat comparten herramientas para editar imágenes y documentos, gestionar implantes y corregir mediciones periodontales. La carga de archivos requiere que el profesional los adjunte o pegue. Los cambios se revisan antes de guardar y se releen después.
 - Las escrituras compartidas de contacto, odontograma y periodontograma admiten los tres roles clínicos. Se completó la validación FDI de piezas. Evoluciones y presupuestos conservan las rutas de autoría propias.

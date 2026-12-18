@@ -4,6 +4,7 @@ import { recordEvent } from "@/app/account-events";
 import { listBoxes } from "@/app/box-db";
 import { addBlock, createBoxAppointment, deleteSchedule, getActiveBlock, listBlocks, listSchedules, loadBoxAppointments, removeBlock, saveSchedule, setBoxStatus, skipBlockOccurrence, updateBoxAppointment } from "@/app/agenda-box-db";
 import { isIsoDay, addDays } from "@/lib/agenda-box";
+import { syncAgendaBlock } from "@/app/agenda-block-google";
 import { isAttendanceStatus } from "@/lib/dashboard";
 import { ownerSeedOf } from "@/app/professional-owner";
 import { listProfessionals } from "@/app/professionals-db";
@@ -85,7 +86,9 @@ async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTU
     case "bloquear": {
       if (typeof body.reason !== "string" || !body.reason.trim()) return fail("Indica el motivo del bloqueo.");
       const result = await addBlock(owner, body, true);
-      return result.ok ? Response.json({ block: result.block }, { status: 201, headers }) : fail(result.error);
+      if (!result.ok) return fail(result.error);
+      const googleSync = await syncAgendaBlock(owner, result.block.id).catch(() => "pendiente" as const);
+      return Response.json({ block: result.block, googleSync }, { status: 201, headers });
     }
     case "quitarBloqueo": {
       const id = idOf(body.id);
@@ -95,9 +98,12 @@ async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTU
         if (body.occurrenceDay < today) return fail("No se puede liberar una fecha pasada.");
         const block = await getActiveBlock(owner, id);
         if (!block || !(await skipBlockOccurrence(owner, block, body.occurrenceDay))) return fail("La ocurrencia no está activa o cambió. Actualiza la agenda.", 409);
-        return Response.json({ ok: true }, { headers });
+        const googleSync = await syncAgendaBlock(owner, id).catch(() => "pendiente" as const);
+        return Response.json({ ok: true, googleSync }, { headers });
       }
-      return id && (await removeBlock(owner, id)) ? Response.json({ ok: true }, { headers }) : fail("Bloqueo no encontrado.", 404);
+      if (!id || !(await removeBlock(owner, id))) return fail("Bloqueo no encontrado.", 404);
+      const googleSync = await syncAgendaBlock(owner, id).catch(() => "pendiente" as const);
+      return Response.json({ ok: true, googleSync }, { headers });
     }
     case "horario": {
       const result = await saveSchedule(owner, body, await ownerSeedOf(user));

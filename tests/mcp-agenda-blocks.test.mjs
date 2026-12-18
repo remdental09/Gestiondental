@@ -15,6 +15,7 @@ const setup = () => {
   let googleChecked = false, seq=0;
   const stored = (owner,id) => blocks.find(b=>b.owner===owner&&b.block.id===id&&!b.removed)?.block ?? null;
   const imports = {
+    '@/app/agenda-block-google': { syncAgendaBlock: async () => 'sincronizado' },
     '@/app/agenda-box-db': {
       listBlocks:async owner=>blocks.filter(b=>b.owner===owner&&!b.removed).map(b=>b.block),
       getActiveBlock:async(owner,id)=>stored(owner,id),

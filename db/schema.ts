@@ -690,3 +690,21 @@ export const paymentAdjustments = sqliteTable("payment_adjustments", {
   after: text("after_json").notNull(),
   createdAt: text("created_at").notNull(),
 }, table => [index("payment_adjustments_patient_idx").on(table.ownerId, table.patientId, table.paymentId)]);
+
+/** Vínculo privado entre bloqueos de agenda y eventos de Google Calendar. */
+export const agendaBlockGoogleSync = sqliteTable("agenda_block_google_sync", {
+  ownerId: text("owner_id").notNull(),
+  blockId: integer("block_id").notNull(),
+  googleSub: text("google_sub"),
+  calendarId: text("calendar_id"),
+  eventId: text("event_id"),
+  localHash: text("local_hash"),
+  googleEtag: text("google_etag"),
+  googleExcludedDays: text("google_excluded_days").notNull().default("[]"),
+  status: text("status").notNull().default("pendiente"),
+  lastError: text("last_error"),
+  checkedAt: text("checked_at"),
+  leaseToken: text("lease_token"),
+  leaseUntil: integer("lease_until"),
+  revision: integer("revision").notNull().default(0),
+}, table => [primaryKey({ columns: [table.ownerId, table.blockId] }), index("agenda_block_google_sync_work").on(table.status, table.checkedAt)]);
