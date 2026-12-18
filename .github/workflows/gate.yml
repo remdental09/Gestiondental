@@ -3,7 +3,7 @@ name: Gate de calidad
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'codex/agenda-bloques-google-20261218']
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -16,11 +16,7 @@ jobs:
           node-version: '22'
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
-      - name: Sin scroll lateral
-        run: pnpm responsive
-      - name: Tipos
-        run: pnpm exec tsc --noEmit
-      - name: Pruebas
-        run: pnpm test
+      - name: Control completo antes del PR
+        run: npm run check
       - name: Compilación
         run: CLOUDFLARE_DEPLOY=1 pnpm build

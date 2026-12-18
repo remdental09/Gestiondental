@@ -1,4 +1,5 @@
 import { addBlock, getActiveBlock, listBlocks, removeBlock, skipBlockOccurrence } from "@/app/agenda-box-db";
+import { syncAgendaBlock } from "@/app/agenda-block-google";
 import { listBoxes } from "@/app/box-db";
 import { database as professionalDatabase, getProfessional } from "@/app/professionals-db";
 import { loadAgendaRange, todayInChile } from "@/app/mcp-agenda";
@@ -61,7 +62,7 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
   const googleCheck = agenda.googleChecked ? "live_enabled_calendars" : "imported_only";
   const normalized = { day: block.day, start: block.start, end: block.end, scope: input.scope, ...(boxId === null ? {} : { boxId }), ...(professionalId === null ? {} : { professionalId }), reason, note, repeat: block.repeat, ...(block.until ? { until: block.until } : {}), boxName };
   const previewToken = await fingerprint([ownerId, normalized, affected, googleCheck]);
-  return { ready: true as const, normalized, previewToken, affectedCount: affected.length, affected: affected.slice(0, 10), affectedTruncated: affected.length > 10, googleCheck, note: "Las citas existentes se mantienen. Los eventos sin box o profesional conocido se consideran posibles afectados cuando corresponde. No se crea un bloqueo en Google Calendar." };
+  return { ready: true as const, normalized, previewToken, affectedCount: affected.length, affected: affected.slice(0, 10), affectedTruncated: affected.length > 10, googleCheck, note: "Las citas existentes se mantienen. Los eventos sin box o profesional conocido se consideran posibles afectados cuando corresponde. El bloqueo se sincroniza con Google Calendar si hay una cuenta con permiso de escritura." };
 }
 
 export async function createAgendaBlock(ownerId: string, input: Record<string, unknown>) {
@@ -73,7 +74,8 @@ export async function createAgendaBlock(ownerId: string, input: Record<string, u
   if (!result.ok) return { saved: false, error: result.error };
   const actual = await getActiveBlock(ownerId, result.block.id);
   const verified = Boolean(actual && JSON.stringify(actual) === JSON.stringify(result.block));
-  return { saved: true, verified, block: actual ?? result.block, affectedCount: preview.affectedCount, googleSync: "not_supported", ...(verified ? {} : { verificationFailed: true }) };
+  const googleSync = verified ? await syncAgendaBlock(ownerId, result.block.id).catch(() => "pendiente" as const) : "pendiente";
+  return { saved: true, verified, block: actual ?? result.block, affectedCount: preview.affectedCount, googleSync, ...(verified ? {} : { verificationFailed: true }) };
 }
 
 export async function removeAgendaBlock(ownerId: string, input: Record<string, unknown>) {
@@ -93,9 +95,11 @@ export async function removeAgendaBlock(ownerId: string, input: Record<string, u
     if (!removed) return { removed: false, error: "El bloqueo cambió. Consulta de nuevo la serie." };
     const after = await getActiveBlock(ownerId, actual.id);
     const verified = Boolean(after && after.excludedDays?.includes(day) && !blockOccursOn(after, day));
-    return { removed, saved: removed, verified, blockId: actual.id, occurrenceDay: day, seriesPreserved: Boolean(after), googleSync: "not_supported", ...(verified ? {} : { verificationFailed: true }) };
+    const googleSync = verified ? await syncAgendaBlock(ownerId, actual.id).catch(() => "pendiente" as const) : "pendiente";
+    return { removed, saved: removed, verified, blockId: actual.id, occurrenceDay: day, seriesPreserved: Boolean(after), googleSync, ...(verified ? {} : { verificationFailed: true }) };
   }
   const removed = await removeBlock(ownerId, actual.id);
   const verified = removed && !(await getActiveBlock(ownerId, actual.id));
-  return { removed, saved: removed, verified, blockId: actual.id, googleSync: "not_supported", ...(removed && !verified ? { verificationFailed: true } : {}) };
+  const googleSync = verified ? await syncAgendaBlock(ownerId, actual.id).catch(() => "pendiente" as const) : "pendiente";
+  return { removed, saved: removed, verified, blockId: actual.id, googleSync, ...(removed && !verified ? { verificationFailed: true } : {}) };
 }

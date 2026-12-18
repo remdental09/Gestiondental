@@ -1,5 +1,6 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { listBlocks } from "@/app/agenda-box-db";
+import { blockGoogleStatuses } from "@/app/agenda-block-google";
 import { listProfessionals } from "@/app/professionals-db";
 import { ownerSeedOf } from "@/app/professional-owner";
 import { listBoxes } from "@/app/box-db";
@@ -20,7 +21,8 @@ export async function GET(request: Request) {
   const professionals = (await listProfessionals(user.userId, await ownerSeedOf(user))).map(({id,name,active})=>({id,name,active}));
   const [blocks, boxes] = await Promise.all([listBlocks(user.userId, from, to), listBoxes(user.userId)]);
   if (blocks.length >= 500) return Response.json({ error: "Demasiados bloqueos para mostrar el rango completo." }, { status: 409, headers });
-  return Response.json({ blocks, professionals, boxes: boxes.map(({ id, name, enabled }) => ({ id, name, enabled })) }, { headers });
+  const statuses = await blockGoogleStatuses(user.userId, blocks.map(b => b.id)).catch(() => ({} as Record<number, string>));
+  return Response.json({ blocks: blocks.map(b => ({ ...b, googleSync: statuses[b.id] ?? "pendiente" })), professionals, boxes: boxes.map(({ id, name, enabled }) => ({ id, name, enabled })) }, { headers });
   } catch (cause) {
     // No devolver una lista vacía ni exponer datos internos ante un fallo.
     console.error("[agenda-box/blocks] Fallo de lectura", cause instanceof Error ? cause.name : "Error");
