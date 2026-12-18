@@ -129,10 +129,16 @@ export const cadcamDraft=(kind:CadcamKind, current:Data, changes:Data)=>{
   if(!current.isFolder&&current.storage!=="enlace"&&format&&!name.toLowerCase().endsWith("."+format.toLowerCase()))name+="."+format;
   return {...parseCadcamMeta(kind,{...pick(current,keys),...changes}),name};
 };
-export const productDraft=(current:Data, changes:Data,today:string)=>{
+export const productDraft=(current:Data, changes:Data,today:string,numbering?:unknown)=>{
   const keys=["category","brand","reference","lot","serial","expiry","manufacturer","tooth","note","placedOn","model","diameter","length","registration","manufactured","gtin","details","code","kind","implantId","stage"];
   if(!Object.keys(changes).length||!allowed(changes,keys))fail("Indica campos válidos del producto.");
-  const merged={...pick(current,keys),...changes};
+  const normalizedChanges={...changes};
+  if(changes.tooth!==undefined && changes.tooth!==""){
+    const tooth=spokenTooth(changes.tooth,numbering);
+    if(!tooth)fail("Confirma la pieza del producto y su numeración.");
+    normalizedChanges.tooth=formatFdiTooth(tooth);
+  }
+  const merged={...pick(current,keys),...normalizedChanges};
   const fields=cleanProductFields(merged,today);
   if(!fields)fail("Revisa categoría y fecha del producto.");
   if (current.placedOn === "" && changes.placedOn === undefined) fields.placedOn = "";

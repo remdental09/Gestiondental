@@ -6,9 +6,6 @@ import { PATIENT_RESET_STEPS, type ResetSqlStep } from "./developer-reset-patien
  * los datos propios del paciente. Cada consulta recibe (?1 = ownerId, ?2 = patientId).
  */
 export const PATIENT_DELETE_STEPS: readonly ResetSqlStep[] = [
-  { table: "payment_schedule_allocations", sql: "DELETE FROM payment_schedule_allocations WHERE owner_id = ?1 AND patient_id = ?2" },
-  { table: "payment_schedule_installments", sql: "DELETE FROM payment_schedule_installments WHERE owner_id = ?1 AND patient_id = ?2" },
-  { table: "payment_schedules", sql: "DELETE FROM payment_schedules WHERE owner_id = ?1 AND patient_id = ?2" },
   ...PATIENT_RESET_STEPS,
   { table: "patient_profiles", sql: "DELETE FROM patient_profiles WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "patient_addresses", sql: "DELETE FROM patient_addresses WHERE owner_id = ?1 AND patient_id = ?2" },

@@ -32,7 +32,7 @@ export const specialtyManageTool={
     recordId:{type:"string",description:"ID exacto del caso, control, archivo o producto obtenido en list."},
     childId:{type:"string",description:"ID exacto de sesión o control dentro del caso."},
     tooth:{type:"string",description:"Pieza literal, por defecto numeración chilena."},numbering:{type:"string",enum:["chile","fdi"]},
-    changes:{type:"object",additionalProperties:true,description:"Solo campos dictados. Endo caso: type, openedOn, complaint, pain, tests, pulpal, periapical, difficulty, diagnosisNotes, canals, obturation, rx, nextControlDate, closedReason. Sesión: date, steps, irrigants, medication, temporary, notes. Control: date, pai, symptoms, outcome, notes. Ortodoncia plan: startDate, estimatedMonths, plannedControls, xrayType, appliances, otherAppliance, cementationUpper, cementationLower, nextControlDate, objective. Diagnóstico por clave facial, oclusal, dentoalveolar, articulador, periodontal, atm, viaAerea, cefalometrico, claseEsqueletica con value y notes. Control: date, upperArch, lowerArch, aligner, elastics, hygiene, notes. CAD/CAM: name, arch, source, job, software, teeth, status, takenOn, note. Producto: category, brand, reference, lot, serial, expiry, manufacturer, tooth, note, placedOn y demás datos de etiqueta. Para crear producto se puede indicar imageId de una foto de etiqueta ya cargada."},
+    changes:{type:"object",additionalProperties:true,description:"Solo campos dictados. Endo caso: type, openedOn, complaint, pain, tests, pulpal, periapical, difficulty, diagnosisNotes, canals, obturation, rx, nextControlDate, closedReason. Sesión: date, steps, irrigants, medication, temporary, notes. Control: date, pai, symptoms, outcome, notes. Ortodoncia plan: startDate, estimatedMonths, plannedControls, xrayType, appliances, otherAppliance, cementationUpper, cementationLower, nextControlDate, objective. Diagnóstico por clave facial, oclusal, dentoalveolar, articulador, periodontal, atm, viaAerea, cefalometrico, claseEsqueletica con value y notes. Control: date, upperArch, lowerArch, aligner, elastics, hygiene, notes. CAD/CAM: name, arch, source, job, software, teeth, status, takenOn, note. Producto: category, brand, reference, lot, serial, expiry, manufacturer, tooth, note, placedOn y demás datos de etiqueta. Para tooth indica numbering=fdi si es FDI explícito, por defecto se interpreta como Chile. Para crear producto se puede indicar imageId de una foto de etiqueta ya cargada."},
     reviewId:{type:"string"}
   }}
 };
@@ -177,7 +177,7 @@ export class NizaSpecialtyActions {
             const imageId=changes.imageId;
             if(imageId!==undefined&&(operation!=="create"||!id(imageId)))fail("Selecciona una foto de etiqueta válida para crear el producto.");
             const {imageId:_image,...productChanges}=changes;
-            const body=operation==="delete"?{}:productDraft(selected??{},productChanges,santiagoToday());
+            const body=operation==="delete"?{}:productDraft(selected??{},productChanges,santiagoToday(),args.numbering);
             if(imageId!==undefined)Object.assign(body,{imageId:id(imageId)});
             payload={kind:"productos",body:{...body,...(operation==="create"?{patientId}:{id:target})}};
             summary=(operation==="create"?"Crear":operation==="delete"?"Eliminar":"Corregir")+" producto"+(selected?" "+(str(selected.brand)||str(selected.category)):"")+(operation==="delete"?" y su foto asociada si existe":"")+".";

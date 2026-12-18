@@ -18,6 +18,10 @@ test("PATIENT_RESET_STEPS elimina tablas hijas antes que padres y conserva datos
   assert.ok(indexOf("evolution_pieces") >= 0 && indexOf("evolution_pieces") < indexOf("evolutions"));
   assert.ok(indexOf("evolution_authors") >= 0 && indexOf("evolution_authors") < indexOf("evolutions"));
   assert.ok(indexOf("audit_note_claims") >= 0 && indexOf("audit_note_claims") < indexOf("evolutions"));
+  for(const table of ["payment_schedule_allocations","payment_schedule_installments","payment_schedules","payment_adjustments"])
+    assert.ok(indexOf(table)>=0 && indexOf(table)<indexOf("payments"),table);
+  assert.ok(indexOf("payment_schedule_allocations")<indexOf("payment_schedule_installments"));
+  assert.ok(indexOf("payment_schedule_installments")<indexOf("payment_schedules"));
   assert.ok(indexOf("payment_allocations") >= 0 && indexOf("payment_allocations") < indexOf("payments"));
   assert.ok(indexOf("payments") >= 0 && indexOf("payments") < indexOf("budgets"));
   assert.ok(indexOf("budget_authors") >= 0 && indexOf("budget_authors") < indexOf("budgets"));

@@ -124,3 +124,12 @@ test("rechaza valores clínicos que el catálogo descartaría",()=>{
   assert.throws(()=>specialtyDraft("endodoncia",base,false,{operation:"add_session",recordId:"case-1",changes:{date:today,steps:["Paso inexistente"]}},today,newid));
   assert.throws(()=>specialtyDraft("ortodoncia",emptyOrtho(),false,{operation:"add_control",changes:{date:today,hygiene:"Inventada"}},today,newid));
 });
+
+test("convierte solo la pieza dictada de un producto y preserva la guardada",()=>{
+  const current={category:"implante",tooth:"3.6",placedOn:today};
+  assert.equal(productDraft(current,{tooth:"12"},today).tooth,"2.4");
+  assert.equal(productDraft(current,{tooth:"12"},today,"fdi").tooth,"1.2");
+  assert.equal(productDraft(current,{lot:"L2"},today).tooth,"3.6");
+  assert.equal(productDraft(current,{tooth:""},today).tooth,"");
+  assert.throws(()=>productDraft(current,{tooth:"99"},today));
+});
