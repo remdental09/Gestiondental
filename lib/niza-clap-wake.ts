@@ -119,7 +119,7 @@ export class NizaClapWake {
         analyser.fftSize = 2048;
         source.connect(analyser); // No se conecta a los parlantes.
         const samples = new Float32Array(analyser.fftSize);
-        const detector = new DoubleClapDetector();
+        const detector = new DoubleClapDetector(context.sampleRate);
         stream.getAudioTracks().forEach(track => {
           track.onended = () => {
             if (this.capture === current) this.stop("El micrófono se interrumpió. Vuelve a despertar a Niza.");

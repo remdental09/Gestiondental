@@ -1,5 +1,7 @@
 # Estado del proyecto
 
+- La escucha de dos aplausos filtra transitorios con voz cercana y espera una breve confirmación de silencio antes de despertar. La detección es local y conserva la reactivación tras cada conversación.
+
 - La activación de Niza con dos aplausos se rearma al terminar cada conversación si el usuario dejó la escucha habilitada. Durante la conversación y al ocultar la app se libera el micrófono de espera. «Dormir a Niza» desactiva la escucha.
 
 ## Bloqueos y Google Calendar · 18 de diciembre de 2026

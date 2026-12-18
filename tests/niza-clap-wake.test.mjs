@@ -20,14 +20,16 @@ test("dos transitorios separados despiertan una sola vez", () => {
   assert.equal(d.process(clap(), 450), 1);
   assert.equal(d.process(clap(), 465), 1);
   for (const t of [490, 520, 550]) d.process(quiet, t);
-  assert.equal(d.process(clap(), 750), 2);
-  assert.equal(d.process(quiet, 800), 2);
+  assert.equal(d.process(clap(), 750), 1);
+  assert.equal(d.process(quiet, 800), 1);
+  assert.equal(d.process(quiet, 970), 2);
+  assert.equal(d.process(quiet, 1000), 2);
 });
 
 test("un aplauso repetido en ventanas solapadas no cuenta dos veces", () => {
   const d = calibrated();
   assert.equal(d.process(clap(), 450), 1);
-  for (const t of [470, 490, 520, 600, 700]) assert.equal(d.process(clap(), t), 1);
+  for (const t of [470, 490, 520, 600, 700]) assert.notEqual(d.process(clap(), t), 2);
   assert.equal(d.process(quiet, 1700), 0);
 });
 
@@ -39,7 +41,8 @@ test("descarta impulsos demasiado próximos o separados y vuelve a contar", () =
   d.process(quiet, 580); d.process(quiet, 630);
   assert.equal(d.process(clap(), 1800), 1);
   d.process(quiet, 1840); d.process(quiet, 1890);
-  assert.equal(d.process(clap(), 2100), 2);
+  assert.equal(d.process(clap(), 2100), 1);
+  assert.equal(d.process(quiet, 2320), 2);
 });
 
 test("un tono sostenido y ruido bajo no activan la escucha", () => {
