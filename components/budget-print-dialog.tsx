@@ -11,6 +11,7 @@ import { checkBudgetFormat, previewActions, type BudgetClinicData, type BudgetFo
 import type { BudgetPlan } from "@/components/budget-plan";
 import { readDocumentProof, type BudgetDocumentProof } from "@/lib/budget-document-proof";
 import { matchesBudgetMailReview, registerBudgetDelivery, type BudgetVoiceMailReview } from "@/lib/live-budget-delivery";
+import { printBudgetLocally } from "@/lib/live-local-print";
 import { readEmailAloud } from "@/lib/spoken-email";
 
 type PrintMode = "detailed" | "total" | "no-prices";
@@ -76,6 +77,10 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const [problem, setProblem] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const printSession = useRef({});
+  const printing = useRef(false);
+  const currentPdf = useRef<File | null>(null);
+  currentPdf.current = pdfFile;
   // URL que el iframe terminó de cargar: imprimir antes de eso imprimiría la hoja anterior o una en blanco.
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [embedded] = useState(() => typeof navigator === "undefined" || embeddedPdfWorks(navigator));
@@ -180,8 +185,19 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
    * sin avisar), así que ahí se abre el PDF en otra pestaña para imprimirlo con el visor del sistema.
    */
   const canPrint = actions.canDownload && loadedUrl === pdfUrl;
-  const printPdf = () => {
+  const printPdf = async () => {
     if (!pdfUrl || !canPrint) return {ok:false,printRequested:false,message:"La vista del PDF no está lista."};
+    if(printing.current||!pdfFile)return {ok:false,message:"Hay una impresión en curso."};
+    printing.current=true;
+    try {
+      const file=pdfFile;
+      const local=await printBudgetLocally(file, pdfUrl,{conversation:printSession.current,active:()=>currentPdf.current===file&&!closingPreview.current});
+      if(!local.unavailable){
+        setNotice({kind:local.ok?"ok":"error",text:String(local.message??"No se pudo imprimir.")});
+        return local;
+      }
+      if(currentPdf.current!==file||closingPreview.current)return {ok:false,message:"Cambió la vista. No se imprimió."};
+    } finally {printing.current=false;}
     const ua = navigator.userAgent;
     const embeddedPrintWorks = !/iPhone|iPad|iPod|Android|Mobile/i.test(ua) && !(/Safari/i.test(ua) && !/Chrome|Chromium|Edg|CriOS|FxiOS/i.test(ua));
     try {
