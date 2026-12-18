@@ -1,6 +1,8 @@
+"use client";
+
+import { NizaSpecialtyActions } from "@/lib/live-specialty-actions";
 import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
-"use client";
 
 import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
 import { APPOINTMENT_WHATSAPP, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
@@ -128,6 +130,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
 export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+  const specialtyActions=useRef(new NizaSpecialtyActions());
   const specialtyRef=useRef(onSpecialty);
   useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
   const budgetActionRef = useRef(onBudgetAction);
@@ -1290,7 +1293,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
-                const requiresPatient=["consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
+                const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
                 if(requiresPatient && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
@@ -1339,6 +1342,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if(item.name==="complete_budget_treatment"){
                   const result=await budgetActionRef.current?.(item.name,withoutVoiceConfirmation(callArgs),undefined,voiceApproved)??{saved:false,message:"Presupuestos no disponible."};
                   output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
+                } else if(item.name==="manage_specialty_record"||item.name==="manage_patient_finance"){
+                  const active=()=>samePatient()&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+                  if(callArgs.action!=="list"&&navigationBlocked(document)){
+                    output=JSON.stringify({error:"Hay un formulario abierto o cambios sin guardar. Termínalo antes de modificar este registro."});
+                  }else{
+                    const result=await specialtyActions.current.run(item.name,withoutVoiceConfirmation(callArgs),active,voiceApproved);
+                    if(typeof result.question==="string"&&!voiceApproved)output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,result.question+" ¿Confirmas?"));
+                    else {
+                      if(result.verified===true){
+                        window.dispatchEvent(new Event("gd-clinical-updated"));
+                        window.dispatchEvent(new CustomEvent("gd-specialty-updated",{detail:{patientId:callArgs.patientId,specialty:callArgs.specialty}}));
+                      }
+                      if(nizaModeRef.current==="pantalla"&&Array.isArray(result.lines))setVisibleActivity({label:String(result.summary??"Revisión de Niza"),phase:"finished",lines:result.lines.map(String)});
+                      output=JSON.stringify({...result,state:screenState()});
+                    }
+                  }
                 } else if(item.name==="consult_specialty_record"){
                   const validFocus=clinicalContext.current.checkpoint();
                   const active=()=>validFocus()&&samePatient();

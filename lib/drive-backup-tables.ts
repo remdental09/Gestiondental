@@ -54,6 +54,7 @@ export const EXTRA_SOURCES: ExtraSource[] = [
     sql: () => "SELECT * FROM budget_authors WHERE owner_id = ?1 AND budget_id IN (SELECT id FROM budgets WHERE owner_id = ?1 AND patient_id = ?2) ORDER BY budget_id",
   },
   { key: "payments", label: "pagos", table: "payments", sql: own("payments"), omit: ["request_id"] },
+  { key: "paymentAdjustments", label: "correcciones y anulaciones de pagos", table: "payment_adjustments", sql: own("payment_adjustments", "created_at, id"), json: ["before_json", "after_json"] },
   {
     key: "paymentAllocations", label: "abonos por prestación", table: "payment_allocations", needs: ["payments"],
     sql: () => "SELECT * FROM payment_allocations WHERE owner_id = ?1 AND payment_id IN (SELECT id FROM payments WHERE owner_id = ?1 AND patient_id = ?2) ORDER BY id",

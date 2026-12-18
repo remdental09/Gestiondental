@@ -1,3 +1,4 @@
+import { saveSpecialtyIfUnchanged } from "@/app/specialty-conditional-db";
 import { and, eq, inArray } from "drizzle-orm";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
       return Response.json({ data: (await loadEndoAt(ownerId, patientId, at)) ?? emptyEndo() }, { headers });
     }
     const found = await loadEndo(ownerId, patientId);
-    return Response.json({ patientId, data: found?.data ?? emptyEndo() }, { headers });
+    return Response.json({ patientId, data: found?.data ?? emptyEndo(), finished: found?.finished ?? false }, { headers });
   } catch { return fail("No se pudo leer el endograma.", 500); }
 }
 
@@ -44,7 +45,7 @@ export async function PUT(request: Request) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
   try {
-    const body = await request.json() as { patientId?: unknown; data?: unknown };
+    const body = await request.json() as { patientId?: unknown; data?: unknown; expectedSnapshot?: unknown; finished?: unknown };
     const patientId = Number(body.patientId);
     if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("Paciente inválido.");
     const db = getDb();
@@ -56,7 +57,12 @@ export async function PUT(request: Request) {
       const owned = await db.select({ id: clinicalImages.id }).from(clinicalImages).where(and(eq(clinicalImages.ownerId, ownerId), eq(clinicalImages.patientId, patientId), inArray(clinicalImages.id, ids)));
       if (owned.length !== ids.length) return fail("Una de las radiografías no pertenece a este paciente.", 400);
     }
-    await saveEndo(ownerId, patientId, data, false);
+    if (body.expectedSnapshot !== undefined) {
+      await loadEndo(ownerId, patientId);
+      if (!await saveSpecialtyIfUnchanged("endodontic_records", ownerId, patientId, body.expectedSnapshot, data, body.finished === true, normalizeEndo)) return fail("El endograma cambió. Revísalo antes de guardar.", 409);
+      // Preserve the existing dated history mechanism after the conditional write.
+      await import("@/app/endodontics-db").then(m => m.recordEndoVersion(ownerId, patientId, data)).catch(() => undefined);
+    } else await saveEndo(ownerId, patientId, data, false);
     return Response.json({ data }, { headers });
   } catch { return fail("No se pudo guardar el endograma.", 500); }
 }

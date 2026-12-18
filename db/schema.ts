@@ -676,3 +676,17 @@ export const visitUsageDaily=sqliteTable("visit_usage_daily",{
  result:text("result").notNull(),seconds:integer("seconds").notNull(),previous:text("previous").notNull(),
  total:integer("total").notNull().default(1)
 },t=>[primaryKey({columns:[t.day,t.source,t.task,t.result,t.seconds,t.previous]})]);
+
+/** Immutable audit of payment corrections and reversals. */
+export const paymentAdjustments = sqliteTable("payment_adjustments", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull(),
+  paymentId: integer("payment_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  action: text("action").notNull(),
+  reason: text("reason").notNull(),
+  before: text("before_json").notNull(),
+  after: text("after_json").notNull(),
+  createdAt: text("created_at").notNull(),
+}, table => [index("payment_adjustments_patient_idx").on(table.ownerId, table.patientId, table.paymentId)]);

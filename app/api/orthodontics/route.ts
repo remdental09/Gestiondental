@@ -1,3 +1,4 @@
+import { saveSpecialtyIfUnchanged } from "@/app/specialty-conditional-db";
 import { and, eq, inArray } from "drizzle-orm";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
@@ -37,7 +38,7 @@ export async function PUT(request: Request) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
   try {
-    const body = await request.json() as { patientId?: unknown; data?: unknown; finished?: unknown };
+    const body = await request.json() as { patientId?: unknown; data?: unknown; finished?: unknown; expectedSnapshot?: unknown };
     const patientId = Number(body.patientId);
     if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("Paciente inválido.");
     const db = getDb();
@@ -49,7 +50,10 @@ export async function PUT(request: Request) {
       const owned = await db.select({ id: clinicalImages.id }).from(clinicalImages).where(and(eq(clinicalImages.ownerId, ownerId), eq(clinicalImages.patientId, patientId), inArray(clinicalImages.id, ids)));
       if (owned.length !== ids.length) return fail("Una de las fotos no pertenece a este paciente.", 400);
     }
-    await saveOrtho(ownerId, patientId, data, body.finished === true);
+    if (body.expectedSnapshot !== undefined) {
+      await loadOrtho(ownerId, patientId);
+      if (!await saveSpecialtyIfUnchanged("orthodontic_plans", ownerId, patientId, body.expectedSnapshot, data, body.finished === true, normalizeOrtho)) return fail("El plan de ortodoncia cambió. Revísalo antes de guardar.", 409);
+    } else await saveOrtho(ownerId, patientId, data, body.finished === true);
     return Response.json({ data, finished: body.finished === true }, { headers });
   } catch { return fail("No se pudo guardar el plan de ortodoncia.", 500); }
 }

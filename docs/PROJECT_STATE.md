@@ -3,7 +3,8 @@
 ## Niza para titular y dentista invitado · 18 de diciembre de 2026
 - Voz y chat comparten herramientas para editar imágenes y documentos, gestionar implantes y corregir mediciones periodontales. La carga de archivos requiere que el profesional los adjunte o pegue. Los cambios se revisan antes de guardar y se releen después.
 - Las escrituras compartidas de contacto, odontograma y periodontograma admiten los tres roles clínicos. Se completó la validación FDI de piezas. Evoluciones y presupuestos conservan las rutas de autoría propias.
-- Pendiente comprobar voz y chat reales con ambas cuentas. Endodoncia, ortodoncia, CAD/CAM y productos no tienen todavía paridad completa de escritura mediante herramientas dedicadas. La eliminación o edición de pagos y la gestión de cuotas y enlaces de cobro siguen en la interfaz humana.
+- Se incorporan herramientas compartidas de escritura para endodoncia, ortodoncia, metadatos CAD/CAM y productos, además de corrección y anulación de pagos con auditoría, cuotas y enlaces personales de cobro. Admiten titular, administrador y dentista invitado. Los originales y fotos se adjuntan desde la interfaz. Las escrituras requieren revisión, confirmación y relectura.
+- Migración 0073 para el historial de ajustes de pagos, incluido en el respaldo de la ficha. Los pagos anteriores a un plan de cuotas activo requieren reorganizar el plan antes de alterar su monto o anularlos. Pendiente validar voz y chat reales con ambas cuentas y despliegue. Pruebas automáticas con datos ficticios y servicios simulados.
 - Cambios en desarrollo sin desplegar. Las pruebas automáticas usan datos ficticios y servicios simulados.
 
 ## Dashboard de uso global

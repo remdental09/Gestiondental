@@ -49,9 +49,12 @@ test("abono por voz a una prestación del folio: se reparte hasta su saldo y el 
  const prepare=liveBudgetFunctions.find(fn=>fn.name==="prepare_budget_payment");
  assert.equal(prepare.parameters.properties.items.type,"array");
 });
-test("Niza nunca anula ni retira un pago: lo hace una persona",()=>{
+test("Niza corrige pagos mediante revisión y no repite escrituras inciertas",()=>{
  const text=nizaInstructions("gestion",{vademecum:false,engines:true},"");
- assert.match(text,/Nunca anules, retires ni edites un pago: eso lo hace siempre una persona a mano/);
+ assert.match(text,/manage_patient_finance/);
+ assert.match(text,/Aplica solo tras confirmar el resumen/);
+ assert.match(text,/no repitas una escritura incierta/);
  const register=liveBudgetFunctions.find(fn=>fn.name==="register_budget_payment");
- assert.match(register.description,/no anula ni retira dinero/);
+ assert.match(register.description,/No cobra dinero/);
+ assert.match(register.description,/corregir o anular/);
 });

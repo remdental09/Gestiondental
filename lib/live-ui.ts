@@ -32,7 +32,7 @@ const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carr
 const VOICE_OK_BUDGET = /^(presup|presupuestar|realizado)\b/;
 export const isHumanBudgetControl = (label: string) => { const text = normalizeLabel(label); return HUMAN_BUDGET.test(text) && !VOICE_OK_BUDGET.test(text); };
 export const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
-export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto. Para registrar abonos recibidos usa prepare_budget_payment y register_budget_payment; no manipules el formulario de pagos ni inicies cobros por voz.";
+export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto. Para registrar abonos recibidos usa prepare_budget_payment y register_budget_payment; para corregir o anular pagos, planificar cuotas o compartir enlaces usa manage_patient_finance. Un enlace enviado no equivale a un pago recibido.";
 
 
 export const liveUiFunctions = [

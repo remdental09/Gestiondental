@@ -24,7 +24,8 @@ const tabs = new Map([
 
 // Solo preparación y lectura. Una escritura o envío nunca abre otra ficha para ejecutarse.
 export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Promise<string|null>{
-  const tab=tabs.get(name);
+  const specialtyTabs:Record<string,string>={endodoncia:"endodoncia",ortodoncia:"ortodoncia",cadcam:"cadcam",productos:"productos"};
+  const tab=name==="manage_specialty_record"?specialtyTabs[String(args.specialty)]:name==="manage_patient_finance"?"pagos":tabs.get(name);
   if(!tab)return null;
   const id=args.patientId;
   if(id===undefined && (name==="fill_clinical_document"||name==="structure_document_dictation"))return null;
