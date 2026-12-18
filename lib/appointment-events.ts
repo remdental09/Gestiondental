@@ -3,8 +3,11 @@ import { normalizedAppointmentText } from "./appointment-booking.ts";
 export type FichaAppointment = { id: number; patientId: number; day: string; time: string; reason: string; minutes?: number };
 export type AgendaEvent = { id: number; title: string; startAt: string; endAt: string; sourceTimeZone: string; htmlLink: string | null; status: string; allDay: boolean; patientId: number | null; appointmentId?: number };
 
-const CLOSED = ["cancelada", "reagendada"];
-const isClosed = (status: string | undefined) => CLOSED.includes(status ?? "");
+/** Estado de cierre visible en las tarjetas de la agenda. */
+export function agendaClosedStatus(status: string | undefined): "cancelada" | "reagendada" | null {
+  return status === "cancelada" || status === "reagendada" ? status : null;
+}
+const isClosed = (status: string | undefined) => agendaClosedStatus(status) !== null;
 const minuteOf = (iso: string) => Math.floor(Date.parse(iso) / 60000);
 
 /**
