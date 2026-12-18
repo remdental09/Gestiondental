@@ -36,6 +36,7 @@ const patientActions: Record<string, [string, string]> = {
   list_budget_treatments: ["Consultar tratamientos presupuestados", "presupuestos"],
   list_patient_payments: ["Consultar pagos del paciente", "pagos"],
   prepare_budget_payment: ["Preparar pago", "pagos"],
+  manage_patient_finance: ["Gestionar pagos y cuotas", "pagos"],
   register_budget_payment: ["Registrar pago", "pagos"],
   open_payment_receipt_scanner: ["Abrir comprobante de pago", "pagos"],
 };
@@ -110,7 +111,7 @@ export function screenActivity(name: string, args: Args, current?: LiveScreen, b
     const week = validDay(args.from) && (validDay(args.to) ? args.to > args.from : name === "list_agenda");
     return { label: agenda, target: validDay(day) ? { kind: "agenda", day, view: week ? "week" : "day" } : { kind: "section", section: "Agenda" } };
   }
-  const specialty = name === "consult_specialty_record" && typeof args.specialty === "string" && Object.hasOwn(specialtyTabs, args.specialty)
+  const specialty = (name === "consult_specialty_record" || name === "manage_specialty_record") && typeof args.specialty === "string" && Object.hasOwn(specialtyTabs, args.specialty)
     ? specialtyTabs[args.specialty] : undefined;
   const entry = specialty ? ["Consultar especialidad clínica", specialty] : Object.hasOwn(patientActions, name) ? patientActions[name] : undefined;
   const chart = name === "get_dental_chart";
