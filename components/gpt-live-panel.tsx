@@ -1829,7 +1829,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           const after=await read();
                           const verified=mode==="annul"?after.found===true&&after.evolution?.status==="anulada":after.found===false;
                           window.dispatchEvent(new Event("gd-clinical-updated"));
-                          output=JSON.stringify({done:verified,verified,uncertain:!verified,mode,message:verified?"Evolución actualizada y releída. Revisa los cambios vinculados en el odontograma.":"No pude verificar el resultado. Revisa la ficha antes de repetir."});
+                          const failedChart=!Array.isArray(result.revertedTeeth), failedLinks=!Array.isArray(result.revertedLinks);
+                          const partial=verified&&(failedChart||failedLinks);
+                          output=JSON.stringify({done:verified,verified:false,evolutionVerified:verified,partial,uncertain:!verified,mode,
+                            message:!verified?"No pude verificar la evolución. Revisa la ficha antes de repetir.":partial
+                              ? "La evolución se actualizó y releyó, pero no se pudo completar la reversión de "+[failedChart?"odontograma":"",failedLinks?"registros de especialidades":""] .filter(Boolean).join(" y ")+". Revisa la ficha, el odontograma y las especialidades antes de continuar."
+                              : "La evolución se actualizó y releyó. Se solicitaron las reversiones vinculadas; revisa odontograma y especialidades para comprobarlas."});
                         }
                       }catch{output=JSON.stringify({done:false,uncertain:true,message:"No pude verificar el resultado. Revisa la ficha antes de repetir."});}
                     }
