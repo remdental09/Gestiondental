@@ -1,0 +1,49 @@
+import {parseAgendaRef} from "./agenda-ref.ts";
+import {askVoiceConfirmation} from "./live-voice-confirm.ts";
+import {readEmailAloud} from "./spoken-email.ts";
+export const APPOINTMENT_EMAIL="send_appointment_email";
+export const appointmentEmailFunction={
+ type:"function" as const,name:APPOINTMENT_EMAIL,strict:false,
+ description:"Envía por correo la confirmación de una cita solo por orden expresa. Conserva agendaRef, patientId, day y time exactos de list_agenda o de la cita recién creada. Consulta el destinatario en la ficha. La primera llamada pregunta antes de enviar; tras el sí repite con confirmationId. No cambia la asistencia. No abras ventanas ni uses clics.",
+ parameters:{type:"object",properties:{agendaRef:{type:"string"},patientId:{type:"integer",minimum:1},day:{type:"string"},time:{type:"string"}},required:["agendaRef","patientId","day","time"],additionalProperties:false}
+};
+type Preview={eventId:number;patientId:number;startAt:string;patientName:string;email:string;day:string;time:string;from:string;previousSentAt:string|null};
+export type AppointmentEmailSession={reviews:Map<string,{preview:Preview;expires:number}>;sent:Set<string>};
+export const newAppointmentEmailSession=():AppointmentEmailSession=>({reviews:new Map(),sent:new Set()});
+export function appointmentMailId(ref:unknown):number|null{
+ const parsed=parseAgendaRef(ref);
+ return !parsed||parsed.kind==="gcal"?null:parsed.kind==="app"?-parsed.id:parsed.id;
+}
+export async function sendAppointmentEmail(args:Record<string,unknown>,approved:boolean,session:AppointmentEmailSession,active:()=>boolean,request:typeof fetch=fetch){
+ const eventId=appointmentMailId(args.agendaRef),patientId=args.patientId;
+ if(eventId===null||typeof patientId!=="number"||!Number.isSafeInteger(patientId)||patientId<1||typeof args.day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(args.day)||typeof args.time!=="string"||!/^\d{2}:\d{2}$/.test(args.time))
+  return {sent:false,message:"Identifica la cita exacta con ficha, fecha, hora y referencia de la agenda de SpeakDent."};
+ const key=JSON.stringify([eventId,patientId,args.day,args.time]);
+ if(session.sent.has(key))return {sent:false,uncertain:true,message:"Ya se solicitó este envío. Revisa el registro antes de repetir."};
+ try{
+  const response=await request("/api/appointment-mail?eventId="+eventId,{cache:"no-store",credentials:"same-origin"});
+  const data=await response.json() as {preview?:Preview;error?:string};
+  const p=data.preview;
+  if(!response.ok||!p)return {sent:false,message:data.error||"No se pudo preparar el correo."};
+  if(p.eventId!==eventId||p.patientId!==patientId||!p.startAt||!p.email||!p.from)return {sent:false,message:"La cita no corresponde a la ficha indicada o falta su correo."};
+  const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(p.startAt));
+  const part=(type:string)=>day.find(x=>x.type===type)?.value;
+  const time=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(p.startAt));
+  if([part("year"),part("month"),part("day")].join("-")!==args.day||time!==args.time)return {sent:false,message:"La fecha u hora de la cita cambió. Consulta la agenda."};
+  if(!active())return {sent:false,message:"Cambió la sesión. No se envió nada."};
+  const review=session.reviews.get(key);
+  if(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p)){
+   session.reviews.set(key,{preview:p,expires:Date.now()+120000});
+   return askVoiceConfirmation(APPOINTMENT_EMAIL,args,`¿${p.previousSentAt?"Reenvío":"Envío"} la cita de ${p.patientName} a ${readEmailAloud(p.email)} para el ${p.day} a las ${p.time}?`);
+  }
+  session.reviews.delete(key);
+  if(session.sent.has(key))return {sent:false,uncertain:true,message:"Ya se solicitó este envío. Revisa el registro."};
+  session.sent.add(key);
+  try{
+   const res=await request("/api/appointment-mail",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({eventId,expected:{patientId:p.patientId,startAt:p.startAt,email:p.email,from:p.from,previousSentAt:p.previousSentAt},...(p.previousSentAt?{resend:true,previousSentAt:p.previousSentAt}:{})})});
+   const result=await res.json() as {delivery?:string;error?:string};
+   if(res.ok&&result.delivery==="gmail_accepted")return {sent:true,verified:true,message:"Gmail aceptó el correo de cita y SpeakDent registró el envío."};
+   return {sent:false,uncertain:true,message:result.error||"No se pudo verificar el envío. Revisa el registro antes de repetir."};
+  }catch{return {sent:false,uncertain:true,message:"Resultado incierto. Revisa el registro antes de repetir el envío."};}
+ }catch{return {sent:false,message:"No se pudo verificar la cita. No se envió el correo."};}
+}
