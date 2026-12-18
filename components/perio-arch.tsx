@@ -1,5 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
+import { DEFAULT_DENTAL_NUMBERING, dentalLabels } from "@/lib/dental-numbering-preference";
+import type { ToothNumbering } from "@/lib/tooth-numbering";
 import { formatFdi, type PerioTooth } from "@/app/clinical-data";
 import { PERIO_ARCH_IMAGES } from "@/app/perio-arch-assets";
 import { fluidFile, FLUIDS, siteFluids } from "@/app/perio-fluids";
@@ -172,7 +175,7 @@ function drawJaw(canvas: HTMLCanvasElement, jaw: Jaw, face: ArchFace, geo: Geome
   ctx.globalCompositeOperation = "source-over";
 }
 
-function ArchRow({ jaw, face, geo, view, images, gumOpacity, selected, teeth, onSelect, onOpen, res = 1 }: { jaw: Jaw; face: ArchFace; geo: Geometry; view: View; images: Images | null; gumOpacity: number; selected: number; teeth: Record<number, PerioTooth | undefined>; onSelect?: (tooth: number) => void; onOpen?: (tooth: number, element: HTMLElement) => void; res?: number }) {
+function ArchRow({ jaw, face, geo, view, images, gumOpacity, selected, teeth, onSelect, onOpen, numbering = DEFAULT_DENTAL_NUMBERING, res = 1 }: { numbering?: ToothNumbering; jaw: Jaw; face: ArchFace; geo: Geometry; view: View; images: Images | null; gumOpacity: number; selected: number; teeth: Record<number, PerioTooth | undefined>; onSelect?: (tooth: number) => void; onOpen?: (tooth: number, element: HTMLElement) => void; res?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const lastClick = useRef<{ tooth: number; at: number } | null>(null);
   const solo = !onOpen;
@@ -192,10 +195,10 @@ function ArchRow({ jaw, face, geo, view, images, gumOpacity, selected, teeth, on
           lastClick.current = double ? null : { tooth: slot.tooth, at: event.timeStamp };
           if (double || (event.detail === 0 && isSel)) onOpen?.(slot.tooth, event.currentTarget); else onSelect?.(slot.tooth);
         }}
-        aria-label={`Pieza FDI ${formatFdi(slot.tooth)}${label ? `, ${label}` : "; seis sitios periodontales"}. Doble clic para abrirla en grande`} aria-pressed={isSel} data-perio-tooth={slot.tooth}
+        aria-label={`Pieza ${dentalLabels(slot.tooth,numbering).primarySystem} ${dentalLabels(slot.tooth,numbering).primary} · ${dentalLabels(slot.tooth,numbering).secondarySystem} ${dentalLabels(slot.tooth,numbering).secondary}${label ? `, ${label}` : "; seis sitios periodontales"}. Doble clic para abrirla en grande`} aria-pressed={isSel} data-perio-tooth={slot.tooth}
         className={`absolute top-0 h-full rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#ef895f] ${isSel ? "bg-white/10 ring-1 ring-[#ef895f]/80" : "hover:bg-white/[.06]"}`}
         style={{ left: pctX(slot.cx - slot.width / 2), width: pctX(slot.width) }}>
-        <span className={`pointer-events-none absolute inset-x-0 flex flex-col items-center text-[11px] font-semibold leading-tight text-white/85 ${flip ? "bottom-1" : "top-1"}`}>{formatFdi(slot.tooth)}{note && <span className="text-[9px] font-medium text-amber-300">{note}</span>}{label && <span className="text-[9px] font-medium text-white/50">{label}</span>}</span>
+        <span className={`pointer-events-none absolute inset-x-0 flex flex-col items-center text-[11px] font-semibold leading-tight text-white/85 ${flip ? "bottom-1" : "top-1"}`}>{dentalLabels(slot.tooth,numbering).primary}<span className="text-[8px] font-normal text-white/55">{dentalLabels(slot.tooth,numbering).secondary}</span>{note && <span className="text-[9px] font-medium text-amber-300">{note}</span>}{label && <span className="text-[9px] font-medium text-white/50">{label}</span>}</span>
       </button>;
     })}
     {/* Sangrado y supuración fotográficos: nacen del surco, en el margen gingival de cada sitio, y corren hacia la corona. */}
@@ -267,6 +270,7 @@ export function PerioToothScene({ tooth, data, status, requestedFace }: { tooth:
 }
 
 export function PerioArch({ teeth, toothStatuses, selected, onSelect, onOpen, requestedFace }: { requestedFace?: ArchFace; teeth: Record<number, PerioTooth | undefined>; toothStatuses: Record<number, string>; selected: number; onSelect: (tooth: number) => void; onOpen: (tooth: number, element: HTMLElement) => void }) {
+  const { numbering } = useDentalNumbering();
   const [face, setFace] = useState<ArchFace>("vestibular");
   // El dictado guiado pide la cara del paso en curso; el profesional puede cambiarla a mano después.
   const [lastRequest, setLastRequest] = useState(requestedFace);
@@ -285,9 +289,9 @@ export function PerioArch({ teeth, toothStatuses, selected, onSelect, onOpen, re
     <div className={`${STAGE}`}>
       <div className="w-full min-w-0 px-2 py-3 text-white">
         <p className="px-4 text-[11px] font-semibold uppercase tracking-wider text-white/55">Maxilar · {faceLabel}</p>
-        <ArchRow jaw="upper" face={face} geo={geos.upper} view={views.upper} images={images} gumOpacity={gumPct / 100} selected={selected} teeth={teeth} onSelect={onSelect} onOpen={onOpen} />
+        <ArchRow jaw="upper" face={face} geo={geos.upper} view={views.upper} images={images} gumOpacity={gumPct / 100} selected={selected} teeth={teeth} onSelect={onSelect} onOpen={onOpen} numbering={numbering ?? DEFAULT_DENTAL_NUMBERING} />
         <div className="mx-auto my-1 h-px w-[70%] bg-gradient-to-r from-transparent via-white/20 to-transparent" />
-        <ArchRow jaw="lower" face={face} geo={geos.lower} view={views.lower} images={images} gumOpacity={gumPct / 100} selected={selected} teeth={teeth} onSelect={onSelect} onOpen={onOpen} />
+        <ArchRow jaw="lower" face={face} geo={geos.lower} view={views.lower} images={images} gumOpacity={gumPct / 100} selected={selected} teeth={teeth} onSelect={onSelect} onOpen={onOpen} numbering={numbering ?? DEFAULT_DENTAL_NUMBERING} />
         <p className="px-4 text-[11px] font-semibold uppercase tracking-wider text-white/55">Mandíbula · {faceLabel}</p>
       </div>
     </div>
