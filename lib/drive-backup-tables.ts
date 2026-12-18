@@ -112,7 +112,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   tariff_preferences: SETTINGS, // favoritos y unidades personales; no forman parte de la ficha de un paciente
   drive_backups: BACKUP_OWN, drive_mirror_backups: BACKUP_OWN, drive_attachment_files: BACKUP_OWN, drive_md_files: BACKUP_OWN,
   drive_backup_cursor: BACKUP_OWN, drive_backup_drafts: BACKUP_OWN, drive_backup_failures: BACKUP_OWN, backup_runs: BACKUP_OWN, backup_heartbeat: BACKUP_OWN,
-  appointment_google_events: SYNC, google_pending_writes: SYNC, google_calendar_sync: SYNC, google_calendar_cursor: SYNC, calendar_choices: SYNC,
+  agenda_block_google_sync: SYNC, appointment_google_events: SYNC, google_pending_writes: SYNC, google_calendar_sync: SYNC, google_calendar_cursor: SYNC, calendar_choices: SYNC,
   calendar_event_hints: "teléfonos y correos leídos de Google Calendar para reconocer al paciente",
   appointment_confirmations: AGENDA, appointment_reminders: AGENDA, appointment_whatsapp_links: AGENDA,
   intake_receipt_mails: "acuses de recibo por correo de los preingresos; sin datos clínicos",
