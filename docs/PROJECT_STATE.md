@@ -1,5 +1,8 @@
 # Estado del proyecto
 
+## Nomenclatura dental personal
+- Configuración permite elegir Chile o FDI por profesional. La preferencia se guarda en D1 por identidad personal y ordena las etiquetas del odontograma y periodontograma, además del selector de piezas y presupuesto rápido. Las claves clínicas permanecen en FDI. Los números sin etiqueta del dictado conservan su interpretación chilena.
+
 - El dictado limita las pistas de vocabulario enviadas a OpenAI y reintenta una vez sin contexto opcional ante un rechazo HTTP 400 sin parámetro. Conserva el audio original para reintentos manuales. La verificación con voz real queda pendiente.
 
 - La escucha de dos aplausos filtra transitorios con voz cercana y espera una breve confirmación de silencio antes de despertar. La detección es local y conserva la reactivación tras cada conversación.
