@@ -1,3 +1,4 @@
+import { reconcileRestoration } from "./restoration-review.ts";
 import { isPmmaCrown, isProvisionalCrown } from "../../app/crown-evidence.ts";
 import { normalizeShades } from "./shade.ts";
 import { clinicalDiagnosisText, withoutIcdCodes } from "../clinical-procedure-text.ts";
@@ -5131,7 +5132,7 @@ export async function proposeFromTranscript(
     let body = polished.body;
     const changed = applied.odontogram.length !== proposal.odontogram.length || applied.odontogram.some((change, index) => change !== proposal.odontogram[index]);
     if (changed && body.split("\n").some((line) => line.trim() === EXAM_REGISTRY_HEADER)) body = replaceExamSection(body, applied.odontogram.filter((item) => !item.advisory));
-    return { ...applied, evolution: { ...applied.evolution, body }, itemWarnings: [...(applied.itemWarnings ?? []), ...polished.notes] };
+    return reconcileRestoration({ ...applied, evolution: { ...applied.evolution, body }, itemWarnings: [...(applied.itemWarnings ?? []), ...polished.notes] }, text);
   };
   const withText = (proposal: DictationProposal, text: string, corrections: TranscriptCorrection[], aiDiagnoses: DiagnosisItem[] = [], aiItems: ClinicalItem[] = []): DictationProposal => {
     // En la nota solo entran los diagnósticos no sugeridos; las equivalencias sugeridas esperan confirmación.
