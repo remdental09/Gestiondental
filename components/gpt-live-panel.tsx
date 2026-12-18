@@ -9,7 +9,7 @@ import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, Volume2 } from "lucide-react";
+import { LayoutGrid, Mic, Volume2 } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
@@ -2539,6 +2539,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             <h2 id="niza-launcher-title" className="text-lg font-semibold text-[#2b2540]">Niza</h2>
             <p className="text-xs text-[#5d5a6e]" role="status" data-testid="niza-launcher-status">Chat escrito · voz apagada</p>
           </div>
+          <button type="button" disabled={chatBusy || chatConnecting || busyState} onClick={()=>{setChatMode(false);chooseNizaMode("pantalla", false);}} className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[#146b63] bg-[#146b63] px-3 text-sm font-semibold text-white hover:bg-[#10584f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#146b63] disabled:opacity-50" data-testid="niza-chat-open-speakdent">
+            <LayoutGrid className="size-4" aria-hidden="true"/> Ir a SpeakDent
+          </button>
           <button type="button" disabled={chatBusy || chatConnecting || busyState} onClick={()=>setChatMode(false)} className="flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-[#d6c5b3] bg-white px-3 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-label="Cerrar chat escrito y volver al modo de voz" title="Volver al modo de voz (sin activar el micrófono)">
             <Mic className="size-4" aria-hidden="true"/> Hablar
           </button>
