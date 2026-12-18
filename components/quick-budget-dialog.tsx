@@ -1,5 +1,6 @@
 "use client";
 
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Mic, MicOff, Trash2 } from "lucide-react";
@@ -26,7 +27,9 @@ export function QuickBudgetDialog({ open, onOpenChange, onCreate, originMismatch
 function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: MutableRefObject<boolean>; onClose: () => void; onCreate: (title: string, items: BudgetItem[]) => Promise<void>; originMismatch: boolean }) {
   const engine = useRef(createAudioTranscription());
   const [text, setText] = useState("");
-  const [numbering, setNumbering] = useState<ToothNumbering>("fdi");
+  const { numbering: preferredNumbering } = useDentalNumbering();
+  const [chosenNumbering, setNumbering] = useState<ToothNumbering | null>(null);
+  const numbering = chosenNumbering ?? preferredNumbering ?? "fdi";
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   useKeepAwake(listening);
