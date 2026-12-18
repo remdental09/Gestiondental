@@ -9,6 +9,7 @@ import { APPOINTMENT_WHATSAPP, appointmentCommunicationTurn, appointmentCommunic
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
+import { useNizaClapWake } from "@/components/use-niza-clap-wake";
 import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -948,6 +949,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const wakeReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || (voiceStatus === "unconfirmed" && !sessionIdRef.current && !peerRef.current));
   const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
+  const claps = useNizaClapWake(wakeReady && pageVisible && wakeShown, () => { void startSession("wake"); });
+  const anyWakeArmed = wake.armed || claps.armed;
   // En el teléfono se recuerda si la persona dejó la escucha encendida: al desbloquear y volver la app
   // al frente se reactiva sola, una vez por vuelta (si el navegador la rechaza no se insiste).
   const phoneWakeTried = useRef(false);
@@ -959,24 +962,32 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => {
     let remembered = false;
     try { remembered = rememberedPhoneWake(window.localStorage.getItem(PHONE_WAKE_KEY)); } catch { /* sin almacenamiento */ }
-    if (!shouldAutoArmPhoneWake({ ...wakePlace, remembered, armed: wake.armed, ready: wakeReady, triedThisVisit: phoneWakeTried.current })) return;
+    if (!shouldAutoArmPhoneWake({ ...wakePlace, remembered, armed: anyWakeArmed, ready: wakeReady, triedThisVisit: phoneWakeTried.current })) return;
     phoneWakeTried.current = true;
     void wake.enable();
   });
   const wakeControl = (compact = false) => wakeShown && (
     <div className="flex max-w-56 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
       <div className={`flex items-center justify-end gap-1 ${compact ? "" : "flex-wrap"}`}>
-        <button type="button" aria-pressed={wake.armed} data-testid="niza-wake-toggle"
-          title={wake.armed ? "Dormir a Niza: desactiva la escucha de la frase; puedes seguir iniciando conversaciones manualmente." : "Despertar a Niza: activa la escucha local para que responda cuando digas «Niza, despierta»."}
+        <button type="button" aria-pressed={anyWakeArmed} data-testid="niza-wake-toggle"
+          title={anyWakeArmed ? "Dormir a Niza y apagar la escucha de activación." : "Despertar a Niza con dos aplausos. El micrófono se usa localmente durante la espera."}
           className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[#ded8e6] bg-white/95 px-2.5 text-xs font-medium shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] disabled:opacity-50"
-          disabled={!wakeReady && !wake.armed}
+          disabled={!wakeReady && !anyWakeArmed}
           onClick={() => {
-            if (wake.armed) { wake.stop(); rememberPhoneWake(false); }
-            else { unlockSpeech(); rememberPhoneWake(true); void wake.enable(); }
+            if (anyWakeArmed) { wake.stop(); claps.stop(); rememberPhoneWake(false); }
+            else {
+              unlockSpeech(); wake.stop(); rememberPhoneWake(false); phoneWakeTried.current = true;
+              claps.enable();
+            }
           }}>
-          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${!wake.armed ? "bg-slate-400" : !wakeReady ? "bg-slate-400" : wake.audioState === "sound" ? "bg-sky-500 motion-safe:animate-pulse" : wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />
-          {wake.armed ? "Dormir a Niza" : "Despertar a Niza"}
+          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${!anyWakeArmed ? "bg-slate-400" : !wakeReady ? "bg-slate-400" : claps.count || wake.audioState === "sound" ? "bg-sky-500 motion-safe:animate-pulse" : claps.state === "listening" || wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />
+          {anyWakeArmed ? "Dormir a Niza" : "Despertar a Niza"}
         </button>
+        {!anyWakeArmed && <button type="button" data-testid="niza-wake-phrase-toggle" disabled={!wakeReady}
+          className="min-h-8 rounded-full border border-[#ded8e6] bg-white px-2 text-xs font-medium underline disabled:opacity-50"
+          onClick={() => { claps.stop(); unlockSpeech(); rememberPhoneWake(true); void wake.enable(); }}>
+          Por voz
+        </button>}
         {(wake.armed || wake.notice) && <details className={compact ? "relative" : "relative open:basis-full"}>
           <summary aria-label="Estado y prueba de despertar a Niza" title="Estado del micrófono y prueba de la frase de activación" className="flex size-7 cursor-pointer ml-auto list-none items-center justify-center rounded-full border border-[#ded8e6] bg-white text-xs font-semibold shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] [&::-webkit-details-marker]:hidden">i</summary>
           <div className={`${compact ? "absolute bottom-full right-0 z-40 mb-2" : "mt-1"} w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-[#ded8e6] bg-white p-3 text-left text-xs shadow-lg`}>
@@ -995,6 +1006,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           </div>
         </details>}
       </div>
+      {!anyWakeArmed && wakeReady && !claps.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4">Despierta con dos aplausos o por voz.</p>}
+      {claps.armed && <p role="status" data-testid="niza-clap-status" className="rounded bg-white/95 px-1.5 text-xs leading-4">
+        {claps.state === "starting" ? "Preparando micrófono…" : claps.count ? "Primer aplauso detectado. Da el segundo." : "Da dos aplausos para hablar con Niza."}
+      </p>}
+      {!claps.armed && claps.notice && <p role="alert" className="rounded bg-white/95 px-1.5 text-xs leading-4">{claps.notice}</p>}
       {wake.armed && wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-phrase">Di «Niza, despierta».</p>}
       {wake.armed && wake.cloud && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" data-testid="niza-wake-cloud" title="Este navegador no escucha dentro del PC: el audio de espera pasa por el servicio de reconocimiento del navegador mientras esté activado.">Escucha del navegador (en línea)</p>}
       {wake.armed && !wakeListening && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4" role="status">{wakeReady ? "Preparando escucha…" : "Escucha en pausa"}</p>}
@@ -1012,6 +1028,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if(startsInChat){callResumePendingRef.current=false;callResumeReadyRef.current=false;clearCallInterruptionMarker();}
     const continuity = resumeJournal.current.instruction();
     callResumeConfirmationPendingRef.current = resumesMobileCall;
+    claps.stop();
     wake.pause();
     if (!startsInChat) unlockSpeech(); // permiso local de audio solo al iniciar voz.
     // Preparar solo el medidor visual durante el gesto; no cambia la reproducción.
@@ -2397,7 +2414,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
   // También mientras el teléfono espera «Niza, despierta» en manos libres: con la pantalla apagada el
   // navegador corta el micrófono y no la oiría.
-  useKeepAwake(sessionOpen || (phoneWake && wake.armed && handsFreeScreen && pageVisible));
+  useKeepAwake(sessionOpen || (phoneWake && anyWakeArmed && handsFreeScreen && pageVisible));
   // Una sola voz: el aviso del dictado es solo texto en pantalla; la voz del navegador nunca habla por Niza.
   const handoffStatus=handoffNotice&&<div role="status" aria-live="polite" data-testid="niza-dictation-handoff" className="rounded-lg border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d]"><p>{HANDOFF_TEXT[handoffNotice.phase]}</p>{handoffNotice.phase!=="processing"&&<button type="button" className="mt-1 underline" onClick={()=>setHandoffNotice(null)}>Cerrar aviso</button>}</div>;
   // Si el <audio> se reemplaza (otra pantalla del panel), se le vuelve a conectar la voz de Niza.
@@ -2667,7 +2684,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {!chatOpen && creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
-        <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-screen-note">{phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
+        <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-screen-note">{phoneWake && claps.armed ? "Los aplausos funcionan con la app abierta y la pantalla encendida." : phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
         {phoneWake && !sessionOpen && <PhoneLockedGuide />}
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
         {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}

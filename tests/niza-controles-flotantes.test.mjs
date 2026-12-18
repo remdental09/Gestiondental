@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
 const help = readFileSync(new URL('../components/help-panel.tsx', import.meta.url), 'utf8');
-test('despertar y dormir invierten el estado del detector sin cambiar su motor', () => {
-  assert.match(panel, /wake\.armed \? "Dormir a Niza" : "Despertar a Niza"/);
-  assert.match(panel, /if \(wake\.armed\) \{ wake\.stop\(\); rememberPhoneWake\(false\); \}\s*else \{ unlockSpeech\(\); rememberPhoneWake\(true\); void wake\.enable\(\); \}/);
+test('despertar y dormir controlan la escucha y conservan la frase como alternativa', () => {
+  assert.match(panel, /anyWakeArmed \? "Dormir a Niza" : "Despertar a Niza"/);
+  assert.match(panel, /if \(anyWakeArmed\) \{ wake\.stop\(\); claps\.stop\(\); rememberPhoneWake\(false\); \}/);
+  assert.match(panel, /claps\.enable\(\)/);
+  assert.match(panel, /void wake\.enable\(\)/);
   assert.match(panel, /wake\.armed && wakeListening && <p[^>]*>Di «Niza, despierta»\./);
   assert.doesNotMatch(panel, /Apagar escucha por frase/);
 });
