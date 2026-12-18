@@ -22,5 +22,5 @@ test("la vista semanal muestra el cierre y omite acciones de cita activa", () =>
   assert.match(card, /data-testid="agenda-cita-cerrada"/);
   assert.match(card, /!closed&&whatsapp\(event\)/);
   assert.match(card, /onEdit&&!closed&&/);
-  assert.match(card, /onMail&&!closed&&/);
+  assert.match(card, /onMail&&event\.id!==0&&!\["cancelada","reagendada"\]/);
 });
