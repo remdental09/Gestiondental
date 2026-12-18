@@ -4,19 +4,16 @@ import { useEffect, useState } from "react";
 import { SpeakDentUsageDashboard } from "@/components/speakdent-usage-dashboard";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { clearLiveFailures, liveFailuresReport, readLiveFailures, type NizaFailure } from "@/lib/live-failures";
-import { formatLiveUsd, LIVE_PERIOD_LABEL, normalizeLiveMinutes, type LiveCreditPeriod } from "@/lib/live-credit";
+import { formatLiveUsd } from "@/lib/live-credit";
+import { NizaAllocationPanel } from "@/components/niza-allocation-panel";
 
-type Credit = { limitMinutes: number; period: LiveCreditPeriod };
+type Credit = { limitMinutes: number };
 type Summary = { efficiency?:{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}|null; canEditCredit: boolean; credit: Credit | null; officialOrganizationCost: {amountUsd:number;currency:string}|null; officialCostConfigured:boolean };
 
 export function NizaDeveloperPanel() {
   const [summary,setSummary]=useState<Summary|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
-  const [minutes,setMinutes]=useState("");
-  const [period,setPeriod]=useState<LiveCreditPeriod|"">("");
-  const [saving,setSaving]=useState(false);
-  const [message,setMessage]=useState("");
   const [failures,setFailures]=useState<NizaFailure[]>([]);
   const [copied,setCopied]=useState(false);
   async function load() {
@@ -30,21 +27,8 @@ export function NizaDeveloperPanel() {
     finally{setLoading(false);}
   }
   useEffect(()=>{void load();},[]);
-  async function save() {
-    if(!summary?.canEditCredit||saving)return;
-    setSaving(true);setMessage("");
-    try{
-      const res=await fetch("/api/live/usage",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({minutes:normalizeLiveMinutes(minutes||summary.credit?.limitMinutes),period:period||summary.credit?.period||"mes"})});
-      const data=await res.json() as {credit?:Credit;error?:string};
-      if(!res.ok||!data.credit)throw Error(data.error||"No se pudo guardar.");
-      const credit=data.credit;
-      setSummary(s=>s?{...s,credit}:s);setMinutes("");setPeriod("");
-      setMessage("Guardado: "+credit.limitMinutes+" min "+LIVE_PERIOD_LABEL[credit.period]+".");
-    }catch(e){setMessage(e instanceof Error?e.message:"No se pudo guardar.");}
-    finally{setSaving(false);}
-  }
   return <section className="space-y-4 rounded-xl border border-[#dbd2ca] bg-[#f8f2ec] p-4 md:p-5" data-testid="niza-developer-panel">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-semibold text-[#2b2540]">Niza · administración técnica</h2><p className="text-sm text-[#6b6a7c]">Uso global, créditos y diagnóstico. Exclusivo del equipo de desarrollo.</p></div><button type="button" onClick={()=>void load()} disabled={loading||saving} className="rounded-lg border border-[#dbd2ca] bg-white px-3 py-2 text-sm">{loading?"Actualizando…":"Actualizar"}</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-semibold text-[#2b2540]">Niza · administración técnica</h2><p className="text-sm text-[#6b6a7c]">Uso global, créditos y diagnóstico. Exclusivo del equipo de desarrollo.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="rounded-lg border border-[#dbd2ca] bg-white px-3 py-2 text-sm">{loading?"Actualizando…":"Actualizar"}</button></div>
     {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
     {summary?.canEditCredit&&<>
       <div className="rounded-lg border border-[#dbd2ca] bg-white p-4" data-testid="niza-organization-cost">
@@ -63,16 +47,7 @@ export function NizaDeveloperPanel() {
           <div>Sesiones sin evento final: {summary.efficiency.unconfirmed}</div>
         </div>
       </div>}
-      <form className="space-y-2 rounded-lg border border-[#dbd2ca] bg-white p-4" onSubmit={e=>{e.preventDefault();void save();}}>
-        <h3 className="font-semibold">Crédito global de Niza</h3>
-        <p className="text-xs text-[#6b6a7c]">El límite se aplica a todas las cuentas; cada usuario consume sus propios minutos.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="gpt-live-credit-input" className="text-sm">Minutos</label>
-          <input id="gpt-live-credit-input" inputMode="numeric" placeholder={String(summary.credit?.limitMinutes??60)} value={minutes} onChange={e=>setMinutes(e.target.value.replace(/[^0-9]/g,""))} className="h-9 w-24 rounded-lg border px-2"/>
-          <select aria-label="Cada cuánto se renuevan" value={period||summary.credit?.period||"mes"} onChange={e=>setPeriod(e.target.value as LiveCreditPeriod)} className="h-9 rounded-lg border px-2"><option value="mes">al mes</option><option value="dia">al día</option><option value="conversacion">por conversación</option></select>
-          <button type="submit" disabled={saving||(!minutes&&!period)} className="h-9 rounded-lg bg-[#473a6d] px-3 text-sm font-semibold text-white disabled:opacity-50">{saving?"Guardando…":"Guardar"}</button>
-        </div>{message&&<p role="status" className="text-sm">{message}</p>}
-      </form>
+      <NizaAllocationPanel/>
       <SpeakDentUsageDashboard/>
       <NizaDiagnostics canDevelop={true}/>
       <details className="rounded-lg border border-[#dbd2ca] bg-white p-4 text-sm" data-testid="niza-failures">

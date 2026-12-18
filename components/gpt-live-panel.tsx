@@ -95,7 +95,7 @@ import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener,
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay } from "@/lib/live-show-phrase";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
-import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, type LiveCreditPeriod } from "@/lib/live-credit";
+import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
 type CostSummary = {
@@ -104,7 +104,7 @@ type CostSummary = {
   appEstimate: { sessions: number; finalized: number; seconds: number; activeSeconds: number; standbySeconds: number; amountUsd: number };
   credit?: LiveCredit | null;
 };
-type LiveCredit = { limitMinutes: number; usedSeconds: number; remainingSeconds: number; period: LiveCreditPeriod };
+type LiveCredit = { limitMinutes: number; usedSeconds: number; remainingSeconds: number; period: LiveCreditPeriod; totalSeconds?: number; blocked?: boolean };
 type VoiceStatus = "idle" | "starting" | "connected" | "closing" | "closed" | "unconfirmed" | "error";
 
 const money = formatLiveUsd;
@@ -477,6 +477,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const taskRef = useRef<LiveTask | null>(null);
   const resumeJournal = useRef(new LiveResumeJournal());
   const guardCloseRef = useRef<Promise<unknown>>(Promise.resolve());
+  const personalCreditRef = useRef(false);
+  const personalCloseRequestedRef = useRef(false);
   const callResumePendingRef = useRef(false);
   const callResumeConfirmationPendingRef = useRef(false);
   const callResumeGreetingRef = useRef("");
@@ -560,7 +562,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const releaseMedia = useCallback(() => {
     const closingId=sessionIdRef.current;
     sessionIdRef.current="";
-    if(closingId)guardCloseRef.current = fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:closingId,metrics:efficiencyRef.current})}).catch(()=>undefined);
+    const waitForServer=Boolean(closingId&&personalCreditRef.current&&!personalCloseRequestedRef.current);
+    if(closingId&&!personalCloseRequestedRef.current)guardCloseRef.current = fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:closingId,metrics:efficiencyRef.current})}).catch(()=>undefined);
+    personalCloseRequestedRef.current=false;
+    personalCreditRef.current=false;
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
     setMobileProgress(null);
@@ -590,9 +595,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     chatBusyRef.current=false; setChatBusy(false); chatReplyRef.current=""; chatSpeechRef.current=""; setChatHistory([]); // preserve an unsent draft on connection failure
     textTransportRef.current=false;
     requestChatResponseRef.current=null;
-    channelRef.current?.close();
+    const closingChannel=channelRef.current, closingPeer=peerRef.current;
+    if(waitForServer)void guardCloseRef.current.finally(()=>{closingChannel?.close();closingPeer?.close();});
+    else { closingChannel?.close(); closingPeer?.close(); }
     channelRef.current = null;
-    peerRef.current?.close();
     peerRef.current = null;
     releaseMicStream(streamRef.current);
     // Al terminar la conversación el micrófono se apaga de inmediato (no queda 2 min «en reserva»): con la captura viva el
@@ -645,7 +651,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       for (const mark of LIVE_CREDIT_WARNINGS) {
         if (left <= mark && !warned.has(mark) && base.remainingSeconds > mark) {
           warned.add(mark);
-          setCreditNotice("Quedan " + formatLiveMinutes(left) + " de Niza " + (base.period === "conversacion" ? "en esta conversación" : base.period === "dia" ? "por hoy" : "este mes") + "; se cortará sola al llegar al límite.");
+          setCreditNotice("Quedan " + formatLiveMinutes(left) + " de Niza " + (base.period === "saldo" ? "de saldo personal" : base.period === "conversacion" ? "en esta conversación" : base.period === "dia" ? "por hoy" : "este mes") + "; se cortará sola al llegar al límite.");
         }
       }
     }, 1000);
@@ -733,6 +739,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       return;
     }
     setVoiceStatus("closing");
+    if (personalCreditRef.current) {
+      // Let the server obtain the provider's final event before closing WebRTC locally.
+      personalCloseRequestedRef.current=true;
+      micSenderRef.current=null;
+      halfDuplexRef.current?.stop(); halfDuplexRef.current=null;
+      releaseMicStream(streamRef.current); releaseMicHold(); streamRef.current=null;
+      setCallAudioSession(false);
+      const closing=fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,signal:AbortSignal.timeout(15000),
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId,metrics:efficiencyRef.current})});
+      guardCloseRef.current=closing.catch(()=>undefined);
+      let confirmed=false;
+      void closing.then(response=>{confirmed=response.ok;if(!confirmed)setError("El cierre está pendiente de conciliación en el servidor.");})
+        .catch(()=>setError("No se pudo confirmar el cierre. El servidor conservará la reserva."))
+        .finally(()=>{if(sessionIdRef.current===sessionId){sessionIdRef.current="";releaseMedia();setVoiceStatus(confirmed?"closed":"unconfirmed");void refreshSummary();}});
+      return;
+    }
     try {
       channel.send(JSON.stringify({ type: "session.close", event_id: "speakdent_close" }));
       // Stop capture immediately; keep the data channel alive to confirm final usage.
@@ -2276,7 +2298,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
         return;
       }
-      if (data.credit) setCredit(data.credit);
+      if (data.credit) { personalCreditRef.current=data.credit.period==="saldo"; setCredit(data.credit); }
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       if (data.credit) startCreditTimer(data.credit);
       sessionIdRef.current = data.sessionId;
@@ -2597,8 +2619,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [floating]);
-  const creditView = credit ? liveCreditStatus(credit.limitMinutes, credit.usedSeconds + (sessionOpen && !chatOpen ? Math.max(elapsed, usage?.seconds ?? 0) : 0)) : null;
-  const periodText = credit?.period === "dia" ? "hoy" : credit?.period === "conversacion" ? "esta conversación" : "este mes";
+  const creditUsed = credit ? credit.usedSeconds + (sessionOpen && !chatOpen ? Math.max(elapsed, usage?.seconds ?? 0) : 0) : 0;
+  const creditView = credit ? credit.period === "saldo" ? liveCreditStatusSeconds(credit.totalSeconds ?? 0, creditUsed) : liveCreditStatus(credit.limitMinutes, creditUsed) : null;
+  const periodText = credit?.period === "saldo" ? "saldo personal" : credit?.period === "dia" ? "hoy" : credit?.period === "conversacion" ? "esta conversación" : "este mes";
   const creditBar = credit && creditView && <div className="space-y-1.5" data-testid="gpt-live-credit">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
       <span className="font-semibold uppercase tracking-wide text-[#6b6a7c]">Minutos de Niza · {periodText}</span>
@@ -2608,7 +2631,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       <div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none " + (creditView.level === "agotado" ? "bg-[#b42332]" : creditView.level === "atencion" ? "bg-amber-500" : "bg-[#3f8f6b]")} style={{ width: creditView.percent + "%" }} />
     </div>
     <p className={"text-xs " + (creditView.level === "agotado" ? "font-semibold text-[#b42332]" : "text-[#6b6a7c]")}>
-      {creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveRemaining(creditView.remainingSeconds) + " de conversación"}
+      {credit?.blocked ? "Niza está temporalmente bloqueada. Contacta al administrador." : creditView.level === "agotado" && credit?.period === "saldo" ? "Sin minutos disponibles. Solicita una nueva asignación." : creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveRemaining(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
   const mobileActivity = phoneWake && sessionOpen && mobileProgress && <div role="status" aria-live="polite" data-testid="niza-mobile-progress" className="min-w-0 w-full max-w-sm rounded-xl border border-[#e2dfea] bg-white/95 px-3 py-2 text-left text-[#473a6d]">

@@ -57,8 +57,8 @@ test('el servidor no abre una sesión sin minutos y el panel corta a Niza al ago
   assert.match(usage, /canEditCredit: developerView/);
   assert.doesNotMatch(panel, /gpt-live-credit-input|canEditCredit/);
   const developer = readFileSync(new URL('../components/niza-developer-panel.tsx', import.meta.url), 'utf8');
-  assert.match(developer, /summary\?\.canEditCredit&&<>[^]*?<form/);
-  assert.match(developer, /gpt-live-credit-input/);
+  assert.match(developer, /NizaAllocationPanel/);
+  assert.match(developer, /<NizaAllocationPanel\s*\/>/);
   const db = readFileSync(new URL('../app/live-credit-db.ts', import.meta.url), 'utf8');
   assert.match(db, /SUM\(billable_seconds\)[^"]*owner_id = \? AND day >= \?/);
 });

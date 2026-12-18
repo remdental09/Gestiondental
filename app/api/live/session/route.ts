@@ -1,3 +1,4 @@
+import { beginAllocation, attachAllocation, cancelAllocation, settleAllocation, type AllocationDb } from "@/app/niza-allocation-db";
 import { readNizaPreferences } from "@/app/niza-preferences-db";
 import { preferenceInstruction } from "@/lib/niza-preferences";
 import { env } from "cloudflare:workers";
@@ -120,12 +121,16 @@ export async function POST(request: Request) {
   let attached=false;
   let delivered=false;
   let upstreamUncertain=false;
+  let allocation: { seconds: number; startedMs: number } | null = null;
+  const allocationDb = db as unknown as AllocationDb;
   try {
     if(!await reserveLive(guardDb,voiceOwner,guardToken))return json({error:"No se pudo reservar esta conexión de voz. Vuelve a intentarlo."},409);
   }catch{return json({error:"No se pudo reservar la sesión de voz."},503);}
   try {
     credit=await readLiveCredit(voiceOwner);
     if(credit.remainingSeconds<=0)return json({error:liveCreditExhaustedMessage(credit.limitMinutes,credit.period),credit},429);
+    allocation=await beginAllocation(allocationDb,voiceOwner,guardToken);
+    if(allocation)credit=await readLiveCredit(voiceOwner);
     const vademecumOn = (env as unknown as { NIZA_VADEMECUM?: string }).NIZA_VADEMECUM?.trim() === "1";
     const catalog = await clinicalFunctions(user.userId, { vademecum: vademecumOn });
     // Tres motores (lib/niza-engines.ts): la sesión parte con el motor directo y el panel carga los demás con select_engine.
@@ -240,8 +245,12 @@ export async function POST(request: Request) {
     const sessionId = typeof result.session?.id === "string" ? result.session.id : "";
     upstreamId=sessionId;
     if(sessionId){
-      attached=await attachLive(guardDb,voiceOwner,guardToken,sessionId,credit.remainingSeconds,Date.now(),result.session?.expires_at);
+      if(allocation)await attachAllocation(allocationDb,voiceOwner,guardToken,sessionId);
+      const remaining = allocation ? Math.floor((allocation.startedMs + (allocation.seconds - 10) * 1000 - Date.now()) / 1000) : credit.remainingSeconds;
+      attached=await attachLive(guardDb,voiceOwner,guardToken,sessionId,Math.max(1,remaining),Date.now(),result.session?.expires_at);
       if(!attached)return json({error:"La reserva de voz venció. Vuelve a activar Niza."},503);
+      if(remaining<=0)return json({error:"El saldo de Niza no alcanza para abrir la sesión."},429);
+      if(allocation)credit={...credit,remainingSeconds:Math.min(credit.remainingSeconds,remaining)};
     }
     const answer = result.transport?.sdp;
     if (!sessionId || typeof answer !== "string" || !answer.startsWith("v=")) return json({ error: "OpenAI no devolvió una respuesta WebRTC válida." }, 502);
@@ -289,7 +298,11 @@ export async function POST(request: Request) {
   } finally {
     if(!delivered){
       if(attached)await closeGuard(guardDb,voiceOwner,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
-      else if(upstreamId)await closeLiveSideband(upstreamId,env.OPENAI_API_KEY.trim());
+      else if(upstreamId){
+        const terminal=await closeLiveSideband(upstreamId,env.OPENAI_API_KEY.trim());
+        if(allocation&&terminal)await settleAllocation(allocationDb,voiceOwner,upstreamId,terminal.usage.seconds).catch(()=>undefined);
+      }
+      if(allocation&&!upstreamId&&!upstreamUncertain)await cancelAllocation(allocationDb,voiceOwner,guardToken).catch(()=>undefined);
       // A lost create response can conceal a remote session. Keep the startup lease until it expires.
       if(!upstreamUncertain||upstreamId)await abandonStart(guardDb,voiceOwner,guardToken).catch(()=>undefined);
     }

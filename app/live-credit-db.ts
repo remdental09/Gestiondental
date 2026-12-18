@@ -1,3 +1,5 @@
+import { readAllocatedCredit, type AllocationDb } from "./niza-allocation-db";
+import { env } from "cloudflare:workers";
 import { ensureFollowup } from "@/app/followup-db";
 import {
   LIVE_MINUTES_PREF_KEY, LIVE_PERIOD_PREF_KEY, LIVE_SINCE_PREF_KEY, livePeriodStart, liveCreditStatus, normalizeLiveMinutes, normalizeLivePeriod,
@@ -9,13 +11,17 @@ import {
  * las cuentas (fila global de owner_prefs); cada usuario cuenta su uso en live_session_usage desde su activación.
  */
 export const LIVE_GLOBAL_OWNER = "__speakdent_global__";
-export type LiveCredit = LiveCreditStatus & { period: LiveCreditPeriod; since: string | null };
+export type LiveCredit = LiveCreditStatus & { period: LiveCreditPeriod; since: string | null; totalSeconds?: number; blocked?: boolean };
 
 const todayInSantiago = (now: Date) => new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit",
 }).format(now);
 
 export async function readLiveCredit(ownerId: string, now = new Date()): Promise<LiveCredit> {
+  const allocationDb = (env as unknown as { DB?: AllocationDb }).DB;
+  if (!allocationDb) throw Error("database_unavailable");
+  const allocated = await readAllocatedCredit(allocationDb, ownerId, now.getTime());
+  if (allocated) return allocated;
   const db = await ensureFollowup();
   // El crédito cuenta desde que se activó: las sesiones anteriores no descuentan minutos.
   await db.prepare("INSERT OR IGNORE INTO owner_prefs (owner_id, key, value, updated_at) VALUES (?, ?, ?, ?)")
