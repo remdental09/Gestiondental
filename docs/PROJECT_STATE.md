@@ -1,5 +1,8 @@
 # Estado del proyecto
 
+## Dashboard de uso global
+- El panel técnico de Niza presenta los últimos 30 días desde /api/visit-usage, con acceso de desarrollador. Se separan menú, operaciones, formularios y voz para evitar sumar eventos de una misma acción. Los tiempos y toques se muestran por rangos. Las repeticiones, salidas y correcciones instrumentadas son indicios. El tiempo de voz verificada es estimado y no equivale al costo.
+
 ## Impresión de presupuestos en escritorio
 - La orden de Niza y el botón Imprimir usan el PDF visible y SpeakDent Print emparejado. Se elige una impresora autorizada en Configuración o la predeterminada de Windows. Sin puente disponible se ofrece la impresión del navegador. Un resultado incierto impide el reenvío automático. La cola no acredita salida de papel. Pendiente prueba física en Windows.
 
