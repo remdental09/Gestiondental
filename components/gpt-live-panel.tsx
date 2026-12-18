@@ -60,7 +60,7 @@ import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
 import { ageYearsFromBirthDate } from "@/lib/drug-safety";
 import { countEfficiency, emptyEfficiency, LIVE_HEARTBEAT_MS } from "@/lib/live-efficiency";
-import { ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, heardWords, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReply, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, TASK_OPEN_NOTICE, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
+import { missingToolReport, rejectedLiveSource, LIVE_ANSWER_IDLE_SECONDS, ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, heardWords, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReply, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, TASK_OPEN_NOTICE, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { SilenceTrace, silenceSummary, traceLabel } from "@/lib/live-silence-trace";
 import { liveDocumentNames } from "@/lib/live-document";
 import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/live-local-print";
@@ -510,6 +510,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Última vez que el profesional dijo palabras (transcripción con texto; el ruido no cuenta).
   const userSaidAtRef = useRef<number | null>(null);
   const nizaAudioAtRef = useRef(0);
+  const lastToolFinishedRef = useRef<number | null>(null);
+  const startupRejectedRef = useRef(false);
+  const [reportMissing, setReportMissing] = useState(false);
   const [idleNotice, setIdleNotice] = useState("");
   const efficiencyRef=useRef(emptyEfficiency());
   const efficiencyTickRef=useRef(0);
@@ -889,7 +892,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const recordSilenceCut = (reason: string, now: number) => {
     try { recordLiveFailure({ tool: "corte_silencio", screen: describeScreen(screenRef.current), message: silenceSummary({ now, reason, userVoiceAt: userVoiceAtRef.current, nizaVoiceAt: Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null, lastWorkAt: lastWorkAtRef.current, pendingCalls: pendingCallsRef.current, responseBusy: responseBusyRef.current, entries: silenceTraceRef.current.recent() }), names: screenRef.current?.patient ? [screenRef.current.patient] : [], technical: true }); } catch { /* el diagnóstico nunca impide cerrar */ }
   };
-  // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar cuentan 15 s en todas las vistas.
+  // Una vez por segundo: mientras Niza trabaja el silencio no corre; al terminar una herramienta se protege el turno de seguimiento.
   const startSilenceClock = () => {
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
     connectedAtRef.current = Date.now();
@@ -914,6 +917,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (working) lastWorkAtRef.current = now;
       // Niza trabajó después de lo último que dijo: el profesional espera su aviso (45 s).
       const nizaVoiceAt = Math.max(nizaVoiceAtRef.current, nizaAudioAtRef.current) || null;
+      setReportMissing(missingToolReport(now, lastToolFinishedRef.current, nizaVoiceAt, working));
       const owesReport = nizaOwesReport(lastWorkAtRef.current, nizaVoiceAt);
       // El profesional habló y Niza aún no le contesta (p. ej. «sí, envíala» mientras ella arma la llamada).
       const owesReply = nizaOwesReply(userSaidAtRef.current, nizaVoiceAt);
@@ -922,10 +926,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const taskOpen = taskIsActive(task, now) && task.at >= connectedAtRef.current;
       // El chat permite leer y escribir durante 60 s, sin anular los límites de trabajo y crédito.
       if (chatOpenRef.current && !working && now-Math.max(connectedAtRef.current,lastActivityAtRef.current??0,lastWorkAtRef.current??0)<60000) return;
-      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport, owesReply, taskOpen });
+      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current, owesReport, owesReply, taskOpen, afterTool: lastToolFinishedRef.current !== null, startupRejected: startupRejectedRef.current });
       if (!verdict.close) return;
       recordSilenceCut(verdict.reason, now);
-      setIdleNotice(verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : verdict.reason === "task" ? TASK_OPEN_NOTICE : IDLE_NOTICE);
+      setIdleNotice(verdict.reason === "startup_error" ? "Niza se desconectó tras un error de inicio sin voz. Vuelve a conectarla." : verdict.reason === "after_tool" ? "Niza se desactivó tras " + LIVE_ANSWER_IDLE_SECONDS + " segundos sin conversación después de la operación." : verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : verdict.reason === "task" ? TASK_OPEN_NOTICE : IDLE_NOTICE);
       finishSession();
     }, 1000);
   };
@@ -1072,6 +1076,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     lastWorkAtRef.current = null;
     awaitingAnswerRef.current = false;
     silenceTraceRef.current.reset();
+    nizaVoiceAtRef.current = 0;
+    nizaAudioAtRef.current = 0;
+    lastToolFinishedRef.current = null;
+    startupRejectedRef.current = false;
+    setReportMissing(false);
     userVoiceAtRef.current = null;
     userSaidAtRef.current = null;
     utteranceRef.current = "";
@@ -2090,6 +2099,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               releaseOutput();
               pendingCallsRef.current = Math.max(0, pendingCallsRef.current - 1);
               markWork(); // el silencio empieza a contar desde que terminó la función, no desde antes
+              lastToolFinishedRef.current = Date.now();
               silenceTraceRef.current.push("fin " + item.name);
             });
           }
@@ -2121,10 +2131,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (message.type === "input_audio_buffer.speech_started" || (typeof message.type === "string" && message.type.startsWith("session.input_transcript."))) userVoiceAtRef.current = Date.now();
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
-        if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); }
+        if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); lastToolFinishedRef.current = null; }
         if (message.type === "input_audio_buffer.speech_started") { utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
         else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
+          nizaVoiceAtRef.current = Date.now();
+          if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;
+        }
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }
@@ -2136,7 +2150,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           // Los rechazos de ajustes de sesión no son el fin de una delegación independiente.
           const providerError = message.error as { event_id?: unknown } | undefined;
           const rejectedEvent = providerError?.event_id ?? message.client_event_id ?? message.event_id;
-          if (typeof rejectedEvent !== "string" || !/^speakdent_(?:reasoning|engine)_/.test(rejectedEvent)) delegatingRef.current = false;
+          if (!rejectedLiveSource(message) && (typeof rejectedEvent !== "string" || !/^speakdent_(?:reasoning|engine)_/.test(rejectedEvent))) delegatingRef.current = false;
           recoveredContinuation = continuation.reject(message, activeResponseIdsRef.current.size);
           awaitingToolReplyRef.current = continuation.waiting;
           responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
@@ -2161,12 +2175,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const detail = message.error && typeof message.error === "object" ? message.error as Record<string, unknown> : {};
           const code = liveProviderErrorCode(detail.code);
           const param = liveProviderErrorField(detail.param);
+          const source = rejectedLiveSource(message);
+          if (code === "invalid_value" && lastActivityAtRef.current === null && !startsInChat) {
+            startupRejectedRef.current = true;
+          }
           console.warn("[niza-live-event]", { code, param, recoveredContinuation });
           if (!recoveredContinuation) {
-            const safeDetail = [code || "unknown", param.replace(/\[\]/g, "")].filter(Boolean).join(" ");
+            const safeDetail = [code || "unknown", source, param.replace(/\[\]/g, "")].filter(Boolean).join(" ");
             try { recordLiveFailure({ tool: "error_gpt_live", screen: describeScreen(screenRef.current), message: safeDetail, names: screenRef.current?.patient ? [screenRef.current.patient] : [], technical: true }); } catch { /* el diagnóstico nunca interrumpe la sesión */ }
-            completeChat(true);
-            setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "") + (param ? " Campo: " + param + "." : "") + (taskRef.current?.kind === "agenda" ? " Revisa el resultado en la agenda antes de repetir la operación." : ""));
+            if (source !== "motor" && source !== "razonamiento" && source !== "saludo") completeChat(true);
+            if (source !== "motor" && source !== "razonamiento" && source !== "saludo") setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "") + (param ? " Campo: " + param + "." : "") + (taskRef.current?.kind === "agenda" ? " Revisa el resultado en la agenda antes de repetir la operación." : ""));
           }
         }
         if (message.type === "session.usage.updated" || message.type === "session.closed") {
@@ -2681,6 +2699,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {!expandedChat && <>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         
+        {reportMissing && voiceStatus === "connected" && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {!chatOpen && creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
@@ -2714,6 +2733,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
         {handoffStatus}
+        {reportMissing && voiceStatus === "connected" && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm sm:flex-row" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
           <button type="button" onClick={() => { changeZoom("in"); void zoomScreenWithImage("in"); }} aria-label="Agrandar la pantalla y la imagen abierta" title="Agrandar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>
@@ -2781,7 +2801,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <button type="button" disabled={busy || !draft.body.trim() || !draft.date} onClick={()=>void acceptDraft()} className="rounded bg-[#473a6d] px-4 py-2 text-white">{busy ? "Guardando…" : "Aceptar y guardar evolución"}</button>
         <button type="button" className="ml-3" disabled={busy} onClick={()=>{replaceDraft(null);setReviewMessage("Borrador descartado.");}}>Descartar</button>
       </fieldset>}
-      {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
+      {reportMissing && voiceStatus === "connected" && !floating && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
+        {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
       {floating ? chatPanel : whatsappHandoff}
