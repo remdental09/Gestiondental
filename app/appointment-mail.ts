@@ -155,14 +155,19 @@ export async function previewReminder(ownerId: string, eventId: number) {
   const { event, patient, email, sender } = await manualTarget(ownerId, eventId);
   const { day, time } = whenParts(event.startAt);
   const previous = await mailDb()?.prepare("SELECT sent_at, response FROM appointment_reminders WHERE owner_id = ? AND event_id = ? AND start_at = ?").bind(ownerId, event.id, event.startAt).first<{ sent_at: string; response: string | null }>();
-  return { patientName: patient.name, email, day, time, from: sender.google_email, previousSentAt: previous?.sent_at ?? null, previousResponse: previous?.response ?? null };
+  return { eventId: event.id, patientId: patient.id, startAt: event.startAt, patientName: patient.name, email, day, time, from: sender.google_email, previousSentAt: previous?.sent_at ?? null, previousResponse: previous?.response ?? null };
 }
 
 /** Envía ya el correo de una cita (de cualquier día) con enlaces reales: al responder, la cita queda marcada en la agenda.
  * toSelf: llega al correo de envío del clínico (prueba) en vez del paciente. */
-export async function sendReminderNow(ownerId: string, eventId: number, toSelf = false, resend?: { previousSentAt: string }): Promise<string> {
+export type AppointmentMailExpectation = { patientId: number; startAt: string; email: string; from: string; previousSentAt: string | null };
+export async function sendReminderNow(ownerId: string, eventId: number, toSelf = false, resend?: { previousSentAt: string }, expected?: AppointmentMailExpectation): Promise<string> {
   const { sender, event, patient, email, profile } = await manualTarget(ownerId, eventId);
   const previous = await mailDb()?.prepare("SELECT sent_at FROM appointment_reminders WHERE owner_id = ? AND event_id = ? AND start_at = ?").bind(ownerId, event.id, event.startAt).first<{ sent_at: string }>();
+  if (expected && (expected.patientId !== patient.id || expected.startAt !== event.startAt || expected.email !== email ||
+      expected.from !== sender.google_email || expected.previousSentAt !== (previous?.sent_at ?? null))) {
+    throw new Error("La cita o el destinatario cambió. Revisa los datos antes de enviar.");
+  }
   if (!toSelf && previous && (!resend || resend.previousSentAt !== previous.sent_at)) throw new Error("Ya se envió un correo para esta cita. Revisa el destinatario y autoriza expresamente el reenvío.");
   if (!toSelf && !previous && resend) throw new Error("El estado del correo cambió. Vuelve a abrir la vista previa.");
   const to = toSelf ? sender.google_email : email;
