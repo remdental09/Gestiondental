@@ -77,7 +77,8 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
-import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
+import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery } from "@/lib/live-budget-delivery";
+import { elementForRef } from "@/lib/live-refs";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { AGENDA_WRITE_TOOLS, agendaWriteIntent, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { LiveResumeJournal } from "@/lib/live-resume-journal";
@@ -1348,6 +1349,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const navigationTool = liveNavigationNames.has(item.name);
               const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
+              const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
+                const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&screenRef.current?.patientId===patientId;
+                const offer=await prepareBudgetEmailOffer({patientId,budgetId,active,getHandler:()=>waitBudgetDelivery(patientId,budgetId,active,300)});
+                if(offer.kind!=="ready")return offer.result;
+                const confirmation=askVoiceConfirmation("send_budget_email",offer.args,offer.question);
+                return {...confirmation,prepared:true,sent:false,action:"send_budget_email",arguments:offer.args,
+                  message:"El correo está preparado. Lee la pregunta y espera el sí. Después llama send_budget_email con arguments y confirmationId."};
+              };
+              const budgetControl=activeBudgetDelivery();
+              const controlRef=typeof callArgs.ref==="string"?elementForRef(callArgs.ref):null;
+              const budgetEmailButton=(item.name==="click"||item.name==="press_button")&&!callArgs.hover&&
+                (controlRef ? !!controlRef.closest("[data-budget-print-dialog]")&&isBudgetEmailControl(controlRef.textContent)
+                  : isBudgetEmailControl(callArgs.label));
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop)output=JSON.stringify(taskStop);
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
@@ -1488,6 +1502,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     }),r=>traceHttp(r.status));
                     return response.ok?await response.json():null;
                   }));
+                } else if (budgetControl && budgetEmailButton && isBudgetEmailRequest(utteranceRef.current,true) &&
+                  screenRef.current?.patientId===budgetControl.patientId) {
+                  // El diálogo protege sus botones. El envío usa el folio y el PDF verificados del diálogo.
+                  output=JSON.stringify(await offerBudgetEmail(budgetControl.patientId,budgetControl.budgetId));
                 } else if (liveUiNames.has(item.name)) {
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
@@ -1568,16 +1586,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const handler=await waitBudgetDelivery(patientId,budgetId,current);
                       if(!handler||!current())output=JSON.stringify({ok:false,message:"La vista previa no está disponible. No se envió nada. Prepara de nuevo ese folio y solicita una nueva autorización antes de enviar."});
                       else{
-                        let result=await handler.run(item.name,args,voiceApproved);
-                        // Solo esperar si el PDF aún se está dibujando, sin reintentar ningún envío.
-                        for(let n=0;item.name==="prepare_budget_email" && result.pending===true && n<12 && current();n++){
-                          await new Promise(resolve=>setTimeout(resolve,250));
-                          const ready=await waitBudgetDelivery(patientId,budgetId,current,300);
-                          if(!ready||!current())break;
-                          result=await ready.run("prepare_budget_email",args,false);
+                        const preparingOffer=item.name==="prepare_budget_email" ||
+                          (item.name==="send_budget_email" && !args.reviewId && !callArgs.confirmationId && isBudgetEmailRequest(utteranceRef.current,true));
+                        let result:Record<string,unknown>=preparingOffer
+                          ?await offerBudgetEmail(patientId,budgetId)
+                          :await handler.run(item.name,args,voiceApproved);
+                        if(item.name==="preview_budget_pdf" && (result.shown===true || result.pending===true) &&
+                          isBudgetEmailRequest(utteranceRef.current,true)) {
+                          result=await offerBudgetEmail(patientId,budgetId);
                         }
                         if(!current())result={ok:false,message:"Cambió la ficha o la sesión. Verifica el estado antes de continuar."};
-                        output=JSON.stringify(item.name==="send_budget_email"&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
+                        output=JSON.stringify(item.name==="send_budget_email"&&!result.needsVoiceConfirmation&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
                       }
                     }
                   }
