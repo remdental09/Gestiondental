@@ -77,6 +77,7 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
+import { resolveBudgetSave } from "@/lib/niza-budget-save";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -1240,7 +1241,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const recoverNewBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isExplicitNewBudgetRequest(utteranceRef.current);
           // Conserva el call_id de OpenAI, pero toda la ejecución y el seguimiento usan la acción real.
           const recoverNamedBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isBudgetCreationRequest(utteranceRef.current);
-          const item = recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
+          const recoverBudgetSave=requestedItem?.type==="function_call" && budgetDraftPatientRef.current!==null &&
+            isBudgetSaveRequest(utteranceRef.current) &&
+            (requestedItem.name==="get_budget_draft" || (() => {
+              if(!["click","press_button"].includes(requestedItem.name)) return false;
+              try { const a=JSON.parse(requestedItem.arguments || "{}"); return typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim()); } catch { return false; }
+            })());
+          const item = recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
+            recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             if (AGENDA_WRITE_TOOLS.has(item.name)) setTask({ kind: "agenda", at: Date.now() });
@@ -1272,6 +1280,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
+              if(recoverBudgetSave)callArgs={patientId:budgetDraftPatientRef.current};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
@@ -1719,7 +1728,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     else if(!current()||(!budgetDraftTools.has(item.name)&&item.name!=="list_patient_budgets"&&screenRef.current?.patientId!==args.patientId))
                       output=JSON.stringify({ok:false,message:"Identifica al paciente exacto. No se cambió nada."});
                     else {
-                      const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
+                      let effectiveArgs=args;
+                      let saveProblem:string|undefined;
+                      if(item.name==="save_budget_draft" && !voiceApproved){
+                        const resolved=await resolveBudgetSave(utteranceRef.current,args,budgetDraftPatientRef.current??screenRef.current?.patientId??null,budgetActionRef.current,()=>current()&&utteranceRef.current===turnAtCall);
+                        if("error" in resolved)saveProblem=resolved.error;
+                        else effectiveArgs=resolved.args;
+                      }
+                      const result=saveProblem ? {ok:false,saved:false,message:saveProblem} :
+                        await (budgetActionRef.current?.(item.name,effectiveArgs,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       if(item.name==="open_budget_draft"&&result.prepared===true&&typeof result.patientId==="number")budgetDraftPatientRef.current=result.patientId;
                       if(item.name==="discard_budget_draft"&&result.discarded===true)budgetDraftPatientRef.current=null;
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){

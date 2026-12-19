@@ -126,8 +126,8 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   assert.equal((await run('Muéstrame el presupuesto','show_budget_draft')).shown,true);
   await p.locator('[role=dialog]').first().waitFor();
  }else{
-  assert.equal((await run('Guárdalo','save_budget_draft',{revision:d.revision})).verified,true);
-  await run('Guárdalo','save_budget_draft',{revision:d.revision});assert.equal(writes,1);
+  assert.equal((await run('Guárdalo','save_budget_draft',{})).verified,true);
+  await run('Guárdalo','save_budget_draft',{});assert.equal(writes,1);
   const mail=await run('Envíalo por correo','prepare_budget_email',{budgetId:19});
   assert.equal(emails,0);assert.equal(mail.needsVoiceConfirmation,true);
   assert.equal((await run('Sí, envíalo','send_budget_email',{...mail.arguments,confirmationId:mail.confirmationId})).sent,true);assert.equal(emails,1);
