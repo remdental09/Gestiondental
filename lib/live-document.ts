@@ -1,3 +1,4 @@
+import { CONSENT_TEMPLATES, consentTemplateById, consentTemplateContent } from "./consent-templates.ts";
 import { VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { fold, numberRuns } from "./dictation/spoken.ts";
 import { DOSE_UNITS, DOSE_UNIT_KEYS, MEDICATION_MAX, TIME_UNITS, VIAS, autoQuantityText, medicationDosis, medicationLine, parseAmount, type ClinicalDocumentContent, type Medication } from "./clinical-documents.ts";
@@ -275,6 +276,24 @@ export function missingMedicationParts(row: Medication): string[] {
   return medicationPending(row).filter(key => !(key === "dosis" && legacy));
 }
 
+/** Catálogo idéntico al selector manual, sin ficha ni escritura. */
+export function listConsentTemplates(query?: unknown) {
+  const normalized = typeof query === "string" ? fold(query).toLowerCase().trim() : "";
+  const terms = normalized.split(/\s+/).filter(Boolean);
+  const templates = CONSENT_TEMPLATES.filter(t => terms.every(term => fold(`${t.id} ${t.specialty} ${t.procedure}`).toLowerCase().includes(term)))
+    .map(({id, specialty, procedure}) => ({id, specialty, procedure}));
+  return { done: true, templates, message: templates.length ? "Elige la plantilla exacta por su ID; no se modificó ningún documento." : "No hay coincidencias. Consulta sin query para ver todas las plantillas." };
+}
+
+/** Aplicar una plantilla solo al borrador; nunca a un folio ni combinado con guardado/emisión/envío. */
+export function consentTemplateProblem(args: Record<string, unknown>): string | undefined {
+  if (args.templateId === undefined) return;
+  if (args.kind !== "consentimiento" || typeof args.templateId !== "string" || !consentTemplateById(args.templateId))
+    return "Plantilla de consentimiento no válida. Consulta list_consent_templates y elige un ID exacto.";
+  if (args.save === true || args.list === true || args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.documentId !== undefined)
+    return "Aplica la plantilla únicamente al borrador y revisa su contenido antes de guardar o enviar.";
+}
+
 export type LiveDocumentArgs = {
   kind?: unknown; medications?: unknown; removeMedication?: unknown; skip?: unknown; [field: string]: unknown;
 };
@@ -299,6 +318,16 @@ export function applyLiveDocument(kind: LiveDocumentKind, content: ClinicalDocum
   const written: string[] = [];
   const problems: string[] = [];
   const fields = documentFields(kind);
+  const templateProblem = consentTemplateProblem({ ...args, kind });
+  if (templateProblem) return { content: next, skipped: [...skip], written, problems: [templateProblem] };
+  if (kind === "consentimiento" && typeof args.templateId === "string") {
+    const template = consentTemplateById(args.templateId)!;
+    // Conservar datos ya dictados o personalizados; completar exclusivamente los campos vacíos.
+    for (const [key, value] of Object.entries(consentTemplateContent(template))) {
+      if (next[key]?.trim()) continue;
+      next[key] = value; skip.delete(key); written.push(FIELD_LABEL[key]);
+    }
+  }
   const required = new Set(DOCUMENT_FLOW[kind].filter(step => step.required).map(step => step.key));
   for (const key of fields) {
     const value = text((args as Record<string, unknown>)[key], 4000);
@@ -438,9 +467,15 @@ export const liveDocumentNames = new Set(["fill_clinical_document"]);
 
 export const liveDocumentFunctions = [{
   type: "function" as const,
+  name: "list_consent_templates",
+  strict: false,
+  description: "Consulta el catálogo real de plantillas de consentimiento informado de SpeakDent, sin paciente ni pantalla. Filtra opcionalmente por procedimiento o especialidad (ej. exodoncia); si no encuentra, lista todo. Devuelve los IDs exactos para aplicar con fill_clinical_document. No modifica borradores ni folios.",
+  parameters: { type: "object", properties: { query: { type: "string", description: "Procedimiento o especialidad, opcional" } }, additionalProperties: false },
+}, {
+  type: "function" as const,
   name: "fill_clinical_document",
   strict: false,
-  description: "Receta médica, receta magistral, orden de exámenes, certificado o consentimiento del paciente, 100% por voz (el profesional tiene guantes: nunca le pidas tocar la pantalla). Si piden un documento nuevo, llama con kind, newDraft=true y patientId de la ficha correcta, sin list ni documentId ni guardado; si la ficha ya está activa úsala. En manos libres, desde cualquier pantalla basta el patientId de find_patient: NO abras la ficha ni navegues; en modo con pantalla un documento nuevo abre el editor de la ficha activa; para los demás pasos se prepara, guarda, emite con QR y envía sin mover la pantalla (direct=true; di una vez para quién es). Escribe lo dictado y devuelve nextQuestion (pregunta SOLO esa, una a la vez), patientAlerts, summary y revision. Receta: pasa cada medicamento en medications con dictado tal como lo dijo («amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días vía oral»); para completar o corregir uno usa numero. Los demás: escribe cada campo dictado (certificado: motivo, luego observaciones, luego vigencia); si dice que no lleva un campo opcional, pásalo en skip. Para recetas verifica ready y nextQuestion internamente; no recites summary, prescripción, medicamentos, dosis ni folio salvo petición expresa o documentos ambiguos. Con ready=true di «Receta completa. ¿La guardo?» solo si no hay orden de guardar/enviar. Si ya pidió enviarla, guarda con save=true y expectedRevision sin otro sí para guardar; usa el documentId devuelto para solicitar envío. Para otros documentos lee summary COMPLETO y pregunta «¿lo guardo?». Si ready=false, ofrece completar o guardar el borrador pendiente para editar después; tras confirmación usa save=true, allowIncompleteDraft=true y expectedRevision. No inventes campos ni interpretes guardar un borrador como autorización de emitir o enviar. Con ready=true usa save=true con expectedRevision tras su sí u orden explícita de guardar/enviar. Si pide imprimir o PDF y aún hay un borrador completo en dictado, guarda primero con save=true y expectedRevision; su orden autoriza guardar. Usa print=true para diálogo de impresión local o downloadPdf=true para descarga del PDF exacto. No combines con email. No anuncies papel impreso ni descarga completada, solo solicitud. Si el profesional pide emitir, imprimir o enviar, llama directamente con documentId del borrador que acabas de guardar y emit=true (print=true o email=true si corresponde): la receta se emite al tiro, sin revisión farmacológica, sin fundamento y sin otra pregunta. Para recetas completas, la orden expresa de enviar ya autoriza email=true sin otro sí. No envíes por iniciativa propia ni por guardar. Otros documentos mantienen needsVoiceConfirmation; lee question y repite con confirmationId tras su sí. No solicites revisión en pantalla. Si no hay un folio inequívoco, consulta list=true y pide el folio entre varios. Para consentimiento sin firma, email=true solicita firma remota por correo (PR #398); si ya está firmado, envía su PDF. Con signatureRequested=true di que se envió el enlace para revisar y firmar y está pendiente de firma, no que ya está firmado. Si emailed=false, no afirmes que se envió. Nunca elijas tú medicamento, dosis ni duración.",
+  description: "Receta médica, receta magistral, orden de exámenes, certificado o consentimiento del paciente, 100% por voz (el profesional tiene guantes: nunca le pidas tocar la pantalla). Si piden un documento nuevo, llama con kind, newDraft=true y patientId de la ficha correcta, sin list ni documentId ni guardado; si la ficha ya está activa úsala. En manos libres, desde cualquier pantalla basta el patientId de find_patient: NO abras la ficha ni navegues; en modo con pantalla un documento nuevo abre el editor de la ficha activa; para los demás pasos se prepara, guarda, emite con QR y envía sin mover la pantalla (direct=true; di una vez para quién es). Para aplicar una plantilla de consentimiento usa primero list_consent_templates y después kind=consentimiento, templateId exacto y patientId; completa los campos vacíos del borrador, conserva lo dictado, revisa el resumen y guarda solo en otra llamada autorizada. Escribe lo dictado y devuelve nextQuestion (pregunta SOLO esa, una a la vez), patientAlerts, summary y revision. Receta: pasa cada medicamento en medications con dictado tal como lo dijo («amoxicilina 500 mg 1 cápsula cada 8 horas por 7 días vía oral»); para completar o corregir uno usa numero. Los demás: escribe cada campo dictado (certificado: motivo, luego observaciones, luego vigencia); si dice que no lleva un campo opcional, pásalo en skip. Para recetas verifica ready y nextQuestion internamente; no recites summary, prescripción, medicamentos, dosis ni folio salvo petición expresa o documentos ambiguos. Con ready=true di «Receta completa. ¿La guardo?» solo si no hay orden de guardar/enviar. Si ya pidió enviarla, guarda con save=true y expectedRevision sin otro sí para guardar; usa el documentId devuelto para solicitar envío. Para otros documentos lee summary COMPLETO y pregunta «¿lo guardo?». Si ready=false, ofrece completar o guardar el borrador pendiente para editar después; tras confirmación usa save=true, allowIncompleteDraft=true y expectedRevision. No inventes campos ni interpretes guardar un borrador como autorización de emitir o enviar. Con ready=true usa save=true con expectedRevision tras su sí u orden explícita de guardar/enviar. Si pide imprimir o PDF y aún hay un borrador completo en dictado, guarda primero con save=true y expectedRevision; su orden autoriza guardar. Usa print=true para diálogo de impresión local o downloadPdf=true para descarga del PDF exacto. No combines con email. No anuncies papel impreso ni descarga completada, solo solicitud. Si el profesional pide emitir, imprimir o enviar, llama directamente con documentId del borrador que acabas de guardar y emit=true (print=true o email=true si corresponde): la receta se emite al tiro, sin revisión farmacológica, sin fundamento y sin otra pregunta. Para recetas completas, la orden expresa de enviar ya autoriza email=true sin otro sí. No envíes por iniciativa propia ni por guardar. Otros documentos mantienen needsVoiceConfirmation; lee question y repite con confirmationId tras su sí. No solicites revisión en pantalla. Si no hay un folio inequívoco, consulta list=true y pide el folio entre varios. Para consentimiento sin firma, email=true solicita firma remota por correo (PR #398); si ya está firmado, envía su PDF. Con signatureRequested=true di que se envió el enlace para revisar y firmar y está pendiente de firma, no que ya está firmado. Si emailed=false, no afirmes que se envió. Nunca elijas tú medicamento, dosis ni duración.",
   parameters: {
     type: "object",
     properties: {
@@ -466,6 +501,7 @@ export const liveDocumentFunctions = [{
       motivo: { type: "string", description: "Certificado: motivo" },
       observaciones: { type: "string", description: "Certificado u orden: observaciones" },
       vigencia: { type: "string", description: "Certificado: fecha o vigencia" },
+      templateId: { type: "string", description: "Solo consentimiento: ID exacto de list_consent_templates. Rellena los campos vacíos del borrador, sin guardar ni emitir. No combina con list, documentId, save, emit, email, print o downloadPdf." },
       procedimiento: { type: "string", description: "Consentimiento: procedimiento propuesto" },
       descripcion: { type: "string", description: "Consentimiento: descripción y alcance" },
       riesgos: { type: "string", description: "Consentimiento: riesgos y posibles complicaciones" },
