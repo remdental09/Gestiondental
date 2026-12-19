@@ -72,7 +72,7 @@ import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePati
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
-import { liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
+import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { AGENDA_WRITE_TOOLS, agendaWriteIntent, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
@@ -1569,7 +1569,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
-                  const args=withoutVoiceConfirmation(callArgs);
+                  const recoverNewBudget=item.name==="list_patient_budgets" && isExplicitNewBudgetRequest(utteranceRef.current);
+                  const budgetActionName=recoverNewBudget?"open_budget_draft":item.name;
+                  const args:Record<string,unknown>=recoverNewBudget?{patientId:callArgs.patientId}:withoutVoiceConfirmation(callArgs);
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;
                   let tariff:VoiceTariff|undefined;
                   let protocolRows:unknown;
@@ -1594,9 +1596,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(!current()||screenRef.current?.patientId!==args.patientId)output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta. No se cambió nada."});
                     else {
-                      const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
+                      const result=await (budgetActionRef.current?.(budgetActionName,args,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       await settle();
-                      output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,state:screenState()});
+                      output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,...(recoverNewBudget?{action:"open_budget_draft",message:result.opened===true?"Nuevo presupuesto abierto. No se guardó.":result.message}:{}),state:screenState()});
                     }
                   }
                 } else if (liveDocumentNames.has(item.name) && docTarget?.mode === "blocked") {
