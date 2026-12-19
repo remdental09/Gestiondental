@@ -31,7 +31,7 @@ import { mountPrintCopy, printNode, PRINT_CLASS, downloadClinicalPdf } from "@/l
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
-import { applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
+import { newDocumentConflict, applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
 import { DIRECT_DOCUMENT_EVENT } from "@/lib/live-document-direct";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
@@ -400,6 +400,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (!patient) return { done: false, message: "Abre primero la ficha del paciente (find_patient y open_patient_record)." };
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
     const docKind = args.kind;
+    if(newDocumentConflict(args))return {done:false,message:"Abrir un documento nuevo no autoriza consultar folios, guardar, emitir ni enviar."};
     const voice = voiceRef.current;
     if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.list === true)) return {saved:false,emitted:false,emailed:false,message:"Guarda primero el borrador; emisión, impresión y envío requieren una operación separada."};
     // Consultar documentos guardados de esta ficha; no confiar en una selección antigua de pantalla.
@@ -472,7 +473,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       }catch(failure){return {done:false,emitted:true,printed:false,documentId:doc.id,message:failure instanceof Error?failure.message:"No se pudo abrir la impresión. Descarga el PDF."};}
     }
     let base = contentRef.current;
-    const opening = !composingRef.current || kindRef.current !== docKind;
+    if(args.newDraft===true && (savingRef.current || composingRef.current && (editingDraftId!==null || replacingId!==null || contentHas(kindRef.current,contentRef.current))))return {done:false,blocked:true,message:"Hay un documento en edición. Guarda o cierra el borrador antes de abrir otro."};
+    const opening = args.newDraft===true || !composingRef.current || kindRef.current !== docKind;
     if (opening && args.save === true) return {saved:false,message:"No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar."};
     if (opening) {
       base = blankContent(); voice.skipped = []; voice.key = "";

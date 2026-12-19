@@ -1738,6 +1738,7 @@ export default function Home(){
   // Asistente de voz: nuevo ingreso. Escribe en el formulario lo dictado y, si se pide, crea la ficha con lo básico.
   // Asistente de voz: receta o certificado de la ficha abierta. Abre «Documentación» dentro de la ficha (o usa la sección con su paciente).
   const liveOpenDocuments=():{opened:boolean;patientId?:number;message:string}=>{
+    if(modalRef.current||printingBudgetId!==null)return {opened:false,message:"Hay otro formulario o vista previa en curso. Ciérralo antes de abrir documentación."};
     if(isStaffRole(spaceRole))return {opened:false,message:"Tu rol no permite preparar documentos clínicos."};
     if(section==="Ficha clínica"&&patient){setDocsOpenFor(patient.id);return {opened:true,patientId:patient.id,message:"Documentación abierta."}}
     if(section==="Documentación")return {opened:true,message:"Documentación abierta."};
