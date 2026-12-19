@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Acceso documental de Niza
+- Voz y chat comparten el catálogo de todos los tipos clínicos. Se pueden consultar folios paginados, gestionar documentos exactos y preparar borradores desde otra ficha visible. Los borradores en curso se conservan al cambiar de tipo dentro de la conversación.
+- La emisión consulta la habilitación del autor en el servidor. Se mantienen el aislamiento por espacio, la autoría, las confirmaciones y los requisitos de QR aplicables. Pruebas automáticas con datos ficticios. Pendiente validar voz y chat reales tras publicar.
+
 ## Nomenclatura dental personal
 - Configuración permite elegir Chile o FDI por profesional. La preferencia se guarda en D1 por identidad personal y ordena las etiquetas del odontograma y periodontograma, además del selector de piezas y presupuesto rápido. Las claves clínicas permanecen en FDI. Los números sin etiqueta del dictado conservan su interpretación chilena.
 

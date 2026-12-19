@@ -229,6 +229,7 @@ type ManagementDeps = {request:typeof fetch; conversation:object; current:()=>bo
 export async function runRecordManagement(name:string, raw:Data, deps:ManagementDeps):Promise<Data> {
   const args=withoutVoiceConfirmation(raw), patientId=args.patientId;
   if(!recordManagementNames.has(name)||!positive(patientId)||!deps.current())return error("Abre y verifica la ficha correcta.");
+  if(name==="manage_clinical_document"&&!positive(args.documentId))return error("Indica el folio exacto del documento.");
   const confirmationId=typeof raw.confirmationId==="string"?raw.confirmationId:"";
   const savedFingerprint=confirmationId?getMap(deps.conversation).get(confirmationId):undefined;
   if(confirmationId){
@@ -237,7 +238,7 @@ export async function runRecordManagement(name:string, raw:Data, deps:Management
   }
   const read=async():Promise<Data|null>=>{
     const path=name==="manage_implant_record"?"/api/implantes?patientId="+patientId:
-      name==="manage_clinical_document"?"/api/documentos?patientId="+patientId:"/api/clinical";
+      name==="manage_clinical_document"?"/api/documentos?patientId="+patientId+"&id="+args.documentId:"/api/clinical";
     const res=await deps.request(path,{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});
     return res.ok?record(await res.json()):null;
   };

@@ -398,7 +398,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const runVoiceRef = useRef<LiveDocumentHandler["run"]>(async () => ({}));
   const runVoice: LiveDocumentHandler["run"] = async args => {
     if (!patient) return { done: false, message: "Abre primero la ficha del paciente (find_patient y open_patient_record)." };
-    if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
+    if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica el tipo de documento: receta, receta magistral, orden, certificado o consentimiento." };
     const docKind = args.kind;
     const templateProblem = consentTemplateProblem(args);
     if (templateProblem) return { done: false, message: templateProblem };

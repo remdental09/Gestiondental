@@ -67,6 +67,7 @@ import { listConsentTemplates, explicitNewDocumentKind, newDocumentArgs, liveDoc
 import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/live-local-print";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
+import { runListClinicalDocuments } from "@/lib/live-document-catalog";
 import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
@@ -1342,7 +1343,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const navigationTool = liveNavigationNames.has(item.name);
               const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
-              const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
+              const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop)output=JSON.stringify(taskStop);
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
@@ -1380,12 +1381,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
                 const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
-                if(requiresPatient && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
+                if(requiresPatient && directDoc===undefined && docTarget?.mode!=="blocked" && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
                 const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
-                const routeProblem = imageAlreadySelected || directDoc !== undefined ? null : await routeLiveContext(item.name,callArgs,{
+                const routeProblem = imageAlreadySelected || directDoc !== undefined || item.name==="manage_clinical_document" ? null : await routeLiveContext(item.name,callArgs,{
                   screen:()=>screenRef.current,
                   active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
                   blocked:hasPendingWork,
@@ -1397,7 +1398,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
                   return;
                 }
-                if(requiresPatient&&directDoc===undefined&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
+                if(requiresPatient&&directDoc===undefined&&docTarget?.mode!=="blocked"&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
                 if(localPrintNames.has(item.name)){
                   if(item.name==="list_local_printers"){
                     try{output=JSON.stringify({ok:true,printers:await listLocalPrinters()});}catch(e){output=JSON.stringify({ok:false,message:e instanceof Error?e.message:"No se pudo conectar a SpeakDent Print."});}
@@ -1569,9 +1570,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if(result.saved===true&&result.verified===true){attachImage(null);window.dispatchEvent(new Event("gd-clinical-updated"));}
                   else if(result.uncertain===true)attachImage(null);
                   output=JSON.stringify(result);
+                } else if (item.name==="list_clinical_documents") {
+                  output=JSON.stringify(await runListClinicalDocuments(callArgs, fetch));
                 } else if (recordManagementNames.has(item.name)) {
                   const patientId=callArgs.patientId;
-                  const current=()=>typeof patientId==="number"&&screenRef.current?.patientId===patientId&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;
+                  const current=()=>typeof patientId==="number"&&
+                    (item.name==="manage_clinical_document" ? screenRef.current?.patientId===patientAtCall : screenRef.current?.patientId===patientId)&&
+                    orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
                   const result=await runRecordManagement(item.name,callArgs,{request:fetch,conversation:channel,current,today:santiagoToday()});
                   if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
@@ -1611,7 +1616,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if (liveDocumentNames.has(item.name) && directDoc !== undefined) {
                   // Sin pantalla: no se abre la ficha ni la Documentación; el servidor guarda, emite con QR y envía.
                   const found = documentPatientRef.current?.(directDoc) ?? { ok: false as const, message: "Los documentos no están disponibles." };
-                  const stillHere = () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open" && (screenRef.current?.patientId === undefined || screenRef.current.patientId === directDoc);
+                  const stillHere = () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open" && screenRef.current?.patientId === patientAtCall;
                   if (!found.ok) output = JSON.stringify({ done: false, message: found.message });
                   else if (!stillHere()) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
                   else {

@@ -1,7 +1,7 @@
 import { CONSENT_TEMPLATES, consentTemplateById, consentTemplateContent } from "./consent-templates.ts";
 import { VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { fold, numberRuns } from "./dictation/spoken.ts";
-import { DOSE_UNITS, DOSE_UNIT_KEYS, MEDICATION_MAX, TIME_UNITS, VIAS, autoQuantityText, medicationDosis, medicationLine, parseAmount, type ClinicalDocumentContent, type Medication } from "./clinical-documents.ts";
+import { CLINICAL_DOCUMENT_KINDS, isClinicalDocumentKind, type ClinicalDocumentKind, DOSE_UNITS, DOSE_UNIT_KEYS, MEDICATION_MAX, TIME_UNITS, VIAS, autoQuantityText, medicationDosis, medicationLine, parseAmount, type ClinicalDocumentContent, type Medication } from "./clinical-documents.ts";
 
 // Documentos de la ficha guiados por voz (Niza): receta, receta magistral, orden, certificado y consentimiento. El dentista tiene los guantes puestos: Niza abre el documento de la
 // ficha abierta, escribe lo dictado, pregunta solo lo que falta (en orden), lee el documento completo y lo guarda
@@ -9,9 +9,9 @@ import { DOSE_UNITS, DOSE_UNIT_KEYS, MEDICATION_MAX, TIME_UNITS, VIAS, autoQuant
 // que ya está escrito, decidir la próxima pregunta y armar la lectura final. Nada de esto receta por su cuenta:
 // el medicamento, la dosis y la duración los dice siempre el profesional.
 
-export const LIVE_DOCUMENT_KINDS = ["receta", "receta_magistral", "orden", "certificado", "consentimiento"] as const;
-export type LiveDocumentKind = typeof LIVE_DOCUMENT_KINDS[number];
-export const isLiveDocumentKind = (value: unknown): value is LiveDocumentKind => typeof value === "string" && (LIVE_DOCUMENT_KINDS as readonly string[]).includes(value);
+export const LIVE_DOCUMENT_KINDS = CLINICAL_DOCUMENT_KINDS;
+export type LiveDocumentKind = ClinicalDocumentKind;
+export const isLiveDocumentKind = isClinicalDocumentKind;
 
 /** Únicamente comandos aislados e inequívocos de crear/abrir un formulario nuevo. */
 export function explicitNewDocumentKind(utterance:string):LiveDocumentKind|undefined {

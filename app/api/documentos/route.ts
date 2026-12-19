@@ -10,6 +10,7 @@ import { isStaffRole } from "@/lib/role-policy";
 import { budgets, patientDocuments, patients, professionalDocumentSettings } from "@/db/schema";
 import { loadDocumentMark, loadPrintableStamp, loadStampLayout, loadStampLayouts, loadStampMarks } from "@/app/document-mark-db";
 import { loadApprovedRegistrations } from "@/app/prestador-db";
+import { describeDocumentFolio } from "@/lib/document-folio";
 import { CLINICAL_DOCUMENT_LABEL, cleanClinicalDocumentContent, isClinicalDocumentKind, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 
 export const runtime = "edge";
@@ -81,6 +82,26 @@ export async function GET(request: Request) {
     const db = getDb();
     const [patient] = await db.select({ id: patients.id }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, user.userId))).limit(1);
     if (!patient) return fail("Paciente no encontrado.", 404);
+    // Catálogo paginado para Niza. Siempre limitado a la ficha y al espacio autenticado.
+    if (params.get("catalogo") === "1") {
+      const rawOffset = params.get("desde") ?? "0";
+      if (!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(Number(rawOffset)) || Number(rawOffset) > 1_000_000)
+        return fail("Página inválida.");
+      const offset = Number(rawOffset), pageSize = 50;
+      const rows = await db.select({
+        id: patientDocuments.id, patientId: patientDocuments.patientId, kind: patientDocuments.kind,
+        title: patientDocuments.title, content: patientDocuments.content, status: patientDocuments.status,
+        createdAt: patientDocuments.createdAt, issuedAt: patientDocuments.issuedAt,
+      }).from(patientDocuments).where(and(
+        eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId),
+        kindFilter !== null ? eq(patientDocuments.kind, kindFilter) : undefined,
+        idFilter !== null ? eq(patientDocuments.id, idFilter) : undefined,
+      )).orderBy(desc(patientDocuments.id)).limit(pageSize + 1).offset(offset);
+      return Response.json({
+        documents: rows.slice(0, pageSize).map(row => ({ ...describeDocumentFolio({ ...row, issuedAt: row.issuedAt ?? undefined }), kind: row.kind })),
+        nextOffset: rows.length > pageSize ? offset + pageSize : null,
+      }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     // Resumen para el historial del paciente: sin contenido, firmas ni timbres.
     if (new URL(request.url).searchParams.get("resumen") === "1") {
       const documents = await db.select({ id: patientDocuments.id, title: patientDocuments.title, status: patientDocuments.status, createdAt: patientDocuments.createdAt, issuedAt: patientDocuments.issuedAt, revokedAt: patientDocuments.revokedAt, revokedReason: patientDocuments.revokedReason, createdByName: patientDocuments.createdByName })
