@@ -33,3 +33,24 @@ test("una exportación ZIP de CSV usa el mismo conversor de importación",async(
   const result=await prepareNizaPlatformImport(new File([bytes],"exportacion.zip"),null);
   assert.equal(result.result.totals.pacientes,1);assert.deepEqual(result.skipped,["nota.txt"]);
 });
+
+test("reconoce Office dentro de ZIP y conserva las columnas vacías",async()=>{
+  const {isNizaArchive}=await import("../lib/niza-office.ts");
+  const {nizaZipEntries,readNizaZipEntry}=await import("../lib/niza-archive.ts");
+  const book=XLSX.utils.book_new();
+  const sheet=XLSX.utils.aoa_to_sheet([["Pieza","Hallazgo","Valor"],["3.6",null,10000]]);
+  XLSX.utils.book_append_sheet(book,sheet,"Resultados");
+  const workbook=new Uint8Array(XLSX.write(book,{type:"array",bookType:"xlsx"}));
+  const slides=zip([["ppt/presentation.xml","<p:presentation/>",true],["ppt/slides/slide1.xml","<a:p><a:t>Texto</a:t></a:p>",true]]);
+  const outer=zip([["informe.xlsx",workbook,true],["presentacion.pptx",slides,true],["otro.zip",zip([["x.csv","a,b",false]]),false]]);
+  assert.equal(isNizaArchive(outer,"lote.zip"),true);
+  for(const entry of nizaZipEntries(outer)) {
+    const item=await readNizaZipEntry(outer,entry.index);
+    assert.equal(isNizaArchive(item.bytes,item.name),item.name==="otro.zip");
+    if(item.name.endsWith(".xlsx")) {
+      const doc=await extractNizaOffice(item.bytes,item.name);
+      assert.ok(doc.text.includes("3.6 |  | 10000"));
+    }
+    if(item.name.endsWith(".pptx"))assert.match((await extractNizaOffice(item.bytes,item.name)).text,/Texto/);
+  }
+});

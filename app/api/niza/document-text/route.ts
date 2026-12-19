@@ -5,8 +5,8 @@ import { getDb } from "@/db";
 import { clinicalImages } from "@/db/schema";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { documentContentType, documentTextPage, extractNizaDocument, NIZA_DOCUMENT_MAX_BYTES } from "@/lib/niza-document-text";
-import { isZip, nizaBytesVersion, nizaPlainText, nizaZipEntries, readNizaZipEntry } from "@/lib/niza-archive";
-import { extractNizaOffice, nizaOfficeName } from "@/lib/niza-office";
+import { nizaBytesVersion, nizaPlainText, nizaZipEntries, readNizaZipEntry } from "@/lib/niza-archive";
+import { extractNizaOffice, nizaOfficeName, isNizaArchive } from "@/lib/niza-office";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -50,8 +50,7 @@ export async function POST(request:Request) {
       if(body.entryIndex!==undefined)entryIndex=Number(body.entryIndex);
       archiveVersion=typeof body.archiveVersion==="string"?body.archiveVersion:undefined;
     }
-    const initialType=documentContentType(bytes,name);
-    if(isZip(bytes) && !initialType && !nizaOfficeName(name)) {
+    if(isNizaArchive(bytes,name)) {
       const hash=await nizaBytesVersion(bytes);
       if(entryIndex===undefined) {
         const entries=nizaZipEntries(bytes).map(({index,name,size})=>({index,name,size}));
@@ -60,7 +59,7 @@ export async function POST(request:Request) {
       if(archiveVersion!==hash)return json({error:"El ZIP cambió. Vuelve a listar sus archivos."},409);
       const entry=await readNizaZipEntry(bytes,entryIndex);
       bytes=entry.bytes;name=entry.name;
-      if(isZip(bytes) && !documentContentType(bytes,name))return json({error:"Extrae primero el ZIP anidado."},415);
+      if(isNizaArchive(bytes,name))return json({error:"Extrae primero el ZIP anidado."},415);
     } else if(entryIndex!==undefined) return json({error:"El archivo ya no es el ZIP esperado."},409);
     const raster=rasterType(bytes);
     const type=raster ? null : documentContentType(bytes,name);

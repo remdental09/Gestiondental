@@ -1,6 +1,9 @@
 import { isZip, nizaZipEntries, readNizaZipEntry } from "./niza-archive.ts";
+import { documentContentType } from "./niza-document-text.ts";
 
 export const nizaOfficeName=(name:string)=>/\.(xlsx|xls|pptx)$/i.test(name);
+/** Office y los documentos de texto modernos también usan contenedores ZIP. */
+export const isNizaArchive=(bytes:Uint8Array,name:string)=>isZip(bytes) && !documentContentType(bytes,name) && !nizaOfficeName(name);
 const MAX_UNPACKED=32*1024*1024;
 const MAX_SLIDES=150,MAX_SHEETS=20,MAX_ROWS=2000,MAX_COLS=80;
 const xmlText=(xml:string)=>Array.from(xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>|<\/a:p>/g),match=>{
@@ -48,9 +51,9 @@ export async function extractNizaOffice(bytes:Uint8Array,name:string):Promise<{t
     if(range.e.r>=MAX_ROWS||range.e.c>=MAX_COLS)truncated=true;
     for(let row=range.s.r;row<=Math.min(range.e.r,MAX_ROWS-1);row++) {
       const cells:string[]=[];
-      for(let col=range.s.c;col<=Math.min(range.e.c,MAX_COLS-1);col++) {
+      for(let col=0;col<=Math.min(range.e.c,MAX_COLS-1);col++) {
         const cell=sheet[XLSX.utils.encode_cell({r:row,c:col})];
-        if(cell)cells.push(cell.w??(cell.v!==undefined?String(cell.v):cell.f?"="+cell.f:""));
+        cells.push(cell ? (cell.w??(cell.v!==undefined?String(cell.v):cell.f?"="+cell.f:"")) : "");
       }
       if(cells.some(Boolean))text+=cells.join(" | ")+"\n";
       if(text.length>200000){truncated=true;break;}
