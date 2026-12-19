@@ -76,7 +76,7 @@ test("un turno no se duplica ni permite repetir un paso clínico",async()=>{
     assert.equal((await pageTurns(db,owner,c.id,null)).rows[0].status,"interrupted");
   } finally {close();}
 });
-test("el contexto recupera turnos relevantes con un límite y omite acciones incompletas",async()=>{
+test("el contexto recupera turnos relevantes con un límite y etiqueta las acciones incompletas",async()=>{
   const {db,close}=database();
   try {
     const c=await createConversation(db,owner);
@@ -84,10 +84,12 @@ test("el contexto recupera turnos relevantes con un límite y omite acciones inc
     for(let i=0;i<6;i++)await complete(db,c.id,"Consulta común "+i,"Respuesta "+"x".repeat(12000));
     await beginTurn(db,owner,c.id,crypto.randomUUID(),"Acción sin terminar");
     const rows=await recentContextTurns(db,owner,c.id,Number.MAX_SAFE_INTEGER);
-    assert.equal(rows.length,7);
+    assert.equal(rows.length,8);
     const context=chatContext(rows,"zirconio");
     assert.match(context,/zirconio/);
-    assert.doesNotMatch(context,/Acción sin terminar/);
+    assert.match(context,/Acción sin terminar/);
+    assert.equal(JSON.parse(context).recientes.at(-1).estado,"pending");
+    assert.equal(JSON.parse(context).tarea_pendiente,undefined);
     assert.ok(context.length<18000);
     assert.equal(chatContext([],"hola"),"");
   } finally {close();}
@@ -121,4 +123,44 @@ test("el historial conserva respuestas extensas completas",async()=>{
     assert.equal((await pageTurns(db,owner,c.id,null)).rows[0].assistant_text,answer);
     assert.equal((await exportTurnPage(db,owner,c.id,0))[0].assistant_text,answer);
   } finally {close();}
+});
+
+test("una consulta interrumpida se recupera por identidad y conversación, incluso tras reabrir",async()=>{
+  const {db,close}=database();
+  try {
+    const c=await createConversation(db,owner), id=crypto.randomUUID(), other=await createConversation(db,owner);
+    const query="Muéstrame la última evolución de Paciente ficticio";
+    await beginTurn(db,owner,c.id,id,query);
+    const claim=await claimChatStep(db,owner,c.id,id,0);
+    await finishChatStep(db,owner,c.id,id,claim.token,null,true);
+    const rows=await recentContextTurns(db,owner,c.id,Number.MAX_SAFE_INTEGER);
+    assert.equal(rows[0].status,"interrupted");
+    assert.deepEqual(JSON.parse(chatContext(rows,"Continúa")).tarea_pendiente,{usuario:query,niza:"",estado:"interrupted"});
+    assert.equal(JSON.parse(chatContext(rows,"Hola")).tarea_pendiente,undefined);
+    assert.equal((await recentContextTurns(db,colleague,c.id,Number.MAX_SAFE_INTEGER)).length,0);
+    assert.equal((await recentContextTurns(db,otherSpace,c.id,Number.MAX_SAFE_INTEGER)).length,0);
+    assert.equal((await recentContextTurns(db,owner,other.id,Number.MAX_SAFE_INTEGER)).length,0);
+    await complete(db,c.id,"Continúa","Claro. ¿Qué tarea quieres que continúe?");
+    const afterClarification=await recentContextTurns(db,owner,c.id,Number.MAX_SAFE_INTEGER);
+    assert.equal(JSON.parse(chatContext(afterClarification,"Sigue",true)).tarea_pendiente.usuario,query);
+    await complete(db,c.id,"Consulta nueva","Resultado verificado");
+    const afterDifferent=await recentContextTurns(db,owner,c.id,Number.MAX_SAFE_INTEGER);
+    assert.equal(JSON.parse(chatContext(afterDifferent,"Continúa",true)).tarea_pendiente,undefined);
+  } finally {close();}
+});
+test("una escritura interrumpida queda identificada pero no se acredita ni autoriza repetir",async()=>{
+  const {db,close}=database();
+  try{
+    const c=await createConversation(db,owner), id=crypto.randomUUID();
+    await beginTurn(db,owner,c.id,id,"Agenda cita ficticia");
+    const claim=await claimChatStep(db,owner,c.id,id,0);
+    await finishChatStep(db,owner,c.id,id,claim.token,null,true);
+    const rows=await recentContextTurns(db,owner,c.id,Number.MAX_SAFE_INTEGER);
+    const target=JSON.parse(chatContext(rows,"Retoma")).tarea_pendiente;
+    assert.equal(target.estado,"interrupted");assert.equal(target.niza,"");
+    const route=readFileSync(new URL("../app/api/niza/chat/route.ts",import.meta.url),"utf8");
+    assert.match(route,/primero verifica su estado y solo actúa nuevamente con autorización nueva/);
+    assert.match(route,/previous\[0\]\?\.status === "complete"/);
+    assert.equal(await claimChatStep(db,owner,c.id,id,0),null);
+  }finally{close();}
 });

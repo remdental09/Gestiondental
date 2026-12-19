@@ -135,7 +135,7 @@ export function useNizaChatHistory(onLoad: (rows: ChatTurn[]) => void, onPrepend
 export function chatTurnMessages(rows: ChatTurn[]) {
   return rows.flatMap<{ id: string; role: "user" | "assistant"; text: string; source: "text" }>(row => {
     const user = { id: row.turn_id + "-u", role: "user" as const, text: row.user_text, source: "text" as const };
-    const answer = row.assistant_text ?? (row.status !== "complete" ? "Respuesta pendiente o interrumpida. Verifica el estado de la tarea antes de repetirla." : "");
+    const answer = row.assistant_text ?? (row.status !== "complete" ? "Respuesta pendiente o interrumpida. Escribe «Continúa» en esta conversación para retomar. Si solicitaste una modificación, verifica su estado antes de repetirla." : "");
     return answer ? [user, { id: row.turn_id + "-a", role: "assistant" as const, text: answer, source: "text" as const }] : [user];
   });
 }

@@ -143,7 +143,7 @@ export class NizaTextChannel implements NizaChannel {
       if (this.state !== "open" || this.active !== controller) return;
       // No repetir una operación potencialmente ejecutada. Exigir una sesión nueva para no continuar una cadena incompleta.
       this.active = null;
-      this.event({ type: "response.output_text.done", text: "No se pudo completar la respuesta escrita. Si pediste una modificación, verifica su estado antes de repetirla. Cierra este chat y abre otro para continuar." });
+      this.event({ type: "response.output_text.done", text: "No se pudo completar la respuesta escrita. Si pediste una modificación, verifica su estado antes de repetirla. Cierra y vuelve a abrir esta misma conversación para continuar; no pulses Nuevo si quieres conservar la tarea." });
       this.event({ type: "response.failed", response: { id } });
       this.close();
     } finally {
