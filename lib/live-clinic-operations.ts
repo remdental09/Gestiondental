@@ -1,4 +1,5 @@
 import { inventoryItemInput, inventoryMovementInput } from "./clinic-inventory.ts";
+import { isCallList } from "./call-lists.ts";
 import { checkClinic } from "./clinic-profile.ts";
 import { checkProfile } from "./clinician-profile.ts";
 import { nizaAccessMap } from "./niza-access-map.ts";
@@ -16,6 +17,12 @@ const canonical = (v: unknown): string => Array.isArray(v) ? "[" + v.map(canonic
   v && typeof v === "object" ? "{" + Object.keys(obj(v)).sort().map(k => JSON.stringify(k) + ":" + canonical(obj(v)[k])).join(",") + "}" : JSON.stringify(v) ?? "null";
 function fail(message: string): never { throw new Error(message); }
 const definitions = {
+  patient_delete: ["pacientes", "Eliminar definitivamente la ficha completa y sus archivos. Solo titular o administrador", ["patientId"]],
+  contact_mark: ["contactos", "Marcar o desmarcar un contacto ya realizado", ["patientId", "list", "contacted"]],
+  professional_create: ["profesionales", "Crear profesional de agenda", ["name", "specialty", "rut", "color", "email"]],
+  professional_update: ["profesionales", "Modificar profesional de agenda", ["id", "name", "specialty", "rut", "color", "email", "active"]],
+  professional_delete: ["profesionales", "Eliminar profesional de agenda", ["id"]],
+  mail_settings: ["correo_agenda", "Modificar avisos de citas. Activarlos puede enviar avisos pendientes de inmediato", ["enabled", "sendHour", "message"]],
   control_create: ["controles", "Crear control y cita", ["patientId", "dueOn", "time", "reason", "note", "minutes", "box"]],
   control_update: ["controles", "Modificar control", ["id", "dueOn", "time", "reason", "note", "status"]],
   control_delete: ["controles", "Eliminar control y su cita vinculada", ["id"]],
@@ -53,7 +60,8 @@ type Operation = keyof typeof definitions;
 type Area = typeof definitions[Operation][0] | "dashboard" | "conexiones";
 const paths: Record<Area, string> = { controles: "/api/controles", caja: "/api/caja", aranceles: "/api/aranceles", bandeja: "/api/inbox", inventario: "/api/inventario", perfil: "/api/profile", equipo: "/api/equipo", dashboard: "/api/dashboard",
   numeracion: "/api/dental-numbering", clinica: "/api/clinica", boxes: "/api/box", horarios: "/api/agenda-box",
-  resumen_agenda: "/api/agenda-digest", enlaces_pago: "/api/payment-link", conexiones: "/api/drive/status" };
+  resumen_agenda: "/api/agenda-digest", enlaces_pago: "/api/payment-link", conexiones: "/api/drive/status",
+  pacientes: "/api/niza/patient-reference", contactos: "/api/llamar", profesionales: "/api/profesionales", correo_agenda: "/api/appointment-mail" };
 const operations = Object.keys(definitions) as Operation[];
 const validOp = (v: unknown): v is Operation => typeof v === "string" && Object.hasOwn(definitions, v);
 const validArea = (v: unknown): v is Area => typeof v === "string" && Object.hasOwn(paths, v);
@@ -68,7 +76,8 @@ export const clinicOperationsTool = {
     operation: { type: "string", enum: operations },
     fields: { type: "object", additionalProperties: true, description: "Solo campos indicados para la operación. Fechas AAAA-MM-DD, horas HH:mm. Para asignar bandeja indica kind de imagen clínica y paciente identificado." },
     screen: { type: "string", description: "Pantalla o pestaña opcional para consultar capacidades." },
-    offset: { type: "integer", minimum: 0, description: "Página de 40 registros en controles, bandeja o inventario." },
+    offset: { type: "integer", minimum: 0, description: "Página de 40 registros en controles, bandeja, contactos o inventario." },
+    patientId: { type: "integer", minimum: 1, description: "Ficha identificada para consultar el área pacientes." },
     reviewId: { type: "string" }, month: { type: "integer", minimum: 1, maximum: 12 }, year: { type: "integer", minimum: 2000, maximum: 2100 }, professional: { type: "string" },
   } },
 };
@@ -93,11 +102,21 @@ export class NizaClinicOperations {
   }
   private async read(area: Area, args: Data = {}): Promise<Data> {
     const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    if (area === "pacientes") return { patient: await this.patientReference(args.patientId) };
     const data = await this.request(paths[area] + (area === "horarios" ? "?from=" + today + "&to=" + today : area === "dashboard" ? "?" + new URLSearchParams({
       ...(id(args.year) ? { anio: String(args.year) } : {}), ...(id(args.month) ? { mes: String(args.month) } : {}),
       ...(text(args.professional) ? { profesional: text(args.professional) } : {})
     }) : ""));
-    if (area === "horarios") return { schedules: data.schedules, boxes: data.boxes, professionals: data.professionals };
+    if (area === "profesionales") return { professionals: rows(data.professionals).map(p => ({
+      id: p.id, name: p.name, specialty: p.specialty, color: p.color, active: p.active, isOwner: p.isOwner, email: p.email,
+    })) };
+    if (area === "contactos") return { today: data.today, lists: Object.fromEntries(
+      Object.entries(obj(data.lists)).map(([key, list]) => [key, rows(list).map(p => ({
+        patientId: p.patientId, name: p.name, contactedOn: p.contactedOn,
+      }))])) };
+    if (area === "horarios") return { schedules: data.schedules, boxes: data.boxes, professionals: rows(data.professionals).map(p => ({
+      id: p.id, name: p.name, specialty: p.specialty, color: p.color, active: p.active, isOwner: p.isOwner,
+    })) };
     if (area === "clinica") {
       const clinic = { ...obj(data.clinic) }; delete clinic.logo;
       return { clinic };
@@ -116,6 +135,9 @@ export class NizaClinicOperations {
   }
   private async snapshot(op: Operation, fields: Data): Promise<string> {
     const base = await this.areaSnapshot(op, fields);
+    if (op === "patient_delete" || op === "contact_mark") {
+      return canonical([await this.patientReference(fields.patientId), base]);
+    }
     if (op === "control_create" || op === "inbox_assign") {
       const patient = await this.patientReference(fields.patientId);
       return canonical([base, patient]);
@@ -132,18 +154,38 @@ export class NizaClinicOperations {
   private async areaSnapshot(op: Operation, fields: Data): Promise<string> {
     // Los precios y el equipo pertenecen al espacio de la sesión. El perfil se lee completo solo dentro del navegador para conservar el documento.
     if (op === "profile_update") return canonical(obj((await this.request("/api/profile")).profile));
+    if (op === "professional_update" || op === "professional_delete") {
+      const professional = rows((await this.request(paths.profesionales)).professionals).find(p => p.id === id(fields.id));
+      if (!professional) fail("Profesional no encontrado.");
+      return canonical(professional);
+    }
     const area = definitions[op][0];
+    if (area === "pacientes") {
+      const team = await this.read("equipo");
+      if (!obj(team.space).manage) fail("Solo el titular o administrador puede eliminar pacientes.");
+      return canonical(obj(team.space));
+    }
     const data = await this.read(area);
     if (area === "controles") return canonical(fields.id ? rows(data.controls).find(x => x.id === id(fields.id)) ?? null : rows(data.controls).filter(x => x.patientId === id(fields.patientId)));
     if (area === "bandeja") return canonical(rows(data.items).find(x => x.id === id(fields.id)) ?? null);
+    if (area === "contactos") return canonical(rows(obj(data.lists)[text(fields.list)]).find(p => p.patientId === id(fields.patientId)) ?? null);
+    if (area === "correo_agenda") {
+      const sender = obj(data.sender);
+      return canonical({ connected: sender.connected, enabled: sender.enabled, sendHour: sender.sendHour, message: sender.message });
+    }
     if (area === "inventario") return canonical(rows(data.items).find(x => x.id === id(fields.itemId)) ?? null);
     if (area === "aranceles") return canonical([data, await this.request("/api/aranceles/custom")]);
     if (area === "caja") return canonical(data.detail ?? { lastFund: data.lastFund });
     return canonical(data);
   }
   private validate(op: Operation, f: Data) {
-    const needId = ["control_update", "control_delete", "tariff_custom_update", "tariff_custom_delete", "inbox_classify", "inbox_discard", "inbox_assign", "box_update", "schedule_delete"].includes(op);
+    const needId = ["professional_update", "professional_delete", "control_update", "control_delete", "tariff_custom_update", "tariff_custom_delete", "inbox_classify", "inbox_discard", "inbox_assign", "box_update", "schedule_delete"].includes(op);
     if (needId && !id(f.id)) fail("Falta el ID exacto obtenido al consultar.");
+    if (op === "patient_delete" && !id(f.patientId)) fail("Identifica la ficha que se eliminará definitivamente.");
+    if (op === "contact_mark" && (!id(f.patientId) || !isCallList(f.list) || typeof f.contacted !== "boolean")) fail("Indica paciente, lista y si fue contactado.");
+    if (op === "professional_create" && !text(f.name)) fail("Indica el nombre del profesional.");
+    if (op === "professional_update" && !["name", "specialty", "rut", "color", "email", "active"].some(k => f[k] !== undefined)) fail("Indica qué cambia del profesional.");
+    if (op === "mail_settings" && !["enabled", "sendHour", "message"].some(k => f[k] !== undefined)) fail("Indica qué ajuste cambia.");
     if (op === "control_create" && (!id(f.patientId) || !text(f.dueOn) || !text(f.time) || !text(f.reason))) fail("Indica paciente, fecha, hora y motivo del control.");
     if (op === "control_update" && !["dueOn", "time", "reason", "note", "status"].some(k => f[k] !== undefined)) fail("Indica qué cambia.");
     if (op === "numbering_update" && !["chile", "fdi"].includes(text(f.numbering))) fail("Elige chile o fdi.");
@@ -183,6 +225,14 @@ export class NizaClinicOperations {
           return { area: args.area, data: { ...data, [key]: list.slice(offset, offset + 40),
             total: list.length, nextOffset: offset + 40 < list.length ? offset + 40 : null } };
         }
+        if (args.area === "contactos") {
+          const offset = Number.isSafeInteger(args.offset) && Number(args.offset) >= 0 ? Number(args.offset) : 0;
+          const lists = Object.fromEntries(Object.entries(obj(data.lists)).map(([key, value]) => {
+            const list = rows(value);
+            return [key, { items: list.slice(offset, offset + 40), total: list.length, nextOffset: offset + 40 < list.length ? offset + 40 : null }];
+          }));
+          return { area: args.area, data: { ...data, lists } };
+        }
         return { area: args.area, data };
       }
       if (args.action === "prepare") {
@@ -192,11 +242,30 @@ export class NizaClinicOperations {
         const snapshot = await this.snapshot(op, fields);
         if (!current()) fail("La sesión cambió.");
         this.review = null;
-        const visible = { ...fields }; if (op === "profile_update") delete visible.rut;
+        const visible = { ...fields }; if (op === "profile_update" || op.startsWith("professional_")) delete visible.rut;
         let context = "";
-        if (op === "control_create" || op === "inbox_assign") {
+        if (op === "patient_delete" || op === "contact_mark" || op === "control_create" || op === "inbox_assign") {
           const patient = await this.patientReference(fields.patientId);
           context = " para " + text(patient.name);
+          if (op === "patient_delete") context += ". Se borrarán permanentemente la ficha, citas, documentos e imágenes";
+          if (op === "contact_mark") {
+            const lists = obj((await this.read("contactos")).lists);
+            if (!rows(lists[text(fields.list)]).some(p => p.patientId === id(fields.patientId))) fail("El paciente ya no está en esa lista.");
+          }
+          if (op === "inbox_assign") {
+            const file = rows((await this.read("bandeja")).items).find(x => x.id === id(fields.id));
+            if (!file) fail("Archivo no encontrado.");
+            context += " desde el archivo " + text(file.name);
+          }
+        } else if (op === "digest_send") {
+          const digest = obj((await this.read("resumen_agenda")).digest);
+          const recipient = text(fields.toEmail) || text(digest.toEmail);
+          if (!recipient) fail("Indica el correo que recibirá la agenda.");
+          context = " a " + recipient;
+        } else if (op === "professional_update" || op === "professional_delete") {
+          const professional = rows((await this.read("profesionales")).professionals).find(p => p.id === id(fields.id));
+          if (!professional) fail("Profesional no encontrado.");
+          context = " de " + text(professional.name);
         } else if (op === "inbox_classify" || op === "inbox_discard") {
           const item = rows((await this.read("bandeja")).items).find(x => x.id === id(fields.id));
           if (!item) fail("Archivo no encontrado.");
@@ -234,6 +303,55 @@ export class NizaClinicOperations {
     const expect = (actual: Data, expected: Data) => {
       if (Object.entries(expected).some(([k, v]) => canonical(actual[k] ?? null) !== canonical(v ?? null))) fail("La relectura no coincide con el cambio.");
     };
+    if (op === "patient_delete") {
+      const patient = await this.patientReference(f.patientId);
+      const result = await post("/api/pacientes/eliminar", { patientId: patient.id, confirmName: patient.name });
+      if (result.ok !== true) fail("No se confirmó la eliminación.");
+      const check = await this.fetcher("/api/niza/patient-reference?patientId=" + patient.id, { credentials: "same-origin", cache: "no-store" });
+      if (check.status !== 404) fail("No se pudo comprobar la eliminación de la ficha.");
+      return { message: "Ficha eliminada y ausencia verificada.", ...(result.warning ? { warning: result.warning } : {}) };
+    }
+    if (op === "contact_mark") {
+      const before = await read("contactos");
+      const list = rows(obj(before.lists)[text(f.list)]);
+      const entry = list.find(p => p.patientId === f.patientId);
+      if (!entry) fail("El paciente ya no está en esa lista.");
+      if (Boolean(entry.contactedOn) === f.contacted) return { message: "El contacto ya tenía ese estado." };
+      await post(paths.contactos, f);
+      const after = rows(obj((await read("contactos")).lists)[text(f.list)]).find(p => p.patientId === f.patientId);
+      if (!after || Boolean(after.contactedOn) !== f.contacted) fail("No se verificó el contacto.");
+      return { message: "Estado de contacto verificado. No se envió ningún mensaje." };
+    }
+    if (op.startsWith("professional_")) {
+      const before = rows((await read("profesionales")).professionals);
+      if (op !== "professional_create" && !before.some(p => p.id === id(f.id))) fail("Profesional no encontrado.");
+      await post(paths.profesionales, { ...f, action: op === "professional_create" ? "crear" : op === "professional_update" ? "guardar" : "borrar" });
+      // La lectura completa permanece en el navegador para comprobar el RUT sin enviarlo al modelo.
+      const after = rows((await this.request(paths.profesionales)).professionals);
+      if (op === "professional_delete") {
+        if (after.some(p => p.id === id(f.id))) fail("El profesional sigue registrado.");
+      } else {
+        const clean = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+        const found = op === "professional_create"
+          ? after.find(p => p.name === clean(f.name, 80) && !before.some(b => b.id === p.id))
+          : after.find(p => p.id === id(f.id));
+        if (!found) fail("No se verificó el profesional.");
+        const expected: Data = {};
+        if (f.name !== undefined) expected.name = clean(f.name, 80);
+        if (f.specialty !== undefined) expected.specialty = clean(f.specialty, 80);
+        if (f.rut !== undefined) expected.rut = clean(f.rut, 14).toUpperCase().replace(/\s/g, "");
+        if (f.email !== undefined) expected.email = clean(f.email, 120).toLowerCase();
+        if (f.color !== undefined) expected.color = f.color;
+        if (f.active !== undefined && op === "professional_update") expected.active = f.active;
+        expect(found, expected);
+      }
+      return { message: "Profesional de agenda verificado." };
+    }
+    if (op === "mail_settings") {
+      await post(paths.correo_agenda, f, "PUT");
+      expect(obj((await read("correo_agenda")).sender), f);
+      return { message: "Configuración de avisos verificada." };
+    }
     if (op.startsWith("control_")) {
       const before = await read("controles");
       const existing = rows(before.controls).find(x => x.id === id(f.id));
@@ -434,4 +552,4 @@ export class NizaClinicOperations {
   }
 }
 
-export const CLINIC_OPERATIONS_INSTRUCTION = " Usa manage_clinic_operations para controles, caja, aranceles, bandeja de imagenología y exámenes, inventario, perfil, equipo, clínica, boxes, horarios, nomenclatura, resumen de agenda y enlaces de pago. Consulta conexiones para conocer su estado. Para saber qué herramientas tiene una pantalla usa action=capabilities y screen, u omite screen para ver el mapa completo. Para estadísticas consulta dashboard. Primero list para identificar registros. Para modificar usa prepare y lee la pregunta. Con un sí claro repite apply con reviewId y confirmationId recibido. Nunca inventes valores, destinatarios ni identidades. Para asignar un archivo verifica el paciente y su tipo. Ante uncertain relee el área antes de decidir si corresponde repetir. Respeta los permisos del espacio. ";
+export const CLINIC_OPERATIONS_INSTRUCTION = " Usa manage_clinic_operations para contactos, profesionales, correo de agenda, controles, caja, aranceles, bandeja de imagenología y exámenes, inventario, perfil, equipo, clínica, boxes, horarios, nomenclatura, resumen de agenda y enlaces de pago. Consulta conexiones para conocer su estado. Para saber qué herramientas tiene una pantalla usa action=capabilities y screen, u omite screen para ver el mapa completo. Para estadísticas consulta dashboard. Primero list para identificar registros. Para modificar usa prepare y lee la pregunta. Con un sí claro repite apply con reviewId y confirmationId recibido. La eliminación completa de una ficha es irreversible y solo está disponible al titular o administrador. Úsala únicamente por orden expresa y confirma el nombre exacto. Nunca inventes valores, destinatarios ni identidades. Para asignar un archivo verifica el paciente y su tipo. Ante uncertain relee el área antes de decidir si corresponde repetir. Respeta los permisos del espacio. ";

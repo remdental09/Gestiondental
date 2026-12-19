@@ -10,7 +10,7 @@ const json = (data: unknown, status = 200) => Response.json(data, { status, head
 /** Identidad mínima para confirmar asignaciones y controles sin cargar la historia clínica. */
 export async function GET(request: Request) {
   const user = await getChatGPTUser();
-  if (!user || !["titular", "admin", "dentista"].includes(spaceRoleOf(user))) return json({ error: "Acceso no permitido." }, 403);
+  if (!user || !["titular", "admin", "dentista", "recepcion"].includes(spaceRoleOf(user))) return json({ error: "Acceso no permitido." }, 403);
   const patientId = Number(new URL(request.url).searchParams.get("patientId"));
   if (!Number.isSafeInteger(patientId) || patientId < 1) return json({ error: "Paciente inválido." }, 400);
   try {

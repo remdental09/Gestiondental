@@ -140,3 +140,58 @@ test("voz y chat reciben el mismo catálogo de operaciones", () => {
   assert.match(read("lib/niza-engines.ts"), /const DIRECT = \["manage_clinic_operations"/);
   assert.match(read("components/gpt-live-panel.tsx"), /clinicOperations\.current\.run/);
 });
+
+test("contactos exige confirmación y verifica el estado sin enviar mensajes", async () => {
+  let contactedOn = null, writes = 0;
+  const fetcher = async (path, options = {}) => {
+    if (path.startsWith("/api/niza/patient-reference")) return Response.json({ patient: { id: 7, name: "Paciente de prueba" } });
+    assert.equal(path, "/api/llamar");
+    if (options.method === "POST") {
+      writes++;
+      assert.deepEqual(JSON.parse(options.body), { patientId: 7, list: "sinCita", contacted: true });
+      contactedOn = "2026-12-19";
+      return Response.json({ ok: true });
+    }
+    return Response.json({ today: "2026-12-19", lists: { sinCita: [{ patientId: 7, name: "Paciente de prueba", contactedOn }] } });
+  };
+  const niza = new NizaClinicOperations(fetcher, () => "review");
+  const plan = await niza.run({ action: "prepare", operation: "contact_mark", fields: { patientId: 7, list: "sinCita", contacted: true } }, () => true);
+  assert.match(plan.question, /Paciente de prueba/);
+  await niza.run({ action: "apply", reviewId: plan.reviewId }, () => true);
+  assert.equal(writes, 0);
+  assert.equal((await niza.run({ action: "apply", reviewId: plan.reviewId }, () => true, true)).verified, true);
+  assert.equal(writes, 1);
+  const list = await niza.run({ action: "list", area: "contactos" }, () => true);
+  assert.equal(list.data.lists.sinCita.items[0].contactedOn, contactedOn);
+});
+
+test("eliminar ficha se bloquea antes de escribir sin permiso de administración", async () => {
+  const fetcher = async (path, options = {}) => {
+    assert.notEqual(options.method, "POST");
+    if (path === "/api/equipo") return Response.json({ space: { manage: false, role: "dentista" }, team: {} });
+    throw new Error("Consulta inesperada");
+  };
+  const niza = new NizaClinicOperations(fetcher, () => "review");
+  const result = await niza.run({ action: "prepare", operation: "patient_delete", fields: { patientId: 7 } }, () => true);
+  assert.match(result.error, /titular o administrador/);
+  assert.equal(result.reviewId, undefined);
+});
+
+test("modificar profesional conserva campos omitidos y verifica RUT sin exponerlo en la lista", async () => {
+  const professional = { id: 1, name: "Profesional de prueba", specialty: "General", rut: "12345678-9", color: "#473a6d", active: true, email: "" };
+  const fetcher = async (path, options = {}) => {
+    assert.equal(path, "/api/profesionales");
+    if (options.method === "POST") {
+      const body = JSON.parse(options.body);
+      assert.deepEqual(body, { id: 1, rut: "9876543-2", action: "guardar" });
+      professional.rut = body.rut;
+    }
+    return Response.json({ professionals: [professional] });
+  };
+  const niza = new NizaClinicOperations(fetcher, () => "review");
+  const list = await niza.run({ action: "list", area: "profesionales" }, () => true);
+  assert.equal(list.data.professionals[0].rut, undefined);
+  const plan = await niza.run({ action: "prepare", operation: "professional_update", fields: { id: 1, rut: "9876543-2" } }, () => true);
+  assert.equal(plan.fields.rut, undefined);
+  assert.equal((await niza.run({ action: "apply", reviewId: plan.reviewId }, () => true, true)).verified, true);
+});
