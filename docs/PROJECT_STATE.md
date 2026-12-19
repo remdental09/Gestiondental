@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Acceso de Niza e inventario · 19 de diciembre de 2026
+- Voz y chat comparten la gestión de controles, caja, aranceles, bandeja de archivos, inventario, perfil, equipo y ajustes de clínica y agenda. Niza puede consultar un mapa de herramientas por sección y pestaña. Los permisos del espacio y la autoría clínica se conservan.
+- Los cambios requieren una revisión vinculada a los datos y se releen después. Si una escritura queda incierta, se exige consultar el área antes de repetir. Conectar cuentas o seleccionar archivos requiere la intervención correspondiente del titular o del dispositivo.
+- El inventario deja de usar datos de demostración. La migración 0077 crea materiales y movimientos por clínica, con actualización de existencias e idempotencia. Pruebas automáticas con datos ficticios. Pendiente verificar voz, chat y migración en el sitio publicado.
+
 ## Acceso documental de Niza
 - Voz y chat comparten el catálogo de todos los tipos clínicos. Se pueden consultar folios paginados, gestionar documentos exactos y preparar borradores desde otra ficha visible. Los borradores en curso se conservan al cambiar de tipo dentro de la conversación.
 - La emisión consulta la habilitación del autor en el servidor. Se mantienen el aislamiento por espacio, la autoría, las confirmaciones y los requisitos de QR aplicables. Pruebas automáticas con datos ficticios. Pendiente validar voz y chat reales tras publicar.

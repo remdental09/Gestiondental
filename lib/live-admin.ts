@@ -1,19 +1,18 @@
 // Lecturas administrativas de Niza por voz: estado de la caja y listas de «a quién llamar».
-// Solo lectura: abrir o cerrar la caja, anotar gastos y marcar contactos siguen siendo de una persona (la plata
-// la verifica siempre un humano). Niza lee cifras ya calculadas por /api/caja y /api/llamar; no suma ni estima.
+// Estas consultas son de lectura. Los cambios de caja se preparan con manage_clinic_operations.
 import { CASH_METHODS, CASH_METHOD_LABEL, type CashDetail, type CashPayment } from "./cash.ts";
 import { CALL_LISTS, CALL_LIST_LABEL, INACTIVE_MONTHS, type CallEntry, type CallList } from "./call-lists.ts";
 
 export const liveAdminNames = new Set(["get_cash_status", "list_call_lists"]);
 
-export const LIVE_ADMIN_INSTRUCTION = "Caja y recepción (solo lectura): «¿cómo va la caja?», «¿está abierta la caja?», «¿cuánto hay en efectivo?» → get_cash_status; lee solo lo que devuelve (open, collected, expectedCash, byMethod, expenses). Si open=false dilo así y, si trae lastFund, el fondo con que quedó la última. Nunca abras, cierres ni anotes movimientos en la caja: eso lo hace una persona en la pantalla Caja (abre open_section Caja si lo pide). «¿A quién tengo que llamar?», «¿quiénes están morosos?», «¿qué pacientes no tienen cita?» → list_call_lists (list = sinCita, inactivos, presupuestos o morosos; sin list trae las cuatro con su cantidad). Lee primero la cantidad y después los primeros nombres, en frases cortas, sin teléfonos. No envías mensajes ni marcas a nadie como contactado: dilo si te lo piden. Si hay más (truncated=true), pregunta si sigue con el resto.";
+export const LIVE_ADMIN_INSTRUCTION = "Para leer rápidamente el estado de caja usa get_cash_status. Para abrir, cerrar, registrar o anular movimientos usa manage_clinic_operations con area caja y sus operaciones. La persona debe indicar los valores y confirmar. Para listas de contacto usa list_call_lists. No afirmes que se envió un mensaje por consultar la lista.";
 
 const NUMBER = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : 0;
 const pesos = (value: number) => "$" + Math.round(value).toLocaleString("es-CL");
 
 export const liveAdminFunctions = [{
   type: "function" as const, name: "get_cash_status", strict: false,
-  description: "Lee el estado de la caja de hoy: si está abierta, fondo inicial, cobrado por medio de pago, gastos, ingresos y efectivo esperado en la gaveta. Solo lectura: nunca abre, cierra ni anota movimientos. Úsala para «¿cómo va la caja?» o «¿cuánto llevo cobrado hoy?».",
+  description: "Lee el estado de la caja de hoy: si está abierta, fondo inicial, cobrado por medio de pago, gastos, ingresos y efectivo esperado en la gaveta. Para cambios usa manage_clinic_operations. Úsala para «¿cómo va la caja?» o «¿cuánto llevo cobrado hoy?».",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }, {
   type: "function" as const, name: "list_call_lists", strict: false,

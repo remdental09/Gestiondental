@@ -750,3 +750,17 @@ export const nizaChatTurns = sqliteTable("niza_chat_turns", {
   createdAt: text("created_at").notNull(),
   completedAt: text("completed_at"),
 }, t => [uniqueIndex("niza_chat_turn_id_unique").on(t.conversationId, t.turnId), index("niza_chat_turns_page_idx").on(t.conversationId, t.seq)]);
+
+// Inventario de la clínica. Los movimientos actualizan la existencia mediante el disparador de 0077.
+export const clinicInventoryItems = sqliteTable("clinic_inventory_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(),
+  requestId: text("request_id").notNull(), name: text("name").notNull(), detail: text("detail").notNull().default(""),
+  category: text("category").notNull(), quantity: real("quantity").notNull(), unit: text("unit").notNull(),
+  minimum: real("minimum").notNull(), location: text("location").notNull(), expiration: text("expiration").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+}, t => [uniqueIndex("clinic_inventory_item_request_idx").on(t.ownerId, t.requestId), index("clinic_inventory_owner_idx").on(t.ownerId, t.id)]);
+export const clinicInventoryMovements = sqliteTable("clinic_inventory_movements", {
+  id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(),
+  requestId: text("request_id").notNull(), itemId: integer("item_id").notNull().references(() => clinicInventoryItems.id),
+  type: text("type").notNull(), quantity: real("quantity").notNull(), location: text("location").notNull(), createdAt: text("created_at").notNull(),
+}, t => [uniqueIndex("clinic_inventory_movement_request_idx").on(t.ownerId, t.requestId), index("clinic_inventory_movements_owner_idx").on(t.ownerId, t.id)]);

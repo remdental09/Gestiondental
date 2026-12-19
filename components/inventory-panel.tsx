@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -19,47 +19,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
-type MaterialCategory = "Bioseguridad" | "Anestesia" | "Restauración" | "Endodoncia" | "Impresión" | "Ortodoncia" | "Instrumental";
-type CategoryFilter = "Todos" | MaterialCategory;
-type InventoryItem = {
-  id: number;
-  name: string;
-  detail: string;
-  category: MaterialCategory;
-  quantity: number;
-  unit: string;
-  minimum: number;
-  location: string;
-  expiration?: string;
-};
-type Movement = {
-  id: number;
-  itemId: number;
-  itemName: string;
-  type: "Entrada" | "Consumo";
-  quantity: number;
-  unit: string;
-  location: string;
-  when: string;
-};
-type DialogMode = "new" | "movement" | null;
+import { INVENTORY_CATEGORIES, type InventoryCategory as MaterialCategory, type InventoryItem, type InventoryMovement as Movement } from "@/lib/clinic-inventory";
 
-const categories: CategoryFilter[] = ["Todos", "Bioseguridad", "Anestesia", "Restauración", "Endodoncia", "Impresión", "Ortodoncia", "Instrumental"];
-const demoItems: InventoryItem[] = [
-  { id: 1, name: "Guantes de nitrilo", detail: "Talla M · sin polvo", category: "Bioseguridad", quantity: 12, unit: "cajas", minimum: 6, location: "Bodega · Repisa A" },
-  { id: 2, name: "Mascarillas quirúrgicas", detail: "3 pliegues · tipo IIR", category: "Bioseguridad", quantity: 8, unit: "cajas", minimum: 5, location: "Bodega · Repisa A" },
-  { id: 3, name: "Anestésico lidocaína 2%", detail: "Con epinefrina · 1:100.000", category: "Anestesia", quantity: 18, unit: "carpules", minimum: 20, location: "Box 1", expiration: "2026-12-08" },
-  { id: 4, name: "Resina compuesta A2", detail: "Fotopolimerizable · jeringa", category: "Restauración", quantity: 2, unit: "jeringas", minimum: 4, location: "Box 1" },
-  { id: 5, name: "Agujas cortas 30G", detail: "Desechables · caja de 100", category: "Anestesia", quantity: 30, unit: "unidades", minimum: 20, location: "Box 2" },
-  { id: 6, name: "Ácido fosfórico 37%", detail: "Gel grabador · jeringa", category: "Restauración", quantity: 3, unit: "jeringas", minimum: 3, location: "Box 1", expiration: "2026-11-25" },
-  { id: 7, name: "Hipoclorito de sodio 5,25%", detail: "Irrigación endodóntica · frasco", category: "Endodoncia", quantity: 1, unit: "frascos", minimum: 2, location: "Box Endodoncia" },
-  { id: 8, name: "Alginato", detail: "Fraguado rápido · bolsa", category: "Impresión", quantity: 4, unit: "bolsas", minimum: 2, location: "Bodega · Repisa B" },
-];
-const demoMovements: Movement[] = [
-  { id: 1, itemId: 4, itemName: "Resina compuesta A2", type: "Consumo", quantity: 1, unit: "jeringa", location: "Box 1", when: "Hoy · 10:42" },
-  { id: 2, itemId: 1, itemName: "Guantes de nitrilo talla M", type: "Consumo", quantity: 2, unit: "cajas", location: "Box 2", when: "Hoy · 09:15" },
-  { id: 3, itemId: 3, itemName: "Anestésico lidocaína 2%", type: "Entrada", quantity: 10, unit: "carpules", location: "Bodega", when: "Ayer · 16:30" },
-];
+type CategoryFilter = "Todos" | MaterialCategory;
+type DialogMode = "new" | "movement" | null;
+const categories: CategoryFilter[] = ["Todos", ...INVENTORY_CATEGORIES];
 
 function daysUntil(expiration: string) {
   const [year, month, day] = expiration.split("-").map(Number);
@@ -83,15 +47,48 @@ function itemStatus(item: InventoryItem) {
 }
 
 export function InventoryPanel() {
-  const [items, setItems] = useState(demoItems);
-  const [movements, setMovements] = useState(demoMovements);
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [movements, setMovements] = useState<Movement[]>([]);
   const [category, setCategory] = useState<CategoryFilter>("Todos");
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState<DialogMode>(null);
   const [movementType, setMovementType] = useState<Movement["type"]>("Consumo");
-  const [movementItemId, setMovementItemId] = useState(1);
+  const [movementItemId, setMovementItemId] = useState(0);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  async function loadInventory() {
+    const response = await fetch("/api/inventario", { cache: "no-store" });
+    const data = await response.json() as { items?: InventoryItem[]; movements?: Movement[]; error?: string };
+    if (!response.ok || !data.items || !data.movements) throw new Error(data.error || "No se pudo leer el inventario.");
+    setItems(data.items); setMovements(data.movements);
+    return data;
+  }
+  useEffect(() => {
+    let active = true;
+    fetch("/api/inventario", { cache: "no-store" }).then(async response => {
+      const data = await response.json() as { items?: InventoryItem[]; movements?: Movement[]; error?: string };
+      if (!response.ok || !data.items || !data.movements) throw new Error(data.error || "No se pudo leer el inventario.");
+      if (active) { setItems(data.items); setMovements(data.movements); }
+    }).catch(error => { if (active) setFormError(error instanceof Error ? error.message : "No se pudo leer el inventario."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  async function persist(body: Record<string, unknown>, success: string) {
+    if (busy) return;
+    setBusy(true); setFormError(""); setNotice("");
+    try {
+      const response = await fetch("/api/inventario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, requestId: crypto.randomUUID() }) });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "No se pudo guardar.");
+      await loadInventory();
+      setNotice(success); setDialog(null);
+    } catch (error) {
+      setFormError((error instanceof Error ? error.message : "No se pudo verificar el cambio.") + " Revisa el inventario antes de repetir.");
+    } finally { setBusy(false); }
+  }
 
   const filteredItems = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase("es-CL");
@@ -114,7 +111,7 @@ export function InventoryPanel() {
     setDialog("movement");
   }
 
-  function saveNewItem(event: FormEvent<HTMLFormElement>) {
+  async function saveNewItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") ?? "").trim();
@@ -124,25 +121,17 @@ export function InventoryPanel() {
       setFormError("Completa el nombre y cantidades válidas para continuar.");
       return;
     }
-    const newItem: InventoryItem = {
-      id: Date.now(),
-      name,
-      detail: String(form.get("detail") ?? "").trim() || "Sin detalle adicional",
-      category: String(form.get("category") ?? "Restauración") as MaterialCategory,
-      quantity,
-      unit: String(form.get("unit") ?? "unidades").trim() || "unidades",
-      minimum,
-      location: String(form.get("location") ?? "Bodega").trim() || "Bodega",
-      expiration: String(form.get("expiration") ?? "") || undefined,
-    };
-    setItems(current => [newItem, ...current]);
-    setMovementItemId(newItem.id);
-    setNotice("Material agregado a esta vista de demostración.");
-    setFormError("");
-    setDialog(null);
+    await persist({
+      action: "item", name, quantity, minimum,
+      detail: String(form.get("detail") ?? "").trim(),
+      category: String(form.get("category") ?? "Restauración"),
+      unit: String(form.get("unit") ?? "unidades").trim(),
+      location: String(form.get("location") ?? "Bodega").trim(),
+      expiration: String(form.get("expiration") ?? ""),
+    }, "Material guardado y verificado.");
   }
 
-  function saveMovement(event: FormEvent<HTMLFormElement>) {
+  async function saveMovement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const itemId = Number(form.get("item"));
@@ -157,22 +146,7 @@ export function InventoryPanel() {
       return;
     }
     const location = String(form.get("location") ?? "").trim() || item.location;
-    setItems(current => current.map(candidate => candidate.id === itemId
-      ? { ...candidate, quantity: candidate.quantity + (movementType === "Entrada" ? quantity : -quantity) }
-      : candidate));
-    setMovements(current => [{
-      id: Date.now(),
-      itemId,
-      itemName: item.name,
-      type: movementType,
-      quantity,
-      unit: item.unit,
-      location,
-      when: "Ahora",
-    }, ...current]);
-    setNotice(`${movementType} agregada a esta vista de demostración.`);
-    setFormError("");
-    setDialog(null);
+    await persist({ action: "movement", itemId, type: movementType, quantity, location }, "Movimiento guardado y verificado.");
   }
 
   return (
@@ -187,7 +161,7 @@ export function InventoryPanel() {
           <Button type="button" variant="outline" className="border-[#dbd2ca] bg-white text-[#594775]" onClick={() => { setFormError(""); setDialog("new"); }}>
             <Plus aria-hidden="true"/> Nuevo material
           </Button>
-          <Button type="button" className="bg-[#594775] text-white hover:bg-[#4a3b62]" onClick={() => openMovement()}>
+          <Button type="button" className="bg-[#594775] text-white hover:bg-[#4a3b62]" disabled={!items.length || busy} onClick={() => openMovement()}>
             <ArrowLeftRight aria-hidden="true"/> Registrar movimiento
           </Button>
         </div>
@@ -195,12 +169,14 @@ export function InventoryPanel() {
 
       <div className="flex items-start gap-3 rounded-xl border border-[#e8ded6] bg-[#faf6f2] p-4 text-sm text-[#5b4673]" role="note">
         <Boxes className="mt-0.5 size-5 shrink-0" aria-hidden="true"/>
-        <p><strong>Diseño interactivo · datos de ejemplo.</strong> Los materiales y cantidades son demostrativos; lo que agregues o consumas solo cambia esta vista y se reinicia al recargar. Aún no hay inventario real conectado.</p>
+        <p><strong>Inventario de la clínica.</strong> Los materiales y movimientos se guardan en el espacio de la clínica.</p>
       </div>
+      {loading && <p role="status">Cargando inventario…</p>}
+      {formError && !dialog && <p role="alert" className="text-rose-700">{formError}</p>}
       {notice && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">{notice}</p>}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Resumen de inventario">
-        <SummaryCard icon={Package} label="Materiales en catálogo" value={items.length.toLocaleString("es-CL")} detail="Materiales registrados en el ejemplo" tone="purple"/>
+        <SummaryCard icon={Package} label="Materiales en catálogo" value={items.length.toLocaleString("es-CL")} detail="Materiales registrados en la clínica" tone="purple"/>
         <SummaryCard icon={AlertTriangle} label="Bajo el mínimo" value={lowStockCount.toLocaleString("es-CL")} detail="Revisar reposición" tone="red"/>
         <SummaryCard icon={CalendarClock} label="Vencen en 30 días" value={expiringCount.toLocaleString("es-CL")} detail="Revisar fechas y lotes" tone="amber"/>
       </section>
@@ -248,7 +224,7 @@ export function InventoryPanel() {
             <span className="flex size-10 items-center justify-center rounded-xl bg-[#f8f1eb] text-[#685185]"><ClipboardList className="size-5" aria-hidden="true"/></span>
             <div><h2 id="movimientos-heading" className="text-lg font-semibold text-[#39304a]">Movimientos recientes</h2><p className="text-sm text-[#6e6b7b]">Entradas y consumo de materiales.</p></div>
           </div>
-          <span className="rounded-full bg-[#faf6f2] px-3 py-1 text-xs font-semibold text-[#6c5489]">{movements.length} ejemplos</span>
+          <span className="rounded-full bg-[#faf6f2] px-3 py-1 text-xs font-semibold text-[#6c5489]">{movements.length} movimientos</span>
         </div>
         <div className="mt-4 divide-y divide-[#f7f0ea]">
           {movements.slice(0, 5).map(movement => <MovementRow key={movement.id} movement={movement}/>) }
@@ -259,7 +235,7 @@ export function InventoryPanel() {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
           <DialogHeader>
             <DialogTitle>{dialog === "new" ? "Agregar material" : "Registrar movimiento"}</DialogTitle>
-            <DialogDescription>{dialog === "new" ? "Define el material y dónde se guarda." : "Registra una entrada de stock o el consumo de un box."} Este cambio solo vive en la vista de demostración.</DialogDescription>
+            <DialogDescription>{dialog === "new" ? "Define el material y dónde se guarda." : "Registra una entrada de stock o el consumo de un box."} El cambio se guardará en la clínica.</DialogDescription>
           </DialogHeader>
           {dialog === "new" ? (
             <form className="space-y-4" onSubmit={saveNewItem}>
@@ -274,7 +250,7 @@ export function InventoryPanel() {
               <FormField label="Vencimiento del lote (opcional)" id="inventory-expiration"><Input id="inventory-expiration" name="expiration" type="date"/></FormField>
               <FormField label="Ubicación" id="inventory-location"><Input id="inventory-location" name="location" placeholder="Bodega, box o repisa" defaultValue="Bodega"/></FormField>
               {formError && <p role="alert" className="text-sm text-rose-700">{formError}</p>}
-              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" className="bg-[#594775] hover:bg-[#4a3b62]">Agregar a la vista</Button></DialogFooter>
+              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" disabled={busy} className="bg-[#594775] hover:bg-[#4a3b62]">Guardar material</Button></DialogFooter>
             </form>
           ) : dialog === "movement" ? (
             <form className="space-y-4" onSubmit={saveMovement}>
@@ -286,9 +262,9 @@ export function InventoryPanel() {
                 <FormField label={`Cantidad ${selectedMovementItem ? `(${selectedMovementItem.unit})` : ""}`} id="movement-quantity"><Input autoFocus id="movement-quantity" name="quantity" type="number" min="0.01" step="any" defaultValue="1" required/></FormField>
                 <FormField label={movementType === "Consumo" ? "Box que lo utiliza" : "Dónde se almacena"} id="movement-location"><Input id="movement-location" name="location" defaultValue={movementType === "Consumo" ? "Box 1" : "Bodega"}/></FormField>
               </div>
-              {selectedMovementItem && <p className="rounded-lg bg-[#fbf7f3] p-3 text-sm text-[#5f5a6b]">Existencia en este ejemplo: <strong>{selectedMovementItem.quantity} {selectedMovementItem.unit}</strong>. El consumo no puede superar la cantidad disponible.</p>}
+              {selectedMovementItem && <p className="rounded-lg bg-[#fbf7f3] p-3 text-sm text-[#5f5a6b]">Existencia actual: <strong>{selectedMovementItem.quantity} {selectedMovementItem.unit}</strong>. El consumo no puede superar la cantidad disponible.</p>}
               {formError && <p role="alert" className="text-sm text-rose-700">{formError}</p>}
-              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" className="bg-[#594775] hover:bg-[#4a3b62]">Registrar {movementType.toLocaleLowerCase("es-CL")}</Button></DialogFooter>
+              <DialogFooter><Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button><Button type="submit" disabled={busy} className="bg-[#594775] hover:bg-[#4a3b62]">Registrar {movementType.toLocaleLowerCase("es-CL")}</Button></DialogFooter>
             </form>
           ) : null}
         </DialogContent>

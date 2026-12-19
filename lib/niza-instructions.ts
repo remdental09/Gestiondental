@@ -1,3 +1,4 @@
+import { CLINIC_OPERATIONS_INSTRUCTION } from "./live-clinic-operations.ts";
 /** Instructivo de Niza repartido por motor (12-dic-2026).
  * «base» va en todos los motores; «clinico» y «gestion» solo cuando ese motor está cargado (lib/niza-engines.ts).
  * El texto de cada sección es el mismo que antes iba junto en app/api/live/session/route.ts: solo cambia
@@ -97,7 +98,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     part("gestion"," Si pide presupuestar desde el diagnóstico, usa únicamente prestaciones indicadas por el profesional. Si falta el tratamiento pregunta cuál propone. Busca en search_budget_tariffs, resuelve ambigüedades y prepara open_budget_draft y edit_budget_draft con los valores del arancel vigente. Presenta el borrador sin guardar. Solo incluye el paso presupuesto en coordinate_clinical_visit cuando pida guardar mediante save_budget_draft tras revisión. "),
     ...DOCUMENT_AND_FORM_RULES,
     part("gestion", " " + LIVE_ADMIN_INSTRUCTION),
-    part("base", " " + LIVE_TEAM_INSTRUCTION),
+    part("base", " " + LIVE_TEAM_INSTRUCTION + CLINIC_OPERATIONS_INSTRUCTION),
   ];
 }
 

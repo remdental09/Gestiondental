@@ -1,5 +1,7 @@
 "use client";
 
+import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
+
 import { NizaSpecialtyActions } from "@/lib/live-specialty-actions";
 import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
@@ -134,6 +136,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  */
 export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
+  const clinicOperations=useRef(new NizaClinicOperations());
   const specialtyRef=useRef(onSpecialty);
   useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
   const budgetActionRef = useRef(onBudgetAction);
@@ -1429,6 +1432,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if(item.name==="complete_budget_treatment"){
                   const result=await budgetActionRef.current?.(item.name,withoutVoiceConfirmation(callArgs),undefined,voiceApproved)??{saved:false,message:"Presupuestos no disponible."};
                   output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
+                } else if(clinicOperationsNames.has(item.name)){
+                  const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+                  if(!["list","capabilities"].includes(String(callArgs.action))&&navigationBlocked(document)){
+                    output=JSON.stringify({error:"Termina el formulario abierto antes de modificar otro registro."});
+                  }else{
+                    const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved);
+                    if(typeof result.question==="string"&&typeof result.reviewId==="string"&&!voiceApproved){
+                      const confirmation=askVoiceConfirmation(item.name,{action:"apply",reviewId:result.reviewId},result.question);
+                      output=JSON.stringify({...result,...confirmation});
+                    }else{
+                      if(result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
+                      output=JSON.stringify(result);
+                    }
+                  }
                 } else if(item.name==="manage_specialty_record"||item.name==="manage_patient_finance"){
                   const active=()=>samePatient()&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
                   if(callArgs.action!=="list"&&navigationBlocked(document)){
