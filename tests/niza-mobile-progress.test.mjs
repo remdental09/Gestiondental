@@ -38,3 +38,17 @@ test("el indicador se actualiza antes de ejecutar, después del resultado y se l
   assert.match(panel,/orchestratorRef\.current\.endSession\(\);\s*setMobileProgress\(null\)/);
   assert.match(panel,/session\.delegation\.created[^\n]*mobileThinking/);
 });
+
+test("guardar presupuesto muestra el motivo estructurado: espera, precio, identidad, revisión o fallo real",()=>{
+  const step=mobileToolProgress("save_budget_draft");
+  const result=value=>mobileToolResult(step,JSON.stringify({saved:false,...value}));
+  const ask=result({needsVoiceConfirmation:true,question:"¿Guardar?",message:"El borrador se conserva."});
+  assert.equal(ask.phase,"waiting");assert.equal(ask.status,"Esperando tu confirmación");
+  assert.equal(result({reason:"save_intent_required",message:"El borrador sigue preparado."}).phase,"waiting");
+  assert.equal(result({reason:"no_open_draft",message:"Sin borrador."}).status,"No se encontró el borrador activo.");
+  for(const value of [{message:"El borrador se conserva"},{reason:"editor_unavailable"},{reason:"draft_response_invalid"},{reason:"patient_mismatch"},{reason:"permission"},{reason:"save_context_changed"},{reason:"stale_revision"},{needsPriceDecision:true},{needsChoice:true},{uncertain:true},{pending:true}])assert.notEqual(result(value).status,"No se encontró el borrador activo.");
+  assert.equal(result({pending:true}).phase,"working");assert.equal(result({needsPriceDecision:true}).phase,"waiting");
+  const completed=mobileToolResult(step,JSON.stringify({ok:true,saved:true,verified:true}));
+  assert.equal(mobileResponseFinished(completed,true).status,"Resultado verificado");
+  assert.deepEqual(mobileResponseFinished(ask,true),ask);
+});

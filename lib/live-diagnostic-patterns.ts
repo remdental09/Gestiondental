@@ -15,7 +15,8 @@ const groupActions:Record<DiagnosticGroup,string>={
  images:"Verificar identificación, permisos y carga de una imagen ficticia.",
  records:"Revisar identificación, filtros y paginación con una ficha ficticia.",
  specialists:"Reproducir la función especializada con datos ficticios.",
- navigation:"Reproducir la ruta y comparar el estado visible esperado."
+ navigation:"Reproducir la ruta y comparar el estado visible esperado.",
+ budget:"Comprobar orden de guardado, identidad/revisión del borrador y recibo del folio con datos ficticios."
 };
 export function recurrentPatterns(raw:PatternCounts[]){
  const patterns:IncidentPattern[]=[];

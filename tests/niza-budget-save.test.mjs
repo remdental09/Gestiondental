@@ -1,31 +1,93 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveBudgetSave } from "../lib/niza-budget-save.ts";
+import { resolveBudgetSave, runBudgetSave, recoverSaveFromBudgetStatus } from "../lib/niza-budget-save.ts";
+import { NizaTrace } from "../lib/live-diagnostic-trace.ts";
+import { diagnosticSample } from "../lib/live-diagnostics.ts";
+import { incidentFromTrace } from "../lib/live-diagnostic-history.ts";
+const ready={ok:true,prepared:true,saved:false,patientId:7,draftId:"d1",revision:"2"};
+const saved={ok:true,saved:true,verified:true,patientId:7,draftId:"d1",budgetId:42};
 
-test("guardar por voz recupera la revisión del borrador activo", async () => {
+test("guardar recupera la identidad y revisión actuales del borrador activo", async () => {
   const calls=[];
-  const handler=async(name,args)=>{calls.push([name,args]);return {ok:true,patientId:7,revision:"r2"}};
-  const result=await resolveBudgetSave("Guárdalo",{},7,handler,()=>true);
-  assert.deepEqual(result,{args:{patientId:7,revision:"r2"}});
+  const handler=async(name,args)=>{calls.push([name,args]);return ready;};
+  assert.deepEqual(await resolveBudgetSave("Guárdalo",{},7,handler,()=>true),{args:{patientId:7,draftId:"d1",revision:"2"}});
   assert.deepEqual(calls,[["get_budget_draft",{patientId:7}]]);
 });
-test("no guarda sin orden, con otro paciente ni con revisión antigua", async () => {
-  const handler=async()=>({ok:true,patientId:7,revision:"r2"});
-  for(const [text,args,id] of [["No lo guardes",{},7],["Guárdalo",{patientId:8},7],["Guárdalo",{revision:"r1"},7]]) {
+test("no autoriza sin orden, con otro paciente ni con revisión antigua", async () => {
+  const handler=async()=>ready;
+  for(const [text,args,id] of [["No lo guardes",{},7],["Guárdalo",{patientId:8},7],["Guárdalo",{revision:"1"},7],["Guárdalo",{draftId:"otro"},7]]) {
     assert.ok("error" in await resolveBudgetSave(text,args,id,handler,()=>true));
   }
 });
-test("sin recordar el paciente (cambio de voz a texto o sesión nueva) pregunta al motor persistente", async () => {
+test("al retomar otro canal pregunta al motor y conserva motivos y opciones de borradores", async () => {
   const calls=[];
-  const found=await resolveBudgetSave("Guárdalo",{},null,async(name,args)=>{calls.push(args);return {ok:true,patientId:7,draftId:"d1",revision:"3"}},()=>true);
-  assert.deepEqual(found,{args:{patientId:7,draftId:"d1",revision:"3"}});
+  const found=await resolveBudgetSave("Guárdalo",{},null,async(name,args)=>{calls.push(args);return ready;},()=>true);
+  assert.deepEqual(found,{args:{patientId:7,draftId:"d1",revision:"2"}});
   assert.deepEqual(calls,[{}]);
-  // Varios borradores o ninguno: no elige; transmite el motivo del motor.
-  const several=await resolveBudgetSave("Guárdalo",{},null,async()=>({ok:false,needsChoice:true,message:"Hay 2 borradores sin guardar."}),()=>true);
-  assert.deepEqual(several,{error:"Hay 2 borradores sin guardar."});
+  const several={ok:false,reason:"several_drafts",needsChoice:true,drafts:[{draftId:"d1"},{draftId:"d2"}],message:"Hay 2 borradores sin guardar."};
+  const result=await resolveBudgetSave("Guárdalo",{},null,async()=>several,()=>true);
+  assert.equal(result.reason,"several_drafts");assert.deepEqual(result.details.drafts,several.drafts);
 });
 test("una lectura tardía no autoriza guardar", async () => {
   let active=true;
-  const result=await resolveBudgetSave("Guardar presupuesto",{},7,async()=>{active=false;return {ok:true,patientId:7,revision:"r2"}},()=>active);
-  assert.ok("error" in result);
+  const result=await resolveBudgetSave("Guardar presupuesto",{},7,async()=>{active=false;return ready;},()=>active);
+  assert.equal(result.reason,"save_context_changed");
+});
+const harness=(text,patch={})=>{
+  const calls=[], offers=[];
+  const trace=new NizaTrace("save_budget_draft",0);
+  const options={text:()=>text,supplied:{},activePatient:7,handler:async(name,args,approved)=>{calls.push({name,args,approved});return name==="get_budget_draft"?ready:saved;},
+    current:()=>true,confirmed:false,offerConfirmation:args=>{offers.push(args);return {needsVoiceConfirmation:true,confirmationId:"token",arguments:args};},trace,...patch};
+  return {calls,offers,trace,options};
+};
+test("primera orden directa desde voz o texto envía exactamente una escritura, sin pedir otro sí",async()=>{
+  for(const phrase of ["Guárdalo","Guardar presupuesto","Termínalo","Déjalo listo","Confirma el presupuesto"]){
+    const h=harness(phrase);
+    const result=await runBudgetSave(h.options);
+    assert.equal(result.verified,true,phrase);
+    assert.deepEqual(h.calls,[{name:"get_budget_draft",args:{patientId:7},approved:undefined},{name:"save_budget_draft",args:{patientId:7,draftId:"d1",revision:"2"},approved:true}],phrase);
+    assert.equal(h.offers.length,0);
+    assert.equal(diagnosticSample("save_budget_draft",JSON.stringify(result),100).outcome,"verified");
+  }
+});
+test("un sí aislado pide una confirmación vinculada a la revisión; solo el sí posterior autorizado escribe",async()=>{
+  const first=harness("Sí");
+  const question=await runBudgetSave(first.options);
+  assert.equal(question.needsVoiceConfirmation,true);assert.equal(question.saved,false);
+  assert.deepEqual(first.offers,[{patientId:7,draftId:"d1",revision:"2"}]);
+  assert.equal(first.calls.length,1);
+  const second=harness("Sí",{confirmed:true,supplied:question.arguments});
+  assert.equal((await runBudgetSave(second.options)).verified,true);assert.equal(second.calls.length,2);
+  const denied=harness("No",{confirmed:true,supplied:question.arguments});
+  assert.equal((await runBudgetSave(denied.options)).reason,"save_intent_required");assert.equal(denied.calls.length,0);
+});
+test("la misma frase puede completarse mientras se lee, pero un turno cancelado o negado no escribe",async()=>{
+  for(const [final,valid,expected] of [["Guarda el presupuesto.",true,true],["No lo guardes",true,false],["Guárdalo",false,false]]){
+    let phrase="Guárdalo",active=true,writes=0;
+    const h=harness(phrase,{text:()=>phrase,current:()=>active,handler:async(name)=>{if(name==="get_budget_draft"){phrase=final;active=valid;return ready;}writes++;return saved;}});
+    const result=await runBudgetSave(h.options);
+    assert.equal(result.saved,expected);assert.equal(writes,expected?1:0);
+  }
+});
+test("un error de lectura no se confunde con un borrador inexistente ni pierde las opciones",async()=>{
+  for(const answer of [{ok:false,reason:"permission",message:"No autorizado"},{ok:false,reason:"several_drafts",needsChoice:true,drafts:[{draftId:"d1"},{draftId:"d2"}],message:"Elige un borrador"},{ok:true,patientId:7,revision:"2"}]){
+    const h=harness("Guárdalo",{handler:()=>answer});
+    const result=await runBudgetSave(h.options);
+    assert.equal(result.saved,false);
+    assert.equal(result.reason,answer.reason??"draft_response_invalid");
+    assert.deepEqual(result.drafts,answer.drafts);
+    const sample=diagnosticSample("save_budget_draft",JSON.stringify(result),10);
+    const incident=incidentFromTrace(h.trace.finish(JSON.stringify(result)),sample);
+    if(answer.needsChoice)assert.equal(incident,null);
+    else assert.equal(incident.group,"budget");
+    assert.doesNotMatch(JSON.stringify(incident),/d1|No autorizado/);
+  }
+});
+test("una consulta de estado solo recupera la orden explícita pendiente del borrador ya identificado",()=>{
+  assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{},"d1",7,false),true);
+  assert.equal(recoverSaveFromBudgetStatus("¿Está guardado?",{},"d1",7,false),false);
+  assert.equal(recoverSaveFromBudgetStatus("Guarda la receta",{},"d1",7,false),false);
+  assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{patientId:8},"d1",7,false),false);
+  assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{},"d1",7,true),false);
+  assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{},null,7,false),false);
 });

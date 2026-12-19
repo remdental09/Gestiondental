@@ -20,7 +20,8 @@ test("crear, mostrar y guardar presupuestos son solicitudes independientes", () 
     assert.equal(isBudgetDisplayRequest(text, true), false, text);
   }
   assert.equal(isBudgetDisplayRequest("Muéstramelo", false), false);
-  assert.equal(isBudgetSaveRequest("Guárdalo"), true);
+  for(const text of ["Guárdalo","Guarda el presupuesto","Termínalo","Déjalo listo","Confirma el presupuesto","Finaliza la cotización"])assert.equal(isBudgetSaveRequest(text),true,text);
+  for(const text of ["Sí","Guarda la receta","Déjalo listo sin guardar","Termina la evolución","No confirmes el presupuesto","Cómo guardar el presupuesto","Consulta el estado del presupuesto"])assert.equal(isBudgetSaveRequest(text),false,text);
   assert.equal(isBudgetDiscardRequest("Descarta el borrador"), true);
   assert.equal(isBudgetDiscardRequest("Descártalo"), true);
   assert.equal(isBudgetDiscardRequest("No descartes el borrador"), false);
@@ -46,7 +47,9 @@ test("preparar, consultar y enviar un presupuesto nunca navega automáticamente"
 test("el panel escrito y de voz usa la solicitud explícita para mostrar y guarda aparte", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /item.name==="show_budget_draft"&&!isBudgetDisplayRequest\(utteranceRef.current,true\)/);
-  assert.match(panel, /item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest/);
+  assert.match(panel, /result=await runBudgetSave\(/);
+  assert.match(panel, /budgetTurnRef\.current===budgetTurnAtCall/);
+  assert.match(panel, /recoverSaveFromBudgetStatus\(/);
   assert.match(panel, /budgetDraftPatientRef.current=result.patientId/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   // Crear, editar y guardar van al motor del servidor sin abrir pantallas; solo show_budget_draft navega y abre el editor.

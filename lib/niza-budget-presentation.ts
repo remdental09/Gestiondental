@@ -28,10 +28,21 @@ export function isBudgetPrintRequest(text: string): boolean {
   return !/\b(no|nunca|como|espera|todavia|cuando|despues)\b/.test(t) && /\b(?:imprime(?:lo|la|me|melo|mela)?|imprimir(?:lo|la)?|imprima(?:lo|la)?|impresion)\b/.test(t);
 }
 
+/** La orden expresada en el turno vigente autoriza el guardado, no la elección de herramienta del modelo. */
 export function isBudgetSaveRequest(text: string): boolean {
   const t = normalize(text);
-  return !/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar)\b/.test(t) &&
-    /\b(?:guarda(?:me|lo|la|melo|mela)?|guardar|guarde|guardalo|guardala|guardamelo|guardamela)\b/.test(t);
+  if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes de|si puedes no)\b/.test(t)) return false;
+  if (/\b(?:receta|evolucion|documento|odontograma|periodontograma|cita|agenda|certificado|pago|abono)\b/.test(t) && !/\b(?:presupuesto|borrador|cotizacion)\b/.test(t)) return false;
+  if (/\b(?:guarda(?:me|lo|la|melo|mela)?|guardar|guarde|guardalo|guardala|guardamelo|guardamela)\b/.test(t)) return true;
+  // Las expresiones de la instrucción del motor también son órdenes dentro de la tarea de presupuesto.
+  return /\b(?:termina(?:r|lo|la|me)?|finaliza(?:r|lo|la)?|confirma(?:r|me)?) (?:el |este |ese |la |esta |esa )?(?:presupuesto|borrador|cotizacion)\b/.test(t) ||
+    /^(?:niza )?(?:si )?(?:ya )?(?:terminalo|terminala|finalizalo|finalizala|dejalo listo|dejala lista)(?: por favor)?$/.test(t);
+}
+
+/** Un sí aislado nunca es una orden de guardado; requiere confirmación vinculada al borrador exacto. */
+export function isBudgetSaveAffirmation(text: string): boolean {
+  const t = normalize(text);
+  return /^(?:niza )?(?:si|dale|hazlo|confirmo|de acuerdo|correcto|adelante|ok|okay|vale)(?: (?:si|dale|hazlo|confirmo|por favor))*$/.test(t);
 }
 
 export function isBudgetDiscardRequest(text: string): boolean {

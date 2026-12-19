@@ -153,7 +153,13 @@ test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>
 test('guardar el presupuesto por orden del profesional no pide un segundo «sí»', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
-  assert.match(src, /voiceApproved\|\|item\.name==="save_budget_draft"/);
+  assert.match(src, /result=await runBudgetSave\(/);
+  const { runBudgetSave } = await import('../lib/niza-budget-save.ts');
+  let writes=0;
+  const result=await runBudgetSave({text:()=>"Guárdalo",supplied:{},activePatient:7,current:()=>true,confirmed:false,
+    offerConfirmation:()=>{throw Error("No pide otro sí");},
+    handler:(name,args,approved)=>name==="get_budget_draft"?{ok:true,patientId:7,draftId:"d1",revision:"2"}:(writes++,assert.equal(approved,true),{ok:true,saved:true,verified:true})});
+  assert.equal(result.verified,true);assert.equal(writes,1);
   assert.match(src, /register_budget_payment/);
 });
 
