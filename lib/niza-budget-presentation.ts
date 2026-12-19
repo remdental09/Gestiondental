@@ -31,7 +31,7 @@ export function isBudgetPrintRequest(text: string): boolean {
 /** La orden expresada en el turno vigente autoriza el guardado, no la elección de herramienta del modelo. */
 export function isBudgetSaveRequest(text: string): boolean {
   const t = normalize(text);
-  if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes de|si puedes no)\b/.test(t)) return false;
+  if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes de|se puede guardar|puedo guardar|es posible guardar|quiero saber)\b/.test(t)) return false;
   if (/\b(?:receta|evolucion|documento|odontograma|periodontograma|cita|agenda|certificado|pago|abono)\b/.test(t) && !/\b(?:presupuesto|borrador|cotizacion)\b/.test(t)) return false;
   if (/\b(?:guarda(?:me|lo|la|melo|mela)?|guardar|guarde|guardalo|guardala|guardamelo|guardamela)\b/.test(t)) return true;
   // Las expresiones de la instrucción del motor también son órdenes dentro de la tarea de presupuesto.

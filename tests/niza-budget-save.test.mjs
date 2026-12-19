@@ -91,3 +91,16 @@ test("una consulta de estado solo recupera la orden explícita pendiente del bor
   assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{},"d1",7,true),false);
   assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{},null,7,false),false);
 });
+
+test("no permite que el modelo autorice por su cuenta un guardado sin precio",async()=>{
+  const plain=harness("Guárdalo",{supplied:{allowUndefinedValues:true}});
+  await runBudgetSave(plain.options);
+  assert.equal(plain.calls.at(-1).args.allowUndefinedValues,undefined);
+  for(const [phrase,confirmed] of [["Guárdalo sin precio",false],["Sí",true]]){
+    const h=harness(phrase,{supplied:{allowUndefinedValues:true},confirmed});await runBudgetSave(h.options);
+    assert.equal(h.calls.at(-1).args.allowUndefinedValues,true);
+  }
+  const query=harness("¿Se puede guardar este presupuesto?");
+  assert.equal((await runBudgetSave(query.options)).reason,"save_intent_required");
+  assert.equal(query.calls.length,0);
+});

@@ -86,8 +86,14 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
     return resultOf(fail("save_intent_required","Cambió la orden de guardado. El borrador se conserva; indica si deseas guardarlo."));
   }
   if (last==="offer") return {...offerConfirmation(resolved.args),saved:false};
+  // La orden de guardar no autoriza por sí sola dejar prestaciones sin precio.
+  // Un token exacto incluye esa decisión; si no existe, exigir que el turno la exprese.
+  const writeArgs={...resolved.args};
+  const priceText=options.text().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const acceptsUndefined=/\b(?:sin (?:precios?|valores?)|sin definir (?:los )?(?:precios?|valores?)|valores? por definir|aunque falten (?:los )?precios?)\b/.test(priceText);
+  if(writeArgs.allowUndefinedValues===true&&!confirmed&&!acceptsUndefined)delete writeArgs.allowUndefinedValues;
   // No existe un camino alternativo de guardado que salte la lectura o la autorización.
-  const write=async()=>await handler!("save_budget_draft",resolved.args,true);
+  const write=async()=>await handler!("save_budget_draft",writeArgs,true);
   return trace?trace.run("write",write,stageResult):write();
 }
 
