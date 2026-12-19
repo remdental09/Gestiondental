@@ -1433,6 +1433,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
+                // Lecturas identificadas desde Inicio, sin abrir una ficha ni autorizar OCR.
+                const directRead = !displayRequested && patientAtCall === undefined &&
+                  (item.name==="read_patient_anamnesis" || (item.name==="read_clinical_file" && callArgs.source==="patient" && callArgs.ocr!==true));
+                const readPatientId = callArgs.patientId;
+                const validDirectRead = () => directRead && typeof readPatientId === "number" &&
+                  screenRef.current?.patientId === undefined && documentPatientRef.current?.(readPatientId)?.ok === true;
+                if (directRead && !validDirectRead()) throw new Error("Identifica una ficha autorizada para consultar sus antecedentes.");
                 const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution","read_patient_anamnesis","upload_cadcam_file"].includes(item.name) || (item.name==="read_clinical_file"&&callArgs.source==="patient");
                 if(requiresPatient && directDoc===undefined && docTarget?.mode!=="blocked" && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
@@ -1440,7 +1447,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
                 const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
                 const routeProblem = blockedBudgetNavigation ? "Usa las herramientas de presupuesto con el paciente identificado. Muestra el borrador solo por solicitud expresa mediante show_budget_draft." :
-                  (budgetDraftTools.has(item.name)||["list_patient_budgets","preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name))||imageAlreadySelected || directDoc !== undefined || item.name==="manage_clinical_document" ? null : await routeLiveContext(item.name,callArgs,{
+                  (budgetDraftTools.has(item.name)||["list_patient_budgets","preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name))||directRead||imageAlreadySelected || directDoc !== undefined || item.name==="manage_clinical_document" ? null : await routeLiveContext(item.name,callArgs,{
                   screen:()=>screenRef.current,
                   active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
                   blocked:hasPendingWork,
@@ -1453,7 +1460,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
                   return;
                 }
-                if(requiresPatient&&directDoc===undefined&&docTarget?.mode!=="blocked"&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
+                if(requiresPatient&&!directRead&&directDoc===undefined&&docTarget?.mode!=="blocked"&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
                 if(localPrintNames.has(item.name)){
                   if(item.name==="list_local_printers"){
                     try{output=JSON.stringify({ok:true,printers:await listLocalPrinters()});}catch(e){output=JSON.stringify({ok:false,message:e instanceof Error?e.message:"No se pudo conectar a SpeakDent Print."});}
@@ -1490,7 +1497,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output=JSON.stringify({error:"Termina el formulario abierto antes de modificar otro registro."});
                   }else{
                     const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved);
-                    if(typeof result.question==="string"&&typeof result.reviewId==="string"&&!voiceApproved){
+                    if(callArgs.action==="capabilities" && Array.isArray(result.tools) && enginesRef.current) {
+                      const names=result.tools.filter((name): name is string=>typeof name==="string");
+                      output=JSON.stringify({...result,engine:enginesRef.current.engine,availability:enginesRef.current.describe(names)});
+                    }else if(typeof result.question==="string"&&typeof result.reviewId==="string"&&!voiceApproved){
                       const confirmation=askVoiceConfirmation(item.name,{action:"apply",reviewId:result.reviewId},result.question);
                       output=JSON.stringify({...result,...confirmation});
                     }else{
@@ -1651,7 +1661,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const file=attachedImageRef.current;
                   const needsPatient=item.name==="read_patient_anamnesis"||item.name==="upload_cadcam_file"||(item.name==="read_clinical_file"&&callArgs.source==="patient");
                   const needsFile=item.name==="upload_cadcam_file"||item.name==="import_clinical_records"||(item.name==="read_clinical_file"&&callArgs.source==="attachment");
-                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(!needsPatient||screenRef.current?.patientId===callArgs.patientId)&&(!needsFile||attachedImageRef.current===file);
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(!needsPatient||(directRead?validDirectRead():screenRef.current?.patientId===callArgs.patientId))&&(!needsFile||attachedImageRef.current===file);
                   const result=await runNizaFileTool(item.name,callArgs,{file,conversation:channel,approved:voiceApproved,current,request:fetch});
                   if(result.saved===true||result.imported===true){
                     if(needsFile)attachImage(null);

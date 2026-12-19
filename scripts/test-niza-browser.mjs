@@ -58,6 +58,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   const body=r.postData()?.startsWith('{')?r.postDataJSON():{};
   const send=json=>route.fulfill({json});
   if(path==='/api/dental-numbering')return send({numbering:'chile'});
+  if(path==='/api/anamnesis')return send({anamnesis:null});
   if(path==='/api/auditoria')return send({findings:[]});
   if(path==='/api/clinical'){
    if(body.action==='addBudget'){writes++;const budget={...body,id:19,status:'pendiente'};data.budgets=[budget];return send({budget})}
@@ -69,7 +70,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',engines:{tools:['open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',engines:{tools:['read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':'a'.repeat(64)}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,to:'test@example.test'})}
@@ -108,6 +109,8 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   await p.waitForTimeout(100);
   return receipt;
  }
+ const history=await run('Consulta los antecedentes','read_patient_anamnesis');
+ assert.equal(history.readOnly,true);assert.equal(history.patientId,1);
  assert.equal((await run('Prepara un presupuesto','open_budget_draft')).prepared,true);
  let d=await run('Continúa donde quedamos','get_budget_draft');
  const row={label:'Corona de zirconio',priceInput:'250 mil',toothInput:'12'};

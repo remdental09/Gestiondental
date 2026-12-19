@@ -139,6 +139,13 @@ export class EngineSwitch {
       if (!sent) finish(false);
     });
   }
+  describe(names: readonly string[]) {
+    return names.map(name => {
+      const registered = this.all.some(tool => tool.name === name);
+      const loaded = registered && (this.current === "todos" || (isEngine(this.current) && inEngine(name,this.current)));
+      return { name, registered, loaded, engines: registered ? NIZA_ENGINES.filter(e=>inEngine(name,e)) : [] };
+    });
+  }
   /** La cola de LiveOrchestrator serializa las llamadas de ambos canales. */
   async ensure(name: string) {
     if (!this.all.some(tool => tool.name === name)) return {

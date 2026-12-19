@@ -37,6 +37,7 @@ test('el motor espera el acuse correcto, cambia de área y distingue falta de re
   assert.equal(engines.engine,home);
  }
  assert.equal((await engines.ensure('ausente')).reason,'unregistered');
+ assert.deepEqual(engines.describe(['get_evolution','edit_budget_draft','ausente']).map(t=>[t.registered,t.loaded]),[[true,false],[true,true],[false,false]]);
 });
 test('recuperación del catálogo completo y fallo de transporte',async()=>{
  let attempts=0;
@@ -58,4 +59,16 @@ test('una interrupción no reejecuta escrituras y se conserva el folio sin crede
  assert.equal(operationPhase({sent:true}),'reported_success');
  assert.equal(operationPhase({sent:false,uncertain:true}),'unknown');
  assert.equal(operationPhase({sent:false,prepared:true}),'proposal');
+});
+
+test('anamnesis distingue permiso, respuesta incompleta y cambio de ficha en espera',async()=>{
+ const {runNizaFileTool}=await import('../lib/niza-file-tools.ts');
+ let active=true;
+ const read=request=>runNizaFileTool('read_patient_anamnesis',{patientId:1},{file:null,conversation:{},approved:false,current:()=>active,request});
+ assert.match((await read(async()=>Response.json({},{status:403}))).message,/rol/);
+ assert.equal((await read(async()=>Response.json({}))).ok,false);
+ const pending=read(async()=>{await new Promise(resolve=>setTimeout(resolve,10));return Response.json({anamnesis:{}})});
+ active=false;
+ const result=await pending;
+ assert.equal(result.ok,false);assert.equal('anamnesis' in result,false);
 });

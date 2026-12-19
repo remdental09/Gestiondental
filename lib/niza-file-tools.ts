@@ -113,7 +113,11 @@ export async function runNizaFileTool(name:string,args:Data,ctx:Context):Promise
       if(!positive(args.patientId))return error("Identifica primero la ficha.");
       const res=await ctx.request("/api/anamnesis?patientId="+args.patientId,{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000)});
       const data=object(await res.json());
-      return ctx.current()&&res.ok?{ok:true,patientId:args.patientId,anamnesis:data.anamnesis??null,readOnly:true}:error("No se pudo verificar la anamnesis.");
+      if (!ctx.current()) return error("Cambió la sesión o la ficha. No se utilizaron los antecedentes.");
+      if (!res.ok) return error(res.status===403 ? "Tu rol no permite consultar la anamnesis." :
+        typeof data.error==="string" ? data.error : "No se pudo consultar la anamnesis.");
+      if (!("anamnesis" in data)) return error("La respuesta no contiene la anamnesis solicitada.");
+      return {ok:true,patientId:args.patientId,anamnesis:data.anamnesis??null,readOnly:true};
     }
     if(name==="read_clinical_file") {
       const source=args.source;
