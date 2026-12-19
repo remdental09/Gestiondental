@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Motor persistente de borradores de presupuesto · 19 de diciembre de 2026
+- Los borradores viven en D1 (`budget_drafts`, migración 0079), por clínica y profesional (identidad personal), con paciente, prestaciones, estado, revisión, operación de guardado y folio. Ya no dependen de refs de React ni de la ventana abierta. Voz, chat y editor manual usan `/api/presupuesto/borradores` (lib/budget-draft-engine.ts y lib/budget-draft-service.ts).
+- Cada edición exige la revisión vigente. El guardado definitivo usa la operación del borrador como `creationRequestId` (o `expectedBudgetVersion` al editar un folio), pasa por /api/clinical y relee el folio antes de decir «guardado». Un corte deja el estado «pendiente de verificar»: repetir «guárdalo» comprueba sin duplicar.
+- Un único borrador abierto se retoma solo; si hay varios, Niza pregunta. Nunca se toma uno de otro paciente o clínica. Al cambiar de paciente, el borrador visible se guarda en el servidor y queda el aviso «Volver al borrador original». Un presupuesto empezado a mano pasa al servidor la primera vez que Niza trabaja con él.
+- La vista previa solo responde shown=true cuando el diálogo del folio correcto está visible en pantalla (no tapado); si no, devuelve el motivo. El correo y la impresión (`print_budget`) generan el PDF del folio sin abrir la vista previa.
+- Pruebas con datos ficticios: tests/budget-draft-engine.test.mjs (D1 local) y scripts/test-niza-budget-engine-browser.mjs (Chromium, voz y chat simulados, 390 y 1280 px). Sin probar con voz real, teléfonos reales ni D1 de producción.
+
 ## Niza desde Inicio · 19 de diciembre de 2026
 - Las consultas de especialidad usan el ID solicitado. Desde Inicio se listan pagos y registros de especialidad y se pueden revisar cambios en implantes, imágenes y mediciones periodontales. La confirmación de esos cambios se vincula al paciente, la clínica y el registro revisado. El examen periodontal nuevo sigue requiriendo ficha activa.
 - Se verifica la pantalla tras navegar. Configuración conserva el chat. El catálogo de operaciones se valida frente a las áreas y el inventario incluye una matriz de navegación por rol.

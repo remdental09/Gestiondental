@@ -29,7 +29,10 @@ test("las herramientas están registradas, se exigen ficha y revisión y no escr
  const tools=readFileSync(new URL("../lib/live-clinical.ts",import.meta.url),"utf8");
  assert.match(tools,/liveBudgetFunctions/);
  assert.match(panel,/screenRef\.current\?\.patientId!==args\.patientId/);
- assert.match(page,/args\.revision!==revision/);
+ // La revisión ya no vive en React: la exige el motor persistente (pruebas de comportamiento en budget-draft-engine.test.mjs).
+ const engine=readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8");
+ assert.match(engine,/String\(expected\) !== draft\.revision/);
+ assert.match(page,/draftRequest\(op,body\)/);
  assert.match(page,/onBudgetAction=\{liveBudgetAction\}/);
  assert.match(route,/personalIdOf\(user\)/);
  assert.match(route,/!hidden\.includes\(item\.code\)/);
@@ -59,10 +62,14 @@ test("guardado por voz usa confirmación, versión de origen e idempotencia y re
  const migration=readFileSync(new URL("../drizzle/0065_budget_creation_request.sql",import.meta.url),"utf8");
  assert.ok(liveBudgetNames.has("save_budget_draft"));
  assert.match(panel,/askVoiceConfirmation\(item.name,callArgs,result.question\)/);
- assert.match(page,/if\(!approved\)return \{ok:true,saved:false,question:/);
+ assert.match(page,/if\(name==="save_budget_draft"&&!approved\)return \{ok:true,saved:false,question:/);
  assert.match(page,/expectedBudgetVersion:origin.version/);
- assert.match(page,/creationRequestId:request.id/);
- assert.match(page,/saved:true,verified:true,budgetId:id/);
+ // Voz y texto guardan en el servidor con clave de operación persistente, versión de origen y relectura desde D1.
+ const engine=readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8");
+ assert.match(engine,/creationRequestId: operationId/);
+ assert.match(engine,/expectedBudgetVersion: draft\.sourceVersion/);
+ assert.match(engine,/const saved = await deps\.readBudget\(id\)/);
+ assert.match(engine,/saved: true, verified: true/);
  assert.match(route,/input.expectedBudgetVersion !== budgetVersionData/);
  assert.match(route,/eq\(budgets.items,existing.items\)/);
  assert.match(migration,/CREATE UNIQUE INDEX.*budgets_owner_creation_request_idx/);
@@ -125,7 +132,7 @@ test("edición manual conserva la versión al abrir y todas las mutaciones direc
  for(const action of ["setBudgetItemStatus","setBudgetItemDone","removeBudgetItem","setBudgetStatus","addPayment"]){const line=page.split("\n").find(x=>x.includes('action:"'+action+'"')&&x.includes("expectedBudgetVersion"));assert.ok(line,action);}
 });
 
-test("la creación manual y de voz conservan la solicitud y el servidor recupera el folio",()=>{const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");assert.match(page,/creation=input.action==="addBudget"\|\|fromItems\?await beginBudgetCreation/);assert.match(page,/if\(!originalId\)\{const operation=await beginBudgetCreation/);assert.match(route,/db.insert\(budgetCreationRequests\).values/);assert.match(route,/const winner=await recoverCreation\(\)/);assert.match(route,/action==="resolveBudgetCreation"/);});
+test("la creación manual y de voz conservan la solicitud y el servidor recupera el folio",()=>{const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");assert.match(page,/creation=input.action==="addBudget"\|\|fromItems\?await beginBudgetCreation/);assert.match(readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8"),/action: "resolveBudgetCreation", patientId: draft\.patientId, creationRequestId: operationId/);assert.match(route,/db.insert\(budgetCreationRequests\).values/);assert.match(route,/const winner=await recoverCreation\(\)/);assert.match(route,/action==="resolveBudgetCreation"/);});
 
 
 test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>{
@@ -138,7 +145,7 @@ test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>
  assert.match(page,/!patients.some\(p=>p.id===owner\)/);
  assert.match(page,/if\(selectedIdRef.current!==id\)\{parkBudgetDraft\(\)/);
  assert.match(page,/if\(budgetScopeRef.current!==scope\)\{parkBudgetDraft\(\)/);
- assert.match(page,/checkDraftOrigin\(origin\);\s*const input=\{action:originalId/);
+ assert.match(readFileSync(new URL("../app/api/presupuesto/borradores/route.ts",import.meta.url),"utf8"),/expectedBudgetScope: scope/);
  assert.match(page,/beforePost\?\.\(\);\s*const response=await fetch\("\/api\/clinical"/);
  assert.match(route,/input.expectedBudgetScope!==actualScope/);
 });

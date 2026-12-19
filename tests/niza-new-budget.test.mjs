@@ -32,12 +32,14 @@ test("la recuperación prepara el borrador sin navegar ni guardar",()=>{
  assert.match(panel,/budgetDraftTools.has\(item.name\)/);
  assert.match(panel,/item.name==="show_budget_draft"&&!isBudgetDisplayRequest/);
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
- const create=page.split('if(name==="open_budget_draft"){')[1].split('if(name==="show_budget_draft"){')[0];
- assert.match(create,/setBudgetHidden\(true\)/);
- assert.match(create,/bindBudgetDraft\(mode/);
- assert.doesNotMatch(create,/navigateTo\(|setModal\(|setPrintingBudgetId\(/);
- assert.match(create,/prepared:true,shown:false,saved:false/);
- const show=page.split('if(name==="show_budget_draft"){')[1].split('let origin:BudgetDraftOrigin;\n    try{origin=checkDraftOrigin();if(origin.patientId!==args.patientId')[0];
- assert.match(show,/navigateTo\("Ficha clínica",patient.id,"presupuestos"\)/);
- assert.match(show,/setBudgetHidden\(false\);setModal\(origin.mode\)/);
+ // open_budget_draft se traduce a la operación «create» del motor persistente, sin pantalla (el motor responde shown:false).
+ assert.match(readFileSync(new URL("../lib/budget-draft-client.ts",import.meta.url),"utf8"),/open_budget_draft: "create"/);
+ assert.match(readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8"),/created: true, prepared: true, saved: false, shown: false/);
+ const action=page.split("const liveBudgetDraftAction=async")[1].split("const liveBudgetAction=async")[0];
+ const show=action.split('if(name==="show_budget_draft"){')[1].split('if(name==="save_budget_draft"&&!approved)')[0];
+ // Mostrar el borrador lo abre con la misma función que usa «Volver al borrador original».
+ assert.match(show,/return openServerDraft\(draft/);
+ const open=page.split("const openServerDraft=")[1].split("const liveBudgetDraftAction=async")[0];
+ assert.match(open,/navigateTo\("Ficha clínica",draft.patientId,"presupuestos"\)/);
+ assert.match(open,/setModal\(existing\?"editBudget":"budget"\)/);
 });

@@ -6,6 +6,13 @@ import {readFileSync,readdirSync} from 'node:fs';
 const require=createRequire(import.meta.url);
 const {chromium}=require('playwright-core');
 const {build}=require('esbuild');
+// Motor real de borradores de presupuesto sobre D1 local (Miniflare): el navegador conversa con él como en producción.
+const {runDraftOperation}=await import('../lib/budget-draft-service.ts');
+const {normalizeBudgetItems,withBudgetItemIds}=await import('../lib/budget-plans.ts');
+const {Miniflare}=createRequire(require.resolve('wrangler'))('miniflare');
+const draftMf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("x")}}',compatibilityDate:'2026-05-01',d1Databases:{DB:'niza-browser-'+randomUUID()}});
+const draftDb=await draftMf.getD1Database('DB');
+await draftDb.batch(readFileSync(new URL('../drizzle/0079_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'').split('--> statement-breakpoint').map(x=>x.trim()).filter(Boolean).map(x=>draftDb.prepare(x)));
 const {outputFiles:[app]}=await build({stdin:{contents:`
   import Home from './app/page';
   import {createRoot} from 'react-dom/client';
@@ -76,6 +83,19 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    }
    if(body.action==='addBudget'){writes++;const budget={...body,id:19,status:'pendiente'};data.budgets=[budget];return send({budget})}
    return send(data)
+  }
+  if(path==='/api/presupuesto/borradores'){
+   const {op,...rest}=body;
+   return send(await runDraftOperation(op,rest,{db:draftDb,owner:{space:'espacio-'+width+'-'+voice,user:'dentista'},
+    patient:async id=>data.patients.find(x=>x.id===id)??null,budgetSource:async()=>null,hasPayments:async()=>false,
+    readBudget:async id=>{const b=data.budgets.find(x=>x.id===id);return b?{id:b.id,patientId:b.patientId,title:b.title,items:b.items,parentBudgetId:null}:null},
+    persist:async input=>{
+     if(input.action!=='addBudget')return {status:400,body:{error:'no simulado'}};
+     const prior=data.budgets.find(b=>b.creationRequestId===input.creationRequestId);
+     if(prior)return {status:200,body:{budget:{id:prior.id,patientId:prior.patientId},replayed:true}};
+     writes++;const budget={...input,items:withBudgetItemIds(normalizeBudgetItems(input.items,true)),id:19,status:'pendiente'};data.budgets=[budget];
+     return {status:201,body:{budget:{id:19,patientId:input.patientId}}};
+    }}));
   }
   if(path==='/api/niza/chat/history')return send({conversation:{id:'mock',updated_at:'2026-01-01',title:'Simulación'},rows:[],next:null});
   if(path==='/api/niza/chat'){
@@ -199,4 +219,4 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
  }catch(e){console.error(width,voice,receipt,(await p.locator('body').innerText()).slice(-450));throw e}
  await p.close();
 }
-}finally{await browser.close()}
+}finally{await browser.close();await draftMf.dispose()}

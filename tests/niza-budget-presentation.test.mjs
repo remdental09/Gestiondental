@@ -49,9 +49,12 @@ test("el panel escrito y de voz usa la solicitud explícita para mostrar y guard
   assert.match(panel, /item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest/);
   assert.match(panel, /budgetDraftPatientRef.current=result.patientId/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
-  const create = page.split('if(name==="open_budget_draft"){')[1].split('if(name==="show_budget_draft"){')[0];
-  assert.doesNotMatch(create, /navigateTo\(|setModal\(|setPrintingBudgetId\(/);
-  assert.match(create, /setBudgetHidden\(true\)/);
+  // Crear, editar y guardar van al motor del servidor sin abrir pantallas; solo show_budget_draft navega y abre el editor.
+  const action = page.split("const liveBudgetDraftAction=async")[1].split("const liveBudgetAction=async")[0];
+  const [beforeShow, rest] = action.split('if(name==="show_budget_draft"){');
+  const afterShow = rest.slice(rest.indexOf('if(name==="save_budget_draft"&&!approved)'));
+  for (const part of [beforeShow, afterShow]) assert.doesNotMatch(part, /navigateTo\(|setModal\((?!null)|setPrintingBudgetId\(/);
+  assert.match(afterShow, /draftRequest\(op,body\)/);
 });
 
 test("un borrador oculto se reconoce como propuesta y espera antes de mostrarse", () => {

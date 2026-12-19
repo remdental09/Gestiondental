@@ -3,7 +3,7 @@ import { explicitMobileDisplay } from "./live-show-phrase.ts";
 // La intención de presentar una vista se obtiene del turno del profesional.
 const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-export const budgetDraftTools = new Set(["open_budget_draft", "get_budget_draft", "edit_budget_draft", "apply_budget_protocol", "save_budget_draft", "show_budget_draft", "discard_budget_draft"]);
+export const budgetDraftTools = new Set(["open_budget_draft", "get_budget_draft", "edit_budget_draft", "apply_budget_protocol", "save_budget_draft", "show_budget_draft", "discard_budget_draft", "list_budget_drafts", "resume_budget_draft", "validate_budget_draft", "get_budget_operation_status"]);
 
 export function isBudgetCreationRequest(text: string): boolean {
   const t = normalize(text);
@@ -20,6 +20,12 @@ export function isBudgetDisplayRequest(text: string, hasBudgetContext = false): 
   const pronoun = /\b(?:muestrame|muestralo|muestrala|muestramelo|muestramela|ensena(?:melo|mela|lo|la)|abrelo|abrela)\b/.test(t);
   const other = /\b(?:agenda|pagos?|ficha|documentos?|receta|imagenes|evolucion|odontograma|certificado)\b/.test(t);
   return display && (budget || hasBudgetContext && !other && (pronoun || /\b(?:pantalla|resultado|borrador)\b/.test(t)));
+}
+
+/** Orden expresa de imprimir (no «cómo imprimo», ni negada). */
+export function isBudgetPrintRequest(text: string): boolean {
+  const t = normalize(text);
+  return !/\b(no|nunca|como|espera|todavia|cuando|despues)\b/.test(t) && /\b(?:imprime(?:lo|la|me|melo|mela)?|imprimir(?:lo|la)?|imprima(?:lo|la)?|impresion)\b/.test(t);
 }
 
 export function isBudgetSaveRequest(text: string): boolean {

@@ -74,3 +74,61 @@ export async function prepareBudgetEmailOffer(deps:{
   }
   return {kind:"result",result:{ok:false,sent:false,pending:true,message:"El PDF aún se está preparando. No se envió el correo."}};
 }
+
+export type BudgetPreviewCheck={visible:boolean;reason?:"dialog_missing"|"not_rendered"|"covered"|"hidden"};
+/**
+ * Comprueba en la pantalla real que la vista previa del folio exacto se ve: montada, con tamaño, sin estar oculta
+ * y sin otra capa encima (por ejemplo la pantalla del micrófono o el chat a pantalla completa).
+ */
+export function budgetPreviewVisible(budgetId:number,doc:Document=document):BudgetPreviewCheck{
+ const box=doc.querySelector<HTMLElement>(`[data-budget-print-dialog][data-budget-id="${budgetId}"]`);
+ if(!box)return {visible:false,reason:"dialog_missing"};
+ const view=doc.defaultView;
+ const frame=box.querySelector<HTMLElement>('[data-testid="budget-pdf-preview"]');
+ const content=frame?.querySelector("iframe,canvas,img,[data-pdf-page]");
+ if(!frame||!content)return {visible:false,reason:"not_rendered"};
+ for(let el:HTMLElement|null=box;el;el=el.parentElement){
+  const style=view?.getComputedStyle(el);
+  if(style&&(style.display==="none"||style.visibility==="hidden"||Number(style.opacity)<0.9))return {visible:false,reason:"hidden"};
+ }
+ const r=frame.getBoundingClientRect();
+ if(r.width<40||r.height<40)return {visible:false,reason:"not_rendered"};
+ const x=Math.min(Math.max(r.left+r.width/2,0),(view?.innerWidth??r.right)-1),y=Math.min(Math.max(r.top+Math.min(r.height/2,160),0),(view?.innerHeight??r.bottom)-1);
+ const top=doc.elementFromPoint(x,y);
+ if(!top||!box.contains(top))return {visible:false,reason:"covered"};
+ return {visible:true};
+}
+
+const PREVIEW_REASONS:Record<string,string>={
+ dialog_missing:"La vista previa no llegó a montarse en pantalla.",
+ not_rendered:"El PDF se generó pero todavía no se dibuja en pantalla.",
+ covered:"La vista previa quedó tapada por otra capa (micrófono o chat).",
+ hidden:"La vista previa quedó oculta.",
+};
+/**
+ * Espera a que la vista previa del folio exacto esté de verdad visible. No depende de un temporizador fijo:
+ * consulta al diálogo montado (PDF cargado y sincronizado) y a la pantalla (visible y sin capas encima).
+ */
+export async function waitBudgetPreview(deps:{patientId:number;budgetId:number;mode:string;active:()=>boolean;check?:(budgetId:number)=>BudgetPreviewCheck;timeoutMs?:number;pause?:(ms:number)=>Promise<void>}):Promise<Record<string,unknown>>{
+ const {patientId,budgetId,mode,active}=deps;
+ const check=deps.check??budgetPreviewVisible;
+ const pause=deps.pause??((ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms)));
+ const end=Date.now()+(deps.timeoutMs??20000);
+ let last:Record<string,unknown>={};let mounted=false;let seen:BudgetPreviewCheck={visible:false,reason:"dialog_missing"};
+ const stages=()=>({located:true,navigationStarted:true,previewMounted:mounted,documentLoaded:last.shown===true,visible:seen.visible});
+ while(active()&&Date.now()<end){
+  const handler=activeBudgetDelivery();
+  if(handler?.patientId===patientId&&handler.budgetId===budgetId){
+   mounted=true;
+   last=await handler.run("preview_budget_pdf",{patientId,budgetId,mode},false);
+   if(!active())break;
+   if(last.ok===false&&last.pending!==true)return {...last,shown:false,...stages(),reason:"preview_rejected"};
+   if(last.shown!==true&&last.pending!==true&&typeof last.message==="string"&&!/consulta el estado/i.test(last.message))return {...last,shown:false,...stages(),reason:"render_failed",message:"No se pudo dibujar el PDF: "+last.message};
+   if(last.shown===true){seen=check(budgetId);if(seen.visible)return {ok:true,shown:true,...stages(),budgetId,patientId,mode,message:"La vista previa del presupuesto número "+budgetId+" está visible en pantalla."};}
+  }
+  await pause(200);
+ }
+ if(!active())return {ok:false,shown:false,...stages(),reason:"session_changed",message:"Cambió la sesión o la pantalla antes de mostrar el PDF."};
+ const reason=!mounted?"dialog_missing":last.shown!==true?"pdf_loading_timeout":seen.reason??"covered";
+ return {ok:false,shown:false,...stages(),reason,budgetId,message:(reason==="pdf_loading_timeout"?"El PDF del presupuesto "+budgetId+" no terminó de cargar a tiempo.":PREVIEW_REASONS[reason]??"No se pudo comprobar la vista previa.")+" No se envió nada; puedes pedir verlo de nuevo."};
+}

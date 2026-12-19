@@ -110,6 +110,8 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   niza_allocation_pool: "fondo técnico de minutos de Niza, ajeno a las fichas de pacientes",
   niza_allocations: "saldo personal de voz de cada cuenta, ajeno a las fichas de pacientes",
   niza_allocation_sessions: "registro técnico de consumo de voz por cuenta, sin contenido clínico",
+  budget_drafts: "borradores de presupuesto aún sin guardar, privados de cada profesional; al guardarse pasan a budgets, que sí se respalda",
+  budget_operation_context: "memoria operativa técnica de Niza (último borrador y folio trabajados), sin contenido clínico",
   niza_voice_settings: "configuración técnica del modelo de voz de Niza, ajena a las fichas de pacientes",
   niza_voice_events: "registro técnico de conexiones de voz (modelo, código, latencia), sin contenido clínico",
   budget_creation_requests: "registro interno de idempotencia de creación de presupuestos; conserva únicamente identificadores",
