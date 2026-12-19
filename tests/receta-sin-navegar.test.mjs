@@ -28,6 +28,7 @@ function server({ approved = true } = {}) {
     if (u.pathname === "/api/prestador") return json({ registration: approved ? { status: "aprobado" } : null });
     if (u.pathname === "/api/documentos/emitir") {
       const doc = docs.get(JSON.parse(init.body).id);
+      if (!approved && ["receta","receta_magistral","consentimiento"].includes(doc.kind)) return json({error:"Para emitir se requiere habilitación."},403);
       Object.assign(doc, { status: "emitido", verifyToken: "tok", registration: { qrUrl: "https://example.invalid/qr" } });
       return json({ document: doc });
     }
@@ -108,8 +109,8 @@ test("cuándo va sin pantalla y cuándo no", async () => {
   assert.deepEqual(directDocumentTarget({ kind: "receta" }, 7, undefined), { mode: "direct", patientId: 7 });
   // Con la Documentación de ese paciente ya abierta: se escribe en el formulario visible.
   assert.deepEqual(directDocumentTarget({ kind: "receta", patientId: 7 }, 7, 7), { mode: "screen" });
-  // Con OTRA ficha abierta: flujo de siempre (confirmar identidad), nunca se cambia de paciente a escondidas.
-  assert.deepEqual(directDocumentTarget({ kind: "receta", patientId: 7 }, 8, undefined), { mode: "screen" });
+  // Con otra ficha abierta, el ID explícito permite trabajar sin cambiar la pantalla.
+  assert.deepEqual(directDocumentTarget({ kind: "receta", patientId: 7 }, 8, undefined), { mode: "direct", patientId: 7 });
   // Imprimir con la ficha abierta usa la pantalla.
   assert.deepEqual(directDocumentTarget({ kind: "receta", print: true, documentId: 3 }, 7, undefined), { mode: "screen", patientId: 7 });
   // Sin paciente: flujo de siempre (pide identificarlo).
@@ -124,7 +125,7 @@ test("cuándo va sin pantalla y cuándo no", async () => {
 
 test("el panel de voz usa el camino directo antes de abrir la ficha", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
-  assert.match(panel, /imageAlreadySelected \|\| directDoc !== undefined \? null : await routeLiveContext/);
+  assert.match(panel, /imageAlreadySelected \|\| directDoc !== undefined \|\| item.name==="manage_clinical_document" \? null : await routeLiveContext/);
   assert.match(panel, /directDoc !== undefined \? \{ label: "Completar documento clínico" \}/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(page, /onDocumentPatient=\{liveDocumentPatient\}/);

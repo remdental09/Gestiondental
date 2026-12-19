@@ -63,7 +63,9 @@ test("una plantilla no descarta otro documento en curso ni se aplica a una recet
   const deps = {request:noNetwork, conversation:{}};
   await runDirectDocument({kind:"certificado",motivo:"Prueba"}, patient, deps);
   const result = await runDirectDocument({kind:"consentimiento",templateId:id}, patient,deps);
-  assert.equal(result.blocked,true);
+  assert.equal(result.ready,true);
+  const previous = await runDirectDocument({kind:"certificado"}, patient,deps);
+  assert.match(previous.summary,/Prueba/);
   const wrongKind = await runDirectDocument({kind:"receta",templateId:id},patient,deps);
   assert.equal(wrongKind.done,false);
   resetDirectDocument();

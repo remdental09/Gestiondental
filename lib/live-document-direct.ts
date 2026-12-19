@@ -15,8 +15,6 @@ export type DirectPatient = { id: number; name: string; email: string };
 type SavedDocument = { id: number; patientId: number; kind: string; title: string; content: string; status: string; createdAt: string; issuedAt?: string; verifyToken?: string | null; registration?: { qrUrl?: string | null } | null; signature?: { status: string } | null };
 type Deps = {
   request?: typeof fetch;
-  /** ¿Está habilitado para emitir recetas (QR de la Superintendencia)? Por defecto lo lee de /api/prestador. */
-  canIssueReceta?: () => Promise<boolean>;
   /** Alertas médicas del paciente, si se conocen. */
   alerts?: string[];
   /** Conversación de voz en curso: un borrador sin guardar nunca pasa a otra conversación. */
@@ -39,6 +37,13 @@ const contentHas = (kind: LiveDocumentKind, content: ClinicalDocumentContent) =>
 
 type Session = { conversation: object | undefined; patientId: number; patientName: string; kind: LiveDocumentKind; content: ClinicalDocumentContent; skipped: string[]; revision: number; key: string; composing: boolean; at: number };
 let session: Session | null = null;
+const parked = new Map<string, Session>();
+const sessionKey = (patientId: number, kind: LiveDocumentKind) => patientId + ":" + kind;
+function park(value: Session) {
+  for (const [key, saved] of parked) if (Date.now() - saved.at >= SESSION_TTL) parked.delete(key);
+  if (contentHas(value.kind, value.content)) parked.set(sessionKey(value.patientId, value.kind), value);
+  if (parked.size > 20) parked.delete(parked.keys().next().value!);
+}
 // Último folio guardado o emitido sin pantalla: emitir y enviar siguen sin pantalla aunque Niza no repita patientId.
 let delivery: { conversation: object | undefined; patientId: number; at: number } | null = null;
 const SESSION_TTL = 30 * 60_000;
@@ -49,7 +54,7 @@ const deliverable = (conversation: object | undefined) => delivery && delivery.c
 export const directDocumentPatientId = (conversation?: object): number | undefined => alive(session, conversation)?.patientId ?? deliverable(conversation)?.patientId;
 /** ¿Hay un documento sin pantalla (a medias o recién guardado) para ese paciente en esta conversación? */
 export const hasDirectDocument = (patientId: number, conversation?: object) => directDocumentPatientId(conversation) === patientId;
-export const resetDirectDocument = () => { session = null; delivery = null; };
+export const resetDirectDocument = () => { session = null; delivery = null; parked.clear(); };
 
 const notify = (patientId: number) => {
   if (typeof window === "undefined" || typeof CustomEvent === "undefined") return;
@@ -58,17 +63,11 @@ const notify = (patientId: number) => {
 
 async function readJson<T>(response: Response): Promise<T> { return await response.json().catch(() => ({})) as T; }
 
-async function defaultCanIssue(request: typeof fetch): Promise<boolean> {
-  const response = await request("/api/prestador", { cache: "no-store" });
-  const data = await readJson<{ registration?: { status?: string } | null }>(response);
-  return response.ok && data.registration?.status === "aprobado";
-}
-
 /** fill_clinical_document sin pantalla. Devuelve lo mismo que el formulario en pantalla, más direct=true. */
 export async function runDirectDocument(args: Record<string, unknown>, patient: DirectPatient, deps: Deps = {}): Promise<Record<string, unknown>> {
   const request = deps.request ?? fetch;
   const direct = { direct: true, patientId: patient.id };
-  if (!isLiveDocumentKind(args.kind)) return { ...direct, done: false, message: "Indica kind: receta o certificado." };
+  if (!isLiveDocumentKind(args.kind)) return { ...direct, done: false, message: "Indica el tipo de documento: receta, receta magistral, orden, certificado o consentimiento." };
   const docKind = args.kind;
   const templateProblem = consentTemplateProblem(args);
   if (templateProblem) return { ...direct, done: false, message: templateProblem };
@@ -97,10 +96,8 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
     let doc = saved;
     if (doc.status === "borrador") {
       if (args.emit !== true && args.email !== true && args.print !== true && args.downloadPdf !== true) return { ...direct, done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR?»; con su sí repite con emit=true." };
-      if (requiresHabilitacionQr(doc.kind)) {
-        const allowed = await (deps.canIssueReceta ?? (() => defaultCanIssue(request)))().catch(() => false);
-        if (!allowed) return { ...direct, done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
-      }
+      // La ruta de emisión valida la habilitación del autor del documento. Consultar
+      // primero la del usuario actual rechazaba documentos válidos de otros autores.
       try {
         const response = await request("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
         const data = await readJson<{ document?: SavedDocument; error?: string }>(response);
@@ -138,10 +135,16 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
   }
 
   // Preparar el borrador por voz: mismo dictado guiado que en pantalla, guardado en memoria hasta el «sí».
-  const current = alive(session, deps.conversation);
-  if(args.newDraft===true && current && contentHas(current.kind,current.content))return {...direct,done:false,blocked:true,message:"Hay un documento sin guardar. Reanúdalo o ciérralo explícitamente antes de iniciar otro."};
-  if (args.templateId !== undefined && current && (current.patientId !== patient.id || current.kind !== docKind) && contentHas(current.kind, current.content)) return { ...direct, done: false, blocked: true, message: "Hay otro borrador en curso. Guárdalo o ciérralo antes de aplicar la plantilla." };
-  const opening = args.newDraft===true || !current || current.patientId !== patient.id || current.kind !== docKind;
+  const keyForDocument = sessionKey(patient.id, docKind);
+  const active = alive(session, deps.conversation);
+  const stored = alive(parked.get(keyForDocument) ?? null, deps.conversation);
+  const same = active?.patientId === patient.id && active.kind === docKind ? active : null;
+  const current = same ?? stored;
+  if (args.newDraft===true && current && contentHas(current.kind,current.content))
+    return {...direct,done:false,blocked:true,message:"Ya hay un borrador de este tipo para este paciente. Reanúdalo antes de abrir otro."};
+  if (active && !same) park(active);
+  parked.delete(keyForDocument);
+  const opening = args.newDraft===true || !current;
   if (opening && args.save === true) return { ...direct, saved: false, message: "No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar." };
   const state: Session = opening || !current
     ? { conversation: deps.conversation, patientId: patient.id, patientName: patient.name, kind: docKind, content: blankDocumentContent(), skipped: [], revision: current?.patientId === patient.id ? current.revision : 0, key: "", composing: true, at: Date.now() }
@@ -172,6 +175,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
       saved = data.document;
     } catch (failure) { return { ...info, saved: false, message: failure instanceof Error ? failure.message : "No se pudo guardar." }; }
     session = null;
+    parked.delete(keyForDocument);
     delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
     notify(patient.id);
     const folio = documentFolio(saved.id);
@@ -186,7 +190,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
 const validId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 /**
  * ¿Se prepara este documento sin mover la pantalla? Devuelve el paciente o undefined (flujo en pantalla de siempre).
- * - Con otra ficha abierta no se cambia de paciente a escondidas: sigue el flujo de siempre (pide confirmar identidad).
+ * - Un patientId explícito permite operar sin cambiar otra ficha visible. Las referencias implícitas requieren resolver la identidad.
  * - Si la Documentación de ese paciente ya está abierta en pantalla, se usa ese formulario (se ve lo que se escribe).
  * - Imprimir con la ficha del paciente abierta usa la pantalla (el diálogo de impresión es del dispositivo).
  */
@@ -197,15 +201,22 @@ export function directDocumentTarget(args: Record<string, unknown>, screenPatien
   const id = (args.patientId as number | undefined) ?? (args.newDraft===true ? screenPatientId : pending ?? screenPatientId);
   if (!validId(id)) return args.newDraft===true ? {mode:"blocked",message:"Identifica primero al paciente del nuevo documento."} : { mode: "screen" };
   if (screenPatientId !== undefined && screenPatientId !== id) {
-    if(args.newDraft===true)return {mode:"blocked",message:"Abre y confirma la ficha del paciente solicitado antes de iniciar un documento nuevo."};
-    // Un documento a medias de otro paciente no se continúa en la ficha que quedó abierta.
-    if (args.patientId === undefined && pending !== undefined) return { mode: "blocked", message: "Hay un documento en curso de otro paciente y en pantalla está otra ficha. Pregunta para quién es y repite con su patientId. No se escribió nada." };
+    // Un ID explícito ya resuelto permite trabajar sin cambiar la ficha visible.
+    // Una referencia implícita conserva la comprobación anterior para evitar mezclar pacientes.
+    if (args.patientId !== undefined && args.print !== true) return { mode: "direct", patientId: id };
+    if (args.newDraft === true || pending !== undefined) return { mode: "blocked", message: "Identifica explícitamente al paciente del documento antes de continuar." };
     return { mode: "screen" };
   }
   if(args.newDraft===true){
     const inProgress=alive(session,conversation);
-    if(inProgress && contentHas(inProgress.kind,inProgress.content))return {mode:"blocked",message:"Hay un documento sin guardar. Reanúdalo antes de iniciar otro."};
-    if((preferScreen && screenPatientId===id)||panelPatientId===id){resetDirectDocument();return {mode:"screen",patientId:id};}
+    const requestedKind=isLiveDocumentKind(args.kind)?args.kind:undefined;
+    const same=inProgress && inProgress.patientId===id && inProgress.kind===requestedKind;
+    if(same && contentHas(inProgress.kind,inProgress.content))return {mode:"blocked",message:"Hay un documento sin guardar de este tipo. Reanúdalo antes de iniciar otro."};
+    if((preferScreen && screenPatientId===id)||panelPatientId===id){
+      if(inProgress)park(inProgress);
+      session=null;
+      return {mode:"screen",patientId:id};
+    }
   }
   // La impresión física tiene prioridad sobre el motor de borradores sin pantalla.
   if (args.print === true && args.email !== true && args.downloadPdf !== true) return { mode: "screen", patientId: id };

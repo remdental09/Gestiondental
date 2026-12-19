@@ -32,14 +32,14 @@ test("los cinco tipos se abren sin consultar ni persistir, y esperan dictado",as
 });
 test("discrepancias de paciente y borradores no guardados bloquean en lugar de reemplazar",async()=>{
  resetDirectDocument();
- assert.equal(directDocumentTarget({kind:"receta",newDraft:true,patientId:18},17,undefined).mode,"blocked");
+ assert.deepEqual(directDocumentTarget({kind:"receta",newDraft:true,patientId:18},17,undefined),{mode:"direct",patientId:18});
  assert.equal(directDocumentTarget({kind:"receta",newDraft:true},undefined,undefined).mode,"blocked");
  await runDirectDocument({kind:"certificado",motivo:"Atención ficticia"},patient,{request:noNetwork});
- const result=await runDirectDocument({kind:"receta",newDraft:true},patient,{request:noNetwork});
+ const result=await runDirectDocument({kind:"certificado",newDraft:true},patient,{request:noNetwork});
  assert.equal(result.blocked,true);
  const previous=await runDirectDocument({kind:"certificado"},patient,{request:noNetwork});
  assert.match(previous.summary,/Atención ficticia/);
- assert.equal(directDocumentTarget({kind:"receta",newDraft:true},17,undefined,undefined,true).mode,"blocked");
+ assert.equal(directDocumentTarget({kind:"certificado",newDraft:true},17,undefined,undefined,true).mode,"blocked");
  resetDirectDocument();
 });
 test("en pantalla abre el formulario; manos libres conserva el borrador directo",()=>{
