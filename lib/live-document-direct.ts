@@ -9,7 +9,7 @@ import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "./d
 import { prepareLiveDocumentDelivery } from "./live-document-delivery.ts";
 import { downloadClinicalPdf } from "./print-node.ts";
 import { consentDeliveryMode, requestConsentSignature } from "./live-consent-delivery.ts";
-import { applyLiveDocument, isLiveDocumentKind, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt, type LiveDocumentKind } from "./live-document.ts";
+import { newDocumentConflict, applyLiveDocument, isLiveDocumentKind, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt, type LiveDocumentKind } from "./live-document.ts";
 
 export type DirectPatient = { id: number; name: string; email: string };
 type SavedDocument = { id: number; patientId: number; kind: string; title: string; content: string; status: string; createdAt: string; issuedAt?: string; verifyToken?: string | null; registration?: { qrUrl?: string | null } | null; signature?: { status: string } | null };
@@ -70,6 +70,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
   const direct = { direct: true, patientId: patient.id };
   if (!isLiveDocumentKind(args.kind)) return { ...direct, done: false, message: "Indica kind: receta o certificado." };
   const docKind = args.kind;
+  if(newDocumentConflict(args))return {...direct,done:false,message:"Abrir un documento nuevo no autoriza consultar folios, guardar, emitir ni enviar."};
   if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.list === true)) return { ...direct, saved: false, emitted: false, emailed: false, message: "Guarda primero el borrador; emisión, impresión y envío requieren una operación separada." };
 
   // Folios ya guardados: listar, emitir con QR y enviar por correo, directo contra el servidor.
@@ -136,7 +137,8 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
 
   // Preparar el borrador por voz: mismo dictado guiado que en pantalla, guardado en memoria hasta el «sí».
   const current = alive(session, deps.conversation);
-  const opening = !current || current.patientId !== patient.id || current.kind !== docKind;
+  if(args.newDraft===true && current && contentHas(current.kind,current.content))return {...direct,done:false,blocked:true,message:"Hay un documento sin guardar. Reanúdalo o ciérralo explícitamente antes de iniciar otro."};
+  const opening = args.newDraft===true || !current || current.patientId !== patient.id || current.kind !== docKind;
   if (opening && args.save === true) return { ...direct, saved: false, message: "No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar." };
   const state: Session = opening || !current
     ? { conversation: deps.conversation, patientId: patient.id, patientName: patient.name, kind: docKind, content: blankDocumentContent(), skipped: [], revision: current?.patientId === patient.id ? current.revision : 0, key: "", composing: true, at: Date.now() }
@@ -186,15 +188,21 @@ const validId = (value: unknown): value is number => typeof value === "number" &
  * - Imprimir con la ficha del paciente abierta usa la pantalla (el diálogo de impresión es del dispositivo).
  */
 export type DirectTarget = { mode: "direct"; patientId: number } | { mode: "screen"; patientId?: number } | { mode: "blocked"; message: string };
-export function directDocumentTarget(args: Record<string, unknown>, screenPatientId: number | undefined, panelPatientId: number | undefined, conversation?: object): DirectTarget {
-  if (args.patientId !== undefined && !validId(args.patientId)) return { mode: "screen" };
+export function directDocumentTarget(args: Record<string, unknown>, screenPatientId: number | undefined, panelPatientId: number | undefined, conversation?: object, preferScreen=false): DirectTarget {
+  if (args.patientId !== undefined && !validId(args.patientId)) return args.newDraft===true ? {mode:"blocked",message:"Identifica primero al paciente del nuevo documento."} : { mode: "screen" };
   const pending = directDocumentPatientId(conversation);
-  const id = (args.patientId as number | undefined) ?? pending ?? screenPatientId;
-  if (!validId(id)) return { mode: "screen" };
+  const id = (args.patientId as number | undefined) ?? (args.newDraft===true ? screenPatientId : pending ?? screenPatientId);
+  if (!validId(id)) return args.newDraft===true ? {mode:"blocked",message:"Identifica primero al paciente del nuevo documento."} : { mode: "screen" };
   if (screenPatientId !== undefined && screenPatientId !== id) {
+    if(args.newDraft===true)return {mode:"blocked",message:"Abre y confirma la ficha del paciente solicitado antes de iniciar un documento nuevo."};
     // Un documento a medias de otro paciente no se continúa en la ficha que quedó abierta.
     if (args.patientId === undefined && pending !== undefined) return { mode: "blocked", message: "Hay un documento en curso de otro paciente y en pantalla está otra ficha. Pregunta para quién es y repite con su patientId. No se escribió nada." };
     return { mode: "screen" };
+  }
+  if(args.newDraft===true){
+    const inProgress=alive(session,conversation);
+    if(inProgress && contentHas(inProgress.kind,inProgress.content))return {mode:"blocked",message:"Hay un documento sin guardar. Reanúdalo antes de iniciar otro."};
+    if((preferScreen && screenPatientId===id)||panelPatientId===id){resetDirectDocument();return {mode:"screen",patientId:id};}
   }
   // La impresión física tiene prioridad sobre el motor de borradores sin pantalla.
   if (args.print === true && args.email !== true && args.downloadPdf !== true) return { mode: "screen", patientId: id };

@@ -63,7 +63,7 @@ import { ageYearsFromBirthDate } from "@/lib/drug-safety";
 import { countEfficiency, emptyEfficiency, LIVE_HEARTBEAT_MS } from "@/lib/live-efficiency";
 import { missingToolReport, rejectedLiveSource, LIVE_ANSWER_IDLE_SECONDS, ANSWER_IDLE_NOTICE, endsWithQuestion, IDLE_NOTICE, heardWords, isConversationActivity, isLiveWorking, isSilenceBreaker, nizaOwesReply, nizaOwesReport, NO_SPEECH_NOTICE, outputAwaitsAnswer, REPORT_IDLE_NOTICE, silenceVerdict, TASK_OPEN_NOTICE, WORK_LIMIT_NOTICE } from "@/lib/live-idle";
 import { SilenceTrace, silenceSummary, traceLabel } from "@/lib/live-silence-trace";
-import { liveDocumentNames } from "@/lib/live-document";
+import { explicitNewDocumentKind, newDocumentArgs, liveDocumentNames } from "@/lib/live-document";
 import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/live-local-print";
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
@@ -1259,6 +1259,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               if(recoverNewBudget)callArgs={patientId:callArgs.patientId};
+              const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
+              if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
                 output = JSON.stringify({ blocked: true, message: "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
                 if (channel.readyState === "open") {
@@ -1295,7 +1297,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const taskStop=retryReasoning||engineCall?undefined:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
-                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel) : undefined;
+                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && ((!mobileSession && nizaModeRef.current==="pantalla") || mobileDisplayRequestRef.current)) : undefined;
               if (docTarget?.mode === "screen" && docTarget.patientId !== undefined && callArgs.patientId === undefined) callArgs.patientId=docTarget.patientId;
               const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
               let presentedSection: string | undefined;
