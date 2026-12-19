@@ -10,11 +10,11 @@ import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
-import { GPT_LIVE_MODEL } from "@/lib/live-usage";
+import { startLiveWithFallback, type LiveVoiceModel } from "@/lib/live-session-start";
 import { callInterruptionGreeting, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
-import { fallbackIntelligence, isDelegationConfigRejection, liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
+import { liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
 import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { engineTools, enginesEnabled, selectEngineFunction } from "@/lib/niza-engines";
@@ -156,7 +156,7 @@ export async function POST(request: Request) {
     const tools = engines ? engineTools(allTools, "directo") : catalog;
     const safetyId = await safetyIdentifier(voiceOwner);
     const apiKey = env.OPENAI_API_KEY.trim();
-    const openSession = (intelligence: LiveIntelligence) => fetch("https://api.openai.com/v1/live/sessions", {
+    const openSession = (voiceModel: LiveVoiceModel, intelligence: LiveIntelligence) => fetch("https://api.openai.com/v1/live/sessions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -164,7 +164,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         session: {
-          model: GPT_LIVE_MODEL,
+          model: voiceModel,
           instructions: LIVE_INSTRUCTIONS + speakerLine,
           audio: { output: { voice: "marin" } },
           wake_policy: { type: "speech" },
@@ -183,25 +183,14 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(20_000),
     });
 
-    // Niza razona en el nivel configurado (medium por defecto). Si el proyecto de OpenAI no acepta ese
-    // modelo o el razonamiento, se reintenta una vez con la configuración anterior para no dejarla sin voz.
+    // Reintentar solo rechazos explícitos de compatibilidad antes de que exista una sesión.
+    // Si 1.2 no está disponible para la API key, abrir 1.1 con la misma delegación.
     upstreamUncertain=true;
-    let intelligence = liveIntelligence(env);
-    let upstream = await openSession(intelligence);
-    if (!upstream.ok) {
-      let rejection: Record<string, unknown> = {};
-      try {
-        const parsed = await upstream.clone().json() as { error?: unknown };
-        if (parsed.error && typeof parsed.error === "object") rejection = parsed.error as Record<string, unknown>;
-      } catch { /* non-JSON provider response */ }
-      const retry = isDelegationConfigRejection(upstream.status, String(rejection.code ?? ""), String(rejection.param ?? ""))
-        && (intelligence.model !== fallbackIntelligence().model || intelligence.reasoning !== null);
-      console.warn("[niza-live-start]", JSON.stringify({ status: upstream.status, code: liveProviderErrorCode(rejection.code), param: liveProviderErrorField(rejection.param), retry }));
-      if (retry) {
-        intelligence = fallbackIntelligence();
-        upstream = await openSession(intelligence);
-      }
-    }
+    const { upstream, model: voiceModel, intelligence } = await startLiveWithFallback(
+      openSession, liveIntelligence(env), (error, nextModel) => {
+        console.warn("[niza-live-start]", JSON.stringify({ status: error.status, code: liveProviderErrorCode(error.code), param: liveProviderErrorField(error.param), nextModel, retry: true }));
+      },
+    );
 
     if (!upstream.ok) {
       upstreamUncertain=false;
@@ -269,7 +258,7 @@ export async function POST(request: Request) {
     } catch { /* No repetir el saludo personal si no se puede verificar el historial. */ }
     try {
       await db.prepare("INSERT INTO live_session_usage (session_id, owner_id, model, day, created_at, updated_at, status) VALUES (?, ?, ?, ?, ?, ?, 'starting')")
-        .bind(sessionId, voiceOwner, GPT_LIVE_MODEL, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
+        .bind(sessionId, voiceOwner, voiceModel, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
         .run();
     } catch {
       // The guarded finally block requests a sideband close; never use the SIP hangup endpoint here.
@@ -280,6 +269,7 @@ export async function POST(request: Request) {
     delivered=true;
     return json({
       sessionId,
+      model: voiceModel,
       expiresAt: typeof result.session?.expires_at === "number" ? result.session.expires_at : null,
       sdp: answer,
       credit,

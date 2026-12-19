@@ -8,7 +8,7 @@ En **Configuración**, el titular y los administradores pueden probar una sesió
 - El gasto reportado por OpenAI para el modelo `gpt-live-1.2`, consultado desde Usage & Costs.
 - El uso activo y en espera, con las tarifas publicadas de **US$0,05/min activo** y **US$0,02/min en espera**.
 
-El reporte oficial incluye también `gpt-live-1.1` para conservar el gasto del mes de transición. La nueva sesión usa `gpt-live-1.2` solo con audio. El video queda desactivado y no se envía cámara.
+El reporte oficial incluye también `gpt-live-1.1` para conservar el gasto del mes de transición. La nueva sesión prefiere `gpt-live-1.2` solo con audio. Ante un rechazo explícito `model_not_found` del modelo de voz, reintenta con `gpt-live-1.1` y la misma delegación. Si funciona, ese Worker prefiere 1.1 durante cinco minutos antes de volver a comprobar 1.2. La sesión y el consumo registran el modelo que realmente abrió. No se reintentan errores de red, autenticación, límite de uso ni errores de servidor. El video queda desactivado y no se envía cámara.
 
 El estimado de SpeakDent se calcula con el evento final de uso que devuelve GPT-Live. La consulta oficial es un total de la organización OpenAI, por lo que puede incluir uso de GPT-Live 1.2 desde otras aplicaciones. Los costos de OpenAI pueden tardar en aparecer.
 

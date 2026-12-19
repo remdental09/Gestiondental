@@ -99,6 +99,8 @@
 
 ## GPT-Live 1.2 y consumo (18 de diciembre de 2026)
 
+- Incidencia tras publicar (18-dic): Live 1.2 devolvió HTTP 404 `model_not_found` en un teléfono. Se conserva 1.2 como preferencia y se vuelve a 1.1 ante rechazo explícito; el costo se registra con el modelo efectivo. La delegación anterior, el saldo y la reserva permanecen intactos. Se evita insistir durante cinco minutos tras una recuperación exitosa. Pendiente una conversación real.
+
 - Las nuevas sesiones de Niza usan `gpt-live-1.2` con audio, voz `marin` y la delegación existente. No se habilita cámara ni video. El reporte de costos conserva la suma de 1.1 y 1.2 durante la transición. Pendiente probar voz real después de publicar.
 
 ### Antecedentes de consumo
