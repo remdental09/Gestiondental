@@ -36,7 +36,7 @@ export class LiveResponseGate {
     return false;
   }
 }
-const knownCodes = new Set(["conversation_already_has_active_response", "invalid_request_error", "unsupported_parameter", "unsupported_value", "invalid_value", "invalid_parameter", "model_not_found", "context_length_exceeded", "invalid_type", "rate_limit_exceeded", "insufficient_quota"]);
+const knownCodes = new Set(["conversation_already_has_active_response", "invalid_request_error", "unsupported_parameter", "unsupported_value", "invalid_value", "invalid_parameter", "model_not_found", "context_length_exceeded", "invalid_type", "rate_limit_exceeded", "insufficient_quota", "token_invalidated", "invalid_api_key", "server_error", "model_not_available"]);
 export function liveProviderErrorCode(value: unknown): string {
   return typeof value === "string" && knownCodes.has(value) ? value : "";
 }
@@ -45,6 +45,6 @@ export function liveProviderErrorField(value: unknown): string {
   // Only known paths; never emit arbitrary error text, tool arguments or identifiers.
   const normalized = value.replace(/\[\d+\]/g, "[]");
   return /^(?:session\.)?delegation\.responses\.(?:model|reasoning(?:\.effort)?|tools(?:\[\])?|instructions|parallel_tool_calls)$/.test(normalized)
-    || /^(?:session\.)?(?:model|audio|wake_policy|store|safety_identifier)$/.test(normalized)
+    || /^(?:session\.)?(?:model|audio|audio\.output\.voice|speech_eagerness|wake_policy|store|safety_identifier)$/.test(normalized)
     || /^transport(?:\.sdp|\.type)?$/.test(normalized) ? normalized : "";
 }
