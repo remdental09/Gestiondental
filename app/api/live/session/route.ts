@@ -183,8 +183,8 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(20_000),
     });
 
-    // Reintentar solo rechazos explícitos de compatibilidad antes de que exista una sesión.
-    // Si 1.2 no está disponible para la API key, abrir 1.1 con la misma delegación.
+    // Live 1.1 es la única versión de voz habilitada. Solo se reintenta un rechazo
+    // explícito de compatibilidad del backend antes de que exista una sesión.
     upstreamUncertain=true;
     const { upstream, model: voiceModel, intelligence } = await startLiveWithFallback(
       openSession, liveIntelligence(env), (error, nextModel) => {

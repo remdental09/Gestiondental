@@ -27,7 +27,7 @@ async function run(sample,index){
  try{
   await new Promise((resolve,reject)=>{socket.once("open",resolve);socket.once("error",reject);});
   phase="start";
-  send({type:"session.start",event_id:"eval_start",session:{model:"gpt-live-1.2",store:false,instructions:"Silent synthetic transport test. Do not initiate any work or speak unless explicitly requested.",audio:{format:{type:"audio/pcm",rate:24000}},delegation:{type:"responses",responses:{model:"gpt-6-luna",reasoning:{effort:"medium"},instructions:"Responde únicamente el código solicitado, sin puntuación. No uses herramientas. Todos los datos son ficticios.",parallel_tool_calls:false,max_output_tokens:2048}}}});
+  send({type:"session.start",event_id:"eval_start",session:{model:"gpt-live-1.1",store:false,instructions:"Silent synthetic transport test. Do not initiate any work or speak unless explicitly requested.",audio:{format:{type:"audio/pcm",rate:24000}},delegation:{type:"responses",responses:{model:"gpt-6-luna",reasoning:{effort:"medium"},instructions:"Responde únicamente el código solicitado, sin puntuación. No uses herramientas. Todos los datos son ficticios.",parallel_tool_calls:false,max_output_tokens:2048}}}});
   const started=await wait(e=>e.type==="session.started");sessionId=started.session?.id;assert.ok(sessionId);
   phase="update";let cursor=events.length;const eventId="eval_effort_"+index;
   send(reasoningUpdate(level,eventId));await wait(e=>confirmedReasoning(e,eventId,level),cursor);

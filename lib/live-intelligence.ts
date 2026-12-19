@@ -1,4 +1,4 @@
-// Inteligencia de Niza: la voz (gpt-live-1.2) no tiene nivel de razonamiento propio; lo que «piensa»
+// Inteligencia de Niza: la voz (gpt-live-1.1) no tiene nivel de razonamiento propio; lo que «piensa»
 // (buscar fichas, agenda, pulsar botones) lo hace el modelo de delegación de Responses, y ese sí admite
 // `reasoning.effort`. Luis pidió «high» y luego «medium» para que suene fluida (9-dic-2026). Más esfuerzo = mejores decisiones pero más segundos
 // antes de responder cuando hay que usar funciones; si se nota lenta, bajar con NIZA_REASONING_EFFORT.

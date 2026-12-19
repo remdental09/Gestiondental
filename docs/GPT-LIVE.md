@@ -1,16 +1,16 @@
-# GPT-Live 1.2 y consumo en SpeakDent
+# GPT-Live 1.1 y consumo en SpeakDent
 
 ## Qué incorpora
 
 En **Configuración**, el titular y los administradores pueden probar una sesión de voz WebRTC y ver:
 
 - Una estimación mensual de las sesiones iniciadas desde SpeakDent, guardada en D1.
-- El gasto reportado por OpenAI para el modelo `gpt-live-1.2`, consultado desde Usage & Costs.
+- El gasto reportado por OpenAI para el modelo `gpt-live-1.1`, consultado desde Usage & Costs.
 - El uso activo y en espera, con las tarifas publicadas de **US$0,05/min activo** y **US$0,02/min en espera**.
 
-El reporte oficial incluye también `gpt-live-1.1` para conservar el gasto del mes de transición. La nueva sesión prefiere `gpt-live-1.2` solo con audio. Ante un rechazo explícito `model_not_found` del modelo de voz, reintenta con `gpt-live-1.1` y la misma delegación. Si funciona, ese Worker prefiere 1.1 durante cinco minutos antes de volver a comprobar 1.2. La sesión y el consumo registran el modelo que realmente abrió. No se reintentan errores de red, autenticación, límite de uso ni errores de servidor. El video queda desactivado y no se envía cámara.
+Live 1.2 queda deshabilitado tras el rechazo de acceso HTTP 404 comunicado el 18-dic-2026. Las sesiones nuevas abren exclusivamente Live 1.1, sin sondeos automáticos de 1.2. El reporte oficial incluye también el eventual uso previo de `gpt-live-1.2`. El video permanece desactivado.
 
-El estimado de SpeakDent se calcula con el evento final de uso que devuelve GPT-Live. La consulta oficial es un total de la organización OpenAI, por lo que puede incluir uso de GPT-Live 1.2 desde otras aplicaciones. Los costos de OpenAI pueden tardar en aparecer.
+El estimado de SpeakDent se calcula con el evento final de uso que devuelve GPT-Live. La consulta oficial es un total de la organización OpenAI, por lo que puede incluir uso de GPT-Live 1.1 y 1.2 desde otras aplicaciones. Los costos de OpenAI pueden tardar en aparecer.
 
 La prueba actual es solo voz: no consulta ni cambia fichas, agenda o imágenes. No conserva audio ni transcripciones. SpeakDent guarda el identificador técnico de sesión, duración, estado de cierre y estimación para mostrar el consumo.
 
@@ -63,7 +63,7 @@ Tarea en curso (10-dic-2026): mientras Niza llena una ficha, un formulario caja 
 
 ### Inteligencia (razonamiento)
 
-La voz `gpt-live-1.2` no tiene nivel de razonamiento propio. Lo que Niza «piensa» (buscar fichas, revisar la agenda, decidir qué botón pulsar) lo hace el modelo de delegación de Responses, configurado en `lib/live-intelligence.ts`: `gpt-6-luna` con `reasoning.effort: "medium"` (antes `gpt-4.1-mini`, que no razona; se probó «high» y Luis pidió bajarlo a «medium» para que suene fluida). Se ajusta sin tocar código con las variables del Worker `NIZA_REASONING_EFFORT` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) y `NIZA_DELEGATION_MODEL`. Más esfuerzo da mejores decisiones pero agrega segundos cuando Niza usa funciones; si se siente lenta, bajar a `medium` o `low`. Si OpenAI rechaza el modelo para el proyecto, la sesión se reintenta una vez con `gpt-4.1-mini` sin razonamiento.
+La voz `gpt-live-1.1` no tiene nivel de razonamiento propio. Lo que Niza «piensa» (buscar fichas, revisar la agenda, decidir qué botón pulsar) lo hace el modelo de delegación de Responses, configurado en `lib/live-intelligence.ts`: `gpt-6-luna` con `reasoning.effort: "medium"` (antes `gpt-4.1-mini`, que no razona; se probó «high» y Luis pidió bajarlo a «medium» para que suene fluida). Se ajusta sin tocar código con las variables del Worker `NIZA_REASONING_EFFORT` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) y `NIZA_DELEGATION_MODEL`. Más esfuerzo da mejores decisiones pero agrega segundos cuando Niza usa funciones; si se siente lenta, bajar a `medium` o `low`. Si OpenAI rechaza el modelo para el proyecto, la sesión se reintenta una vez con `gpt-4.1-mini` sin razonamiento.
 
 ## Claves y permisos
 
@@ -72,20 +72,20 @@ La voz `gpt-live-1.2` no tiene nivel de razonamiento propio. Lo que Niza «piens
 
 Ambas se configuran en Cloudflare: **Workers & Pages → gestion-dental-luis-rodriguez → Settings → Variables and Secrets → Production**. La clave Admin API ya quedó configurada como secreto de Production; su permiso efectivo se confirmará cuando el Worker publicado logre consultar costos.
 
-En OpenAI Platform, verifica que el proyecto de `OPENAI_API_KEY` tenga facturación activa y acceso a `gpt-live-1.2`. Para el dato oficial, la Admin API key debe tener permiso de lectura de costos de la organización.
+En OpenAI Platform, verifica que el proyecto de `OPENAI_API_KEY` tenga facturación activa y acceso a `gpt-live-1.1`. Para el dato oficial, la Admin API key debe tener permiso de lectura de costos de la organización.
 
 ## Uso
 
 1. Abre SpeakDent e inicia sesión como titular o administrador.
 2. Ve a **Configuración** y pulsa **Actualizar gasto** para consultar el mes actual.
 3. Pulsa **Iniciar prueba de voz**, permite el micrófono y luego **Finalizar prueba**. Espera a que el panel confirme el cierre y actualiza el resumen.
-4. Para contrastar el monto oficial en OpenAI Platform, abre **Usage → Costs** y filtra por `gpt-live-1.2`.
+4. Para contrastar el monto oficial en OpenAI Platform, abre **Usage → Costs** y filtra por `gpt-live-1.1` (y por 1.2 para conciliar la transición).
 
 La estimación de SpeakDent muestra solo sesiones registradas por SpeakDent para la cuenta conectada. El importe de Usage & Costs es el dato facturado de la organización y no se debe interpretar como costo exclusivo de esta aplicación.
 
 ## Endpoints y datos
 
-- `POST /api/live/session`: negocia WebRTC con `gpt-live-1.2`; requiere sesión autenticada.
+- `POST /api/live/session`: negocia WebRTC con `gpt-live-1.1`; requiere sesión autenticada.
 - `GET /api/live/usage`: devuelve resumen mensual, últimas sesiones y costo oficial si la Admin API key está disponible.
 - `POST /api/live/usage`: persiste el último uso acumulado y confirma el cierre.
 - La migración `0058_gpt_live_usage.sql` crea `live_session_usage` en D1. Se ejecuta automáticamente antes del despliegue del Worker.
