@@ -23,6 +23,7 @@ test("original raster requiere bytes, MIME, firma y tamaño coherentes",()=>{
 });
 test("la revisión de calidad fotográfica excluye radiografías y CBCT",()=>{
  assert.equal(permitsPhotoQuality("Fotografía clínica"),true);
+ for(const kind of ["Foto clínica","Foto ortodoncia"])assert.equal(permitsPhotoQuality(kind),true);
  for(const kind of ["Radiografía","Captura CBCT","Tomografía","Informe",""])assert.equal(permitsPhotoQuality(kind),false);
  const quality={nitidez:"adecuada",iluminacion:"limitada",encuadre:"incierta"};
  assert.deepEqual(parsePhotoQuality(JSON.stringify(quality)),quality);

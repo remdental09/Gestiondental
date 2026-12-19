@@ -27,7 +27,7 @@ export function recoverVisual(result: {structuredContent?:unknown;content?:unkno
 /** Solo fotografías identificadas como tales: nunca interpretar radiografías/CBCT ni archivos sin clasificar. */
 export function permitsPhotoQuality(kind:string):boolean {
   const clean=kind.normalize("NFD").replace(/\p{M}/gu,"").trim().toLowerCase();
-  return ["fotografia","fotografia clinica","fotografia intraoral","fotografia extraoral","foto"].includes(clean);
+  return ["fotografia","fotografia clinica","fotografia intraoral","fotografia extraoral","foto","foto clinica","foto ortodoncia"].includes(clean);
 }
 export const PHOTO_QUALITY_FIELDS = ["nitidez","iluminacion","encuadre"] as const;
 const qualityValues = ["adecuada","limitada","incierta"] as const;

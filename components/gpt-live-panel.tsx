@@ -1591,6 +1591,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     if(needsFile)attachImage(null);
                     window.dispatchEvent(new Event("gd-clinical-updated"));
                   }
+                  else if(item.name==="import_clinical_records"&&result.uncertain===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
                 } else if(item.name==="upload_patient_image"){
                   const patientId=callArgs.patientId, file=attachedImageRef.current;

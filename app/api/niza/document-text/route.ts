@@ -5,6 +5,8 @@ import { getDb } from "@/db";
 import { clinicalImages } from "@/db/schema";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { documentContentType, documentTextPage, extractNizaDocument, NIZA_DOCUMENT_MAX_BYTES } from "@/lib/niza-document-text";
+import { isZip, nizaBytesVersion, nizaPlainText, nizaZipEntries, readNizaZipEntry } from "@/lib/niza-archive";
+import { extractNizaOffice, nizaOfficeName } from "@/lib/niza-office";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -20,13 +22,16 @@ export async function POST(request:Request) {
   if (length > NIZA_DOCUMENT_MAX_BYTES + 65536) return json({error:"El archivo supera 12 MB."},413);
   try {
     let bytes:Uint8Array, name="", offset=0, version:string|undefined, ocr=false;
+    let entryIndex:number|undefined, archiveVersion:string|undefined;
     if (request.headers.get("content-type")?.includes("multipart/form-data")) {
       const form=await request.formData(), file=form.get("file");
       if (!(file instanceof File) || !file.size || file.size>NIZA_DOCUMENT_MAX_BYTES) return json({error:"Selecciona un documento de hasta 12 MB."},400);
       name=file.name; bytes=new Uint8Array(await file.arrayBuffer());
       offset=Number(form.get("offset") || 0); version=String(form.get("version") || "") || undefined; ocr=form.get("ocr")==="true";
+      if(form.has("entryIndex"))entryIndex=Number(form.get("entryIndex"));
+      archiveVersion=String(form.get("archiveVersion") || "") || undefined;
     } else {
-      const body=await request.json().catch(()=>null) as {source?:unknown;patientId?:unknown;imageId?:unknown;inboxId?:unknown;offset?:unknown;version?:unknown;ocr?:unknown}|null;
+      const body=await request.json().catch(()=>null) as {source?:unknown;patientId?:unknown;imageId?:unknown;inboxId?:unknown;offset?:unknown;version?:unknown;ocr?:unknown;entryIndex?:unknown;archiveVersion?:unknown}|null;
       if (!body || !env.BUCKET || !env.DB) return json({error:"Archivo no disponible."},400);
       let key:string|undefined, size:number|undefined;
       if (body.source==="patient" && positive(body.patientId) && positive(body.imageId)) {
@@ -42,13 +47,29 @@ export async function POST(request:Request) {
       bytes=new Uint8Array(await object.arrayBuffer());
       offset=body.offset===undefined?0:Number(body.offset);
       version=typeof body.version==="string"?body.version:undefined; ocr=body.ocr===true;
+      if(body.entryIndex!==undefined)entryIndex=Number(body.entryIndex);
+      archiveVersion=typeof body.archiveVersion==="string"?body.archiveVersion:undefined;
     }
+    const initialType=documentContentType(bytes,name);
+    if(isZip(bytes) && !initialType && !nizaOfficeName(name)) {
+      const hash=await nizaBytesVersion(bytes);
+      if(entryIndex===undefined) {
+        const entries=nizaZipEntries(bytes).map(({index,name,size})=>({index,name,size}));
+        return json({ok:true,name,archive:true,archiveVersion:hash,entries});
+      }
+      if(archiveVersion!==hash)return json({error:"El ZIP cambió. Vuelve a listar sus archivos."},409);
+      const entry=await readNizaZipEntry(bytes,entryIndex);
+      bytes=entry.bytes;name=entry.name;
+      if(isZip(bytes) && !documentContentType(bytes,name))return json({error:"Extrae primero el ZIP anidado."},415);
+    } else if(entryIndex!==undefined) return json({error:"El archivo ya no es el ZIP esperado."},409);
     const raster=rasterType(bytes);
     const type=raster ? null : documentContentType(bytes,name);
+    const office=nizaOfficeName(name)?await extractNizaOffice(bytes,name):null;
     const image=ocr ? raster : null;
     if (raster && !ocr) return json({error:"Esta imagen requiere OCR para extraer texto.",needsOcr:true},422);
-    if (!type && !image) return json({error:"Este archivo no contiene un PDF, Word, LibreOffice, RTF o texto compatible."},415);
-    const doc=type ? await extractNizaDocument(bytes,name) : null;
+    const plain=!raster && !type?nizaPlainText(bytes,name):null;
+    if (!type && !image && !plain && !office) return json({error:"Este formato no tiene texto legible compatible. Para DICOM o CAD usa su visor."},415);
+    const doc=office ?? (type ? await extractNizaDocument(bytes,name) : plain?{text:plain}:null);
     if (ocr && (type==="application/pdf" || image)) {
       if (offset!==0 || version) return json({error:"La transcripción OCR se entrega en una sola lectura."},400);
       const result=await transcribeDocument(bytes,image ?? "application/pdf",name,user.userId,user.email);
@@ -56,7 +77,7 @@ export async function POST(request:Request) {
     }
     if (!doc) return json({error:"No encontré texto extraíble. Puede ser un PDF escaneado, protegido o dañado. Puedes solicitar OCR.",needsOcr:true},422);
     const page=await documentTextPage(doc.text,offset,version);
-    return json({ok:true,name,pages:doc.pages ?? null,...page});
+    return json({ok:true,name,pages:doc.pages ?? null,...page,truncated:page.truncated || office?.truncated===true});
   } catch (error) {
     return json({error:error instanceof Error && /página|archivo cambió|150 páginas/.test(error.message)?error.message:"No se pudo leer el documento."},400);
   }
