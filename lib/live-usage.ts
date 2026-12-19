@@ -1,8 +1,8 @@
-export const GPT_LIVE_MODEL = "gpt-live-1.2";
+export const GPT_LIVE_MODEL = "gpt-live-1.1";
 
 // Conservar el gasto del modelo anterior durante el mes de la migración.
 export function isSpeakDentLiveModel(model: unknown): boolean {
-  return model === GPT_LIVE_MODEL || model === "gpt-live-1.1";
+  return model === GPT_LIVE_MODEL || model === "gpt-live-1.2";
 }
 export const GPT_LIVE_ACTIVE_USD_PER_MINUTE = 0.05;
 export const GPT_LIVE_STANDBY_USD_PER_MINUTE = 0.02;

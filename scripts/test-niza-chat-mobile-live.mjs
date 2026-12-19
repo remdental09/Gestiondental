@@ -45,7 +45,7 @@ try{
   phase='provider_session';
   const response=await fetch('https://api.openai.com/v1/live/sessions',{
     method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-    body:JSON.stringify({session:{model:'gpt-live-1.2',store:false,instructions:'Remain silent until a request arrives.',delegation:{type:'responses',responses:{model:'gpt-6-luna',parallel_tool_calls:false,instructions:'For the synthetic connection test, call chat_ping once with value PING-42. After the result, return exactly CHAT-OK-42.',tools:[{type:'function',name:'chat_ping',description:'Synthetic read-only connection check',parameters:{type:'object',properties:{value:{type:'string'}},required:['value'],additionalProperties:false},strict:true}]}}},transport:{type:'webrtc',sdp:offer}}),
+    body:JSON.stringify({session:{model:'gpt-live-1.1',store:false,instructions:'Remain silent until a request arrives.',delegation:{type:'responses',responses:{model:'gpt-6-luna',parallel_tool_calls:false,instructions:'For the synthetic connection test, call chat_ping once with value PING-42. After the result, return exactly CHAT-OK-42.',tools:[{type:'function',name:'chat_ping',description:'Synthetic read-only connection check',parameters:{type:'object',properties:{value:{type:'string'}},required:['value'],additionalProperties:false},strict:true}]}}},transport:{type:'webrtc',sdp:offer}}),
     signal:AbortSignal.timeout(20000)
   });
   if(!response.ok)throw Error('provider_http_'+response.status);
