@@ -139,6 +139,15 @@ export class EngineSwitch {
       if (!sent) finish(false);
     });
   }
+  /** La cola de LiveOrchestrator serializa las llamadas de ambos canales. */
+  async ensure(name: string) {
+    if (!this.all.some(tool => tool.name === name)) return {
+      blocked: true, reason: "unregistered", message: "La sesión no registró esa herramienta. Comprueba el catálogo y usa una alternativa autorizada. No se ejecutó."
+    };
+    if (this.current === "todos" || (isEngine(this.current) && inEngine(name, this.current))) return;
+    const result = await this.select(engineHomes(name)[0] ?? "directo");
+    if (!result.loaded) return { blocked: true, reason: "engine_unavailable", message: result.message };
+  }
   /** Carga un motor y devuelve el resultado para el modelo. */
   async select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };

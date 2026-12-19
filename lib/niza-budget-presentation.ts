@@ -1,3 +1,5 @@
+import { explicitMobileDisplay } from "./live-show-phrase.ts";
+
 // La intención de presentar una vista se obtiene del turno del profesional.
 const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -12,11 +14,12 @@ export function isBudgetCreationRequest(text: string): boolean {
 
 export function isBudgetDisplayRequest(text: string, hasBudgetContext = false): boolean {
   const t = normalize(text);
-  if (!t || /\b(no|nunca|todavia|espera|como|explicame|cuando|para que)\b/.test(t)) return false;
-  const display = /\b(?:muestra(?:me|lo|la|melo|mela|selo|sela)?|mostrar(?:me|lo|la|melo|mela)?|ensena(?:me|lo|la|melo|mela)?|ver|abre(?:me|lo|la)?|abrir|previsualiza(?:r|me|lo|la)?)\b/.test(t);
+  if (!explicitMobileDisplay(text) || !t || /\b(no|nunca|todavia|espera|como|explicame|cuando|para que)\b/.test(t)) return false;
+  const display = /\b(?:llevame a|muestra(?:me|lo|la|melo|mela|selo|sela)?|mostrar(?:me|lo|la|melo|mela)?|ensena(?:me|lo|la|melo|mela)?|ver|abre(?:me|lo|la)?|abrir|previsualiza(?:r|me|lo|la)?)\b/.test(t);
   const budget = /\b(presupuesto|cotizacion|vista previa|pdf)\b/.test(t);
   const pronoun = /\b(?:muestrame|muestralo|muestrala|muestramelo|muestramela|ensena(?:melo|mela|lo|la)|abrelo|abrela)\b/.test(t);
-  return display && (budget || hasBudgetContext && (pronoun || /\bpantalla\b/.test(t)));
+  const other = /\b(?:agenda|pagos?|ficha|documentos?|receta|imagenes|evolucion|odontograma|certificado)\b/.test(t);
+  return display && (budget || hasBudgetContext && !other && (pronoun || /\b(?:pantalla|resultado|borrador)\b/.test(t)));
 }
 
 export function isBudgetSaveRequest(text: string): boolean {
