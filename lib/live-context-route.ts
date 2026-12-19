@@ -1,4 +1,5 @@
 import type { LiveNavigation } from "./live-navigation.ts";
+import { budgetDraftTools } from "./niza-budget-presentation.ts";
 
 type Args = Record<string, unknown>;
 type View = {section?:string; patientId?:number};
@@ -24,6 +25,8 @@ const tabs = new Map([
 
 // Solo preparación y lectura. Una escritura o envío nunca abre otra ficha para ejecutarse.
 export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Promise<string|null>{
+  // El presupuesto se prepara y consulta sin mover la pantalla. La acción de mostrar valida su propia intención.
+  if(budgetDraftTools.has(name)||["list_patient_budgets","preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(name))return null;
   const specialtyTabs:Record<string,string>={endodoncia:"endodoncia",ortodoncia:"ortodoncia",cadcam:"cadcam",productos:"productos"};
   const tab=name==="manage_specialty_record"?specialtyTabs[String(args.specialty)]:name==="manage_patient_finance"?"pagos":
     name==="read_patient_anamnesis"?"evoluciones":name==="upload_cadcam_file"?"cadcam":name==="read_clinical_file"&&args.source==="patient"?"imagenes":tabs.get(name);

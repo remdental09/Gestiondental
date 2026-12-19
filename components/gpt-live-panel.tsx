@@ -77,6 +77,7 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { santiagoToday } from "@/lib/dictation/spoken";
@@ -141,6 +142,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const clinicOperations=useRef(new NizaClinicOperations());
   const specialtyRef=useRef(onSpecialty);
   useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
+  const budgetDraftPatientRef=useRef<number|null>(null);
+  const lastBudgetPatientRef=useRef<number|null>(null);
   const budgetActionRef = useRef(onBudgetAction);
   useEffect(()=>{budgetActionRef.current=onBudgetAction;},[onBudgetAction]);
   const openDocumentsRef = useRef(onOpenDocuments);
@@ -1235,7 +1238,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const requestedItem = inner?.item;
           const recoverNewBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isExplicitNewBudgetRequest(utteranceRef.current);
           // Conserva el call_id de OpenAI, pero toda la ejecución y el seguimiento usan la acción real.
-          const item = recoverNewBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
+          const recoverNamedBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isBudgetCreationRequest(utteranceRef.current);
+          const item = recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             if (AGENDA_WRITE_TOOLS.has(item.name)) setTask({ kind: "agenda", at: Date.now() });
@@ -1264,7 +1268,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
-              if(recoverNewBudget)callArgs={patientId:callArgs.patientId};
+              if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
@@ -1306,13 +1310,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && ((!mobileSession && nizaModeRef.current==="pantalla") || mobileDisplayRequestRef.current)) : undefined;
               if (docTarget?.mode === "screen" && docTarget.patientId !== undefined && callArgs.patientId === undefined) callArgs.patientId=docTarget.patientId;
               const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
+              const budgetConversation=isBudgetCreationRequest(utteranceRef.current)||budgetDraftPatientRef.current!==null;
+              const patientNavigationRequested=/\b(?:abre|abrir|muestra|muestrame|ir|entra)\b.*\b(?:ficha|pacientes|agenda|inicio)\b/i.test(utteranceRef.current.normalize("NFD").replace(/[\u0300-\u036f]/g,""));
+              const budgetButton=(item.name==="click"||item.name==="press_button")&&!callArgs.hover&&
+                /presupuest|cotizaci[oó]n/i.test(String(callArgs.label??(typeof callArgs.ref==="string"?elementForRef(callArgs.ref)?.textContent:"")??""));
+              const blockedBudgetNavigation=budgetConversation&&!patientNavigationRequested&&
+                (item.name==="open_patient_record"||item.name==="open_section"&&/presupuesto/i.test(JSON.stringify(callArgs))||budgetButton);
               let presentedSection: string | undefined;
               // Lecturas en modo con pantalla: la vista se abre después de mandarle el resultado a Niza, mientras ella ya
               // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
               if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current)) {
-                const activity = directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
+                const activity = blockedBudgetNavigation || budgetConversation&&["find_patient","get_patient_record"].includes(item.name)&&!patientNavigationRequested
+                  ? null : directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
                   const present = async (deferred = false) => {
@@ -1350,7 +1361,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
               const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
-                const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&screenRef.current?.patientId===patientId;
+                const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+                if(!activeBudgetDelivery()||activeBudgetDelivery()?.patientId!==patientId||activeBudgetDelivery()?.budgetId!==budgetId){
+                  const prepared=await budgetActionRef.current?.("prepare_budget_email",{patientId,budgetId});
+                  if(!active()||prepared?.prepared!==true||typeof prepared.reviewId!=="string")return prepared??{ok:false,sent:false,message:"No se pudo preparar el correo."};
+                  const args={patientId,budgetId,reviewId:prepared.reviewId};
+                  const question=await budgetActionRef.current?.("send_budget_email",args,undefined,false);
+                  if(!active()||typeof question?.question!=="string")return question??{ok:false,sent:false,message:"No se pudo preparar la confirmación."};
+                  return {...askVoiceConfirmation("send_budget_email",args,question.question),prepared:true,sent:false,action:"send_budget_email",arguments:args,
+                    message:"El correo está preparado sin abrir la vista previa. Lee la pregunta y espera la confirmación."};
+                }
                 const offer=await prepareBudgetEmailOffer({patientId,budgetId,active,getHandler:()=>waitBudgetDelivery(patientId,budgetId,active,300)});
                 if(offer.kind!=="ready")return offer.result;
                 const confirmation=askVoiceConfirmation("send_budget_email",offer.args,offer.question);
@@ -1404,7 +1424,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
                 const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
-                const routeProblem = imageAlreadySelected || directDoc !== undefined || item.name==="manage_clinical_document" ? null : await routeLiveContext(item.name,callArgs,{
+                const routeProblem = blockedBudgetNavigation ? "Usa las herramientas de presupuesto con el paciente identificado. Muestra el borrador solo por solicitud expresa mediante show_budget_draft." :
+                  (budgetDraftTools.has(item.name)||["list_patient_budgets","preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name))||imageAlreadySelected || directDoc !== undefined || item.name==="manage_clinical_document" ? null : await routeLiveContext(item.name,callArgs,{
                   screen:()=>screenRef.current,
                   active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
                   blocked:hasPendingWork,
@@ -1575,16 +1596,26 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if (liveBudgetDeliveryNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
                   const patientId=Number(args.patientId),budgetId=Number(args.budgetId);
-                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&screenRef.current?.patientId===patientId;
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
+                    (screenRef.current?.patientId===patientId||budgetDraftPatientRef.current===patientId||lastBudgetPatientRef.current===patientId||
+                      ["preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name));
                   if(!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(budgetId)||budgetId<1||!current())output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta."});
-                  else{
-                    // Preparar el correo puede abrir su PDF. Nunca reconstruir una aprobación ni reenviar.
-                    const needsPreview=item.name==="preview_budget_pdf"||item.name==="prepare_budget_email";
-                    const opened=needsPreview?await budgetActionRef.current?.("preview_budget_pdf",args):{ok:true};
+                  else if(item.name==="preview_budget_pdf"&&!isBudgetDisplayRequest(utteranceRef.current,true))
+                    output=JSON.stringify({shown:false,displayNotRequested:true,message:"La vista previa se abrirá cuando el profesional pida verla."});
+                  else if((item.name==="prepare_budget_email"||item.name==="send_budget_email")&&
+                    (activeBudgetDelivery()?.patientId!==patientId||activeBudgetDelivery()?.budgetId!==budgetId)){
+                    if(item.name==="prepare_budget_email"||!args.reviewId&&isBudgetEmailRequest(utteranceRef.current,true)){
+                      output=JSON.stringify(await offerBudgetEmail(patientId,budgetId));
+                    }else{
+                      const result=await budgetActionRef.current?.("send_budget_email",args,undefined,voiceApproved)??{sent:false,message:"Correo no disponible."};
+                      output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation("send_budget_email",args,result.question):result);
+                    }
+                  }else{
+                    const opened=item.name==="preview_budget_pdf"?await budgetActionRef.current?.("preview_budget_pdf",args):{ok:true};
                     if(!opened?.ok)output=JSON.stringify(opened??{ok:false,message:"No se pudo abrir el presupuesto."});
                     else{
                       const handler=await waitBudgetDelivery(patientId,budgetId,current);
-                      if(!handler||!current())output=JSON.stringify({ok:false,message:"La vista previa no está disponible. No se envió nada. Prepara de nuevo ese folio y solicita una nueva autorización antes de enviar."});
+                      if(!handler||!current())output=JSON.stringify({ok:false,message:"La vista previa no está disponible. No se envió nada."});
                       else{
                         const preparingOffer=item.name==="prepare_budget_email" ||
                           (item.name==="send_budget_email" && !args.reviewId && !callArgs.confirmationId && isBudgetEmailRequest(utteranceRef.current,true));
@@ -1595,7 +1626,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           isBudgetEmailRequest(utteranceRef.current,true)) {
                           result=await offerBudgetEmail(patientId,budgetId);
                         }
-                        if(!current())result={ok:false,message:"Cambió la ficha o la sesión. Verifica el estado antes de continuar."};
+                        if(!current())result={ok:false,message:"Cambió la sesión. Verifica el estado antes de continuar."};
                         output=JSON.stringify(item.name==="send_budget_email"&&!result.needsVoiceConfirmation&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
                       }
                     }
@@ -1653,11 +1684,23 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
-                    if(!current()||screenRef.current?.patientId!==args.patientId)output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta. No se cambió nada."});
+                    if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,true))
+                      output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
+                    else if(item.name==="discard_budget_draft"&&!isBudgetDiscardRequest(utteranceRef.current))
+                      output=JSON.stringify({discarded:false,message:"Conserva el borrador hasta que el profesional pida descartarlo."});
+                    else if(item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest(utteranceRef.current))
+                      output=JSON.stringify({saved:false,message:"El borrador sigue preparado. Guarda solo cuando el profesional lo ordene."});
+                    else if(!current()||(!budgetDraftTools.has(item.name)&&item.name!=="list_patient_budgets"&&screenRef.current?.patientId!==args.patientId))
+                      output=JSON.stringify({ok:false,message:"Identifica al paciente exacto. No se cambió nada."});
                     else {
                       const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
+                      if(item.name==="open_budget_draft"&&result.prepared===true&&typeof result.patientId==="number")budgetDraftPatientRef.current=result.patientId;
+                      if(item.name==="discard_budget_draft"&&result.discarded===true)budgetDraftPatientRef.current=null;
+                      if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){
+                        lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;
+                      }
                       await settle();
-                      output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,...(recoverNewBudget?{action:"open_budget_draft",message:result.opened===true?"Nuevo presupuesto abierto. No se guardó.":result.message}:{}),state:screenState()});
+                      output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,...(recoverNewBudget?{action:"open_budget_draft",message:result.prepared===true?"Borrador preparado en la conversación.":result.message}:{}),state:screenState()});
                     }
                   }
                 } else if (liveDocumentNames.has(item.name) && docTarget?.mode === "blocked") {

@@ -16,7 +16,7 @@ const pdf=await PDFDocument.create();pdf.addPage().drawText("Presupuesto fictici
 const bytes=Buffer.from(await pdf.save()),digest=createHash("sha256").update(bytes).digest("hex");
 let browser;
 try{
- await server.listen();await mkdir(out,{recursive:true});browser=await chromium.launch();
+ await server.listen();await mkdir(out,{recursive:true});browser=await chromium.launch(process.env.BUDGET_CHROMIUM_PATH?{executablePath:process.env.BUDGET_CHROMIUM_PATH,args:["--no-sandbox"]}:{});
  for(const [name,width,height,mobile] of [["desktop",1280,850,false],["mobile",390,844,true]]){
   const context=await browser.newContext({viewport:{width,height},isMobile:mobile,hasTouch:mobile});
   const page=await context.newPage();page.setDefaultTimeout(25000);
@@ -122,7 +122,7 @@ try{
    form.remove();
    const view={section:"Agenda"};
    let navigations=0;
-   const problem=await routeLiveContext("list_patient_budgets",{patientId:7},{
+   const problem=await routeLiveContext("structure_clinical_evolution",{patientId:7},{
      screen:()=>view,active:()=>true,blocked:()=>false,
      navigate:t=>{navigations++;requestAnimationFrame(()=>Object.assign(view,{section:"Ficha clínica",patientId:t.patientId}));return {shown:true}},
      wait:()=>new Promise(r=>requestAnimationFrame(r))

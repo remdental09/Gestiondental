@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "../lib/niza-budget-presentation.ts";
+import { routeLiveContext } from "../lib/live-context-route.ts";
+import { screenActivity } from "../lib/live-screen-activity.ts";
+import { operationPhase } from "../lib/live-orchestrator.ts";
+
+test("crear, mostrar y guardar presupuestos son solicitudes independientes", () => {
+  for (const text of ["¿Puedes hacer un presupuesto para Ana?", "Necesito un nuevo presupuesto", "Prepara una cotización"]) {
+    assert.equal(isBudgetCreationRequest(text), true, text);
+    assert.equal(isBudgetDisplayRequest(text, true), false, text);
+    assert.equal(isBudgetSaveRequest(text), false, text);
+  }
+  for (const text of ["Muéstrame el presupuesto", "¿Puedes mostrarme el PDF?", "Muéstramelo", "Muéstrame la pantalla"]) {
+    assert.equal(isBudgetDisplayRequest(text, true), true, text);
+    assert.equal(isBudgetCreationRequest(text), false, text);
+  }
+  for (const text of ["No me lo muestres", "Cuando te diga muéstrame el presupuesto", "Cómo mostrar el presupuesto", "Espera, todavía no"]) {
+    assert.equal(isBudgetDisplayRequest(text, true), false, text);
+  }
+  assert.equal(isBudgetDisplayRequest("Muéstramelo", false), false);
+  assert.equal(isBudgetSaveRequest("Guárdalo"), true);
+  assert.equal(isBudgetDiscardRequest("Descarta el borrador"), true);
+  assert.equal(isBudgetDiscardRequest("Descártalo"), true);
+  assert.equal(isBudgetDiscardRequest("No descartes el borrador"), false);
+  assert.equal(isBudgetDiscardRequest("Elimina el presupuesto guardado"), false);
+  assert.equal(isBudgetSaveRequest("No lo guardes"), false);
+  assert.equal(isBudgetSaveRequest("Cuando esté listo, guárdalo"), false);
+});
+
+test("preparar, consultar y enviar un presupuesto nunca navega automáticamente", async () => {
+  const bridge = {
+    screen: () => ({ section: "Inicio" }), active: () => true, blocked: () => false,
+    navigate: () => { throw Error("No debe navegar"); },
+    wait: async () => { throw Error("No debe esperar navegación"); },
+  };
+  for (const name of [...budgetDraftTools, "list_patient_budgets", "preview_budget_pdf", "prepare_budget_email", "send_budget_email"]) {
+    assert.equal(await routeLiveContext(name, { patientId: 12 }, bridge), null, name);
+  }
+  for (const name of ["open_budget_draft", "edit_budget_draft", "save_budget_draft", "search_budget_tariffs", "list_patient_budgets", "preview_budget_pdf", "prepare_budget_email", "send_budget_email"]) {
+    assert.equal(screenActivity(name, { patientId: 12 }, { section: "Inicio" }).target, undefined, name);
+  }
+});
+
+test("el panel escrito y de voz usa la solicitud explícita para mostrar y guarda aparte", () => {
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /item.name==="show_budget_draft"&&!isBudgetDisplayRequest\(utteranceRef.current,true\)/);
+  assert.match(panel, /item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest/);
+  assert.match(panel, /budgetDraftPatientRef.current=result.patientId/);
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const create = page.split('if(name==="open_budget_draft"){')[1].split('if(name==="show_budget_draft"){')[0];
+  assert.doesNotMatch(create, /navigateTo\(|setModal\(|setPrintingBudgetId\(/);
+  assert.match(create, /setBudgetHidden\(true\)/);
+});
+
+test("un borrador oculto se reconoce como propuesta y espera antes de mostrarse", () => {
+  assert.equal(operationPhase({prepared:true,shown:false,saved:false}), "proposal");
+  assert.equal(operationPhase({shown:false,displayNotRequested:true}), "awaiting_input");
+  assert.equal(operationPhase({shown:false}), "failed");
+});

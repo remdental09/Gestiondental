@@ -25,13 +25,6 @@ const patientActions: Record<string, [string, string]> = {
   set_tooth_status: ["Actualizar pieza dental", "odontograma"],
   set_tooth_surface: ["Actualizar superficie dental", "odontograma"],
   save_periodontal_exam: ["Guardar examen periodontal", "periodontograma"],
-  list_patient_budgets: ["Consultar presupuestos del paciente", "presupuestos"],
-  open_budget_draft: ["Preparar presupuesto", "presupuestos"],
-  edit_budget_draft: ["Editar presupuesto", "presupuestos"],
-  save_budget_draft: ["Guardar presupuesto", "presupuestos"],
-  preview_budget_pdf: ["Mostrar presupuesto", "presupuestos"],
-  prepare_budget_email: ["Preparar envío de presupuesto", "presupuestos"],
-  send_budget_email: ["Enviar presupuesto", "presupuestos"],
   complete_budget_treatment: ["Actualizar tratamiento presupuestado", "presupuestos"],
   list_budget_treatments: ["Consultar tratamientos presupuestados", "presupuestos"],
   list_patient_payments: ["Consultar pagos del paciente", "pagos"],
@@ -48,7 +41,6 @@ const sectionActions: Record<string, [string, string]> = {
   get_cash_status: ["Consultar caja", "Caja"],
   list_team: ["Consultar equipo", "Equipo"],
   list_call_lists: ["Consultar listas de seguimiento", "Controles"],
-  search_budget_tariffs: ["Buscar aranceles", "Aranceles"],
 };
 
 const agendaActions = new Map([
@@ -63,6 +55,11 @@ const agendaActions = new Map([
 ]);
 
 const activityLabels: Record<string, string> = {
+  list_patient_budgets: "Consultar presupuestos del paciente", open_budget_draft: "Preparar presupuesto",
+  edit_budget_draft: "Editar presupuesto", save_budget_draft: "Guardar presupuesto",
+  show_budget_draft: "Mostrar borrador", discard_budget_draft: "Descartar borrador", preview_budget_pdf: "Mostrar presupuesto",
+  search_budget_tariffs: "Buscar aranceles",
+  prepare_budget_email: "Preparar envío de presupuesto", send_budget_email: "Enviar presupuesto",
   fill_form: "Completar formulario", fill_field: "Completar campo",
   click: "Interactuar con la pantalla", type_text: "Escribir en el formulario",
   choose_option: "Seleccionar opción", press_button: "Pulsar botón",

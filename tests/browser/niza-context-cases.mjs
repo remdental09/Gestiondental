@@ -21,7 +21,7 @@ const context=async (name,options={},args={})=>{
 };
 for(const id of [0,-1,1.1,null,"",Number.MAX_SAFE_INTEGER+1])add("Identificación","descartar ID "+String(id),()=>record({patientId:id})===null);
 for(const [label,opt,ok] of [["desde inicio",{start:"Inicio"},true],["ficha de otro paciente",{patient:8},false],["sin permiso",{deny:true},false],["cambia mientras carga",{to:9},false]])
- add("Identificación",label,async()=>{const r=await context("list_patient_budgets",opt);return (!r.error)===ok&&(!opt.patient||!r.calls)});
+ add("Identificación",label,async()=>{const r=await context("prepare_budget_payment",opt);return (!r.error)===ok&&(!opt.patient||!r.calls)});
 
 const slot={patientId:7,day:"2027-01-04",time:"10:00",minutes:30};
 for(const name of ["create_appointment","move_app_appointment"]){
@@ -69,6 +69,9 @@ for(const [label,id,img,loaded] of [["cargada",9,{complete:true,naturalWidth:200
 }
 for(const name of ["list_patient_budgets","prepare_budget_email","prepare_budget_payment","structure_document_dictation","structure_patient_anamnesis"]){
  for(const [label,opt,ok] of [["espera",{delay:3},true],["borrador",{busy:true},false],["cambio de sesión",{interrupt:true},false]])
- add("Recuperación",name+" "+label,async()=>{const r=await context(name,opt);return (!r.error)===ok&&r.calls===(opt.busy?0:1)&&(!ok||r.ticks===3)});
+ add("Recuperación",name+" "+label,async()=>{const r=await context(name,opt);
+  if(name==="list_patient_budgets"||name==="prepare_budget_email")return !r.error&&r.calls===0&&r.ticks===0;
+  return (!r.error)===ok&&r.calls===(opt.busy?0:1)&&(!ok||r.ticks===3);
+ });
 }
 export {cases};
