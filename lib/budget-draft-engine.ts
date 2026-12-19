@@ -157,7 +157,7 @@ export async function listDrafts(db: DraftDb, o: DraftOwner, filter: { patientId
  * Busca el borrador al que se refiere una orden. Con draftId, solo ese. Sin él: el único abierto del paciente,
  * o el único abierto del profesional si no se indicó paciente. Nunca elige entre varios: devuelve las opciones.
  */
-export async function resolveDraft(db: DraftDb, o: DraftOwner, args: { draftId?: unknown; patientId?: unknown }):
+export async function resolveDraft(db: DraftDb, o: DraftOwner, args: { draftId?: unknown; patientId?: unknown }, keep: (draft: BudgetDraft) => Promise<boolean> = async () => true):
   Promise<{ draft: BudgetDraft } | { error: Result }> {
   const patientId = typeof args.patientId === "number" && Number.isSafeInteger(args.patientId) && args.patientId > 0 ? args.patientId : undefined;
   if (args.draftId !== undefined && args.draftId !== null && args.draftId !== "") {
@@ -166,7 +166,10 @@ export async function resolveDraft(db: DraftDb, o: DraftOwner, args: { draftId?:
     if (patientId !== undefined && draft.patientId !== patientId) return { error: { ok: false, reason: "patient_mismatch", message: "Ese borrador pertenece a otra ficha. No se cambió nada." } };
     return { draft };
   }
-  const open = await listDrafts(db, o, { patientId, limit: 10 });
+  // Borradores cuya ficha ya no está (eliminada o en papelera) no compiten al elegir sin draftId.
+  const listed = await listDrafts(db, o, { patientId, limit: 10 });
+  const kept = await Promise.all(listed.map(keep));
+  const open = listed.filter((_, i) => kept[i]);
   if (open.length === 1) return { draft: open[0] };
   if (!open.length) return { error: { ok: false, reason: "no_open_draft", noDraft: true, message: patientId !== undefined
     ? "Esta ficha no tiene borradores de presupuesto sin guardar. Para uno nuevo usa open_budget_draft."
@@ -188,7 +191,22 @@ type CreateInput = {
 export async function createDraft(db: DraftDb, o: DraftOwner, input: CreateInput): Promise<Result> {
   const open = await listDrafts(db, o, { patientId: input.patientId, limit: 10 });
   if (input.source) {
-    const same = open.find(d => d.sourceBudgetId === input.source!.budgetId);
+    const source = input.source;
+    const same = open.find(d => d.sourceBudgetId === source.budgetId);
+    if (same && same.sourceVersion !== source.version) {
+      // El folio cambió en otra parte después de preparar el borrador.
+      if (same.revision === "1" && (same.status === "draft" || same.status === "editing" || same.status === "ready" || same.status === "error")) {
+        // Sin ediciones propias: se actualiza a la versión vigente sin perder nada.
+        const items = source.items.map(item => ({ ...item, phase: item.phase || "Fase 1", discountPercent: item.discountPercent ?? 0 }));
+        const totals = budgetTotals(items.filter(item => item.label.trim()));
+        const upd = await db.prepare("UPDATE budget_drafts SET title=?,items=?,subtotal=?,discount=?,total=?,source_version=?,status='editing',last_error=NULL,operation_id=NULL,revision=revision+1,updated_at=? WHERE space_id=? AND user_id=? AND id=? AND revision=1")
+          .bind(source.title.slice(0, 180) || "Presupuesto de tratamiento", JSON.stringify(items), totals.subtotal, totals.discount, totals.total, source.version, stamp(), o.space, o.user, same.id).run();
+        const now = changed(upd) ? await getDraft(db, o, same.id) : null;
+        if (now) return { ok: true, resumed: true, refreshed: true, prepared: true, saved: false, shown: false, ...draftSummary(now), message: "Retomé el borrador de ese presupuesto, actualizado a su versión vigente." };
+      }
+      return { ok: true, resumed: true, sourceChanged: true, prepared: true, saved: false, shown: false, ...draftSummary(same),
+        message: "Hay un borrador de ese presupuesto, pero el folio cambió en otra parte después de prepararlo. Guardarlo pisaría esos cambios, así que no se podrá guardar. Pregunta si descartarlo (discard_budget_draft) y volver a abrir el folio con su versión vigente." };
+    }
     if (same) return { ok: true, resumed: true, prepared: true, saved: false, shown: false, ...draftSummary(same), message: "Retomé el borrador abierto de ese presupuesto. Sigue donde quedó." };
   } else if (!input.forceNew) {
     const fresh = open.filter(d => d.sourceBudgetId === null);
@@ -277,13 +295,15 @@ export function validateDraft(draft: BudgetDraft, allowUndefinedValues = false):
 }
 
 export async function discardDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft): Promise<Result> {
-  if (draft.status === "saving" || draft.status === "uncertain") return { ok: false, discarded: false, message: "Comprueba el resultado del guardado antes de descartar el borrador." };
+  if (draft.status === "saving" && Date.now() - Date.parse(draft.updatedAt) < SAVE_LEASE_MS) return { ok: false, discarded: false, message: "Hay un guardado en curso. Comprueba su resultado antes de descartar el borrador." };
   if (draft.status === "saved" || draft.status === "discarded") return { ok: true, discarded: draft.status === "discarded", alreadyClosed: true, message: "Ese borrador ya está " + STATUS_LABEL[draft.status] + "." };
-  const result = await db.prepare("UPDATE budget_drafts SET status='discarded',updated_at=?,revision=revision+1 WHERE space_id=? AND user_id=? AND id=? AND revision=? AND status IN ('draft','editing','ready','error')")
+  const result = await db.prepare("UPDATE budget_drafts SET status='discarded',updated_at=?,revision=revision+1 WHERE space_id=? AND user_id=? AND id=? AND revision=? AND status IN ('draft','editing','ready','error','uncertain','saving')")
     .bind(stamp(), o.space, o.user, draft.id, Number(draft.revision)).run();
   if (!changed(result)) return conflict(db, o, draft.id);
   await rememberContext(db, o, { patientId: draft.patientId, draftId: null, operation: "discard_budget_draft", result: "ok" });
-  return { ok: true, discarded: true, draftId: draft.id, patientId: draft.patientId, message: "Borrador descartado. Los presupuestos guardados se conservan." };
+  const pendingSave = draft.status === "uncertain" || draft.status === "saving";
+  return { ok: true, discarded: true, draftId: draft.id, patientId: draft.patientId, message: "Borrador descartado. Los presupuestos guardados se conservan." +
+    (pendingSave ? " Su último guardado no se pudo comprobar: si alcanzó a crear un folio, ese folio sigue en la ficha." : "") };
 }
 
 /** Lo que el servidor clínico responde al guardar (la misma ruta que usa el editor manual). */
@@ -296,10 +316,20 @@ export type SaveDeps = {
   readBudget(budgetId: number): Promise<SavedBudget | null>;
 };
 
-async function setStatus(db: DraftDb, o: DraftOwner, id: string, status: DraftStatus, extra: { error?: string | null; budgetId?: number | null; clearOperation?: boolean } = {}) {
-  await db.prepare("UPDATE budget_drafts SET status=?,last_error=?,saved_budget_id=COALESCE(?,saved_budget_id),operation_id=CASE WHEN ? THEN NULL ELSE operation_id END,saved_at=CASE WHEN ?='saved' THEN ? ELSE saved_at END,updated_at=? WHERE space_id=? AND user_id=? AND id=?")
-    .bind(status, extra.error ?? null, extra.budgetId ?? null, extra.clearOperation ? 1 : 0, status, stamp(), stamp(), o.space, o.user, id).run();
+/**
+ * Cambia el estado del borrador. Con `operation`, solo si ese guardado sigue siendo el dueño del borrador
+ * (estado saving/uncertain con la misma clave): así un intento atrasado nunca pisa un resultado más reciente.
+ */
+async function setStatus(db: DraftDb, o: DraftOwner, id: string, status: DraftStatus, extra: { error?: string | null; budgetId?: number | null; clearOperation?: boolean; operation?: string | null } = {}) {
+  const guard = extra.operation ? " AND operation_id=? AND status IN ('saving','uncertain')" : "";
+  const values: unknown[] = [status, extra.error ?? null, extra.budgetId ?? null, extra.clearOperation ? 1 : 0, status, stamp(), stamp(), o.space, o.user, id];
+  if (extra.operation) values.push(extra.operation);
+  return changed(await db.prepare("UPDATE budget_drafts SET status=?,last_error=?,saved_budget_id=COALESCE(?,saved_budget_id),operation_id=CASE WHEN ? THEN NULL ELSE operation_id END,saved_at=CASE WHEN ?='saved' THEN ? ELSE saved_at END,updated_at=? WHERE space_id=? AND user_id=? AND id=?" + guard)
+    .bind(...(values as never[])).run());
 }
+
+/** Tiempo tras el cual un guardado «en proceso» sin respuesta se considera interrumpido y se puede comprobar. */
+export const SAVE_LEASE_MS = 60_000;
 
 /** Compara lo guardado con lo autorizado: título, prestaciones (piezas, caras, zonas, valores, descuentos, fases) y ficha. */
 function matchesSaved(saved: SavedBudget | null, draft: BudgetDraft, title: string, items: BudgetItem[]) {
@@ -307,8 +337,8 @@ function matchesSaved(saved: SavedBudget | null, draft: BudgetDraft, title: stri
     (draft.sourceBudgetId !== null || saved.parentBudgetId === (draft.parentBudgetId ?? null));
 }
 
-async function finishVerified(db: DraftDb, o: DraftOwner, draft: BudgetDraft, saved: SavedBudget, replayed: boolean): Promise<Result> {
-  await setStatus(db, o, draft.id, "saved", { budgetId: saved.id });
+async function finishVerified(db: DraftDb, o: DraftOwner, draft: BudgetDraft, saved: SavedBudget, replayed: boolean, operation?: string | null): Promise<Result> {
+  if (draft.status !== "saved") await setStatus(db, o, draft.id, "saved", { budgetId: saved.id, operation });
   await rememberContext(db, o, { patientId: draft.patientId, draftId: null, savedBudgetId: saved.id, viewedBudgetId: saved.id, operation: "save_budget_draft", result: "verified" });
   const totals = budgetTotals(saved.items);
   return { ok: true, saved: true, verified: true, replayed, draftId: draft.id, budgetId: saved.id, patientId: draft.patientId, totals,
@@ -331,7 +361,10 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
   }
   const expected = input.revision === undefined || input.revision === null || input.revision === "" ? null : revisionNumber(input.revision);
   if (input.revision !== undefined && input.revision !== null && input.revision !== "" && expected === null) return { ok: false, saved: false, message: "Revisión inválida." };
-  // Un intento anterior quedó en proceso o incierto: primero se averigua qué pasó, con la misma clave.
+  // Un guardado en curso (dentro de su plazo) no se pisa: se espera su resultado.
+  const fresh = Date.now() - Date.parse(draft.updatedAt) < SAVE_LEASE_MS;
+  if (draft.status === "saving" && fresh) return { ok: false, saved: false, pending: true, draftId: draft.id, message: "Ya hay un guardado de este borrador en curso. No lo repitas; consulta el estado en unos segundos." };
+  // Un intento anterior quedó incierto o interrumpido: primero se averigua qué pasó, con la misma clave.
   const resuming = (draft.status === "saving" || draft.status === "uncertain") && !!draft.operationId;
   if (!resuming && expected !== null && String(expected) !== draft.revision) return { ...(await conflict(db, o, draft.id)), saved: false };
   const prepared = prepareVoiceBudgetSave(draft.title, draft.items, input.allowUndefinedValues === true);
@@ -341,7 +374,13 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
         message: "Hay " + prepared.undefinedPrices + " prestaciones sin precio. Pregunta si quiere definirlas o guardarlas expresamente sin precio (allowUndefinedValues=true)." } : {}) };
   }
   let operationId = draft.operationId;
-  if (!resuming) {
+  if (resuming) {
+    // Se toma el turno de comprobación de forma atómica: dos «guárdalo» seguidos no reanudan a la vez.
+    const take = await db.prepare("UPDATE budget_drafts SET status='saving',updated_at=? WHERE space_id=? AND user_id=? AND id=? AND operation_id=? AND status=? AND updated_at=?")
+      .bind(stamp(), o.space, o.user, draft.id, operationId, draft.status, draft.updatedAt).run();
+    if (!changed(take)) return { ok: false, saved: false, pending: true, draftId: draft.id, message: "Ya hay un guardado de este borrador en curso. No lo repitas; consulta el estado en unos segundos." };
+    draft = (await getDraft(db, o, draft.id)) ?? draft;
+  } else {
     operationId = uuid();
     const claim = await db.prepare("UPDATE budget_drafts SET status='saving',operation_id=?,last_error=NULL,updated_at=? WHERE space_id=? AND user_id=? AND id=? AND revision=? AND status IN ('draft','editing','ready','error')")
       .bind(operationId, stamp(), o.space, o.user, draft.id, Number(draft.revision)).run();
@@ -360,20 +399,25 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
     if (!check || check.status >= 500) return { ok: false, saved: false, uncertain: true, draftId: draft.id, message: "Todavía no puedo comprobar el guardado anterior. No lo repitas; vuelve a consultar en un momento." };
     if (check.body.creationStatus === "committed" && check.body.budget?.id) {
       const saved = await deps.readBudget(check.body.budget.id);
-      if (matchesSaved(saved, draft, prepared.title, prepared.items)) return finishVerified(db, o, draft, saved!, true);
-      await setStatus(db, o, draft.id, "uncertain", { error: "El folio " + check.body.budget.id + " no coincide con el borrador." });
-      return { ok: false, saved: false, uncertain: true, budgetId: check.body.budget.id, message: "El guardado anterior creó el folio " + check.body.budget.id + ", pero su contenido no coincide con el borrador. Revísalo antes de continuar; no se creó otro." };
+      if (matchesSaved(saved, draft, prepared.title, prepared.items)) return finishVerified(db, o, draft, saved!, true, operationId);
+      // El folio existe y salió de este borrador, pero después cambió: el borrador se cierra enlazado a él (nunca se crea otro).
+      const folio = check.body.budget.id;
+      await setStatus(db, o, draft.id, "saved", { error: "El folio " + folio + " cambió después de guardarse.", budgetId: folio, operation: operationId });
+      await rememberContext(db, o, { patientId: draft.patientId, draftId: null, savedBudgetId: folio, viewedBudgetId: folio, operation: "save_budget_draft", result: "modified" });
+      return { ok: true, saved: true, verified: false, modifiedAfterSave: true, draftId: draft.id, budgetId: folio,
+        message: "El guardado anterior sí creó el presupuesto número " + folio + ", pero después cambió y ya no coincide con el borrador. No se creó otro: el borrador quedó enlazado a ese folio. Revisa el presupuesto " + folio + "." };
     }
     if (check.body.creationStatus === "archived") {
-      await setStatus(db, o, draft.id, "error", { error: "Folio archivado", budgetId: check.body.budgetId ?? null });
-      return { ok: false, saved: false, budgetId: check.body.budgetId, message: "Ese guardado ya creó el folio " + check.body.budgetId + " y luego se archivó o eliminó. No se creó otro; revisa la papelera." };
+      // Queda «guardado» con ese folio: un nuevo «guárdalo» responde que está en la papelera y nunca crea otro.
+      await setStatus(db, o, draft.id, "saved", { error: "Folio archivado", budgetId: check.body.budgetId ?? null, operation: operationId });
+      return { ok: false, saved: true, verified: false, budgetId: check.body.budgetId, message: "Ese guardado ya creó el folio " + check.body.budgetId + " y luego se archivó o eliminó. No se creó otro; revisa la papelera." };
     }
-    if (check.body.creationStatus === "cancelled") { await setStatus(db, o, draft.id, "error", { error: "Solicitud cancelada", clearOperation: true }); return { ok: false, saved: false, message: "La solicitud anterior fue cancelada. Pide guardar otra vez." }; }
+    if (check.body.creationStatus === "cancelled") { await setStatus(db, o, draft.id, "error", { error: "Solicitud cancelada", clearOperation: true, operation: operationId }); return { ok: false, saved: false, message: "La solicitud anterior fue cancelada. Pide guardar otra vez." }; }
     // missing: el servidor nunca la recibió. Se envía con la MISMA clave: si llega dos veces, crea un solo folio.
   }
   if (resuming && editing && draft.sourceBudgetId) {
     const current = await deps.readBudget(draft.sourceBudgetId);
-    if (matchesSaved(current, draft, prepared.title, prepared.items)) return finishVerified(db, o, draft, current!, true);
+    if (matchesSaved(current, draft, prepared.title, prepared.items)) return finishVerified(db, o, draft, current!, true, operationId);
   }
   const body = editing
     ? { action: "updateBudget", patientId: draft.patientId, budgetId: draft.sourceBudgetId, expectedBudgetVersion: draft.sourceVersion, title: prepared.title, items: prepared.items, allowUndefinedValues: input.allowUndefinedValues === true }
@@ -381,28 +425,32 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
   let response: PersistResponse;
   try { response = await deps.persist(body); }
   catch {
-    await setStatus(db, o, draft.id, "uncertain", { error: "Se perdió la conexión al guardar." });
+    await setStatus(db, o, draft.id, "uncertain", { error: "Se perdió la conexión al guardar.", operation: operationId });
     await rememberContext(db, o, { patientId: draft.patientId, draftId: draft.id, operation: "save_budget_draft", result: "uncertain" });
     return { ok: false, saved: false, verified: false, uncertain: true, draftId: draft.id, message: "Se perdió la conexión durante el guardado. El borrador se conserva; al pedir guardar de nuevo compruebo primero si el folio ya existe, sin duplicarlo." };
   }
   if (response.status >= 500) {
-    await setStatus(db, o, draft.id, "uncertain", { error: response.body.error ?? "Error del servidor" });
+    await setStatus(db, o, draft.id, "uncertain", { error: response.body.error ?? "Error del servidor", operation: operationId });
     return { ok: false, saved: false, verified: false, uncertain: true, draftId: draft.id, message: "SpeakDent no confirmó el guardado. El borrador se conserva; vuelve a pedir guardar para comprobarlo sin duplicar." };
   }
   if (response.status >= 400 || !response.body.budget?.id) {
     const message = response.body.error ?? "No se pudo guardar el presupuesto.";
-    await setStatus(db, o, draft.id, "error", { error: message, clearOperation: true });
+    if (!(await setStatus(db, o, draft.id, "error", { error: message, clearOperation: true, operation: operationId }))) {
+      // Otro intento ya cerró este guardado (p. ej. lo verificó): se informa ese resultado, no el rechazo atrasado.
+      const now = await getDraft(db, o, draft.id);
+      if (now?.status === "saved" && now.savedBudgetId) return { ok: true, saved: true, verified: true, replayed: true, draftId: draft.id, budgetId: now.savedBudgetId, patientId: draft.patientId, message: "El presupuesto número " + now.savedBudgetId + " ya estaba guardado y verificado." };
+    }
     await rememberContext(db, o, { patientId: draft.patientId, draftId: draft.id, operation: "save_budget_draft", result: "error" });
     return { ok: false, saved: false, verified: false, recoverable: true, draftId: draft.id, status: response.status, message: message + " El borrador se conserva sin cambios." };
   }
   const id = response.body.budget.id;
-  if (editing && id !== draft.sourceBudgetId) { await setStatus(db, o, draft.id, "uncertain", { error: "Folio inesperado" }); return { ok: false, saved: false, uncertain: true, message: "El servidor devolvió otro folio. Revisa la ficha antes de continuar." }; }
+  if (editing && id !== draft.sourceBudgetId) { await setStatus(db, o, draft.id, "uncertain", { error: "Folio inesperado", operation: operationId }); return { ok: false, saved: false, uncertain: true, message: "El servidor devolvió otro folio. Revisa la ficha antes de continuar." }; }
   const saved = await deps.readBudget(id).catch(() => null);
   if (!matchesSaved(saved, draft, prepared.title, prepared.items)) {
-    await setStatus(db, o, draft.id, "uncertain", { error: "No se pudo comprobar la versión guardada.", budgetId: id });
+    await setStatus(db, o, draft.id, "uncertain", { error: "No se pudo comprobar la versión guardada.", budgetId: id, operation: operationId });
     return { ok: false, saved: false, verified: false, uncertain: true, budgetId: id, draftId: draft.id, message: "Se recibió el folio " + id + " pero no pude comprobar su contenido. No se creó otro; vuelve a pedir guardar para verificarlo." };
   }
-  return finishVerified(db, o, draft, saved!, response.body.replayed === true);
+  return finishVerified(db, o, draft, saved!, response.body.replayed === true, operationId);
 }
 
 /** El editor manual guardó el borrador mostrado: se enlaza el folio solo si coincide con lo guardado en D1. */

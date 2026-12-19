@@ -1287,7 +1287,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
-              if(recoverBudgetSave)callArgs=budgetDraftPatientRef.current!==null?{patientId:budgetDraftPatientRef.current}:{};
+              // Se conserva el borrador o la ficha que nombró el modelo; la sesión solo completa lo que falte.
+              if(recoverBudgetSave)callArgs={...(typeof callArgs.draftId==="string"?{draftId:callArgs.draftId}:{}),
+                ...(typeof callArgs.patientId==="number"?{patientId:callArgs.patientId}:typeof callArgs.draftId!=="string"&&budgetDraftPatientRef.current!==null?{patientId:budgetDraftPatientRef.current}:{})};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {

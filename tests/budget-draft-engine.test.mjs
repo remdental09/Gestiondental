@@ -175,10 +175,64 @@ test("Escenario L: editar un presupuesto guardado respeta su versión y sus abon
     assert.equal(priced.changed, true);
     // Alguien cambió el folio desde otro equipo: el guardado no lo pisa.
     await db.prepare("UPDATE budgets SET title='Cambiado en otro equipo' WHERE id=?").bind(row.id).run();
+    // Se detecta antes de escribir (versión del folio distinta) y el borrador se conserva intacto.
     const stale = await runDraftOperation("save", { draftId: d.draftId }, ctx);
-    assert.equal(stale.saved, false); assert.equal(stale.recoverable, true);
-    assert.equal((await runDraftOperation("get", { draftId: d.draftId }, ctx)).status, "error", "el borrador se conserva");
+    assert.equal(stale.saved, false); assert.equal(stale.reason, "source_changed");
+    assert.equal((await runDraftOperation("get", { draftId: d.draftId }, ctx)).status, "editing", "el borrador se conserva");
+    // Reabrir el folio no devuelve en silencio el borrador viejo: avisa que el folio cambió.
+    const again = await runDraftOperation("create", { patientId: 1, budgetId: row.id }, ctx);
+    assert.equal(again.sourceChanged, true); assert.equal(again.draftId, d.draftId);
+    assert.equal((await runDraftOperation("discard", { draftId: d.draftId }, ctx)).discarded, true);
+    // Sin ediciones propias, el borrador se pone al día solo con la versión vigente.
+    const fresh = await runDraftOperation("create", { patientId: 1, budgetId: row.id }, ctx);
+    await db.prepare("UPDATE budgets SET title='Cambiado otra vez' WHERE id=?").bind(row.id).run();
+    const refreshed = await runDraftOperation("create", { patientId: 1, budgetId: row.id }, ctx);
+    assert.equal(refreshed.refreshed, true); assert.equal(refreshed.draftId, fresh.draftId); assert.equal(refreshed.title, "Cambiado otra vez");
     assert.equal(await count(db), 1);
+  } finally { await mf.dispose(); }
+});
+
+test("Revisión: guardados simultáneos, folio cambiado o archivado tras un corte, y ficha eliminada", async () => {
+  const { mf, db } = await setup();
+  try {
+    const faults = { dropAfterCommit: true };
+    const { ctx } = context(db, "clinica-a", "dentista-1", faults);
+    const d = await runDraftOperation("create", { patientId: 1 }, ctx);
+    const e = await runDraftOperation("edit", { draftId: d.draftId, revision: d.revision, operation: "add", row: resina46 }, ctx);
+    // Un guardado en curso (dentro de su plazo) no se reanuda en paralelo.
+    await db.prepare("UPDATE budget_drafts SET status='saving',operation_id='op-en-curso',updated_at=? WHERE id=?").bind(new Date().toISOString(), d.draftId).run();
+    const busy = await runDraftOperation("save", { draftId: d.draftId, revision: e.revision }, ctx);
+    assert.equal(busy.pending, true); assert.equal(await count(db), 0);
+    // Vencido el plazo, se comprueba con la misma clave y se guarda una sola vez (aunque la respuesta se pierda).
+    await db.prepare("UPDATE budget_drafts SET updated_at='2026-01-01T00:00:00.000Z' WHERE id=?").bind(d.draftId).run();
+    const cut = await runDraftOperation("save", { draftId: d.draftId }, ctx);
+    assert.equal(cut.uncertain, true); assert.equal(await count(db), 1);
+    // Antes de reintentar, alguien cambia el folio: el borrador se cierra enlazado a él y no se crea otro.
+    await db.prepare("UPDATE budgets SET title='Editado a mano' WHERE creation_request_id='op-en-curso'").run();
+    const linked = await runDraftOperation("save", { draftId: d.draftId }, ctx);
+    assert.equal(linked.saved, true); assert.equal(linked.modifiedAfterSave, true); assert.equal(await count(db), 1);
+    assert.equal((await runDraftOperation("get", { draftId: d.draftId }, ctx)).status, "saved");
+    assert.equal((await runDraftOperation("save", { draftId: d.draftId }, ctx)).budgetId, linked.budgetId); assert.equal(await count(db), 1);
+
+    // Folio creado y luego archivado: «guárdalo» otra vez nunca crea uno nuevo.
+    const b = await runDraftOperation("create", { patientId: 2 }, ctx);
+    await runDraftOperation("edit", { draftId: b.draftId, revision: b.revision, operation: "add", row: resina46 }, ctx);
+    await db.prepare("UPDATE budget_drafts SET status='uncertain',operation_id='op-archivada' WHERE id=?").bind(b.draftId).run();
+    const persist = ctx.persist;
+    ctx.persist = async input => input.action === "resolveBudgetCreation" ? { status: 200, body: { creationStatus: "archived", budgetId: 999 } } : persist(input);
+    const archived = await runDraftOperation("save", { draftId: b.draftId }, ctx);
+    assert.equal(archived.saved, true); assert.equal(archived.verified, false); assert.equal(archived.budgetId, 999);
+    ctx.persist = persist;
+    const before = await count(db);
+    const retry = await runDraftOperation("save", { draftId: b.draftId }, ctx);
+    assert.equal(retry.verified, false); assert.equal(await count(db), before, "sin folio nuevo");
+
+    // Ficha eliminada: su borrador no estorba al elegir y se puede descartar.
+    const orphan = await runDraftOperation("create", { patientId: 2, newDraft: true }, ctx);
+    const keep = await runDraftOperation("create", { patientId: 1, newDraft: true }, ctx);
+    await db.prepare("DELETE FROM patients WHERE id=2").run();
+    assert.equal((await runDraftOperation("get", {}, ctx)).draftId, keep.draftId);
+    assert.equal((await runDraftOperation("discard", { draftId: orphan.draftId }, ctx)).discarded, true);
   } finally { await mf.dispose(); }
 });
 

@@ -31,8 +31,8 @@ const numbering = (v: unknown): ToothNumbering | null => v === "chile" || v === 
 async function withPatient(ctx: DraftServiceContext, draft: BudgetDraft) { return (await ctx.patient(draft.patientId))?.name; }
 
 /** Resuelve el borrador y comprueba que su ficha sigue siendo de esta clínica. */
-async function target(ctx: DraftServiceContext, body: Record<string, unknown>): Promise<{ draft: BudgetDraft; name: string } | { error: Result }> {
-  const found = await resolveDraft(ctx.db, ctx.owner, { draftId: body.draftId, patientId: body.patientId });
+async function target(ctx: DraftServiceContext, body: Record<string, unknown>, anyPatient = false): Promise<{ draft: BudgetDraft; name: string } | { error: Result }> {
+  const found = await resolveDraft(ctx.db, ctx.owner, { draftId: body.draftId, patientId: body.patientId }, async d => !!(await ctx.patient(d.patientId)));
   if ("error" in found) {
     if (Array.isArray(found.error.drafts)) {
       const named = await Promise.all((found.error.drafts as Array<Record<string, unknown>>).map(async d => ({ ...d, patientName: (await ctx.patient(Number(d.patientId)))?.name })));
@@ -41,6 +41,8 @@ async function target(ctx: DraftServiceContext, body: Record<string, unknown>): 
     return found;
   }
   const patient = await ctx.patient(found.draft.patientId);
+  // Descartar sigue permitido aunque la ficha ya no esté: es la única salida para ese borrador.
+  if (!patient && anyPatient) return { draft: found.draft, name: "" };
   if (!patient) return { error: { ok: false, reason: "patient_unavailable", message: "La ficha de ese borrador ya no está disponible en esta clínica." } };
   return { draft: found.draft, name: patient.name };
 }
@@ -75,7 +77,7 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
     if (Array.isArray(result.drafts)) result.drafts = await Promise.all((result.drafts as Array<Record<string, unknown>>).map(async d => ({ ...d, patientName: (await ctx.patient(Number(d.patientId)))?.name })));
     return result;
   }
-  const found = await target(ctx, body);
+  const found = await target(ctx, body, op === "discard");
   if ("error" in found) return found.error;
   const { draft, name } = found;
   if (op === "get") {
@@ -89,6 +91,13 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
       { tariff: tariffOf(body.tariff), numbering: numbering(body.numbering), hasPayments, protocolRows: body.protocolRows });
   }
   if (op === "save") {
+    // Editar un folio: si cambió en otra parte desde que se preparó el borrador, no se pisa (se informa sin tocar el borrador).
+    if (draft.sourceBudgetId !== null && draft.status !== "saved" && draft.status !== "uncertain" && draft.status !== "saving") {
+      const source = await ctx.budgetSource(draft.patientId, draft.sourceBudgetId);
+      if (!source) return { ok: false, saved: false, reason: "budget_not_found", draftId: draft.id, message: "El presupuesto " + draft.sourceBudgetId + " ya no está en la ficha. El borrador se conserva; puedes descartarlo." };
+      if (source.version !== draft.sourceVersion) return { ok: false, saved: false, reason: "source_changed", draftId: draft.id, budgetId: draft.sourceBudgetId,
+        message: "El presupuesto " + draft.sourceBudgetId + " cambió en otra parte después de preparar este borrador. No lo guardé para no pisar esos cambios. Ofrece descartar el borrador y volver a abrir el folio con su versión vigente." };
+    }
     const result = await saveDraft(ctx.db, ctx.owner, draft, { revision: body.revision, allowUndefinedValues: body.allowUndefinedValues === true }, ctx);
     return { ...result, patientName: name };
   }
