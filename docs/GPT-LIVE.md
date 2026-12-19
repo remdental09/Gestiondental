@@ -1,4 +1,4 @@
-# GPT-Live 1.1 y consumo en SpeakDent
+# GPT-Live (1.2 principal, 1.1 respaldo) y consumo en SpeakDent
 
 ## Qué incorpora
 
@@ -8,7 +8,15 @@ En **Configuración**, el titular y los administradores pueden probar una sesió
 - El gasto reportado por OpenAI para el modelo `gpt-live-1.1`, consultado desde Usage & Costs.
 - El uso activo y en espera, con las tarifas publicadas de **US$0,05/min activo** y **US$0,02/min en espera**.
 
-Live 1.2 queda deshabilitado tras el rechazo de acceso HTTP 404 comunicado el 18-dic-2026. Las sesiones nuevas abren exclusivamente Live 1.1, sin sondeos automáticos de 1.2. El reporte oficial incluye también el eventual uso previo de `gpt-live-1.2`. El video permanece desactivado.
+## Modelos de voz: 1.2 principal, 1.1 respaldo (19-dic-2026)
+
+- Fuente única: `lib/live-models.ts` (identificadores, tarifas, despliegue gradual, qué rechazos pasan al respaldo). Ningún otro archivo escribe `gpt-live-1.x`; una prueba lo vigila.
+- Documentación oficial consultada el 19-dic-2026: `gpt-live-1.2` salió el 18-dic-2026 en `v1/live/sessions` (WebRTC y WebSocket), con video opcional en la oferta WebRTC, `speech_eagerness` (`low`/`medium`/`high`) y voces nuevas; `marin` sigue disponible. Precio: US$0,05/min audio activo, US$0,07/min con video (solo mientras se comparte), US$0,02/min en espera; 1.1 cuesta lo mismo en audio. Residencia de datos de `/v1/live/sessions`: EE. UU. y Europa.
+- Quién usa 1.2: lo decide el desarrollador en `/desarrollador` → «Modelos de voz de Niza», sin publicar (tabla D1 `niza_voice_settings`, migración 0078). Por defecto: solo desarrolladores y pilotos; luego porcentaje estable por cuenta o todas. Botón «Volver a 1.1 para todos» = efecto en la próxima conversación. Variables opcionales del Worker para los valores por defecto: `NIZA_VOICE_PRIMARY`, `NIZA_VOICE_FALLBACK`, `NIZA_VOICE_ROLLOUT` (off/pilot/percent/all), `NIZA_VOICE_PERCENT`, `NIZA_VOICE_PILOTS`, `NIZA_VOICE_AUTO_FALLBACK`, `NIZA_VOICE_PRIMARY_ENABLED`.
+- Respaldo automático (`lib/live-session-start.ts`): solo ante un rechazo HTTP explícito de OpenAI al crear la sesión (404/400/403 del modelo, 429, 5xx), cuando no existe sesión: nunca dos sesiones facturables ni doble descuento de minutos. Máximo tres intentos (1.2 → 1.1 → delegación anterior). Un corte de red o timeout no cambia de modelo (podría existir la sesión remota). Tras un rechazo, 1.2 queda en pausa global `cooldownMinutes` (30 por defecto) y se anota en `niza_voice_events` (modelo, HTTP, código, latencia; sin texto de conversación). El cambio de modelo ocurre solo al abrir una sesión, nunca en medio de una operación: la reconexión existente (`attemptResume`) conserva paciente, borradores y cola.
+- «Probar conexión» en el panel abre una sesión WebSocket silenciosa con la API key del Worker (la clave no sale del servidor), espera `session.started`, la cierra y muestra la latencia y los segundos facturados (~1–3 s).
+- Comparación real 1.1 vs 1.2: workflow «Niza - cierre WebRTC real aislado», modo `compare` (`scripts/test-live-model-compare.mjs`, frases odontológicas ficticias con audio sintético espeak): tiempo de creación, de `session.started`, exactitud de transcripción y tiempo hasta la primera respuesta. Los demás modos aceptan `model`. Requiere el secreto de GitHub `OPENAI_LIVE_TEST_API_KEY` vigente (el 19-dic-2026 respondió `401 token_invalidated`).
+- Video y pantalla: desactivados (`visualEnabled` siempre false, sin captura en el cliente).
 
 El estimado de SpeakDent se calcula con el evento final de uso que devuelve GPT-Live. La consulta oficial es un total de la organización OpenAI, por lo que puede incluir uso de GPT-Live 1.1 y 1.2 desde otras aplicaciones. Los costos de OpenAI pueden tardar en aparecer.
 

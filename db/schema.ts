@@ -764,3 +764,15 @@ export const clinicInventoryMovements = sqliteTable("clinic_inventory_movements"
   requestId: text("request_id").notNull(), itemId: integer("item_id").notNull().references(() => clinicInventoryItems.id),
   type: text("type").notNull(), quantity: real("quantity").notNull(), location: text("location").notNull(), createdAt: text("created_at").notNull(),
 }, t => [uniqueIndex("clinic_inventory_movement_request_idx").on(t.ownerId, t.requestId), index("clinic_inventory_movements_owner_idx").on(t.ownerId, t.id)]);
+
+// Modelos de voz de Niza (0078): configuración única editable por el desarrollador y registro técnico sin datos clínicos.
+export const nizaVoiceSettings = sqliteTable("niza_voice_settings", {
+  id: integer("id").primaryKey(), config: text("config").notNull(),
+  primaryBlockedUntil: integer("primary_blocked_until").notNull().default(0), blockedReason: text("blocked_reason"),
+  updatedAt: text("updated_at").notNull(), updatedBy: text("updated_by"),
+});
+export const nizaVoiceEvents = sqliteTable("niza_voice_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }), atMs: integer("at_ms").notNull(), model: text("model").notNull(),
+  kind: text("kind").notNull(), ok: integer("ok").notNull(), status: integer("status"), code: text("code"),
+  latencyMs: integer("latency_ms"), detail: text("detail"),
+}, t => [index("niza_voice_events_model_at_idx").on(t.model, t.atMs)]);

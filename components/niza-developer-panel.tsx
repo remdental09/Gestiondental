@@ -6,6 +6,7 @@ import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { clearLiveFailures, liveFailuresReport, readLiveFailures, type NizaFailure } from "@/lib/live-failures";
 import { formatLiveUsd } from "@/lib/live-credit";
 import { NizaAllocationPanel } from "@/components/niza-allocation-panel";
+import { NizaVoiceModelsPanel } from "@/components/niza-voice-models-panel";
 
 type Credit = { limitMinutes: number };
 type Summary = { efficiency?:{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}|null; canEditCredit: boolean; credit: Credit | null; officialOrganizationCost: {amountUsd:number;currency:string}|null; officialCostConfigured:boolean };
@@ -35,7 +36,7 @@ export function NizaDeveloperPanel() {
         <h3 className="font-semibold">Gasto oficial de la organización</h3>
         <p className="mt-1 text-2xl font-semibold">{summary.officialOrganizationCost?formatLiveUsd(summary.officialOrganizationCost.amountUsd,summary.officialOrganizationCost.currency.toUpperCase()):"No disponible"}</p>
         <p className="text-xs text-[#6b6a7c]">{summary.officialOrganizationCost?"Costo reportado para el mes":summary.officialCostConfigured?"No se pudo consultar el costo oficial.":"Falta configurar OPENAI_ADMIN_KEY en el Worker."}</p>
-        <p className="mt-2 text-xs text-[#6b6a7c]">Tarifa estimada: US$0,05/min activa y US$0,02/min en espera. Las herramientas y el modelo backend se facturan aparte.</p>
+        <p className="mt-2 text-xs text-[#6b6a7c]">Tarifa estimada (1.1 y 1.2): US$0,05/min activa y US$0,02/min en espera; 1.2 con video sería US$0,07/min (desactivado). Las herramientas y el modelo backend se facturan aparte.</p>
       </div>
       {summary.efficiency&&<div className="rounded-lg border border-[#dbd2ca] bg-white p-4" data-testid="niza-efficiency">
         <h3 className="font-semibold">Eficiencia de voz · todas las cuentas</h3>
@@ -47,6 +48,7 @@ export function NizaDeveloperPanel() {
           <div>Sesiones sin evento final: {summary.efficiency.unconfirmed}</div>
         </div>
       </div>}
+      <NizaVoiceModelsPanel/>
       <NizaAllocationPanel/>
       <SpeakDentUsageDashboard/>
       <NizaDiagnostics canDevelop={true}/>

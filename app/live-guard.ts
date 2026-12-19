@@ -46,7 +46,8 @@ export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,re
  if(terminal){
   const {usage}=terminal,closedAt=new Date();
   if(allocation)await settleAllocation(db,owner,id,usage.seconds);
-  const updated=await db.prepare("UPDATE live_session_usage SET billable_seconds=?,active_seconds=?,standby_seconds=?,estimated_cost_micros=?,status='final',close_reason=?,finalized_at=?,updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(usage.seconds,usage.active_seconds,usage.paused_seconds,estimateLiveCostMicros(usage.active_seconds,usage.paused_seconds),terminal.reason,closedAt.toISOString(),closedAt.toISOString(),owner,id).run();
+  const sessionModel=(await db.prepare("SELECT model FROM live_session_usage WHERE owner_id=? AND session_id=?").bind(owner,id).first<{model:string}>().catch(()=>null))?.model;
+  const updated=await db.prepare("UPDATE live_session_usage SET billable_seconds=?,active_seconds=?,standby_seconds=?,estimated_cost_micros=?,status='final',close_reason=?,finalized_at=?,updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(usage.seconds,usage.active_seconds,usage.paused_seconds,estimateLiveCostMicros(usage.active_seconds,usage.paused_seconds,sessionModel),terminal.reason,closedAt.toISOString(),closedAt.toISOString(),owner,id).run();
   if(changed(updated))await recordAiUsage(db,owner,{audioSeconds:usage.seconds},closedAt);
   await db.prepare("UPDATE live_session_efficiency SET server_closed=1 WHERE owner_id=? AND session_id=?").bind(owner,id).run();
   return release();
