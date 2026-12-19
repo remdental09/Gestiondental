@@ -80,8 +80,8 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { resolveBudgetSave } from "@/lib/niza-budget-save";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "@/lib/niza-budget-presentation";
-import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery } from "@/lib/live-budget-delivery";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "@/lib/niza-budget-presentation";
+import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { AGENDA_WRITE_TOOLS, agendaWriteIntent, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
@@ -1245,7 +1245,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const recoverNewBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isExplicitNewBudgetRequest(utteranceRef.current);
           // Conserva el call_id de OpenAI, pero toda la ejecución y el seguimiento usan la acción real.
           const recoverNamedBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isBudgetCreationRequest(utteranceRef.current);
-          const recoverBudgetSave=requestedItem?.type==="function_call" && budgetDraftPatientRef.current!==null &&
+          // El borrador vive en el servidor: «guárdalo» se recupera aunque esta sesión no recuerde el paciente (cambio de canal o sesión nueva).
+          const recoverBudgetSave=requestedItem?.type==="function_call" &&
             isBudgetSaveRequest(utteranceRef.current) &&
             (requestedItem.name==="get_budget_draft" || (() => {
               if(!["click","press_button"].includes(requestedItem.name)) return false;
@@ -1286,7 +1287,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
-              if(recoverBudgetSave)callArgs={patientId:budgetDraftPatientRef.current};
+              // Se conserva el borrador o la ficha que nombró el modelo; la sesión solo completa lo que falte.
+              if(recoverBudgetSave)callArgs={...(typeof callArgs.draftId==="string"?{draftId:callArgs.draftId}:{}),
+                ...(typeof callArgs.patientId==="number"?{patientId:callArgs.patientId}:typeof callArgs.draftId!=="string"&&budgetDraftPatientRef.current!==null?{patientId:budgetDraftPatientRef.current}:{})};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
@@ -1656,7 +1659,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verified===false?"failed":"ok";}catch{return "ok";}});
                 } else if (liveBudgetDeliveryNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
-                  const patientId=Number(args.patientId),budgetId=Number(args.budgetId);
+                  const budgetId=Number(args.budgetId);
+                  // Un folio basta («muéstrame el presupuesto 3270», «envía el 3270»): la ficha se ubica sin navegar.
+                  if(Number.isSafeInteger(budgetId)&&budgetId>0&&!(Number.isSafeInteger(Number(args.patientId))&&Number(args.patientId)>0)){
+                    const located=await budgetActionRef.current?.("locate_budget",{budgetId});
+                    if(located?.ok===true&&typeof located.patientId==="number"){args.patientId=located.patientId;callArgs.patientId=located.patientId;}
+                  }
+                  const patientId=Number(args.patientId);
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
                     (screenRef.current?.patientId===patientId||budgetDraftPatientRef.current===patientId||lastBudgetPatientRef.current===patientId||
                       ["preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name));
@@ -1671,9 +1680,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       const result=await budgetActionRef.current?.("send_budget_email",args,undefined,voiceApproved)??{sent:false,message:"Correo no disponible."};
                       output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation("send_budget_email",args,result.question):result);
                     }
+                  }else if(item.name==="preview_budget_pdf"){
+                    const opened=await budgetActionRef.current?.("preview_budget_pdf",args);
+                    if(!opened?.ok)output=JSON.stringify({shown:false,...(opened??{ok:false,reason:"unavailable",message:"No se pudo abrir el presupuesto."})});
+                    else{
+                      // Manos libres: la pantalla del micrófono taparía el PDF pedido; se retira como con «muéstrame».
+                      if(launcherRef.current){viewingRef.current=true;returnToMicRef.current=true;setLauncher(false);await settle();}
+                      const mode=typeof args.mode==="string"?args.mode:String(opened.mode??"detailed");
+                      let result=await trace.run("post_read",()=>waitBudgetPreview({patientId,budgetId,mode,active:current}),r=>r.shown===true?"ok":"failed");
+                      if(result.shown===true&&isBudgetEmailRequest(utteranceRef.current,true))result=await offerBudgetEmail(patientId,budgetId);
+                      void budgetActionRef.current?.("remember_budget_preview",{patientId,budgetId,pdf:result.shown===true?"visible":String(result.reason??"failed")});
+                      if(result.shown===true)lastBudgetPatientRef.current=patientId;
+                      output=JSON.stringify(result);
+                    }
                   }else{
-                    const opened=item.name==="preview_budget_pdf"?await budgetActionRef.current?.("preview_budget_pdf",args):{ok:true};
-                    if(!opened?.ok)output=JSON.stringify(opened??{ok:false,message:"No se pudo abrir el presupuesto."});
+                    const opened={ok:true};
+                    if(!opened?.ok)output=JSON.stringify(opened);
                     else{
                       const handler=await waitBudgetDelivery(patientId,budgetId,current);
                       if(!handler||!current())output=JSON.stringify({ok:false,message:"La vista previa no está disponible. No se envió nada."});
@@ -1751,7 +1773,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output=JSON.stringify({discarded:false,message:"Conserva el borrador hasta que el profesional pida descartarlo."});
                     else if(item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest(utteranceRef.current))
                       output=JSON.stringify({saved:false,message:"El borrador sigue preparado. Guarda solo cuando el profesional lo ordene."});
-                    else if(!current()||(!budgetDraftTools.has(item.name)&&item.name!=="list_patient_budgets"&&screenRef.current?.patientId!==args.patientId))
+                    else if(item.name==="print_budget"&&!isBudgetPrintRequest(utteranceRef.current))
+                      output=JSON.stringify({printRequested:false,message:"Imprime solo cuando el profesional lo pida expresamente."});
+                    else if(!current()||(!budgetDraftTools.has(item.name)&&item.name!=="list_patient_budgets"&&item.name!=="print_budget"&&screenRef.current?.patientId!==args.patientId))
                       output=JSON.stringify({ok:false,message:"Identifica al paciente exacto. No se cambió nada."});
                     else {
                       let effectiveArgs=args;
@@ -1763,7 +1787,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       }
                       const result=saveProblem ? {ok:false,saved:false,message:saveProblem} :
                         await (budgetActionRef.current?.(item.name,effectiveArgs,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
-                      if(item.name==="open_budget_draft"&&result.prepared===true&&typeof result.patientId==="number")budgetDraftPatientRef.current=result.patientId;
+                      if(typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true)budgetDraftPatientRef.current=result.patientId;
                       if(item.name==="discard_budget_draft"&&result.discarded===true)budgetDraftPatientRef.current=null;
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){
                         lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;

@@ -5,9 +5,17 @@ import {resolve} from "node:path";
 import {createServer} from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/postcss";
+import {randomUUID} from "node:crypto";
+import {readFileSync} from "node:fs";
 
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.BUDGET_PLAYWRIGHT_MODULE || "playwright");
+// Motor real de borradores sobre D1 local (Miniflare): el borrador vive en el servidor, no en la pantalla.
+const {runDraftOperation} = await import("../lib/budget-draft-service.ts");
+const {Miniflare} = createRequire(require.resolve("wrangler"))("miniflare");
+const draftMf = new Miniflare({modules:true,script:"export default {fetch(){return new Response('x')}}",compatibilityDate:"2026-05-01",d1Databases:{DB:"niza-sync-"+randomUUID()}});
+const draftDb = await draftMf.getD1Database("DB");
+await draftDb.batch(readFileSync(new URL("../drizzle/0079_budget_drafts.sql",import.meta.url),"utf8").replace(/^--(?!>).*$/gm,"").split("--> statement-breakpoint").map(x=>x.trim()).filter(Boolean).map(x=>draftDb.prepare(x)));
 const server = await createServer({configFile:false,plugins:[react()],css:{postcss:{plugins:[tailwindcss()]}},
   resolve:{alias:{"@":process.cwd()}},define:{__BUILD_TIME__:JSON.stringify("2026-12-19T12:00:00Z")},
   server:{host:"127.0.0.1",port:5182,strictPort:true}});
@@ -88,6 +96,21 @@ try {
         const body=route.request().postDataJSON();actions.push(body.name);
         return route.fulfill({json:body.name==="find_patient"?{patients:[patient]}:{ok:true}});
       }
+      if(url.pathname==="/api/presupuesto/borradores"){
+        const {op,...rest}=route.request().postDataJSON();
+        return route.fulfill({json:await runDraftOperation(op,rest,{db:draftDb,owner:{space:"espacio-"+label,user:"dentista"},
+          patient:async id=>clinical.patients.find(x=>x.id===id)??null,budgetSource:async()=>null,hasPayments:async()=>false,
+          readBudget:async id=>{const b=clinical.budgets.find(x=>x.id===id);return b?{id:b.id,patientId:b.patientId,title:b.title,items:b.items,parentBudgetId:null}:null},
+          persist:async input=>{
+            if(input.action!=="addBudget")return {status:400,body:{error:"no simulado"}};
+            const prior=clinical.budgets.find(b=>b.creationRequestId===input.creationRequestId);
+            if(prior)return {status:200,body:{budget:{id:prior.id,patientId:prior.patientId},replayed:true}};
+            writes++;
+            const budget={id:99,patientId:input.patientId,title:input.title,items:input.items,creationRequestId:input.creationRequestId,date:"2026-12-19",status:"Borrador"};
+            clinical.budgets=[budget];
+            return {status:201,body:{budget:{id:99,patientId:input.patientId}}};
+          }})});
+      }
       if(url.pathname==="/api/live/budget-tariffs")return route.fulfill({json:{matches:[]}});
       return route.fulfill({status:404,json:{error:"Servicio simulado no disponible."}});
     });
@@ -132,4 +155,4 @@ try {
     }
     await page.close();
   }
-} finally {await browser?.close();await server.close();}
+} finally {await browser?.close();await server.close();await draftMf.dispose();}

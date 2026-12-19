@@ -3,8 +3,8 @@ import { SPEAKDENT_PATIENT_TABS, SPEAKDENT_SECTIONS, resolvePatientTab, resolveS
 type Access = { tools: string[]; operations?: string[]; note?: string };
 const access = (tools: string[], operations?: string[], note?: string): Access => ({ tools, ...(operations ? { operations } : {}), ...(note ? { note } : {}) });
 const budgetTools = ["list_patient_budgets","search_budget_tariffs","list_budget_protocols","apply_budget_protocol",
-  "open_budget_draft","get_budget_draft","edit_budget_draft","discard_budget_draft","show_budget_draft","save_budget_draft",
-  "preview_budget_pdf","close_budget_preview","output_budget_pdf","prepare_budget_email","send_budget_email","complete_budget_treatment"];
+  "open_budget_draft","get_budget_draft","list_budget_drafts","resume_budget_draft","validate_budget_draft","get_budget_operation_status","edit_budget_draft","discard_budget_draft","show_budget_draft","save_budget_draft",
+  "preview_budget_pdf","print_budget","close_budget_preview","output_budget_pdf","prepare_budget_email","send_budget_email","complete_budget_treatment"];
 const paymentTools = ["list_patient_payments","manage_patient_finance","prepare_budget_payment","register_budget_payment","open_payment_receipt_scanner"];
 const operations = "manage_clinic_operations";
 export const SECTION_ACCESS: Record<string, Access> = {

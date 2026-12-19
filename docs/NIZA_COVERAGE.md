@@ -1,6 +1,6 @@
 # Cobertura operativa de Niza
 
-El catálogo con vademécum habilitado contiene 129 herramientas de negocio e interfaz. Voz agrega select_engine al activar motores. El chat excluye voice_volume y show_microphone. Los permisos se aplican en la cuenta, las rutas y los manejadores. El registro por sí solo no acredita ejecución.
+El catálogo con vademécum habilitado contiene 134 herramientas de negocio e interfaz. Voz agrega select_engine al activar motores. El chat excluye voice_volume y show_microphone. Los permisos se aplican en la cuenta, las rutas y los manejadores. El registro por sí solo no acredita ejecución.
 
 ## Accesos por pantalla
 
@@ -14,7 +14,7 @@ Cada sección admite open_section y cada pestaña de ficha admite open_patient_r
 | Menú · Pacientes | import_clinical_records, update_patient_contact, find_patient, get_patient_record, open_patient_record, fill_new_patient_form, rename_patient, manage_clinic_operations | pacientes, patient_delete |
 | Menú · Agenda | open_agenda_date, shift_agenda, list_agenda_blocks, preview_agenda_block, search_agenda_availability, list_app_appointments, agenda_confirmations, list_agenda, get_appointment_availability, create_appointment, move_app_appointment, cancel_app_appointment, set_appointment_status, create_agenda_block, remove_agenda_block, send_appointment_email, prepare_appointment_whatsapp, manage_clinic_operations | horarios, boxes, profesionales, correo_agenda, professional_create, professional_update, professional_delete, mail_settings, box_create, box_update, schedule_save, schedule_delete |
 | Menú · Controles | manage_clinic_operations, list_call_lists | controles, control_create, control_update, control_delete, contactos, contact_mark |
-| Menú · Presupuestos | list_patient_budgets, search_budget_tariffs, list_budget_protocols, apply_budget_protocol, open_budget_draft, get_budget_draft, edit_budget_draft, discard_budget_draft, show_budget_draft, save_budget_draft, preview_budget_pdf, close_budget_preview, output_budget_pdf, prepare_budget_email, send_budget_email, complete_budget_treatment | — |
+| Menú · Presupuestos | list_patient_budgets, search_budget_tariffs, list_budget_protocols, apply_budget_protocol, open_budget_draft, get_budget_draft, list_budget_drafts, resume_budget_draft, validate_budget_draft, get_budget_operation_status, edit_budget_draft, discard_budget_draft, show_budget_draft, save_budget_draft, preview_budget_pdf, print_budget, close_budget_preview, output_budget_pdf, prepare_budget_email, send_budget_email, complete_budget_treatment | — |
 | Menú · Caja | get_cash_status, manage_clinic_operations | caja, cash_open, cash_movement, cash_void, cash_close |
 | Menú · Pagos | list_patient_payments, manage_patient_finance, prepare_budget_payment, register_budget_payment, open_payment_receipt_scanner | — |
 | Menú · Imagenología recibida | list_received_imaging, open_received_file, manage_clinic_operations | bandeja, inbox_classify, inbox_assign, inbox_discard |
@@ -33,7 +33,7 @@ Cada sección admite open_section y cada pestaña de ficha admite open_patient_r
 | Ficha · endodoncia | consult_specialty_record, manage_specialty_record | endodoncia |
 | Ficha · implantologia | consult_specialty_record, manage_implant_record | — |
 | Ficha · ortodoncia | consult_specialty_record, manage_specialty_record | ortodoncia |
-| Ficha · presupuestos | list_patient_budgets, search_budget_tariffs, list_budget_protocols, apply_budget_protocol, open_budget_draft, get_budget_draft, edit_budget_draft, discard_budget_draft, show_budget_draft, save_budget_draft, preview_budget_pdf, close_budget_preview, output_budget_pdf, prepare_budget_email, send_budget_email, complete_budget_treatment, list_patient_payments, manage_patient_finance, prepare_budget_payment, register_budget_payment, open_payment_receipt_scanner | — |
+| Ficha · presupuestos | list_patient_budgets, search_budget_tariffs, list_budget_protocols, apply_budget_protocol, open_budget_draft, get_budget_draft, list_budget_drafts, resume_budget_draft, validate_budget_draft, get_budget_operation_status, edit_budget_draft, discard_budget_draft, show_budget_draft, save_budget_draft, preview_budget_pdf, print_budget, close_budget_preview, output_budget_pdf, prepare_budget_email, send_budget_email, complete_budget_treatment, list_patient_payments, manage_patient_finance, prepare_budget_payment, register_budget_payment, open_payment_receipt_scanner | — |
 | Ficha · pagos | list_patient_payments, manage_patient_finance, prepare_budget_payment, register_budget_payment, open_payment_receipt_scanner | — |
 | Ficha · aranceles | search_budget_tariffs, manage_clinic_operations | aranceles, tariff_price, tariff_catalog, tariff_preference, tariff_custom_create, tariff_custom_update, tariff_custom_delete |
 
@@ -89,7 +89,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `agenda_confirmations` | todos | rama propia del panel | Sí | Sí | day, from, to, professional, offset, responseOffset, responseVersion, confirmationId |  |
 | `amend_clinical_review` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, transcript∗, confirmationId |  |
 | `append_clinical_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, clinicalDate, title, body∗, sourceDocumentId, requestId, confirmed∗, confirmationId |  |
-| `apply_budget_protocol` | gestion | liveBudgetNames | Sí | Sí | patientId∗, revision∗, protocolId∗, confirmationId |  |
+| `apply_budget_protocol` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, revision∗, protocolId∗, confirmationId |  |
 | `assess_reviewed_regimen` | clinico | liveVademecumNames | Sí | Sí | drug∗, indication∗, presentation∗, confirmationId |  |
 | `cancel_agenda_event` | gestion | /api/live/action | Sí | Sí | agendaRef∗, day∗, time∗, title, action∗, confirmed∗, confirmationId | cancelar, eliminar |
 | `cancel_app_appointment` | gestion | /api/live/action | Sí | Sí | appointmentId∗, patientId∗, fullName∗, identityRut, identityBirthDate, confirmed∗, confirmationId |  |
@@ -111,8 +111,8 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `create_appointment` | gestion | rama propia del panel | Sí | Sí | patientId, newPatient, phone, differentPerson, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes∗, reason∗, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
 | `create_reminder` | gestion | liveReminderNames | Sí | Sí | text∗, eventDate, daysBefore, time, frequency, everyHours, everyDays, patientId, patientName, note, repeatEvent, confirmationId |  |
 | `delete_reminder` | gestion | liveReminderNames | Sí | Sí | id∗, confirmationId |  |
-| `discard_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, confirmationId |  |
-| `edit_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, revision∗, operation∗, title, index, row, confirmationId | title, add, update, remove |
+| `discard_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, confirmationId |  |
+| `edit_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, revision∗, operation∗, title, notes, index, row, confirmationId | title, add, update, remove, notes |
 | `fill_clinical_document` | todos | liveDocumentNames | Sí | Sí | patientId, newDraft, list, kind∗, medications, removeMedication, instrucciones, prescripcion, diagnostico, examenes, motivo, observaciones, vigencia, templateId, procedimiento, descripcion, riesgos, alternativas, declaracion, skip, save, allowIncompleteDraft, expectedRevision, emit, print, downloadPdf, email, documentId, confirmationId |  |
 | `fill_field` | todos | liveUiNames | Sí | Sí | label∗, text∗, confirmationId |  |
 | `fill_form` | clinico, gestion | liveUiNames | Sí | Sí | section, dictado, respuesta, target, fields, skip, append, finish, confirmationId |  |
@@ -120,7 +120,8 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `find_evolutions_by_date` | clinico | /api/live/action | Sí | Sí | clinicalDate∗, patientId, afterId, responseOffset, responseVersion, confirmationId |  |
 | `find_patient` | todos | rama propia del panel | Sí | Sí | query∗, responseOffset, responseVersion, confirmationId |  |
 | `get_appointment_availability` | gestion | /api/live/action | Sí | Sí | day, time, minutes, boxesOnly, responseOffset, responseVersion, confirmationId |  |
-| `get_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, confirmationId |  |
+| `get_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, confirmationId |  |
+| `get_budget_operation_status` | gestion | liveBudgetNames | Sí | Sí | patientId, confirmationId |  |
 | `get_cash_status` | gestion | liveAdminNames | Sí | Sí | confirmationId |  |
 | `get_clinical_review_plan` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, confirmationId |  |
 | `get_clinical_review_status` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, confirmationId |  |
@@ -134,6 +135,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `list_agenda` | gestion | rama propia del panel | Sí | Sí | from, to, patientId, query, offset, professional, includeCancelled, confirmation, priorityOnly, responseOffset, responseVersion, confirmationId |  |
 | `list_agenda_blocks` | gestion | /api/live/action | Sí | Sí | from∗, to∗, offset, responseOffset, responseVersion, confirmationId |  |
 | `list_app_appointments` | gestion | /api/live/action | Sí | Sí | day∗, patientId, responseOffset, responseVersion, confirmationId |  |
+| `list_budget_drafts` | gestion | liveBudgetNames | Sí | Sí | patientId, confirmationId |  |
 | `list_budget_protocols` | gestion | liveBudgetNames | Sí | Sí | confirmationId |  |
 | `list_budget_treatments` | clinico, gestion | /api/live/action | Sí | Sí | patientId∗, clinicalDate, responseOffset, responseVersion, confirmationId |  |
 | `list_buttons` | todos | liveUiNames | Sí | Sí | query, confirmationId |  |
@@ -161,19 +163,20 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `move_agenda_event` | gestion | /api/live/action | Sí | Sí | agendaRef∗, day∗, time∗, newDay∗, newTime∗, minutes, confirmed∗, confirmationId |  |
 | `move_app_appointment` | gestion | /api/live/action | Sí | Sí | appointmentId∗, patientId∗, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
 | `open_agenda_date` | todos | liveNavigationNames | Sí | Sí | day∗, view∗, confirmationId |  |
-| `open_budget_draft` | todos | liveBudgetNames | Sí | Sí | patientId∗, budgetId, title, confirmationId |  |
+| `open_budget_draft` | todos | liveBudgetNames | Sí | Sí | patientId∗, budgetId, title, newDraft, confirmationId |  |
 | `open_patient_record` | todos | liveNavigationNames | Sí | Sí | patientId∗, tab, evolutionIds, expandAll, imageId, tooth, numbering, confirmationId |  |
 | `open_payment_receipt_scanner` | gestion | liveBudgetNames | Sí | Sí | patientId∗, budgetId∗, confirmationId |  |
 | `open_received_file` | todos | liveNavigationNames | Sí | Sí | imageId∗, mode∗, confirmationId | imagen, medico |
 | `open_section` | todos | liveNavigationNames | Sí | Sí | section∗, confirmationId |  |
 | `output_budget_pdf` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, mode∗, destination∗, confirmationId | detailed, total, no-prices, printer, pdf |
 | `prepare_appointment_whatsapp` | gestion | rama propia del panel | Sí | Sí | agendaRef∗, patientId∗, day∗, time∗, confirmationId |  |
-| `prepare_budget_email` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, confirmationId |  |
+| `prepare_budget_email` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId, budgetId∗, confirmationId |  |
 | `prepare_budget_payment` | gestion | liveBudgetNames | Sí | Sí | patientId∗, budgetId∗, amount∗, method∗, paidOn, concept, items, confirmationId |  |
 | `press_button` | todos | liveUiNames | Sí | Sí | label∗, context, answer, confirmationId |  |
 | `press_key` | todos | liveUiNames | Sí | Sí | key∗, ref, confirmationId |  |
 | `preview_agenda_block` | gestion | /api/live/action | Sí | Sí | day∗, start∗, end∗, scope∗, boxId, professionalId, reason∗, note, repeat, until, responseOffset, responseVersion, confirmationId |  |
-| `preview_budget_pdf` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, mode∗, confirmationId | detailed, total, no-prices |
+| `preview_budget_pdf` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId, budgetId∗, mode, confirmationId | detailed, total, no-prices |
+| `print_budget` | gestion | liveBudgetNames | Sí | Sí | patientId, budgetId∗, mode, confirmationId | detailed, total, no-prices |
 | `print_local_document` | todos | localPrintNames | Sí | Sí | patientId∗, documentId∗, printerName∗, copies, confirmationId |  |
 | `read_clinical_file` | todos | nizaFileNames | Sí | Sí | source∗, patientId, imageId, inboxId, offset, version, ocr, entryIndex, archiveVersion, confirmationId |  |
 | `read_patient_anamnesis` | todos | nizaFileNames | Sí | Sí | patientId∗, confirmationId |  |
@@ -182,11 +185,12 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `remove_existing_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, evolutionId∗, mode∗, reason, expectedBody∗, expectedTitle∗, confirmationId | annul, delete |
 | `rename_patient` | todos | livePatientNames | Sí | Sí | patientId∗, expectedName∗, name∗, confirmationId |  |
 | `resolve_clinical_context` | todos | rama propia del panel | Sí | Sí | patientId∗, intent∗, tooth, numbering, surfaces, budgetId, amount, unit, confirmationId |  |
+| `resume_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, confirmationId |  |
 | `review_clinical_alerts` | todos | rama propia del panel | Sí | Sí | patientId∗, body, clinicalDate, teeth, confirmationId |  |
 | `review_patient_image` | clinico | liveSpecialistNames | Sí | Sí | patientId∗, imageId∗, mode∗, confirmationId | recover, photo_quality, clinical_description |
 | `revise_current_draft` | clinico | rama propia del panel | Sí | Sí | expectedRevision∗, body∗, title, confirmationId |  |
 | `revise_existing_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, evolutionId∗, expectedBody∗, body∗, title, confirmationId |  |
-| `save_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, revision∗, allowUndefinedValues, confirmationId |  |
+| `save_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, revision, allowUndefinedValues, confirmationId |  |
 | `save_clinical_review` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, revision∗, confirmationId |  |
 | `save_periodontal_exam` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, teeth∗, epb, classification, confirmed∗, confirmationId |  |
 | `save_reviewed_evolution` | clinico | rama propia del panel | Sí | Sí | expectedRevision∗, confirmationId |  |
@@ -201,7 +205,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `set_tooth_surface` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, toothFDI∗, surface∗, finding∗, confirmed∗, confirmationId |  |
 | `shift_agenda` | todos | liveNavigationNames | Sí | Sí | direction∗, unit∗, confirmationId |  |
 | `show_app` | todos | liveViewNames | Sí | Sí | confirmationId |  |
-| `show_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, confirmationId |  |
+| `show_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, confirmationId |  |
 | `show_microphone` | todos | liveViewNames | Sí | No (audio) | confirmationId |  |
 | `structure_clinical_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, transcript∗, clinicalDate, confirmationId |  |
 | `structure_document_dictation` | clinico | liveSpecialistNames | Sí | Sí | patientId, kind∗, transcript∗, confirmationId |  |
@@ -212,6 +216,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `update_reminder` | gestion | liveReminderNames | Sí | Sí | id∗, text, eventDate, daysBefore, time, frequency, everyHours, everyDays, patientId, patientName, note, repeatEvent, status, snoozeMinutes, confirmationId |  |
 | `upload_cadcam_file` | todos | nizaFileNames | Sí | Sí | patientId∗, kind∗, storage, metadata, confirmationId |  |
 | `upload_patient_image` | clinico | rama propia del panel | Sí | Sí | patientId∗, kind∗, tooth∗, note∗, confirmationId |  |
+| `validate_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, allowUndefinedValues, confirmationId |  |
 | `voice_volume` | todos | liveUiNames | Sí | No (audio) | action∗, percent, confirmationId | up, down, reset, set |
 | `zoom_screen` | todos | liveUiNames | Sí | Sí | action∗, percent, confirmationId | in, out, reset, set |
 
@@ -221,7 +226,7 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 
 | Archivo | Botones | Campos | Listas | Sin texto ni etiqueta local |
 |---|---:|---:|---:|---:|
-| app/page.tsx | 77 | 30 | 3 | 31 |
+| app/page.tsx | 79 | 30 | 3 | 31 |
 | components/agenda-block-dialog.tsx | 6 | 6 | 1 | 5 |
 | components/agenda-block-period.tsx | 5 | 2 | 0 | 3 |
 | components/agenda-box-day.tsx | 27 | 11 | 9 | 20 |
