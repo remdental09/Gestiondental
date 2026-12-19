@@ -20,6 +20,16 @@ export function mobileToolResult(current: MobileProgress, output: string): Mobil
   let value: Record<string, unknown>;
   try { value = JSON.parse(output); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(); }
   catch { return { ...current, phase: "error", status: "No se pudo comprobar el resultado" }; }
+  if (current.label === "Guardar presupuesto" && value.saved === false && typeof value.message === "string") {
+    const message=value.message;
+    const status=value.uncertain===true ? "Guardado sin verificar. Revisa la ficha antes de repetir." :
+      /sin precio|valores por definir/i.test(message) ? "Faltan precios. Revisa el borrador." :
+      /cambi[oó]|revisi[oó]n|versi[oó]n/i.test(message) ? "El borrador cambió. Revisa su versión." :
+      /permite|autorizad|permiso/i.test(message) ? "Revisa los permisos del paciente y la clínica." :
+      /borrador|editor/i.test(message) ? "No se encontró el borrador activo." :
+      "Guardado pendiente. Revisa el mensaje de Niza.";
+    return {...current,phase:"error",status};
+  }
   if (value.blocked === true) return { ...current, phase: "waiting", status: "Acción detenida; revisa la respuesta de Niza" };
   if (value.cancelled === true && value.saved !== true) return { ...current, phase: "finished", status: "Acción cancelada" };
   switch (operationPhase(value)) {
