@@ -17,7 +17,10 @@ export async function draftRequest(op: string, body: Record<string, unknown>, re
       body: JSON.stringify({ ...body, op }), signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await response.json().catch(() => null) as DraftResponse | null;
-    if (data && typeof data === "object") return data;
+    if (data && typeof data === "object") {
+      if (!response.ok) return { ...data, ok: false, httpStatus: response.status, message: typeof data.message === "string" ? data.message : typeof data.error === "string" ? data.error : "Error de SpeakDent (" + response.status + ")." };
+      return data;
+    }
     return { ok: false, uncertain: op === "save", message: "SpeakDent no respondió como se esperaba (" + response.status + ")." };
   } catch {
     // Sin conexión: el borrador sigue en el servidor. Un guardado queda por verificar, nunca se da por perdido ni por hecho.

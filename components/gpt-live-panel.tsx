@@ -148,6 +148,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const specialtyRef=useRef(onSpecialty);
   useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
   const budgetDraftPatientRef=useRef<number|null>(null);
+  const budgetDraftIdRef=useRef<string|null>(null);
   const lastBudgetPatientRef=useRef<number|null>(null);
   const budgetActionRef = useRef(onBudgetAction);
   useEffect(()=>{budgetActionRef.current=onBudgetAction;},[onBudgetAction]);
@@ -1781,16 +1782,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       let effectiveArgs=args;
                       let saveProblem:string|undefined;
                       if(item.name==="save_budget_draft" && !voiceApproved){
-                        const resolved=await resolveBudgetSave(utteranceRef.current,args,budgetDraftPatientRef.current??screenRef.current?.patientId??null,budgetActionRef.current,()=>current()&&utteranceRef.current===turnAtCall);
+                        if(typeof args.draftId!=="string"&&budgetDraftIdRef.current&& (args.patientId===undefined||args.patientId===budgetDraftPatientRef.current)) effectiveArgs={...args,draftId:budgetDraftIdRef.current};
+                        const resolved=await resolveBudgetSave(utteranceRef.current,effectiveArgs,budgetDraftPatientRef.current??screenRef.current?.patientId??null,budgetActionRef.current,()=>current()&&utteranceRef.current===turnAtCall);
                         if("error" in resolved)saveProblem=resolved.error;
                         else effectiveArgs=resolved.args;
                       }
                       const result=saveProblem ? {ok:false,saved:false,message:saveProblem} :
                         await (budgetActionRef.current?.(item.name,effectiveArgs,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
-                      if(typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true)budgetDraftPatientRef.current=result.patientId;
-                      if(item.name==="discard_budget_draft"&&result.discarded===true)budgetDraftPatientRef.current=null;
+                      if(typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
+                      if(item.name==="discard_budget_draft"&&result.discarded===true){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){
-                        lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;
+                        lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
                       }
                       await settle();
                       output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,...(recoverNewBudget?{action:"open_budget_draft",message:result.prepared===true?"Borrador preparado en la conversación.":result.message}:{}),state:screenState()});
