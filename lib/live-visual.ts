@@ -27,7 +27,7 @@ export function recoverVisual(result: {structuredContent?:unknown;content?:unkno
 /** Solo fotografías identificadas como tales: nunca interpretar radiografías/CBCT ni archivos sin clasificar. */
 export function permitsPhotoQuality(kind:string):boolean {
   const clean=kind.normalize("NFD").replace(/\p{M}/gu,"").trim().toLowerCase();
-  return ["fotografia","fotografia clinica","fotografia intraoral","fotografia extraoral","foto"].includes(clean);
+  return ["fotografia","fotografia clinica","fotografia intraoral","fotografia extraoral","foto","foto clinica","foto ortodoncia"].includes(clean);
 }
 export const PHOTO_QUALITY_FIELDS = ["nitidez","iluminacion","encuadre"] as const;
 const qualityValues = ["adecuada","limitada","incierta"] as const;
@@ -39,4 +39,19 @@ export function parsePhotoQuality(raw:unknown) {
     if (!PHOTO_QUALITY_FIELDS.every(key=>qualityValues.includes(value[key] as typeof qualityValues[number]))) return null;
     return {nitidez:value.nitidez,iluminacion:value.iluminacion,encuadre:value.encuadre};
   } catch { return null; }
+}
+
+/** Una captura 2D permite observaciones orientativas, nunca revisar un volumen CBCT. */
+export function permitsRadiographicReview(kind:string):boolean {
+  const normalized=kind.normalize("NFD").replace(/\p{M}/gu,"").trim().toLowerCase();
+  return ["radiografia","rx ortodoncia","rx endodoncia","captura cbct"].includes(normalized);
+}
+export function parseRadiographicDescription(raw:unknown):{observations:string[];limitations:string[]}|null {
+  if(typeof raw!=="string")return null;
+  try {
+    const value=JSON.parse(raw) as Record<string,unknown>;
+    const list=(v:unknown):string[]|null=>Array.isArray(v)&&v.length<=12&&v.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=600)?v.map(x=>String(x).trim()):null;
+    const observations=list(value.observations),limitations=list(value.limitations);
+    return observations&&limitations&&limitations.length?{observations,limitations}:null;
+  }catch{return null;}
 }

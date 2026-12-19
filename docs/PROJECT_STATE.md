@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Lectura y archivos de Niza · 19 de diciembre de 2026
+- Voz y chat consultan la anamnesis completa y leen texto de PDF, Word, LibreOffice, RTF, TXT, Excel, PowerPoint, CSV, JSON, XML, Markdown y YAML adjuntos, de una ficha o de la bandeja. Un ZIP permite listar entradas y leer una entrada elegida con su versión y verificación de integridad. La lectura pagina hasta 200.000 caracteres y avisa si truncó. El PDF escaneado y las imágenes con texto pueden transcribirse mediante OpenAI tras autorización expresa. La lectura admite hasta 12 MB y 150 páginas PDF. Las hojas y diapositivas tienen límites propios de lectura, informados cuando se recortan.
+- El profesional puede adjuntar originales CAD/CAM para que Niza los guarde en la ficha tras confirmar. Se verifica el registro posterior. La importación guiada admite lotes Drive y CSV/ZIP compatibles con el importador de otras plataformas. Valida identidades, solicita numeración cuando corresponde, confirma los avisos y relee los registros importados. El CSV/ZIP desde Niza admite hasta 12 MB y 15.000 filas.
+- La revisión de radiografías y capturas CBCT 2D ofrece observaciones preliminares sujetas a revisión profesional. Requiere NIZA_VISUAL_ANALYSIS=1, NIZA_VISUAL_MODEL y autorización de envío. No revisa volúmenes DICOM ni guarda diagnósticos.
+- Las exportaciones completas de SpeakDent y los respaldos de infraestructura todavía no tienen un restaurador desde Niza. La importación de lotes Drive no recupera todas las tablas ni archivos de una copia.
+- Pruebas con documentos ficticios y servicios simulados. Pendiente verificar los flujos con voz, archivos y modelo visual reales tras publicar.
+
 ## Acceso de Niza e inventario · 19 de diciembre de 2026
 - Voz y chat comparten la gestión de controles, contactos, caja, aranceles, bandeja de archivos, inventario, perfil, equipo y ajustes de clínica, profesionales y agenda. La eliminación de fichas requiere una orden expresa y autorización de titular o administrador. Niza puede consultar un mapa de herramientas por sección y pestaña. Los permisos del espacio y la autoría clínica se conservan.
 - Los cambios requieren una revisión vinculada a los datos y se releen después. Si una escritura queda incierta, se exige consultar el área antes de repetir. Conectar cuentas o seleccionar archivos requiere la intervención correspondiente del titular o del dispositivo.

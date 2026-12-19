@@ -74,6 +74,7 @@ import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/l
 import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
+import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { liveBudgetDeliveryNames, waitBudgetDelivery } from "@/lib/live-budget-delivery";
@@ -1383,7 +1384,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
-                const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution"].includes(item.name);
+                const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution","read_patient_anamnesis","upload_cadcam_file"].includes(item.name) || (item.name==="read_clinical_file"&&callArgs.source==="patient");
                 if(requiresPatient && directDoc===undefined && docTarget?.mode!=="blocked" && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
@@ -1580,6 +1581,18 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       }
                     }
                   }
+                } else if(nizaFileNames.has(item.name)){
+                  const file=attachedImageRef.current;
+                  const needsPatient=item.name==="read_patient_anamnesis"||item.name==="upload_cadcam_file"||(item.name==="read_clinical_file"&&callArgs.source==="patient");
+                  const needsFile=item.name==="upload_cadcam_file"||item.name==="import_clinical_records"||(item.name==="read_clinical_file"&&callArgs.source==="attachment");
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(!needsPatient||screenRef.current?.patientId===callArgs.patientId)&&(!needsFile||attachedImageRef.current===file);
+                  const result=await runNizaFileTool(item.name,callArgs,{file,conversation:channel,approved:voiceApproved,current,request:fetch});
+                  if(result.saved===true||result.imported===true){
+                    if(needsFile)attachImage(null);
+                    window.dispatchEvent(new Event("gd-clinical-updated"));
+                  }
+                  else if(item.name==="import_clinical_records"&&result.uncertain===true)window.dispatchEvent(new Event("gd-clinical-updated"));
+                  output=JSON.stringify(result);
                 } else if(item.name==="upload_patient_image"){
                   const patientId=callArgs.patientId, file=attachedImageRef.current;
                   const current=()=>typeof patientId==="number"&&screenRef.current?.patientId===patientId&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&attachedImageRef.current===file;
@@ -1787,9 +1800,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;imageId?:unknown;mode?:unknown};
                   const patientId=args.patientId, imageId=args.imageId;
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId;
-                  if (typeof patientId!=="number"||!Number.isSafeInteger(patientId)||patientId<=0||typeof imageId!=="number"||!Number.isSafeInteger(imageId)||imageId<=0||!current()||!(args.mode==="recover"||args.mode==="photo_quality")) {
+                  if (typeof patientId!=="number"||!Number.isSafeInteger(patientId)||patientId<=0||typeof imageId!=="number"||!Number.isSafeInteger(imageId)||imageId<=0||!current()||!(args.mode==="recover"||args.mode==="photo_quality"||args.mode==="clinical_description")) {
                     trace.add("context","blocked");
                     output=JSON.stringify({retrieved:false,analyzed:false,message:"Abre primero la ficha e imagen exactas. No se recuperó ningún archivo."});
+                  } else if(args.mode==="clinical_description"&&!voiceApproved) {
+                    output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,"Para describir esta imagen enviaré su contenido a OpenAI. ¿Lo autorizas?"));
                   } else {
                     const selected=await trace.run("viewer",()=>verifyVoiceImage("patient",imageId),v=>v.contentLoaded===true?"ok":"failed");
                     if(selected.contentLoaded!==true||!current()) output=JSON.stringify({retrieved:false,analyzed:false,message:"No pude verificar la imagen raster exacta en la ficha abierta."});
@@ -2708,7 +2723,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}}>
     <label className="cursor-pointer rounded-md border border-[#d9d5e4] px-2 py-1 font-semibold">
       Adjuntar archivo
-      <input type="file" className="sr-only" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.doc,.odt,.rtf,.txt"
+      <input type="file" className="sr-only" accept={NIZA_ATTACHMENT_ACCEPT}
         onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>
     </label>
     {attachedImage&&<><span className="break-all">{attachedImage.name}</span><button type="button" onClick={()=>attachImage(null)} className="underline">Quitar</button></>}
@@ -2846,7 +2861,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <label className="cursor-pointer shrink-0 rounded-full border border-[#d9d5e4] px-2 py-2 text-xs font-semibold text-[#473a6d]" title={attachedImage?.name || "Adjuntar archivo a Niza"}>
           {attachedImage ? "Adjunto" : "Adjuntar"}
-          <input type="file" className="sr-only" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.doc,.odt,.rtf,.txt" onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>
+          <input type="file" className="sr-only" accept={NIZA_ATTACHMENT_ACCEPT} onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>
         </label>
         {attachedImage&&<button type="button" onClick={()=>attachImage(null)} aria-label="Quitar archivo adjunto" className="shrink-0 text-xs text-[#473a6d]">×</button>}
         <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="min-h-11 shrink-0 rounded-full bg-[#b42332] px-4 text-sm font-semibold text-white disabled:opacity-60" data-testid="niza-compact-finish">Terminar</button>

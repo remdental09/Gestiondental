@@ -25,7 +25,8 @@ const tabs = new Map([
 // Solo preparación y lectura. Una escritura o envío nunca abre otra ficha para ejecutarse.
 export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Promise<string|null>{
   const specialtyTabs:Record<string,string>={endodoncia:"endodoncia",ortodoncia:"ortodoncia",cadcam:"cadcam",productos:"productos"};
-  const tab=name==="manage_specialty_record"?specialtyTabs[String(args.specialty)]:name==="manage_patient_finance"?"pagos":tabs.get(name);
+  const tab=name==="manage_specialty_record"?specialtyTabs[String(args.specialty)]:name==="manage_patient_finance"?"pagos":
+    name==="read_patient_anamnesis"?"evoluciones":name==="upload_cadcam_file"?"cadcam":name==="read_clinical_file"&&args.source==="patient"?"imagenes":tabs.get(name);
   if(!tab)return null;
   const id=args.patientId;
   if(id===undefined && (name==="fill_clinical_document"||name==="structure_document_dictation"))return null;
@@ -37,7 +38,7 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
   if(initial.patientId===id&&!image)return null;
   const requestedPrint=name==="fill_clinical_document"&&args.print===true&&args.email!==true&&args.save!==true&&args.list!==true&&args.downloadPdf!==true;
   if(!requestedPrint&&(args.confirmationId||args.save||args.emit||args.email||args.print||args.reviewId))return "Abre la ficha exacta y revisa de nuevo la operación antes de autorizarla.";
-  if(image&&(typeof args.imageId!=="number"||!Number.isSafeInteger(args.imageId)||args.imageId<1||!["recover","photo_quality"].includes(String(args.mode))))return "Selecciona la imagen exacta de la ficha.";
+  if(image&&(typeof args.imageId!=="number"||!Number.isSafeInteger(args.imageId)||args.imageId<1||!["recover","photo_quality","clinical_description"].includes(String(args.mode))))return "Selecciona la imagen exacta de la ficha.";
   if(bridge.blocked())return "Conservé el formulario activo. Revisa su estado y ofrece terminarlo por voz antes de navegar.";
   const result=bridge.navigate({kind:"patient",patientId:id,tab,...(image?{imageId:Number(args.imageId)}:{})});
   if(!result?.shown)return result?.message||"No se pudo abrir la ficha.";
