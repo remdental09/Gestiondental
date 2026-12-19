@@ -3,10 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'close, standby, reasoning, evaluation o tools (hasta 18 sesiones sintéticas)'
+        description: 'close, standby, reasoning, evaluation, tools o compare (1.1 vs 1.2, 2 sesiones)'
         type: choice
-        options: [close, standby, reasoning, evaluation, tools]
+        options: [close, standby, reasoning, evaluation, tools, compare]
         default: close
+      model:
+        description: 'Modelo de voz para close/standby/reasoning/evaluation/tools'
+        type: choice
+        options: [gpt-live-1.1, gpt-live-1.2]
+        default: gpt-live-1.1
 permissions:
   contents: read
 jobs:
@@ -34,21 +39,29 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/live-smoke" --no-save --package-lock=false playwright@1.51.1 ws@8.18.3
           node "$RUNNER_TEMP/live-smoke/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Preparar audio sintético de laboratorio
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'standby'
+        if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'standby' || inputs.mode == 'compare')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y espeak-ng
           espeak-ng -v es -s 135 -w "$RUNNER_TEMP/niza-standby.wav" 'Hola, esta es una prueba de voz sin datos de pacientes.'
+          mkdir -p "$RUNNER_TEMP/compare"
+          node --experimental-strip-types -e 'import("./lib/live-model-compare.ts").then(m=>{for(const p of m.COMPARISON_PHRASES)console.log(p.id+"\t"+p.text)})' > "$RUNNER_TEMP/compare/frases.tsv"
+          while IFS=$'\t' read -r id text; do espeak-ng -v es-419 -s 150 -w "$RUNNER_TEMP/compare/$id.wav" "$text"; done < "$RUNNER_TEMP/compare/frases.tsv"
       - name: Abrir una sesión sintética y verificar evento terminal real
         env:
           OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
         run: |
           export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/live-smoke/node_modules/playwright/index.mjs"
           export LIVE_TEST_WS_MODULE="$RUNNER_TEMP/live-smoke/node_modules/ws/wrapper.mjs"
+          export LIVE_TEST_MODEL="${{ inputs.model }}"
           if [ "${{ inputs.mode }}" = standby ]; then
             export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/niza-standby.wav"
           fi
-          if [ "${{ inputs.mode }}" = tools ]; then
+          if [ "${{ inputs.mode }}" = compare ]; then
+            export LIVE_COMPARE_WAV_DIR="$RUNNER_TEMP/compare"
+            export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-compare.json"
+            node --experimental-strip-types scripts/test-live-model-compare.mjs
+          elif [ "${{ inputs.mode }}" = tools ]; then
             export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-tools.json"
             node --experimental-strip-types scripts/test-live-tool-evaluation.mjs
           elif [ "${{ inputs.mode }}" = evaluation ]; then
