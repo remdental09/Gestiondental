@@ -38,10 +38,10 @@ export const specialtyManageTool={
 };
 export const financeManageTool={
   type:"function" as const,name:"manage_patient_finance",strict:false,
-  description:"Consulta pagos y cuotas, corrige o anula un pago con motivo, planifica cuotas o guarda/comparte un enlace personal de cobro. Usa list para identificar folios y pagos. prepare solo muestra revisión, apply requiere confirmación del profesional. Nunca registra un cobro como recibido por enviar un enlace.",
+  description:"Consulta pagos y cuotas, corrige un pago con motivo, planifica cuotas o guarda/comparte un enlace personal de cobro. Usa list para identificar folios y pagos. prepare solo muestra revisión, apply requiere confirmación del profesional. Nunca anula, elimina ni retira un pago: eso lo hace una persona a mano en la cartola; dilo así si te lo piden. Nunca registra un cobro como recibido por enviar un enlace.",
   parameters:{type:"object",additionalProperties:false,required:["patientId","action"],properties:{
     patientId:{type:"integer",minimum:1},action:{type:"string",enum:["list","prepare","apply"]},
-    operation:{type:"string",enum:["edit_payment","void_payment","plan_installments","save_link","send_link"]},
+    operation:{type:"string",enum:["edit_payment","plan_installments","save_link","send_link"]},
     paymentId:{type:"integer",minimum:1},budgetId:{type:"integer",minimum:1},reason:{type:"string"},
     changes:{type:"object",additionalProperties:true,description:"Pago amount, method, paidOn, concept y allocations [{index,amount}] si cambia monto asignado. Cuotas installmentCount, frequency weekly/biweekly/monthly, firstDueOn. Enlace provider mercadopago/transbank, paymentUrl para guardar, amount opcional para enviar."},
     reviewId:{type:"string"},offset:{type:"integer",minimum:0}
@@ -190,12 +190,13 @@ export class NizaSpecialtyActions {
         }else fail("Especialidad inválida.");
       }else if(name==="manage_patient_finance"){
         const budget=rows(before.budgets).find(b=>b.id===args.budgetId),pay=rows(before.payments).find(p=>p.id===args.paymentId);
-        if(operation==="edit_payment"||operation==="void_payment"){
-          const body={patientId,paymentId:args.paymentId,action:operation==="edit_payment"?"edit":"void",reason:args.reason,changes};
+        if(operation==="void_payment")fail("Niza no anula ni retira pagos. Debe hacerlo una persona a mano desde la cartola.");
+        if(operation==="edit_payment"){
+          const body={patientId,paymentId:args.paymentId,action:"edit",reason:args.reason,changes};
           const preview=await request(this.fetcher,"/api/niza/payment-adjustments","POST",body);
           if(!pay)fail("Pago no encontrado.");
           payload={kind:"adjust",body:{...body,revision:preview.revision}};
-          summary=operation==="edit_payment"?"Corregir pago "+args.paymentId+" de $"+pay.amount+". "+Object.entries(changes).map(([k,v])=>k+": "+(typeof v==="string"?v:JSON.stringify(v))).join(", ").slice(0,180)+". Motivo: "+str(args.reason).slice(0,80)+".":"Anular pago "+args.paymentId+" de $"+pay.amount+". Motivo: "+str(args.reason).slice(0,100)+".";
+          summary="Corregir pago "+args.paymentId+" de $"+pay.amount+". "+Object.entries(changes).map(([k,v])=>k+": "+(typeof v==="string"?v:JSON.stringify(v))).join(", ").slice(0,180)+". Motivo: "+str(args.reason).slice(0,80)+".";
           lines=linesOf(obj(preview.summary));
         }else if(operation==="plan_installments"){
           if(!budget||budget.isAlternative||Number(budget.balance)<=0)fail("Selecciona un presupuesto vigente con saldo.");

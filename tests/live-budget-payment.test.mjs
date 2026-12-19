@@ -56,5 +56,6 @@ test("Niza corrige pagos mediante revisión y no repite escrituras inciertas",()
  assert.match(text,/no repitas una escritura incierta/);
  const register=liveBudgetFunctions.find(fn=>fn.name==="register_budget_payment");
  assert.match(register.description,/No cobra dinero/);
- assert.match(register.description,/corregir o anular/);
+ assert.match(register.description,/corregir un pago/);
+ assert.match(register.description,/anular o retirar un pago lo hace siempre una persona/);
 });

@@ -2,7 +2,7 @@ import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
-  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl,
+  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl, isPaymentVoidControl, PAYMENT_VOID_MESSAGE,
   isMutatingButton, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
@@ -261,6 +261,7 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   }
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (!wanted) return { error: { done: false, message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
+  if (isPaymentVoidControl(wanted)) return { error: { done: false, message: PAYMENT_VOID_MESSAGE } };
   if (isHumanBudgetControl(wanted)) return { error: { done: false, message: HUMAN_MESSAGE } };
   // Buscar por texto recorre toda la pantalla: el tope de caracteres es para lo que se le muestra a Niza, no para buscar
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).

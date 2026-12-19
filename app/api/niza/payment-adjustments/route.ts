@@ -45,7 +45,9 @@ export async function POST(request:Request){
   if(!user||!["titular","admin","dentista"].includes(spaceRoleOf(user))||request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Acceso no permitido."},403);
   const b=await request.json().catch(()=>null) as Record<string,unknown>|null;
   const patientId=Number(b?.patientId), paymentId=Number(b?.paymentId), action=b?.action;
-  if(!b||!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(paymentId)||paymentId<1||!(action==="edit"||action==="void"))return json({error:"Identifica el pago y la ficha."},400);
+  // Regla de Luis (14-dic-2026): Niza NUNCA anula ni retira un pago; lo hace y revisa una persona a mano. Esta ruta es solo de Niza.
+  if(action==="void")return json({error:"Niza no anula ni retira pagos. Debe hacerlo una persona a mano desde la cartola.",humanOnly:true},403);
+  if(!b||!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(paymentId)||paymentId<1||action!=="edit")return json({error:"Identifica el pago y la ficha."},400);
   try{
     const db=getDb(),owner=user.userId;
     const [patient]=await db.select({id:patients.id}).from(patients).where(and(eq(patients.id,patientId),eq(patients.ownerId,owner))).limit(1);
@@ -68,8 +70,8 @@ export async function POST(request:Request){
     const revision=await digest(snapshot);
     const reason=typeof b.reason==="string"?b.reason.trim().slice(0,500):"";
     const patch=b.changes&&typeof b.changes==="object"?b.changes as Record<string,unknown>:{};
-    if(!reason)return json({error:"Indica el motivo de la corrección o anulación."},400);
-    const next=action==="void"?null:{
+    if(!reason)return json({error:"Indica el motivo de la corrección."},400);
+    const next={
       amount:patch.amount===undefined?p.amount:Number(patch.amount),
       method:patch.method===undefined?p.method:String(patch.method),
       concept:patch.concept===undefined?p.concept:String(patch.concept).trim().slice(0,240),
@@ -98,7 +100,7 @@ export async function POST(request:Request){
       raw.prepare("INSERT INTO payment_adjustments (id,owner_id,patient_id,payment_id,actor_id,action,reason,before_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,owner,patientId,p.id,personalIdOf(user),action,reason,JSON.stringify(snapshot),JSON.stringify({payment:next,allocations,scheduleAllocations:amountChanged?planned:scheduleAllocations}),at),
       raw.prepare("DELETE FROM payment_allocations WHERE owner_id=? AND payment_id=?").bind(owner,p.id),
       ...(amountChanged?[raw.prepare("DELETE FROM payment_schedule_allocations WHERE owner_id=? AND patient_id=? AND payment_id=?").bind(owner,patientId,p.id)]:[]),
-      next?raw.prepare("UPDATE payments SET amount=?,method=?,concept=?,paid_on=? WHERE owner_id=? AND patient_id=? AND id=?").bind(next.amount,next.method,next.concept,next.paidOn,owner,patientId,p.id):raw.prepare("DELETE FROM payments WHERE owner_id=? AND patient_id=? AND id=?").bind(owner,patientId,p.id),
+      raw.prepare("UPDATE payments SET amount=?,method=?,concept=?,paid_on=? WHERE owner_id=? AND patient_id=? AND id=?").bind(next.amount,next.method,next.concept,next.paidOn,owner,patientId,p.id),
       ...allocations.map(a=>raw.prepare("INSERT INTO payment_allocations (owner_id,payment_id,budget_id,item_index,item_label,amount,created_at) VALUES (?,?,?,?,?,?,?)").bind(owner,p.id,p.budgetId,a.index,a.label,a.amount,at)),
       ...planned.map(a=>raw.prepare("INSERT INTO payment_schedule_allocations (id,owner_id,patient_id,budget_id,schedule_id,installment_id,payment_id,amount,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),owner,patientId,p.budgetId,schedule!.id,a.installmentId,p.id,a.amount,at)),
     ];

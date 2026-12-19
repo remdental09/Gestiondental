@@ -133,3 +133,21 @@ test("convierte solo la pieza dictada de un producto y preserva la guardada",()=
   assert.equal(productDraft(current,{tooth:""},today).tooth,"");
   assert.throws(()=>productDraft(current,{tooth:"99"},today));
 });
+
+test("Niza nunca anula ni retira un pago (regla de Luis): ni la herramienta ni la ruta lo permiten",async()=>{
+  const { financeManageTool } = await import("../lib/live-specialty-actions.ts");
+  assert.deepEqual(financeManageTool.parameters.properties.operation.enum.includes("void_payment"),false);
+  assert.match(financeManageTool.description,/Nunca anula, elimina ni retira un pago/);
+  let posted=false;
+  const fake=async(path,opts={})=>{
+    if(path.includes("?patientId="))return Response.json({patient:{name:"Prueba"},payments:[{id:9,amount:1000}],budgets:[]});
+    posted=true;return Response.json({revision:"r",summary:{}});
+  };
+  const a=new NizaSpecialtyActions(fake,newid);
+  const r=await a.run("manage_patient_finance",{patientId:7,action:"prepare",operation:"void_payment",paymentId:9,reason:"x"},()=>true);
+  assert.match(r.error,/persona a mano/);
+  assert.equal(posted,false);
+  const route=(await import("node:fs")).readFileSync(new URL("../app/api/niza/payment-adjustments/route.ts",import.meta.url),"utf8");
+  assert.match(route,/if\(action==="void"\)return json\(\{error:"Niza no anula ni retira pagos/);
+  assert.doesNotMatch(route,/DELETE FROM payments/);
+});

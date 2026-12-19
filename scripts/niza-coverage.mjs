@@ -8,15 +8,40 @@ import {navAllowed,tabAllowed,apiDenied} from '../lib/role-policy.ts';
 import {inEngine,NIZA_ENGINES} from '../lib/niza-engines.ts';
 
 // tools/list no necesita una clínica. El entorno vacío impide consultar datos reales.
-const result=await build({entryPoints:['lib/live-clinical.ts'],bundle:true,platform:'node',format:'esm',write:false,
+// Además del catálogo se cargan los grupos de nombres que el ejecutor del panel (components/gpt-live-panel.tsx) despacha:
+// así se comprueba que ninguna herramienta declarada quede sin conexión real (voz y chat usan el mismo ejecutor).
+const executorGroups={'lib/live-clinic-operations.ts':'clinicOperationsNames','lib/live-ui.ts':'liveUiNames','lib/live-computer.ts':'liveComputerNames',
+ 'lib/live-screen.ts':'liveScreenNames','lib/niza-manual.ts':'liveManualNames','lib/vademecum.ts':'liveVademecumNames','lib/live-document.ts':'liveDocumentNames',
+ 'lib/live-local-print.ts':'localPrintNames','lib/live-chart.ts':'liveChartNames','lib/live-patient-intake.ts':'livePatientNames','lib/live-specialists.ts':'liveSpecialistNames',
+ 'lib/niza-file-tools.ts':'nizaFileNames','lib/live-record-management.ts':'recordManagementNames','lib/live-budget.ts':'liveBudgetNames',
+ 'lib/live-budget-delivery.ts':'liveBudgetDeliveryNames','lib/live-reminders.ts':'liveReminderNames','lib/live-admin.ts':'liveAdminNames','lib/live-team.ts':'liveTeamNames',
+ 'lib/live-view.ts':'liveViewNames','lib/live-navigation.ts':'liveNavigationNames'};
+const entry="export { clinicalFunctions, liveNames } from './lib/live-clinical.ts';\n"+Object.entries(executorGroups).map(([file,name])=>"export { "+name+" } from './"+file+"';").join('\n');
+const result=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'ts'},alias:{'@':'.'},bundle:true,platform:'node',format:'esm',write:false,logLevel:'error',
  plugins:[{name:'sin-recursos',setup(b){
   b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'env',namespace:'test'}));
   b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export const env = {}'}));
  }}]});
-const {clinicalFunctions}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
-const catalog=await clinicalFunctions('fixture',{vademecum:true});
+const loaded=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
+const catalog=await loaded.clinicalFunctions('fixture',{vademecum:true});
 const names=new Set(catalog.map(t=>t.name));
 assert.equal(names.size,catalog.length);
+// Toda función MCP habilitada para Niza debe aparecer en tools/list; si no, se filtraría en silencio.
+for(const name of loaded.liveNames)assert.ok(names.has(name),'liveNames sin herramienta MCP: '+name);
+const panelSource=readFileSync('components/gpt-live-panel.tsx','utf8');
+const panelConstants={prepare_appointment_whatsapp:'APPOINTMENT_WHATSAPP',send_appointment_email:'APPOINTMENT_EMAIL'};
+/** Grupo del ejecutor que atiende la función: un grupo importado, una rama propia del panel o la ruta /api/live/action. */
+function executorOf(name){
+ for(const group of Object.values(executorGroups))if(loaded[group].has(name))return group;
+ if(new RegExp('item\\.name ?=== ?"'+name+'"|"'+name+'"').test(panelSource))return 'rama propia del panel';
+ if(panelConstants[name]&&panelSource.includes('item.name==='+panelConstants[name]))return 'rama propia del panel';
+ if(loaded.liveNames.has(name))return '/api/live/action';
+ return null;
+}
+const disconnected=[...names].filter(name=>!executorOf(name));
+assert.deepEqual(disconnected,[],'Herramientas declaradas sin ejecutor: '+disconnected.join(', '));
+for(const group of Object.values(executorGroups))for(const name of loaded[group])assert.ok(names.has(name),group+' atiende '+name+' pero no está en el catálogo');
+const voiceOnly=new Set(['voice_volume','show_microphone']);
 const {sections,patientTabs}=clinicCapabilities();
 const mapped=new Set([...sections,...patientTabs].flatMap(entry=>entry.operations||[]));
 for(const op of clinicOperationsTool.parameters.properties.operation.enum)assert.ok(mapped.has(op),op);
@@ -37,16 +62,17 @@ function row(title,allowed){lines.push('| '+title+' | '+roles.map(role=>allowed(
 row('Voz y chat',role=>['/api/live/session','/api/live/action','/api/niza/chat'].every(path=>!apiDenied(role,'POST',path)));
 for(const {screen} of sections)row('Menú · '+screen,role=>navAllowed(role,screen));
 for(const {screen} of patientTabs)row('Ficha · '+screen,role=>tabAllowed(role,screen));
-lines.push('','## Desde Inicio','',
- 'Con un paciente identificado se pueden consultar siete especialidades y listar registros de especialidad, pagos y cuotas. En implantes, imágenes y mediciones periodontales existentes se conserva la confirmación asociada a la clínica, paciente y versión. El alta de un examen periodontal independiente requiere ficha activa. Una ficha abierta distinta no se sustituye de forma implícita.');
+lines.push('','## Sin ficha abierta (Inicio, Agenda, Pacientes y demás secciones)','',
+ 'Con un paciente identificado se pueden consultar siete especialidades y listar registros de especialidad, pagos y cuotas desde cualquier sección sin ficha abierta (antes solo desde Inicio). En implantes, imágenes y mediciones periodontales existentes se conserva la confirmación asociada a la clínica, paciente y versión. Las preparaciones que solo existen dentro de la ficha (revisor de evoluciones, anamnesis, visor de imágenes, visita clínica) abren esa ficha como soporte aunque no se pidiera verla, salvo que haya un formulario en edición. Una escritura o confirmación nunca abre otra ficha para ejecutarse. Una ficha abierta distinta no se sustituye de forma implícita.');
 lines.push('','## Esquemas de sesión','',
  'Se indican los parámetros de primer nivel. El asterisco marca los obligatorios. Los parámetros anidados y sus restricciones se consultan en clinicalFunctions. Las opciones pueden variar por cuenta.',
- '', '| Función | Motores | Parámetros | Acciones declaradas |','|---|---|---|---|');
+ '', 'La columna Ejecutor indica qué código real atiende la llamada; el script falla si alguna queda sin conexión. Voz y chat comparten el mismo ejecutor, permisos y confirmaciones; el chat solo omite las dos funciones de audio.',
+ '', '| Función | Motores | Ejecutor | Voz | Chat | Parámetros | Acciones declaradas |','|---|---|---|---|---|---|---|');
 for(const {name,parameters:p} of catalog.sort((a,b)=>a.name.localeCompare(b.name))){
  const props=p.properties||{};
  const engines=NIZA_ENGINES.filter(e=>inEngine(name,e));
  const options=['action','operation','mode','destination'].flatMap(k=>props[k]?.enum||[]);
- lines.push('| `'+name+'` | '+(engines.length===3?'todos':engines.join(', '))+' | '+Object.keys(props).map(k=>k+(p.required?.includes(k)?'∗':'')).join(', ')+' | '+options.join(', ')+' |');
+ lines.push('| `'+name+'` | '+(engines.length===3?'todos':engines.join(', '))+' | '+executorOf(name)+' | Sí | '+(voiceOnly.has(name)?'No (audio)':'Sí')+' | '+Object.keys(props).map(k=>k+(p.required?.includes(k)?'∗':'')).join(', ')+' | '+options.join(', ')+' |');
 }
 lines.push('','## Controles de interfaz','',
  'Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y componentes reutilizados. Un control repetido por fila se cuenta una vez. La última columna señala controles sin texto hijo ni etiqueta explícita en el mismo nodo para revisión en navegador. Pueden tener una etiqueta externa. La interacción genérica depende de la visibilidad, el formulario activo y las protecciones de la aplicación.',

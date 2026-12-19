@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Equivalencia operativa de Niza · 19 de diciembre de 2026
+
+- Pedido de Luis: Niza debe poder hacer lo mismo que el profesional, por voz y por chat, sin bloqueos artificiales. Voz y chat ya comparten el mismo ejecutor, permisos y confirmaciones; `scripts/niza-coverage.mjs` ahora falla si una herramienta del catálogo queda sin ejecutor real y muestra la columna Ejecutor en docs/NIZA_COVERAGE.md.
+- Sin ficha abierta (Inicio, Agenda, Pacientes y demás secciones) Niza consulta especialidades, pagos y cuotas por ID; antes solo valía en Inicio. Las preparaciones que solo existen dentro de la ficha (revisor de evoluciones, anamnesis, visor de imágenes, visita) abren esa ficha como soporte aunque no se pidiera verla; antes respondían «esta operación necesita la ficha visible». Siguen sin cambio: una escritura o confirmación nunca abre otra ficha, una ficha abierta distinta no se reemplaza y un formulario en edición se conserva.
+- Regla de Luis (14-dic-2026) restituida: Niza nunca anula, elimina ni retira un pago. Se quitó `void_payment` de manage_patient_finance, la ruta /api/niza/payment-adjustments responde 403 a `void` y ningún control con «anular/eliminar/retirar… pago/abono» se pulsa, aunque haya confirmación. Corregir un pago con motivo y confirmación sigue disponible.
+- La pestaña Pagos de la ficha ya no está cerrada entera: Niza puede leerla, desplazarse e imprimir cartola o comprobante interno. Planificar cuotas, enviar enlace, registrar abono y ver presupuesto emitido siguen con sus herramientas propias.
+
 ## Niza desde Inicio · 19 de diciembre de 2026
 - Las consultas de especialidad usan el ID solicitado. Desde Inicio se listan pagos y registros de especialidad y se pueden revisar cambios en implantes, imágenes y mediciones periodontales. La confirmación de esos cambios se vincula al paciente, la clínica y el registro revisado. El examen periodontal nuevo sigue requiriendo ficha activa.
 - Se verifica la pantalla tras navegar. Configuración conserva el chat. El catálogo de operaciones se valida frente a las áreas y el inventario incluye una matriz de navegación por rol.

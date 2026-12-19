@@ -1462,8 +1462,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
                 const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
-                // En Inicio se resuelve el ID explícito. Nunca se usa la última ficha seleccionada.
-                const homeOperation = originSection==="Inicio" && !displayRequested && patientAtCall===undefined &&
+                // Sin ficha abierta (Inicio, Agenda, Pacientes…) se resuelve el ID explícito. Nunca se usa la última ficha seleccionada.
+                // Antes solo valía en Inicio: desde Agenda la misma consulta exigía abrir la ficha (19-dic-2026, equivalencia operativa).
+                const homeOperation = originSection!==undefined && originSection!=="Ficha clínica" && !displayRequested && patientAtCall===undefined &&
                   (["consult_specialty_record","manage_periodontal_reading","manage_implant_record","manage_patient_image"].includes(item.name) ||
                    (["manage_specialty_record","manage_patient_finance"].includes(item.name) && callArgs.action==="list"));
                 const homeTarget=()=>typeof readPatientId==="number" ? clinicalTargetRef.current?.(readPatientId) : undefined;
@@ -1471,8 +1472,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const currentHome=()=>{
                   const now=homeTarget();
                   return !!target && now?.scope===target.scope && now.name===target.name &&
-                    handoffScope.current===originScope && screenRef.current?.section==="Inicio" &&
-                    screenRef.current.patientId===undefined && orchestratorRef.current.isCurrent(operationEpoch) &&
+                    handoffScope.current===originScope && screenRef.current?.section===originSection &&
+                    screenRef.current?.patientId===undefined && orchestratorRef.current.isCurrent(operationEpoch) &&
                     channelRef.current===channel && channel.readyState==="open";
                 };
                 if(homeOperation && (!currentHome() || (item.name.startsWith("manage_") && callArgs.action!=="list" &&

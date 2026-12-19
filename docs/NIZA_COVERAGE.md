@@ -73,145 +73,147 @@ La tabla aplica las reglas de navegación de la interfaz. Una vista visible no c
 | Ficha · pagos | Sí | Sí | Sí | Sí | No |
 | Ficha · aranceles | Sí | Sí | Sí | No | No |
 
-## Desde Inicio
+## Sin ficha abierta (Inicio, Agenda, Pacientes y demás secciones)
 
-Con un paciente identificado se pueden consultar siete especialidades y listar registros de especialidad, pagos y cuotas. En implantes, imágenes y mediciones periodontales existentes se conserva la confirmación asociada a la clínica, paciente y versión. El alta de un examen periodontal independiente requiere ficha activa. Una ficha abierta distinta no se sustituye de forma implícita.
+Con un paciente identificado se pueden consultar siete especialidades y listar registros de especialidad, pagos y cuotas desde cualquier sección sin ficha abierta (antes solo desde Inicio). En implantes, imágenes y mediciones periodontales existentes se conserva la confirmación asociada a la clínica, paciente y versión. Las preparaciones que solo existen dentro de la ficha (revisor de evoluciones, anamnesis, visor de imágenes, visita clínica) abren esa ficha como soporte aunque no se pidiera verla, salvo que haya un formulario en edición. Una escritura o confirmación nunca abre otra ficha para ejecutarse. Una ficha abierta distinta no se sustituye de forma implícita.
 
 ## Esquemas de sesión
 
 Se indican los parámetros de primer nivel. El asterisco marca los obligatorios. Los parámetros anidados y sus restricciones se consultan en clinicalFunctions. Las opciones pueden variar por cuenta.
 
-| Función | Motores | Parámetros | Acciones declaradas |
-|---|---|---|---|
-| `adjust_image` | todos | action∗, percent, confirmationId | center, in, out, reset, set |
-| `agenda_confirmations` | todos | day, from, to, professional, offset, responseOffset, responseVersion, confirmationId |  |
-| `amend_clinical_review` | clinico | patientId∗, reviewId∗, transcript∗, confirmationId |  |
-| `append_clinical_evolution` | clinico | patientId∗, fullName∗, identityBirthDate, identityRut, clinicalDate, title, body∗, sourceDocumentId, requestId, confirmed∗, confirmationId |  |
-| `apply_budget_protocol` | gestion | patientId∗, revision∗, protocolId∗, confirmationId |  |
-| `assess_reviewed_regimen` | clinico | drug∗, indication∗, presentation∗, confirmationId |  |
-| `cancel_agenda_event` | gestion | agendaRef∗, day∗, time∗, title, action∗, confirmed∗, confirmationId | cancelar, eliminar |
-| `cancel_app_appointment` | gestion | appointmentId∗, patientId∗, fullName∗, identityRut, identityBirthDate, confirmed∗, confirmationId |  |
-| `choose_option` | todos | ref, label, context, option∗, confirmationId |  |
-| `click` | todos | ref, label, context, double, hover, confirmationId |  |
-| `clinical_preferences` | todos | action∗, kind, phrase, replacement, confirmationId | list, remember, observe, forget |
-| `close_budget_preview` | gestion | patientId∗, budgetId∗, confirmationId |  |
-| `close_window` | todos | confirmationId |  |
-| `complete_budget_treatment` | todos | patientId∗, budgetId∗, treatmentRef∗, doneOn∗, confirmationId |  |
-| `consult_clinical_catalog` | clinico | catalog∗, query∗, confirmationId |  |
-| `consult_dental_knowledge` | clinico | query∗, confirmationId |  |
-| `consult_patient_sequence` | todos | patientId∗, steps∗, confirmationId |  |
-| `consult_reviewed_regimen` | clinico | drug∗, indication∗, presentation∗, confirmationId |  |
-| `consult_speakdent_manual` | todos | query, confirmationId |  |
-| `consult_specialty_record` | clinico | patientId∗, specialty∗, tooth, numbering, offset, confirmationId |  |
-| `consult_vademecum` | clinico | farmaco, escenario, anestesico, via, edad_anos, peso_kg, alergias_dichas, medicamentos_dichos, condiciones_dichas, confirmationId |  |
-| `coordinate_clinical_visit` | todos | patientId∗, action∗, steps, confirmationId | start, status, skip, finish |
-| `create_agenda_block` | gestion | day∗, start∗, end∗, scope∗, boxId, professionalId, reason∗, note, repeat, until, boxName∗, previewToken∗, confirmed∗, confirmationId |  |
-| `create_appointment` | gestion | patientId, newPatient, phone, differentPerson, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes∗, reason∗, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
-| `create_reminder` | gestion | text∗, eventDate, daysBefore, time, frequency, everyHours, everyDays, patientId, patientName, note, repeatEvent, confirmationId |  |
-| `delete_reminder` | gestion | id∗, confirmationId |  |
-| `discard_budget_draft` | gestion | patientId∗, confirmationId |  |
-| `edit_budget_draft` | gestion | patientId∗, revision∗, operation∗, title, index, row, confirmationId | title, add, update, remove |
-| `fill_clinical_document` | todos | patientId, newDraft, list, kind∗, medications, removeMedication, instrucciones, prescripcion, diagnostico, examenes, motivo, observaciones, vigencia, templateId, procedimiento, descripcion, riesgos, alternativas, declaracion, skip, save, allowIncompleteDraft, expectedRevision, emit, print, downloadPdf, email, documentId, confirmationId |  |
-| `fill_field` | todos | label∗, text∗, confirmationId |  |
-| `fill_form` | clinico, gestion | section, dictado, respuesta, target, fields, skip, append, finish, confirmationId |  |
-| `fill_new_patient_form` | todos | name, rut, documentType, occupation, gender, maritalStatus, nationality, education, documentCountry, birthDate, phone, email, reason, skip, save, resume, differentPerson, confirmationId |  |
-| `find_evolutions_by_date` | clinico | clinicalDate∗, patientId, afterId, responseOffset, responseVersion, confirmationId |  |
-| `find_patient` | todos | query∗, responseOffset, responseVersion, confirmationId |  |
-| `get_appointment_availability` | gestion | day, time, minutes, boxesOnly, responseOffset, responseVersion, confirmationId |  |
-| `get_budget_draft` | gestion | patientId∗, confirmationId |  |
-| `get_cash_status` | gestion | confirmationId |  |
-| `get_clinical_review_plan` | clinico | patientId∗, reviewId∗, confirmationId |  |
-| `get_clinical_review_status` | clinico | patientId∗, reviewId∗, confirmationId |  |
-| `get_current_evolution_draft` | clinico | confirmationId |  |
-| `get_dental_chart` | clinico | patientId∗, responseOffset, responseVersion, confirmationId |  |
-| `get_evolution` | clinico | patientId∗, evolutionId∗, responseOffset, responseVersion, confirmationId |  |
-| `get_evolution_guide` | clinico | confirmationId |  |
-| `get_patient_record` | todos | patientId∗, responseOffset, responseVersion, confirmationId |  |
-| `get_screen_state` | todos | confirmationId |  |
-| `import_clinical_records` | todos | numbering, confirmationId |  |
-| `list_agenda` | gestion | from, to, patientId, query, offset, professional, includeCancelled, confirmation, priorityOnly, responseOffset, responseVersion, confirmationId |  |
-| `list_agenda_blocks` | gestion | from∗, to∗, offset, responseOffset, responseVersion, confirmationId |  |
-| `list_app_appointments` | gestion | day∗, patientId, responseOffset, responseVersion, confirmationId |  |
-| `list_budget_protocols` | gestion | confirmationId |  |
-| `list_budget_treatments` | clinico, gestion | patientId∗, clinicalDate, responseOffset, responseVersion, confirmationId |  |
-| `list_buttons` | todos | query, confirmationId |  |
-| `list_call_lists` | gestion | list, months, limit, confirmationId |  |
-| `list_clinical_documents` | todos | patientId∗, kind, offset, confirmationId |  |
-| `list_consent_templates` | todos | query, confirmationId |  |
-| `list_local_printers` | todos | confirmationId |  |
-| `list_patient_budgets` | todos | patientId∗, budgetId, confirmationId |  |
-| `list_patient_evolutions` | clinico | patientId∗, fromDate, toDate, cursor, responseOffset, responseVersion, confirmationId |  |
-| `list_patient_images` | clinico | patientId∗, kind, limit, offset, responseOffset, responseVersion, confirmationId |  |
-| `list_patient_payments` | gestion | patientId∗, limit, offset, responseOffset, responseVersion, confirmationId |  |
-| `list_received_imaging` | clinico | query, limit, offset, responseOffset, responseVersion, confirmationId |  |
-| `list_received_medical` | clinico | query, limit, offset, responseOffset, responseVersion, confirmationId |  |
-| `list_reminders` | gestion | confirmationId |  |
-| `list_team` | todos | confirmationId |  |
-| `look_at_screen` | todos | query, all, confirmationId |  |
-| `manage_clinic_operations` | todos | action∗, area, operation, fields, screen, offset, patientId, reviewId, month, year, professional, confirmationId | list, prepare, apply, capabilities, patient_delete, contact_mark, professional_create, professional_update, professional_delete, mail_settings, control_create, control_update, control_delete, cash_open, cash_movement, cash_void, cash_close, tariff_price, tariff_catalog, tariff_preference, tariff_custom_create, tariff_custom_update, tariff_custom_delete, inbox_classify, inbox_discard, inbox_assign, inventory_item, inventory_movement, numbering_update, clinic_update, box_create, box_update, schedule_save, schedule_delete, digest_update, digest_send, payment_link, profile_update, team_invite, team_resend, team_role, team_revoke |
-| `manage_clinical_document` | todos | patientId∗, documentId∗, operation∗, content, confirmationId | update, replace, delete, annul |
-| `manage_implant_record` | clinico | patientId∗, operation∗, implantId, fields, phase, date, text, imageId, view, confirmationId | create, update, stage, removeStage, note, linkImage, unlinkImage, delete |
-| `manage_patient_finance` | gestion | patientId∗, action∗, operation, paymentId, budgetId, reason, changes, reviewId, offset, confirmationId | list, prepare, apply, edit_payment, void_payment, plan_installments, save_link, send_link |
-| `manage_patient_image` | clinico | patientId∗, imageId∗, operation∗, metadata, confirmationId | update, delete |
-| `manage_periodontal_reading` | clinico | patientId∗, examId, toothFDI, offset, operation∗, reading, confirmationId | list, update, remove |
-| `manage_specialty_record` | clinico | patientId∗, action∗, specialty∗, operation, recordId, childId, tooth, numbering, changes, reviewId, confirmationId | list, prepare, apply, create, update, add_session, add_control, update_plan, update_diagnosis, update_control, delete_control, update_session, delete_session, create_template, update_template, delete_template, finish, reopen, delete, create_link, create_folder |
-| `mark_teeth` | clinico | patientId, fullName∗, identityBirthDate, identityRut, changes∗, confirmationId |  |
-| `move_agenda_event` | gestion | agendaRef∗, day∗, time∗, newDay∗, newTime∗, minutes, confirmed∗, confirmationId |  |
-| `move_app_appointment` | gestion | appointmentId∗, patientId∗, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
-| `open_agenda_date` | todos | day∗, view∗, confirmationId |  |
-| `open_budget_draft` | todos | patientId∗, budgetId, title, confirmationId |  |
-| `open_patient_record` | todos | patientId∗, tab, evolutionIds, expandAll, imageId, tooth, numbering, confirmationId |  |
-| `open_payment_receipt_scanner` | gestion | patientId∗, budgetId∗, confirmationId |  |
-| `open_received_file` | todos | imageId∗, mode∗, confirmationId | imagen, medico |
-| `open_section` | todos | section∗, confirmationId |  |
-| `output_budget_pdf` | gestion | patientId∗, budgetId∗, mode∗, destination∗, confirmationId | detailed, total, no-prices, printer, pdf |
-| `prepare_appointment_whatsapp` | gestion | agendaRef∗, patientId∗, day∗, time∗, confirmationId |  |
-| `prepare_budget_email` | gestion | patientId∗, budgetId∗, confirmationId |  |
-| `prepare_budget_payment` | gestion | patientId∗, budgetId∗, amount∗, method∗, paidOn, concept, items, confirmationId |  |
-| `press_button` | todos | label∗, context, answer, confirmationId |  |
-| `press_key` | todos | key∗, ref, confirmationId |  |
-| `preview_agenda_block` | gestion | day∗, start∗, end∗, scope∗, boxId, professionalId, reason∗, note, repeat, until, responseOffset, responseVersion, confirmationId |  |
-| `preview_budget_pdf` | gestion | patientId∗, budgetId∗, mode∗, confirmationId | detailed, total, no-prices |
-| `print_local_document` | todos | patientId∗, documentId∗, printerName∗, copies, confirmationId |  |
-| `read_clinical_file` | todos | source∗, patientId, imageId, inboxId, offset, version, ocr, entryIndex, archiveVersion, confirmationId |  |
-| `read_patient_anamnesis` | todos | patientId∗, confirmationId |  |
-| `register_budget_payment` | gestion | patientId∗, reviewId∗, confirmationId |  |
-| `remove_agenda_block` | gestion | blockId∗, revision∗, removeScope∗, occurrenceDay, day∗, start∗, end∗, reason∗, repeat∗, until, boxName∗, confirmed∗, confirmationId |  |
-| `remove_existing_evolution` | clinico | patientId∗, evolutionId∗, mode∗, reason, expectedBody∗, expectedTitle∗, confirmationId | annul, delete |
-| `rename_patient` | todos | patientId∗, expectedName∗, name∗, confirmationId |  |
-| `resolve_clinical_context` | todos | patientId∗, intent∗, tooth, numbering, surfaces, budgetId, amount, unit, confirmationId |  |
-| `review_clinical_alerts` | todos | patientId∗, body, clinicalDate, teeth, confirmationId |  |
-| `review_patient_image` | clinico | patientId∗, imageId∗, mode∗, confirmationId | recover, photo_quality, clinical_description |
-| `revise_current_draft` | clinico | expectedRevision∗, body∗, title, confirmationId |  |
-| `revise_existing_evolution` | clinico | patientId∗, evolutionId∗, expectedBody∗, body∗, title, confirmationId |  |
-| `save_budget_draft` | gestion | patientId∗, revision∗, allowUndefinedValues, confirmationId |  |
-| `save_clinical_review` | clinico | patientId∗, reviewId∗, revision∗, confirmationId |  |
-| `save_periodontal_exam` | clinico | patientId∗, fullName∗, identityBirthDate, identityRut, teeth∗, epb, classification, confirmed∗, confirmationId |  |
-| `save_reviewed_evolution` | clinico | expectedRevision∗, confirmationId |  |
-| `scroll_screen` | todos | direction, ref, confirmationId |  |
-| `search_agenda_availability` | gestion | from∗, to∗, minutes, boxId, professionalId, offset, limit, responseOffset, responseVersion, confirmationId |  |
-| `search_budget_tariffs` | gestion | query∗, confirmationId |  |
-| `select_option` | todos | label∗, option∗, confirmationId |  |
-| `send_appointment_email` | gestion | agendaRef∗, patientId∗, day∗, time∗, confirmationId |  |
-| `send_budget_email` | gestion | patientId∗, budgetId∗, reviewId∗, confirmationId |  |
-| `set_appointment_status` | gestion | agendaRef∗, day∗, time∗, status, priority, note, remindDays, confirmationId |  |
-| `set_tooth_status` | clinico | patientId∗, fullName∗, identityBirthDate, identityRut, toothFDI∗, status∗, remove, crownMaterial, crownShade, missingReason, confirmed∗, confirmationId |  |
-| `set_tooth_surface` | clinico | patientId∗, fullName∗, identityBirthDate, identityRut, toothFDI∗, surface∗, finding∗, confirmed∗, confirmationId |  |
-| `shift_agenda` | todos | direction∗, unit∗, confirmationId |  |
-| `show_app` | todos | confirmationId |  |
-| `show_budget_draft` | gestion | patientId∗, confirmationId |  |
-| `show_microphone` | todos | confirmationId |  |
-| `structure_clinical_evolution` | clinico | patientId∗, fullName∗, transcript∗, clinicalDate, confirmationId |  |
-| `structure_document_dictation` | clinico | patientId, kind∗, transcript∗, confirmationId |  |
-| `structure_patient_anamnesis` | clinico | patientId∗, transcript∗, mode∗, confirmationId | interview, dictation |
-| `track_patient_tasks` | todos | patientId∗, action∗, tasks, confirmationId | start, status, skip, clear |
-| `type_text` | todos | ref, label, context, text, mode, enter, confirmationId | replace, append, clear |
-| `update_patient_contact` | gestion | patientId∗, fullName∗, identityBirthDate, identityRut, rut, documentType, documentCountry, phone, email, confirmed∗, confirmationId |  |
-| `update_reminder` | gestion | id∗, text, eventDate, daysBefore, time, frequency, everyHours, everyDays, patientId, patientName, note, repeatEvent, status, snoozeMinutes, confirmationId |  |
-| `upload_cadcam_file` | todos | patientId∗, kind∗, storage, metadata, confirmationId |  |
-| `upload_patient_image` | clinico | patientId∗, kind∗, tooth∗, note∗, confirmationId |  |
-| `voice_volume` | todos | action∗, percent, confirmationId | up, down, reset, set |
-| `zoom_screen` | todos | action∗, percent, confirmationId | in, out, reset, set |
+La columna Ejecutor indica qué código real atiende la llamada; el script falla si alguna queda sin conexión. Voz y chat comparten el mismo ejecutor, permisos y confirmaciones; el chat solo omite las dos funciones de audio.
+
+| Función | Motores | Ejecutor | Voz | Chat | Parámetros | Acciones declaradas |
+|---|---|---|---|---|---|---|
+| `adjust_image` | todos | liveUiNames | Sí | Sí | action∗, percent, confirmationId | center, in, out, reset, set |
+| `agenda_confirmations` | todos | rama propia del panel | Sí | Sí | day, from, to, professional, offset, responseOffset, responseVersion, confirmationId |  |
+| `amend_clinical_review` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, transcript∗, confirmationId |  |
+| `append_clinical_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, clinicalDate, title, body∗, sourceDocumentId, requestId, confirmed∗, confirmationId |  |
+| `apply_budget_protocol` | gestion | liveBudgetNames | Sí | Sí | patientId∗, revision∗, protocolId∗, confirmationId |  |
+| `assess_reviewed_regimen` | clinico | liveVademecumNames | Sí | Sí | drug∗, indication∗, presentation∗, confirmationId |  |
+| `cancel_agenda_event` | gestion | /api/live/action | Sí | Sí | agendaRef∗, day∗, time∗, title, action∗, confirmed∗, confirmationId | cancelar, eliminar |
+| `cancel_app_appointment` | gestion | /api/live/action | Sí | Sí | appointmentId∗, patientId∗, fullName∗, identityRut, identityBirthDate, confirmed∗, confirmationId |  |
+| `choose_option` | todos | liveUiNames | Sí | Sí | ref, label, context, option∗, confirmationId |  |
+| `click` | todos | liveUiNames | Sí | Sí | ref, label, context, double, hover, confirmationId |  |
+| `clinical_preferences` | todos | rama propia del panel | Sí | Sí | action∗, kind, phrase, replacement, confirmationId | list, remember, observe, forget |
+| `close_budget_preview` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, confirmationId |  |
+| `close_window` | todos | liveUiNames | Sí | Sí | confirmationId |  |
+| `complete_budget_treatment` | todos | rama propia del panel | Sí | Sí | patientId∗, budgetId∗, treatmentRef∗, doneOn∗, confirmationId |  |
+| `consult_clinical_catalog` | clinico | liveSpecialistNames | Sí | Sí | catalog∗, query∗, confirmationId |  |
+| `consult_dental_knowledge` | clinico | liveSpecialistNames | Sí | Sí | query∗, confirmationId |  |
+| `consult_patient_sequence` | todos | rama propia del panel | Sí | Sí | patientId∗, steps∗, confirmationId |  |
+| `consult_reviewed_regimen` | clinico | liveVademecumNames | Sí | Sí | drug∗, indication∗, presentation∗, confirmationId |  |
+| `consult_speakdent_manual` | todos | liveManualNames | Sí | Sí | query, confirmationId |  |
+| `consult_specialty_record` | clinico | rama propia del panel | Sí | Sí | patientId∗, specialty∗, tooth, numbering, offset, confirmationId |  |
+| `consult_vademecum` | clinico | liveVademecumNames | Sí | Sí | farmaco, escenario, anestesico, via, edad_anos, peso_kg, alergias_dichas, medicamentos_dichos, condiciones_dichas, confirmationId |  |
+| `coordinate_clinical_visit` | todos | rama propia del panel | Sí | Sí | patientId∗, action∗, steps, confirmationId | start, status, skip, finish |
+| `create_agenda_block` | gestion | rama propia del panel | Sí | Sí | day∗, start∗, end∗, scope∗, boxId, professionalId, reason∗, note, repeat, until, boxName∗, previewToken∗, confirmed∗, confirmationId |  |
+| `create_appointment` | gestion | rama propia del panel | Sí | Sí | patientId, newPatient, phone, differentPerson, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes∗, reason∗, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
+| `create_reminder` | gestion | liveReminderNames | Sí | Sí | text∗, eventDate, daysBefore, time, frequency, everyHours, everyDays, patientId, patientName, note, repeatEvent, confirmationId |  |
+| `delete_reminder` | gestion | liveReminderNames | Sí | Sí | id∗, confirmationId |  |
+| `discard_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, confirmationId |  |
+| `edit_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, revision∗, operation∗, title, index, row, confirmationId | title, add, update, remove |
+| `fill_clinical_document` | todos | liveDocumentNames | Sí | Sí | patientId, newDraft, list, kind∗, medications, removeMedication, instrucciones, prescripcion, diagnostico, examenes, motivo, observaciones, vigencia, templateId, procedimiento, descripcion, riesgos, alternativas, declaracion, skip, save, allowIncompleteDraft, expectedRevision, emit, print, downloadPdf, email, documentId, confirmationId |  |
+| `fill_field` | todos | liveUiNames | Sí | Sí | label∗, text∗, confirmationId |  |
+| `fill_form` | clinico, gestion | liveUiNames | Sí | Sí | section, dictado, respuesta, target, fields, skip, append, finish, confirmationId |  |
+| `fill_new_patient_form` | todos | livePatientNames | Sí | Sí | name, rut, documentType, occupation, gender, maritalStatus, nationality, education, documentCountry, birthDate, phone, email, reason, skip, save, resume, differentPerson, confirmationId |  |
+| `find_evolutions_by_date` | clinico | /api/live/action | Sí | Sí | clinicalDate∗, patientId, afterId, responseOffset, responseVersion, confirmationId |  |
+| `find_patient` | todos | rama propia del panel | Sí | Sí | query∗, responseOffset, responseVersion, confirmationId |  |
+| `get_appointment_availability` | gestion | /api/live/action | Sí | Sí | day, time, minutes, boxesOnly, responseOffset, responseVersion, confirmationId |  |
+| `get_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, confirmationId |  |
+| `get_cash_status` | gestion | liveAdminNames | Sí | Sí | confirmationId |  |
+| `get_clinical_review_plan` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, confirmationId |  |
+| `get_clinical_review_status` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, confirmationId |  |
+| `get_current_evolution_draft` | clinico | rama propia del panel | Sí | Sí | confirmationId |  |
+| `get_dental_chart` | clinico | /api/live/action | Sí | Sí | patientId∗, responseOffset, responseVersion, confirmationId |  |
+| `get_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, evolutionId∗, responseOffset, responseVersion, confirmationId |  |
+| `get_evolution_guide` | clinico | rama propia del panel | Sí | Sí | confirmationId |  |
+| `get_patient_record` | todos | rama propia del panel | Sí | Sí | patientId∗, responseOffset, responseVersion, confirmationId |  |
+| `get_screen_state` | todos | liveScreenNames | Sí | Sí | confirmationId |  |
+| `import_clinical_records` | todos | nizaFileNames | Sí | Sí | numbering, confirmationId |  |
+| `list_agenda` | gestion | rama propia del panel | Sí | Sí | from, to, patientId, query, offset, professional, includeCancelled, confirmation, priorityOnly, responseOffset, responseVersion, confirmationId |  |
+| `list_agenda_blocks` | gestion | /api/live/action | Sí | Sí | from∗, to∗, offset, responseOffset, responseVersion, confirmationId |  |
+| `list_app_appointments` | gestion | /api/live/action | Sí | Sí | day∗, patientId, responseOffset, responseVersion, confirmationId |  |
+| `list_budget_protocols` | gestion | liveBudgetNames | Sí | Sí | confirmationId |  |
+| `list_budget_treatments` | clinico, gestion | /api/live/action | Sí | Sí | patientId∗, clinicalDate, responseOffset, responseVersion, confirmationId |  |
+| `list_buttons` | todos | liveUiNames | Sí | Sí | query, confirmationId |  |
+| `list_call_lists` | gestion | liveAdminNames | Sí | Sí | list, months, limit, confirmationId |  |
+| `list_clinical_documents` | todos | rama propia del panel | Sí | Sí | patientId∗, kind, offset, confirmationId |  |
+| `list_consent_templates` | todos | rama propia del panel | Sí | Sí | query, confirmationId |  |
+| `list_local_printers` | todos | localPrintNames | Sí | Sí | confirmationId |  |
+| `list_patient_budgets` | todos | liveBudgetNames | Sí | Sí | patientId∗, budgetId, confirmationId |  |
+| `list_patient_evolutions` | clinico | /api/live/action | Sí | Sí | patientId∗, fromDate, toDate, cursor, responseOffset, responseVersion, confirmationId |  |
+| `list_patient_images` | clinico | /api/live/action | Sí | Sí | patientId∗, kind, limit, offset, responseOffset, responseVersion, confirmationId |  |
+| `list_patient_payments` | gestion | /api/live/action | Sí | Sí | patientId∗, limit, offset, responseOffset, responseVersion, confirmationId |  |
+| `list_received_imaging` | clinico | /api/live/action | Sí | Sí | query, limit, offset, responseOffset, responseVersion, confirmationId |  |
+| `list_received_medical` | clinico | /api/live/action | Sí | Sí | query, limit, offset, responseOffset, responseVersion, confirmationId |  |
+| `list_reminders` | gestion | liveReminderNames | Sí | Sí | confirmationId |  |
+| `list_team` | todos | liveTeamNames | Sí | Sí | confirmationId |  |
+| `look_at_screen` | todos | liveUiNames | Sí | Sí | query, all, confirmationId |  |
+| `manage_clinic_operations` | todos | clinicOperationsNames | Sí | Sí | action∗, area, operation, fields, screen, offset, patientId, reviewId, month, year, professional, confirmationId | list, prepare, apply, capabilities, patient_delete, contact_mark, professional_create, professional_update, professional_delete, mail_settings, control_create, control_update, control_delete, cash_open, cash_movement, cash_void, cash_close, tariff_price, tariff_catalog, tariff_preference, tariff_custom_create, tariff_custom_update, tariff_custom_delete, inbox_classify, inbox_discard, inbox_assign, inventory_item, inventory_movement, numbering_update, clinic_update, box_create, box_update, schedule_save, schedule_delete, digest_update, digest_send, payment_link, profile_update, team_invite, team_resend, team_role, team_revoke |
+| `manage_clinical_document` | todos | recordManagementNames | Sí | Sí | patientId∗, documentId∗, operation∗, content, confirmationId | update, replace, delete, annul |
+| `manage_implant_record` | clinico | recordManagementNames | Sí | Sí | patientId∗, operation∗, implantId, fields, phase, date, text, imageId, view, confirmationId | create, update, stage, removeStage, note, linkImage, unlinkImage, delete |
+| `manage_patient_finance` | gestion | rama propia del panel | Sí | Sí | patientId∗, action∗, operation, paymentId, budgetId, reason, changes, reviewId, offset, confirmationId | list, prepare, apply, edit_payment, plan_installments, save_link, send_link |
+| `manage_patient_image` | clinico | recordManagementNames | Sí | Sí | patientId∗, imageId∗, operation∗, metadata, confirmationId | update, delete |
+| `manage_periodontal_reading` | clinico | recordManagementNames | Sí | Sí | patientId∗, examId, toothFDI, offset, operation∗, reading, confirmationId | list, update, remove |
+| `manage_specialty_record` | clinico | rama propia del panel | Sí | Sí | patientId∗, action∗, specialty∗, operation, recordId, childId, tooth, numbering, changes, reviewId, confirmationId | list, prepare, apply, create, update, add_session, add_control, update_plan, update_diagnosis, update_control, delete_control, update_session, delete_session, create_template, update_template, delete_template, finish, reopen, delete, create_link, create_folder |
+| `mark_teeth` | clinico | liveChartNames | Sí | Sí | patientId, fullName∗, identityBirthDate, identityRut, changes∗, confirmationId |  |
+| `move_agenda_event` | gestion | /api/live/action | Sí | Sí | agendaRef∗, day∗, time∗, newDay∗, newTime∗, minutes, confirmed∗, confirmationId |  |
+| `move_app_appointment` | gestion | /api/live/action | Sí | Sí | appointmentId∗, patientId∗, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
+| `open_agenda_date` | todos | liveNavigationNames | Sí | Sí | day∗, view∗, confirmationId |  |
+| `open_budget_draft` | todos | liveBudgetNames | Sí | Sí | patientId∗, budgetId, title, confirmationId |  |
+| `open_patient_record` | todos | liveNavigationNames | Sí | Sí | patientId∗, tab, evolutionIds, expandAll, imageId, tooth, numbering, confirmationId |  |
+| `open_payment_receipt_scanner` | gestion | liveBudgetNames | Sí | Sí | patientId∗, budgetId∗, confirmationId |  |
+| `open_received_file` | todos | liveNavigationNames | Sí | Sí | imageId∗, mode∗, confirmationId | imagen, medico |
+| `open_section` | todos | liveNavigationNames | Sí | Sí | section∗, confirmationId |  |
+| `output_budget_pdf` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, mode∗, destination∗, confirmationId | detailed, total, no-prices, printer, pdf |
+| `prepare_appointment_whatsapp` | gestion | rama propia del panel | Sí | Sí | agendaRef∗, patientId∗, day∗, time∗, confirmationId |  |
+| `prepare_budget_email` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, confirmationId |  |
+| `prepare_budget_payment` | gestion | liveBudgetNames | Sí | Sí | patientId∗, budgetId∗, amount∗, method∗, paidOn, concept, items, confirmationId |  |
+| `press_button` | todos | liveUiNames | Sí | Sí | label∗, context, answer, confirmationId |  |
+| `press_key` | todos | liveUiNames | Sí | Sí | key∗, ref, confirmationId |  |
+| `preview_agenda_block` | gestion | /api/live/action | Sí | Sí | day∗, start∗, end∗, scope∗, boxId, professionalId, reason∗, note, repeat, until, responseOffset, responseVersion, confirmationId |  |
+| `preview_budget_pdf` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, mode∗, confirmationId | detailed, total, no-prices |
+| `print_local_document` | todos | localPrintNames | Sí | Sí | patientId∗, documentId∗, printerName∗, copies, confirmationId |  |
+| `read_clinical_file` | todos | nizaFileNames | Sí | Sí | source∗, patientId, imageId, inboxId, offset, version, ocr, entryIndex, archiveVersion, confirmationId |  |
+| `read_patient_anamnesis` | todos | nizaFileNames | Sí | Sí | patientId∗, confirmationId |  |
+| `register_budget_payment` | gestion | liveBudgetNames | Sí | Sí | patientId∗, reviewId∗, confirmationId |  |
+| `remove_agenda_block` | gestion | rama propia del panel | Sí | Sí | blockId∗, revision∗, removeScope∗, occurrenceDay, day∗, start∗, end∗, reason∗, repeat∗, until, boxName∗, confirmed∗, confirmationId |  |
+| `remove_existing_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, evolutionId∗, mode∗, reason, expectedBody∗, expectedTitle∗, confirmationId | annul, delete |
+| `rename_patient` | todos | livePatientNames | Sí | Sí | patientId∗, expectedName∗, name∗, confirmationId |  |
+| `resolve_clinical_context` | todos | rama propia del panel | Sí | Sí | patientId∗, intent∗, tooth, numbering, surfaces, budgetId, amount, unit, confirmationId |  |
+| `review_clinical_alerts` | todos | rama propia del panel | Sí | Sí | patientId∗, body, clinicalDate, teeth, confirmationId |  |
+| `review_patient_image` | clinico | liveSpecialistNames | Sí | Sí | patientId∗, imageId∗, mode∗, confirmationId | recover, photo_quality, clinical_description |
+| `revise_current_draft` | clinico | rama propia del panel | Sí | Sí | expectedRevision∗, body∗, title, confirmationId |  |
+| `revise_existing_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, evolutionId∗, expectedBody∗, body∗, title, confirmationId |  |
+| `save_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, revision∗, allowUndefinedValues, confirmationId |  |
+| `save_clinical_review` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, revision∗, confirmationId |  |
+| `save_periodontal_exam` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, teeth∗, epb, classification, confirmed∗, confirmationId |  |
+| `save_reviewed_evolution` | clinico | rama propia del panel | Sí | Sí | expectedRevision∗, confirmationId |  |
+| `scroll_screen` | todos | liveUiNames | Sí | Sí | direction, ref, confirmationId |  |
+| `search_agenda_availability` | gestion | /api/live/action | Sí | Sí | from∗, to∗, minutes, boxId, professionalId, offset, limit, responseOffset, responseVersion, confirmationId |  |
+| `search_budget_tariffs` | gestion | liveBudgetNames | Sí | Sí | query∗, confirmationId |  |
+| `select_option` | todos | liveUiNames | Sí | Sí | label∗, option∗, confirmationId |  |
+| `send_appointment_email` | gestion | rama propia del panel | Sí | Sí | agendaRef∗, patientId∗, day∗, time∗, confirmationId |  |
+| `send_budget_email` | gestion | liveBudgetDeliveryNames | Sí | Sí | patientId∗, budgetId∗, reviewId∗, confirmationId |  |
+| `set_appointment_status` | gestion | /api/live/action | Sí | Sí | agendaRef∗, day∗, time∗, status, priority, note, remindDays, confirmationId |  |
+| `set_tooth_status` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, toothFDI∗, status∗, remove, crownMaterial, crownShade, missingReason, confirmed∗, confirmationId |  |
+| `set_tooth_surface` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, toothFDI∗, surface∗, finding∗, confirmed∗, confirmationId |  |
+| `shift_agenda` | todos | liveNavigationNames | Sí | Sí | direction∗, unit∗, confirmationId |  |
+| `show_app` | todos | liveViewNames | Sí | Sí | confirmationId |  |
+| `show_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId∗, confirmationId |  |
+| `show_microphone` | todos | liveViewNames | Sí | No (audio) | confirmationId |  |
+| `structure_clinical_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, transcript∗, clinicalDate, confirmationId |  |
+| `structure_document_dictation` | clinico | liveSpecialistNames | Sí | Sí | patientId, kind∗, transcript∗, confirmationId |  |
+| `structure_patient_anamnesis` | clinico | liveSpecialistNames | Sí | Sí | patientId∗, transcript∗, mode∗, confirmationId | interview, dictation |
+| `track_patient_tasks` | todos | rama propia del panel | Sí | Sí | patientId∗, action∗, tasks, confirmationId | start, status, skip, clear |
+| `type_text` | todos | liveUiNames | Sí | Sí | ref, label, context, text, mode, enter, confirmationId | replace, append, clear |
+| `update_patient_contact` | gestion | /api/live/action | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, rut, documentType, documentCountry, phone, email, confirmed∗, confirmationId |  |
+| `update_reminder` | gestion | liveReminderNames | Sí | Sí | id∗, text, eventDate, daysBefore, time, frequency, everyHours, everyDays, patientId, patientName, note, repeatEvent, status, snoozeMinutes, confirmationId |  |
+| `upload_cadcam_file` | todos | nizaFileNames | Sí | Sí | patientId∗, kind∗, storage, metadata, confirmationId |  |
+| `upload_patient_image` | clinico | rama propia del panel | Sí | Sí | patientId∗, kind∗, tooth∗, note∗, confirmationId |  |
+| `voice_volume` | todos | liveUiNames | Sí | No (audio) | action∗, percent, confirmationId | up, down, reset, set |
+| `zoom_screen` | todos | liveUiNames | Sí | Sí | action∗, percent, confirmationId | in, out, reset, set |
 
 ## Controles de interfaz
 
@@ -253,11 +255,13 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/clinical-dictation.tsx | 37 | 36 | 9 | 19 |
 | components/clinical-guidance.tsx | 2 | 0 | 0 | 1 |
 | components/clinical-module-menu.tsx | 2 | 0 | 0 | 1 |
+| components/clinical-voice-assistant.tsx | 7 | 1 | 0 | 0 |
 | components/code-scanner.tsx | 2 | 1 | 0 | 1 |
 | components/configuracion-panel.tsx | 3 | 2 | 0 | 2 |
 | components/consent-signing.tsx | 8 | 5 | 0 | 3 |
 | components/consent-template-picker.tsx | 2 | 0 | 0 | 2 |
 | components/contact-dialog.tsx | 5 | 1 | 0 | 3 |
+| components/contact-inbox.tsx | 6 | 1 | 0 | 5 |
 | components/controls-section.tsx | 1 | 0 | 0 | 1 |
 | components/country-phone-input.tsx | 0 | 1 | 1 | 0 |
 | components/create-prestacion-dialog.tsx | 3 | 5 | 2 | 3 |
@@ -290,9 +294,12 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/inventory-panel.tsx | 10 | 10 | 2 | 9 |
 | components/medication-search.tsx | 0 | 1 | 0 | 0 |
 | components/next-controls.tsx | 12 | 6 | 2 | 7 |
+| components/niza-allocation-panel.tsx | 6 | 4 | 0 | 2 |
+| components/niza-developer-panel.tsx | 3 | 0 | 0 | 2 |
 | components/niza-diagnostic-history.tsx | 1 | 0 | 0 | 1 |
 | components/niza-diagnostic-recovery.tsx | 3 | 0 | 0 | 1 |
 | components/niza-diagnostics.tsx | 4 | 0 | 0 | 1 |
+| components/niza-voice-models-panel.tsx | 3 | 4 | 4 | 5 |
 | components/note-dialog.tsx | 3 | 2 | 0 | 2 |
 | components/odontogram-date-bar.tsx | 2 | 0 | 0 | 1 |
 | components/odontogram.tsx | 21 | 1 | 6 | 13 |
@@ -318,10 +325,13 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/perio-tooth-modal.tsx | 3 | 0 | 0 | 0 |
 | components/periodontogram.tsx | 2 | 4 | 7 | 6 |
 | components/personal-glossary-panel.tsx | 2 | 1 | 0 | 0 |
+| components/pharmacology-regimen-editor.tsx | 2 | 2 | 0 | 1 |
 | components/pharmacology-review-card.tsx | 1 | 0 | 0 | 1 |
 | components/pharmacology-transfer-card.tsx | 2 | 2 | 0 | 2 |
+| components/pharmacology-validation-panel.tsx | 4 | 6 | 1 | 3 |
 | components/predictive-input.tsx | 0 | 1 | 0 | 1 |
 | components/prestador-card.tsx | 2 | 3 | 0 | 1 |
+| components/prestadores-review.tsx | 3 | 0 | 0 | 0 |
 | components/priority.tsx | 8 | 4 | 1 | 5 |
 | components/professional-registration.tsx | 1 | 5 | 3 | 6 |
 | components/professional-title.tsx | 0 | 0 | 1 | 1 |
@@ -336,6 +346,7 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/report-review.tsx | 2 | 5 | 0 | 0 |
 | components/signature-editor.tsx | 9 | 3 | 0 | 5 |
 | components/speakdent-print-settings.tsx | 3 | 1 | 1 | 1 |
+| components/speakdent-usage-dashboard.tsx | 1 | 0 | 1 | 2 |
 | components/stage-dictation.tsx | 6 | 0 | 0 | 1 |
 | components/stamp-placement.tsx | 8 | 4 | 0 | 5 |
 | components/today-panel.tsx | 6 | 1 | 0 | 3 |
@@ -346,8 +357,14 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/tooth-timeline.tsx | 8 | 6 | 2 | 0 |
 | components/tramo-fields.tsx | 0 | 2 | 0 | 0 |
 | components/ui/alert-dialog.tsx | 2 | 0 | 0 | 2 |
+| components/ui/attachment.tsx | 1 | 0 | 0 | 1 |
+| components/ui/combobox.tsx | 1 | 0 | 0 | 1 |
 | components/ui/dialog.tsx | 1 | 0 | 0 | 0 |
+| components/ui/input-group.tsx | 1 | 2 | 0 | 3 |
 | components/ui/input.tsx | 0 | 1 | 0 | 1 |
+| components/ui/message-scroller.tsx | 1 | 0 | 0 | 1 |
+| components/ui/native-select.tsx | 0 | 0 | 1 | 1 |
+| components/ui/sidebar.tsx | 2 | 1 | 0 | 2 |
 | components/ui/textarea.tsx | 0 | 1 | 0 | 1 |
 | components/waiting-room.tsx | 8 | 3 | 1 | 3 |
 | components/zone-picker.tsx | 7 | 2 | 0 | 3 |

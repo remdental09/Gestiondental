@@ -12,7 +12,17 @@ test('una consulta no pide abrir la ficha ni otra vista',async()=>{
  for(const t of ['Muéstrame','Quiero ver la ficha','Enséñame el documento','Llévame a esa sección','Baja hasta pagos','Vuelve al formulario anterior'])assert.ok(explicitMobileDisplay(t),t);
  for(const t of ['Enséñame el documento','Muéstrame la ficha','Prepara el presupuesto sin abrirlo','Cuando te diga muéstrame','Hay que ver el presupuesto'])assert.equal(isBudgetDisplayRequest(t,true),false,t);
  for(const t of ['Muéstrame','Quiero ver el resultado','Abre el presupuesto'])assert.ok(isBudgetDisplayRequest(t,true),t);
- assert.match(await routeLiveContext('manage_implant_record',{patientId:1},{active:()=>true,screen:()=>({section:'Inicio'}),allowPresentation:false,navigate:()=>assert.fail()}),/visible/);
+ // Equivalencia operativa: una preparación que solo existe en la ficha la abre como soporte, aunque no se pidiera verla.
+ let view={section:'Agenda'};
+ const bridge={active:()=>true,blocked:()=>false,screen:()=>view,allowPresentation:false,wait:async()=>{},
+  navigate:t=>{view={section:'Ficha clínica',patientId:t.patientId};return {shown:true,message:''}}};
+ assert.equal(await routeLiveContext('structure_clinical_evolution',{patientId:1,fullName:'Ana',transcript:'x'},bridge),null);
+ assert.deepEqual(view,{section:'Ficha clínica',patientId:1});
+ // Una escritura o una confirmación nunca abren otra ficha para ejecutarse; un formulario en edición se conserva.
+ view={section:'Inicio'};
+ assert.match(await routeLiveContext('manage_implant_record',{patientId:1,confirmationId:'c'},{...bridge,navigate:()=>assert.fail()}),/Abre la ficha exacta/);
+ assert.match(await routeLiveContext('manage_implant_record',{patientId:1},{...bridge,blocked:()=>true,navigate:()=>assert.fail()}),/Conservé el formulario/);
+ assert.match(await routeLiveContext('manage_implant_record',{patientId:1},{...bridge,screen:()=>({section:'Ficha clínica',patientId:2}),navigate:()=>assert.fail()}),/otra ficha abierta/);
 });
 test('pieza y precio literales respetan la preferencia sin inventar equivalencias',()=>{
  assert.equal(budgetTooth('12','chile'),24);

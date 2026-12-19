@@ -83,7 +83,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',engines:{tools:['open_section','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',engines:{tools:['open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
@@ -145,6 +145,19 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
  }
  const consult=await run('Consulta periodoncia de la segunda ficha','consult_specialty_record',{patientId:2,specialty:'periodoncia'});
  assert.equal(consult.patientId,2,JSON.stringify(consult));assert.equal(consult.exam,null);
+ // Equivalencia operativa: la misma consulta por ID funciona desde Pacientes (antes solo desde Inicio) sin cambiar de pantalla.
+ {
+ let agenda=await run('Abre la sección Pacientes','open_section',{section:'Pacientes'});
+ if(agenda.needsVoiceConfirmation)agenda=await run('Sí, abre la sección Pacientes','open_section',{section:'Pacientes',confirmationId:agenda.confirmationId});
+ assert.equal(agenda.state?.section,'Pacientes',JSON.stringify(agenda));
+ const fromAgenda=await run('Consulta periodoncia de la segunda ficha','consult_specialty_record',{patientId:2,specialty:'periodoncia'});
+ assert.equal(fromAgenda.patientId,2,'desde Pacientes '+JSON.stringify(fromAgenda));
+ const still=await run('¿Dónde estamos?','get_screen_state');
+ assert.equal(still.section,'Pacientes',JSON.stringify(still));assert.equal(still.patientId,undefined);
+ let home=await run('Abre la sección Inicio','open_section',{section:'Inicio'});
+ if(home.needsVoiceConfirmation)home=await run('Sí, abre la sección Inicio','open_section',{section:'Inicio',confirmationId:home.confirmationId});
+ assert.equal(home.state?.section,'Inicio',JSON.stringify(home));
+ }
  const reading={examId:20,toothFDI:36};
  const query=await run('Consulta movilidad','manage_periodontal_reading',{...reading,operation:'list'});
  assert.equal(query.exams?.[0].reading.mobility,'I',JSON.stringify(query));
