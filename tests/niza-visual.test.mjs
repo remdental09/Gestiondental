@@ -21,7 +21,7 @@ test("original raster requiere bytes, MIME, firma y tamaño coherentes",()=>{
  assert.equal(recoverVisual({...result,content:[{type:"image",data:"AAAAAAAAAAAAAAAAAAAA",mimeType:"image/jpeg"}]},ids),null);
  assert.equal(recoverVisual({...result,structuredContent:{...result.structuredContent,contentType:"application/pdf"}},ids),null);
 });
-test("el motor visual no interpreta radiografías o CBCT y no devuelve texto clínico libre",()=>{
+test("la revisión de calidad fotográfica excluye radiografías y CBCT",()=>{
  assert.equal(permitsPhotoQuality("Fotografía clínica"),true);
  for(const kind of ["Radiografía","Captura CBCT","Tomografía","Informe",""])assert.equal(permitsPhotoQuality(kind),false);
  const quality={nitidez:"adecuada",iluminacion:"limitada",encuadre:"incierta"};
@@ -33,7 +33,7 @@ test("el motor visual no interpreta radiografías o CBCT y no devuelve texto cl�
 test("la ruta conserva autenticación y no remite datos sin activación",()=>{
  const route=readFileSync(new URL("../app/api/live/visual/route.ts",import.meta.url),"utf8");
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
- assert.match(route,/managesSpace\(user\)/);
+ assert.match(route,/\"titular\",\"admin\",\"dentista\".*spaceRoleOf\(user\)/);
  assert.match(route,/clinicalRpc\(user.userId/);
  assert.match(route,/preview:false/);
  assert.match(route,/NIZA_VISUAL_ANALYSIS!=="1"/);

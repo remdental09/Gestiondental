@@ -18,6 +18,7 @@ import { liveScreenFunctions } from "@/lib/live-screen";
 import { liveViewFunctions } from "@/lib/live-view";
 import { liveSpecialistFunctions } from "@/lib/live-specialists";
 import { listClinicalDocumentsTool } from "@/lib/live-document-catalog";
+import { nizaFileTools } from "@/lib/niza-file-tools";
 import { liveDocumentFunctions } from "@/lib/live-document";
 import { localPrintFunctions } from "@/lib/live-local-print";
 import { liveChartFunctions } from "@/lib/live-chart";
