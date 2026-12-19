@@ -25,13 +25,14 @@ test("recupera solo una petición inequívoca de borrador nuevo",()=>{
 
 test("la recuperación usa el editor real con ficha activa y no guarda ni lista anteriores",()=>{
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
- assert.match(panel,/recoverNewBudget=item.name==="list_patient_budgets" && isExplicitNewBudgetRequest/);
- assert.match(panel,/budgetActionName=recoverNewBudget\?"open_budget_draft":item.name/);
- assert.match(panel,/args:Record<string,unknown>=recoverNewBudget\?\{patientId:callArgs.patientId\}/);
+ assert.match(panel,/recoverNewBudget=requestedItem\?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isExplicitNewBudgetRequest/);
+ assert.match(panel,/item = recoverNewBudget \? \{\.\.\.requestedItem,name:"open_budget_draft"\} : requestedItem/);
+ assert.match(panel,/if\(recoverNewBudget\)callArgs=\{patientId:callArgs.patientId\}/);
  assert.match(panel,/screenRef.current\?\.patientId!==args.patientId/);
- assert.match(panel,/budgetActionRef.current\?\.\(budgetActionName,args/);
+ assert.match(panel,/budgetActionRef.current\?\.\(item.name,args/);
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
- assert.match(page,/if\(name==="open_budget_draft"\)\{\s*if\(quickBudgetOrigin.current\|\|budgetOriginRef.current\|\|modal\|\|modalRef.current\)/);
+ assert.match(page,/if\(name==="open_budget_draft"\)\{\s*if\(printingBudgetId!==null\)return \{ok:false/);
+ assert.match(page,/if\(quickBudgetOrigin.current\|\|budgetOriginRef.current\|\|modal\|\|modalRef.current\)/);
  assert.match(page,/if\(existing\)editBudget\(existing\);else \{startNewBudget\(\)/);
  assert.match(page,/opened:true,prepared:true,saved:false,patientId:selectedId,budgetId:existing\?\.id\?\?null/);
 });

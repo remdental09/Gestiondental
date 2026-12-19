@@ -1226,7 +1226,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             delegatingRef.current = false; // la delegación ya tiene respuesta en curso: la cubre responseBusy
             markWork();
           }
-          const item = inner?.item;
+          const requestedItem = inner?.item;
+          const recoverNewBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isExplicitNewBudgetRequest(utteranceRef.current);
+          // Conserva el call_id de OpenAI, pero toda la ejecución y el seguimiento usan la acción real.
+          const item = recoverNewBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             if (AGENDA_WRITE_TOOLS.has(item.name)) setTask({ kind: "agenda", at: Date.now() });
@@ -1255,6 +1258,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
+              if(recoverNewBudget)callArgs={patientId:callArgs.patientId};
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
                 output = JSON.stringify({ blocked: true, message: "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
                 if (channel.readyState === "open") {
@@ -1569,9 +1573,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
-                  const recoverNewBudget=item.name==="list_patient_budgets" && isExplicitNewBudgetRequest(utteranceRef.current);
-                  const budgetActionName=recoverNewBudget?"open_budget_draft":item.name;
-                  const args:Record<string,unknown>=recoverNewBudget?{patientId:callArgs.patientId}:withoutVoiceConfirmation(callArgs);
+                  const args=withoutVoiceConfirmation(callArgs);
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;
                   let tariff:VoiceTariff|undefined;
                   let protocolRows:unknown;
@@ -1596,7 +1598,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(!current()||screenRef.current?.patientId!==args.patientId)output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta. No se cambió nada."});
                     else {
-                      const result=await (budgetActionRef.current?.(budgetActionName,args,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
+                      const result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       await settle();
                       output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,...(recoverNewBudget?{action:"open_budget_draft",message:result.opened===true?"Nuevo presupuesto abierto. No se guardó.":result.message}:{}),state:screenState()});
                     }
@@ -2073,7 +2075,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if(incident)void fetch("/api/live/diagnostic-history",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(incident),keepalive:true}).catch(()=>undefined);
               // Tarea en curso: mantiene la llamada abierta y permite retomarla si se corta.
               try {
-                const taskArgs = (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
+                const taskArgs = recoverNewBudget ? callArgs : (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
                 const update = liveTaskUpdate(item.name, output, taskArgs);
                 if (update?.action === "start" && update.kind) setTask({ kind: update.kind, at: Date.now() });
                 else if (update?.action === "clear") setTask(null);
