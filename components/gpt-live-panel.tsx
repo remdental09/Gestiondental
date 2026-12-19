@@ -1249,7 +1249,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           // El borrador vive en el servidor: «guárdalo» se recupera aunque esta sesión no recuerde el paciente (cambio de canal o sesión nueva).
           const recoverBudgetSave=requestedItem?.type==="function_call" &&
             isBudgetSaveRequest(utteranceRef.current) &&
-            (requestedItem.name==="get_budget_draft" || (() => {
+            ((() => {
               if(!["click","press_button"].includes(requestedItem.name)) return false;
               try { const a=JSON.parse(requestedItem.arguments || "{}"); return typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim()); } catch { return false; }
             })());
@@ -1772,7 +1772,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
                     else if(item.name==="discard_budget_draft"&&!isBudgetDiscardRequest(utteranceRef.current))
                       output=JSON.stringify({discarded:false,message:"Conserva el borrador hasta que el profesional pida descartarlo."});
-                    else if(item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest(utteranceRef.current))
+                    else if(item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest(turnAtCall))
                       output=JSON.stringify({saved:false,message:"El borrador sigue preparado. Guarda solo cuando el profesional lo ordene."});
                     else if(item.name==="print_budget"&&!isBudgetPrintRequest(utteranceRef.current))
                       output=JSON.stringify({printRequested:false,message:"Imprime solo cuando el profesional lo pida expresamente."});
@@ -1783,13 +1783,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       let saveProblem:string|undefined;
                       if(item.name==="save_budget_draft" && !voiceApproved){
                         if(typeof args.draftId!=="string"&&budgetDraftIdRef.current&& (args.patientId===undefined||args.patientId===budgetDraftPatientRef.current)) effectiveArgs={...args,draftId:budgetDraftIdRef.current};
-                        const resolved=await resolveBudgetSave(utteranceRef.current,effectiveArgs,budgetDraftPatientRef.current??screenRef.current?.patientId??null,budgetActionRef.current,()=>current()&&utteranceRef.current===turnAtCall);
+                        const resolved=await resolveBudgetSave(turnAtCall,effectiveArgs,budgetDraftPatientRef.current??screenRef.current?.patientId??null,budgetActionRef.current,()=>current()&&utteranceRef.current===turnAtCall);
                         if("error" in resolved)saveProblem=resolved.error;
                         else effectiveArgs=resolved.args;
                       }
                       const result=saveProblem ? {ok:false,saved:false,message:saveProblem} :
                         await (budgetActionRef.current?.(item.name,effectiveArgs,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
-                      if(typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
+                      if(result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
                       if(item.name==="discard_budget_draft"&&result.discarded===true){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){
                         lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;

@@ -20,10 +20,11 @@ type Row = { id: number; patient_id: number; title: string; items: string; statu
  * El guardado definitivo pasa por /api/clinical (autoría, abonos, papelera, idempotencia), nunca por un atajo.
  */
 export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(request.url).origin || !request.headers.get("content-type")?.includes("application/json")) return json({ ok: false, error: "Acceso no permitido." }, 403);
+  if (request.headers.get("origin") !== new URL(request.url).origin || !request.headers.get("content-type")?.includes("application/json")) return json({ ok: false, reason: "request_origin", message: "La solicitud de guardado no superó la validación de origen o formato. Actualiza SpeakDent e inténtalo nuevamente." }, 403);
   const user = await getChatGPTUser();
   const role = user ? spaceRoleOf(user) : null;
-  if (!user || !canUseVoiceBudgetTariffs(role) || clinicalActionDenied(role, "addBudget")) return json({ ok: false, reason: "permission", message: "Tu rol no permite preparar presupuestos en esta clínica." }, 403);
+  if (!user) return json({ ok: false, reason: "authentication", message: "La sesión de SpeakDent expiró. Inicia sesión nuevamente; el borrador se conserva." }, 401);
+  if (!canUseVoiceBudgetTariffs(role) || clinicalActionDenied(role, "addBudget")) return json({ ok: false, reason: "permission", message: "Tu rol no permite preparar presupuestos en esta clínica." }, 403);
   if (Number(request.headers.get("content-length")) > 60000) return json({ ok: false, message: "Solicitud demasiado extensa." }, 413);
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.op !== "string" || !DRAFT_OPS.has(body.op)) return json({ ok: false, message: "Operación inválida." }, 400);
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
       },
       persist: async input => {
         // Misma ruta que el editor manual: hereda permisos, autoría, protección de abonos e idempotencia del folio.
-        const response = await clinicalPost(new Request(new URL("/api/clinical", request.url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, expectedBudgetScope: scope }) }));
+        const response = await clinicalPost(new Request(new URL("/api/clinical", request.url), { method: "POST", headers: (() => { const headers = new Headers(request.headers); headers.delete("content-length"); return headers; })(), body: JSON.stringify({ ...input, expectedBudgetScope: scope }) }));
         return { status: response.status, body: await response.json().catch(() => ({})) as PersistResponse["body"] };
       },
     };
