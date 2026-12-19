@@ -82,6 +82,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     part("gestion", LIVE_BUDGET_INSTRUCTION + " "),
     part("base", ADAPTIVE_REASONING_INSTRUCTION + " " + (options.engines ? NIZA_ENGINE_INSTRUCTION + " " : "") + VERIFY_INSTRUCTION + " "),
     ...APP_RULES,
+    part("base", "Orden directa de presupuesto nuevo: «necesito nuevo presupuesto», «hazme un presupuesto nuevo», «nuevo presupuesto» o «abre otro presupuesto» significa abrir ahora un borrador vacío, no consultar los anteriores. Si la ficha correcta ya está activa, llama open_budget_draft con su patientId, SIN budgetId ni título obligatorio; está disponible en todos los motores. No llames list_patient_budgets ni preguntes por folios o prestaciones antes de abrirlo. Si no hay ficha activa o se nombró a otro paciente, identifica y abre la ficha correcta primero. Solo después de opened=true y budgetId=null anuncia «Nuevo presupuesto abierto» y continúa con lo que indique el profesional. Si hay un borrador o formulario pendiente, conserva los cambios y explica el bloqueo; no lo cierres ni descartes sin orden. Para consultar presupuestos existentes o editar uno concreto sí usa list_patient_budgets. Para completar o guardar el borrador usa el motor gestion. Abrir no guarda. "),
     part("base", VOICE_CONFIRM_INSTRUCTION + " "),
     part("clinico", LIVE_CHART_INSTRUCTION),
     ...CHART_RULES,

@@ -1575,6 +1575,7 @@ export default function Home(){
       return {ok:true,opened:true,budgetId:existing.id};
     }
     if(name==="open_budget_draft"){
+      if(printingBudgetId!==null)return {ok:false,message:"Hay una vista previa del presupuesto abierta. Ciérrala antes de abrir el editor."};
       if(quickBudgetOrigin.current||budgetOriginRef.current||modal||modalRef.current)return {ok:false,message:"Hay un formulario o borrador conservado. Reanúdalo o descártalo antes de abrir otro presupuesto."};
       const existing=args.budgetId===undefined?null:patientBudgets.find(b=>b.id===args.budgetId);
       if(args.budgetId!==undefined&&(!existing||existing.editable===false))return {ok:false,message:"Ese presupuesto no está disponible para editar."};
