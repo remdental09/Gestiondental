@@ -9,10 +9,10 @@ Cada sección admite open_section y cada pestaña de ficha admite open_patient_r
 | Vista | Herramientas | Operaciones o áreas |
 |---|---|---|
 | Menú · Inicio | open_section, list_agenda, structure_clinical_evolution, fill_new_patient_form | — |
-| Menú · Resumen | open_section, list_agenda, manage_clinic_operations | list dashboard |
-| Menú · Dashboard | open_section, manage_clinic_operations | list dashboard |
+| Menú · Resumen | open_section, list_agenda, manage_clinic_operations | dashboard |
+| Menú · Dashboard | open_section, manage_clinic_operations | dashboard |
 | Menú · Pacientes | import_clinical_records, update_patient_contact, find_patient, get_patient_record, open_patient_record, fill_new_patient_form, rename_patient, manage_clinic_operations | pacientes, patient_delete |
-| Menú · Agenda | open_agenda_date, shift_agenda, list_agenda_blocks, preview_agenda_block, search_agenda_availability, list_app_appointments, agenda_confirmations, list_agenda, get_appointment_availability, create_appointment, move_app_appointment, cancel_app_appointment, set_appointment_status, create_agenda_block, remove_agenda_block, send_appointment_email, prepare_appointment_whatsapp, manage_clinic_operations | horarios, boxes, profesionales, correo_agenda |
+| Menú · Agenda | open_agenda_date, shift_agenda, list_agenda_blocks, preview_agenda_block, search_agenda_availability, list_app_appointments, agenda_confirmations, list_agenda, get_appointment_availability, create_appointment, move_app_appointment, cancel_app_appointment, set_appointment_status, create_agenda_block, remove_agenda_block, send_appointment_email, prepare_appointment_whatsapp, manage_clinic_operations | horarios, boxes, profesionales, correo_agenda, professional_create, professional_update, professional_delete, mail_settings, box_create, box_update, schedule_save, schedule_delete |
 | Menú · Controles | manage_clinic_operations, list_call_lists | controles, control_create, control_update, control_delete, contactos, contact_mark |
 | Menú · Presupuestos | list_patient_budgets, search_budget_tariffs, list_budget_protocols, apply_budget_protocol, open_budget_draft, get_budget_draft, edit_budget_draft, discard_budget_draft, show_budget_draft, save_budget_draft, preview_budget_pdf, close_budget_preview, output_budget_pdf, prepare_budget_email, send_budget_email, complete_budget_treatment | — |
 | Menú · Caja | get_cash_status, manage_clinic_operations | caja, cash_open, cash_movement, cash_void, cash_close |
@@ -20,22 +20,62 @@ Cada sección admite open_section y cada pestaña de ficha admite open_patient_r
 | Menú · Imagenología recibida | list_received_imaging, open_received_file, manage_clinic_operations | bandeja, inbox_classify, inbox_assign, inbox_discard |
 | Menú · Exámenes y pases | list_received_medical, open_received_file, manage_clinic_operations | bandeja, inbox_classify, inbox_assign, inbox_discard |
 | Menú · Aranceles | search_budget_tariffs, manage_clinic_operations | aranceles, tariff_price, tariff_catalog, tariff_preference, tariff_custom_create, tariff_custom_update, tariff_custom_delete |
-| Menú · Configuración | list_team, manage_clinic_operations, list_local_printers, print_local_document | perfil, equipo, clinica, numeracion, boxes, horarios, profesionales, correo_agenda, resumen_agenda, enlaces_pago, conexiones |
+| Menú · Configuración | list_team, manage_clinic_operations, list_local_printers, print_local_document | perfil, equipo, clinica, numeracion, boxes, horarios, profesionales, correo_agenda, resumen_agenda, enlaces_pago, conexiones, professional_create, professional_update, professional_delete, mail_settings, numbering_update, clinic_update, box_create, box_update, schedule_save, schedule_delete, digest_update, digest_send, payment_link, profile_update, team_invite, team_resend, team_role, team_revoke |
 | Menú · Documentación | structure_document_dictation, read_clinical_file, list_clinical_documents, fill_clinical_document, manage_clinical_document, list_consent_templates, print_local_document | — |
 | Menú · Inventario | manage_clinic_operations | inventario, inventory_item, inventory_movement |
 | Ficha · evoluciones | read_patient_anamnesis, structure_patient_anamnesis, get_current_evolution_draft, amend_clinical_review, revise_current_draft, structure_clinical_evolution, get_clinical_review_plan, save_clinical_review, list_patient_evolutions, get_evolution, revise_existing_evolution, remove_existing_evolution | — |
 | Ficha · historial | get_patient_record, list_patient_evolutions, open_patient_record | — |
-| Ficha · odontograma | get_dental_chart, mark_teeth, set_tooth_status, set_tooth_surface | — |
-| Ficha · periodontograma | save_periodontal_exam, manage_periodontal_reading | — |
+| Ficha · odontograma | consult_specialty_record, get_dental_chart, mark_teeth, set_tooth_status, set_tooth_surface | — |
+| Ficha · periodontograma | consult_specialty_record, get_dental_chart, save_periodontal_exam, manage_periodontal_reading | — |
 | Ficha · imagenes | read_clinical_file, list_patient_images, review_patient_image, upload_patient_image, manage_patient_image | — |
 | Ficha · cadcam | upload_cadcam_file, consult_specialty_record, manage_specialty_record | cadcam |
 | Ficha · productos | consult_specialty_record, manage_specialty_record | productos |
 | Ficha · endodoncia | consult_specialty_record, manage_specialty_record | endodoncia |
-| Ficha · implantologia | manage_implant_record | — |
+| Ficha · implantologia | consult_specialty_record, manage_implant_record | — |
 | Ficha · ortodoncia | consult_specialty_record, manage_specialty_record | ortodoncia |
 | Ficha · presupuestos | list_patient_budgets, search_budget_tariffs, list_budget_protocols, apply_budget_protocol, open_budget_draft, get_budget_draft, edit_budget_draft, discard_budget_draft, show_budget_draft, save_budget_draft, preview_budget_pdf, close_budget_preview, output_budget_pdf, prepare_budget_email, send_budget_email, complete_budget_treatment, list_patient_payments, manage_patient_finance, prepare_budget_payment, register_budget_payment, open_payment_receipt_scanner | — |
 | Ficha · pagos | list_patient_payments, manage_patient_finance, prepare_budget_payment, register_budget_payment, open_payment_receipt_scanner | — |
-| Ficha · aranceles | search_budget_tariffs, manage_clinic_operations | aranceles |
+| Ficha · aranceles | search_budget_tariffs, manage_clinic_operations | aranceles, tariff_price, tariff_catalog, tariff_preference, tariff_custom_create, tariff_custom_update, tariff_custom_delete |
+
+## Visibilidad según el rol
+
+La tabla aplica las reglas de navegación de la interfaz. Una vista visible no concede permiso de escritura. La primera fila comprueba acceso a las rutas de voz y chat. Cada acción también está sujeta a la sesión y las comprobaciones de su módulo.
+
+| Destino | titular | admin | dentista | recepcion | asistente |
+|---|---|---|---|---|---|
+| Voz y chat | Sí | Sí | Sí | No | No |
+| Menú · Inicio | Sí | Sí | Sí | Sí | Sí |
+| Menú · Resumen | Sí | Sí | Sí | No | No |
+| Menú · Dashboard | Sí | Sí | Sí | Sí | No |
+| Menú · Pacientes | Sí | Sí | Sí | Sí | Sí |
+| Menú · Agenda | Sí | Sí | Sí | Sí | Sí |
+| Menú · Controles | Sí | Sí | Sí | Sí | Sí |
+| Menú · Presupuestos | Sí | Sí | Sí | Sí | No |
+| Menú · Caja | Sí | Sí | Sí | Sí | No |
+| Menú · Pagos | Sí | Sí | Sí | Sí | No |
+| Menú · Imagenología recibida | Sí | Sí | Sí | No | No |
+| Menú · Exámenes y pases | Sí | Sí | Sí | No | No |
+| Menú · Aranceles | Sí | Sí | Sí | No | No |
+| Menú · Configuración | Sí | Sí | Sí | Sí | Sí |
+| Menú · Documentación | Sí | Sí | Sí | No | No |
+| Menú · Inventario | Sí | Sí | Sí | No | No |
+| Ficha · evoluciones | Sí | Sí | Sí | No | Sí |
+| Ficha · historial | Sí | Sí | Sí | Sí | Sí |
+| Ficha · odontograma | Sí | Sí | Sí | No | Sí |
+| Ficha · periodontograma | Sí | Sí | Sí | No | Sí |
+| Ficha · imagenes | Sí | Sí | Sí | No | Sí |
+| Ficha · cadcam | Sí | Sí | Sí | No | No |
+| Ficha · productos | Sí | Sí | Sí | No | No |
+| Ficha · endodoncia | Sí | Sí | Sí | No | Sí |
+| Ficha · implantologia | Sí | Sí | Sí | No | No |
+| Ficha · ortodoncia | Sí | Sí | Sí | No | Sí |
+| Ficha · presupuestos | Sí | Sí | Sí | Sí | Sí |
+| Ficha · pagos | Sí | Sí | Sí | Sí | No |
+| Ficha · aranceles | Sí | Sí | Sí | No | No |
+
+## Desde Inicio
+
+Con un paciente identificado se pueden consultar siete especialidades y listar registros de especialidad, pagos y cuotas. En implantes, imágenes y mediciones periodontales existentes se conserva la confirmación asociada a la clínica, paciente y versión. El alta de un examen periodontal independiente requiere ficha activa. Una ficha abierta distinta no se sustituye de forma implícita.
 
 ## Esquemas de sesión
 
@@ -314,7 +354,7 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 
 ## Verificación y límites
 
-La prueba de navegador monta Home y el panel React en Chromium. Los turnos escritos usan el chat. La voz usa eventos de transcripción y herramientas simulados. Se interceptan todas las solicitudes. Se prueban la lectura de anamnesis sin navegar, la preparación sin ventanas, la corrección de precio y la separación de fichas en ambos tamaños. En móvil se muestra el borrador por petición. En escritorio se comprueban guardado único, relectura y correo con confirmación. Los formularios repetidos se prueban con HTML de prueba.
+La prueba de navegador monta Home y el panel React en Chromium. Los turnos escritos usan el chat. La voz usa eventos de transcripción y herramientas simulados. Se interceptan todas las solicitudes. Se prueban la lectura de anamnesis sin navegar, la preparación sin ventanas, la corrección de precio y la separación de fichas en ambos tamaños. En móvil se muestra el borrador por petición. En escritorio se comprueban guardado único, relectura y correo con confirmación. Desde Inicio se consulta periodoncia de otra ficha y se corrige una medición tras confirmar. En ficha se comprueba un examen nuevo. Los formularios repetidos se prueban con HTML de prueba. NIZA_MODULES=1 activa el recorrido de navegación con servicios simulados. La navegación no valida cada acción del módulo.
 
 Siguen pendientes la voz acústica, la selección de llamadas por el modelo real, los permisos de cada cuenta en producción, la entrega externa y el recorrido interactivo de cada control. WhatsApp prepara el mensaje. El dispositivo debe autorizar los archivos e impresoras. Los módulos que necesitan una ficha visible pueden pedir al profesional que la abra.
 

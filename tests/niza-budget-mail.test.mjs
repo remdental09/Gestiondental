@@ -2,18 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { NizaBudgetMail } from "../lib/niza-budget-mail.ts";
 
+import {budgetPdfDigest} from "../lib/budget-document-proof.ts";
+const digest = await budgetPdfDigest(new TextEncoder().encode("pdf"));
 function fixture() {
   const calls = [];
   let active = true, sendFailure = false, proofValid = true;
   const request = async (url, options = {}) => {
     calls.push({url, options});
     if (url === "/api/presupuesto/pdf") return new Response("pdf", {
-      headers: {"X-Budget-Issued-At": new Date().toISOString(), "X-Budget-Digest": (proofValid ? "a" : "x").repeat(64)},
+      headers: {"X-Budget-Issued-At": new Date().toISOString(), "X-Budget-Digest": proofValid ? digest : "a".repeat(64)},
     });
     if (url.startsWith("/api/presupuesto/enviar?")) return Response.json({preview:{to:"persona@example.test",from:"clinica@example.test"}});
     if (url === "/api/presupuesto/enviar") {
       if (sendFailure) throw Error("conexión interrumpida");
-      return Response.json({ok:true,to:"persona@example.test"});
+      return Response.json({ok:true,...JSON.parse(options.body).confirmation,receiptId:crypto.randomUUID()});
     }
     throw Error("Ruta inesperada");
   };
@@ -35,7 +37,7 @@ test("prepara sin abrir pantalla y envía una sola vez tras confirmación", asyn
   assert.equal(sent.sent, true);
   const body = JSON.parse(f.calls[2].options.body);
   assert.equal(body.confirmation.to, "persona@example.test");
-  assert.equal(body.confirmation.digest, "a".repeat(64));
+  assert.equal(body.confirmation.digest, digest);
   assert.equal((await mail.run("send_budget_email", args, true, f.deps)).ok, false);
   assert.equal(f.calls.length, 3);
 });
@@ -61,4 +63,21 @@ test("una respuesta incierta impide otro envío automático", async () => {
   assert.equal(result.uncertain, true);
   assert.equal((await mail.run("prepare_budget_email", {}, false, f.deps)).uncertain, true);
   assert.equal(f.calls.length, 3);
+});
+
+test("un destinatario correcto sin comprobante de ese PDF no acredita envío",async()=>{
+ for(const patch of [{receiptId:null},{digest:'b'.repeat(64)},{from:'otro@example.test'},{uncertain:true},{issuedAt:'otro'}]){
+  const m=new NizaBudgetMail(),{deps}=fixture();
+  const prepared=await m.run("prepare_budget_email",{},false,deps);
+  deps.request=async(_,opts)=>Response.json({ok:true,...JSON.parse(opts.body).confirmation,receiptId:crypto.randomUUID(),...patch});
+  const r=await m.run("send_budget_email",{reviewId:prepared.reviewId},true,deps);
+  assert.equal(r.sent,false);assert.equal(r.uncertain,true);
+ }
+});
+test("recibo reutilizado acredita el anterior sin contar otro envío",async()=>{
+ const m=new NizaBudgetMail(),{deps}=fixture();
+ const prepared=await m.run("prepare_budget_email",{},false,deps);
+ deps.request=async(_,opts)=>Response.json({ok:true,...JSON.parse(opts.body).confirmation,receiptId:crypto.randomUUID(),replayed:true});
+ const r=await m.run("send_budget_email",{reviewId:prepared.reviewId},true,deps);
+ assert.equal(r.previouslyVerified,true);assert.equal(r.sent,false);
 });

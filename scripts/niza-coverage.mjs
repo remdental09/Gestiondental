@@ -3,7 +3,8 @@ import {build} from 'esbuild';
 import {writeFileSync, readdirSync, readFileSync} from 'node:fs';
 import ts from 'typescript';
 import assert from 'node:assert/strict';
-import {nizaAccessMap} from '../lib/niza-access-map.ts';
+import {clinicCapabilities,clinicOperationsTool} from '../lib/live-clinic-operations.ts';
+import {navAllowed,tabAllowed,apiDenied} from '../lib/role-policy.ts';
 import {inEngine,NIZA_ENGINES} from '../lib/niza-engines.ts';
 
 // tools/list no necesita una clínica. El entorno vacío impide consultar datos reales.
@@ -16,7 +17,9 @@ const {clinicalFunctions}=await import('data:text/javascript;base64,'+Buffer.fro
 const catalog=await clinicalFunctions('fixture',{vademecum:true});
 const names=new Set(catalog.map(t=>t.name));
 assert.equal(names.size,catalog.length);
-const {sections,patientTabs}=nizaAccessMap();
+const {sections,patientTabs}=clinicCapabilities();
+const mapped=new Set([...sections,...patientTabs].flatMap(entry=>entry.operations||[]));
+for(const op of clinicOperationsTool.parameters.properties.operation.enum)assert.ok(mapped.has(op),op);
 const lines=['# Cobertura operativa de Niza','',
  'El catálogo con vademécum habilitado contiene '+names.size+' herramientas de negocio e interfaz. Voz agrega select_engine al activar motores. El chat excluye voice_volume y show_microphone. Los permisos se aplican en la cuenta, las rutas y los manejadores. El registro por sí solo no acredita ejecución.',
  '', '## Accesos por pantalla','',
@@ -27,6 +30,15 @@ for(const group of [sections,patientTabs])for(const s of group){
  for(const tool of s.tools)assert.ok(names.has(tool),tool);
  lines.push('| '+(group===sections?'Menú':'Ficha')+' · '+s.screen+' | '+s.tools.join(', ')+' | '+(s.operations?.join(', ')||'—')+' |');
 }
+const roles=['titular','admin','dentista','recepcion','asistente'];
+lines.push('','## Visibilidad según el rol','',
+ 'La tabla aplica las reglas de navegación de la interfaz. Una vista visible no concede permiso de escritura. La primera fila comprueba acceso a las rutas de voz y chat. Cada acción también está sujeta a la sesión y las comprobaciones de su módulo.','','| Destino | '+roles.join(' | ')+' |','|---|---|---|---|---|---|');
+function row(title,allowed){lines.push('| '+title+' | '+roles.map(role=>allowed(role)?'Sí':'No').join(' | ')+' |')}
+row('Voz y chat',role=>['/api/live/session','/api/live/action','/api/niza/chat'].every(path=>!apiDenied(role,'POST',path)));
+for(const {screen} of sections)row('Menú · '+screen,role=>navAllowed(role,screen));
+for(const {screen} of patientTabs)row('Ficha · '+screen,role=>tabAllowed(role,screen));
+lines.push('','## Desde Inicio','',
+ 'Con un paciente identificado se pueden consultar siete especialidades y listar registros de especialidad, pagos y cuotas. En implantes, imágenes y mediciones periodontales existentes se conserva la confirmación asociada a la clínica, paciente y versión. El alta de un examen periodontal independiente requiere ficha activa. Una ficha abierta distinta no se sustituye de forma implícita.');
 lines.push('','## Esquemas de sesión','',
  'Se indican los parámetros de primer nivel. El asterisco marca los obligatorios. Los parámetros anidados y sus restricciones se consultan en clinicalFunctions. Las opciones pueden variar por cuenta.',
  '', '| Función | Motores | Parámetros | Acciones declaradas |','|---|---|---|---|');
@@ -58,7 +70,7 @@ for(const path of ['app/page.tsx',...readdirSync('components',{recursive:true}).
  if(counts.some(Boolean))lines.push('| '+path+' | '+counts.join(' | ')+' |');
 }
 lines.push('','## Verificación y límites','',
- 'La prueba de navegador monta Home y el panel React en Chromium. Los turnos escritos usan el chat. La voz usa eventos de transcripción y herramientas simulados. Se interceptan todas las solicitudes. Se prueban la lectura de anamnesis sin navegar, la preparación sin ventanas, la corrección de precio y la separación de fichas en ambos tamaños. En móvil se muestra el borrador por petición. En escritorio se comprueban guardado único, relectura y correo con confirmación. Los formularios repetidos se prueban con HTML de prueba.',
+ 'La prueba de navegador monta Home y el panel React en Chromium. Los turnos escritos usan el chat. La voz usa eventos de transcripción y herramientas simulados. Se interceptan todas las solicitudes. Se prueban la lectura de anamnesis sin navegar, la preparación sin ventanas, la corrección de precio y la separación de fichas en ambos tamaños. En móvil se muestra el borrador por petición. En escritorio se comprueban guardado único, relectura y correo con confirmación. Desde Inicio se consulta periodoncia de otra ficha y se corrige una medición tras confirmar. En ficha se comprueba un examen nuevo. Los formularios repetidos se prueban con HTML de prueba. NIZA_MODULES=1 activa el recorrido de navegación con servicios simulados. La navegación no valida cada acción del módulo.',
  '', 'Siguen pendientes la voz acústica, la selección de llamadas por el modelo real, los permisos de cada cuenta en producción, la entrega externa y el recorrido interactivo de cada control. WhatsApp prepara el mensaje. El dispositivo debe autorizar los archivos e impresoras. Los módulos que necesitan una ficha visible pueden pedir al profesional que la abra.',
  '', 'Para regenerar, ejecutar `node --experimental-strip-types scripts/niza-coverage.mjs`. Para navegador, compilar primero y ejecutar `node scripts/test-niza-browser.mjs` con esbuild, playwright-core y CHROMIUM configurado.');
 writeFileSync('docs/NIZA_COVERAGE.md',lines.join('\n')+'\n');

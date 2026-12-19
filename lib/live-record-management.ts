@@ -17,7 +17,7 @@ const error = (message: string) => ({ ok: false as const, message });
 
 export const recordManagementTools = [
   {type:"function" as const,name:"manage_implant_record",strict:false,
-    description:"Gestiona implantes de la ficha abierta por orden del profesional. Para crear indica fields.tooth FDI con punto y solo datos conocidos. Para modificar, marcar etapa, agregar nota, vincular/quitar imagen o eliminar usa implantId exacto de consult_specialty_record. En stage indica phase y date (fecha real o vacío sin fecha); removeStage solo si pide quitar la marca. En note indica phase y text para agregar. En linkImage indica imageId y view; unlinkImage solo quita el vínculo. Primero devuelve la revisión y pide el sí; repite los mismos datos con confirmationId. No inventes datos ni confundas quitar ficha con retirar implante clínicamente. No reintentes una escritura incierta.",
+    description:"Gestiona implantes de la ficha identificada por orden del profesional. Para crear indica fields.tooth FDI con punto y solo datos conocidos. Para modificar, marcar etapa, agregar nota, vincular/quitar imagen o eliminar usa implantId exacto de consult_specialty_record. En stage indica phase y date (fecha real o vacío sin fecha); removeStage solo si pide quitar la marca. En note indica phase y text para agregar. En linkImage indica imageId y view; unlinkImage solo quita el vínculo. Primero devuelve la revisión y pide el sí; repite los mismos datos con confirmationId. No inventes datos ni confundas quitar ficha con retirar implante clínicamente. No reintentes una escritura incierta.",
     parameters:{type:"object",additionalProperties:false,required:["patientId","operation"],properties:{
       patientId:{type:"integer",minimum:1},operation:{type:"string",enum:["create","update","stage","removeStage","note","linkImage","unlinkImage","delete"]},
       implantId:{type:"integer",minimum:1},fields:{type:"object",description:"Solo campos expresamente indicados",properties:{
@@ -225,7 +225,7 @@ export function planDocumentChange(args: Data, data: Data): Plan | ReturnType<ty
         try{return sameClinicalValue(JSON.parse(String(r.content)),content);}catch{return false;}});}};
 }
 
-type ManagementDeps = {request:typeof fetch; conversation:object; current:()=>boolean; today:string};
+type ManagementDeps = {home?:{name:string;scope:string}; request:typeof fetch; conversation:object; current:()=>boolean; today:string};
 export async function runRecordManagement(name:string, raw:Data, deps:ManagementDeps):Promise<Data> {
   const args=withoutVoiceConfirmation(raw), patientId=args.patientId;
   if(!recordManagementNames.has(name)||!positive(patientId)||!deps.current())return error("Abre y verifica la ficha correcta.");
@@ -250,12 +250,13 @@ export async function runRecordManagement(name:string, raw:Data, deps:Management
       name==="manage_patient_image"?planImageChange(args,data):
       name==="manage_clinical_document"?planDocumentChange(args,data):planPeriodontalChange(args,data);
     if(!("path" in plan))return plan;
+    const fingerprint=deps.home ? stable([deps.home.scope,deps.home.name,patientId,plan.fingerprint]) : plan.fingerprint;
     if(!confirmationId){
-      const question=askVoiceConfirmation(name,args,plan.question);
-      getMap(deps.conversation).set(question.confirmationId,plan.fingerprint);
+      const question=askVoiceConfirmation(name,args,deps.home ? "Ficha de "+deps.home.name+" (ID "+patientId+"). "+plan.question : plan.question);
+      getMap(deps.conversation).set(question.confirmationId,fingerprint);
       return {...question,review:plan.body??{operation:args.operation,implantId:args.implantId}};
     }
-    if(savedFingerprint!==plan.fingerprint||!deps.current())return error("El registro cambió desde la revisión. Solicita una nueva revisión.");
+    if(savedFingerprint!==fingerprint||!deps.current())return error("El registro cambió desde la revisión. Solicita una nueva revisión.");
     const implantRows=Array.isArray(data.implants)?data.implants.map(record):[];
     const implant=implantRows.find(i=>i?.id===args.implantId);
     const body=name==="manage_implant_record"&&implant&&typeof implant.updatedAt==="string"
