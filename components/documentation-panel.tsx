@@ -31,7 +31,7 @@ import { mountPrintCopy, printNode, PRINT_CLASS, downloadClinicalPdf } from "@/l
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
-import { newDocumentConflict, applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
+import { consentTemplateProblem, newDocumentConflict, applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
 import { DIRECT_DOCUMENT_EVENT } from "@/lib/live-document-direct";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
@@ -400,6 +400,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (!patient) return { done: false, message: "Abre primero la ficha del paciente (find_patient y open_patient_record)." };
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
     const docKind = args.kind;
+    const templateProblem = consentTemplateProblem(args);
+    if (templateProblem) return { done: false, message: templateProblem };
     if(newDocumentConflict(args))return {done:false,message:"Abrir un documento nuevo no autoriza consultar folios, guardar, emitir ni enviar."};
     const voice = voiceRef.current;
     if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.list === true)) return {saved:false,emitted:false,emailed:false,message:"Guarda primero el borrador; emisión, impresión y envío requieren una operación separada."};
@@ -474,6 +476,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     }
     let base = contentRef.current;
     if(args.newDraft===true && (savingRef.current || composingRef.current && (editingDraftId!==null || replacingId!==null || contentHas(kindRef.current,contentRef.current))))return {done:false,blocked:true,message:"Hay un documento en edición. Guarda o cierra el borrador antes de abrir otro."};
+    if (args.templateId !== undefined && composingRef.current && kindRef.current !== docKind && contentHas(kindRef.current, contentRef.current)) return { done: false, blocked: true, message: "Hay otro borrador en curso. Guárdalo o ciérralo antes de aplicar la plantilla." };
     const opening = args.newDraft===true || !composingRef.current || kindRef.current !== docKind;
     if (opening && args.save === true) return {saved:false,message:"No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar."};
     if (opening) {

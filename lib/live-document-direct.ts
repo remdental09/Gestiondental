@@ -9,7 +9,7 @@ import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "./d
 import { prepareLiveDocumentDelivery } from "./live-document-delivery.ts";
 import { downloadClinicalPdf } from "./print-node.ts";
 import { consentDeliveryMode, requestConsentSignature } from "./live-consent-delivery.ts";
-import { newDocumentConflict, applyLiveDocument, isLiveDocumentKind, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt, type LiveDocumentKind } from "./live-document.ts";
+import { consentTemplateProblem, newDocumentConflict, applyLiveDocument, isLiveDocumentKind, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt, type LiveDocumentKind } from "./live-document.ts";
 
 export type DirectPatient = { id: number; name: string; email: string };
 type SavedDocument = { id: number; patientId: number; kind: string; title: string; content: string; status: string; createdAt: string; issuedAt?: string; verifyToken?: string | null; registration?: { qrUrl?: string | null } | null; signature?: { status: string } | null };
@@ -70,6 +70,8 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
   const direct = { direct: true, patientId: patient.id };
   if (!isLiveDocumentKind(args.kind)) return { ...direct, done: false, message: "Indica kind: receta o certificado." };
   const docKind = args.kind;
+  const templateProblem = consentTemplateProblem(args);
+  if (templateProblem) return { ...direct, done: false, message: templateProblem };
   if(newDocumentConflict(args))return {...direct,done:false,message:"Abrir un documento nuevo no autoriza consultar folios, guardar, emitir ni enviar."};
   if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.list === true)) return { ...direct, saved: false, emitted: false, emailed: false, message: "Guarda primero el borrador; emisión, impresión y envío requieren una operación separada." };
 
@@ -138,6 +140,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
   // Preparar el borrador por voz: mismo dictado guiado que en pantalla, guardado en memoria hasta el «sí».
   const current = alive(session, deps.conversation);
   if(args.newDraft===true && current && contentHas(current.kind,current.content))return {...direct,done:false,blocked:true,message:"Hay un documento sin guardar. Reanúdalo o ciérralo explícitamente antes de iniciar otro."};
+  if (args.templateId !== undefined && current && (current.patientId !== patient.id || current.kind !== docKind) && contentHas(current.kind, current.content)) return { ...direct, done: false, blocked: true, message: "Hay otro borrador en curso. Guárdalo o ciérralo antes de aplicar la plantilla." };
   const opening = args.newDraft===true || !current || current.patientId !== patient.id || current.kind !== docKind;
   if (opening && args.save === true) return { ...direct, saved: false, message: "No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar." };
   const state: Session = opening || !current
