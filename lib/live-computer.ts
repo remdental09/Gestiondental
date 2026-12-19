@@ -2,7 +2,7 @@ import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
-  activeDialog, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl,
+  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl,
   isMutatingButton, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
@@ -252,6 +252,11 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   if (typeof args.ref === "string" && args.ref.trim()) {
     const element = elementForRef(args.ref);
     if (!element || !visible(element)) return { error: { done: false, message: `«${args.ref}» ya no está en pantalla (la pantalla cambió). Usa look_at_screen otra vez.` } };
+    if (!accept(element) || !scopes().some(root => root.contains(element)) || own(element) ||
+        (typeof args.context === "string" && !normalizeLabel(contextLabel(element)).includes(normalizeLabel(args.context))) ||
+        (typeof args.label === "string" && args.label.trim() && normalizeLabel(args.label) !== normalizeLabel(elementLabel(element)))) {
+      return {error:{done:false,message:"La referencia no coincide con el control o formulario activo. Vuelve a consultar look_at_screen."}};
+    }
     return { element };
   }
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
@@ -260,7 +265,7 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   // Buscar por texto recorre toda la pantalla: el tope de caracteres es para lo que se le muestra a Niza, no para buscar
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
   const shot = snapshot({ all: true, maxLines: 600, maxChars: 60_000 });
-  const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el) + " " + elementLabel(el)).includes(normalizeLabel(args.context))));
+  const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el)).includes(normalizeLabel(args.context))));
   const { match, ambiguous } = pickButton(wanted, candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index })));
   if (ambiguous) return { error: { done: false, candidates: ambiguous, message: "Hay varios parecidos: " + ambiguous.join(", ") + ". Usa look_at_screen y elige por referencia, o pregunta cuál." } };
   if (!match) return { error: { done: false, message: `No veo «${wanted}» en esta pantalla. Usa look_at_screen (all=true) o desplázate.` } };
@@ -359,9 +364,14 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   await humanClick(el, { double: args.double === true, hover: args.hover === true });
   if (!args.hover) {
     const warning = await settleAlertDialog(dialogs, approved, likelyAsks(label) ? 1200 : 300);
-    if (warning && !warning.accepted) return askVoiceConfirmation("click", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?"));
+    if (warning && !warning.accepted) { before.watch.stop(); return askVoiceConfirmation("click", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?")); }
   }
-  return afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
+  const result = await afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
+  if (!args.hover && el instanceof HTMLButtonElement && el.type==="submit" && el.form?.isConnected) {
+    const invalid = el.form.querySelector<HTMLElement>(":invalid, [aria-invalid=true]");
+    if (invalid) return {...result,done:false,message:"Formulario pendiente. Revisa " + elementLabel(invalid) + ". " + ((invalid as HTMLInputElement).validationMessage || "")};
+  }
+  return result;
 }
 
 // ——— Escribir ———
@@ -388,7 +398,7 @@ function typeIntoEditable(el: HTMLElement, text: string, mode: string) {
 
 async function typeText(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
   let found: Found;
-  if (!args.ref && !args.label) {
+  if (!args.ref && !args.label && !args.context) {
     const focused = document.activeElement as HTMLElement | null;
     found = focused && focused !== document.body && isTextTarget(focused) ? { element: focused } : { error: { done: false, message: "¿En qué caja escribo? Usa look_at_screen y pasa su referencia." } };
   } else found = findTarget(args, isTextTarget);
@@ -407,24 +417,30 @@ async function typeText(args: Record<string, unknown>, approved: boolean): Promi
   if (!raw && mode !== "clear") return { done: false, message: "¿Qué escribo?" };
   const before = fingerprint();
   let emailHint = "";
+  let expected: string | undefined;
   el.scrollIntoView?.({ block: "center" });
   if (el.isContentEditable || el.getAttribute("role") === "textbox" && !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) typeIntoEditable(el, raw, mode);
   else {
     const control = el as Control;
     const email = isEmailField(el as unknown as { type?: string }, label);
     const converted = mode === "clear" ? "" : fieldValue(el as unknown as { type?: string }, label, raw);
-    if (converted === null) return { done: false, message: email ? `No entendí el correo «${raw}». ${EMAIL_SPELL_HINT}` : `«${raw}» no es ${(el as HTMLInputElement).type === "time" ? "una hora" : "una fecha"} válida para «${label}». Pregúntala de nuevo.` };
+    if (converted === null) { before.watch.stop(); return { done: false, message: email ? `No entendí el correo «${raw}». ${EMAIL_SPELL_HINT}` : `«${raw}» no es ${(el as HTMLInputElement).type === "time" ? "una hora" : "una fecha"} válida para «${label}». Pregúntala de nuevo.` }; }
     const previous = String(control.value ?? "");
     control.focus?.({ preventScroll: true });
     // Un correo no se agrega al texto anterior: la caja queda con la dirección armada.
-    setNativeValue(control, mode === "append" && previous && !email ? previous + (/\s$/.test(previous) ? "" : " ") + converted : converted);
+    expected = mode === "append" && previous && !email ? previous + (/\s$/.test(previous) ? "" : " ") + converted : converted;
+    setNativeValue(control, expected);
+    const problem = inputProblem(control, expected);
+    if (problem) { before.watch.stop(); return {done:false,message:problem}; }
     if (email && converted) emailHint = " " + emailConfirmHint(converted);
   }
   if (args.enter === true) {
     const pressed = await pressKey({ key: "Enter", ref: refFor(el), confirmationId: args.confirmationId }, approved, "type_text", args);
-    if (pressed.needsVoiceConfirmation) return pressed;
+    if (pressed.needsVoiceConfirmation || pressed.done === false) { before.watch.stop(); return pressed; }
   }
-  return afterAction(before, mode === "clear" ? `Vacié «${label}».` : `Escribí en «${label}»${args.enter === true ? " y pulsé Enter" : ""}.${emailHint}`);
+  const result = await afterAction(before, mode === "clear" ? `Vacié «${label}».` : `Escribí en «${label}»${args.enter === true ? " y pulsé Enter" : ""}.${emailHint}`);
+  const problem = expected !== undefined && args.enter !== true && inputProblem(el as Control, expected);
+  return problem ? {...result,done:false,message:problem} : result;
 }
 
 // ——— Teclas ———
@@ -444,7 +460,7 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
   let target: HTMLElement = (document.activeElement as HTMLElement) ?? document.body;
   if (typeof args.ref === "string" && args.ref) {
     const element = elementForRef(args.ref);
-    if (!element || !visible(element)) return { done: false, message: `«${args.ref}» ya no está en pantalla. Usa look_at_screen otra vez.` };
+    if (!element || !visible(element) || own(element) || !scopes().some(root=>root.contains(element))) return { done: false, message: `«${args.ref}» ya no está en pantalla. Usa look_at_screen otra vez.` };
     target = element;
     target.focus?.({ preventScroll: true });
   }
@@ -500,29 +516,46 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
   const label = elementLabel(el);
   const blocked = blockedReason(el, label);
   if (blocked) return { done: false, message: blocked };
-  const before = fingerprint();
   if (el instanceof HTMLSelectElement) {
     const options = Array.from(el.options);
     const picked = pickButton(wantedOption, options.map((option, index) => ({ label: clean(option.textContent) || option.value, index })));
     if (picked.ambiguous) return { done: false, options: picked.ambiguous, message: "Hay varias opciones parecidas: " + picked.ambiguous.join(", ") + ". Pregunta cuál." };
     if (!picked.match) return { done: false, options: options.map(option => clean(option.textContent)).filter(Boolean).slice(0, 40), message: `«${wantedOption}» no está en «${label}». Estas son las opciones.` };
-    setNativeValue(el as unknown as Control, options[picked.match.index].value);
-    return afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+    const option = options[picked.match.index];
+    if (option.matches(":disabled")) return {done:false,message:"La opción está desactivada."};
+    const before = fingerprint();
+    setNativeValue(el as unknown as Control, option.value);
+    const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+    const problem = inputProblem(el as unknown as Control, option.value);
+    return problem || el.selectedIndex !== picked.match.index ? {...result,done:false,message:problem || "La selección no se conservó."} : result;
   }
   if (el.getAttribute("role") === "radiogroup") {
     const radios = Array.from(el.querySelectorAll<HTMLElement>('[role="radio"], input[type="radio"]')).filter(visible);
     const picked = pickButton(wantedOption, radios.map((radio, index) => ({ label: elementLabel(radio), index })));
     if (!picked.match) return { done: false, options: picked.ambiguous ?? radios.map(elementLabel), message: picked.ambiguous ? "Hay varias parecidas; pregunta cuál." : `«${wantedOption}» no está en «${label}».` };
-    await humanClick(radios[picked.match.index]);
-    return afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+    const radio = radios[picked.match.index];
+    const reason = blockedReason(radio, elementLabel(radio));
+    if (reason) return {done:false,message:reason};
+    const before = fingerprint();
+    await humanClick(radio);
+    const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+    const checked = radio instanceof HTMLInputElement ? radio.checked : radio.getAttribute("aria-checked")==="true";
+    return radio.isConnected && checked ? result : {...result,done:false,message:"No pude comprobar la opción marcada."};
   }
+  const previousOptions = new Set(Array.from(document.querySelectorAll<HTMLElement>(OPTION)).filter(visible));
   // Lista de la app (Radix/Base UI): se abre con un clic, se busca la opción en el menú que aparece y se pulsa.
   if (el instanceof HTMLInputElement) { el.focus(); setNativeValue(el as unknown as Control, wantedOption); }
   else if (el.getAttribute("aria-expanded") !== "true") await humanClick(el);
   let options: HTMLElement[] = [];
   for (let waited = 0; waited < 1500 && !options.length; waited += 100) {
     await wait(100);
-    options = Array.from(document.querySelectorAll<HTMLElement>(OPTION)).filter(option => visible(option) && !own(option) && !option.closest(HUMAN_ONLY));
+    if (!el.isConnected) return {done:false,message:"Cambió la lista. Revisa el formulario."};
+    const ids = (el.getAttribute("aria-controls") || el.getAttribute("aria-owns") || "").split(/\s+/).filter(Boolean);
+    options = Array.from(document.querySelectorAll<HTMLElement>(OPTION)).filter(option =>
+      visible(option) && !own(option) && !option.closest(HUMAN_ONLY) &&
+      (ids.length ? ids.some(id => document.getElementById(id)?.contains(option)) :
+        el.contains(option) || !previousOptions.has(option) && !!el.closest("form,fieldset,[role=dialog]") &&
+          el.closest("form,fieldset,[role=dialog]") === option.closest("form,fieldset,[role=dialog]")));
   }
   if (!options.length) return { done: false, message: `Abrí «${label}» pero no apareció ninguna lista. Usa look_at_screen para ver qué pasó.` };
   const picked = pickButton(wantedOption, options.map((option, index) => ({ label: elementLabel(option), index })));
@@ -530,8 +563,16 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     if (!(el instanceof HTMLInputElement)) key("keydown", document.activeElement ?? el, "Escape", false);
     return { done: false, options: picked.ambiguous ?? options.map(elementLabel).slice(0, 40), message: picked.ambiguous ? "Hay varias opciones parecidas: " + picked.ambiguous.join(", ") + ". Pregunta cuál." : `«${wantedOption}» no está en «${label}». Estas son las opciones.` };
   }
-  await humanClick(options[picked.match.index]);
-  return afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+  const option = options[picked.match.index];
+  const reason = blockedReason(option, elementLabel(option));
+  if (reason) return {done:false,message:reason};
+  const before = fingerprint();
+  await humanClick(option);
+  const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+  const value = el instanceof HTMLInputElement ? el.value : el.innerText;
+  if (el.isConnected && (option.getAttribute("aria-selected")==="true" ||
+      normalizeLabel(value) === normalizeLabel(picked.match.label))) return result;
+  return {...result,done:false,message:"Pulsé la opción pero no pude verificar la selección. Revisa el campo."};
 }
 
 /** approved=true solo con el «sí» hablado vigente para esta misma llamada (confirmationId). */

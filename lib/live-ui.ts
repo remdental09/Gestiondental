@@ -105,6 +105,10 @@ export const contextLabel = (element: HTMLElement) => {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const label = labelledBy(parent) || parent.getAttribute("aria-label");
     if (label) return label.trim().slice(0, 90);
+    if (parent.matches("fieldset,form,section,[role=group],[role=form]")) {
+      const title = parent.querySelector(":scope > :is(legend,h1,h2,h3,h4,[role=heading])")?.textContent?.trim();
+      if (title) return title.slice(0, 90);
+    }
   }
   return "";
 };
@@ -242,6 +246,13 @@ function visibleControls(): { label: string; element: Control }[] {
 }
 
 // React sigue el valor con su propio «setter»: hay que usar el nativo y avisar con un evento.
+export function inputProblem(element: Control, expected: string): string | undefined {
+  if (!element.isConnected || element.value !== expected)
+    return "El campo cambió o no conservó el valor. Revisa el formulario antes de continuar.";
+  if (element.getAttribute("aria-invalid") === "true" || element.matches(":invalid"))
+    return (element as HTMLInputElement).validationMessage || "El formulario marcó este valor como inválido.";
+}
+
 export function setNativeValue(element: Control, value: string) {
   const proto = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(element, value);
@@ -293,8 +304,12 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
     const picked = pickButton(wantedOption, options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index })));
     if (picked.ambiguous) return { done: false, buttons: picked.ambiguous, message: "Hay varias opciones parecidas: " + picked.ambiguous.join(", ") + ". Pregunta cuál." };
     if (!picked.match) return { done: false, buttons: options.map(option => option.textContent?.trim() || option.value).slice(0, 60), message: "Esa opción no existe en la lista. Estas son las que hay." };
-    setNativeValue(target, options[picked.match.index].value);
+    const option = options[picked.match.index];
+    if (option.matches(":disabled")) return {done:false,message:"La opción está desactivada."};
+    setNativeValue(target, option.value);
     await new Promise(resolve => setTimeout(resolve, 200));
+    const problem = inputProblem(target, option.value);
+    if (problem) return { done:false, message:problem };
     return { done: true, message: "Elegí «" + picked.match.label + "» en «" + controls[match.index].label + "»." };
   }
   if (target instanceof HTMLSelectElement) return { done: false, message: "«" + controls[match.index].label + "» es una lista; usa select_option." };
@@ -303,6 +318,8 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   if (text === null) return { done: false, message: isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? "No entendí el correo «" + typed + "». " + EMAIL_SPELL_HINT : "«" + typed + "» no es una fecha válida para «" + controls[match.index].label + "». Pregunta la fecha (día, mes y año)." };
   setNativeValue(target, text);
   await new Promise(resolve => setTimeout(resolve, 150));
+  const problem = inputProblem(target, text);
+  if (problem) return { done:false, message:problem };
   return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." + (text && isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? " " + emailConfirmHint(text) : "") };
 }
 

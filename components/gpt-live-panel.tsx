@@ -514,6 +514,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Tarea en curso: se conserva para retomar tras cerrar la voz por silencio (lib/live-task.ts).
   const taskRef = useRef<LiveTask | null>(null);
   const resumeJournal = useRef(new LiveResumeJournal());
+  useEffect(() => { resumeJournal.current.bindPatient(screen?.patientId); }, [screen?.patientId]);
   const guardCloseRef = useRef<Promise<unknown>>(Promise.resolve());
   const personalCreditRef = useRef(false);
   const personalCloseRequestedRef = useRef(false);
@@ -1254,6 +1255,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             };
             const decidedWith = responseFloorRef.current;
             const patientAtCall = screenRef.current?.patientId;
+            const turnAtCall = utteranceRef.current;
+            const editAtCall = navigationRevision();
             const resumeGateAtCall = callResumeConfirmationPendingRef.current;
             const enqueuedAt=performance.now();
             let activityToken = 0;
@@ -1304,14 +1307,26 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
               const communicationBlocked = appointmentCommunicationBlocked(item.name,appointmentCommunicationRef.current,mobileDisplayRequestRef.current,utteranceRef.current,liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
-              const taskStop=retryReasoning||engineCall?undefined:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId);
+              const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name) : undefined;
+              if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
+              const displayRequested = explicitMobileDisplay(turnAtCall) && turnAtCall === utteranceRef.current;
+              const visibleAction = liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
+              const contextChanged = patientAtCall !== screenRef.current?.patientId ||
+                (turnAtCall !== utteranceRef.current && (budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
+                ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision());
+              const blocked = unavailable ?? (contextChanged
+                ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
+                : visibleAction && !displayRequested
+                ? {blocked:true,displayNotRequested:true,message:"Usa la vía directa. Si necesitas abrir una vista, explica cuál y pide que la abran."}
+                : undefined);
+              const taskStop=retryReasoning||engineCall?undefined:blocked??(communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
-                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && ((!mobileSession && nizaModeRef.current==="pantalla") || mobileDisplayRequestRef.current)) : undefined;
+                ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayRequested) : undefined;
               if (docTarget?.mode === "screen" && docTarget.patientId !== undefined && callArgs.patientId === undefined) callArgs.patientId=docTarget.patientId;
               const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
               const budgetConversation=isBudgetCreationRequest(utteranceRef.current)||budgetDraftPatientRef.current!==null;
-              const patientNavigationRequested=/\b(?:abre|abrir|muestra|muestrame|ir|entra)\b.*\b(?:ficha|pacientes|agenda|inicio)\b/i.test(utteranceRef.current.normalize("NFD").replace(/[\u0300-\u036f]/g,""));
+              const patientNavigationRequested=displayRequested && (/\b(?:abre|abrir|muestra|muestrame|ir|entra)\b.*\b(?:ficha|pacientes|agenda|inicio)\b/i.test(utteranceRef.current.normalize("NFD").replace(/[\u0300-\u036f]/g,"")) || !isBudgetDisplayRequest(turnAtCall,true));
               const budgetButton=(item.name==="click"||item.name==="press_button")&&!callArgs.hover&&
                 /presupuest|cotizaci[oó]n/i.test(String(callArgs.label??(typeof callArgs.ref==="string"?elementForRef(callArgs.ref)?.textContent:"")??""));
               const blockedBudgetNavigation=budgetConversation&&!patientNavigationRequested&&
@@ -1321,7 +1336,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
-              if (nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current)) {
+              if (displayRequested && nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current)) {
                 const activity = blockedBudgetNavigation || budgetConversation&&["find_patient","get_patient_record"].includes(item.name)&&!patientNavigationRequested
                   ? null : directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
                 if (activity) {
@@ -1334,7 +1349,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   const notice = await presentScreenActivity(activity, {
                     screen: () => screenRef.current,
-                    active: () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla" && !mobileSession,
+                    active: () => turnAtCall === utteranceRef.current && editAtCall === navigationRevision() && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla" && !mobileSession,
                     blocked: () => !!draftRef.current || saving.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || navigationBlocked(document),
                     navigate: target => navigateRef.current?.(target),
                     settle,
@@ -1418,6 +1433,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
+                // Lecturas identificadas desde Inicio, sin abrir una ficha ni autorizar OCR.
+                const directRead = !displayRequested && patientAtCall === undefined &&
+                  (item.name==="read_patient_anamnesis" || (item.name==="read_clinical_file" && callArgs.source==="patient" && callArgs.ocr!==true));
+                const readPatientId = callArgs.patientId;
+                const validDirectRead = () => directRead && typeof readPatientId === "number" &&
+                  screenRef.current?.patientId === undefined && documentPatientRef.current?.(readPatientId)?.ok === true;
+                if (directRead && !validDirectRead()) throw new Error("Identifica una ficha autorizada para consultar sus antecedentes.");
                 const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution","read_patient_anamnesis","upload_cadcam_file"].includes(item.name) || (item.name==="read_clinical_file"&&callArgs.source==="patient");
                 if(requiresPatient && directDoc===undefined && docTarget?.mode!=="blocked" && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
@@ -1425,10 +1447,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);
                 const hasPendingWork=()=>protectedWork()||navigationBlocked(document);
                 const routeProblem = blockedBudgetNavigation ? "Usa las herramientas de presupuesto con el paciente identificado. Muestra el borrador solo por solicitud expresa mediante show_budget_draft." :
-                  (budgetDraftTools.has(item.name)||["list_patient_budgets","preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name))||imageAlreadySelected || directDoc !== undefined || item.name==="manage_clinical_document" ? null : await routeLiveContext(item.name,callArgs,{
+                  (budgetDraftTools.has(item.name)||["list_patient_budgets","preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name))||directRead||imageAlreadySelected || directDoc !== undefined || item.name==="manage_clinical_document" ? null : await routeLiveContext(item.name,callArgs,{
                   screen:()=>screenRef.current,
                   active:()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open",
                   blocked:hasPendingWork,
+                  allowPresentation:displayRequested,
                   navigate:target=>navigateRef.current?.(target),
                   wait:()=>new Promise<void>(resolve=>setTimeout(resolve,100)),
                 });
@@ -1437,7 +1460,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
                   return;
                 }
-                if(requiresPatient&&directDoc===undefined&&docTarget?.mode!=="blocked"&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
+                if(requiresPatient&&!directRead&&directDoc===undefined&&docTarget?.mode!=="blocked"&&!samePatient())throw new Error("Verifica la ficha antes de preparar el contenido clínico.");
                 if(localPrintNames.has(item.name)){
                   if(item.name==="list_local_printers"){
                     try{output=JSON.stringify({ok:true,printers:await listLocalPrinters()});}catch(e){output=JSON.stringify({ok:false,message:e instanceof Error?e.message:"No se pudo conectar a SpeakDent Print."});}
@@ -1474,7 +1497,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output=JSON.stringify({error:"Termina el formulario abierto antes de modificar otro registro."});
                   }else{
                     const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved);
-                    if(typeof result.question==="string"&&typeof result.reviewId==="string"&&!voiceApproved){
+                    if(callArgs.action==="capabilities" && Array.isArray(result.tools) && enginesRef.current) {
+                      const names=result.tools.filter((name): name is string=>typeof name==="string");
+                      output=JSON.stringify({...result,engine:enginesRef.current.engine,availability:enginesRef.current.describe(names)});
+                    }else if(typeof result.question==="string"&&typeof result.reviewId==="string"&&!voiceApproved){
                       const confirmation=askVoiceConfirmation(item.name,{action:"apply",reviewId:result.reviewId},result.question);
                       output=JSON.stringify({...result,...confirmation});
                     }else{
@@ -1635,7 +1661,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const file=attachedImageRef.current;
                   const needsPatient=item.name==="read_patient_anamnesis"||item.name==="upload_cadcam_file"||(item.name==="read_clinical_file"&&callArgs.source==="patient");
                   const needsFile=item.name==="upload_cadcam_file"||item.name==="import_clinical_records"||(item.name==="read_clinical_file"&&callArgs.source==="attachment");
-                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(!needsPatient||screenRef.current?.patientId===callArgs.patientId)&&(!needsFile||attachedImageRef.current===file);
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(!needsPatient||(directRead?validDirectRead():screenRef.current?.patientId===callArgs.patientId))&&(!needsFile||attachedImageRef.current===file);
                   const result=await runNizaFileTool(item.name,callArgs,{file,conversation:channel,approved:voiceApproved,current,request:fetch});
                   if(result.saved===true||result.imported===true){
                     if(needsFile)attachImage(null);

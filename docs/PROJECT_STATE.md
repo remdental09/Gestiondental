@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Ejecución de Niza · 19 de diciembre de 2026
+- Voz y chat usan el mismo panel. Las consultas de escritorio dejan de presentar automáticamente una vista. Si una operación depende de una ficha visible, el panel explica el requisito.
+- Para una pieza literal y un precio en pesos, Smart Budget admite toothInput y priceInput. Las claves internas siguen en FDI. El mapa, los parámetros disponibles y los límites de las pruebas están en docs/NIZA_COVERAGE.md.
+- Chromium con transporte simulado cubre el presupuesto móvil y de escritorio. Faltan validación acústica, servicios externos y revisión integral de las pantallas con cuentas de prueba.
+
 ## Presupuestos de Niza sin apertura automática · 19 de diciembre de 2026
 - El chat escrito y la voz preparan el borrador y preguntan los datos faltantes sin cambiar de pantalla. Consultar el arancel o la ficha no abre sus secciones durante este flujo.
 - El profesional solicita expresamente mostrar el borrador o el PDF. Guardar, descartar el borrador y enviar por correo mantienen sus propias órdenes y comprobaciones.

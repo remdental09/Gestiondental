@@ -9,11 +9,16 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
   if (value.displayNotRequested === true) return "awaiting_input";
   if (typeof value.error === "string" || value.verificationFailed === true || value.prepared === false || value.shown === false && value.prepared !== true || value.pressed === false || value.updated === false || Array.isArray(value.problems) && value.problems.length > 0) return "failed";
   if (value.inProgress === true || typeof value.nextQuestion === "string" || value.askTarget) return "awaiting_input";
+  if (value.uncertain === true) return "unknown";
+  if (value.blocked === true || value.ok === false || value.loaded === false) return "failed";
   if (value.prepared === true || value.draftPending === true || value.ready === true) return "proposal";
   if (value.partial === true || (typeof value.applied === "number" && value.applied > 0 && value.saved === false) || (value.emitted === true && value.emailed === false)) return "partial";
   // Recuperación visual es de lectura: saved=false es intencional y no prueba fallo.
   if (value.retrieved === true) return value.analyzed === false && value.scope === "photo_quality_only" ? "unknown" : "observed";
   if (value.retrieved === false) return "failed";
+  if (value.sent === true) return "reported_success";
+  if (value.previouslyVerified === true) return "observed";
+  if (value.sent === false) return "failed";
   if (value.saved === false || value.done === false || value.filled === false || value.emailed === false) return "failed";
   if (value.verified === true && (value.saved === true || value.deleted === true || value.updated === true || value.emitted === true)) return "verified_success";
   // El éxito declarado por una herramienta no equivale a una relectura independiente.

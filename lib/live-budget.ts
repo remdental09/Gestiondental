@@ -1,3 +1,4 @@
+import { chileToFdiTooth, isFdiTooth, type ToothNumbering } from "./tooth-numbering.ts";
 import { hasBudgetClinicalHistory, preservesBudgetClinicalHistory, budgetItemsProblem, budgetTotals, normalizeBudgetItems, withoutBlankBudgetRows, type BudgetItem } from "./budget-plans.ts";
 import { BILLING_UNITS, budgetLineAmount, parseBudgetDecimal, type BillingUnit } from "./budget-pricing.ts";
 import { parseZone } from "./treatment-zones.ts";
@@ -16,7 +17,7 @@ export function isExplicitNewBudgetRequest(utterance:string):boolean {
 }
 const patientId={type:"integer",minimum:1,description:"ID exacto de la ficha abierta"} as const;
 const revision={type:"string",description:"Revisión exacta de get_budget_draft"} as const;
-const rowProperties={label:{type:"string"},tariffKey:{type:"string",description:"Clave exacta devuelta por search_budget_tariffs; no adivinar"},phase:{type:"string"},quantity:{type:"number",minimum:0.001,maximum:10000},unitPrice:{type:"number",minimum:0,description:"Solo precio unitario indicado explícitamente por el profesional"},billingUnit:{type:"string",enum:[...BILLING_UNITS]},teeth:{type:"array",items:{type:"integer"},description:"Piezas FDI enteras, no numeración chilena"},zone:{type:"string",description:"Clave anatómica exacta, ej. perm:arc-sup o perm:sext-1"},discountPercent:{type:"number",minimum:0,maximum:100},discountAmount:{type:"integer",minimum:0}} as const;
+const rowProperties={label:{type:"string",description:"Prestación con el material explícito si corresponde, por ejemplo Corona de zirconio"},toothInput:{type:"string",description:"Una pieza literal del profesional sin convertir, por ejemplo 12, Chile 12 o FDI 1.2. Usa este campo para una sola pieza y omite teeth y zone."},priceInput:{type:"string",description:"Monto CLP literal como 250 mil o $250.000, sin unitPrice"},tariffKey:{type:"string",description:"Clave exacta devuelta por search_budget_tariffs; no adivinar"},phase:{type:"string"},quantity:{type:"number",minimum:0.001,maximum:10000},unitPrice:{type:"number",minimum:0,description:"Solo precio unitario indicado explícitamente por el profesional"},billingUnit:{type:"string",enum:[...BILLING_UNITS]},teeth:{type:"array",items:{type:"integer"},description:"Piezas FDI enteras, no numeración chilena"},zone:{type:"string",description:"Clave anatómica exacta, ej. perm:arc-sup o perm:sext-1"},discountPercent:{type:"number",minimum:0,maximum:100},discountAmount:{type:"integer",minimum:0}} as const;
 const budgetId={type:"integer",minimum:1,description:"Folio exacto del presupuesto guardado"} as const;
 export const liveBudgetFunctions=[
  {type:"function" as const,name:"open_payment_receipt_scanner",strict:false,description:"Abre el formulario de escaneo de comprobantes del folio exacto de la ficha abierta, sin registrar un abono. El profesional usa Fotografiar o Subir archivo; no afirmes que abriste la cámara, porque el navegador exige un gesto humano. No pulses confirmar ni registres el pago.",parameters:{type:"object",properties:{patientId,budgetId},required:["patientId","budgetId"],additionalProperties:false}},
@@ -25,7 +26,7 @@ export const liveBudgetFunctions=[
  {type:"function" as const,name:"close_budget_preview",strict:false,description:"Cierra la vista previa del presupuesto exacto sin modificarlo ni enviarlo. Invalida la revisión de correo pendiente. Úsalo antes de abrir otro PDF. No cierra durante un envío ni si hay un envío incierto.",parameters:{type:"object",properties:{patientId,budgetId},required:["patientId","budgetId"],additionalProperties:false}},
  {type:"function" as const,name:"preview_budget_pdf",strict:false,description:"Abre el PDF real del presupuesto guardado en la ficha, modo completo, total o sin valores. No envía. Si pending=true vuelve a consultar la misma vista.",parameters:{type:"object",properties:{patientId,budgetId,mode:{type:"string",enum:["detailed","total","no-prices"]}},required:["patientId","budgetId","mode"],additionalProperties:false}},
  {type:"function" as const,name:"output_budget_pdf",strict:false,description:"Por orden expresa, imprime en impresora local o solicita descargar el PDF exacto ya abierto y listo por preview_budget_pdf. Conserva modo y folio; no envía correo, no guarda cambios ni cobra. No confirma papel impreso ni descarga completada.",parameters:{type:"object",properties:{patientId,budgetId,mode:{type:"string",enum:["detailed","total","no-prices"]},destination:{type:"string",enum:["printer","pdf"]}},required:["patientId","budgetId","mode","destination"],additionalProperties:false}},
- {type:"function" as const,name:"prepare_budget_email",strict:false,description:"Prepara el destinatario y la versión exacta del PDF visible. No envía. Devuelve reviewId para send_budget_email.",parameters:{type:"object",properties:{patientId,budgetId},required:["patientId","budgetId"],additionalProperties:false}},
+ {type:"function" as const,name:"prepare_budget_email",strict:false,description:"Prepara el destinatario y la versión del PDF del folio exacto sin abrir ventanas. No envía. Devuelve la revisión para send_budget_email.",parameters:{type:"object",properties:{patientId,budgetId},required:["patientId","budgetId"],additionalProperties:false}},
  {type:"function" as const,name:"send_budget_email",strict:false,description:"Envía el PDF revisado al correo registrado. Usa reviewId exacto de prepare_budget_email; la primera llamada solicita el sí hablado, la segunda usa confirmationId. Nunca reintentes si el resultado es incierto.",parameters:{type:"object",properties:{patientId,budgetId,reviewId:{type:"string"}},required:["patientId","budgetId","reviewId"],additionalProperties:false}},
  {type:"function" as const,name:"list_budget_protocols",strict:false,description:"Consulta protocolos personales y ejemplos genéricos. Devuelve ID exacto y prestaciones; no indica tratamientos ni guarda nada.",parameters:{type:"object",properties:{},additionalProperties:false}},
  {type:"function" as const,name:"apply_budget_protocol",strict:false,description:"Agrega al borrador abierto un protocolo expresamente elegido por el profesional. Usa ID exacto de list_budget_protocols y revisión actual. Consulta arancel vigente, no asigna zonas ni guarda.",parameters:{type:"object",properties:{patientId,revision,protocolId:{type:"string"}},required:["patientId","revision","protocolId"],additionalProperties:false}},
@@ -36,7 +37,7 @@ export const liveBudgetFunctions=[
  {type:"function" as const,name:"discard_budget_draft",strict:false,description:"Descarta solo el borrador sin guardar cuando el profesional lo ordena. No elimina presupuestos guardados.",parameters:{type:"object",properties:{patientId},required:["patientId"],additionalProperties:false}},
  {type:"function" as const,name:"get_budget_draft",strict:false,description:"Lee el borrador de la conversación y su revisión. Devuelve filas y total calculado. Úsalo antes de cada edición.",parameters:{type:"object",properties:{patientId},required:["patientId"],additionalProperties:false}},
  {type:"function" as const,name:"edit_budget_draft",strict:false,description:"Edita el borrador actual: title, add, update o remove. Para update/remove usa index exacto de get_budget_draft (desde 0). Solo envía campos que cambian. Una fila sin precio queda por definir. No guarda.",parameters:{type:"object",properties:{patientId,revision,operation:{type:"string",enum:["title","add","update","remove"]},title:{type:"string"},index:{type:"integer",minimum:0},row:{type:"object",properties:rowProperties,additionalProperties:false}},required:["patientId","revision","operation"],additionalProperties:false}},
- {type:"function" as const,name:"save_budget_draft",strict:false,description:"Guarda el editor abierto con la revisión exacta, su orden de guardar ya es la autorización (sin pregunta previa) y comprobación de persistencia. No crea otro plan al editar. allowUndefinedValues=true solo si el profesional acepta prestaciones sin precio. Si resultado incierto no reintentar automáticamente.",parameters:{type:"object",properties:{patientId,revision,allowUndefinedValues:{type:"boolean"}},required:["patientId","revision"],additionalProperties:false}}
+ {type:"function" as const,name:"save_budget_draft",strict:false,description:"Guarda el borrador visible u oculto con la revisión exacta, su orden de guardar ya es la autorización (sin pregunta previa) y comprobación de persistencia. No crea otro plan al editar. allowUndefinedValues=true solo si el profesional acepta prestaciones sin precio. Si resultado incierto no reintentar automáticamente.",parameters:{type:"object",properties:{patientId,revision,allowUndefinedValues:{type:"boolean"}},required:["patientId","revision"],additionalProperties:false}}
 ];
 const error=(message:string)=>({ok:false as const,changed:false,message});
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:null;
@@ -44,8 +45,27 @@ const validTooth=(t:unknown)=>typeof t==="number"&&Number.isInteger(t)&&((Math.f
 export function draftBudgetView(patientId:number,title:string,items:BudgetItem[],revision:string,budgetId:number|null){
  return {ok:true,prepared:true,saved:false,patientId,budgetId,title,revision,items:items.map((item,index)=>({...item,index})),totals:budgetTotals(items),undefinedPrices:items.filter(i=>i.amount===0).length,missingPrices:items.flatMap((item,index)=>item.label.trim()&&item.amount===0?[{index,label:item.label}]:[]),message:"Borrador de la conversación, todavía no guardado."};
 }
+export function budgetTooth(input: unknown, preference?: ToothNumbering | null) {
+ if (typeof input !== "string") return null;
+ const match = /^(?:(chile|fdi)\s+)?([a-t]|[1-8][.,][1-8]|[1-9]\d?)$/i.exec(input.trim());
+ if (!match) return null;
+ const [,prefix,value] = match;
+ const system = prefix?.toLowerCase() ?? (/[.,]/.test(value) ? "fdi" : preference);
+ if (system === "chile") return chileToFdiTooth(value);
+ const tooth = Number(value.replace(/[.,]/,""));
+ return system === "fdi" && isFdiTooth(tooth) ? tooth : null;
+}
+
+export function budgetPesos(input: unknown) {
+ if (typeof input !== "string") return null;
+ const match = /^\$?\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:\s+(mil))?(?:\s+(?:pesos|clp))?$/i.exec(input.trim());
+ if (!match || match[2] && match[1].includes(".")) return null;
+ const amount = Number(match[1].replaceAll(".","")) * (match[2] ? 1000 : 1);
+ return Number.isSafeInteger(amount) ? amount : null;
+}
+
 /** Deterministic edits. No price inferred from anatomy; preserve status, ID and other fields on update. */
-export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<string,unknown>,tariff?:VoiceTariff){
+export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<string,unknown>,tariff?:VoiceTariff,numbering?:ToothNumbering|null){
  const op=args.operation;
  if(op==="title"){
   const name=typeof args.title==="string"?args.title.trim().slice(0,180):"";
@@ -59,8 +79,19 @@ export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<stri
   return {ok:true as const,title,items:items.filter((_,i)=>i!==index)};
  }
  if(op!=="add"&&op!=="update")return error("Operación no válida.");
- const patch=record(args.row);
- if(!patch)return error("Faltan los datos de la prestación.");
+ const row=record(args.row);
+ if(!row)return error("Faltan los datos de la prestación.");
+ const patch={...row};
+ if ("toothInput" in patch) {
+  const tooth=budgetTooth(patch.toothInput,numbering);
+  if (!tooth || "teeth" in patch || "zone" in patch) return error("Indica una sola pieza con su sistema, Chile o FDI.");
+  patch.teeth=[tooth];
+ }
+ if ("priceInput" in patch) {
+  const price=budgetPesos(patch.priceInput);
+  if (price===null || "unitPrice" in patch) return error("¿Cuál es el precio unitario en pesos?");
+  patch.unitPrice=price;
+ }
  if("tariffKey" in patch&&(!validTariffKey(patch.tariffKey)||!tariff||tariff.key!==patch.tariffKey))return error("Selecciona una prestación exacta del arancel vigente.");
  const old:BudgetItem=op==="update"?items[index as number]:{label:"",amount:0,phase:"Fase 1",itemId:crypto.randomUUID()};
  const next:BudgetItem={...old};

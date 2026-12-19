@@ -82,6 +82,7 @@ import { PatientFinanceSummary } from "@/components/patient-finance-summary";
 import { beginBudgetCreation, readPendingBudgetCreation, clearBudgetCreation, beginToothDictation, clearToothDictation } from "@/lib/budget-creation-client";
 import { validIsoDate, budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
 import { cartola, splitAcross, type Allocation } from "@/lib/payment-allocation";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { budgetDraftTools } from "@/lib/niza-budget-presentation";
 import { NizaBudgetMail } from "@/lib/niza-budget-mail";
@@ -684,6 +685,7 @@ export default function Home(){
   const perioDay=(exam:PerioExam)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(exam.recordedAt));
   const readOnlyChart=useCallback(async()=>{throw new Error("Estás viendo una fecha pasada. Vuelve a «Hoy» para editar el odontograma.")},[]);
   const [voiceToolsReady,setVoiceToolsReady]=useState(false);
+  const {numbering:voiceNumbering}=useDentalNumbering();
   const budgetVoiceRevision=useRef({snapshot:"",revision:""});
   const budgetVoiceOriginal=useRef<{budgetId:number;version:string}|null>(null);
   const budgetVoiceRequest=useRef<{revision:string;id:string;uncertain:boolean}|null>(null);
@@ -1438,7 +1440,8 @@ export default function Home(){
   const visitTreatmentUncertain=useRef(new Set<string>());
   const liveBudgetDraftAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     const patient=patients.find(p=>p.id===args.patientId);
-    if(!patient||!tabAllowed(spaceRole,"presupuestos")||!/^[a-f0-9]{64}$/.test(budgetScopeRef.current))
+    if(!tabAllowed(spaceRole,"presupuestos"))return {ok:false,reason:"permission",message:"Tu rol no permite acceder a Presupuestos en esta clínica."};
+    if(!patient||!/^[a-f0-9]{64}$/.test(budgetScopeRef.current))
       return {ok:false,message:"Identifica al paciente autorizado antes de preparar el presupuesto."};
     if(name==="open_budget_draft"){
       if(printingBudgetId!==null||quickBudgetOrigin.current||budgetOriginRef.current||modalRef.current)
@@ -1479,7 +1482,7 @@ export default function Home(){
     const snapshot=JSON.stringify([origin.scope,origin.patientId,origin.mode,origin.budgetId,origin.parentId,budgetTitle,budgetItems]);
     if(budgetVoiceRevision.current.snapshot!==snapshot)budgetVoiceRevision.current={snapshot,revision:crypto.randomUUID()};
     const revision=budgetVoiceRevision.current.revision;
-    if(name==="get_budget_draft")return draftBudgetView(origin.patientId,budgetTitle,budgetItems,revision,origin.budgetId);
+    if(name==="get_budget_draft")return {...draftBudgetView(origin.patientId,budgetTitle,budgetItems,revision,origin.budgetId),numbering:voiceNumbering};
     if(args.revision!==revision)return {ok:false,message:"El borrador cambió. Lee get_budget_draft antes de editar o guardar."};
     if(savingRef.current)return {ok:false,message:"Hay un guardado en curso. No repitas la acción."};
     if(budgetVoiceRequest.current?.uncertain)return {ok:false,uncertain:true,message:"El guardado anterior no se pudo verificar. Revisa la ficha antes de editar o guardar de nuevo."};
@@ -1527,12 +1530,14 @@ export default function Home(){
     }
     if(name!=="edit_budget_draft")return {ok:false,message:"Operación de presupuesto no disponible."};
     if(args.operation==="remove"&&editingBudgetId&&payments.some(p=>p.patientId===patient.id&&p.budgetId===editingBudgetId))return {ok:false,message:"Este presupuesto tiene abonos. Conserva las filas originales para proteger sus asignaciones."};
-    const result=editVoiceBudget(budgetTitle,budgetItems,args,tariff);
+    const result=editVoiceBudget(budgetTitle,budgetItems,args,tariff,voiceNumbering);
     if(!result.ok)return result;
     // Invalidate immediately: replayed calls cannot append the same row twice.
     budgetVoiceRevision.current={snapshot,revision:crypto.randomUUID()};
     setBudgetTitle(result.title);setBudgetItems(result.items);
-    return {ok:true,changed:true,prepared:true,saved:false,totals:budgetTotals(result.items),message:"Borrador actualizado. Lee la revisión nueva antes de otra edición."};
+    const activeIndex=args.operation==="add"?result.items.length-1:args.operation==="update"?Number(args.index):null;
+    return {ok:true,changed:true,prepared:true,saved:false,patientId:origin.patientId,budgetId:origin.budgetId,activeIndex,
+      activeRow:activeIndex===null?null:result.items[activeIndex],totals:budgetTotals(result.items),message:"Borrador actualizado. Lee la revisión nueva antes de otra edición."};
   };
   const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     if(budgetDraftTools.has(name))return liveBudgetDraftAction(name,args,tariff,approved,protocolRows);

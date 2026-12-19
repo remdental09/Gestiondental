@@ -3,13 +3,27 @@ type Entry = { id?: string; user?: string; tool?: string; args?: string; output?
 const TTL = 60 * 60 * 1000;
 export class LiveResumeJournal {
   private entries: Entry[] = [];
-  clear() { this.entries = []; }
+  private patientId?: number;
+  clear() { this.entries = []; this.patientId = undefined; }
+  bindPatient(patientId: unknown) {
+    if (typeof patientId !== "number" || !Number.isSafeInteger(patientId) || patientId < 1) return;
+    if (this.patientId !== undefined && this.patientId !== patientId) this.clear();
+    this.patientId = patientId;
+  }
   private add(entry: Entry) { this.entries = [...this.entries.filter(e => entry.at - e.at <= TTL), entry].slice(-18); }
   heard(text: string, now = Date.now()) { if (text.trim()) this.add({user:text.trim().slice(0,2500),at:now}); }
   started(id: string, tool: string, args: Record<string, unknown>, now = Date.now()) {
+    this.bindPatient(args.patientId);
     this.add({id,tool,args:JSON.stringify(args, (key,value) => /confirmationId|token|authorization|password/i.test(key) ? undefined : value).slice(0,2500),at:now});
   }
-  finished(id: string, output: string) { const entry = this.entries.find(e => e.id === id); if (entry) entry.output = output.slice(0,2500); }
+  finished(id: string, output: string) {
+    const entry = this.entries.find(e => e.id === id);
+    if (!entry) return;
+    try {
+      entry.output = JSON.stringify(JSON.parse(output), (key,value) =>
+        /confirmationId|token|authorization|password/i.test(key) ? undefined : value).slice(0,2500);
+    } catch { entry.output = "Sin resultado estructurado. Comprueba el estado antes de continuar."; }
+  }
   instruction(now = Date.now()): string {
     const entries = this.entries.filter(e => now >= e.at && now - e.at <= TTL);
     if (!entries.length) return "";
