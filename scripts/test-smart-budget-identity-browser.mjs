@@ -14,7 +14,7 @@ const server=await createServer({configFile:false,plugins:[bridge,react()],css:{
 const out=resolve("artifacts/smart-budget-browser");
 let browser;
 try{
- await server.listen();await mkdir(out,{recursive:true});browser=await chromium.launch();
+ await server.listen();await mkdir(out,{recursive:true});browser=await chromium.launch(process.env.BUDGET_CHROMIUM_PATH?{executablePath:process.env.BUDGET_CHROMIUM_PATH,args:["--no-sandbox"]}:{});
  const context=await browser.newContext({viewport:{width:1280,height:850}});
  const page=await context.newPage();page.setDefaultTimeout(35000);
  const A="a".repeat(64),B="b".repeat(64);
@@ -60,6 +60,10 @@ try{
  assert.equal((await voice("edit_budget_draft",77,{revision:d.revision,operation:"add",row:{label:"Corona Alfa ficticia",unitPrice:100000}})).ok,true);
  for(let i=0;i<40;i++){d=await draft(77);if(d.items.some(row=>row.label==="Corona Alfa ficticia"))break;await page.waitForTimeout(150);}
  assert.ok(d.items.some(row=>row.label==="Corona Alfa ficticia"));
+ // El borrador de Niza se prepara sin ventana hasta que se solicita verlo.
+ assert.equal(await page.getByRole("dialog").count(),0);
+ assert.equal((await voice("show_budget_draft",77)).shown,true);
+ await page.getByRole("dialog").waitFor();
  const approval=await voice("save_budget_draft",77,{revision:d.revision});
  assert.ok(approval.question,JSON.stringify(approval));
  await navigate(78);
