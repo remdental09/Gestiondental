@@ -1,0 +1,240 @@
+// Prueba de extremo a extremo del motor de presupuestos de Niza en Chromium (SIMULADA: GPT-Live y la API se imitan).
+// La app real (app/page.tsx + panel de Niza + diálogo del PDF) corre en el navegador; el motor de borradores real
+// (lib/budget-draft-service.ts) corre sobre D1 local (Miniflare) con la migración 0078. Datos 100 % ficticios.
+// Uso: npm run build (para el CSS) y luego node --experimental-strip-types scripts/test-niza-budget-engine-browser.mjs
+import {createHash,randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {PDFDocument,StandardFonts} from 'pdf-lib';
+import {runDraftOperation} from '../lib/budget-draft-service.ts';
+import {normalizeBudgetItems,withBudgetItemIds,budgetVersionData} from '../lib/budget-plans.ts';
+const require=createRequire(import.meta.url);
+let chromium;try{({chromium}=require('playwright-core'))}catch{({chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright'))}
+const req=(name,...via)=>{try{return require(name)}catch{for(const v of via){try{return createRequire(require.resolve(v))(name)}catch{}}throw new Error('Falta '+name)}};
+const {build}=req('esbuild','vite','wrangler');
+const {Miniflare}=createRequire(require.resolve('wrangler'))('miniflare');
+const {outputFiles:[app]}=await build({stdin:{contents:`
+  import Home from './app/page';
+  import {createRoot} from 'react-dom/client';
+  createRoot(document.querySelector('#app')).render(<Home/>);`,loader:'tsx',resolveDir:process.cwd()},
+  plugins:[{name:'wasm',setup(b){b.onResolve({filter:/wasm\?url$/},()=>({external:false,path:'test',namespace:'wasm'}));b.onLoad({filter:/.*/,namespace:'wasm'},()=>({contents:'export default ""'}))}}],
+  write:false,bundle:true,jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"',__BUILD_TIME__:'"2026-12-19T12:00:00Z"'}});
+const css='dist/client/_next/static/css/';
+const style=readFileSync(css+readdirSync(css).find(n=>n.endsWith('.css')),'utf8');
+// PDF real (una página), para que la vista previa lo dibuje como en producción.
+const pdfDoc=await PDFDocument.create();const pg=pdfDoc.addPage([595,842]);pg.drawText('Presupuesto ficticio de prueba',{x:60,y:760,size:18,font:await pdfDoc.embedFont(StandardFonts.Helvetica)});
+const pdfBytes=Buffer.from(await pdfDoc.save());const pdfDigest=createHash('sha256').update(pdfBytes).digest('hex');
+
+// D1 local compartida por todas las páginas: así se prueba continuidad entre canales, recargas y sesiones nuevas.
+const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("x")}}',compatibilityDate:'2026-05-01',d1Databases:{DB:'e2e-'+randomUUID()}});
+const db=await mf.getD1Database('DB');
+const sql=readFileSync(new URL('../drizzle/0078_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'');
+await db.batch(sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+const store={budgets:[],nextId:3270,writes:0,emails:0,prints:0,lostOnce:false};
+const patients=[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:'',birthDate:'',status:'',allergies:'',history:'',reason:'',rut:'',email:'paciente'+id+'@example.test'}));
+const draftCtx=()=>({db,owner:{space:'clinica-prueba',user:'dentista-prueba'},
+  patient:async id=>patients.find(p=>p.id===id)??null,
+  budgetSource:async(patientId,id)=>{const b=store.budgets.find(x=>x.id===id&&x.patientId===patientId);return b?{id:b.id,patientId,title:b.title,items:b.items,parentBudgetId:null,version:budgetVersionData(b),editable:true}:null},
+  hasPayments:async()=>false,
+  readBudget:async id=>{const b=store.budgets.find(x=>x.id===id);return b?{id:b.id,patientId:b.patientId,title:b.title,items:b.items,parentBudgetId:null}:null},
+  persist:async input=>{
+   if(input.action==='resolveBudgetCreation'){const b=store.budgets.find(x=>x.creationRequestId===input.creationRequestId);return {status:200,body:b?{creationStatus:'committed',budget:{id:b.id,patientId:b.patientId}}:{creationStatus:'missing'}}}
+   if(input.action==='addBudget'){
+    const prior=store.budgets.find(x=>x.creationRequestId===input.creationRequestId);
+    if(prior)return {status:200,body:{budget:{id:prior.id,patientId:prior.patientId},replayed:true}};
+    store.writes++;const items=withBudgetItemIds(normalizeBudgetItems(input.items,true));
+    const b={id:store.nextId++,patientId:input.patientId,title:input.title,items,status:'Borrador',creationRequestId:input.creationRequestId,isAlternative:false,parentBudgetId:null,editable:true,createdAt:new Date().toISOString()};
+    store.budgets.push(b);
+    if(store.loseNext){store.loseNext=false;throw new Error('conexión perdida tras guardar');}
+    return {status:201,body:{budget:{id:b.id,patientId:b.patientId}}};
+   }
+   return {status:400,body:{error:'acción no simulada'}};
+  }});
+
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/opt/pw-browsers/chromium',args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+const results=[];
+async function session({width,voice,label}){
+ const p=await browser.newPage({viewport:{width,height:850},isMobile:width<600,hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36'}:{})});
+ p.setDefaultTimeout(15000);
+ const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack?.slice(0,600))});
+ let call,receipt,seq=0;
+ const data=()=>({viewer:{registered:true,spaceRole:'titular',name:'Prueba',budgetCreationScope:'a'.repeat(64)},patients,trash:[],notes:[],appointments:[],clinicalImages:[],periodontalExams:{1:[],2:[]},toothStatuses:{},payments:[],budgets:store.budgets.map(({creationRequestId:_c,...b})=>b)});
+ await p.route('**/*',async route=>{
+  const r=route.request(),url=new URL(r.url()),path=url.pathname;
+  if(path==='/')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
+  const body=r.postData()?.startsWith('{')?r.postDataJSON():{};
+  const send=(json,status=200)=>route.fulfill({json,status});
+  if(url.host==='127.0.0.1:18763'){ // SpeakDent Print local, simulado
+   if(path==='/printers')return send({ok:true,printers:[{name:'Impresora ficticia',default:true}]});
+   store.prints++;return send({ok:true,state:'submitted',jobId:'job-1',printer:'Impresora ficticia'});
+  }
+  if(path==='/api/presupuesto/borradores'){
+   if(store.offline)return route.abort('internetdisconnected');
+   const {op,...rest}=body;return send(await runDraftOperation(op,rest,draftCtx()));
+  }
+  if(path==='/api/dental-numbering')return send({numbering:'chile'});
+  if(path==='/api/anamnesis')return send({anamnesis:null});
+  if(path==='/api/auditoria')return send({findings:[]});
+  if(path==='/api/mejora')return send({clinicians:[],overall:[],dictados:0,casos:0});
+  if(path==='/api/clinical')return send(data());
+  if(path==='/api/presupuesto/formato')return send({error:'sin diseño propio: usa el formato base'},404);
+  if(path==='/api/presupuesto/pdf')return route.fulfill({body:pdfBytes,contentType:'application/pdf',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':pdfDigest}});
+  if(path==='/api/presupuesto/enviar'){
+   if(r.method()==='POST'){store.emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
+   return send({preview:{to:'paciente1@example.test',from:'clinica@example.test'}});
+  }
+  if(path==='/api/niza/chat/history')return send({conversation:{id:'mock',updated_at:'2026-01-01',title:'Simulación'},rows:[],next:null});
+  if(path==='/api/niza/chat'){if(call){const c=call;call=null;return send({output:[c]})}receipt=JSON.parse(body.input.at(-1).output);return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]})}
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0'});
+  return send({});
+ });
+ await p.goto('http://localhost/');
+ await p.addStyleTag({content:style});
+ await p.evaluate(()=>{
+  try{sessionStorage.setItem('gd-print-session-key','b'.repeat(64))}catch{}
+  window.RTCPeerConnection=class extends EventTarget{
+   iceGatheringState='complete';addTrack(){return {}} close(){}
+   createOffer(){return {sdp:'v=0'}}setLocalDescription(d){this.localDescription=d}
+   createDataChannel(){const c=window.mock=new EventTarget();c.readyState='open';c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)}));c.send=s=>{
+     const e=JSON.parse(s);
+     if(e.type==='session.update')setTimeout(()=>c.emit({type:'session.updated',client_event_id:e.event_id}),50);
+     if(e.item?.type==='function_call_output')window.receipt=JSON.parse(e.item.output);
+    };return c}
+   setRemoteDescription(){mock.dispatchEvent(new Event('open'));mock.emit({type:'session.started'});window.live=true}
+  };
+ });
+ await p.addScriptTag({content:app.text});
+ await p.getByText('Escribir a Niza',{exact:true}).first().waitFor();
+ if(voice){await p.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();await p.waitForFunction(()=>window.live)}
+ else await p.getByText('Escribir a Niza',{exact:true}).first().click();
+ async function run(text,name,args={}){
+  const item={type:'function_call',name,arguments:JSON.stringify(args),call_id:'t'+(++seq)};
+  if(voice){
+   await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
+   await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
+  }else{
+   call=item;await p.locator('[data-testid="niza-chat"] textarea').fill(text);await p.getByTestId('niza-chat-send').click();
+   await p.getByText('Recibo '+seq).waitFor({timeout:30000});
+  }
+  await p.waitForTimeout(80);
+  return receipt;
+ }
+ const close=async()=>{assert.deepEqual(errors,[]);await p.close()};
+ return {p,run,close,label};
+}
+const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
+const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
+try{
+ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
+  const tag=(voice?'voz':'chat')+' '+width+'px';
+  // A/B: crear desde Inicio, resina 46 O+M $85.000, guardar; folio y persistencia.
+  let s=await session({width,voice});
+  const created=await s.run('Hazme un presupuesto nuevo para la ficha de prueba 1','open_budget_draft',{patientId:1,newDraft:true});
+  assert.equal(created.created,true,JSON.stringify(created));
+  assert.equal(await s.p.locator('[role=dialog]').count(),0,'no abre ventanas');
+  const added=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:created.draftId,revision:created.revision,operation:'add',row:resina});
+  assert.equal(added.changed,true,JSON.stringify(added));assert.deepEqual(added.activeRow.surfaces,['M','O']);
+  const before=store.writes;
+  const saved=await s.run('Guárdalo','save_budget_draft',{});
+  assert.equal(saved.verified,true,JSON.stringify(saved));
+  const folio=saved.budgetId;assert.equal(store.writes,before+1);
+  assert.deepEqual(store.budgets.find(b=>b.id===folio).items[0].teeth,[46]);
+  // I: repetir la orden no crea otro.
+  const again=await s.run('Guárdalo','save_budget_draft',{draftId:created.draftId});
+  assert.equal(again.budgetId,folio);assert.equal(store.writes,before+1);
+  ok('A/B guardar '+tag,'folio '+folio);
+  // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
+  await s.p.waitForTimeout(400);
+  const shown=await s.run('Muéstrame el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio});
+  assert.equal(shown.shown,true,JSON.stringify(shown));assert.equal(shown.visible,true);
+  assert.equal(await s.p.locator(`[data-budget-print-dialog][data-budget-id="${folio}"]`).isVisible(),true);
+  await s.p.screenshot({path:`/tmp/e2e-preview-${width}.png`});
+  ok('F vista previa '+tag);
+  // Cerrar la vista previa y volver a la conversación (por voz con close_budget_preview; en el chat, el profesional la cierra).
+  if(voice){
+   const closed=await s.run('Cierra la vista previa','close_budget_preview',{patientId:1,budgetId:folio});
+   assert.equal(closed.closed,true,JSON.stringify(closed));
+  }else await s.p.keyboard.press('Escape');
+  await s.p.locator('[data-budget-print-dialog]').waitFor({state:'detached'});
+  // M: imprimir con SpeakDent Print (simulado) sin abrir la vista previa.
+  const prints=store.prints;
+  const printed=await s.run('Imprime el presupuesto '+folio,'print_budget',{budgetId:folio});
+  assert.equal(printed.printRequested,true,JSON.stringify(printed));assert.equal(store.prints,prints+1);
+  assert.equal(await s.p.locator('[data-budget-print-dialog]').count(),0);
+  assert.equal((await s.run('Revisa la impresora','print_budget',{budgetId:folio})).printRequested,false,'sin orden expresa no imprime');
+  ok('M impresión sin vista previa '+tag);
+  // H: enviar por correo sin abrir ventanas.
+  const mails=store.emails;
+  const mail=await s.run('Envía el presupuesto '+folio+' por correo','prepare_budget_email',{budgetId:folio});
+  assert.equal(mail.needsVoiceConfirmation,true,JSON.stringify(mail));
+  assert.equal(await s.p.locator('[data-budget-print-dialog]').count(),0,'el correo no abre la vista previa');
+  const sent=await s.run('Sí, envíalo','send_budget_email',{...mail.arguments,confirmationId:mail.confirmationId});
+  assert.equal(sent.sent,true,JSON.stringify(sent));assert.equal(store.emails,mails+1);
+  ok('H correo sin vista previa '+tag);
+  // G: «muéstramelo» tras consultar el folio.
+  await s.run('¿Cuánto suma el presupuesto '+folio+'?','list_patient_budgets',{patientId:1,budgetId:folio});
+  const g=await s.run('Muéstramelo','preview_budget_pdf',{budgetId:folio});
+  assert.equal(g.shown,true,JSON.stringify(g));
+  if(voice)await s.run('Cierra la vista previa','close_budget_preview',{patientId:1,budgetId:folio});else await s.p.keyboard.press('Escape');
+  await s.p.locator('[data-budget-print-dialog]').waitFor({state:'detached'});
+  ok('G «muéstramelo» '+tag);
+  // Sin pedido expreso no se muestra nada.
+  const silent=await s.run('Revisa el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio});
+  assert.equal(silent.displayNotRequested,true,JSON.stringify(silent));
+  // C/D/E: borrador por esta vía; luego se cambia de pantalla y se cierra la app.
+  const c=await s.run('Haz un presupuesto para la ficha de prueba 2','open_budget_draft',{patientId:2,newDraft:true});
+  const c1=await s.run('Agrega destartraje por 40 mil','edit_budget_draft',{draftId:c.draftId,revision:c.revision,operation:'add',row:{label:'Destartraje',priceInput:'40 mil'}});
+  assert.equal(c1.changed,true);
+  const nav=await s.run('Abre la ficha de prueba 1','open_patient_record',{patientId:1,tab:'evoluciones'});
+  assert.equal(nav.shown,true,JSON.stringify(nav));
+  await s.close();
+  // Otra sesión (recarga de la app) y el OTRO canal: recupera el borrador, lo edita y lo guarda.
+  s=await session({width,voice:!voice});
+  const listed=await s.run('¿Qué presupuestos tengo pendientes?','list_budget_drafts',{});
+  assert.ok(listed.drafts.some(d=>d.draftId===c.draftId&&d.patientName==='Ficha de prueba 2'),JSON.stringify(listed));
+  const r=await s.run('Sigue con el de la ficha 2','resume_budget_draft',{patientId:2});
+  assert.equal(r.draftId,c.draftId);assert.equal(r.items.length,1);
+  const r2=await s.run('Agrega un control por 20 mil','edit_budget_draft',{draftId:r.draftId,revision:r.revision,operation:'add',row:{label:'Control',priceInput:'20 mil'}});
+  assert.equal(r2.changed,true,JSON.stringify(r2));
+  // E: sin conexión, la edición no se pierde en silencio.
+  store.offline=true;
+  const off=await s.run('Cámbiale el título','edit_budget_draft',{draftId:r.draftId,revision:r2.revision,operation:'title',title:'Plan periodontal'});
+  assert.equal(off.ok,false);assert.equal(off.offline,true);
+  store.offline=false;
+  const savedC=await s.run('Guárdalo','save_budget_draft',{});
+  assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(savedC.totals.total,60000);
+  ok('C/D/E continuidad '+tag+' → '+(!voice?'voz':'chat'),'folio '+savedC.budgetId);
+  // K: dos borradores de la misma ficha → pide elegir.
+  const k1=await s.run('Nuevo presupuesto para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
+  const k2=await s.run('Otro presupuesto nuevo para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
+  assert.notEqual(k1.draftId,k2.draftId);
+  const choose=await s.run('Guárdalo','save_budget_draft',{});
+  assert.equal(choose.saved,false);assert.match(String(choose.message),/borradores/);
+  // J: otra ficha sin borrador no toma el de la ficha 1.
+  const j=await s.run('Lee el borrador de la ficha 2','get_budget_draft',{patientId:2});
+  assert.equal(j.ok,false);
+  // Mostrar un borrador y cerrarlo: no se pierde.
+  const shownDraft=await s.run('Muéstrame el borrador','show_budget_draft',{draftId:k1.draftId});
+  assert.equal(shownDraft.shown,true,JSON.stringify(shownDraft));
+  await s.p.locator('[role=dialog]').first().waitFor();
+  await s.p.keyboard.press('Escape');await s.p.waitForTimeout(400);
+  const still=await s.run('Sigue con ese borrador','get_budget_draft',{draftId:k1.draftId});
+  assert.equal(still.ok,true);assert.equal(still.status==='draft'||still.status==='ready',true);
+  for(const d of [k1,k2])await s.run('Descarta el borrador','discard_budget_draft',{draftId:d.draftId});
+  ok('K/J varios borradores y aislamiento '+tag);
+  await s.close();
+ }
+ // I en navegador: la conexión se corta justo después de que el servidor creó el folio.
+ const s=await session({width:1280,voice:true});
+ const d=await s.run('Haz un presupuesto para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
+ await s.run('Agrega resina','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
+ store.loseNext=true;const writes=store.writes;
+ const lost=await s.run('Guárdalo','save_budget_draft',{draftId:d.draftId});
+ assert.equal(lost.uncertain,true,JSON.stringify(lost));
+ const retry=await s.run('Guárdalo','save_budget_draft',{draftId:d.draftId});
+ assert.equal(retry.verified,true,JSON.stringify(retry));assert.equal(store.writes,writes+1,'un solo folio');
+ ok('I sin duplicados tras corte','folio '+retry.budgetId);
+ await s.close();
+ console.log('\nTodos los escenarios del navegador pasaron:',results.length);
+}finally{await browser.close();await mf.dispose()}

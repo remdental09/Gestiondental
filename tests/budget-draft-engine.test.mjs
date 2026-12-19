@@ -1,0 +1,199 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { runDraftOperation } from "../lib/budget-draft-service.ts";
+import { decodeBudgetData, encodeBudgetData, budgetVersionData, normalizeBudgetItems, sameBudgetContents, withBudgetItemIds } from "../lib/budget-plans.ts";
+
+// D1 local (Miniflare, la misma versión que Wrangler) con la migración real 0078. Datos ficticios, sin bindings de producción.
+const require = createRequire(import.meta.url);
+const { Miniflare } = createRequire(require.resolve("wrangler"))("miniflare");
+
+async function setup() {
+  const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('drafts')}}", compatibilityDate: "2026-05-01", d1Databases: { DB: "drafts-" + crypto.randomUUID() } });
+  const db = await mf.getD1Database("DB");
+  await db.batch([
+    "CREATE TABLE patients(id INTEGER PRIMARY KEY,owner_id TEXT,name TEXT)",
+    "CREATE TABLE budgets(id INTEGER PRIMARY KEY AUTOINCREMENT,owner_id TEXT NOT NULL,patient_id INTEGER NOT NULL,title TEXT NOT NULL,items TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,creation_request_id TEXT)",
+    "CREATE UNIQUE INDEX budgets_owner_creation_request_idx ON budgets(owner_id,creation_request_id)",
+    "CREATE TABLE payments(id INTEGER PRIMARY KEY,owner_id TEXT,patient_id INTEGER,budget_id INTEGER,amount INTEGER)",
+    "INSERT INTO patients VALUES(1,'clinica-a','Ficha ficticia Uno'),(2,'clinica-a','Ficha ficticia Dos'),(3,'clinica-b','Ficha de otra clínica')",
+  ].map(s => db.prepare(s)));
+  const sql = readFileSync(new URL("../drizzle/0078_budget_drafts.sql", import.meta.url), "utf8").replace(/^--(?!>).*$/gm, "");
+  await db.batch(sql.split("--> statement-breakpoint").map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
+  return { mf, db };
+}
+
+/** Imita addBudget/updateBudget/resolveBudgetCreation de /api/clinical: idempotente por clave, con relectura real. */
+function clinic(db, space, faults = {}) {
+  const calls = [];
+  const persist = async input => {
+    calls.push(input.action);
+    if (input.action === "resolveBudgetCreation") {
+      const row = await db.prepare("SELECT * FROM budgets WHERE owner_id=? AND creation_request_id=?").bind(space, input.creationRequestId).first();
+      return { status: 200, body: row ? { creationStatus: "committed", budget: { id: row.id, patientId: row.patient_id } } : { creationStatus: "missing" } };
+    }
+    if (input.action === "addBudget") {
+      const items = normalizeBudgetItems(input.items, input.allowUndefinedValues === true);
+      if (!items) return { status: 400, body: { error: "Revisa las prestaciones." } };
+      const prior = await db.prepare("SELECT * FROM budgets WHERE owner_id=? AND creation_request_id=?").bind(space, input.creationRequestId).first();
+      if (prior) return { status: 200, body: { budget: { id: prior.id, patientId: prior.patient_id }, replayed: true } };
+      const row = await db.prepare("INSERT INTO budgets(owner_id,patient_id,title,items,status,created_at,creation_request_id) VALUES(?,?,?,?,'Borrador','2026-12-19',?) RETURNING id,patient_id")
+        .bind(space, input.patientId, input.title, encodeBudgetData(withBudgetItemIds(items), { isAlternative: false, parentBudgetId: null }), input.creationRequestId).first();
+      if (faults.dropAfterCommit && !faults.dropped) { faults.dropped = true; throw new Error("conexión perdida tras guardar"); }
+      return { status: 201, body: { budget: { id: row.id, patientId: row.patient_id } } };
+    }
+    if (input.action === "updateBudget") {
+      const row = await db.prepare("SELECT * FROM budgets WHERE owner_id=? AND id=?").bind(space, input.budgetId).first();
+      const data = decodeBudgetData(row.items);
+      if (input.expectedBudgetVersion !== budgetVersionData({ title: row.title, status: row.status, ...data })) return { status: 409, body: { error: "El presupuesto cambió desde que lo abriste." } };
+      await db.prepare("UPDATE budgets SET title=?,items=? WHERE id=?").bind(input.title, encodeBudgetData(withBudgetItemIds(normalizeBudgetItems(input.items, true)), data), row.id).run();
+      return { status: 200, body: { budget: { id: row.id, patientId: row.patient_id } } };
+    }
+    return { status: 400, body: { error: "acción" } };
+  };
+  return { calls, persist };
+}
+
+function context(db, space, user, faults) {
+  const { calls, persist } = clinic(db, space, faults);
+  const readBudget = async id => {
+    const row = await db.prepare("SELECT * FROM budgets WHERE owner_id=? AND id=?").bind(space, id).first();
+    if (!row) return null;
+    const data = decodeBudgetData(row.items);
+    return { id: row.id, patientId: row.patient_id, title: row.title, items: data.items, parentBudgetId: data.parentBudgetId };
+  };
+  return { calls, ctx: {
+    db, owner: { space, user }, persist, readBudget,
+    patient: async id => db.prepare("SELECT id,name FROM patients WHERE owner_id=? AND id=?").bind(space, id).first(),
+    budgetSource: async (patientId, id) => { const b = await readBudget(id); if (!b || b.patientId !== patientId) return null; const row = await db.prepare("SELECT status FROM budgets WHERE id=?").bind(id).first(); return { ...b, version: budgetVersionData({ title: b.title, status: row.status, items: b.items, isAlternative: false, parentBudgetId: null }), editable: true }; },
+    hasPayments: async (p, b) => !!(await db.prepare("SELECT 1 FROM payments WHERE owner_id=? AND patient_id=? AND budget_id=?").bind(space, p, b).first()),
+  } };
+}
+const count = async (db, sql = "SELECT COUNT(*) AS n FROM budgets") => (await db.prepare(sql).first()).n;
+const resina46 = { label: "Resina compuesta", toothInput: "FDI 4.6", surfaces: ["oclusal", "mesial"], priceInput: "$85.000" };
+
+test("Escenarios A/B/C/D: crear, editar desde otro canal y guardar verificado sin depender de la pantalla", async () => {
+  const { mf, db } = await setup();
+  try {
+    const { ctx, calls } = context(db, "clinica-a", "dentista-1");
+    const created = await runDraftOperation("create", { patientId: 1, channel: "voz" }, ctx);
+    assert.equal(created.created, true); assert.equal(created.shown, false);
+    // Otro canal (chat escrito) y otra «pantalla»: sin draftId, el motor encuentra el único borrador de la ficha.
+    const read = await runDraftOperation("get", { patientId: 1 }, ctx);
+    assert.equal(read.draftId, created.draftId);
+    const added = await runDraftOperation("edit", { draftId: created.draftId, revision: read.revision, operation: "add", row: resina46, numbering: "chile" }, ctx);
+    assert.equal(added.changed, true, JSON.stringify(added));
+    assert.deepEqual(added.activeRow.teeth, [46]); assert.deepEqual(added.activeRow.surfaces, ["M", "O"]); assert.equal(added.activeRow.amount, 85000);
+    // La misma orden repetida con la revisión vieja no duplica la fila.
+    const replay = await runDraftOperation("edit", { draftId: created.draftId, revision: read.revision, operation: "add", row: resina46 }, ctx);
+    assert.equal(replay.conflict, true); assert.equal(replay.current.items.length, 1);
+    // Guardar por voz sin revisión (la orden «guárdalo» basta) desde «Inicio»: sin formulario abierto.
+    const saved = await runDraftOperation("save", {}, ctx);
+    assert.equal(saved.saved, true, JSON.stringify(saved)); assert.equal(saved.verified, true); assert.equal(saved.totals.total, 85000);
+    const row = await db.prepare("SELECT * FROM budgets WHERE id=?").bind(saved.budgetId).first();
+    assert.equal(row.patient_id, 1); assert.deepEqual(decodeBudgetData(row.items).items[0].surfaces, ["M", "O"]);
+    assert.equal(await count(db), 1);
+    // «Guárdalo» otra vez: idempotente, mismo folio, sin llamar de nuevo a addBudget.
+    const again = await runDraftOperation("save", { draftId: created.draftId }, ctx);
+    assert.equal(again.budgetId, saved.budgetId); assert.equal(again.alreadySaved, true);
+    assert.equal(calls.filter(c => c === "addBudget").length, 1); assert.equal(await count(db), 1);
+    const status = await runDraftOperation("status", {}, ctx);
+    assert.equal(status.context.savedBudgetId, saved.budgetId); assert.equal(status.openDrafts.length, 0);
+  } finally { await mf.dispose(); }
+});
+
+test("Escenarios E/I: conexión perdida justo después de guardar → un único folio al repetir", async () => {
+  const { mf, db } = await setup();
+  try {
+    const faults = { dropAfterCommit: true };
+    const { ctx, calls } = context(db, "clinica-a", "dentista-1", faults);
+    const d = await runDraftOperation("create", { patientId: 2 }, ctx);
+    await runDraftOperation("edit", { draftId: d.draftId, revision: d.revision, operation: "add", row: resina46, numbering: "chile" }, ctx);
+    const lost = await runDraftOperation("save", { draftId: d.draftId }, ctx);
+    assert.equal(lost.uncertain, true); assert.equal(lost.saved, false);
+    assert.equal(await count(db), 1, "el folio sí se creó en el servidor");
+    // Borrador bloqueado para editar hasta comprobar: no se pierde ni se duplica.
+    const blocked = await runDraftOperation("edit", { draftId: d.draftId, revision: "9", operation: "title", title: "X" }, ctx);
+    assert.match(blocked.reason, /locked_uncertain/);
+    // Sesión nueva de GPT-Live / app recargada: otro contexto, misma base.
+    const fresh = context(db, "clinica-a", "dentista-1").ctx;
+    const listed = await runDraftOperation("list", { patientId: 2 }, fresh);
+    assert.equal(listed.drafts[0].status, "uncertain");
+    const retried = await runDraftOperation("save", { patientId: 2 }, fresh);
+    assert.equal(retried.verified, true, JSON.stringify(retried)); assert.equal(retried.replayed, true);
+    assert.equal(await count(db), 1);
+    assert.equal(calls.filter(c => c === "addBudget").length, 1);
+  } finally { await mf.dispose(); }
+});
+
+test("Escenario J: otro profesional, otra clínica u otra ficha no ven ni guardan el borrador", async () => {
+  const { mf, db } = await setup();
+  try {
+    const mine = context(db, "clinica-a", "dentista-1").ctx;
+    const d = await runDraftOperation("create", { patientId: 1 }, mine);
+    const colleague = context(db, "clinica-a", "dentista-2").ctx;
+    assert.equal((await runDraftOperation("get", { draftId: d.draftId }, colleague)).reason, "draft_not_found");
+    const otherClinic = context(db, "clinica-b", "dentista-1").ctx;
+    assert.equal((await runDraftOperation("save", { draftId: d.draftId }, otherClinic)).reason, "draft_not_found");
+    assert.equal((await runDraftOperation("create", { patientId: 1 }, otherClinic)).reason, "patient_unavailable");
+    assert.equal((await runDraftOperation("get", { draftId: d.draftId, patientId: 2 }, mine)).reason, "patient_mismatch");
+    assert.equal(await count(db), 0);
+  } finally { await mf.dispose(); }
+});
+
+test("Escenario K: varios borradores → pide aclarar, nunca elige al azar; descartar exige orden", async () => {
+  const { mf, db } = await setup();
+  try {
+    const { ctx } = context(db, "clinica-a", "dentista-1");
+    const a = await runDraftOperation("create", { patientId: 1, title: "Plan A" }, ctx);
+    const resumed = await runDraftOperation("create", { patientId: 1 }, ctx);
+    assert.equal(resumed.resumed, true); assert.equal(resumed.draftId, a.draftId);
+    const b = await runDraftOperation("create", { patientId: 1, title: "Plan B", newDraft: true }, ctx);
+    assert.notEqual(b.draftId, a.draftId);
+    await runDraftOperation("create", { patientId: 2, title: "Otro paciente" }, ctx);
+    const ask = await runDraftOperation("get", { patientId: 1 }, ctx);
+    assert.equal(ask.needsChoice, true); assert.equal(ask.drafts.length, 2); assert.ok(ask.drafts.every(x => x.patientName === "Ficha ficticia Uno"));
+    assert.equal((await runDraftOperation("save", {}, ctx)).needsChoice, true);
+    const discarded = await runDraftOperation("discard", { draftId: b.draftId }, ctx);
+    assert.equal(discarded.discarded, true);
+    assert.equal((await runDraftOperation("get", { patientId: 1 }, ctx)).draftId, a.draftId);
+  } finally { await mf.dispose(); }
+});
+
+test("Escenario L: editar un presupuesto guardado respeta su versión y sus abonos", async () => {
+  const { mf, db } = await setup();
+  try {
+    const { ctx } = context(db, "clinica-a", "dentista-1");
+    const items = withBudgetItemIds(normalizeBudgetItems([{ label: "Corona ficticia", amount: 300000, unitPrice: 300000, quantity: 1, phase: "Fase 1" }, { label: "Destartraje", amount: 40000, unitPrice: 40000, quantity: 1, phase: "Fase 1" }], true));
+    const row = await db.prepare("INSERT INTO budgets(owner_id,patient_id,title,items,status,created_at) VALUES('clinica-a',1,'Plan guardado',?,'Borrador','2026-12-01') RETURNING id").bind(encodeBudgetData(items, { isAlternative: false, parentBudgetId: null })).first();
+    await db.prepare("INSERT INTO payments VALUES(1,'clinica-a',1,?,50000)").bind(row.id).run();
+    const d = await runDraftOperation("create", { patientId: 1, budgetId: row.id }, ctx);
+    assert.equal(d.budgetId, row.id); assert.equal(d.items.length, 2);
+    assert.equal((await runDraftOperation("edit", { draftId: d.draftId, revision: d.revision, operation: "remove", index: 1 }, ctx)).reason, "has_payments");
+    const priced = await runDraftOperation("edit", { draftId: d.draftId, revision: d.revision, operation: "update", index: 1, row: { unitPrice: 45000 } }, ctx);
+    assert.equal(priced.changed, true);
+    // Alguien cambió el folio desde otro equipo: el guardado no lo pisa.
+    await db.prepare("UPDATE budgets SET title='Cambiado en otro equipo' WHERE id=?").bind(row.id).run();
+    const stale = await runDraftOperation("save", { draftId: d.draftId }, ctx);
+    assert.equal(stale.saved, false); assert.equal(stale.recoverable, true);
+    assert.equal((await runDraftOperation("get", { draftId: d.draftId }, ctx)).status, "error", "el borrador se conserva");
+    assert.equal(await count(db), 1);
+  } finally { await mf.dispose(); }
+});
+
+test("Precio faltante: pregunta solo por eso y guarda sin precio únicamente si se autoriza", async () => {
+  const { mf, db } = await setup();
+  try {
+    const { ctx } = context(db, "clinica-a", "dentista-1");
+    const d = await runDraftOperation("create", { patientId: 1 }, ctx);
+    const e = await runDraftOperation("edit", { draftId: d.draftId, revision: d.revision, operation: "add", row: { label: "Endodoncia molar", toothInput: "FDI 3.6" } }, ctx);
+    assert.deepEqual(e.missingPrices, [{ index: 0, label: "Endodoncia molar" }]);
+    const ask = await runDraftOperation("save", { draftId: d.draftId }, ctx);
+    assert.equal(ask.needsPriceDecision, true); assert.equal(await count(db), 0);
+    const ok = await runDraftOperation("save", { draftId: d.draftId, allowUndefinedValues: true }, ctx);
+    assert.equal(ok.verified, true);
+    const saved = await db.prepare("SELECT items FROM budgets WHERE id=?").bind(ok.budgetId).first();
+    assert.ok(sameBudgetContents(decodeBudgetData(saved.items).items, e.items.map(({ index: _i, ...item }) => item)));
+  } finally { await mf.dispose(); }
+});
