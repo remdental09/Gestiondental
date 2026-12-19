@@ -72,7 +72,7 @@ export async function finishChatStep(db: ChatDb, o: ChatOwner, id: string, turnI
   return changed(result);
 }
 export async function recentContextTurns(db: ChatDb, o: ChatOwner, id: string, before: number) {
-  return all<ChatTurn>(db, "SELECT seq,turn_id,substr(user_text,1,4000) AS user_text,substr(assistant_text,1,4000) AS assistant_text,status,created_at,completed_at FROM niza_chat_turns WHERE conversation_id=? AND seq<? AND status='complete' AND " + turnOwned + " ORDER BY seq DESC LIMIT 30", id, before, o.space, o.user);
+  return all<ChatTurn>(db, "SELECT seq,turn_id,substr(user_text,1,4000) AS user_text,substr(assistant_text,1,4000) AS assistant_text,status,created_at,completed_at FROM niza_chat_turns WHERE conversation_id=? AND seq<? AND " + turnOwned + " ORDER BY seq DESC LIMIT 30", id, before, o.space, o.user);
 }
 
 export async function exportTurnPage(db: ChatDb, o: ChatOwner, id: string, after: number) {
